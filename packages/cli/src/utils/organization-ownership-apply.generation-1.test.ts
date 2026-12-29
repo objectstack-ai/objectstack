@@ -60,6 +60,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/automation';
 import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
@@ -124,10 +125,12 @@ function ledger(): CeremonyLedgerPort & { stored: () => CeremonyCheckpoint | nul
 }
 
 /** The webhooks and sharing rules the fixture's packages declare. */
+const declaredWebhook = (name: string, packageId: string | null = 'com.example.app') => ({
+  name, packageId, object: 'crm_deal',
+  definition: { name, label: `Label ${name}`, object: 'crm_deal', triggers: ['create', 'update'], url: `https://hooks.example/${name}`, method: 'POST', timeoutMs: 30_000, isActive: false },
+});
 const WEBHOOKS = [
-  { name: 'task_changed', packageId: 'com.example.app' },
-  { name: 'deal_won', packageId: 'com.example.app' },
-  { name: 'lead_scored', packageId: 'com.example.app' },
+  declaredWebhook('task_changed'), declaredWebhook('deal_won'), declaredWebhook('lead_scored'),
 ];
 const RULES = ['share_custom', 'share_collides'];
 
@@ -136,7 +139,7 @@ async function apply(
   opts: {
     posture?: string;
     webhooks?: boolean;
-    webhookList?: ReadonlyArray<{ name: string; packageId: string | null }>;
+    webhookList?: ReadonlyArray<ReturnType<typeof declaredWebhook>>;
     rules?: boolean;
     notNull?: boolean;
     notNullPort?: NotNullPort;
@@ -161,7 +164,7 @@ async function apply(
     ...(opts.webhooks === false ? {} : { declaredWebhooks: { async list() { return opts.webhookList ?? WEBHOOKS; } } }),
     ...(opts.rules === false
       ? {}
-      : { declaredSharingRules: { async rules() { return RULES.map((name) => ({ name, refused: null, packageId: 'com.example.app' })); } } }),
+      : { declaredSharingRules: { async rules() { return RULES.map((name) => ({ name, refused: null, packageId: 'com.example.app', object: 'crm_deal' })); } } }),
     ...(opts.notNull === false ? {} : { notNull: opts.notNullPort ?? notNull }),
     door: {
       async save(type, name) {
@@ -243,15 +246,15 @@ beforeEach(() => {
 
     CREATE TABLE sys_webhook (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, label TEXT, object_name TEXT,
       triggers TEXT, url TEXT, method TEXT, description TEXT, active INTEGER, definition_json TEXT, headers_secret TEXT,
-      signing_secret TEXT, managed_by TEXT, customized INTEGER);
+      signing_secret TEXT, managed_by TEXT, customized INTEGER, created_by TEXT);
     CREATE TABLE sys_http_delivery (id TEXT PRIMARY KEY, organization_id TEXT, source TEXT, ref_id TEXT, dedup_key TEXT, status TEXT);
     CREATE TABLE sys_secret (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, ciphertext TEXT);
     INSERT INTO sys_secret VALUES
       ('sec_pristine', '${ORG}', 'sys_webhook', 'signing_secret', 'c1'),
       ('sec_setting', '${ORG}', 'ai', 'gateway_api_key', 'c2');
 
-    CREATE TABLE sys_sharing_rule (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, object_name TEXT, managed_by TEXT, customized INTEGER);
-    INSERT INTO sys_sharing_rule VALUES
+    CREATE TABLE sys_sharing_rule (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, object_name TEXT, managed_by TEXT, customized INTEGER, created_by TEXT);
+    INSERT INTO sys_sharing_rule (id, organization_id, name, object_name, managed_by, customized) VALUES
       ('rule_custom', '${ORG}', 'share_custom', 'crm_deal', 'package', 1),
       ('rule_collides', '${ORG}', 'share_collides', 'crm_deal', 'admin', 0),
       ('rule_own', '${ORG}', 'mine', 'crm_deal', 'admin', 0);
@@ -425,8 +428,8 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
    * listed last.
    */
   for (const [order, webhookList] of [
-    ['listed last', [...WEBHOOKS, { name: 'deal_won', packageId: 'com.example.other' }]],
-    ['listed first', [{ name: 'deal_won', packageId: 'com.example.other' }, ...WEBHOOKS]],
+    ['listed last', [...WEBHOOKS, declaredWebhook('deal_won', 'com.example.other')]],
+    ['listed first', [declaredWebhook('deal_won', 'com.example.other'), ...WEBHOOKS]],
   ] as const) {
     it(`5a [#32695] two holders (the second ${order}), a customized copy naming no package: its row names no package, said naming both`, async () => {
       const other = 'com.example.other';
@@ -451,8 +454,8 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
    * switch, naming each holder, in either listed order.
    */
   for (const [order, webhookList] of [
-    ['listed last', [...WEBHOOKS, { name: 'deal_won', packageId: null }]],
-    ['listed first', [{ name: 'deal_won', packageId: null }, ...WEBHOOKS]],
+    ['listed last', [...WEBHOOKS, declaredWebhook('deal_won', null)]],
+    ['listed first', [declaredWebhook('deal_won', null), ...WEBHOOKS]],
   ] as const) {
     it(`5a [#32695] the environment and a package hold the name (the environment ${order}), a customized copy naming no package: no switch row, said naming both`, async () => {
       db.exec(`UPDATE sys_webhook SET definition_json = json_remove(definition_json, '$._packageId') WHERE id = 'whk_switched'`);
@@ -469,10 +472,10 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
     });
   }
 
-  it('5a [#32695] CONTROL a customized copy whose definition names its package writes that package\'s row, beside a second holder listed first', async () => {
-    await apply(ledger(), { webhookList: [{ name: 'deal_won', packageId: 'com.example.other' }, ...WEBHOOKS] });
-    expect(rows(`SELECT name, package_id, active FROM sys_metadata_activation WHERE metadata_type = 'webhook' AND name = 'deal_won'`))
-      .toEqual([{ name: 'deal_won', package_id: 'com.example.app', active: 1 }]);
+  it('5a [#32695] two holders, a copy switched on whose definition names one of them: no switch row, said naming both', async () => {
+    const report = await apply(ledger(), { webhookList: [declaredWebhook('deal_won', 'com.example.other'), ...WEBHOOKS] });
+    expect(rows(`SELECT name FROM sys_metadata_activation WHERE metadata_type = 'webhook' AND name = 'deal_won'`)).toEqual([]);
+    expect(step(report, 'declared-webhooks').notes.filter((n) => n.includes('whk_switched') && n.includes('no switch row was written'))).toHaveLength(1);
   });
 
   it('5a [#32695] CONTROL one holder, a customized copy naming no package: that holder\'s row, as before', async () => {
@@ -516,23 +519,28 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
     UPDATE sys_webhook SET name = 'lead_scored_custom', managed_by = 'admin', customized = 0,
       definition_json = json_remove(json_set(definition_json, '$.name', 'lead_scored_custom'), '$._provenance', '$._packageId', '$._packageVersion') WHERE id = 'whk_edited';`;
   const RENAMED_RULES = `
-    UPDATE sys_sharing_rule SET name = name || '_custom', managed_by = 'admin', customized = 0 WHERE id IN ('rule_custom', 'rule_collides');`;
+    UPDATE sys_sharing_rule SET name = name || '_custom', managed_by = 'admin', customized = 0 WHERE id IN ('rule_custom', 'rule_collides');
+    -- The seeder's row of another rule, which says that it ran here.
+    INSERT INTO sys_sharing_rule (id, organization_id, name, object_name, managed_by, customized) VALUES ('rule_seeded', '${ORG}', 'share_retired', 'crm_deal', 'package', 0);`;
   /** An earlier run the database stopped at the first switch of `type`. */
   const stopAt = async (type: 'webhook' | 'sharing_rule') => {
     const l = ledger();
     refused = new RegExp(`INSERT INTO "sys_metadata_activation".* ${type} `);
     await expect(apply(l)).rejects.toThrow('The write to sys_metadata_activation failed');
     refused = null;
+    // The checkpoint as that release wrote it: it had no word on the order of its writes.
+    const { renamesLast: _stamp, ...earlier } = l.stored()!;
+    await l.write(earlier, { complete: false, blocking: 0, advisory: 0 });
     return l;
   };
   const recovered = (report: OrganizationOwnershipApplyReport, name: string) =>
-    step(report, name).notes.filter((n) => n.includes('the clone an earlier run made'));
+    step(report, name).notes.filter((n) => n.includes('was made of the stored copy of the declared'));
 
   it('5a ⭐ a webhook clone an earlier release left with its declaration on: the re-run switches the declaration off, and says so', async () => {
     const l = await stopAt('webhook');
     db.exec(`${RENAMED_WEBHOOK}
       -- The administrator's own, under a clone's name: its definition does not name it.
-      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('whk_own', 'task_changed_custom', 'admin', 0, 1, '{"timeoutMs":5}');
+      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('own_hook', 'task_changed_custom', 'admin', 0, 1, '{"timeoutMs":5}');
     `);
     const report = await apply(l);
     expect(report.complete).toBe(true);
@@ -581,7 +589,7 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
   it('5c CONTROL a declared rule whose stored copy still stands was not cloned, though the run stopped in the rule step', async () => {
     db.exec(`
       UPDATE sys_sharing_rule SET customized = 0 WHERE id = 'rule_custom';
-      INSERT INTO sys_sharing_rule VALUES ('rule_named', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0);
+      INSERT INTO sys_sharing_rule (id, organization_id, name, object_name, managed_by, customized) VALUES ('rule_named', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0);
     `);
     const l = await stopAt('sharing_rule');
     db.exec(`UPDATE sys_sharing_rule SET name = 'share_collides_custom' WHERE id = 'rule_collides'`);
@@ -594,8 +602,8 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
   it('5a/5c CONTROL on a first run, an administrator\'s own item under a clone\'s name switches nothing off', async () => {
     db.exec(`
       DELETE FROM sys_webhook; DELETE FROM sys_sharing_rule;
-      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('whk_own', 'lead_scored_custom', 'admin', 0, 1, '{"name":"lead_scored_custom"}');
-      INSERT INTO sys_sharing_rule (id, organization_id, name, managed_by, customized) VALUES ('rule_own', '${ORG}', 'share_custom_custom', 'admin', 0);
+      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('own_hook', 'lead_scored_custom', 'admin', 0, 1, '{"name":"lead_scored_custom"}');
+      INSERT INTO sys_sharing_rule (id, organization_id, name, object_name, managed_by, customized) VALUES ('rule_own', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0), ('rule_seeded', '${ORG}', 'share_retired', 'crm_deal', 'package', 0);
     `);
     expect((await apply()).complete).toBe(true);
     expect(switches()).toEqual({});

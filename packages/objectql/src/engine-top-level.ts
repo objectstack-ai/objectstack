@@ -1322,11 +1322,11 @@ function admissionRefusalOf(
  *
  * ## What it reads
  *
- * The `where` value, the object's declared field map (`schema`, the
- * registry's), the execution context (for stage 2), and [#33876] the
- * declared capabilities of the object's driver (above). No driver call, no
- * data, no hook, no middleware. Execution's own stages read nothing more,
- * measured door by door on #20157.
+ * The `where` value, the object's declared field map (`schema`: the one the
+ * caller stated, else the registry's), the execution context (for stage 2),
+ * and [#33876] the declared capabilities of the object's driver (above). No
+ * driver call, no data, no hook, no middleware. Execution's own stages read
+ * nothing more, measured door by door on #20157.
  *
  * A thrown door diagnostic becomes the returned refusal, with the same `code`,
  * `status` and `message` execution raises. Anything else is re-thrown
@@ -2575,9 +2575,9 @@ function staticReadonlySparesOrganization(schema: unknown, wallJudgesOrganizatio
  * of these passes and keeps the value it sends.
  *
  * [ADR-0117] ...and without the platform's owning company
- * (`owning_company_id`, {@link callerMayNameOwningCompany}): whoever may
- * create a record may choose its company, and the insert judges the choice
- * (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
+ * (`owning_company_id`, {@link callerMayNameOwningCompany}): a person may
+ * choose a company they reach, and the authorization step and the insert judge the
+ * choice (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
  * does not change the company of an existing record this way.
  */
 export function insertStaticReadonlySubject(

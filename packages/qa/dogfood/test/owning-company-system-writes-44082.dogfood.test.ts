@@ -106,6 +106,13 @@ const baseline = PermissionSetSchema.parse({
   },
 });
 
+/** Changes every task of the organization, so an import by them names any company. */
+const everywhere = PermissionSetSchema.parse({
+  name: 'ocw_everywhere',
+  label: 'OCW everywhere',
+  objects: { [TASK]: { allowRead: true, allowCreate: true, allowEdit: true, writeScope: 'org' } },
+});
+
 const UNITS = [
   { id: 'ocw_group', name: 'Group', kind: 'company', parent: null },
   { id: 'ocw_finance', name: 'Finance', kind: 'department', parent: 'ocw_group' },
@@ -114,7 +121,7 @@ const UNITS = [
   { id: 'ocw_south', name: 'South', kind: 'company', parent: 'ocw_group' },
   { id: 'ocw_south_sales', name: 'South sales', kind: 'department', parent: 'ocw_south' },
 ] as const;
-const PEOPLE = { zhang: 'ocw_east_sales', chen: 'ocw_south_sales' } as const;
+const PEOPLE = { zhang: 'ocw_east_sales', chen: 'ocw_south_sales', wang: 'ocw_east_sales' } as const;
 type Person = keyof typeof PEOPLE;
 
 describe('[#44082] a record the system creates names its company', () => {
@@ -156,7 +163,7 @@ describe('[#44082] a record the system creates names its company', () => {
       automation: true,
       extraPlugins: [new RecordChangeTriggerPlugin()],
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline],
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, everywhere],
         fallbackPermissionSet: baseline.name,
       }),
     });
@@ -170,6 +177,7 @@ describe('[#44082] a record the system creates names its company', () => {
       userId[who] = String((await ql.findOne('sys_user', { where: { email }, ...SYS }))?.id ?? '');
       expect(userId[who]).not.toBe('');
     }
+    await ql.insert('sys_user_permission_set', { user_id: userId.wang, permission_set: everywhere.name }, SYS);
   }, 180_000);
 
   afterAll(async () => { await stack?.stop?.(); });
@@ -259,11 +267,11 @@ describe('[#44082] a record the system creates names its company', () => {
         { name: `${tag}:department`, [COLUMN]: 'East sales' },
       ];
       const sync = async (rows: object[], dryRun = false): Promise<Result[]> =>
-        (await call('zhang', 'POST', `/data/${TASK}/import`, { format: 'json', rows, dryRun })).results;
+        (await call('wang', 'POST', `/data/${TASK}/import`, { format: 'json', rows, dryRun })).results;
       const job = async (rows: object[]): Promise<Result[]> => {
-        const { jobId } = await call('zhang', 'POST', `/data/${TASK}/import/jobs`, { format: 'json', rows });
+        const { jobId } = await call('wang', 'POST', `/data/${TASK}/import/jobs`, { format: 'json', rows });
         for (let i = 0; i < 200; i++) {
-          const body = await call('zhang', 'GET', `/data/import/jobs/${jobId}/results`);
+          const body = await call('wang', 'GET', `/data/import/jobs/${jobId}/results`);
           if (!['pending', 'running'].includes(body.status)) return body.results;
           await new Promise((r) => setTimeout(r, 25));
         }

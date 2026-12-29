@@ -92,7 +92,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "コネクタ認証情報",
     pluralLabel: "コネクタ認証情報",
-    description: "コネクタの認証情報の保管場所です。書き込みだけができ、読み出しはできません。管理者が設定した認証情報の参照名ごとに、暗号化した記録が 1 件あります。サーバーに同じ名前の環境変数がある場合は、環境変数が優先されます。",
+    description: "コネクタの認証情報の保管場所です。書き込みだけができ、読み出しはできません。管理者が設定した認証情報の参照名ごとに、暗号化した記録が 1 件あります。サーバーに同じ名前の環境変数があり、運用担当者がリストに登録している場合は、環境変数が優先されます。",
     fields: {
       ref: {
         label: "認証情報の参照名",
@@ -525,6 +525,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "読み取り位置を保持",
         help: "組織とマッピング（提供元アプリと名前）ごとに 1 つの実行だけが「はい」になります。次の同期は、その実行が確定した位置から始まります。古い記録を整理しても、この記録は削除されません。"
+      },
+      degraded_reason: {
+        label: "縮退の理由",
+        help: "同期が `degraded` で終わった理由。拒否した行の数、まだ書き込まれていない拒否行の数、またはソースの応答に何もなかった `paging.nextPath` を示します。ほかの状態では空です。この項目が追加される前に記録された実行でも空です。"
       },
       failure_reason: {
         label: "失敗理由",

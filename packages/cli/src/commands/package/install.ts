@@ -502,6 +502,8 @@ export default class PackageInstall extends Command {
           printError("Upgrade stopped — it would change what this system's access choices cover");
           console.log('');
           for (const finding of findings) console.log(`  • ${finding.describe ?? JSON.stringify(finding)}`);
+          // Beside the findings: what the upgrade does that no token is asked for.
+          printInstallAdvisories(details.advisories);
           console.log('');
           console.log('  Review each finding. To upgrade anyway, confirm exactly these findings:');
           console.log(`    ${retry} --confirm-access-upgrade ${details.findingSet}`);
@@ -518,6 +520,7 @@ export default class PackageInstall extends Command {
           const { headline, lines } = renderSchemaUpgradeRefusal(refusal, retry);
           printError(headline);
           for (const line of lines) console.log(line);
+          printInstallAdvisories(details.advisories);
           this.exit(1);
           return;
         }

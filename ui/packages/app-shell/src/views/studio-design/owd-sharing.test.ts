@@ -2,16 +2,33 @@
 
 import { describe, it, expect } from 'vitest';
 import { CONTROLLED_BY_PARENT_MASTER_INVALID, ObjectSchema } from '@objectstack/spec/data';
-import { CBP_REFUSAL_KEYS, OWD_MODELS, cbpMasterRefusal, deriveMasterObject, requireCbpMasterDetails } from './owd-sharing';
+import { CBP_REFUSAL_KEYS, OWD_MODELS, cbpMasterRefusal, deriveMasterObject, owdEditOptions, owdSeeOptions, requireCbpMasterDetails } from './owd-sharing';
 
 describe('owd-sharing — canonical values (ADR-0090 D4)', () => {
-  it('offers exactly the four canonical models', () => {
+  it('knows exactly the canonical models', () => {
     expect([...OWD_MODELS]).toEqual([
       'private',
+      'company_read',
+      'company_read_write',
       'public_read',
+      'public_read_company_write',
       'public_read_write',
       'controlled_by_parent',
     ]);
+  });
+
+  it('a pick on the first dial keeps who can edit, unless it passes who can see', () => {
+    const say = (key: string) => key.slice('engine.studio.settings.'.length);
+    const all = ['owner', 'company', 'everyone'] as const;
+    const see = (value: string) => owdSeeOptions(value, all, say).map((o) => o.value);
+    expect(see('company_read_write')).toEqual(['private', 'company_read_write', 'public_read_company_write']);
+    expect(see('public_read_write')).toEqual(['private', 'company_read_write', 'public_read_write']);
+    expect(see('')).toEqual(['private', 'company_read', 'public_read']);
+    expect(owdEditOptions('company_read_write', all, say)).toEqual([
+      { value: 'company_read', label: 'whoOwner' },
+      { value: 'company_read_write', label: 'whoCompany' },
+    ]);
+    expect(owdEditOptions('controlled_by_parent', all, say)).toEqual([]);
   });
 });
 

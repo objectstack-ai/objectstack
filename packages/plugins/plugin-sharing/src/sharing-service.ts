@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { heldReads } from './held-request-reads.js';
 import type {
   AuthoredRowWriteOperation,
   AuthoredRowWriteVerdict,
@@ -1746,6 +1747,11 @@ export class SharingService implements ISharingService {
    * a lookup by record id (`undefined` for a record the read did not return).
    * A chunk of one reads by the by-id gate's own `where` and takes the row it
    * gets, as that gate always did.
+   *
+   * [#46525] Inside one inbound request the same question, columns included, is
+   * answered from the first read until the object is written: every line saved
+   * under one parent asks about that parent (`held-request-reads.ts`). ⛔ Only
+   * this gate's own reads are held so; nothing a caller is answered comes from them.
    */
   private async readWriteVerdictRows(
     object: string,
@@ -1753,7 +1759,7 @@ export class SharingService implements ISharingService {
     fields: string[],
   ): Promise<(recordId: string) => Record<string, unknown> | undefined> {
     const single = recordIds.length === 1;
-    const rows = await this.engine.find(object, {
+    const rows = await heldReads(this.engine, 'writeVerdict').find(object, {
       where: single ? { id: recordIds[0] } : { id: { $in: [...recordIds] } },
       fields,
       limit: recordIds.length,

@@ -554,7 +554,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Record-ownership model. Absent resolves to user.",
         options: {
           user: "User — reassignable owner_id plus owning_company_id",
-          business_unit: "Business unit — no owner_id",
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }
@@ -572,7 +571,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).",
         options: {
           private: "Private — owner only",
+          company_read: "Own company read — own company reads, owner writes",
+          company_read_write: "Own company read/write — own company reads and writes",
           public_read: "Public read — everyone reads, owner writes",
+          public_read_company_write: "Public read, own company write — everyone reads, own company writes",
           public_read_write: "Public read/write — everyone reads and writes",
           controlled_by_parent: "Controlled by parent — derived from the master record"
         }
@@ -3497,6 +3499,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Descending"
         }
       },
+      hideSubtotals: {
+        label: "Hide Subtotals",
+        helpText: "In a summary report with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping. Useful when the further groupings only describe the first one."
+      },
       hideZeroRows: {
         label: "Hide Zero Rows",
         helpText: "Leave out the rows whose every number is 0. Totals stay the same."
@@ -3547,6 +3553,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Sort Order"
+      },
+      "blocks.hideSubtotals": {
+        label: "Hide Subtotals",
+        helpText: "In a summary block with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping."
       },
       "blocks.hideZeroRows": {
         label: "Hide Zero Rows",
@@ -5317,7 +5327,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Secret name",
-        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as a server environment variable of that name that the operator lists."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay public key name",

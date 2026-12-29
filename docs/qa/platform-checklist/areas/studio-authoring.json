@@ -281,7 +281,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a runtime-authored object in a writable package to bind views to (e.g. repair_asset from studio-authoring.object-designer-roundtrip), so no shipped showcase view is mutated. The object must declare a `sharingModel`, one of private, public_read, public_read_write or controlled_by_parent (packages/spec/src/data/object.zod.ts; controlled_by_parent also needs a master_detail parent; any other value, such as read_write, answers 422, QA run #27441): its draft PUT answers 200 without one, but publish refuses it (security-owd-unset, error tier — packages/lint/src/validate-security-posture.ts), so an object authored without it never goes live (QA run #24571)",
+          "a runtime-authored object in a writable package to bind views to (e.g. repair_asset from studio-authoring.object-designer-roundtrip), so no shipped showcase view is mutated. The object must declare a `sharingModel`, one of private, company_read, company_read_write, public_read, public_read_company_write, public_read_write or controlled_by_parent (packages/spec/src/data/object.zod.ts; controlled_by_parent also needs a master_detail parent; any other value, such as read_write, answers 422, QA run #27441): its draft PUT answers 200 without one, but publish refuses it (security-owd-unset, error tier — packages/lint/src/validate-security-posture.ts), so an object authored without it never goes live (QA run #24571)",
           "the object must hold NO stored view container yet — a fresh scratch object is safest. A second container whose expansion serves names an existing container already serves (e.g. OBJECT.default) is refused 400 VALIDATION_ERROR naming the other owner (packages/metadata-protocol/src/protocol.ts, viewContainerNameCollisionRefusal), and that refusal reads like a failed draft door (QA run #26715 met it). If the object already has one, edit that container (add the views as its members) rather than authoring a second"
         ]
       },
@@ -4860,7 +4860,7 @@
       ],
       "variants": [
         "object.managedBy 'append-only' → POST to the data API refused 403 (engine-owned), DELETE refused",
-        "object.ownership 'org' / 'business_unit' → created rows carry no owner_id and no owning_business_unit_id",
+        "object.ownership 'org' → created rows carry no owner_id; 'business_unit' (retired, ADR-0117) → refused 422 INVALID_METADATA at the draft save and at the active save",
         "object.systemFields { audit: false } / { tenant: false } → no created_by / updated_by columns / no organization_id",
         "object.datasource showcase_external + object.external { remoteName, writable: false } → reads return the remote rows; a POST is refused 403 EXTERNAL_WRITE_FORBIDDEN; an unknown datasource id is refused 422 INVALID_METADATA at datasource, at the draft save and at the active save (a publish of such a draft cannot be staged, because the draft save already refuses it)",
         "object.attachedOnRead → an action visible predicate reading the attachment publishes; one reading an undeclared attachment key is refused at publish",

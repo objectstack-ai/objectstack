@@ -30,6 +30,8 @@
  * | approval-approver-cross-org-unsupported    | error    | ADR-0105 D9 targeting      |
  * | approval-approver-platform-admin-authored  | error    | save door only (see below) |
  * | approval-detail-editable-while-pending     | warning  | detail-row lock follows master_detail only |
+ * | approval-exclude-field-unknown             | error    | excludeUsersInFields names no stored field (#46497) |
+ * | approval-exclude-field-not-a-user          | warning  | excludeUsersInFields names a field that holds no user (#46497) |
  *
  * The first two are mutually exclusive by construction — a bad *value* wins,
  * because its fix (`position`) differs from the deprecation's fix
@@ -56,7 +58,8 @@ import { BUILTIN_MEMBERSHIP_ROLES } from '@objectstack/spec';
 import { fieldGroupsPlaceRelationship, isBodyTableRelationship } from '@objectstack/spec/data';
 import { collectCelRootIdentifiers } from '@objectstack/formula';
 import { flowDisplayLabel, flowNodeLabel, walkFlowNodes } from './flow-walk.js';
-import { recordsOf, servedFieldGroupsByObject } from './object-graph.js';
+import { indexServedObjectGraph, recordsOf, servedFieldGroupsByObject, suggestName } from './object-graph.js';
+import { unprovisionedAnchorFix, unprovisionedAnchorVerdict, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import type { UserTextParams } from './finding-user-text.js';
 
 export const APPROVAL_APPROVER_NOT_MEMBERSHIP_TIER = 'approval-approver-not-membership-tier';
@@ -71,6 +74,10 @@ export const APPROVAL_EXPRESSION_NO_EMPTY_POLICY = 'approval-expression-no-empty
 export const APPROVAL_DECISION_OUTPUTS_RESERVED = 'approval-decision-outputs-reserved';
 export const APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED = 'approval-approver-cross-org-unsupported';
 export const APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED = 'approval-approver-platform-admin-authored';
+/** [#46497] `excludeUsersInFields` names a field the record does not have: the approval node would refuse to open. */
+export const APPROVAL_EXCLUDE_FIELD_UNKNOWN = 'approval-exclude-field-unknown';
+/** [#46497] `excludeUsersInFields` names a field that holds something other than users, so it keeps nobody out. */
+export const APPROVAL_EXCLUDE_FIELD_NOT_A_USER = 'approval-exclude-field-not-a-user';
 
 /**
  * The rule id of an approval whose record shows a detail table the approval
@@ -455,6 +462,8 @@ export function validateApprovalApprovers(
   // evidence — a per-node re-read would let two identical nodes disagree.
   const managerChainWired = stackWiresManagerChain(stack);
   const objects = recordsOf(stack.objects);
+  // [#46497] The fields the served objects have, read once and only where a step names some of them.
+  let servedFields: ReturnType<typeof indexServedObjectGraph> | undefined;
 
   for (let fi = 0; fi < flows.length; fi++) {
     const flow = flows[fi];
@@ -500,6 +509,52 @@ export function validateApprovalApprovers(
               hint:
                 `Make ${child}.${field} a master_detail field so its rows lock with the ${objectName} record, or ` +
                 `take the ${child} table out of the ${objectName} record body if its rows may change during approval.`,
+            });
+          }
+        }
+      }
+
+      // [#46497] The fields that name whom the step keeps from approving. An
+      // object the stack does not hold is not judged: its fields are not here.
+      const excludeFields = Array.isArray(cfg.excludeUsersInFields) ? (cfg.excludeUsersInFields as unknown[]) : [];
+      if (excludeFields.length) {
+        const objectName = flowStartObjectName(flow as AnyRec);
+        const served = objectName ? (servedFields ??= indexServedObjectGraph(stack)).get(objectName) : undefined;
+        const unprovisioned = served
+          ? unprovisionedInjectedColumnsFor(objects.find((o) => o.name === objectName))
+          : new Set<string>();
+        for (let xi = 0; served && xi < excludeFields.length; xi++) {
+          const field = excludeFields[xi];
+          if (typeof field !== 'string' || field === '') continue; // the schema's own refusal
+          const path = `${nodePath}.config.excludeUsersInFields[${xi}]`;
+          const def = served.fields.get(field) ?? served.injected.get(field);
+          if (!def || unprovisioned.has(field)) {
+            findings.push({
+              severity: 'error',
+              rule: APPROVAL_EXCLUDE_FIELD_UNKNOWN,
+              where,
+              path,
+              message: def
+                ? `excludeUsersInFields names '${field}', and ${unprovisionedAnchorVerdict(objectName!, field)}, so it ` +
+                  `never holds anybody and keeps nobody from approving`
+                : `excludeUsersInFields names '${field}', which is not a field of '${objectName}', so the approval node ` +
+                  `refuses to open: who it keeps from approving is not known.` +
+                  suggestName(field, [...served.names, ...served.injected.keys()]),
+              hint: def
+                ? unprovisionedAnchorFix(objectName!, field)
+                : `Name a user field of '${objectName}' itself; a path into a related record is not read`,
+            });
+          } else if (def.type !== undefined && def.reference !== 'sys_user') {
+            findings.push({
+              severity: 'warning',
+              rule: APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
+              where,
+              path,
+              message:
+                `excludeUsersInFields names '${objectName}.${field}', a ${def.type} field that does not point at users: ` +
+                `a value that is no user's id or email keeps nobody from approving`,
+              hint: `Name a field of type 'user', or a lookup to sys_user such as created_by`,
+              userTextParams: { flow: flowLabel, node: nodeLabel, field },
             });
           }
         }

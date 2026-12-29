@@ -116,7 +116,7 @@
       "title": "os dev boots to healthy with a loginable seeded admin, honest DB selection, reported port shifts, and a staleness warning",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "cli",
       "personas": ["operator (local shell)"],
@@ -138,7 +138,8 @@
         "run once with NONE of --database/--fresh/env-db set, OS_HOME unset, and no config-declared default datasource, and record the printed Database line (must be the project-anchored UNIFIED default file:<cwd>/.objectstack/data/objectstack.db). An exported OS_HOME is the state directory, read before the project root (packages/runtime/src/resolve-project-database.ts, resolveDatabaseStateDir), so with it set the line reads file:$OS_HOME/data/objectstack.db: the clause's state-dir default holding, not a FAIL; then run with `--fresh` and record the '🧪 Fresh OS_HOME' tempdir line (its DB is the SAME unified filename under the ephemeral home) and its deletion on exit",
         "legacy compat-read: in a scratch project whose .objectstack/data holds a legacy dev.db and NO objectstack.db, boot with nothing chosen and capture both the Database line (must resolve to the legacy file — never a fresh empty objectstack.db beside it) and the one loud notice line naming that file and how to converge on the unified name",
         "capture `echo $?` after every terminated invocation, against the expected codes: Ctrl-C/SIGINT ends a plain `os dev` with its serve child's exit code — 0 on a clean shutdown (the parent follows `code ?? 0`, packages/cli/src/utils/dev-restart.ts#ServeRestartCoordinator); a `--fresh` run's own SIGINT handler deletes the tempdir and exits 130 (SIGTERM 143, read by signalling the `os dev` pid itself: the handlers sit on that process, packages/cli/src/commands/dev.ts, and a process-group SIGTERM also kills the wrapping shell, so its `echo $?` never prints); the no-config case of steps[3] exits 1",
-        "config-declared default datasource tier, for acceptance[2] (first replayed live by QA run #32953, whose scratch project resolved node_modules through a symlink to the showcase's): in your own scratch project (fixtures.requires[1]), declare a NAMED sqlite datasource with a relative config.filename, e.g. `{ name: 'qa_home', driver: 'sqlite', config: { filename: '.objectstack/data/qa_home.db' } }` (the shape of the showcase's showcase-external.datasource.ts without its external block), plus a datasourceMapping rule `{ default: true, datasource: 'qa_home' }`, with every object declaring sharingModel (variants[6]). This tier reads the compiled dist/objectstack.json: `os dev` compiles it at boot by default (#26130), and `os build` first works as well. Boot with NONE of --database, --fresh, OS_DATABASE_URL, DATABASE_URL or TURSO_DATABASE_URL set, and record the Database line: it must name file: plus that filename resolved against the project root, never .objectstack/data/objectstack.db (packages/runtime/src/resolve-project-database.ts#readConfigDeclaredDefault, the rung after the explicit URL and the environment). If the boot cannot be staged, record this variant blocked(fixture) with the reason"
+        "config-declared default datasource tier, for acceptance[2] (first replayed live by QA run #32953, whose scratch project resolved node_modules through a symlink to the showcase's): in your own scratch project (fixtures.requires[1]), declare a NAMED sqlite datasource with a relative config.filename, e.g. `{ name: 'qa_home', driver: 'sqlite', config: { filename: '.objectstack/data/qa_home.db' } }` (the shape of the showcase's showcase-external.datasource.ts without its external block), plus a datasourceMapping rule `{ default: true, datasource: 'qa_home' }`, with every object declaring sharingModel (variants[6]). This tier reads the compiled dist/objectstack.json: `os dev` compiles it at boot by default (#26130), and `os build` first works as well. Boot with NONE of --database, --fresh, OS_DATABASE_URL, DATABASE_URL or TURSO_DATABASE_URL set, and record the Database line: it must name file: plus that filename resolved against the project root, never .objectstack/data/objectstack.db (packages/runtime/src/resolve-project-database.ts#readConfigDeclaredDefault, the rung after the explicit URL and the environment). If the boot cannot be staged, record this variant blocked(fixture) with the reason",
+        "a database named BESIDE a declared default, for acceptance[8]: in steps[9]'s scratch project add a second sqlite datasource `qa_side` with the mapping rule `{ objectPattern: '<one of the objects>', datasource: 'qa_side' }` ahead of the default rule, and delete the project's database files. Boot `os dev -d file:/tmp/<run>/named.db`, then once more over fresh files with OS_DATABASE_URL naming it instead; list the tables of the named file, of qa_home and of qa_side after each. Then with the server DOWN, remove a field from an object the default rule covers, add that column by hand to that object's table in both the named file and a qa_home provisioned by a boot that names no database, run `os build`, and run `os migrate apply --allow-destructive --yes --json --database-url file:/tmp/<run>/named.db`. Last, replace the rules by `{ objectPattern: '*', datasource: 'qa_home' }` alone, rebuild, and boot `os dev -d` at a file that does not exist yet"
       ],
       "acceptance": [
         {
@@ -188,6 +189,12 @@
           "oracle": "screenshot",
           "verify": "after steps[1]'s health 200, open /_console/: it renders the console's login page, confirmed by a screenshot before any DOM read (RUNNER rule 1). It needs a BUILT Console (fixtures.requires[2]); on an unbuilt tree /_console/ answers 503 text/plain 'The ObjectStack Console is not built, so this server has no Console to serve at /_console/.', and this clause is recorded blocked(environment), never a FAIL",
           "evidence": "console screenshot"
+        },
+        {
+          "clause": "a database named by --database, --database-url or OS_DATABASE_URL beside a config-declared default datasource is the one the command works on: the tables, the records and the migrations of every object the default rule covers go there and none to the declared datasource, an object mapped by name keeps its own datasource, and a mapping that leaves the named database no object stops the command before it writes",
+          "oracle": "log",
+          "verify": "steps[10]: after each boot the named file holds the app's and the platform's tables and qa_home does not exist (or is unchanged), while qa_side holds only the object its rule names; the boot log carries ONE warning that names 'qa_home' as replaced; the destructive apply drops the column in the named file and the qa_home copy still has it; the last boot exits non-zero with 'would hold none of this project's objects' and leaves no table in either database. No line prints a URL with its password",
+          "evidence": "table listings of the three files per boot, the boot warning line, the two column listings after the apply, and the refusal with its exit code"
         }
       ],
       "negative": [
@@ -258,6 +265,12 @@
           "date": "2026-11-14",
           "change": "steps[5], steps[6], steps[8] and steps[9] re-pointed (stale and under-specified, card #33330, row 27 of the #32908 close-out ledger; QA run #32953 runner R6 comment 6840067290 and QA run #33087 comment 6850382730 on #32908). steps[9] no longer says not yet replayed live: #32953 replayed it. steps[5]: B takes requested+1 when only A holds the port, since HonoHttpServer.listen (packages/plugins/plugin-hono-server/src/adapter.ts) walks upward from the requested port, so the leg holds two ports. steps[6]: the nothing-chosen leg runs with OS_HOME unset, because resolveDatabaseStateDir (packages/runtime/src/resolve-project-database.ts) reads OS_HOME before the project root, as #33087 measured (file:$OS_HOME/data/objectstack.db). steps[8]: SIGTERM 143 is read by signalling the os dev pid, which holds the --fresh handlers (packages/cli/src/commands/dev.ts exits 130 on SIGINT and 143 on SIGTERM). No clause changed. Read from source at base 87330e89, not driven live",
           "ref": "#33330"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-28",
+          "change": "steps[10] and acceptance[8] added: an explicit URL beside a config-declared default datasource. The boot named the URL and kept the tables, the records and the destructive migrations in the declared datasource; the DB-selection clause (acceptance[2]) judges the printed line alone, so it could not see that. No other clause changed",
+          "ref": "#46604"
         }
       ]
     },

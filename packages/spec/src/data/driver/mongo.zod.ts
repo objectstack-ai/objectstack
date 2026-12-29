@@ -101,7 +101,7 @@ export const MongoConfigSchema = lazySchema(() => strictObject(
     .describe('Host address').meta({ title: 'Host' }),
 
   /** Port. Used only when `url` is absent. */
-  port: z.number().int().default(27017).describe('Port number').meta({ title: 'Port' }),
+  port: z.number().int().min(1).max(65535).default(27017).describe('Port number').meta({ title: 'Port' }),
 
   /** Authentication user. Used only when `url` is absent. Placeholder-free since #8336. */
   username: placeholderFree(z.string(), 'username').optional()

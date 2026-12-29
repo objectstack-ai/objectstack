@@ -13,11 +13,12 @@ import {
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
 
-// [#22161] Each finding of the four ids is one verdict sentence; the reasoning
+// [#22161] Each finding of the ids of this rule is one verdict sentence; the reasoning
 // it used to carry is the id's `os explain` entry. Every call below records
 // what it fired, and the last cases in this file hold each recorded verdict to
 // one line of at most 200 characters — so the pin covers every firing variant
@@ -28,6 +29,7 @@ const SHARING_RULE_IDS: readonly string[] = [
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 ];
 const fired: Array<{ rule: string; message: string; hint: string }> = [];
 const validateSharingRuleEnforceability: typeof validateSharingRuleEnforceabilityUnrecorded = (...args) => {
@@ -316,6 +318,46 @@ const anchoredOn = (owd: unknown, extra: Record<string, unknown> = {}) => ({
       condition: 'record.amount > 100000',
     },
   ],
+});
+
+describe('a rule within the record\'s company needs records that have one', () => {
+  const within = (extra: Record<string, unknown> = {}, sharedWith: Record<string, unknown> = {}) => {
+    const stack = anchoredOn('private', extra);
+    Object.assign(stack.sharingRules[0].sharedWith, { withinRecordCompany: true, ...sharedWith });
+    return stack;
+  };
+
+  it.each([
+    ['org', { ownership: 'org' }], ['business_unit', { ownership: 'business_unit' }], ['none', { ownership: 'none' }],
+  ])('advises on an object of `ownership: %s`, whose records carry no company', (_, extra) => {
+    const findings = validateSharingRuleEnforceability(within(extra));
+    expect(findings.map(({ severity, rule, path }) => ({ severity, rule, path }))).toEqual([{
+      severity: 'warning', rule: SHARING_RULE_OBJECT_WITHOUT_COMPANY, path: 'sharingRules[0].sharedWith.withinRecordCompany',
+    }]);
+    expect(findings[0]!.hint.length).toBeLessThanOrEqual(200);
+    expect(explanationOf(SHARING_RULE_OBJECT_WITHOUT_COMPANY)).toContain('owning_company_id');
+  });
+
+  it('stays silent on an object with an owning person, without the option, and on an object it cannot see', () => {
+    expect(ids(within())).toEqual([]);
+    expect(ids(within({ ownership: 'user' }))).toEqual([]);
+    expect(ids(within({ ownership: 'org' }, { withinRecordCompany: false }))).toEqual([]);
+    expect(ids({ ...within({ ownership: 'org' }), objects: [] })).toEqual([]);
+  });
+
+  it('beside a default visibility: own company leaves the rule work to do, open to everybody leaves it none', () => {
+    const beside = (sharingModel: string, extra: Record<string, unknown> = {}) => {
+      const stack = within(extra);
+      Object.assign(stack.objects[0]!, { sharingModel });
+      return ids(stack);
+    };
+    // Own company opens the record to the company's members; the rule adds the holders, those above the company too.
+    for (const model of ['company_read', 'company_read_write', 'public_read_company_write']) expect(beside(model), model).toEqual([]);
+    // One finding each for two different faults, and both where both are there.
+    expect(beside('public_read_write')).toEqual([SHARING_RULE_OBJECT_NOT_SHAREABLE]);
+    expect(beside('company_read', { ownership: 'org' })).toEqual([SHARING_RULE_OBJECT_WITHOUT_COMPANY]);
+    expect(beside('public_read_write', { ownership: 'org' })).toEqual([SHARING_RULE_OBJECT_NOT_SHAREABLE, SHARING_RULE_OBJECT_WITHOUT_COMPANY]);
+  });
 });
 
 describe('validateSharingRuleEnforceability — an anchor no gate would consult goes RED', () => {
@@ -641,7 +683,7 @@ describe('validateSharingRuleEnforceability — an unreadable master carrier is 
   });
 });
 
-describe('[#22161] one-line verdicts — the four ids', () => {
+describe('[#22161] one-line verdicts — the ids of this rule', () => {
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     // The coverage control first: each id fired at least once, so the shape
     // assertion below cannot pass over an empty record.
@@ -658,9 +700,10 @@ describe('[#22161] one-line verdicts — the four ids', () => {
     [SHARING_RULE_RUNTIME_VARIABLE_CONDITION]: ['MATERIALISED', 'no "current user"', 'the rule is SKIPPED'],
     [SHARING_RULE_OBJECT_NOT_SHAREABLE]: ['WIDENS', 'ADR-0090 D1', '`assertNotInertGrant`', 'consulted only for an external member', 'restriction that does not exist'],
     [SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT]: ['ADR-0055', 'no shares to widen', '`assertNotInertGrant`', 'whatever the MASTER grants them'],
+    [SHARING_RULE_OBJECT_WITHOUT_COMPANY]: ['owning_company_id', 'has an owning person', 'changes nothing'],
   };
 
-  it('covers exactly the four ids', () => {
+  it('covers exactly the ids of this rule', () => {
     expect(Object.keys(MOVED).sort()).toEqual([...SHARING_RULE_IDS].sort());
   });
 

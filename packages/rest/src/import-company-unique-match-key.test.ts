@@ -1,13 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0120, note of 2026-12-27 under D1] `unique: 'company'` does not identify
- * one record: each company may hold the value once. An update or upsert import
- * whose key is such a field, or exactly such an index, is refused at the door
- * with `400 INVALID_REQUEST` before any row, on the dry run and the commit
- * alike: matched by the number alone, a file of one company would rewrite the
- * record of another. A key that names the company, or anything else beside the
- * number, is taken, and so is every key where the scope is a wider one.
+ * [#44091, ADR-0120, note of 2026-12-27 under D1] `unique: 'company'` does not
+ * identify one record: each company may hold the value once. An update or upsert
+ * import whose key is such a field, or exactly such an index, therefore finds the
+ * record of the row's own company, on the dry run and the commit alike; a file of
+ * one company never rewrites the record of another. A key that names the company,
+ * or anything else beside the number, matches by what it names, and so does every
+ * key where the scope is a wider one.
+ *
+ * Which company a row gets is `packages/qa/dogfood/test/import-match-in-company-44091.dogfood.test.ts`.
  *
  * Through the real `POST /data/:object/import` route over better-sqlite3.
  */
@@ -88,22 +90,26 @@ async function boot(object: ReturnType<typeof bill>) {
 
 const rows = [{ code: 'B-1', series: 'S', title: 'new' }];
 
-describe("an import does not match by a key that is unique: 'company'", () => {
+describe("an import by a key that is unique: 'company'", () => {
   it.each([
-    ['a field', bill('company'), ['code'], '"code"'],
-    ['an index', bill(undefined, [{ fields: ['series', 'code'], unique: 'company' }]), ['code', 'series'], '"code" + "series"'],
-    ['one of ordered key sets', bill('company'), [['title'], ['code']], '"code"'],
-  ])('%s: refused before any row, on the dry run and the commit', async (_, object, matchFields, named) => {
+    ['a field', bill('company'), ['code']],
+    ['an index', bill(undefined, [{ fields: ['series', 'code'], unique: 'company' }]), ['code', 'series']],
+    ['one of ordered key sets', bill('company'), [['title'], ['code']]],
+  ])('%s: a row finds the record of its own company, on the dry run and the commit', async (_, object, matchFields) => {
     const { importInto, titles } = await boot(object);
-    for (const writeMode of ['update', 'upsert']) {
-      for (const dryRun of [true, false]) {
-        const res = await importInto({ writeMode, matchFields, dryRun, rows });
-        expect(res.status).toBe(400);
-        expect(res.body.code ?? res.body.error?.code).toBe('INVALID_REQUEST');
-        expect(JSON.stringify(res.body)).toContain(JSON.stringify(`matchFields matches by ${named}, which is unique inside each company only`).slice(1, -1));
-      }
+    const own = [CO, 'code', 'series', ...(Array.isArray(matchFields[0]) ? [] : ['title'])];
+    const file = [
+      { [CO]: 'North', code: 'B-1', series: 'S', title: 'new' },
+      // B-1 is North's and B-2 South's: no record of the row's company, and none without a company.
+      { [CO]: 'South', code: 'B-1', series: 'S', title: 'new' },
+      { code: 'B-2', series: 'S', title: 'new' },
+    ].map((row) => Object.fromEntries(Object.entries(row).filter(([f]) => own.includes(f))));
+    for (const dryRun of [true, false]) {
+      const res = await importInto({ writeMode: 'update', matchFields, dryRun, rows: file });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.results.map((r: any) => r.action)).toEqual(['updated', 'skipped', 'skipped']);
     }
-    expect(await titles()).toEqual({ a1: 'old', b2: 'old' });
+    expect(await titles()).toEqual({ a1: own.includes('title') ? 'new' : 'old', b2: 'old' });
   });
 
   it('a key that names the company too updates the record of that company, and leaves the other one', async () => {
@@ -137,7 +143,7 @@ describe("an import does not match by a key that is unique: 'company'", () => {
     }
   });
 
-  it('an insert import matches nothing and is not judged', async () => {
+  it('an insert import matches nothing', async () => {
     const { importInto, titles } = await boot(bill('company'));
     const res = await importInto({ writeMode: 'insert', rows: [{ code: 'B-3', title: 'new' }] });
     expect(res.status).toBe(200);

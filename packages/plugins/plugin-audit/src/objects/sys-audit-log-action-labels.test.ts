@@ -52,6 +52,8 @@ describe('sys_audit_log.action option labels', () => {
       'identity_unlinked',
       // A new value, added writer-first (recycle-bin purge and empty); no existing value moved.
       'purge',
+      // #46318: a new value, added writer-first; no existing value moved.
+      'download',
     ]);
   });
 

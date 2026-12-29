@@ -5,6 +5,7 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import { optionLabelCriteriaRefusal, sameCriteria, type OptionLabelSchemaSource } from './rule-criteria-option-label.js';
+import { WITHIN_RECORD_COMPANY_POSITION_ONLY } from './position-company-holders.js';
 import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
 import type { SharingEngine, SharingService } from './sharing-service.js';
 import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
@@ -622,7 +623,8 @@ export function bindRuleCriteriaGuard(
  * [ADR-0170 D3] `rules` adds the refusal of a rule for a business unit on an object
  * whose storage cannot match a person to one, its pass's own verdict again. It is
  * judged on the object and the kind of recipient the write leaves, and only when
- * the write changes one of the two.
+ * the write changes one of the two. A rule that takes its unit from the record is
+ * left to {@link bindRuleReferenceGuard}, whose verdict on it is whole (ADR-0172 D5).
  */
 export function bindRuleObjectEnforcementGuard(
   engine: MinimalEngine,
@@ -650,6 +652,7 @@ export function bindRuleObjectEnforcementGuard(
       recipient_type: data.recipient_type ?? previous?.recipient_type,
       recipient_expand_as: data.recipient_expand_as === undefined ? previous?.recipient_expand_as as string | undefined : data.recipient_expand_as,
     };
+    if (left.recipient_expand_as) return;
     if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type
       && (previous.recipient_expand_as || null) === (left.recipient_expand_as || null))) return;
     const refusal = rules?.unitRuleRefusal(left);
@@ -750,6 +753,10 @@ export function bindRuleRecipientGuard(
  * {@link bindRuleRecipientGuard}'s. The refusal is `VALIDATION_FAILED` (400)
  * under the column it is about.
  *
+ * [ADR-0117 D6] The same for "only within the record's company" beside any
+ * recipient but a position. A write that turns the rule to another kind of
+ * recipient and says nothing about the option turns it off with it.
+ *
  * Judged on the row the write leaves: a column the write does not send, or
  * sends as `undefined`, keeps its stored value, and the organization is the
  * write's, else the stored row's, else the caller's active one, as the
@@ -760,6 +767,7 @@ export function bindRuleRecipientGuard(
 export function bindRuleReferenceGuard(
   engine: MinimalEngine & SharingEngine,
   sharing: Pick<SharingService, 'organizationScopeRequired'>,
+  rules: Pick<SharingRuleService, 'recordUnitRuleRefusal'>,
 ): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') {
@@ -774,10 +782,19 @@ export function bindRuleReferenceGuard(
       : undefined;
     const sent = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
     const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+    const leaves = { ...previous, ...sent };
+    const turnedOn = (value: unknown) => value === true || value === 1 || value === 'true';
+    if (turnedOn(leaves.within_record_company) && leaves.recipient_type !== 'position') {
+      if (turnedOn(sent.within_record_company)) {
+        const message = `Sharing rule refused: ${WITHIN_RECORD_COMPANY_POSITION_ONLY}`;
+        throw validationFailure(message, [{ field: 'within_record_company', code: 'invalid_value', message }]);
+      }
+      data.within_record_company = false;
+    }
     const supplied = present(sent.organization_id);
     const organizationId = supplied ?? present(previous?.organization_id) ?? present(ctx?.session?.organizationId);
     const refusal = await ruleReferenceRefusal(
-      { engine, walled: sharing.organizationScopeRequired() },
+      { engine, walled: sharing.organizationScopeRequired(), recordUnitRefusal: (rule) => rules.recordUnitRuleRefusal(rule) },
       { ...storedRuleReferences({ ...previous, ...sent }), organizationId },
       // Only an organization the write supplies moves the rule: one read off the caller, for a stored row that
       // carries none, is where the rule is judged and not a change.

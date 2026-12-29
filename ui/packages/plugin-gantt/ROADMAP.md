@@ -3,7 +3,7 @@
 > **Status:** Planned. Gap analysis done (June 2026) against [SVAR React Gantt](https://github.com/svar-widgets/react-gantt).
 > Current `@object-ui/plugin-gantt` is a draggable day-scale bar chart; it lacks the project-management
 > semantics (dependencies, hierarchy, milestones, real time scales) that define a Gantt chart.
-> SVAR core is GPLv3 — feature reference only, no code reuse (we are MIT).
+> SVAR core is GPLv3 — feature reference only, no code reuse (we are Apache-2.0).
 >
 > Tracked from the repository [ROADMAP.md](https://github.com/objectstack-ai/objectstack/blob/main/ROADMAP.md).
 

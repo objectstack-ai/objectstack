@@ -16,6 +16,7 @@ import {
   Badge,
   ObjectIconTile,
 } from '@object-ui/components';
+import { isServerPath } from '@object-ui/core';
 import {
   Search,
   Database,
@@ -35,8 +36,9 @@ import { getIcon } from '../utils/getIcon.js';
 import { NavTargetLink, resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
 import { useAuth } from '@object-ui/auth';
-import type { NavigationItem } from '@object-ui/types';
-import { navEntriesShownToMember, useNavMemberGates } from '../hooks/useNavMemberGates.js';
+import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
+import { navEntryAreaState, navEntryId, navEntryPath, useShownNavEntries } from '../hooks/useShownNavEntries.js';
+import { useAreaLabel } from '../layout/MenuAppAreas.js';
 
 interface SearchResult {
   id: string;
@@ -44,19 +46,10 @@ interface SearchResult {
   href: string;
   type: 'object' | 'dashboard' | 'page' | 'report' | 'component' | 'doc' | 'url';
   description?: string;
-}
-
-/** Flatten nested navigation groups into a flat list of leaf items */
-function flattenNavigation(items: any[]): any[] {
-  const result: any[] = [];
-  for (const item of items) {
-    if (item.type === 'group' && item.children) {
-      result.push(...flattenNavigation(item.children));
-    } else {
-      result.push(item);
-    }
-  }
-  return result;
+  /** The area and the groups the entry sits in, where the menus name areas. */
+  path: string;
+  /** For the router's link: the entry opens in its area (`navEntryAreaState`), as the palette's row does. */
+  link?: { state: object };
 }
 
 const TYPE_ICONS: Record<string, React.ElementType> = {
@@ -94,39 +87,28 @@ export function SearchResultsPage() {
   // else its target's machine name (objectui#9868).
   const targetLabel = useNavTargetLabel();
 
-  // The app's navigation as the sidebar shows it to this member: the sidebar's
-  // own gates (`useNavMemberGates`, the object-read prune and per entry its
-  // `visible`, `requiredPermissions` and runtime-capability gates), so an entry
-  // the app hides with `visible`, or that sits in a group whose `visible` is
-  // false, is neither listed here nor searched for records. Flattening the raw
-  // tree listed and linked every leaf the other surfaces hide. `visible` is a
-  // display rule: what the member may open is still judged where it is served.
-  // Memoised for cost only (ui AGENTS.md #10): every consumer below re-derives
-  // from the leaves' content, and the record search keys on the object names.
+  // The app's navigation as the sidebar shows it to this member, of every area
+  // it offers them: the ⌘K palette's own list (`useShownNavEntries`,
+  // objectstack#46559), so an entry the app hides with `visible`, or that sits
+  // in a group whose `visible` is false, is neither listed here nor searched
+  // for records. `visible` is a display rule: what the member may open is still
+  // judged where it is served.
   const gates = useNavMemberGates(activeApp ?? undefined);
-  const { evaluateVisibility, checkPermission, checkCapability, can, entryData } = gates;
-  const shownLeaves = useMemo(
-    () =>
-      flattenNavigation(
-        navEntriesShownToMember((activeApp?.navigation || []) as NavigationItem[], {
-          evaluateVisibility,
-          checkPermission,
-          checkCapability,
-          can,
-        }),
-      ),
-    [activeApp, evaluateVisibility, checkPermission, checkCapability, can],
-  );
+  const { entryData } = gates;
+  const { entries: shownEntries, objectNames: searchableObjectNames, searchesRecords } = useShownNavEntries(apps, activeApp, gates);
+  const areaLabel = useAreaLabel();
 
   // Build searchable items from navigation
-  const allItems = useMemo((): SearchResult[] => {
+  const listItems = (): SearchResult[] => {
     if (!activeApp) return [];
     const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData };
-    return shownLeaves.map((item: any) => {
+    return shownEntries.map((entry) => {
+      const { item } = entry;
       const { href } = resolveHref(item, baseUrl, templateContext);
+      const state = navEntryAreaState(entry);
 
       return {
-        id: item.id,
+        id: navEntryId(entry),
         // `resolveNavItemLabel`, not `item.label || item.objectName || …`: that
         // chain listed an unlabelled entry by its machine name even when its
         // target is labelled, and handed a keyed label object to `toLowerCase`.
@@ -136,21 +118,29 @@ export function SearchResultsPage() {
         href,
         type: item.type,
         description: item.description,
+        path: entry.area
+          ? navEntryPath(entry, areaLabel, (group) => resolveNavItemLabel(group, t, targetLabel, language)).map(({ label }) => label).join(' › ')
+          : '',
+        // A server path is a plain link, which takes no router state.
+        link: state && !isServerPath(href) ? { state } : undefined,
       };
     }).filter((item: SearchResult) => item.href !== '#');
-  }, [activeApp, shownLeaves, baseUrl, user?.id, entryData, t, targetLabel, language]);
+  };
+  const allItems = listItems();
 
   // Filter results
-  const results = useMemo(() => {
+  const filterItems = () => {
     if (!query.trim()) return allItems;
     const lower = query.toLowerCase();
     return allItems.filter(
       item =>
         item.label.toLowerCase().includes(lower) ||
         item.type.toLowerCase().includes(lower) ||
+        item.path.toLowerCase().includes(lower) ||
         (item.description && item.description.toLowerCase().includes(lower)),
     );
-  }, [allItems, query]);
+  };
+  const results = filterItems();
 
   const handleSearch = (value: string) => {
     setQuery(value);
@@ -158,24 +148,17 @@ export function SearchResultsPage() {
   };
 
   // Group results by type
-  const grouped = useMemo(() => {
-    const groups: Record<string, SearchResult[]> = {};
-    for (const r of results) {
-      (groups[r.type] ||= []).push(r);
-    }
-    return groups;
-  }, [results]);
+  const grouped: Record<string, SearchResult[]> = {};
+  for (const r of results) {
+    (grouped[r.type] ||= []).push(r);
+  }
 
   // Record search — the same global-search path the ⌘K palette uses
   // (`/api/v1/search` via `useRecordSearch`/`searchAll`), scoped to the app's
   // searchable nav objects so record links resolve within this app. This is
   // what makes the full-page search actually surface records, not just the
   // metadata nav items above (issue objectstack-ai/objectstack#3371 follow-up).
-  const searchableObjectNames = useMemo(() => {
-    return shownLeaves
-      .filter((i: any) => i.type === 'object' && typeof i.objectName === 'string')
-      .map((i: any) => i.objectName as string);
-  }, [shownLeaves]);
+  // Not at all where the app lists objects and this member is shown none of them.
 
   // A hit is labelled from the row as the viewer may read it: the hook removes
   // the fields this policy denies before the resolver reads it (objectui#10500).
@@ -185,7 +168,7 @@ export function SearchResultsPage() {
     objects,
     dataSource,
     objectNames: searchableObjectNames,
-    enabled: Boolean(dataSource) && query.trim().length >= 2,
+    enabled: searchesRecords && Boolean(dataSource) && query.trim().length >= 2,
     // The full page has room for more than the palette's terse list.
     topPerObject: 5,
     maxObjectsQueried: 12,
@@ -355,7 +338,7 @@ export function SearchResultsPage() {
                     const ItemIcon = TYPE_ICONS[item.type] || Database;
                     const itemBadgeKey = `search.badge${item.type.charAt(0).toUpperCase()}${item.type.slice(1)}`;
                     return (
-                    <NavTargetLink key={item.id} to={item.href} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <NavTargetLink key={item.id} to={item.href} {...item.link} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                       <Card className="hover:bg-accent/50 transition-colors cursor-pointer">
                         <CardContent className="flex items-center gap-3 p-3">
                           <div className={`flex h-8 w-8 items-center justify-center rounded ${TYPE_COLORS[item.type] || ''}`}>
@@ -363,6 +346,9 @@ export function SearchResultsPage() {
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium truncate">{item.label}</p>
+                            {item.path && (
+                              <p className="text-xs text-muted-foreground truncate" data-testid="search-result-path">{item.path}</p>
+                            )}
                             {item.description && (
                               <p className="text-xs text-muted-foreground truncate">{item.description}</p>
                             )}

@@ -126,10 +126,15 @@
  * field involved but only some ROWS of the linked object, the roll-up still
  * sums what every linked row gave. The rows are narrowed by the same two
  * row-policy sources as the child's below, read for the linked object, or by
- * its sharing model: `private` in effect (`effectiveSharingModelOf`), without
- * View All / Modify All on it in the set. A read of the reference's `id` alone
- * copies nothing, so it is not judged, and neither is a `formula` field, which
- * is computed on each read for its reader. The remedy is the same field entry.
+ * its sharing model: `private` in effect (`effectiveSharingModelOf`, which
+ * answers it for a read of the reader's own company too), without
+ * View All / Modify All on it in the set and without `readScope: 'org'` in the
+ * set's grant on it, which the sharing service serves unscoped (`buildReadFilter`
+ * in plugin-sharing). A read of the reference's `id` alone copies nothing, so it
+ * is not judged, and neither is a `formula` field, which is computed on each read
+ * for its reader. Nor is a value the row copies from the very record that holds
+ * the total, through the reference the roll-up reads its rows by: whoever reads
+ * the total reads that record. The remedy is the same field entry.
  *
  * ## Row scoping — what is decidable statically, and what is not
  *
@@ -173,6 +178,7 @@
  */
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
+import { declaredSharingModel, isCompanySharingModel, summaryRelationOf } from '@objectstack/spec/data';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { walkFilterFieldKeys } from './filter-walk.js';
 import { indexServedObjectGraph, objectsAsServed, recordsOf } from './object-graph.js';
@@ -224,6 +230,8 @@ interface SummaryDescriptor {
   childField?: string;
   /** The child fields `summaryOperations.filter` tests, top-level keys only, without `childField`. */
   filterFields: string[];
+  /** `summaryOperations.relationshipField`, when written. */
+  relationshipField?: string;
 }
 
 /** `access.default: 'private'` — the posture the `'*'` wildcard does not cover (ADR-0066 D2). */
@@ -536,10 +544,24 @@ function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined {
         : `the default row scope${scoping.name ? ` "${scoping.name}"` : ''} of object "${obj.name}"`;
     }
   }
-  if (!viewAll && effectiveSharingModelOf(obj.def) === 'private') {
-    return `the private sharing model of object "${obj.name}", without View All on it,`;
+  // `readScope: 'org'` lifts the sharing model, as View All does; every other depth narrows within it.
+  const readsEveryOwner = viewAll || grantFor(set, obj.name, obj.isPrivate)?.readScope === 'org';
+  if (!readsEveryOwner && effectiveSharingModelOf(obj.def) === 'private') {
+    const model = isCompanySharingModel(declaredSharingModel(obj.def)) ? 'own-company' : 'private';
+    return `the ${model} sharing model of object "${obj.name}", without View All on it,`;
   }
   return undefined;
+}
+
+/**
+ * The child's reference that ties a row to the record holding this roll-up, as
+ * the engine resolves it (`buildSummaryIndex`): the one the roll-up names, else
+ * {@link summaryRelationOf}'s. `undefined` where that field does not point at
+ * the parent, or none does.
+ */
+function rollupReference(d: SummaryDescriptor, targetOf: TargetOf): string | undefined {
+  const ref = d.relationshipField ?? summaryRelationOf(d.child.def, d.parent.name)?.field;
+  return ref !== undefined && targetOf(d.child.name, ref) === d.parent.name ? ref : undefined;
 }
 
 /**
@@ -547,7 +569,9 @@ function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined {
  * value from whose rows the set reads only in part. The field's own hops, then
  * those of the stored computed fields of its record it is computed from. A
  * `formula` field is computed on each read, for its reader, and holds no copy:
- * it is not followed.
+ * it is not followed. What a row reads through `rollupRef` comes from the record
+ * that holds the total, which a reader of the total reads: it is passed over.
+ * Any other reference to the same object may point at another record.
  */
 function partlyReadLinkedSource(
   set: AnyRec,
@@ -556,6 +580,7 @@ function partlyReadLinkedSource(
   byName: Map<string, ObjectView>,
   index: ComputedIndex,
   targetOf: TargetOf,
+  rollupRef: string | undefined,
 ): { linked: ObjectView; ref: string; leaf: string; by: string } | undefined {
   const computed = index.get(child.name);
   const seen = new Set<string>();
@@ -569,7 +594,7 @@ function partlyReadLinkedSource(
     for (const { ref, leaves } of reads.hops) {
       // The reference's own `id` is what this row stores: no value of the linked record is copied.
       const copied = leaves.filter((leaf) => leaf !== 'id');
-      if (copied.length === 0) continue;
+      if (copied.length === 0 || ref === rollupRef) continue;
       const target = targetOf(child.name, ref);
       const linked = target ? byName.get(target) : undefined;
       if (!linked) continue; // not this stack's object: not judged
@@ -599,6 +624,7 @@ function summaryDescriptors(byName: Map<string, ObjectView>): SummaryDescriptor[
         child,
         childField,
         filterFields: filterFieldKeys(ops?.filter).filter((f) => f !== childField),
+        relationshipField: nonBlank(ops?.relationshipField) ? ops.relationshipField : undefined,
       });
     }
   }
@@ -785,7 +811,7 @@ export function validateRollupSourceVisibility(stack: AnyRec): RollupSourceVisib
 
       // [#46116] The aggregated field copies a value of a linked object the set reads only some rows of.
       if (!d.childField || !anyComputedSource) continue;
-      const linked = partlyReadLinkedSource(set, d.child, d.childField, byName, computed, targetOf);
+      const linked = partlyReadLinkedSource(set, d.child, d.childField, byName, computed, targetOf, rollupReference(d, targetOf));
       if (!linked) continue;
       findings.push(
         rowScoped(

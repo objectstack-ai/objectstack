@@ -184,6 +184,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // [#35143] The card names this door for the Data model family: a
       // `reference` on a type that reads none (error) and a count-named
       // relationship (warning), judged on the written object's own fields.
+      'validateSummaryReadableColumns',
       'lintFieldReferenceShapes',
       // [#37435] An advisory join, the card's own: an option `color` the
       // option badge renders neutral (`field/option-color-renders-neutral`),
@@ -352,7 +353,11 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
     // against `stack.objects`. Measured over the shipped object corpus (127
     // objects, 102 list views, 113 sort keys, 0 findings); its controls are
     // below.
+    // [#46730] `validateObjectReferences` judges the written object's own fields
+    // alone at this door (`objectWrite`): does each target exist in the deployment.
+    // Its pins live in `runtime-gate.package-closure.test.ts`.
     expect(crossed).toEqual([
+      'validateObjectReferences',
       'validateSearchableFields',
       'validateSortableFields',
       'validateListViewFieldRefs',
@@ -626,6 +631,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateInertObjectDeclarations', // see the roster pin above
       'lintAutonumberFormats',
       'lintSummaryRollups', // see the roster pin above
+      'validateSummaryReadableColumns',
       'lintFieldReferenceShapes', // [#35143] — see the roster pin above
       'lintOptionColors', // [#37435] — see the roster pin above
       'lintDuplicateFieldLabels', // see the roster pin above

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -261,18 +261,4 @@ export function drillColumnFields(
   definition: { fields?: Record<string, { hidden?: unknown }> } | null | undefined,
 ): string[] {
   return fields.filter((field) => field !== RECORD_ID_FIELD && definition?.fields?.[field]?.hidden !== true);
-}
-
-/**
- * The fields a drill's measure scope says hold a value — `{ field: { $null:
- * false } }`, which the dataset answer's `drillScopes` writes for a measure
- * over a field (the spec's `drillScopes` description). Those are the fields
- * the clicked number aggregates, so the list shows them by default.
- */
-export function measuredFieldsOf(scope: unknown): string[] {
-  return andParts(scope)
-    .filter(isPlainObject)
-    .map((part) => Object.entries(part)[0])
-    .filter(([field, c]) => !field.startsWith('$') && holdsAValue(c))
-    .map(([field]) => field);
 }

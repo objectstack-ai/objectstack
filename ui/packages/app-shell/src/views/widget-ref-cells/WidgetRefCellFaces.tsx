@@ -2,14 +2,14 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
 /**
  * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
- * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'`,
+ * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'recipient-kind'`, `widget: 'queue-ref'`,
  * `widget: 'sharing-rule-ref'`, `widget: 'setting-ref'` or `widget: 'job-ref'`
  * resolves to that key
  * (`resolveCellRendererType`), and these name what the
@@ -23,18 +23,22 @@
 
 import * as React from 'react';
 import {
+  FIELD_RECIPIENT_TYPE,
   QUEUE_RECIPIENT_TYPE,
+  SelectCellRenderer,
   TextCellRenderer,
   UnresolvedReferenceMark,
   coerceToSafeValue,
   type CellRendererProps,
 } from '@object-ui/fields';
-import { EmptyValue, LazyIcon } from '@object-ui/components';
+import { EmptyValue, LazyIcon, cn } from '@object-ui/components';
 import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { useFieldRefLabel, useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { SetupAccessInlineFrame, useSetupAccessWords } from '../setup/positions/setupAccessWords.js';
+import { choiceOfRow, isRecordUnitChoice, type RecordUnitChoice } from '../setup/sharing-rule-form/recipientChoice.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
@@ -88,6 +92,11 @@ export function ObjectRefCellFace({ value, field }: CellRendererProps) {
  * the face draws {@link RecipientNoObjectAccessMark} beside the name
  * (`./recipientObjectAccess.ts` says which rows ask and what counts). Any other
  * answer, or none, draws the face exactly as without it.
+ *
+ * A sharing rule by position that shares each record only within its company
+ * says so after the name ({@link WithinRecordCompanyNote}): the name alone reads
+ * as every holder of the position. Where the two do not fit side by side the
+ * note goes on a line of its own, so it never costs the name.
  */
 export function RecipientCellFace({ value, field, dependentValues }: CellRendererProps) {
   const ref = useRecipientLabel(value, dependentValues);
@@ -95,21 +104,91 @@ export function RecipientCellFace({ value, field, dependentValues }: CellRendere
   const safe = coerceToSafeValue(value);
   if (isEmptyValue(safe)) return <EmptyValue />;
   const face = ref.state === 'resolved'
-    ? (
-      <span className="block max-w-full truncate" title={ref.label}>
-        {ref.label}
-      </span>
-    )
+    ? dependentValues?.recipient_type === 'unit_and_subordinates'
+      ? <UnitAndBelow unit={ref.label} />
+      : <NamedText text={ref.label} />
     : ref.state === 'unresolved'
       ? <Unresolved text={String(safe)} />
       : <TextCellRenderer value={value} field={field} />;
-  if (!denied) return face;
+  const withinCompany = dependentValues?.recipient_type === 'position'
+    && (dependentValues.within_record_company === true || dependentValues.within_record_company === 1);
+  if (!denied && !withinCompany) return face;
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5">
-      <span className="min-w-0 truncate">{face}</span>
-      <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />
+    <span className={cn('inline-flex max-w-full items-center gap-x-1.5', withinCompany && 'flex-wrap')}>
+      <span className="min-w-0 max-w-full truncate">{face}</span>
+      {withinCompany && <WithinRecordCompanyNote />}
+      {denied && <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />}
     </span>
   );
+}
+
+const SHARING_RULE_OBJECT = 'sys_sharing_rule';
+const WITHIN_RECORD_COMPANY = 'within_record_company';
+
+/**
+ * What a sharing rule's option adds to its recipient (objectstack#46271), in the
+ * words of the option itself, so the list and the rule's form say the same.
+ * Where those words cannot be read it draws nothing, never the column's name.
+ */
+function WithinRecordCompanyNote() {
+  const ref = useFieldRefLabel(SHARING_RULE_OBJECT, WITHIN_RECORD_COMPANY);
+  const { fieldLabel } = useObjectLabel();
+  if (ref.state === 'pending') return null;
+  const label = fieldLabel(SHARING_RULE_OBJECT, WITHIN_RECORD_COMPANY, ref.state === 'resolved' ? ref.label : '');
+  if (!label) return null;
+  return (
+    <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground" title={label} data-slot="recipient-within-company">
+      {label}
+    </span>
+  );
+}
+
+const NamedText = ({ text }: { text: string }) => (
+  <span className="block max-w-full truncate" title={text}>
+    {text}
+  </span>
+);
+
+/** A business unit that stands for itself and every unit below it: its name says so, as nothing else on a share's row need. */
+function UnitAndBelow({ unit }: { unit: string }) {
+  return (
+    <SetupAccessInlineFrame fallback={<NamedText text={unit} />}>
+      <UnitAndBelowText unit={unit} />
+    </SetupAccessInlineFrame>
+  );
+}
+
+function UnitAndBelowText({ unit }: { unit: string }) {
+  const { say } = useSetupAccessWords('sharingRule');
+  return <NamedText text={say('withBelow', { unit })} />;
+}
+
+/**
+ * `recipient-kind`: a sharing rule's recipient type, under the name its form's list
+ * gives it. The stored `field` is three of that list's choices, told apart by the
+ * width beside it (`recipientChoice.ts`), so the face reads `dependentValues`. A row
+ * that came without the width says what holds for all three, never "user" for a rule
+ * that shares with a business unit.
+ */
+export function RecipientKindCellFace(props: CellRendererProps) {
+  const { value, dependentValues } = props;
+  const stored = coerceToSafeValue(value);
+  if (stored !== FIELD_RECIPIENT_TYPE) return <SelectCellRenderer {...props} />;
+  const known = dependentValues !== undefined && 'recipient_expand_as' in dependentValues;
+  const choice = choiceOfRow({ ...dependentValues, recipient_type: stored });
+  if (known && choice === stored) return <SelectCellRenderer {...props} />;
+  return (
+    <SetupAccessInlineFrame fallback={<EmptyValue />}>
+      <OnRecordKind {...props} choice={isRecordUnitChoice(choice) ? choice : 'onRecord'} />
+    </SetupAccessInlineFrame>
+  );
+}
+
+function OnRecordKind({ choice, ...props }: CellRendererProps & { choice: RecordUnitChoice | 'onRecord' }) {
+  const { say } = useSetupAccessWords('sharingRule');
+  // The column's own badge, over an option that carries this name.
+  const field = { ...props.field, options: [{ value: choice, label: say(choice) }] } as CellRendererProps['field'];
+  return <SelectCellRenderer {...props} field={field} value={choice} />;
 }
 
 /**

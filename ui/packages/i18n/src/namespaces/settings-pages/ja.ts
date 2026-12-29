@@ -260,6 +260,23 @@ const ja = {
     linkRemoved: "{{person}} の Slack 連携を削除しました。",
     cancel: "キャンセル",
   },
+  aiModelStatus: {
+    summary: "ビルド / 質問は {{conversational}}（{{conversationalSource}}）、構造化出力は {{structured}}（{{structuredSource}}）を使用します。",
+    summaryRouting: "ルーティングポリシー: 無料プラン → {{free}}、有料プラン → {{paid}}。",
+    modelUnknown: "不明",
+    sourceUnknown: "アダプターから報告なし",
+    rowConversational: "Build / Ask モデル",
+    rowStructured: "構造化（ブループリント / シード）",
+    rowReasoning: "推論の強度",
+    readFailed: "有効な AI モデルを読み取れませんでした。このシステムは AI サービスを実行していないか、ai:read 権限がない可能性があります。",
+    readFailedWithStatus: "有効な AI モデルを読み取れませんでした（HTTP {{status}}）。このシステムは AI サービスを実行していないか、ai:read 権限がない可能性があります。",
+    overridesInEffect: "有効なオーバーライド: ",
+    noOverrides: "なし — デプロイ済みコードの既定値で動作しています。",
+    adapter: "アダプター: ",
+    sourceCodeDefault: "コード既定値（env オーバーライドなし）",
+    sourceInherits: "build/ask と同じ",
+    sourcePinned: "{{source}} で固定",
+  },
 };
 
 export default ja;

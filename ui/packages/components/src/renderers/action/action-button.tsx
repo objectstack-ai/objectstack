@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -21,7 +21,7 @@ import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useRecordActionHold } from '@object-ui/react';
+import { useAction, useRecordActionHold, useRecordActionWithheld } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { cn } from '../../lib/utils';
@@ -160,6 +160,8 @@ const ActionButtonRenderer = forwardRef<
     // The page holds it while a change to the record is not saved yet
     // (objectstack#44855): a second verdict, with its own reason.
     const heldReason = useRecordActionHold()(schema);
+    // It is not drawn where the reader may only read the record (objectstack#46763).
+    const withheld = useRecordActionWithheld()(schema);
     const disabledReason = useDisabledReason(
       hasDeclaredVisibilityGate(schema.disabled) && isDisabled,
       schema.disabledReason,
@@ -424,7 +426,7 @@ const ActionButtonRenderer = forwardRef<
       autoTriggerSubject,
       isVisible,
       openFromAddress,
-      Boolean(hostDisabled) || heldReason !== undefined || (
+      Boolean(hostDisabled) || withheld || heldReason !== undefined || (
         hasDeclaredVisibilityGate(schema.disabled)
           ? isDisabled
           : hasDeclaredVisibilityGate(schema.enabled)
@@ -439,6 +441,7 @@ const ActionButtonRenderer = forwardRef<
     // `SchemaRenderer` and spreads the whole member action onto this schema, so
     // this gate is the only one on that path. See `hasDeclaredVisibilityGate`.
     if (hasDeclaredVisibilityGate(schema.visible) && !isVisible) return null;
+    if (withheld) return null;
 
     const button = (
       <Button

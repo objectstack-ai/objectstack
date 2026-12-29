@@ -640,6 +640,14 @@ const en = {
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
       viewOnlyLimitReached: "This month's online previews are used up.",
+      downloadOriginal: 'Download original',
+      downloadWatermarked: 'Download watermarked copy',
+      watermarking: 'Adding the watermark…',
+      watermarkedFailed: 'The watermarked copy could not be downloaded. Try again in a moment.',
+      watermarkedPages: 'The watermarked copy holds only the first {{limit}} pages of this file.',
+      watermarkedSheets: 'The watermarked copy holds only the first {{limit}} rows of each sheet.',
+      dismiss: 'Dismiss',
+      viewOnlyTryWatermarked: 'This file cannot be shown here. You can download a watermarked copy of it.',
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',
       retry: 'Try again',
       print: 'Print',
@@ -806,6 +814,8 @@ const en = {
       selectField: 'Select a user field',
       noUserFields: 'No user fields on this object',
       fieldNotUserTyped: '{{name}} — not a user field',
+      recordField: 'Which field on the record',
+      recordFieldHelp: 'Only the fields of this object that hold a business unit are listed.',
     },
     filterCondition: {
       selectObjectFirst: 'Select an object first.',
@@ -2519,6 +2529,15 @@ const en = {
         targetLabel: 'Target',
         secondLayerTableOnly: 'This chart draws the first grouping; the second is in the computed values.',
       },
+      // objectstack#46552 — what the report builder lets a reader filter by.
+      readerFilters: {
+        label: 'Reader filters',
+        add: 'Add a filter',
+        remove: 'Remove this filter',
+        hint: 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+        none: 'This data source has no grouping that points to records, so there is nothing to filter by.',
+        cleared: 'The reader filters were removed, because they belonged to the previous data source.',
+      },
       missing: {
         source: 'Choose a data source',
         noMeasures: 'This data source has no measures',
@@ -3116,6 +3135,13 @@ const en = {
       // row: the page's live-status banner, first on the page, says the rest.
       inUseLockBadge: 'Locked while in use',
       inUseLockNote: 'The notice at the top of this page says what uses this value and when it can change again.',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} is a suggestion from your language and is not saved yet. After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyUnsetNote: 'After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyChangeableNote: 'The default currency can be changed until an exchange rate, or a record with converted amounts, is entered. After that it cannot be changed.',
+      currencySuggestedConfirm: 'Confirm {{currency}}',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -3192,7 +3218,7 @@ const en = {
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
       title: 'Get your system ready',
-      description: 'What to set up before your colleagues start. Every item can be changed later in Setup.',
+      description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3217,7 +3243,7 @@ const en = {
         nameRequired: 'Enter a name for your organization.',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "The organization still has the platform's default name “{{name}}”. Enter your organization's own name.",
-        prefilled: 'Values not set yet are suggested from your browser. Nothing is saved until you press Save.',
+        prefilled: 'Values not set yet are suggested from your language and browser. Nothing is saved until you press Save.',
         save: 'Save',
         saved: 'Organization basics saved',
       },
@@ -3780,7 +3806,7 @@ const en = {
     },
     moveCompany: {
       title: 'Move to Another Company',
-      access: 'This changes which company the records belong to. Whoever has the record scope “Own company” then reaches them by the new company. For everybody else nothing changes.',
+      access: 'This changes which company the records belong to. Wherever access is set to “Own company”, the new company counts from then on. The same goes for sharing rules and row rules that go by the company. Other access stays the same.',
       selected: '{{count}} records selected.',
       selected_one: '{{count}} record selected.',
       selected_other: '{{count}} records selected.',
@@ -5126,6 +5152,8 @@ const en = {
       allApps: 'All apps',
       empty: 'No apps have been set up for you yet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Customize home',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'What do you want to do first?',
@@ -5371,6 +5399,7 @@ const en = {
       productHome: '{{product}} home',
       addApp: 'Add app',
       areasOf: 'Areas of {{app}}',
+      lastPage: 'Last at “{{page}}”',
     },
     systemNav: {
       systemSettings: 'System Settings',
@@ -6250,23 +6279,6 @@ const en = {
     rejectTitle: 'Reject this action?',
     rejectBody: 'The reason is shown back to the AI so it can adjust its next response.',
     rejectPlaceholder: "Optional reason (e.g. 'Wrong record id — please confirm with the user first.')",
-  },
-  aiModelStatus: {
-    summary: 'Build / Ask uses {{conversational}} ({{conversationalSource}}); structured uses {{structured}} ({{structuredSource}}).',
-    summaryRouting: 'Routing policy: free plans → {{free}}, paid plans → {{paid}}.',
-    modelUnknown: 'unknown',
-    sourceUnknown: 'not reported by the adapter',
-    rowConversational: 'Build / Ask model',
-    rowStructured: 'Structured (blueprint / seed)',
-    rowReasoning: 'Reasoning effort',
-    readFailed: 'Couldn\'t read the effective AI model. This system may not run an AI service, or you may lack the ai:read permission.',
-    readFailedWithStatus: 'Couldn\'t read the effective AI model (HTTP {{status}}). This system may not run an AI service, or you may lack the ai:read permission.',
-    overridesInEffect: 'Overrides in effect: ',
-    noOverrides: 'none — running the deployed code defaults.',
-    adapter: 'Adapter: ',
-    sourceCodeDefault: 'code default (no env override)',
-    sourceInherits: 'same as build/ask',
-    sourcePinned: 'pinned by {{source}}',
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
@@ -7253,6 +7265,10 @@ const en = {
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
     // The run was restored and went on with the answers it already had (objectstack#45784).
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
+    // Beside the run's own toast: a step that creates a list of records was
+    // refused some of them (objectstack#46716), then why.
+    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",

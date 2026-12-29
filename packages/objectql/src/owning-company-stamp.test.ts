@@ -10,8 +10,9 @@
  * the top. `zhang` sits in 华东, `chen` in 华南, `head` in finance.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
-import { appAuthoredSystemContext, withTriggeringRecord } from '@objectstack/core';
+import { AsyncResource } from 'node:async_hooks';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appAuthoredSystemContext, withRequestGrantRows, withTriggeringRecord } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import { runInSavepoint } from './open-transaction.js';
@@ -103,12 +104,19 @@ describe('[ADR-0117] the company of a new record', () => {
   const markOf = (object: string, id: string) => d.storeFor(object).get(id)?.owning_company_id ?? null;
   /** Create, and answer the mark the stored row carries. */
   const marked = async (object: string, row: Row, context: any) => markOf(object, (await create(object, row, context)).id);
+  /** {@link marked}, where the engine asked before the create ([#44091], what an import matches by) names the same company. */
+  const markedAsAsked = async (object: string, row: Row, context: any) => {
+    const asked = await engine.owningCompaniesOfNewRows(object, [row], context);
+    const mark = await marked(object, row, context);
+    expect(asked, 'asked before the create').toEqual([mark]);
+    return mark;
+  };
   const refusalOf = async (write: Promise<unknown>) => {
     const error: any = await write.then(() => { throw new Error('the write was not refused'); }, (e) => e);
     return { code: error.code, fields: (error.fields ?? error.details?.fields ?? []).map((f: any) => [f.field, f.code]), message: String(error.message) };
   };
 
-  beforeEach(async () => {
+  const boot = async () => {
     engine = new ObjectQL();
     d = makeDriver();
     engine.registerDriver(d.driver, true);
@@ -129,23 +137,24 @@ describe('[ADR-0117] the company of a new record', () => {
       name, account: { ...lookup('account'), type: 'master_detail' }, opportunity: lookup('opportunity'), order: lookup('order') } });
     define({ name: 'quote_line', fields: { name, quote: { ...lookup('quote'), type: 'master_detail' } } });
     define({ name: 'order', fields: { name } });
-  });
+  };
+  beforeEach(boot);
 
   it('is the company above the owner, for a person\'s create and an API caller\'s', async () => {
-    expect(await marked('opportunity', { name: 'A', owner_id: 'zhang' }, as('zhang'))).toBe('east');
+    expect(await markedAsAsked('opportunity', { name: 'A', owner_id: 'zhang' }, as('zhang'))).toBe('east');
     // The owner's, not the acting person's; the acting person's where the record has no owner.
-    expect(await marked('opportunity', { name: 'B', owner_id: 'chen' }, as('zhang'))).toBe('south');
-    expect(await marked('opportunity', { name: 'C' }, as('chen'))).toBe('south');
+    expect(await markedAsAsked('opportunity', { name: 'B', owner_id: 'chen' }, as('zhang'))).toBe('south');
+    expect(await markedAsAsked('opportunity', { name: 'C' }, as('chen'))).toBe('south');
   });
 
   it('is empty where no company stands above the person, the top unit of a group included', async () => {
-    expect(await marked('opportunity', { name: 'A', owner_id: 'head' }, as('head'))).toBeNull();
-    expect(await marked('opportunity', { name: 'B', owner_id: 'nobody' }, as('nobody'))).toBeNull();
+    expect(await markedAsAsked('opportunity', { name: 'A', owner_id: 'head' }, as('head'))).toBeNull();
+    expect(await markedAsAsked('opportunity', { name: 'B', owner_id: 'nobody' }, as('nobody'))).toBeNull();
   });
 
   it('is the top unit where that is the only company', async () => {
     for (const id of ['east', 'south']) d.storeFor('sys_business_unit').get(id)!.kind = 'division';
-    expect(await marked('opportunity', { name: 'A', owner_id: 'zhang' }, as('zhang'))).toBe('group');
+    expect(await markedAsAsked('opportunity', { name: 'A', owner_id: 'zhang' }, as('zhang'))).toBe('group');
   });
 
   it('is read from the owner a beforeInsert hook wrote', async () => {
@@ -156,11 +165,11 @@ describe('[ADR-0117] the company of a new record', () => {
   it('a detail takes its master\'s; an object that declares its sources never does', async () => {
     const group = await create('account', { name: '甲集团', owner_id: 'zhang' }, as('zhang'));
     expect(markOf('account', group.id)).toBe('east');
-    expect(await marked('contact', { name: 'c', account: group.id }, as('chen'))).toBe('east');
-    expect(await marked('quote', { name: 'q1', account: group.id, owner_id: 'zhang' }, as('zhang'))).toBe('east');
+    expect(await markedAsAsked('contact', { name: 'c', account: group.id }, as('chen'))).toBe('east');
+    expect(await markedAsAsked('quote', { name: 'q1', account: group.id, owner_id: 'zhang' }, as('zhang'))).toBe('east');
     const south = await create('quote', { name: 'q2', account: group.id, owner_id: 'chen' }, as('chen'));
     expect(markOf('quote', south.id)).toBe('south');
-    expect(await marked('quote_line', { name: 'l', quote: south.id }, as('zhang'))).toBe('south');
+    expect(await markedAsAsked('quote_line', { name: 'l', quote: south.id }, as('zhang'))).toBe('south');
   });
 
   it('asks the declared sources in order, and passes over one that is empty or has no mark', async () => {
@@ -185,7 +194,7 @@ describe('[ADR-0117] the company of a new record', () => {
       ['by_master', { type: 'master_detail', reference, label: 'A' }, account],
     ] as const) {
       define({ name: object, owningCompany: { inheritFrom: ['from', 'constructor'] }, fields: { name, from: field } });
-      expect([object, await marked(object, { name: 'x', from: value }, as('zhang'))]).toEqual([object, 'east']);
+      expect([object, await markedAsAsked(object, { name: 'x', from: value }, as('zhang'))]).toEqual([object, 'east']);
     }
   });
 
@@ -193,7 +202,7 @@ describe('[ADR-0117] the company of a new record', () => {
     const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
     const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
     d.storeFor('sys_business_unit').get('south')!.kind = 'division';
-    expect(await marked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'zhang' }, as('zhang'))).toBe('east');
+    expect(await markedAsAsked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'zhang' }, as('zhang'))).toBe('east');
   });
 
   it('a batch marks each row by its own answer, with one read per object', async () => {
@@ -236,17 +245,17 @@ describe('[ADR-0117] the company of a new record', () => {
       await inOne(async (context) => {
         d.reads.length = 0;
         const quote = await create('quote', { name: 'q' }, context);
-        for (let i = 0; i < 10; i++) expect(await marked('quote_line', { name: `l${i}`, quote: quote.id }, context)).toBe(null);
+        for (let i = 0; i < 10; i++) expect(await markedAsAsked('quote_line', { name: `l${i}`, quote: quote.id }, context)).toBe(null);
         expect(asked()).toEqual(['sys_business_unit']);
       });
     });
 
     it('keeps the answers of two organizations apart', async () => {
       await inOne(async (context) => {
-        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+        expect(await markedAsAsked('order', { name: 'o' }, context)).toBe('east');
         const other = await create('order', { name: 'o' }, { ...context, tenantId: 'org_2' });
         expect(markOf('order', other.id)).toBe(null);
-        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+        expect(await markedAsAsked('order', { name: 'o' }, context)).toBe('east');
       });
     });
 
@@ -270,11 +279,11 @@ describe('[ADR-0117] the company of a new record', () => {
         handle.transaction = async (body: (nested: object) => Promise<unknown>) => body({});
         await expect(runInSavepoint(engine, async () => {
           d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
-          expect(await marked('order', { name: 'o' }, context)).toBe('south');
+          expect(await markedAsAsked('order', { name: 'o' }, context)).toBe('south');
           throw new Error('back');
         })).rejects.toThrow('back');
         d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'east_sales';
-        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+        expect(await markedAsAsked('order', { name: 'o' }, context)).toBe('east');
       }, as('zhang') as any);
     });
 
@@ -365,11 +374,267 @@ describe('[ADR-0117] the company of a new record', () => {
         d.driver.find = async (o: string, ...rest: any[]) => { if (o === 'sys_user') throw new Error('gone'); return find(o, ...rest); };
         await expect(create('order', { name: 'o' }, context)).rejects.toThrow('gone');
         d.driver.find = find;
-        expect(await marked('order', { name: 'o' }, context)).toBe('east');
+        expect(await markedAsAsked('order', { name: 'o' }, context)).toBe('east');
       });
       d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
       expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('south');
-      expect(await marked('order', { name: 'o' }, as('zhang'))).toBe('south');
+      expect(await markedAsAsked('order', { name: 'o' }, as('zhang'))).toBe('south');
+    });
+  });
+
+  describe('[#46524] one request', () => {
+    /** Outside every request: what runs in it opens a request of its own. */
+    const elsewhere = new AsyncResource('another-request');
+    const request = <T,>(body: () => Promise<T>) => withRequestGrantRows(body);
+    const other = <T,>(body: () => Promise<T>) => elsewhere.runInAsyncScope(() => request(body));
+    const mark = (user = 'zhang', extra: Row = {}) => marked('order', { name: 'o', ...extra }, as(user));
+    /** How often the companies of an organization were read since the last call. */
+    const unitReads = () => d.reads.splice(0).filter((r) => r.object === 'sys_business_unit' && r.ast.where?.kind === 'company').length;
+    const setUnit = (id: string, data: Row, context: any = SYSTEM) =>
+      engine.update('sys_business_unit', { id, ...data } as any, { context } as any);
+    // The engine's write counts are the process's: a raw command of an earlier case must be long over.
+    const real = performance.now.bind(performance);
+    let ahead = 0;
+    beforeEach(() => { ahead += 3_600_000; vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('reads the companies once for all it creates, and the person each time; outside one, each create reads', async () => {
+      await request(async () => {
+        d.reads.length = 0;
+        for (let i = 0; i < 4; i++) expect(await mark()).toBe('east');
+        expect(d.reads.filter((r) => r.object === 'sys_user').length).toBeGreaterThanOrEqual(4);
+        expect(unitReads()).toBe(1);
+        d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+        expect(await mark()).toBe('south');
+      });
+      unitReads();
+      for (let i = 0; i < 2; i++) await mark();
+      expect(unitReads()).toBe(2);
+      await other(async () => { await mark(); });
+      expect(unitReads()).toBe(1);
+    });
+
+    it('puts on each of its rows the company of that row, one by one, in a batch and in two organizations', async () => {
+      d.storeFor('sys_business_unit').get('foreign')!.parent_business_unit_id = null;
+      d.storeFor('sys_user').set('wei', { id: 'wei', name: 'wei', primary_business_unit_id: 'foreign' });
+      await request(async () => {
+        expect([await mark('zhang'), await mark('chen'), await mark('head'), await mark('zhang')]).toEqual(['east', 'south', null, 'east']);
+        const rows = await engine.insert('order', ['zhang', 'chen', 'head', 'chen'].map((owner_id) => ({ name: 'o', owner_id })) as any, { context: SYSTEM } as any) as Row[];
+        expect(rows.map((row) => markOf('order', row.id))).toEqual(['east', 'south', null, 'south']);
+        const abroad = await create('order', { name: 'o' }, { ...as('wei'), tenantId: 'org_2' });
+        expect(markOf('order', abroad.id)).toBe('foreign');
+        expect(await mark('chen')).toBe('south');
+      });
+    });
+
+    it('reads a unit again that it made, moved, changed or deleted, the first company of an organization among them', async () => {
+      for (const id of ['group', 'east', 'south']) d.storeFor('sys_business_unit').get(id)!.kind = 'division';
+      await request(async () => {
+        expect(await mark()).toBe(null);
+        await setUnit('east', { kind: 'company' });
+        expect(await mark(), 'the first company').toBe('east');
+        await engine.insert('sys_business_unit', { id: 'north', name: 'north', kind: 'company', parent_business_unit_id: 'group', organization_id: ORG } as any, { context: SYSTEM } as any);
+        await setUnit('east_sales', { parent_business_unit_id: 'north' });
+        expect(await mark(), 'made and moved').toBe('north');
+        await engine.update('sys_business_unit', { kind: 'department' } as any, { where: { name: 'north' }, multi: true, context: SYSTEM } as any);
+        expect(await mark(), 'by a condition').toBe(null);
+        await setUnit('north', { kind: 'company' });
+        expect(await mark()).toBe('north');
+        await engine.delete('sys_business_unit', { where: { id: 'east_sales' }, context: SYSTEM } as any);
+        expect(await mark(), 'deleted').toBe(null);
+      });
+    });
+
+    it('a hook of the write that moves a unit reads before and after it', async () => {
+      const marks: Array<string | null> = [];
+      const note = async () => { marks.push(await mark()); };
+      engine.registerHook('beforeUpdate', note, { object: 'sys_business_unit' } as any);
+      engine.registerHook('afterUpdate', note, { object: 'sys_business_unit' } as any);
+      await request(async () => {
+        marks.push(await mark());
+        await setUnit('east_sales', { parent_business_unit_id: 'south' });
+        marks.push(await mark());
+      });
+      expect(marks).toEqual(['east', 'east', 'south', 'south']);
+    });
+
+    describe('beside a transaction of another request that moves a unit', () => {
+      /** Units as committed: a write waits in the open transaction, and another connection reads the old row until it ends. */
+      const apart = () => {
+        let waiting: Array<() => void> = [];
+        const update = d.driver.update;
+        d.driver.update = async (o: string, id: string, data: Row, options: any) => {
+          if (o !== 'sys_business_unit') return update(o, id, data, options);
+          waiting.push(() => { d.storeFor(o).set(id, { ...d.storeFor(o).get(id), ...data }); });
+          return { ...d.storeFor(o).get(id), ...data };
+        };
+        d.driver.beginTransaction = async () => ({});
+        d.driver.commit = async () => { for (const write of waiting.splice(0)) write(); };
+        d.driver.rollback = async () => { waiting = []; };
+      };
+      const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; };
+
+      it('where the write names it in its options alone, too', async () => {
+        apart();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const scoped = (engine as any).createContext(SYSTEM);
+          const unit = await other(() => scoped.beginTransaction()) as any;
+          await other(() => engine.update('sys_business_unit', { id: 'east_sales', parent_business_unit_id: 'south' } as any, { context: SYSTEM, transaction: unit.handle } as any));
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          await other(() => scoped.commitTransaction(unit.handle));
+          expect(await mark()).toBe('south');
+        });
+      });
+
+      it.each([['commit', 'south'], ['rollback', 'east']])('reads for itself while it is open, and again after its %s', async (end, after) => {
+        apart();
+        const wrote = gate();
+        const mayEnd = gate();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const unit = other(() => engine.transaction(async (trx: any) => {
+            await setUnit('east_sales', { parent_business_unit_id: 'south' }, { ...SYSTEM, ...trx });
+            wrote.open();
+            await mayEnd.shut;
+            if (end === 'rollback') throw new Error('back');
+          }, SYSTEM as any)).catch((error: Error) => { if (error.message !== 'back') throw error; });
+          await wrote.shut;
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          mayEnd.open();
+          await unit;
+          expect(await mark()).toBe(after);
+          expect(unitReads(), 'read again after its end').toBe(1);
+          expect(await mark()).toBe(after);
+          expect(unitReads(), 'and kept from there on').toBe(0);
+        });
+      });
+
+      /** A raw command that moves the unit: at once, or with the transaction it names. */
+      const raw = () => {
+        const moved = () => { d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south'; };
+        const ending: Array<() => void> = [];
+        d.driver.execute = async (_sql: string, _params: unknown, options?: { transaction?: unknown }) => {
+          if (options?.transaction) ending.push(moved); else moved();
+        };
+        d.driver.beginTransaction = async () => ({});
+        d.driver.commit = async () => { for (const end of ending.splice(0)) end(); };
+        d.driver.rollback = async () => { ending.length = 0; };
+      };
+      const MOVE = 'UPDATE sys_business_unit SET parent_business_unit_id = …';
+
+      it('a raw command outside a transaction drops them once', async () => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          await other(() => engine.execute(MOVE));
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['south', 'south']);
+          expect(unitReads()).toBe(1);
+        });
+      });
+
+      it.each([['commit', 'south'], ['rollback', 'east']] as const)('a raw command in a transaction begun by hand drops them at its %s', async (end, after) => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const scoped = (engine as any).createContext(SYSTEM);
+          const unit = await other(() => scoped.beginTransaction()) as any;
+          await other(() => engine.execute(MOVE, { transaction: unit.handle }));
+          ahead += 31_000;
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          await other(() => scoped[`${end}Transaction`](unit.handle));
+          expect([await mark(), await mark()]).toEqual([after, after]);
+          expect(unitReads(), 'read once after its end').toBe(1);
+        });
+      });
+
+      it('a raw command in a transaction the engine runs is seen at its commit', async () => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          await other(() => engine.transaction(async (trx: any) => {
+            await engine.execute(MOVE, { transaction: trx.transaction });
+            expect(await mark()).toBe('east');
+          }, SYSTEM as any) as Promise<void>);
+          expect(await mark()).toBe('south');
+        });
+      });
+    });
+
+    it('a transaction is not answered from what the request read, nor the request from what a transaction read', async () => {
+      await request(async () => {
+        await mark();
+        unitReads();
+        await engine.transaction(async (trx: any) => {
+          for (let i = 0; i < 2; i++) await marked('order', { name: 'o' }, { ...as('zhang'), ...trx });
+          expect(unitReads()).toBe(1);
+          const handle = trx.transaction;
+          handle.transaction = async (body: (nested: object) => Promise<unknown>) => body({});
+          await runInSavepoint(engine, async () => { for (let i = 0; i < 2; i++) await marked('order', { name: 'o' }, { ...as('zhang'), ...trx }); });
+          expect(unitReads(), 'a savepoint keeps nothing').toBe(2);
+        }, as('zhang') as any);
+        await mark();
+        expect(unitReads()).toBe(0);
+      });
+    });
+
+    it('two engines in one request each answer from their own units, and each reads them once', async () => {
+      const first = { engine, d };
+      await boot();
+      const second = { engine, d };
+      second.d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south';
+      const through = (one: typeof first) => { ({ engine, d } = one); return mark(); };
+      await request(async () => {
+        for (let i = 0; i < 2; i++) {
+          expect(await through(first)).toBe('east');
+          expect(await through(second)).toBe('south');
+        }
+      });
+      for (const one of [first, second]) { ({ d } = one); expect(unitReads()).toBe(1); }
+    });
+
+    it('asks again after 30 seconds, for a change another server made', async () => {
+      await request(async () => {
+        expect(await mark()).toBe('east');
+        d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south';
+        ahead += 29_000;
+        expect(await mark()).toBe('east');
+        ahead += 2_000;
+        expect(await mark()).toBe('south');
+      });
+    });
+
+    it.each([
+      ['a write', () => setUnit('east', { name: 'x' }, { ...SYSTEM, transaction: {} })],
+      ['a raw command', () => engine.execute('UPDATE sys_business_unit SET …', { transaction: {} })],
+    ])('keeps nothing for 30 seconds after %s in a transaction this engine did not open, whose end it is not told', async (_, write) => {
+      await request(async () => {
+        await mark();
+        await write();
+        unitReads();
+        for (let i = 0; i < 2; i++) await mark();
+        expect(unitReads()).toBe(2);
+        ahead += 31_000;
+        for (let i = 0; i < 2; i++) await mark();
+        expect(unitReads()).toBe(1);
+      });
+    });
+
+    it('keeps no read of the units that failed', async () => {
+      const find = d.driver.find;
+      await request(async () => {
+        d.driver.find = async (o: string, ...rest: any[]) => { if (o === 'sys_business_unit') throw new Error('gone'); return find(o, ...rest); };
+        await expect(mark()).rejects.toThrow('gone');
+        d.driver.find = find;
+        expect(await mark()).toBe('east');
+      });
     });
   });
 
@@ -386,9 +651,9 @@ describe('[ADR-0117] the company of a new record', () => {
     const south = async () => (await create('order', { name: 'so', owner_id: 'chen' }, as('chen'))).id as string;
 
     it('takes its owner\'s company, or the acting person\'s where the record has no owner', async () => {
-      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, SYSTEM)).toBe('east');
-      expect(await marked('opportunity', { name: 'b' }, { ...SYSTEM, userId: 'chen' })).toBe('south');
-      expect(await marked('opportunity', { name: 'c' }, SYSTEM)).toBeNull();
+      expect(await markedAsAsked('opportunity', { name: 'a', owner_id: 'zhang' }, SYSTEM)).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'b' }, { ...SYSTEM, userId: 'chen' })).toBe('south');
+      expect(await markedAsAsked('opportunity', { name: 'c' }, SYSTEM)).toBeNull();
     });
 
     it('takes the company of the record that triggered it before its owner\'s', async () => {
@@ -396,47 +661,47 @@ describe('[ADR-0117] the company of a new record', () => {
       d.reads.length = 0;
       expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', order))).toBe('south');
       expect(d.reads.map((r) => r.object)).toEqual(['sys_business_unit', 'order']);
-      expect(await marked('opportunity', { name: 'b' }, forRecord('order', order, { userId: 'zhang' }))).toBe('south');
+      expect(await markedAsAsked('opportunity', { name: 'b' }, forRecord('order', order, { userId: 'zhang' }))).toBe('south');
     });
 
     it('takes a named company, a source document and a master before the triggering record', async () => {
       const order = await south();
       const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       const east = await create('opportunity', { name: 'o', owner_id: 'zhang' }, as('zhang'));
-      expect(await marked('opportunity', { name: 'n', owning_company_id: 'east' }, forRecord('order', order))).toBe('east');
-      expect(await marked('quote', { name: 'q', account: account.id, opportunity: east.id }, forRecord('order', order))).toBe('east');
-      expect(await marked('contact', { name: 'c', account: account.id }, forRecord('order', order))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'n', owning_company_id: 'east' }, forRecord('order', order))).toBe('east');
+      expect(await markedAsAsked('quote', { name: 'q', account: account.id, opportunity: east.id }, forRecord('order', order))).toBe('east');
+      expect(await markedAsAsked('contact', { name: 'c', account: account.id }, forRecord('order', order))).toBe('east');
       // Declared sources that are empty: the triggering record, never the master.
-      expect(await marked('quote', { name: 'q2', account: account.id }, forRecord('order', order))).toBe('south');
+      expect(await markedAsAsked('quote', { name: 'q2', account: account.id }, forRecord('order', order))).toBe('south');
     });
 
     it('passes over a triggering record that answers nothing: no mark, no such record, no such object, a platform object', async () => {
       const unmarked = await create('order', { name: 'h', owner_id: 'head' }, as('head'));
       for (const [object, id] of [['order', unmarked.id], ['order', 'gone'], ['no_such_object', 'x'], ['sys_user', 'chen']]) {
-        expect([object, await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord(object, id))]).toEqual([object, 'east']);
+        expect([object, await markedAsAsked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord(object, id))]).toEqual([object, 'east']);
       }
     });
 
     it('judges the triggering record\'s company in the organization the write names', async () => {
       d.storeFor('order').set('theirs', { id: 'theirs', name: 'x', organization_id: 'org_2', owning_company_id: 'foreign' });
       d.reads.length = 0;
-      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', 'theirs'))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'a', owner_id: 'zhang' }, forRecord('order', 'theirs'))).toBe('east');
       for (const read of d.reads.filter((r) => r.object === 'sys_business_unit')) expect(read.ast.where.organization_id).toBe(ORG);
     });
 
     it('takes the company a deleted record had, judged as a stored one is', async () => {
       const after = (deletedCompany: string) => withTriggeringRecord(SYSTEM, { object: 'order', id: 'deleted', deletedCompany });
-      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, after('south'))).toBe('south');
-      expect(await marked('opportunity', { name: 'b', owner_id: 'zhang' }, after('finance'))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'a', owner_id: 'zhang' }, after('south'))).toBe('south');
+      expect(await markedAsAsked('opportunity', { name: 'b', owner_id: 'zhang' }, after('finance'))).toBe('east');
     });
 
     it('a person\'s create, an action body\'s among them, never asks the triggering record', async () => {
       const order = await south();
       const record = { object: 'order', id: order };
       const action = appAuthoredSystemContext('action', { userId: 'zhang', tenantId: ORG } as any);
-      expect(await marked('opportunity', { name: 'a', owner_id: 'zhang' }, action)).toBe('east');
-      expect(await marked('opportunity', { name: 'b', owner_id: 'zhang' }, withTriggeringRecord(action, record))).toBe('east');
-      expect(await marked('opportunity', { name: 'c', owner_id: 'zhang' }, withTriggeringRecord(as('zhang'), record))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'a', owner_id: 'zhang' }, action)).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'b', owner_id: 'zhang' }, withTriggeringRecord(action, record))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'c', owner_id: 'zhang' }, withTriggeringRecord(as('zhang'), record))).toBe('east');
     });
 
     it('in an organization with no company unit reads the units once and writes nothing', async () => {
@@ -523,8 +788,8 @@ describe('[ADR-0117] the company of a new record', () => {
     it('wins over every other answer', async () => {
       const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
       const account = await create('account', { name: 'a', owner_id: 'chen' }, as('chen'));
-      expect(await marked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'chen', owning_company_id: 'east' }, as('chen'))).toBe('east');
-      expect(await marked('opportunity', { name: 's', owning_company_id: 'south' }, SYSTEM)).toBe('south');
+      expect(await markedAsAsked('quote', { name: 'q', account: account.id, order: order.id, owner_id: 'chen', owning_company_id: 'east' }, as('chen'))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 's', owning_company_id: 'south' }, SYSTEM)).toBe('south');
     });
 
     it.each([['group'], ['finance']])('is refused where it is %s: the top unit of the group, a department', async (unit) => {
@@ -542,10 +807,10 @@ describe('[ADR-0117] the company of a new record', () => {
         held.push(`${hold} ${object} ${query.where.id.$in ?? query.where.id}`);
         return gone ? [] : d.driver.find(object, query, options);
       };
-      expect(await marked('opportunity', { name: 'A', owning_company_id: 'south' }, as('zhang'))).toBe('south');
+      expect(await markedAsAsked('opportunity', { name: 'A', owning_company_id: 'south' }, as('zhang'))).toBe('south');
       expect(held).toEqual(['keep sys_business_unit south']);
       held.length = 0;
-      expect(await marked('opportunity', { name: 'B' }, as('zhang'))).toBe('east');
+      expect(await markedAsAsked('opportunity', { name: 'B' }, as('zhang'))).toBe('east');
       expect(held).toEqual([]);
       gone = true;
       expect(await refusalOf(create('opportunity', { name: 'C', owning_company_id: 'south' }, as('zhang'))))
@@ -563,8 +828,8 @@ describe('[ADR-0117] the company of a new record', () => {
       const order = await create('order', { name: 'O', owner_id: 'chen' }, as('chen'));
       const account = await create('account', { name: 'a', owner_id: 'zhang' }, as('zhang'));
       const guest = { principalKind: 'guest', tenantId: ORG, positions: ['guest'], permissions: [] };
-      expect(await marked('order', { name: 'G', owning_company_id: 'east' }, guest)).toBeNull();
-      expect(await marked('quote', { name: 'G', account: account.id, order: order.id, owning_company_id: 'east' }, guest)).toBe('south');
+      expect(await markedAsAsked('order', { name: 'G', owning_company_id: 'east' }, guest)).toBeNull();
+      expect(await markedAsAsked('quote', { name: 'G', account: account.id, order: order.id, owning_company_id: 'east' }, guest)).toBe('south');
     });
 
     it('refuses its own row of a partial batch and lets the others land', async () => {
@@ -668,7 +933,7 @@ describe('[ADR-0117] the company of a new record', () => {
     define({ name: 'remote', external: { remoteName: 'remote' }, fields: { name } });
     expect(['opportunity', 'stock', 'code', 'remote', 'sys_user'].map((o) => carriesOwningCompany(engine.registry.getObject(o))))
       .toEqual([true, false, false, false, false]);
-    expect(await marked('stock', { name: 's' }, as('zhang'))).toBeNull();
+    expect(await markedAsAsked('stock', { name: 's' }, as('zhang'))).toBeNull();
     // No such field there, so a caller who names it is told so.
     await expect(create('stock', { name: 's', owning_company_id: 'east' }, as('zhang'))).rejects.toThrow("Unknown field 'owning_company_id'");
   });

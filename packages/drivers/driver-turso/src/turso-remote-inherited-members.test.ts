@@ -361,10 +361,9 @@ describe('reclaimSpace(): the local statement, run to completion on the remote d
     return { client, calls };
   }
 
+  /** Not connected first: the first call opens the client, so `calls` holds this member's statements alone. */
   async function remoteOver(client: unknown): Promise<TursoDriver> {
-    const driver = new TursoDriver({ url: 'libsql://probe.example.turso.io', client: client as never });
-    await driver.connect();
-    return driver;
+    return new TursoDriver({ url: 'libsql://probe.example.turso.io', client: client as never });
   }
 
   it('remote face: the count is read first, and nothing more is sent when the freelist is empty', async () => {

@@ -69,10 +69,8 @@ import { appAddressSegment, appIdentityKey, filterActiveApps, isSameApp } from '
 import { navigationNames } from '../console/appObjectScope.js';
 import { getIcon } from '../utils/getIcon.js';
 import { AppMark } from '../layout/AppMark.js';
-import { areasOnAppAddress, hasAreas, visibleAppAreas } from '../layout/appAreas.js';
 import { pageAddress } from '../layout/areaPages.js';
 import { useAreaLabel } from '../layout/MenuAppAreas.js';
-import { SIDEBAR_AREA_STATE } from '../layout/sidebarAreaElection.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { recentItemObject } from '../console/home/recentItemTypeLabel.js';
@@ -82,7 +80,7 @@ import { ErrorBoundary } from './ErrorBoundary.js';
 import { confirmUnsavedLeave } from './unsavedEdits.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { resolveHref, resolveNavItemLabel } from '@object-ui/layout';
-import type { NavigationArea, NavigationItem } from '@object-ui/types';
+import type { NavigationItem } from '@object-ui/types';
 import { findByName, useNavTargetLabel, useObjectRecordNoun, type NavTargetLabelOptions } from '../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
@@ -94,7 +92,7 @@ import type { PkgEntry } from '../views/studio-design/packages-io.js';
 import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
-import { flattenNavigationWithGroups, useAppReportEntries, type NavigationLeaf } from '../views/appReportIndex.js';
+import { useAppReportEntries } from '../views/appReportIndex.js';
 import { navEntryKeywords, paletteNavEntryHit } from './paletteNavKeywords.js';
 import { PaletteNavEntryText } from './PaletteNavEntryText.js';
 import { useServedApps } from '../hooks/useLauncherApps.js';
@@ -120,7 +118,7 @@ import {
 } from './PaletteCurrentPage.js';
 import { PaletteInputLine } from './PaletteInput.js';
 import { useTopRecordScope } from './recordScopes.js';
-import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
+import { navEntryAreaState, navEntryId, navEntryPath, useShownNavEntries, type ShownNavEntry } from '../hooks/useShownNavEntries.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
 /** A recent row names its object by name (objectstack#29121). */
@@ -426,65 +424,28 @@ function CommandPaletteBody(
   };
 
   // The active app's navigation entries as the sidebar shows them to this
-  // member (objectstack#26892): `navEntriesShownToMember` under the sidebar's
-  // gates, the ones `UnifiedSidebar` draws with (the object-read prune, and per
-  // entry its `visible`, through the shell's one evaluator, so an entry that
-  // declares an API `dataSource` is hidden until its read answers,
-  // objectui#13029; its `requiredPermissions`; its runtime-capability gates),
-  // then flattened. Filtering the flattened leaves by their own `visible`
-  // alone, as this once did, offered an entry the sidebar hides by
-  // `requiredPermissions`, by a runtime-capability gate, or by its group's
-  // `visible`, and opened it empty. Each entry keeps the groups it sits in,
-  // shown before it as 「分组 › 页面」 (objectstack#39055).
-  //
-  // objectstack#46479 — of an app that declares areas the sidebar draws one
-  // area at a time and never `navigation` beside them, so the entries here are
-  // those of every area it offers this member, by its own functions
-  // (`areasOnAppAddress`, `visibleAppAreas`): *Other*, which holds what
-  // `navigation` does, is one of them. The area stands first in an entry's
-  // path wherever the menus name it (`hasAreas`: one area alone is an ordinary
-  // app). An entry two areas hold is listed once for each, told apart by that
-  // name, and opens in the area it names (`navAreaState`).
-  const appAreas = useMemo(() => areasOnAppAddress(apps, activeApp), [apps, activeApp]);
-  // Asked only while open: a closed palette reads nothing (objectui#11863).
-  const checkDocTarget = useNavDocTargetCheck(
-    open && gates ? [activeApp?.navigation, ...appAreas.map((area) => area.navigation)] : [],
-  );
+  // member, of every area it offers them (`useShownNavEntries`, the full
+  // search page's list too). Each keeps the area and the groups it sits in,
+  // shown before it as 「分组 › 页面」 (objectstack#39055, objectstack#46479):
+  // an entry two areas hold is told apart by that name, and opens in the area
+  // it names. Docs are asked for only while open: a closed palette reads
+  // nothing (objectui#11863).
+  const { entries: navLeaves, objectNames: searchableObjectNames, searchesRecords } = useShownNavEntries(apps, activeApp, gates, open);
   const areaLabel = useAreaLabel();
-  const shownAreas = gates ? visibleAppAreas(appAreas, { ...gates, checkDocTarget, hasActionHandler: true }) : [];
-  const navLeaves: Array<NavigationLeaf & { area?: NavigationArea }> = !gates
-    ? []
-    : shownAreas.length === 0
-      ? flattenNavigationWithGroups(navEntriesShownToMember(activeApp?.navigation || [], gates))
-      : shownAreas.flatMap((area) =>
-          flattenNavigationWithGroups(navEntriesShownToMember(area.navigation, gates)).map((leaf) =>
-            // A copy of the entry: a host may put one entry object in two areas.
-            hasAreas(shownAreas) ? { ...leaf, item: { ...leaf.item }, area } : leaf,
-          ),
-        );
   const navItems = navLeaves.map((leaf) => leaf.item);
   const navLeafOf = new Map(navLeaves.map((leaf) => [leaf.item, leaf]));
+  const leafOf = (item: NavigationItem): ShownNavEntry => navLeafOf.get(item) ?? { item, groups: [] };
   /** What an entry sits in, outermost first: its area, then its groups. */
-  const navPath = (item: NavigationItem): Array<{ label: string; keywords: string[] }> => {
-    const { area, groups = [] } = navLeafOf.get(item) ?? {};
-    return [
-      ...(area ? [{ label: areaLabel(area), keywords: [] }] : []),
-      ...groups.map((group) => ({ label: navLabel(group), keywords: navEntryKeywords(group) })),
-    ];
-  };
-  /** The entry's id among all areas': an id is only told apart within one menu. */
-  const navRowId = (item: NavigationItem): string => {
-    const area = navLeafOf.get(item)?.area;
-    return area ? `${area.id}/${item.id}` : item.id;
-  };
+  const navPath = (item: NavigationItem): Array<{ label: string; keywords: string[] }> =>
+    navEntryPath(leafOf(item), areaLabel, navLabel).map(({ label, group }) => ({
+      label,
+      keywords: group ? navEntryKeywords(group) : [],
+    }));
+  const navRowId = (item: NavigationItem): string => navEntryId(leafOf(item));
   /** A row's cmdk value: the rows of one page, in two areas or two groups, need two. */
   const navRowValue = (item: NavigationItem, value: string): string =>
     navPath(item).length > 0 ? `${value} ${navRowId(item)}` : value;
-  /** What tells the sidebar which area the entry was picked in, as pressing that area does. */
-  const navAreaState = (item: NavigationItem): object | undefined => {
-    const area = navLeafOf.get(item)?.area;
-    return area && { [SIDEBAR_AREA_STATE]: area.id };
-  };
+  const navAreaState = (item: NavigationItem): object | undefined => navEntryAreaState(leafOf(item));
   const openNavPage = (item: NavigationItem) => leaveTo(resolveHref(item, baseUrl, templateContext).href, navAreaState(item));
 
   // The entries the palette shows for the query: a navigation entry or app by
@@ -530,15 +491,12 @@ function CommandPaletteBody(
   //
   // objectstack#39168 — a `doc` entry too, by its label and the doc and book
   // it names, opening the address its sidebar row opens; only one the sidebar
-  // draws, by the sidebar's own readability answer (`useNavDocTargetCheck`,
-  // which passes every entry until it knows).
+  // draws, by the sidebar's own readability answer (`useShownNavEntries`).
   const addressItems = navItems.filter(
     (item) =>
       ((item.type === 'component' && matchesNav(item, navLabel(item), item.componentRef)) ||
         (item.type === 'url' && matchesNav(item, navLabel(item))) ||
-        (item.type === 'doc' &&
-          (!checkDocTarget || checkDocTarget({ book: item.book, doc: item.doc })) &&
-          matchesNav(item, navLabel(item), item.doc, item.book))) &&
+        (item.type === 'doc' && matchesNav(item, navLabel(item), item.doc, item.book))) &&
       resolveHref(item, baseUrl, templateContext).href !== '#',
   );
   // objectstack#39168 — the `action` entries, matched like the rest by their
@@ -603,21 +561,9 @@ function CommandPaletteBody(
   const studioObjects = studio.objects.filter(studioMatches);
   const studioFlows = studio.flows.filter(studioMatches);
 
-  // Whitelist of object names visible in this app's nav — used as the search
-  // scope so we don't fan out to every object in the tenant. Each once: an
-  // object two areas list is searched, and its hits are shown, once.
-  const searchableObjectNames = useMemo(
-    () => [
-      ...new Set(
-        navItems
-          .filter((i) => i.type === 'object' && typeof i.objectName === 'string')
-          .map((i) => i.objectName as string),
-      ),
-    ],
-    // navItems is rebuilt every render (filtered list); use a stable signature.
-    [activeApp?.name, activeApp?._packageId, navItems.map((i) => i.objectName || '').join('|')],
-  );
-
+  // Records are searched in the objects of the entries shown, so we don't fan
+  // out to every object in the tenant; not at all where the app lists objects
+  // and this member is shown none of them (`useShownNavEntries`).
   // A hit is labelled from the row as the viewer may read it: the hook removes
   // the fields this policy denies before the resolver reads it (objectui#10500).
   const perms = usePermissions();
@@ -626,7 +572,7 @@ function CommandPaletteBody(
     objects,
     dataSource,
     objectNames: searchableObjectNames,
-    enabled: open && Boolean(dataSource),
+    enabled: open && searchesRecords && Boolean(dataSource),
     getDisplayName: getRecordDisplayName,
     fieldReadPolicy: perms,
   });

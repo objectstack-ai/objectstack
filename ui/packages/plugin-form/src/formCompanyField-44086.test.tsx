@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -22,6 +22,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { MePermissionsProvider } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
 import { FormCompanyFieldContext, ObjectForm } from './index';
+import type { FormCompanyAnswer } from './formCompanyFieldContext';
 
 registerAllFields();
 
@@ -40,7 +41,7 @@ const ME = {
   objects: { '*': { allowCreate: true, allowRead: true, allowEdit: true } }, fields: {},
 };
 
-type Ask = (object: string, record: Record<string, unknown>) => Promise<{ companyId: string | null; companies: typeof COMPANIES }>;
+type Ask = (object: string, record: Record<string, unknown>) => Promise<FormCompanyAnswer>;
 const known = () => vi.fn<Ask>(async () => ({ companyId: 'c_east', companies: COMPANIES }));
 const unknown = () => vi.fn<Ask>(async () => ({ companyId: null, companies: COMPANIES }));
 
@@ -137,6 +138,40 @@ describe('the company of a new record', () => {
     await choose('South');
     await save();
     await waitFor(() => expect(create).toHaveBeenCalledWith('project', { name: 'Audit', owning_company_id: 'c_south' }));
+  });
+
+  // objectstack#46272: the server offers only the companies this person may name.
+  it.each<[string, Omit<FormCompanyAnswer, 'companyId'>]>([
+    ['there is none this person may choose', { companies: [] }],
+    ['this person belongs to no company', { companies: COMPANIES, noOwnCompany: true }],
+  ])('asks for none where %s: the field says so, and the record is saved without one', async (_name, answer) => {
+    const create = mount(vi.fn<Ask>(async () => ({ companyId: null, ...answer })));
+    await waitFor(async () => expect((await box()).textContent).toContain('No company'));
+    expect(document.body.textContent).not.toContain('Choose the company');
+    expect((await box() as HTMLButtonElement).disabled).toBe(answer.companies.length === 0);
+    await typeName();
+    await save();
+    await waitFor(() => expect(create).toHaveBeenCalledWith('project', { name: 'Audit' }));
+  });
+
+  it('shows a company the record gets and this person could not choose, and never sends it', async () => {
+    const create = mount(vi.fn<Ask>(async () => ({ companyId: 'c_south', companyName: 'South', companies: [COMPANIES[0]!] })));
+    await waitFor(async () => expect((await box()).textContent).toContain('South'));
+    await typeName();
+    await choose('East');
+    await choose('South');
+    await save();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]![1].owning_company_id || null).toBeNull();
+  });
+
+  it('says that another company can be chosen only where one is offered', async () => {
+    mount(known());
+    await waitFor(() => expect(document.body.textContent).toContain('You can choose another company.'));
+    cleanup();
+    mount(vi.fn<Ask>(async () => ({ companyId: 'c_east', companies: [COMPANIES[0]!] })));
+    await waitFor(async () => expect((await box()).textContent).toContain('East'));
+    expect(document.body.textContent).not.toContain('You can choose another company.');
   });
 
   it('waits for the answer when the form is saved before it came', async () => {

@@ -14,6 +14,7 @@
  * returns the promise the moved function makes.
  */
 
+import { forkTurn, keepTurn, withTimeLimit } from '@objectstack/core';
 import type { FlowParsed, FlowNodeParsed, FlowEdgeParsed, FlowRegionParsed } from '@objectstack/spec/automation';
 import { findRegionEntry } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
@@ -32,10 +33,11 @@ import {
     withholdStepOutput,
     type StepBindings,
 } from './continue-on-error.js';
+import { screenAsShown } from './resume-named-screen.js';
 import { gradeAfterTenantCurrencyReadFault } from './builtin/template.js';
 import { attachCarriedRefusal, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { withDroppedFields } from './run-dropped-fields.js';
+import { foldRefusedWrites, withWriteReports, type WriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // The values below (`AutomationEngine` for its public static
 // `MAX_NODE_REENTRIES`, `activeMsAtPause` and `MAX_STEP_CHILD_RUN_IDS`) are read only inside the function bodies, at call time,
@@ -165,12 +167,13 @@ function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[];
  * (`foldDropEvents`), so the step and the answer agree on which events were
  * well-typed. They part on one shape only: a well-typed event with
  * `fields: []` stays on the step, while the fold drops it from the answer
- * (no in-tree producer emits one). `warnings` keeps its string entries. A member with
+ * (no in-tree producer emits one). `refusedWrites` is copied by the answer's own
+ * fold (`foldRefusedWrites`). `warnings` keeps its string entries. A member with
  * nothing well-typed left is omitted, never `[]`. Total, never throwing: it
  * runs inside the step's `try`, where a throw would read as a node failure.
  */
-function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } {
-    const out: { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } = {};
+function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[] } & WriteReports {
+    const out: { warnings?: string[] } & WriteReports = {};
     const rawWarnings: unknown = result.warnings;
     if (Array.isArray(rawWarnings)) {
         const warnings = rawWarnings.filter((w): w is string => typeof w === 'string');
@@ -185,6 +188,8 @@ function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; d
         }
         if (droppedFields.length > 0) out.droppedFields = droppedFields;
     }
+    const refusedWrites = foldRefusedWrites([result.refusedWrites]);
+    if (refusedWrites) out.refusedWrites = refusedWrites;
     return out;
 }
 
@@ -435,17 +440,17 @@ export async function executeNode(
         // Execute node with optional timeout
         let result: NodeExecutionResult;
         const before = continuesOnError(flow) ? readStepBindings(node, variables) : undefined;
-        const execute = () => runWithStrategy(
+        const step = () => runWithStrategy(
             flow, variables, this.inOpenTransaction, () => executor.execute(node, variables, context),
         );
+        // [#46621] Inside a transaction the run holds a connection that the next
+        // run of its bulk write may need, so it does not let that one go on.
+        const execute = () => this.inOpenTransaction() ? keepTurn(step) : step();
         try {
             if (before) assertTextNotWithheld(node, variables);
             if (node.timeoutMs && node.timeoutMs > 0) {
-                result = await this.executeWithTimeout(
-                    execute(),
-                    node.timeoutMs,
-                    node.id,
-                );
+                const { timeoutMs } = node;
+                result = await this.executeWithTimeout(execute, timeoutMs, node.id);
             } else {
                 result = await execute();
             }
@@ -725,7 +730,7 @@ export async function executeNode(
         // up to execute()/resume(), which persists a continuation. Traversal
         // of this node's out-edges happens on resume, not now.
         if (result.suspend) {
-            const signal = new FlowSuspendSignal(node.id, result.correlation, result.screen, node.type);
+            const signal = new FlowSuspendSignal(node.id, result.correlation, screenAsShown(result.screen, result.correlation), node.type);
             // [#39465] The run this pause belongs to, noted on the signal: a
             // refusal that drops it unstored releases it through that note
             // (`parked-child-cancel.ts`). `$flowName`, not `flow.name`: a
@@ -1005,9 +1010,9 @@ export async function traverseNext(
         const parallelTasks = unconditionalEdges
             .map(edge => flow.nodes.find(n => n.id === edge.target))
             .filter((n): n is FlowNodeParsed => n != null)
-            .map(nextNode => this.executeNode(nextNode, flow, variables, context, steps));
+            .map(nextNode => () => this.executeNode(nextNode, flow, variables, context, steps));
 
-        await runConcurrentBranches(this, node, flow, parallelTasks);
+        await forkTurn(parallelTasks, (going) => runConcurrentBranches(this, node, flow, going));
     }
 }
 
@@ -1193,25 +1198,13 @@ export async function runRegion(
     return regionSteps;
 }
 
-/** The body of `RunModule#executeWithTimeout`, moved unedited; that method's docblock is its contract. */
-export async function executeWithTimeout(
-    promise: Promise<NodeExecutionResult>,
+/** The body of `RunModule#executeWithTimeout`; that method's docblock is its contract. */
+export function executeWithTimeout(
+    execute: () => Promise<NodeExecutionResult>,
     timeoutMs: number,
     nodeId: string,
 ): Promise<NodeExecutionResult> {
-    let guard: ReturnType<typeof setTimeout> | undefined;
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        guard = setTimeout(() => {
-            reject(new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-    });
-
-    try {
-        return await Promise.race([promise, timeoutPromise]);
-    } finally {
-        clearTimeout(guard);
-    }
+    return withTimeLimit(timeoutMs, execute, () => new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
 }
 
 /** The body of {@link FlowEvaluation.celScope}, moved unedited; that method's docblock is its contract. */
@@ -1727,7 +1720,7 @@ export async function executeWithoutRetry(
             flowName, 'successMessage', flow.successMessage, variables, runContext,
         );
         // #32861 — same fold as `execute()`'s terminal exit, over this attempt's steps.
-        return { success: true, output, durationMs, successMessage, flowLabel: flow.label, summary, ...withDroppedFields(steps) };
+        return { success: true, output, durationMs, successMessage, flowLabel: flow.label, summary, ...withWriteReports(steps) };
     } catch (err: unknown) {
         // [#15788] The THIRD producer: an attempt that reached a refusing
         // `end`. A flow under `errorHandling.strategy: 'retry'` is handed

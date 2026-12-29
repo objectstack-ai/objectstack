@@ -267,6 +267,63 @@ describe('[#41801 · S37] who is offered 「调整」', () => {
   });
 });
 
+describe('[#46589] an adjustment that cannot be applied: the set grants nothing, and the page draws nothing', () => {
+  /** Delete was ticked on an object the app's set no longer lists; the server composes nothing. */
+  const BROKEN: ServedPermissionSetUsage = {
+    ...SALES,
+    systemPermissions: ['crm.forecast', 'manage_users'],
+    fields: { 'crm_account.region': { readable: true, editable: true } },
+    _adjustment: { status: 'unreadable', adjusted: true, packageId: PAIR, reason: 'objects.crm_quote: allowDelete needs allowRead', cells: [] },
+  };
+  const ticks = () =>
+    [...document.querySelectorAll<HTMLElement>('input[type="checkbox"], [role="checkbox"], [role="switch"]')]
+      .filter((el) => (el as HTMLInputElement).checked === true || el.getAttribute('aria-checked') === 'true');
+
+  beforeEach(() => {
+    data = served({ sets: [BROKEN, ...SETS.slice(1)], declaredCapabilities: [{ name: 'manage_users', scope: 'platform' }] as never });
+  });
+
+  it.each([['an administrator', true], ['a reader', false]])('being read by %s, no tab shows a tick that is not in force', (_who, canWrite) => {
+    held.canWrite = canWrite;
+    mount('/crm_sales_user/objects');
+    expect(screen.getByTestId('permission-set-adjustment-unreadable')).toBeInTheDocument();
+    expect(ticks()).toEqual([]);
+    expect(screen.queryAllByTestId('permission-set-object-row')).toEqual([]);
+    for (const tab of ['system', 'apps']) {
+      fireEvent.click(screen.getByTestId(`permission-set-tab-link-${tab}`));
+      expect(ticks()).toEqual([]);
+    }
+  });
+
+  it('「调整」 starts from the app\'s set, so an edit saved there repairs the set', async () => {
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    expect(flagOf('crm_account', 'allowRead')).toBeChecked();
+    expect(flagOf('crm_account', 'allowExport')).toBeChecked();
+    // Entering the mode is no edit of its own.
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+    door.submitAdjustment.mockResolvedValue(savedAnswer());
+    fireEvent.click(flagOf('crm_account', 'allowExport'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    await screen.findByTestId('permission-set-adjust-save');
+    const [, edited] = door.submitAdjustment.mock.calls[0];
+    expect(edited.objects.crm_account).toMatchObject({ allowRead: true, allowExport: false });
+    expect(edited.systemPermissions).toEqual(['crm.forecast', 'manage_users']);
+  });
+
+  it('leaving 「调整」 without an edit draws nothing again; CONTROL: an adjustment that applies draws the set in force', () => {
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(screen.getByTestId('permission-set-adjust-done'));
+    expect(ticks()).toEqual([]);
+    cleanup();
+    data = served();
+    mount('/crm_sales_user/objects');
+    expect(flagOf('crm_account', 'allowRead')).toBeChecked();
+    expect(flagOf('crm_account', 'allowExport')).not.toBeChecked();
+  });
+});
+
 describe('[#41801] each tab in 「调整」 mode', () => {
   function adjust(path: string) {
     mount(path);

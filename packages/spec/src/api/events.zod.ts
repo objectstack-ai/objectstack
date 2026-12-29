@@ -409,14 +409,18 @@ export const BulkDataEventSchema = lazySchema(() => z.object({
    * Never fabricated (no `.default()`, the empty string is refused), and never
    * the caller's active organization standing in for the rows': under `group`
    * the wall is the caller's membership SET, so the batch is attributable to
-   * one organization only when that set names exactly one.
+   * one organization only when that set names exactly one. Under `single` there
+   * is no wall, and the producer names the install's organization when exactly
+   * one exists: every row of an object scoped to an organization is then its
+   * (ADR-0131 D9).
    *
    * **Absent = the producer did not assert one organization for the batch.**
    * Deliberately DIVERGENT from `DataEventSchema.organizationId`, whose absence
    * means "this record belongs to no organization, not behind any wall". A
    * bulk event names no rows, so its absence is a statement about the
-   * producer's knowledge, not about the rows: every event on a
-   * `single`-posture deployment (no wall); an environment-wide or system /
+   * producer's knowledge, not about the rows: a `single`-posture
+   * deployment that holds several organizations, or none; an object not scoped
+   * to an organization; under a walled posture, an environment-wide or system /
    * unscoped predicate write (an `isSystem` context, a true `PLATFORM_ADMIN`
    * crossing the wall); a `group`-posture sweep across several memberships;
    * any write whose affected rows are not known to belong to one
@@ -433,10 +437,12 @@ export const BulkDataEventSchema = lazySchema(() => z.object({
   organizationId: z.string().min(1).optional().describe(
     'Organization every record the predicate write affected belongs to — one organization '
     + 'for the whole batch, never per-row. Present = exactly that organization, asserted by '
-    + 'the producer from the composed tenant wall, never fabricated and never the caller\'s '
+    + 'the producer from the composed tenant wall, or on a single-posture deployment from its '
+    + 'only organization, never fabricated and never the caller\'s '
     + 'active organization standing in for the rows\'; the empty string is refused. '
-    + 'Absent = the producer did not assert one organization for the batch (every event on a '
-    + 'single-posture deployment; a system, environment-wide or cross-membership predicate '
+    + 'Absent = the producer did not assert one organization for the batch (a '
+    + 'single-posture deployment with several organizations; an object not scoped to an '
+    + 'organization; under a wall, a system, environment-wide or cross-membership predicate '
     + 'write; any write whose affected rows are not known to belong to one organization) — '
     + 'deliberately NOT the DataEvent reading "belongs to no organization". A tenant-scoped '
     + 'consumer must treat an absent key as not attributable to its organization and must '

@@ -115,6 +115,8 @@ const FLOW_SCREENS: Record<string, unknown[]> = {
     close_lead: [SCREEN_1],
     merge_lead: [SCREEN_1],
     orphan_flow: [SCREEN_1],
+    // A flow and the flow it calls, as Studio names their nodes.
+    alike_wizard: [{ ...SCREEN_1, visitId: 'v1' }, { ...SCREEN_1, visitId: 'v2' }],
     send_digest: [SCREEN_1],
     score_lead: [SCREEN_1],
 };
@@ -441,10 +443,28 @@ describe('MCP resumeRun — values that name the screen they answer (`screenNode
         const h = makeHarness();
         const runId = await startPaused(h);
         h.engine.getRun.mockClear();
-        for (const screenNodeId of ['', 7, null]) {
-            expect((await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: {}, screenNodeId } as any))).status, String(screenNodeId)).toBe(400);
+        for (const id of ['', 7, null]) {
+            for (const named of [{ screenNodeId: id }, { screenVisitId: id }]) {
+                expect((await refusalOf(h.bridgeFor('u1').resumeRun(runId, { values: {}, ...named } as any))).status, JSON.stringify(named)).toBe(400);
+            }
         }
         expect(h.engine.getRun).not.toHaveBeenCalled();
+    });
+});
+
+describe('MCP resumeRun — values that name one showing of a screen (`screenVisitId`)', () => {
+    it('sent twice, are not taken by the next screen with the same node id', async () => {
+        const h = makeHarness({ actions: [{ ...WIZARD, target: 'alike_wizard' }] });
+        const runId = await startPaused(h, WIZARD.name);
+        const call = { values: { subject: 'Step one' }, screenNodeId: 'screen_1', screenVisitId: 'v1' };
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, call)).result).toMatchObject({ status: 'paused', screen: { nodeId: 'screen_1', visitId: 'v2' } });
+        expect(h.engine.resume).toHaveBeenLastCalledWith(runId, { variables: call.values, screenNodeId: 'screen_1', screenVisitId: 'v1', ...RECORD_CHECK });
+
+        expect(await refusalOf(h.bridgeFor('u1').resumeRun(runId, call))).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(h.engine.resume).toHaveBeenCalledTimes(1);
+
+        expect((await h.bridgeFor('u1').resumeRun(runId, { ...call, screenVisitId: 'v2' })).result.status).toBe('completed');
     });
 });
 

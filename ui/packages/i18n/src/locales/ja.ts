@@ -405,6 +405,14 @@ const ja = {
       viewOnlyCannotShow: "このファイルはここでは表示できず、ダウンロードする権限もありません。このレコードを編集できる人に依頼してください。",
       viewOnlyBusy: "プレビューサービスが混み合っています。しばらくしてからもう一度お試しください。",
       viewOnlyLimitReached: "今月のオンラインプレビューの回数を使い切りました。",
+      downloadOriginal: '元のファイルをダウンロード',
+      downloadWatermarked: '透かし入りコピーをダウンロード',
+      watermarking: '透かしを追加しています…',
+      watermarkedFailed: '透かし入りコピーをダウンロードできませんでした。しばらくしてからもう一度お試しください。',
+      watermarkedPages: '透かし入りコピーに含まれるのは、このファイルの最初の {{limit}} ページだけです。',
+      watermarkedSheets: '透かし入りコピーに含まれるのは、各シートの最初の {{limit}} 行だけです。',
+      dismiss: '閉じる',
+      viewOnlyTryWatermarked: 'このファイルはここでは表示できません。透かし入りコピーをダウンロードできます。',
       viewOnlySheets: "各シートの最初の {{limit}} 行を表示しています。",
       retry: "再試行",
       print: "印刷",
@@ -593,6 +601,8 @@ const ja = {
       selectField: "ユーザーフィールドを選択",
       noUserFields: "このオブジェクトにユーザーフィールドはありません",
       fieldNotUserTyped: "{{name}} — ユーザーフィールドではありません",
+      recordField: 'レコード上のどのフィールドか',
+      recordFieldHelp: 'このオブジェクトのうち、ビジネスユニットを保持するフィールドだけを表示します。',
     },
     filterCondition: {
       selectObjectFirst: "先にオブジェクトを選択してください。",
@@ -2748,6 +2758,13 @@ const ja = {
       envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       inUseLockBadge: "使用中のためロック",
       inUseLockNote: "この値を何が使用しているか、いつ再び変更できるかは、このページ上部のお知らせをご覧ください。",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} はお使いの言語からの提案で、まだ保存されていません。既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyUnsetNote: '既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyChangeableNote: '既定の通貨は、為替レートまたは換算金額のあるレコードが入力されるまで変更できます。入力された後は変更できません。',
+      currencySuggestedConfirm: '{{currency}} で確定',
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
@@ -2789,7 +2806,7 @@ const ja = {
     },
     firstRunChecklist: {
       title: "システムの準備",
-      description: "同僚が使い始める前に設定しておく項目です。どの項目も後から「セットアップ」で変更できます。",
+      description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2812,7 +2829,7 @@ const ja = {
         nameRequired: "組織名を入力してください。",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "現在はシステムの既定名「{{name}}」が使われています。組織独自の名前を入力してください。",
-        prefilled: "未設定の項目はブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
+        prefilled: "未設定の項目は言語とブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
         save: "保存",
         saved: "組織の基本情報を保存しました",
       },
@@ -3058,7 +3075,7 @@ const ja = {
     },
     moveCompany: {
       title: '別の会社に移す',
-      access: 'レコードが属する会社が変わります。レコード範囲が「自社」の人には、以後、新しい会社が基準になります。それ以外の人には何も変わりません。',
+      access: 'レコードが属する会社が変わります。アクセスが「自社」に設定されているところでは、以後、新しい会社が基準になります。会社を条件にする共有ルールと行レベルのルールも同じです。それ以外のアクセスは変わりません。',
       selected: '{{count}} 件のレコードを選択しました。',
       selected_one: '{{count}} 件のレコードを選択しました。',
       selected_other: '{{count}} 件のレコードを選択しました。',
@@ -4314,6 +4331,8 @@ const ja = {
       allApps: 'すべてのアプリ',
       empty: '利用できるアプリはまだ設定されていません',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'ホームをカスタマイズ',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'まず何から始めますか？',
@@ -4548,6 +4567,7 @@ const ja = {
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
       areasOf: '{{app}} のエリア',
+      lastPage: '前回:「{{page}}」',
     },
     activityFeed: {
       title: "最近の活動",
@@ -4908,6 +4928,14 @@ const ja = {
         targetLabel: "目標",
         secondLayerTableOnly: "このグラフは最初のグループ化のみを描画します。2 つ目は計算値にあります。",
       },
+      readerFilters: {
+        label: "閲覧者フィルター",
+        add: "フィルターを追加",
+        remove: "このフィルターを削除",
+        hint: "閲覧者がレポートを見るときに絞り込める項目です。レコードを参照するグループ化項目だけが表示されます。レコードにツリー項目がある場合、選択するとその下にあるものもすべて含まれます。選択した内容は保存されません。",
+        none: "このデータソースにはレコードを参照するグループ化項目がないため、絞り込めるものがありません。",
+        cleared: "閲覧者フィルターは以前のデータソースのものだったため、削除されました。",
+      },
       missing: {
         source: "データソースを選択してください",
         noMeasures: "このデータソースには指標がありません",
@@ -5199,23 +5227,6 @@ const ja = {
     rejectTitle: "この操作を却下しますか？",
     rejectBody: "理由は AI に返され、次の応答の調整に使われます。",
     rejectPlaceholder: "理由（任意。例:「レコード ID が誤っています — 先にユーザーに確認してください。」）",
-  },
-  aiModelStatus: {
-    summary: "ビルド / 質問は {{conversational}}（{{conversationalSource}}）、構造化出力は {{structured}}（{{structuredSource}}）を使用します。",
-    summaryRouting: "ルーティングポリシー: 無料プラン → {{free}}、有料プラン → {{paid}}。",
-    modelUnknown: "不明",
-    sourceUnknown: "アダプターから報告なし",
-    rowConversational: "Build / Ask モデル",
-    rowStructured: "構造化（ブループリント / シード）",
-    rowReasoning: "推論の強度",
-    readFailed: "有効な AI モデルを読み取れませんでした。このシステムは AI サービスを実行していないか、ai:read 権限がない可能性があります。",
-    readFailedWithStatus: "有効な AI モデルを読み取れませんでした（HTTP {{status}}）。このシステムは AI サービスを実行していないか、ai:read 権限がない可能性があります。",
-    overridesInEffect: "有効なオーバーライド: ",
-    noOverrides: "なし — デプロイ済みコードの既定値で動作しています。",
-    adapter: "アダプター: ",
-    sourceCodeDefault: "コード既定値（env オーバーライドなし）",
-    sourceInherits: "build/ask と同じ",
-    sourcePinned: "{{source}} で固定",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
@@ -6334,6 +6345,8 @@ const ja = {
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     answerNotUsed: 'フローは続行されましたが、ここで入力した内容は使用されませんでした。',
+    recordsNotCreated: '作成されなかったレコード: {{total}} 件中 {{refused}} 件',
+    firstRefusedRecord: '最初の 1 件の理由: {{reason}}',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',
     invalidScreenInput: 'このステップの一部の値が受け付けられませんでした。確認してから再試行してください。',
     fieldNotAccepted: '{{field}}：この値は受け付けられません',

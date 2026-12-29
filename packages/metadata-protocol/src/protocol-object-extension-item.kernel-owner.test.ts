@@ -18,7 +18,9 @@ import { objectExtensionItemRefusal, storedKernelObjectExtensionLine } from './p
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { kernelPackageScope, kernelPackageScopeIn } from './protocol-customization-package.js';
+import { resolveWritePackageScope } from './protocol-write-package-scope.js';
 import { installedManifestsOf } from '@objectstack/metadata-core';
+import { fieldTargetsOutsideClosure } from '@objectstack/lint';
 
 const APP = 'com.example.todo';
 const PAIR = `${APP}.custom`;
@@ -347,6 +349,50 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
     it('CONTROL: an owner whose manifest the registry does not hold is not judged (fail-open)', () => {
         const { getPackage: _pkg, ...noManifests } = registry;
         expect(ask(PAIR, 'sys_user', noManifests)).toBeUndefined();
+    });
+});
+
+/**
+ * [#46731] The publish rules (`@objectstack/lint`) refuse a field that points
+ * outside the package's closure. This gate does not repeat it: it also judges a
+ * draft, and a draft may point anywhere until it is published.
+ */
+describe('the target of a field an extension adds is the publish rules\' question, not this gate\'s (#46631, #46731)', () => {
+    const scope = { packageId: ORG, dependencies: [] };
+    const askTarget = (field: Record<string, unknown>, target = 'sys_user', binding = ORG): Refusal =>
+        objectExtensionItemRefusal('object_extension', {
+            item: { extend: target, fields: { added__c: { label: 'Added', ...field } } },
+            name: target,
+            binding,
+            registry: registry as never,
+            scope: { ...scope, packageId: binding },
+        }) as Refusal;
+
+    it.each([
+        ['a lookup', { type: 'lookup', reference: 'todo_task' }],
+        ['a master-detail', { type: 'master_detail', reference: 'todo_task' }],
+        ['a roll-up', { type: 'summary', summaryOperations: { object: 'todo_task', function: 'count' } }],
+    ])('%s to an installed app\'s object outside the closure passes here', (_kind, field) => {
+        expect([...fieldTargetsOutsideClosure([registry.getObject('todo_task')], scope).keys()]).toEqual(['todo_task']);
+        expect(askTarget(field)).toBeUndefined();
+    });
+
+    it('CONTROL: under such a closure the EXTENDED object is judged, so the closure is in force', () => {
+        const refused = askTarget({ type: 'text' }, 'todo_task', 'com.example.other');
+        expect(refused?.issues?.map((i) => i.path)).toEqual(['extend']);
+        expect(refused?.message).toContain("outside the package's dependency closure");
+    });
+});
+
+describe('resolveWritePackageScope says whose dependencies the platform keeps fixed (#46731)', () => {
+    const scopeOf = (id: string, reg: unknown = registry) => resolveWritePackageScope.call({ engine: { registry: reg } as never }, id);
+
+    it('the organization customization package, and no other', () => {
+        expect(scopeOf(ORG)).toEqual({ packageId: ORG, dependencies: [], dependenciesFixed: true });
+        expect(scopeOf(PAIR)).toEqual({ packageId: PAIR, dependencies: [APP] });
+        // The id alone is not the package (`isOrganizationCustomizationManifest`).
+        const other = { ...registry, getPackage: (id: string) => ({ manifest: { ...manifests[id], namespace: 'elsewhere' } }) };
+        expect(scopeOf(ORG, other)).toEqual({ packageId: ORG, dependencies: [] });
     });
 });
 

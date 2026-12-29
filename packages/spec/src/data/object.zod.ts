@@ -26,6 +26,8 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { closedObject, strictObject } from '../shared/strict-object';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { retiredKey } from '../shared/retired-key';
+import { retiredValueLoadedAtRest } from '../shared/retired-value-at-rest';
+import { OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID } from '../automation/at-rest-tolerance';
 import { suggestRename } from '../shared/rename-guess';
 import { refuseRecordProtoKey } from '../shared/record-proto-key-guard';
 import { bannedKeys } from '../shared/refinement-projection';
@@ -4456,6 +4458,22 @@ const AuthorFieldNameKeySchema = FieldNameKeySchema.regex(/^(?!_sync_)/, {
   message: SYNC_RESERVED_FIELD_PREFIX_REFUSED,
 });
 
+// `ownership: 'business_unit'` (ADR-0117 D1). Refused at every save, publish and
+// `os validate`, and kept only on a body already stored or installed
+// (`retiredValueLoadedAtRest`): the `object-ownership-business-unit-to-org`
+// conversion (ADR-0087 D2) rewrites the objects whose readers it cannot change
+// and leaves a private one, or one with an `owner_id` of its own, for its author.
+const OWNERSHIP_BUSINESS_UNIT_RETIRED =
+  "`object.ownership: 'business_unit'` was removed in @objectstack/spec 19.1.0 (ADR-0117 D1) — the platform never "
+  + "read which unit owned a record, so the value did what `'org'` does: no `owner_id`, no owner. Use `'org'` on an "
+  + 'object whose `sharingModel` is `public_read`, `public_read_write` or `controlled_by_parent`; who reads and '
+  + "writes its records does not change. On a private object (also one with no `sharingModel`) choose `'user'`, so "
+  + "each record has a person as its owner, or `'org'` with one of those three models. An object that declares an `owner_id` field of its own: `'user'` if "
+  + "that field is the owner of a record, `'org'` if nobody is. To record which unit a "
+  + 'record belongs to, declare a lookup field to `sys_business_unit`. Coming from 18.x, start from 18 instead of '
+  + '19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for the non-private case; `--write` '
+  + 'applies the ones it can prove, and a private object, or one with its own `owner_id`, is listed for you to decide.';
+
 // ⚠️ ORDER IS LOAD-BEARING (#5593). This map used to live ~700 lines BELOW
 // `ObjectSchemaBase`, and the error map that reads it was built lazily
 // (`objectUnknownKeyErrorImpl ??= …`) purely to step around the temporal dead
@@ -4611,20 +4629,23 @@ const ObjectSchemaBase = strictObject(
    *   - `user` (default) — per-record owner: injects the reassignable `owner_id`
    *     lookup, engaging owner-scoped RLS, "My" views, owner reports and
    *     first-admin bootstrap. Also carries `owning_company_id` and `queue`.
-   *   - `business_unit` — owned by an org UNIT, not by a person (inventory,
-   *     equipment ledgers, departmental budgets): `owner_id` is NOT injected,
-   *     and nothing is in its place. An object that records which unit owns a
-   *     row declares that field itself. [ADR-0117] Not with `sharingModel:
-   *     'private'`: a private object needs an owner the platform can read, so
-   *     a save or publish refuses the pair (`private-object-owner.ts`).
-   *   - `org` / `none` — no per-record owner of EITHER kind (Dataverse-style
-   *     catalog / junction tables); no `owner_id` is injected. Not with
-   *     `sharingModel: 'private'` either, unless the object declares an
+   *   - `org` / `none` — no per-record owner (stock, equipment ledgers,
+   *     Dataverse-style catalog / junction tables); no `owner_id` is injected.
+   *     An object that records which unit a row belongs to declares that field
+   *     itself. [ADR-0117] Not with `sharingModel: 'private'`: a private object
+   *     needs an owner the platform can read, so a save or publish refuses the
+   *     pair (`private-object-owner.ts`), unless the object declares an
    *     `owner_id` field of its own. An external member (a portal customer, a
    *     partner) reads a record without an owner only by a row rule in a
    *     permission set they hold. (Platform-managed
    *     tables — `managedBy` set, or the `sys_` namespace — skip ownership
    *     injection regardless.)
+   *
+   * `business_unit` was a fourth value until 19.0.0 and is retired
+   * ({@link OWNERSHIP_BUSINESS_UNIT_RETIRED}). A stored or installed
+   * object that is private, or declares its own `owner_id`, can still carry it:
+   * it is loaded with a finding, and every reader
+   * of `ownership` keeps answering "no owner" for it.
    *
    * The per-tier authority is `resolveInjectedSystemColumns`
    * (`@objectstack/spec/data`) — its table, not this prose, is what
@@ -4636,12 +4657,16 @@ const ObjectSchemaBase = strictObject(
    * record and is set via `registerObject` — do not conflate the two despite
    * the shared word.
    */
-  ownership: z.enum(['user', 'business_unit', 'org', 'none'], {
+  ownership: retiredValueLoadedAtRest(z.enum(['user', 'org', 'none'], {
     error:
-      "`ownership` is the record-ownership model — one of 'user' (default) | 'business_unit' | 'org' | 'none'. " +
+      "`ownership` is the record-ownership model — one of 'user' (default) | 'org' | 'none'. " +
       "The package-contribution kind 'own'/'extend' is set via registerObject, not on the object schema.",
+  }), {
+    value: 'business_unit',
+    ruleId: OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID,
+    prescription: OWNERSHIP_BUSINESS_UNIT_RETIRED,
   }).optional().describe(
-    "Record-ownership model: user (default — injects reassignable owner_id plus owning_company_id and queue) | business_unit (owned by an org unit, not a person: no owner_id) | org | none (no per-record owner, no owner_id). Distinct from the package own/extend contribution kind.",
+    "Record-ownership model: user (default — injects reassignable owner_id plus owning_company_id and queue) | org | none (no per-record owner, no owner_id). Distinct from the package own/extend contribution kind.",
   ),
 
   /**
@@ -4657,9 +4682,10 @@ const ObjectSchemaBase = strictObject(
    * A company the write names itself always wins.
    *
    * Read once, at insert: changing a listed lookup afterwards leaves the
-   * record's company as it is. The record scope
-   * `company` and a `sharingModel` that says "own company" decide access by the company, and so does a row rule or a
-   * sharing rule whose condition names the column. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * record's company as it is. The record scope `company`, a `sharingModel` that
+   * says "own company", a sharing rule with `sharedWith.withinRecordCompany`, and a
+   * row rule or a sharing rule whose condition names the column decide access by
+   * the company. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
    * `./owning-company.ts`); an object extension adds lookups of its own
    * through its own `owningCompany`.
    */
@@ -4670,7 +4696,7 @@ const ObjectSchemaBase = strictObject(
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
-    + 'A company the write names wins. Read once, at create. The record scope company and a sharingModel that says own company decide access by the company, and so does a row rule or a sharing rule whose condition names the column.',
+    + 'A company the write names wins. Read once, at create. The record scope company, a sharingModel that says own company, a sharing rule with withinRecordCompany, and a row rule or a sharing rule whose condition names the column decide access by the company.',
   ),
 
   /**
@@ -4804,9 +4830,9 @@ const ObjectSchemaBase = strictObject(
    *   - `owner_id` — `lookup → sys_user`, auto-provisioned on user-authored
    *     business objects (auto-stamped to the creating user on insert;
    *     reassignable). Governed by the object-level `ownership` property
-   *     (`'user' | 'business_unit' | 'org' | 'none'`), NOT by `owner` below.
+   *     (`'user' | 'org' | 'none'`), NOT by `owner` below.
    *     Injected under `'user'` and when `ownership` is omitted; withheld under
-   *     `'business_unit' | 'org' | 'none'`.
+   *     `'org' | 'none'`.
    *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
    *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
    *     The engine writes it when a record is created (see the `owningCompany`
@@ -4856,8 +4882,7 @@ const ObjectSchemaBase = strictObject(
             "object-level `ownership` property: `'user'` (or omitted) injects it, while " +
             "`'org'` and `'none'` BOTH skip it and no `owner_id` is injected at all — " +
             "`'org'` for an org-wide catalog (Dataverse-style), `'none'` for a junction/link " +
-            "table. `'business_unit'` skips it too, for a different reason: that tier is " +
-            'owned by an org UNIT rather than a person (ADR-0117 D1). ' +
+            'table. ' +
             '`systemFields` controls only `tenant` (organization_id) and `audit` ' +
             '(created_at/created_by/updated_at/updated_by).',
           ownership:

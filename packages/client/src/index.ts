@@ -241,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation, SharingRuleExpandAs } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -450,6 +450,8 @@ export interface MoveToCompanyDetailPreview {
   other: number;
   /** The objects under this one, whose records go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the records of `byCompany`, how many stay, as `unreached` of the preview. Absent for none. */
+  unreached?: { count: number; message: string };
   /** Of the records that go along and those under them, the ones the company cannot take, as `duplicates` of the preview. */
   duplicates?: Array<{ object: string; id: string }>;
   /** Records that go along and were not compared, because one call compares only so many. */
@@ -464,6 +466,11 @@ export interface MoveToCompanyPreview {
   records: Array<{ companyId: string | null; count: number }>;
   /** Ids the caller's read did not answer. */
   unavailable: number;
+  /**
+   * [#46272] The records that stay because the caller does not reach the company
+   * they are in, and the sentence for the person. Absent for none.
+   */
+  unreached?: { ids: string[]; message: string };
   details: MoveToCompanyDetailPreview[];
   /**
    * [#44085] Records the company named in the request cannot take: it holds
@@ -505,7 +512,15 @@ export interface UnitCompanyPreview {
 /** [#44086] `data.defaultCompany`'s answer. */
 export interface DefaultCompany {
   companyId: string | null;
+  /** The ones the caller may name on this object. */
   companies: CompanyOption[];
+  /** The name of `companyId` where it is not among `companies`: the record gets it, and the caller could not choose it. */
+  companyName?: string;
+  /**
+   * None can be told, and the caller belongs to no company and may name each of
+   * them: do not ask for one, the record is created without.
+   */
+  noOwnCompany?: true;
 }
 
 /**
@@ -6596,7 +6611,8 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Get the PDF preview of an Office file (Word, Excel, PowerPoint,
+     * OpenDocument, RTF or WPS Office).
      * Gated exactly as {@link getDownloadUrl}. The server converts the file in
      * the background and never holds the request, so the answer is one of two:
      *
@@ -7209,12 +7225,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
-       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * **Name the screen you answer:**
+       * `{ inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }`.
        * An answer sent twice (a repeated click, a retry after a lost response)
        * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
        * Without it the second one is taken as the answer to the next screen.
-       * This client keeps no screen between calls, so it cannot add the id
-       * itself. A server older than this member refuses it as an unknown key
+       * `visitId` tells one showing of a screen from the next where both have the
+       * same node id. This client keeps no screen between calls, so it cannot add
+       * the ids itself. A server older than a member refuses it as an unknown key
        * (**400** `VALIDATION_FAILED`) and leaves the run paused.
        *
        * **Not the door for an approval (#3801).** A run parked on an
@@ -7233,7 +7251,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7288,6 +7306,8 @@ export class ObjectStackClient {
               branchLabel?: string;
               /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
               screenNodeId?: string;
+              /** The one showing of that screen (`screen.visitId`, `undefined` where it has none): refused the same way. */
+              screenVisitId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -8160,6 +8180,10 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'field'`: the field holds a business unit, and the rule reaches this far below it. */
+            expandAs?: SharingRuleExpandAs;
+            /** With `recipientType: 'position'` only: share each record within the company it belongs to. */
+            withinRecordCompany?: boolean;
             accessLevel?: string;
             label?: string;
             description?: string;
@@ -9301,13 +9325,16 @@ export class ObjectStackClient {
     /**
      * [#44086] Move up to 500 records to another company of the organization:
      * `POST /data/:object/move-company`. Each moves by its own update as the
-     * caller, which needs the transfer grant on it, and the answer lists every
-     * record that did not move with its code and sentence. `details` names the
+     * caller, which needs the transfer grant on it and both companies in the
+     * caller's reach, and the answer lists every record that did not move with
+     * its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. Who has
-     * the record scope `company` then reaches the record by its new company;
-     * nobody else's access changes.
+     * moved records of one former company with `from` set to it. A move keeps
+     * the owner. The record scope `company`, a default visibility that says own
+     * company, a sharing rule with `withinRecordCompany`, and a row rule or a
+     * sharing rule whose condition names the column then go by the new company.
+     * An approval addressed to a position that starts after the move does too.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');
@@ -9337,7 +9364,7 @@ export class ObjectStackClient {
 
     /**
      * [#44086] The company a new record would be given if the create named none
-     * (`null` for none), and the companies to choose from:
+     * (`null` for none), and the companies the caller may choose from:
      * `POST /data/:object/move-company/default`. `record` holds the values the
      * form has so far. Writes nothing; the create takes the choice as
      * `owning_company_id`.
@@ -9429,6 +9456,8 @@ export class ObjectStackClient {
      * state and its data lock (`request.dataLock`, the answer of
      * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
+     * `request.readBasis` asks what lets the caller read the record at all: a
+     * right of their own, or only a pending approval step that waits on them.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
      */
@@ -10384,6 +10413,8 @@ export class ScopedEnvironmentClient {
         branchLabel?: string;
         /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
         screenNodeId?: string;
+        /** The one showing of it (`screen.visitId`), as on the unscoped method. */
+        screenVisitId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

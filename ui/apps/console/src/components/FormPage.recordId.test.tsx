@@ -363,7 +363,7 @@ describe('prefill_ params override the loaded record, per field (ruling point 3)
     expect(screen.getByLabelText(/Title/)).toHaveValue('Write the report');
   });
 
-  it('sends the merged values on the PATCH', async () => {
+  it('sends the staged value on the PATCH, and no value it left as stored', async () => {
     vi.stubGlobal('fetch', editRoutes());
     renderInternal('?recordId=task-42&prefill_hours=8');
 
@@ -371,10 +371,7 @@ describe('prefill_ params override the loaded record, per field (ruling point 3)
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
 
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({
-      title: 'Write the report',
-      hours: '8',
-    });
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ hours: '8' });
   });
 });
 

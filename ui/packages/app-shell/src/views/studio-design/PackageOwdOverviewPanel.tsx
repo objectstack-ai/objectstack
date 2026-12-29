@@ -77,7 +77,16 @@ import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js'
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
-import { cbpMasterDetailDefaultsRequired, deriveMasterObject, requireCbpMasterDetails } from './owd-sharing.js';
+import { isCompanySharingModel } from '@objectstack/spec/data';
+import { audiencesFor, type VisibilityAudience } from '../defaultVisibilityChoices.js';
+import {
+  cbpMasterDetailDefaultsRequired,
+  deriveMasterObject,
+  owdEditOptions,
+  owdSeeOptions,
+  requireCbpMasterDetails,
+  type OwdOption,
+} from './owd-sharing.js';
 import { toast } from 'sonner';
 import {
   type DraftPin,
@@ -105,6 +114,8 @@ interface OwdRow {
   label: string;
   /** Authored `sharingModel`; '' when unset (defaults to private, ADR-0090 D1). */
   internal: string;
+  /** Who the object can be opened to: "own company" only where its records name one. */
+  audiences: readonly VisibilityAudience[];
   /**
    * The master (parent) object the row derives under `controlled_by_parent`:
    * the reference of its one master `master_detail`, required or optional
@@ -246,18 +257,9 @@ interface OwdEdit {
   internal: string;
 }
 
-const OWD_OPTION_KEYS: ReadonlyArray<{ value: string; key: string }> = [
-  { value: 'private', key: 'engine.studio.settings.sharingPrivate' },
-  { value: 'public_read', key: 'engine.studio.settings.sharingPublicRead' },
-  { value: 'public_read_write', key: 'engine.studio.settings.sharingPublicReadWrite' },
-  { value: 'controlled_by_parent', key: 'engine.studio.settings.sharingControlledByParent' },
-];
-
-/** Short localized label for an OWD value; unset → "(not set — defaults to Private)". */
-function owdLabel(value: string, locale: SupportedLocale): string {
-  if (!value) return t('engine.studio.settings.sharingUnset', locale);
-  const hit = OWD_OPTION_KEYS.find((o) => o.value === value);
-  return hit ? t(hit.key, locale) : value;
+/** What a dial shows for `value`: its row, or the stored value itself where no row holds it. */
+function dialLabel(options: readonly OwdOption[], value: string): string {
+  return options.find((o) => o.value === value)?.label ?? value;
 }
 
 /**
@@ -304,12 +306,14 @@ function OwdPicker({
   onPick,
   className,
   testId,
+  disabled,
 }: {
   value: string;
   options: ReadonlyArray<{ value: string; label: string }>;
   onPick: (value: string) => void;
   className: string;
   testId: string;
+  disabled?: boolean;
 }) {
   const at = options.findIndex((o) => o.value === value);
   return (
@@ -320,6 +324,7 @@ function OwdPicker({
         const picked = options[Number(token)];
         if (picked) onPick(picked.value);
       }}
+      disabled={disabled}
     >
       <SelectTrigger data-testid={testId} className={className}>
         <SelectValue />
@@ -479,6 +484,7 @@ export function PackageOwdOverviewPanel({
             name,
             label: String(body.label ?? publishedLabel.get(name) ?? name),
             internal,
+            audiences: audiencesFor(body, internal),
             master: deriveMasterObject(
               internal === 'controlled_by_parent' ? body.fields : requireCbpMasterDetails(body.fields),
             ),
@@ -836,11 +842,16 @@ export function PackageOwdOverviewPanel({
     }
   }, [doSave, locale]);
 
-  // The dial's options, in the order the native control listed them.
-  const internalOptions = [
-    { value: '', label: t('engine.studio.settings.sharingUnset', locale) },
-    ...OWD_OPTION_KEYS.map((o) => ({ value: o.value, label: t(o.key, locale) })),
-  ];
+  const say = (key: string) => t(key, locale);
+  // The line for a customer with one company, where a row offers "own company" or, read-only, shows it.
+  const saysOwnCompany =
+    loaded &&
+    !loadError &&
+    rowState.some(({ row, edit }) =>
+      readOnly
+        ? isCompanySharingModel(edit.internal)
+        : edit.internal !== 'controlled_by_parent' && row.audiences.includes('company'),
+    );
   return (
     <div className="flex h-full flex-col" data-testid="owd-overview">
       {/* objectui#12456 — the overview's title and subtitle are the item
@@ -900,11 +911,15 @@ export function PackageOwdOverviewPanel({
               <tr className="border-b text-[11px] uppercase tracking-wide text-muted-foreground">
                 <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colObject', locale)}</th>
                 <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colInternal', locale)}</th>
+                <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colEdit', locale)}</th>
               </tr>
             </thead>
             <tbody>
               {rowState.map(({ row, edit, dirty }) => {
                 const isParent = edit.internal === 'controlled_by_parent';
+                const audiences = row.audiences;
+                const seeOptions = owdSeeOptions(edit.internal, audiences, say, { unset: true, parent: true });
+                const editOptions = owdEditOptions(edit.internal, audiences, say);
                 return (
                   <tr
                     key={row.name}
@@ -962,14 +977,14 @@ export function PackageOwdOverviewPanel({
                         controlled_by_parent rows. */}
                     <td className="px-2 py-2">
                       {readOnly ? (
-                        <span className="text-muted-foreground">{owdLabel(edit.internal, locale)}</span>
+                        <span className="text-muted-foreground">{dialLabel(seeOptions, edit.internal)}</span>
                       ) : (
                         <OwdPicker
                           value={edit.internal}
                           testId={`owd-internal-${row.name}`}
                           onPick={(v) => setEdit(row.name, { internal: v })}
                           className={DIAL}
-                          options={internalOptions}
+                          options={seeOptions}
                         />
                       )}
                       {isParent && (
@@ -985,11 +1000,30 @@ export function PackageOwdOverviewPanel({
                         </span>
                       )}
                     </td>
+                    <td className="px-2 py-2">
+                      {editOptions.length === 0 ? null : readOnly ? (
+                        <span className="text-muted-foreground">{dialLabel(editOptions, edit.internal)}</span>
+                      ) : (
+                        <OwdPicker
+                          value={edit.internal}
+                          testId={`owd-edit-${row.name}`}
+                          onPick={(v) => setEdit(row.name, { internal: v })}
+                          className={DIAL}
+                          options={editOptions}
+                          disabled={editOptions.length === 1}
+                        />
+                      )}
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        )}
+        {saysOwnCompany && (
+          <p data-testid="owd-company-note" className="mt-3 px-2 text-2xs text-muted-foreground">
+            {t('engine.studio.settings.whoCompanyNote', locale)}
+          </p>
         )}
       </div>
     </div>

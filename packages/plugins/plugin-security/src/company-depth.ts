@@ -91,6 +91,8 @@ const text = (value: unknown): string | null => (value === undefined || value ==
 /** What one request's posts cover, and what is reached in the other organizations it reads. */
 interface Coverage {
   readonly posts: PostCompanies;
+  /** The organization the posts apply in. */
+  readonly organization: string | null;
   /** Has every organization the request reads fewer than two companies? */
   readonly every: boolean;
   /** Where several organizations are read: the one the posts apply in, and those with fewer than two companies. */
@@ -114,7 +116,23 @@ export class CompanyDepth implements CompanyDepthAsker {
     return reachesNoCompany(reach) ? undefined : reach;
   }
 
-  private coverage({ context, anchor, places }: CompanyDepthRequest): Promise<Coverage | null> {
+  /**
+   * What each of `places` covers, for the explainer (`explain-company.ts`): the
+   * coverage {@link reachOf} judges by, and the same one where it was asked
+   * already. `null` where nothing is told apart: fewer than two companies, no
+   * organization, a record of another one than the posts apply in, or a
+   * coverage that could not be read.
+   */
+  async coverageOf(
+    request: Pick<CompanyDepthRequest, 'context' | 'anchor' | 'places'>,
+    recordOrganization: string | null,
+  ): Promise<PostCompanies | null> {
+    const covered = await this.coverage(request);
+    if (!covered || covered.organization === null || covered.posts.fewerThanTwoCompanies) return null;
+    return recordOrganization === null || recordOrganization === covered.organization ? covered.posts : null;
+  }
+
+  private coverage({ context, anchor, places }: Pick<CompanyDepthRequest, 'context' | 'anchor' | 'places'>): Promise<Coverage | null> {
     const units = [...new Set(places.map(({ unit }) => unit || null))].sort();
     // The units are in the key: a context whose sets grow later asks again.
     const key = JSON.stringify([String(context.userId), text(context.tenantId), units]);
@@ -139,24 +157,24 @@ export class CompanyDepth implements CompanyDepthAsker {
   private async read(context: any, posts: readonly PostPlace[]): Promise<Coverage> {
     const ql = this.host.ql as PostCompaniesEngine;
     const userId = String(context.userId);
-    const organizationId = text(context.tenantId) ?? await this.onlyOrganization();
+    const organizationId = text(context.tenantId) ?? await onlyOrganizationOf(this.host.resolveKernelService);
     const covered = await resolvePostCompanies(ql, { userId, organizationId, posts });
     const accessible = this.host.tenancyPosture === 'group' && Array.isArray(context.accessible_org_ids) ? context.accessible_org_ids as unknown[] : [];
     const others = [...new Set(accessible.map(text))].filter((id): id is string => id !== null && id !== organizationId);
-    if (organizationId === null || others.length === 0) return { posts: covered, every: covered.fewerThanTwoCompanies };
+    if (organizationId === null || others.length === 0) return { posts: covered, organization: organizationId, every: covered.fewerThanTwoCompanies };
     const whole = covered.fewerThanTwoCompanies ? [organizationId] : [];
     for (const other of others) {
       const there = await resolvePostCompanies(ql, { userId, organizationId: other, posts: [{ unit: null }] });
       if (there.fewerThanTwoCompanies) whole.push(other);
     }
-    return { posts: covered, every: whole.length === others.length + 1, several: { organization: organizationId, whole: whole.sort() } };
+    return { posts: covered, organization: organizationId, every: whole.length === others.length + 1, several: { organization: organizationId, whole: whole.sort() } };
   }
+}
 
-  /** The one organization of an installation without a wall between organizations. */
-  private async onlyOrganization(): Promise<string | null> {
-    const tenancy = this.host.resolveKernelService?.('tenancy') as { defaultOrgId?: () => Promise<string | null> } | undefined | null;
-    return typeof tenancy?.defaultOrgId === 'function' ? text(await tenancy.defaultOrgId()) : null;
-  }
+/** The one organization of an installation without a wall between organizations. */
+export async function onlyOrganizationOf(resolveKernelService: CompanyDepthHost['resolveKernelService']): Promise<string | null> {
+  const tenancy = resolveKernelService?.('tenancy') as { defaultOrgId?: () => Promise<string | null> } | undefined | null;
+  return typeof tenancy?.defaultOrgId === 'function' ? text(await tenancy.defaultOrgId()) : null;
 }
 
 /**

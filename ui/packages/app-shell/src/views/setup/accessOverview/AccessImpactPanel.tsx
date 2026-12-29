@@ -310,7 +310,9 @@ export function personImpactDetail(
       .map((f) => c('impact.overriding', { sets: quoted((f.overriding ?? []).map(l.set), c), fields: quoted([l.field(f.field)], c) }));
     clauses.push(c('impact.gain', { what: gained.join(c('list.clause')) }) + overriding.join(''));
   }
-  for (const r of [...person.lost.records, ...person.gained.records]) {
+  // A change that takes on one side and gives on the other stands in both lists. It is one change, said once.
+  const saidOnce = person.gained.records.filter((g) => !person.lost.records.some((r) => r.object === g.object));
+  for (const r of [...person.lost.records, ...saidOnce]) {
     clauses.push(
       c('impact.records', {
         object: l.object(r.object),

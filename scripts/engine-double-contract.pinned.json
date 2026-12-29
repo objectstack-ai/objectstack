@@ -932,6 +932,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.clone-empty-columns.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.cluster-mutation-fanout.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5387,6 +5392,11 @@
       "pinned": 5
     },
     {
+      "file": "packages/plugins/plugin-security/src/company-naming-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/controlled-by-parent-chain.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5439,6 +5449,11 @@
     {
       "file": "packages/plugins/plugin-security/src/everyone-rederivation-on-permission-mutation.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/explain-company.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

@@ -2,7 +2,7 @@
   "name": "@object-ui/collaboration",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Real-time collaboration for ObjectUI with presence tracking, live cursors, conflict resolution, and comment threads.",
   "homepage": "https://objectstack.ai/docs/frontend",
   "repository": {
@@ -25,7 +25,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc && node ../../scripts/check-dist-completeness.mjs",

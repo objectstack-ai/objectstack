@@ -63,8 +63,17 @@ function catalogServing(names: string[]): SecurityCatalogReader {
 }
 
 function stackDouble(
-  seed: { sys_permission_set?: any[]; sys_member?: any[]; catalog?: SecurityCatalogReader } = {},
+  seed: {
+    sys_permission_set?: any[];
+    sys_member?: any[];
+    catalog?: SecurityCatalogReader;
+    /** What `organization/add-member` answers; by default the stack has no organization to join. */
+    addMember?: { status: number; body: unknown };
+  } = {},
 ) {
+  const requests: Array<{ token: string; method: string; path: string; body: any }> = [];
+  const answer = seed.addMember
+    ?? { status: 400, body: { success: false, error: { code: 'NO_ACTIVE_ORGANIZATION', message: 'No active organization' } } };
   const tables: Record<string, any[]> = {
     sys_user: [{ id: 'usr_probe', email: RLS_PROBE_EMAIL }],
     sys_permission_set: seed.sys_permission_set ?? [],
@@ -87,10 +96,16 @@ function stackDouble(
   if (seed.catalog) bindSecurityCatalogReader(ql, seed.catalog);
   const stack = {
     async signUp() { return 'tok_signup'; },
-    async signIn() { return 'tok_signin'; },
+    async signIn(email?: string) { return email === undefined ? 'tok_admin' : 'tok_signin'; },
+    async apiAs(token: string, method: string, path: string, body: any) {
+      requests.push({ token, method, path, body });
+      // The platform's own write: the route adds the row, never the runner.
+      if (answer.status < 300) tables.sys_member.push({ id: 'mem_added', user_id: body.userId, organization_id: 'org_admin' });
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    },
     kernel: { async getServiceAsync(name: string) { return name === 'objectql' ? ql : undefined; } },
   };
-  return { stack: stack as any, tables, inserted };
+  return { stack: stack as any, tables, inserted, requests };
 }
 
 const SEEDED_ROW = { id: 'ps_seeded_probe', name: PROBE_SET };
@@ -128,6 +143,38 @@ describe('[ADR-0131 D3/D4] the verify RLS persona is provisioned through the reg
       await provisionRlsProbePersona(orgLess.stack, { objects: [] });
       expect('organization_id' in orgLess.tables.sys_user_permission_set[0]).toBe(false);
     }
+  });
+
+  it('asks the admin door to add a persona that belongs to no organization, and owns the grant by the one it joined', async () => {
+    const { stack, tables, inserted, requests } = stackDouble({
+      catalog: catalogServing([PROBE_SET]),
+      addMember: { status: 200, body: { success: true, data: { member: { id: 'mem_added' } } } },
+    });
+    await provisionRlsProbePersona(stack, { objects: [] });
+
+    expect(requests).toEqual([{
+      token: 'tok_admin', method: 'POST', path: '/auth/organization/add-member', body: { userId: 'usr_probe', role: 'member' },
+    }]);
+    expect(inserted, 'the membership is the platform\'s write').toEqual(['sys_user_permission_set']);
+    expect(tables.sys_user_permission_set[0]).toMatchObject({ user_id: 'usr_probe', organization_id: 'org_admin' });
+  });
+
+  it('asks for nothing when the sign-up already joined an organization', async () => {
+    const { stack, requests } = stackDouble({
+      catalog: catalogServing([PROBE_SET]),
+      sys_member: [{ id: 'mem_1', user_id: 'usr_probe', organization_id: 'org_default' }],
+    });
+    await provisionRlsProbePersona(stack, { objects: [] });
+    expect(requests).toEqual([]);
+  });
+
+  it('refuses, writing no grant, when the platform refuses the membership', async () => {
+    const { stack, inserted } = stackDouble({
+      catalog: catalogServing([PROBE_SET]),
+      addMember: { status: 403, body: { success: false, error: { code: 'ORGANIZATION_MEMBERSHIP_LIMIT_REACHED', message: 'Full' } } },
+    });
+    await expect(provisionRlsProbePersona(stack, { objects: [] })).rejects.toThrow('ORGANIZATION_MEMBERSHIP_LIMIT_REACHED');
+    expect(inserted).toEqual([]);
   });
 
   it('refuses, writing nothing, when the catalog does not serve the set — a row alone is not the probe set', async () => {

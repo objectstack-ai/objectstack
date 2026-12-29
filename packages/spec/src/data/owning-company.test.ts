@@ -48,7 +48,7 @@ describe('[ADR-0117] ObjectSchema.owningCompany', () => {
 
   it.each([
     [{ ownership: 'none', sharingModel: 'public_read' }],
-    [{ ownership: 'business_unit', sharingModel: 'public_read' }],
+    [{ ownership: 'org', sharingModel: 'public_read' }],
     [{ datasource: 'erp', external: { remoteName: 'invoices' } }],
   ])('refuses the key where the platform writes no company: %j', (over) => {
     expect(issuesOf(ObjectSchema, object({ ...over, ...inheriting('contract') })).map(([at]) => at)).toEqual(['owningCompany']);
@@ -71,7 +71,7 @@ describe('[ADR-0117] a field of the author\'s own named owning_company_id', () =
   it('is the author\'s to declare where the platform writes none', () => {
     const own = lookup('sys_business_unit');
     expect(issuesOf(ObjectSchema, withColumn(own, { ownership: 'none', sharingModel: 'public_read' }))).toEqual([]);
-    expect(issuesOf(ObjectSchema, withColumn(own, { ownership: 'business_unit', sharingModel: 'public_read' }))).toEqual([]);
+    expect(issuesOf(ObjectSchema, withColumn(own, { ownership: 'org', sharingModel: 'public_read' }))).toEqual([]);
     expect(issuesOf(ObjectSchema, withColumn(own, { datasource: 'erp', external: { remoteName: 'invoices' } }))).toEqual([]);
   });
 

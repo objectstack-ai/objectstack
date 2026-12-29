@@ -286,6 +286,11 @@ describe('[#21154] a query over the ledger snapshots by a reader withheld a pare
     expect((await find(CONTROL, { object_name: ITEM }, { orderBy: [{ field: 'old_value', order: 'asc' }] })).length).toBeGreaterThan(0);
   });
 
+  it('[#46318] the name of a downloaded file is guarded as the snapshots are', async () => {
+    await expectRefused(find(UNSERVED_READER, contains('file_name', V.none)), predicateWords(['file_name']));
+    expect(await find(CONTROL, contains('file_name', V.none))).toHaveLength(0);
+  });
+
   it('a system read is not judged, pinned or not', async () => {
     expect((await find(SYS, contains('new_value', V.masked2, null))).length).toBeGreaterThan(0);
   });

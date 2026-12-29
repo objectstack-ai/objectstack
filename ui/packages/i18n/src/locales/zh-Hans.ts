@@ -443,6 +443,14 @@ const zh = {
       viewOnlyCannotShow: '这个文件不能在线查看，你也没有下载权限。如有需要，请联系能修改这条记录的人。',
       viewOnlyBusy: '预览服务繁忙，请稍后重试。',
       viewOnlyLimitReached: '本月的在线预览次数已用完。',
+      downloadOriginal: '下载原文件',
+      downloadWatermarked: '下载水印版',
+      watermarking: '正在加水印…',
+      watermarkedFailed: '水印版下载失败，请稍后重试。',
+      watermarkedPages: '水印版只包含此文件的前 {{limit}} 页。',
+      watermarkedSheets: '水印版只包含每个工作表的前 {{limit}} 行。',
+      dismiss: '关闭提示',
+      viewOnlyTryWatermarked: '此文件无法在这里显示。你可以下载它的水印版。',
       viewOnlySheets: '仅显示每个工作表的前 {{limit}} 行。',
       retry: '重试',
       print: '打印',
@@ -603,6 +611,8 @@ const zh = {
       selectField: '请选择用户字段',
       noUserFields: '此对象没有用户字段',
       fieldNotUserTyped: '{{name}} — 不是用户字段',
+      recordField: '看记录上的哪个字段',
+      recordFieldHelp: '只列出这个对象上填业务单元的字段。',
     },
     filterCondition: {
       selectObjectFirst: '请先选择对象。',
@@ -2104,6 +2114,14 @@ const zh = {
         targetLabel: '目标',
         secondLayerTableOnly: '这种图只画第一层分组，第二层在计算值里。',
       },
+      readerFilters: {
+        label: '使用者筛选',
+        add: '添加筛选项',
+        remove: '去掉这个筛选项',
+        hint: '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有「树形关系」字段时，选中一条会包含它下面的全部。所选内容不会保存。',
+        none: '这个数据来源没有指向记录的分组，所以没有可以筛选的内容。',
+        cleared: '使用者筛选已清掉，因为它们属于原来的数据来源。',
+      },
       missing: {
         source: '选一个数据来源',
         noMeasures: '这个数据来源没有可用的指标',
@@ -2633,6 +2651,13 @@ const zh = {
       envLockBadgeTitle: '此值已由平台管理员固定，无法在这里修改。',
       inUseLockBadge: '使用中，已锁定',
       inUseLockNote: '此值被哪些内容使用、何时可以再修改，见本页顶部的说明。',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} 是按你的语言给出的建议，还没有保存。默认货币保存后，只要录入过汇率或带换算金额的记录，就不能再改。如果已经录入过，保存后马上不能改。',
+      currencyUnsetNote: '默认货币保存后，只要录入过汇率或带换算金额的记录，就不能再改。如果已经录入过，保存后马上不能改。',
+      currencyChangeableNote: '在录入汇率或带换算金额的记录之前，默认货币还可以改。录入之后就不能再改。',
+      currencySuggestedConfirm: '确认使用 {{currency}}',
       savedBeneathPin: '此处还保存着一个值。环境变量的值仍然生效；移除该变量后，保存的值会重新生效。',
       clearSaved: '清除保存的值',
       clearSavedConfirm: '此处保存的值将被清除，移除环境变量后不会再恢复。环境变量的值仍然生效。',
@@ -2674,7 +2699,7 @@ const zh = {
     },
     firstRunChecklist: {
       title: '完成初始设置',
-      description: '同事开始使用之前，先设置好这几项。每一项之后都可以在系统设置中修改。',
+      description: '同事开始使用之前，先设置好这几项。除默认货币外，每一项之后都可以在系统设置中修改。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隐藏清单',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2697,7 +2722,7 @@ const zh = {
         nameRequired: '请填写组织名称。',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '现在用的是系统默认名“{{name}}”，请填你们自己的名字。',
-        prefilled: '尚未设置的项已按你的浏览器给出建议。点“保存”之前不会保存任何内容。',
+        prefilled: '尚未设置的项已按你的语言和浏览器给出建议。点“保存”之前不会保存任何内容。',
         save: '保存',
         saved: '组织基本信息已保存',
       },
@@ -3219,7 +3244,7 @@ const zh = {
     },
     moveCompany: {
       title: '转到其他公司',
-      access: '改的是记录归哪家公司。记录范围是「本公司」的人，之后按新的公司算；其他人不受影响。',
+      access: '改的是记录归哪家公司。凡是权限设为「本公司」的地方，之后按新的公司算；按公司判断的共享规则和行级规则也一样。其他访问权限不变。',
       selected: '已选 {{count}} 条记录。',
       selected_one: '已选 {{count}} 条记录。',
       selected_other: '已选 {{count}} 条记录。',
@@ -4454,6 +4479,8 @@ const zh = {
       allApps: '全部应用',
       empty: '管理员还没有为你开通应用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '定制首页',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用来做什么？',
@@ -4675,6 +4702,7 @@ const zh = {
       productHome: '{{product}} 首页',
       addApp: '添加应用',
       areasOf: '{{app}} 的模块',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系统设置',
@@ -5470,23 +5498,6 @@ const zh = {
     rejectTitle: '要拒绝此操作吗？',
     rejectBody: '该原因会回传给 AI，便于它调整下一步回复。',
     rejectPlaceholder: '可选原因（例如：“记录 ID 有误 — 请先与用户确认。”）',
-  },
-  aiModelStatus: {
-    summary: '构建 / 提问使用 {{conversational}}（{{conversationalSource}}）；结构化使用 {{structured}}（{{structuredSource}}）。',
-    summaryRouting: '路由策略：免费方案 → {{free}}，付费方案 → {{paid}}。',
-    modelUnknown: '未知',
-    sourceUnknown: '适配器未上报',
-    rowConversational: 'Build / Ask 模型',
-    rowStructured: '结构化（蓝图 / 种子）',
-    rowReasoning: '推理强度',
-    readFailed: '无法读取有效 AI 模型。本系统可能未运行 AI 服务，或你没有 ai:read 权限。',
-    readFailedWithStatus: '无法读取有效 AI 模型（HTTP {{status}}）。本系统可能未运行 AI 服务，或你没有 ai:read 权限。',
-    overridesInEffect: '生效的 env 覆盖：',
-    noOverrides: '无 —— 跑的是部署代码的默认值。',
-    adapter: '适配器：',
-    sourceCodeDefault: '代码默认（无 env 覆盖）',
-    sourceInherits: '与 build/ask 相同',
-    sourcePinned: '被 {{source}} 钉住',
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
@@ -6370,6 +6381,8 @@ const zh = {
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     answerNotUsed: '流程已继续，但您在这里填写的内容没有被使用。',
+    recordsNotCreated: '有记录未能创建：{{total}} 条中的 {{refused}} 条',
+    firstRefusedRecord: '第一条的原因：{{reason}}',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
     invalidScreenInput: '这一步有些值未被接受。请检查后重试。',
     fieldNotAccepted: '{{field}}：此值不被接受',

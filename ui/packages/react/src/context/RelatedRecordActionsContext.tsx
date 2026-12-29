@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -128,6 +128,18 @@ export interface RelatedRecordHandlers {
   toolbarActions?: RelatedRowActionDef[];
   /** Execute one of {@link toolbarActions} (no row context). */
   onToolbarAction?: (action: RelatedRowActionDef) => void | Promise<void>;
+  /**
+   * The reader may only read the parent record (objectstack#46763): the list
+   * draws no `add` picker, which links a row to it, and no toolbar action that
+   * runs on it. The host omits {@link onCreate} and {@link onImport} itself.
+   */
+  parentWritesWithheld?: boolean;
+  /**
+   * …and the rows are written by the right to the parent: the list draws no row
+   * action that runs on a row. The host omits {@link onEdit} and
+   * {@link onDelete} itself.
+   */
+  rowWritesWithheld?: boolean;
   /**
    * Open the child object's full list page, scoped to THIS parent on the
    * relationship `resolve` was handed (objectui#12741) AND by the list's own

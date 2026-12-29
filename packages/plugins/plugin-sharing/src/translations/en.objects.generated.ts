@@ -140,7 +140,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Recipient Type",
-        help: "Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. \"Business unit and subordinates\" also covers every unit below the one you pick. \"Field\" shares each record with the user or users held in one of its own fields — name that field as the recipient.",
+        help: "Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. \"Business unit and subordinates\" also covers every unit below the one you pick. \"User on the record\" shares each record with the user or users held in one of its own fields — name that field as the recipient.",
         options: {
           user: "User",
           team: "Team",
@@ -148,16 +148,20 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           position: "Position",
           unit_and_subordinates: "Business unit and subordinates",
           queue: "Queue",
-          field: "Field"
+          field: "User on the record"
         }
       },
       recipient_id: {
         label: "Recipient",
-        help: "The specific user, team, business unit, position or queue that receives access — or, for the \"Field\" recipient type, the name of the record field that holds the user or users to share with."
+        help: "The specific user, team, business unit, position or queue that receives access — or, for the \"User on the record\" recipient type, the name of the record field that holds the user or users to share with."
+      },
+      within_record_company: {
+        label: "Only within the record's company",
+        help: "Only for the \"Position\" recipient type. Shares each record only with the holders of the position whose post covers the record's company: a post in that company, or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies."
       },
       recipient_expand_as: {
         label: "Business unit reach",
-        help: "For a rule that shares each record with the business unit one of its fields names: whether the units below it are included. Not available yet."
+        help: "For a rule that shares each record with the business unit one of its fields names: whether the units below it are included."
       },
       access_level: {
         label: "Access Level",

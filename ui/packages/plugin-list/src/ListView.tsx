@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -11,7 +11,7 @@ import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuild
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
-import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
+import { failureKeepsRows, hasShownRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
 import { settleQuietRead } from './quietReread';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
@@ -3236,6 +3236,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [refreshKey, setRefreshKey] = React.useState(0);
   // objectstack#39927 — until the list has answered once (`ListLoadingState`).
   const firstLoad = useListFirstLoad(loading);
+  // objectstack#46560 — on a return the last rows stand almost at once: no grey bars before them.
+  const [returning] = React.useState(() => hasShownRows(dataSource?.heldListReads, schema.objectName));
   // objectstack#43826 — until this list's own read answers, the request whose
   // rows from the last visit are on screen (`null`: none); `undefined` once it
   // has. The read behind them failed: `refreshFailed`, said above the rows.
@@ -4003,8 +4005,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * save sends each row's `updated_at` as `If-Match`, so the fetch projects it.
    * Every view of the list asks for it, not the grid alone, so a switch
    * between the grid and another view re-reads nothing (objectui#7394).
+   *
+   * A board or a calendar writes on a drag, inline edit or not, and that write
+   * names the version too: a list that has one asks for it as well.
    */
-  const rowsCarryConcurrencyToken = inlineEditOffered;
+  const rowsCarryConcurrencyToken =
+    inlineEditOffered || !!schema.calendar?.startDateField ||
+    ((!!schema.kanban || schema.viewType === 'kanban') && !!kanbanLaneFieldOf(schema, objectDef));
 
   // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
   // An undeclared block is the default block, never "no export"
@@ -9739,7 +9746,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // its own loading state from the `loading` it is handed below.
           // objectstack#39927 — the first load in the grid draws the route
           // skeleton's table rows in place; see `ListLoadingState`.
-          <ListLoadingState firstLoad={firstLoad} view={currentView} label={t('list.loading')} />
+          <ListLoadingState firstLoad={firstLoad} returning={returning} view={currentView} label={t('list.loading')} />
         ) : drawsEmptyState ? (
           // objectui#12217 — the gallery draws the grid's empty state, through
           // the one shared component: the authored `emptyState`, resolved

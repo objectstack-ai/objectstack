@@ -13,10 +13,14 @@
  * rows below them, so the grey rows keep their place until the grid's rows
  * replace them. `SkeletonGrid.geometry-39927.test.tsx` holds the two tables
  * equal.
+ *
+ * Its page bar draws what the page's own will while the sidebar is collapsed
+ * (`useShellSidebarExpandSlot`), so the shell adds no bar above it.
  * @module
  */
 
 import { cn, PAGE_BAR_HEIGHT, Skeleton } from '@object-ui/components';
+import { useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 
 interface SkeletonGridProps {
   /** Number of skeleton rows to render */
@@ -34,10 +38,12 @@ const CELL_BAR = 'h-4 flex-1';
 const FIRST_CELL_BAR = 'h-4 flex-1 max-w-[200px]';
 
 export function SkeletonGrid({ rows = 8, columns = 5 }: SkeletonGridProps) {
+  const renderSidebarExpand = useShellSidebarExpandSlot();
   return (
     <div className="flex w-full flex-col" data-skeleton-shape="grid">
       {/* The page bar: the object's name, the page's acts at its end. */}
       <div className={cn('flex h-11 shrink-0 items-center gap-3 border-b px-4', PAGE_BAR_HEIGHT)}>
+        {renderSidebarExpand?.()}
         <Skeleton className="h-4 w-32" />
         <div className="ms-auto flex items-center gap-2">
           <Skeleton className="h-7 w-24" />

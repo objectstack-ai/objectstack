@@ -7,8 +7,8 @@
  * ADR-0097 §3). Ruling A on #27230 gives the name three places to resolve
  * from, in order:
  *
- *   1. an environment variable of the same name — a self-hosted operator keeps
- *      today's path, and it wins, so a listing reports `source: 'env'` and the
+ *   1. an environment variable of the same name, when the operator lists it in
+ *      `OS_CONNECTOR_ENV_CREDENTIALS` — a self-hosted operator's path, and it wins, so a listing reports `source: 'env'` and the
  *      credential door refuses to shadow it;
  *   2. a `sys_connector_credential` row an administrator set
  *      (`sys-connector-credential.object.ts`) — the `Field.secret()` channel,
@@ -27,7 +27,14 @@
  * a status and a revision, never the value.
  */
 
-import { borrowedCredentialForms, rewrittenThrown } from '@objectstack/types';
+import {
+    borrowedCredentialForms,
+    CONNECTOR_ENV_CREDENTIALS_ENV,
+    readConnectorEnvCredentialList,
+    rewrittenThrown,
+    unlistableConnectorEnvCredentialReason,
+} from '@objectstack/types';
+import { shownCredentialReference, unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
 /** The object a connector credential lives in (`sys-connector-credential.object.ts`). */
@@ -493,7 +500,7 @@ export function withoutCredentialThrown(err: unknown, secret: WithheldCredential
 
 /** The three arms of the chain, as the plugin composes them. */
 export interface ConnectorCredentialChain {
-    /** The environment arm. Defaults to {@link defaultEnvCredentialResolver}. */
+    /** The environment arm. Defaults to {@link listedEnvCredential}. */
     readonly env?: (ref: string) => string | undefined;
     /** The stored arm. Absent under a walled tenancy posture, where it is not consulted. */
     readonly store?: ConnectorCredentialStore;
@@ -501,8 +508,17 @@ export interface ConnectorCredentialChain {
     readonly vault?: CredentialResolver;
 }
 
+/**
+ * The environment variable of the same name, when the operator lists it: a
+ * connector reads only the server variables on `OS_CONNECTOR_ENV_CREDENTIALS`. A
+ * name that is not listed answers as an unset variable does.
+ */
+function listedEnvCredential(ref: string): string | undefined {
+    return readConnectorEnvCredentialList().names.has(ref) ? (defaultEnvCredentialResolver(ref) as string | undefined) : undefined;
+}
+
 function envValue(chain: ConnectorCredentialChain, ref: string): string | undefined {
-    const read = chain.env ?? ((r: string) => defaultEnvCredentialResolver(r) as string | undefined);
+    const read = chain.env ?? listedEnvCredential;
     const value = read(ref);
     return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
@@ -515,13 +531,23 @@ export function isSuppliedByEnv(chain: ConnectorCredentialChain, ref: string): b
 /**
  * The degraded reason of an instance whose `credentialRef` no arm answers
  * for: the reference, and the places it can be set. Names the reference,
- * never a value — there is none.
+ * never a value — there is none. A name the platform owns, or a reference that is
+ * no variable name, is answered with the one thing to do about it, another name: the environment is never read for it.
+ * A name the operator cannot list is never offered to them to list. The reason never says whether a variable is set.
  */
 export function missingCredentialReason(ref: string, vaultWired: boolean): string {
-    return `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
-        + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)}) or as the environment variable `
-        + `'${ref}'${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `
-        + 'with no restart';
+    const unread = unreadEnvReferenceReason(ref);
+    if (unread !== undefined) return unread;
+    const vault = vaultWired ? ", or in the host's credential resolver" : '';
+    const unlistable = unlistableConnectorEnvCredentialReason(ref);
+    const unset = `credential ${shownCredentialReference(ref)} is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
+        + `(PUT /api/v1/automation/connectors/credential-refs/${unlistable === undefined ? encodeURIComponent(ref) : ':ref'})`;
+    if (unlistable !== undefined) return `${unset}${vault}. ${unlistable}; the instance materializes once it is set`;
+    const listed = readConnectorEnvCredentialList().names.has(ref);
+    return `${unset} or as the environment variable '${ref}'${listed
+        ? ''
+        : `, which is not listed: a connector reads only the server variables the operator lists, so add ${ref} to ${CONNECTOR_ENV_CREDENTIALS_ENV}`}`
+        + `${vault}; the instance materializes once it is set${listed ? ', with no restart' : ''}`;
 }
 
 /**

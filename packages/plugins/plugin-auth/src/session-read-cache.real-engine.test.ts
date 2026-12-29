@@ -195,6 +195,50 @@ describe('[#42430] knob on (the one-hour default)', () => {
     expect(run.sys_session).toBe(0);
   }, 60_000);
 
+  // [#46461] `driver` is below the engine, so its writes stand for another process's.
+  const beatAfter = async (end: (r: Awaited<ReturnType<typeof rig>>) => unknown) => {
+    const r = await rig(undefined);
+    await r.read();
+    const start = Date.now();
+    vi.setSystemTime(start);
+    try {
+      await end(r);
+      expect(((await r.read()) as any)?.user?.id, 'nothing is known here before the heartbeat').toBe(r.userId);
+      vi.setSystemTime(start + 61_000);
+      const beat = await r.reads.measure(() => r.read());
+      return { beat, next: (await r.read()) as any, userId: r.userId };
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it.each<[string, (r: Awaited<ReturnType<typeof rig>>) => unknown]>([
+    ['revoked', (r) => r.driver.update('sys_session', r.sessionId, { revoked_at: new Date() })],
+    ['expired', (r) => r.driver.update('sys_session', r.sessionId, { expires_at: new Date(Date.now() - 1000) })],
+    ['deleted', (r) => r.driver.delete('sys_session', r.sessionId)],
+    ['gave to another user', (r) => r.driver.update('sys_session', r.sessionId, { user_id: 'someone_else' })],
+  ])('a session another process %s stops being held at the next heartbeat, at no extra read', async (_label, end) => {
+    const live = await beatAfter(() => undefined);
+    const ended = await beatAfter(end);
+    expect(ended.next?.user?.id).not.toBe(ended.userId);
+    expect(ended.beat.sys_session, 'the heartbeat write answers the row').toBe(live.beat.sys_session);
+    expect(live.next?.user?.id, 'control: a session that holds goes on').toBe(live.userId);
+  }, 60_000);
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['answers with a count', async () => 1],
+    ['answers with an empty row', async () => ({})],
+    ['fails', async () => { throw new Error('store down'); }],
+  ])('a heartbeat the driver %s changes nothing', async (_label, answer) => {
+    const r = await rig(undefined);
+    await r.read();
+    vi.spyOn(r.driver, 'update').mockImplementation(answer as never);
+    await r.engine.update('sys_session', { id: r.sessionId, last_activity_at: new Date() }, SYS as never).catch(() => undefined);
+    const run = await r.reads.measure(() => r.read());
+    expect((run.result as any)?.user?.id).toBe(r.userId);
+    expect(run.sys_session).toBe(0);
+  }, 60_000);
+
   it('an entry is not served past the session\'s expires_at', async () => {
     const r = await rig(undefined);
     await r.read();

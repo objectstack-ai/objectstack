@@ -409,6 +409,14 @@ const pt = {
       viewOnlyCannotShow: "Este arquivo não pode ser exibido aqui, e você não tem permissão para baixá-lo. Peça a alguém que possa editar este registro.",
       viewOnlyBusy: "O serviço de visualização está ocupado. Tente novamente em instantes.",
       viewOnlyLimitReached: "As pré-visualizações on-line deste mês se esgotaram.",
+      downloadOriginal: 'Baixar original',
+      downloadWatermarked: "Baixar cópia com marca d'água",
+      watermarking: "Adicionando a marca d'água…",
+      watermarkedFailed: "Não foi possível baixar a cópia com marca d'água. Tente novamente em instantes.",
+      watermarkedPages: "A cópia com marca d'água contém apenas as primeiras {{limit}} páginas deste arquivo.",
+      watermarkedSheets: "A cópia com marca d'água contém apenas as primeiras {{limit}} linhas de cada planilha.",
+      dismiss: 'Dispensar',
+      viewOnlyTryWatermarked: "Este arquivo não pode ser exibido aqui. Você pode baixar uma cópia com marca d'água.",
       viewOnlySheets: "Exibindo as primeiras {{limit}} linhas de cada planilha.",
       retry: "Tentar novamente",
       print: "Imprimir",
@@ -598,6 +606,8 @@ const pt = {
       selectField: "Selecionar um campo de usuário",
       noUserFields: "Este objeto não tem campos de usuário",
       fieldNotUserTyped: "{{name}} — não é um campo de usuário",
+      recordField: 'Qual campo do registro',
+      recordFieldHelp: 'São listados apenas os campos deste objeto que contêm uma unidade de negócios.',
     },
     filterCondition: {
       selectObjectFirst: "Selecione primeiro um objeto.",
@@ -2809,6 +2819,13 @@ const pt = {
       envLockBadgeTitle: "Fixado pelo administrador da plataforma — não pode ser alterado aqui.",
       inUseLockBadge: "Bloqueado: em uso",
       inUseLockNote: "O aviso no topo desta página informa o que usa este valor e quando ele poderá ser alterado novamente.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} é uma sugestão com base no seu idioma e ainda não foi salva. Depois de salva, a moeda padrão não pode mais ser alterada assim que uma taxa de câmbio, ou um registro com valores convertidos, for inserido. Se já houver algum, ela não pode mais ser alterada a partir do momento em que você salvar.',
+      currencyUnsetNote: 'Depois de salva, a moeda padrão não pode mais ser alterada assim que uma taxa de câmbio, ou um registro com valores convertidos, for inserido. Se já houver algum, ela não pode mais ser alterada a partir do momento em que você salvar.',
+      currencyChangeableNote: 'A moeda padrão pode ser alterada até que uma taxa de câmbio, ou um registro com valores convertidos, seja inserido. Depois disso, não pode mais ser alterada.',
+      currencySuggestedConfirm: 'Confirmar {{currency}}',
       savedBeneathPin: "Também há um valor salvo aqui. O valor da variável de ambiente continua em vigor; o valor salvo volta a valer se a variável for removida.",
       clearSaved: "Limpar o valor salvo",
       clearSavedConfirm: "O valor salvo aqui é limpo e não volta a valer quando a variável de ambiente for removida. O valor da variável de ambiente continua em vigor.",
@@ -2850,7 +2867,7 @@ const pt = {
     },
     firstRunChecklist: {
       title: "Prepare seu sistema",
-      description: "O que configurar antes de seus colegas começarem. Cada item pode ser alterado depois em Configuração.",
+      description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2873,7 +2890,7 @@ const pt = {
         nameRequired: "Informe um nome para a sua organização.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: 'A organização ainda usa o nome padrão da plataforma "{{name}}". Informe o nome da sua organização.',
-        prefilled: "Os valores ainda não definidos são sugeridos com base no seu navegador. Nada é salvo até você clicar em Salvar.",
+        prefilled: "Os valores ainda não definidos são sugeridos com base no seu idioma e no seu navegador. Nada é salvo até você clicar em Salvar.",
         save: "Salvar",
         saved: "Dados básicos da organização salvos",
       },
@@ -3121,7 +3138,7 @@ const pt = {
     },
     moveCompany: {
       title: 'Mover para outra empresa',
-      access: 'Muda a empresa à qual os registros pertencem. Para quem tem o escopo de registros “Própria empresa”, passa a valer a nova empresa. Para os demais, nada muda.',
+      access: 'Muda a empresa à qual os registros pertencem. Onde o acesso está definido como “Própria empresa”, passa a valer a nova empresa. O mesmo vale para as regras de compartilhamento e as regras de linha que se baseiam na empresa. O restante do acesso não muda.',
       selected: '{{count}} registros selecionados.',
       selected_one: '{{count}} registro selecionado.',
       selected_many: '{{count}} registros selecionados.',
@@ -4408,6 +4425,8 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personalizar a página inicial',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'O que você quer fazer primeiro?',
@@ -4650,6 +4669,7 @@ const pt = {
       productHome: "Início do {{product}}",
       addApp: 'Adicionar aplicativo',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: “{{page}}”',
     },
     activityFeed: {
       title: "Atividade recente",
@@ -5017,6 +5037,14 @@ const pt = {
         targetLabel: "Meta",
         secondLayerTableOnly: "Este gráfico desenha o primeiro agrupamento; o segundo está nos valores calculados.",
       },
+      readerFilters: {
+        label: "Filtros do leitor",
+        add: "Adicionar um filtro",
+        remove: "Remover este filtro",
+        hint: "Pelo que quem lê este relatório pode filtrá-lo. Só aparecem os agrupamentos que apontam para registros. Se os registros tiverem um campo de árvore, uma escolha inclui tudo o que está abaixo. O que é escolhido não é salvo.",
+        none: "Esta fonte de dados não tem nenhum agrupamento que aponte para registros, então não há o que filtrar.",
+        cleared: "Os filtros do leitor foram removidos porque pertenciam à fonte de dados anterior.",
+      },
       missing: {
         source: "Escolha uma fonte de dados",
         noMeasures: "Esta fonte de dados não tem medidas",
@@ -5314,23 +5342,6 @@ const pt = {
     rejectTitle: "Rejeitar esta ação?",
     rejectBody: "O motivo é devolvido à IA para que ela ajuste a próxima resposta.",
     rejectPlaceholder: "Motivo opcional (ex.: «ID de registro incorreto — confirme antes com a pessoa usuária.»)",
-  },
-  aiModelStatus: {
-    summary: "Criar / Perguntar usa {{conversational}} ({{conversationalSource}}); estruturado usa {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Política de roteamento: planos gratuitos → {{free}}, planos pagos → {{paid}}.",
-    modelUnknown: "desconhecido",
-    sourceUnknown: "não informado pelo adaptador",
-    rowConversational: "Modelo Build / Ask",
-    rowStructured: "Estruturado (blueprint / seed)",
-    rowReasoning: "Esforço de raciocínio",
-    readFailed: "Não foi possível ler o modelo de IA efetivo. Este sistema pode não executar um serviço de IA, ou você pode não ter a permissão ai:read.",
-    readFailedWithStatus: "Não foi possível ler o modelo de IA efetivo (HTTP {{status}}). Este sistema pode não executar um serviço de IA, ou você pode não ter a permissão ai:read.",
-    overridesInEffect: "Substituições em vigor: ",
-    noOverrides: "nenhuma — usando os padrões do código implantado.",
-    adapter: "Adaptador: ",
-    sourceCodeDefault: "padrão do código (sem substituição env)",
-    sourceInherits: "igual a build/ask",
-    sourcePinned: "fixado por {{source}}",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
@@ -6514,6 +6525,8 @@ const pt = {
     alreadySubmitted: 'Seu envio anterior foi concluído. O fluxo avançou para esta etapa.',
     noLongerWaiting: 'Esta etapa pode já ter sido processada. Feche esta caixa de diálogo e verifique o registro antes de tentar novamente.',
     answerNotUsed: 'O fluxo continuou, mas o que você informou aqui não foi usado.',
+    recordsNotCreated: 'Registros não criados: {{refused}} de {{total}}',
+    firstRefusedRecord: 'O primeiro: {{reason}}',
     savedRecordHidden: 'Seu registro foi salvo, mas você não tem acesso a ele, por isso o fluxo não pode continuar. Entre em contato com o administrador.',
     invalidScreenInput: 'Alguns valores desta etapa não foram aceitos. Verifique-os e tente novamente.',
     fieldNotAccepted: '{{field}}: este valor não é aceito',

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * occSave — Optimistic Concurrency Control for the record edit forms.
@@ -290,8 +290,13 @@ function formatVersionTime(raw: string | undefined, locale: string): string | nu
  * variant issued its raw `dataSource.update`, and render `conflictDialog`
  * anywhere in the variant's tree (it portals). A `cancelled` outcome means the
  * user kept editing — skip the success path and leave the form open.
+ *
+ * `subject` names what the host is editing. A host that can move to another
+ * record without unmounting passes it: when it changes, a dialog still open is
+ * settled as **Keep editing**, and a save begun before that is `cancelled` on a
+ * conflict without asking, so nobody overwrites a record no longer shown.
  */
-export function useOccSave(): {
+export function useOccSave(subject?: string): {
   saveWithOcc: (args: OccSaveArgs) => Promise<OccSaveOutcome>;
   saveBatchWithOcc: (args: OccBatchArgs) => Promise<OccBatchOutcome>;
   conflictDialog: React.ReactNode;
@@ -312,13 +317,19 @@ export function useOccSave(): {
     setConflict(null);
   }, []);
 
-  // If the host unmounts mid-conflict (modal torn down), resolve as
-  // "keep editing" so the awaiting submit never hangs.
-  React.useEffect(() => () => decisionRef.current?.(false), []);
+  // If the host unmounts mid-conflict (modal torn down) or moves on to another
+  // subject, resolve as "keep editing" so the awaiting submit never hangs.
+  const subjectRef = React.useRef(subject);
+  React.useEffect(() => {
+    subjectRef.current = subject;
+    return () => settle(false);
+  }, [settle, subject]);
 
   // Open the dialog for one 409 and wait for the user's choice. The refused
-  // write is the caller's; this only asks.
-  const askOverwrite = React.useCallback((err: unknown): Promise<boolean> => {
+  // write is the caller's; this only asks, and not about a subject the host
+  // has left since the save began (`begunFor`).
+  const askOverwrite = React.useCallback((err: unknown, begunFor: string | undefined): Promise<boolean> => {
+    if (subjectRef.current !== begunFor) return Promise.resolve(false);
     const currentVersion = conflictVersionOf(err);
     // A 409 an author MARKED says something this dialog's canned copy
     // cannot — which record, which team, what to do next. It used to be
@@ -335,6 +346,7 @@ export function useOccSave(): {
 
   const saveWithOcc = React.useCallback(
     async ({ dataSource, objectName, recordId, payload, baseRecord }: OccSaveArgs): Promise<OccSaveOutcome> => {
+      const begunFor = subjectRef.current;
       const key = recordKey(objectName, recordId);
       const readVersion = occVersionOf(baseRecord);
       const ifMatch = versionToSend(writtenRef.current.get(key), readVersion);
@@ -354,7 +366,7 @@ export function useOccSave(): {
         return { status: 'saved', result };
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
-        const overwrite = await askOverwrite(err);
+        const overwrite = await askOverwrite(err, begunFor);
         if (!overwrite) return { status: 'cancelled' };
         // Re-key against the version the 409 reported: "apply my payload on
         // top of the record I now know about". Without one, fall back to an
@@ -394,6 +406,7 @@ export function useOccSave(): {
    */
   const saveBatchWithOcc = React.useCallback(
     async ({ dataSource, operations, baseRecords, options }: OccBatchArgs): Promise<OccBatchOutcome> => {
+      const begunFor = subjectRef.current;
       const keyOf = (op: BatchTransactionOperation): string | undefined =>
         (op.action === 'update' || op.action === 'delete') && op.id != null ? recordKey(op.object, op.id) : undefined;
       const readVersions = operations.map((op, k) => (keyOf(op) ? occVersionOf(baseRecords[k]) : undefined));
@@ -434,7 +447,7 @@ export function useOccSave(): {
             remember(k, c.result);
           }
           if (!isConcurrentUpdateError(err)) throw err;
-          const overwrite = await askOverwrite(err);
+          const overwrite = await askOverwrite(err, begunFor);
           if (!overwrite) return { status: 'cancelled' };
           const index = failedOperationIndexOf(err);
           const failed = index !== undefined ? pending[index] : undefined;

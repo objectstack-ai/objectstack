@@ -180,4 +180,4 @@ For detailed documentation, visit the [Object UI Documentation](https://objectst
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

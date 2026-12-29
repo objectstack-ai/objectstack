@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -32,8 +32,8 @@ import type { ObjectPermissionConfig } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
 // The faces are what the registration loads lazily; imported at module scope
 // so the lazy factory below resolves at once (AGENTS.md, flaky-test rule).
-import { JobRefCellFace, ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
-import { JobRefCell, ObjectRefCell, QueueRefCell, RecipientCell, SettingRefCell } from '../widget-ref-cell-renderers';
+import { JobRefCellFace, ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, RecipientKindCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
+import { JobRefCell, ObjectRefCell, QueueRefCell, RecipientCell, RecipientKindCell, SettingRefCell } from '../widget-ref-cell-renderers';
 import { RecordPointerCell } from '@object-ui/plugin-grid';
 import { RelatedRecordActionsProvider } from '@object-ui/react';
 import { createI18n, I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
@@ -297,6 +297,44 @@ describe('objectui#12613 — the `recipient-picker` face', () => {
     expect(cell(0)).toHaveTextContent('sales_manager');
     expect(unresolvedMark(0)).toBeNull();
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe("objectstack#46271 — a rule that shares only within the record's company says so beside its recipient", () => {
+  const RULE_OBJECT = { name: 'sys_sharing_rule', label: 'Sharing Rule', fields: { within_record_company: { type: 'boolean', label: "Only within the record's company" } } };
+  const OPTION = "Only within the record's company";
+
+  it('in the words of the option, on the rule that has it alone, with one read of the objects', async () => {
+    const store = metadataStore({ position: POSITIONS, object: [...OBJECTS, RULE_OBJECT] });
+    const position = { recipient_type: 'position', object_name: 'crm_account' };
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { ...position, within_record_company: true } },
+      { value: 'eu_sales_lead', dependentValues: { ...position, within_record_company: 1 } },
+      { value: 'sales_manager', dependentValues: { ...position, within_record_company: false } },
+      { value: 'sales_manager', dependentValues: position },
+      { value: 'usr_1', dependentValues: { recipient_type: 'user', within_record_company: true } },
+    ], { dataSource: directorySource(), store });
+    await waitFor(() => expect(cell(0)).toHaveTextContent(`Sales Manager${OPTION}`));
+    expect(cell(1)).toHaveTextContent(`EU Sales Lead${OPTION}`);
+    for (const i of [2, 3, 4]) expect(cell(i)).not.toHaveTextContent(OPTION);
+    expect(cell(3)).toHaveTextContent('Sales Manager');
+    expect(store.ensureType.mock.calls.filter(([type]) => type === 'object')).toHaveLength(1);
+  });
+
+  it('puts the note on its own line rather than cut the name', async () => {
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: [RULE_OBJECT] }) });
+    const note = await screen.findByText(OPTION);
+    expect(note.parentElement).toHaveClass('flex-wrap');
+  });
+
+  it('draws no note, and no column name, where the words of the option cannot be read', async () => {
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: OBJECTS }) });
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Sales Manager'));
+    expect(cell(0)).not.toHaveTextContent(/company/i);
   });
 });
 
@@ -692,5 +730,71 @@ describe('objectstack#46018 — the `job-ref` face names a flow\'s job by the fl
       expect(cell(i).textContent).toBe(name);
       expect(unresolvedMark(i)).toBeNull();
     });
+  });
+});
+
+describe('a sharing rule that takes the business unit from the record', () => {
+  const kind = (width: unknown, withWidth = true): CellCase => ({
+    value: 'field',
+    dependentValues: { recipient_type: 'field', object_name: 'crm_contract', ...(withWidth ? { recipient_expand_as: width } : {}) },
+  });
+  const OPTIONS = [{ value: 'field', label: 'User on the record' }, { value: 'queue', label: 'Queue' }];
+  const KindFace: React.FC<CellRendererProps> = (props) => (
+    <RecipientKindCellFace {...props} field={{ name: 'recipient_type', type: 'select', options: OPTIONS } as any} />
+  );
+
+  it('registers the kind face under its widget key, over the select it is declared on', () => {
+    expect(getCellRenderer(resolveCellRendererType({ type: 'select', widget: 'recipient-kind' }))).toBe(RecipientKindCell);
+  });
+
+  it('names nothing until the face lands, where its option would call a unit a user', async () => {
+    const Lazy: React.FC<CellRendererProps> = (props) => (
+      <RecipientKindCell {...props} field={{ name: 'recipient_type', type: 'select', options: OPTIONS } as any} />
+    );
+    renderFaces(Lazy, [kind('business_unit')]);
+    expect(cell(0)).toBeEmptyDOMElement();
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^Business unit on the record$/));
+  });
+
+  it('names the kind by the width beside it, and never calls a unit a user where the width is not known', async () => {
+    renderFaces(KindFace, [
+      kind('business_unit'), kind('unit_and_subordinates'), kind(null), kind(undefined, false), kind('a_later_width'),
+      { value: 'queue', dependentValues: { recipient_type: 'queue' } },
+    ]);
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^Business unit on the record$/));
+    expect(cell(1)).toHaveTextContent(/^Business unit on the record and subordinates$/);
+    expect(cell(2)).toHaveTextContent(/^User on the record$/);
+    expect(cell(3)).toHaveTextContent(/^User or business unit on the record$/);
+    expect(cell(4)).toHaveTextContent(/^User or business unit on the record$/);
+    expect(cell(5)).toHaveTextContent(/^Queue$/);
+  });
+
+  it('names the field by its label, beside a rule whose field holds a user', async () => {
+    const dataSource = {
+      find: vi.fn(),
+      getObjectSchema: vi.fn(async () => ({
+        fields: { owning_unit: { type: 'lookup', reference: 'sys_business_unit', label: 'Owning unit' }, signer: { type: 'user', label: 'Signer' } },
+      })),
+    };
+    const siblings = { recipient_type: 'field', object_name: 'crm_contract' };
+    renderFaces(RecipientCellFace, [
+      { value: 'owning_unit', dependentValues: { ...siblings, recipient_expand_as: 'business_unit' } },
+      { value: 'signer', dependentValues: { ...siblings, recipient_expand_as: null } },
+      { value: 'owning_unit', dependentValues: { ...siblings, recipient_expand_as: null } },
+    ], { dataSource });
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Owning unit'));
+    expect(cell(1)).toHaveTextContent('Signer');
+    // A unit's field is no user's: without the width it is not named as one.
+    await waitFor(() => expect(unresolvedMark(2)).not.toBeNull());
+  });
+
+  it('a unit that stands for those below it says so, and one that does not is named alone', async () => {
+    const dataSource = { find: vi.fn(async () => ({ data: [{ id: 'bu_east', name: 'East' }] })) };
+    renderFaces(RecipientCellFace, [
+      { value: 'bu_east', dependentValues: { recipient_type: 'unit_and_subordinates' } },
+      { value: 'bu_east', dependentValues: { recipient_type: 'business_unit' } },
+    ], { dataSource });
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^East and the units below it$/));
+    expect(cell(1)).toHaveTextContent(/^East$/);
   });
 });

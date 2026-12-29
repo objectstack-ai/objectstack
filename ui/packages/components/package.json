@@ -2,7 +2,7 @@
   "name": "@object-ui/components",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Standard UI component library for ObjectUI, built with Shadcn UI + Tailwind CSS",
   "homepage": "https://objectstack.ai/docs/frontend/renderers",
   "repository": {
@@ -125,6 +125,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

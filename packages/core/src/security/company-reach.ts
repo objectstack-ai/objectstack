@@ -34,10 +34,12 @@ export function reachesNoCompany({ companies, withoutCompany, wholeOrganizations
 export function unitedCompanyReach(reaches: readonly CompanyReach[]): CompanyReach {
   if (reaches.every(reachesNoCompany)) return NO_COMPANY_REACHED;
   const atTop = reaches.find(({ withoutCompany }) => withoutCompany);
+  const topOf = [...new Set(reaches.flatMap((reach) => reach.topOf ?? []))].sort();
   return {
     companies: [...new Set(reaches.flatMap(({ companies }) => companies))].sort(),
     withoutCompany: atTop !== undefined,
     ...(atTop?.countedUnits ? { countedUnits: atTop.countedUnits } : {}),
+    ...(topOf.length > 0 ? { topOf } : {}),
   };
 }
 

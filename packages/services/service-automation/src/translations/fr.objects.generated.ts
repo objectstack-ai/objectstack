@@ -92,7 +92,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Identifiants de connecteur",
     pluralLabel: "Identifiants des connecteurs",
-    description: "Stockage des identifiants des connecteurs, en écriture seule et jamais relu : un enregistrement chiffré par référence définie par un administrateur. Une variable d’environnement du serveur portant le même nom est prioritaire.",
+    description: "Stockage des identifiants des connecteurs, en écriture seule et jamais relu : un enregistrement chiffré par référence définie par un administrateur. Une variable d’environnement du serveur portant le même nom est prioritaire si l’opérateur l’a inscrite sur la liste.",
     fields: {
       ref: {
         label: "Référence des identifiants",
@@ -525,6 +525,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "Détient la position de lecture",
         help: "Oui pour une seule exécution par mappage (application et nom) et par organisation : la prochaine synchronisation part de sa position enregistrée. Le nettoyage des anciennes lignes ne la supprime jamais."
+      },
+      degraded_reason: {
+        label: "Motif de l’état dégradé",
+        help: "Pourquoi la synchronisation s’est terminée en `degraded` : combien de lignes elle a refusées, combien de lignes refusées ne sont toujours pas écrites, ou le `paging.nextPath` où la réponse de la source ne contenait rien. Vide pour tout autre statut, et pour une exécution enregistrée avant l’ajout de ce champ."
       },
       failure_reason: {
         label: "Motif de l’échec",

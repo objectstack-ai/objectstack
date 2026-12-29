@@ -446,6 +446,14 @@ describe('row scope — a public object narrowed for the persona by a read polic
     expect(rowScope(richArtifact(), 'pm').status).toBe('pass');
   });
 
+  it('an own-company read is no row scope of a persona: with one company it is everyone\'s', () => {
+    for (const sharingModel of ['company_read', 'company_read_write']) {
+      const verdict = rowScope(richArtifact((stack) => { stack.objects[0].sharingModel = sharingModel; }), 'pm');
+      expect(verdict.status).toBe('fail');
+      expect(verdict.checks[0]!.detail).toBe(`sharingModel ${sharingModel}, and no read policy narrows it on pm_contractor`);
+    }
+  });
+
   const breaks: Record<string, (a: Bag) => void> = {
     'no policy': (a) => { delete a.permissions[0].rowLevelSecurity; },
     'the policy is disabled': (a) => { a.permissions[0].rowLevelSecurity[0].enabled = false; },
@@ -776,6 +784,13 @@ describe('row-level security — each scoped persona kept to its rows by a route
         detail: 'the read policy own_projects on pm_contractor does not lower to a filter on project, so it matches no row',
       }]);
     }
+  });
+
+  it('fails on an own-company read that no read policy narrows', () => {
+    const t = rowTags(richArtifact((stack) => { stack.objects[0].sharingModel = 'company_read'; }));
+    expect(t['access-security.row-level-security']!.checks).toEqual([
+      { check: 'row-level-security:project->enforced', pass: false, detail: 'no read policy on pm_contractor narrows project' },
+    ]);
   });
 
   it('fails where row-scope passes: a scoped detail whose master the persona reads in full', () => {

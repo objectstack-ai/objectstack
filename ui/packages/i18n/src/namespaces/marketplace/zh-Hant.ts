@@ -269,6 +269,20 @@ const zhHant = {
           unread: '應用已安裝，但沒能讀取它開放了哪些不用登入就能訪問的地址，它可能開放了一些。能讀取後，應用的市場頁面會列出這些地址；原因見伺服器日誌。',
           pending: '應用已安裝，但現在還不知道它開放了哪些不用登入就能訪問的地址，它可能開放了一些。應用啟動後，它的市場頁面會列出這些地址。',
         },
+        closedSets: {
+          done: '更新後不授予任何權限的權限集',
+          pending: '更新後將不授予任何權限的權限集',
+          set: '{{set}}：在這裡對它做的調整，和應用的新版本對不上。',
+          holders: '本組織有 {{count}} 人持有它。',
+          holders_one: '本組織有 {{count}} 人持有它。',
+          holders_other: '本組織有 {{count}} 人持有它。',
+          holdersNone: '本組織沒有人持有它。',
+          holdersUnread: '沒能讀取有多少人持有它。',
+          wayBack: '想恢復，在那裡刪除這份調整，或重新調整這個權限集。',
+          wayBackPending: '更新後想恢復，在「應用升級提示」裡刪除這份調整，或重新調整這個權限集。',
+          reason: '原因：{{reason}}',
+          open: '開啟「應用升級提示」',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

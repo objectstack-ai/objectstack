@@ -81,6 +81,7 @@ interface CatalogWords {
   username: Required<DriverFieldText>;
   password: Required<DriverFieldText>;
   ssl: Required<DriverFieldText>;
+  allowPublicKeyRetrieval: Required<DriverFieldText>;
   schema: Required<DriverFieldText>;
   applicationName: Required<DriverFieldText>;
   statementTimeout: Required<DriverFieldText>;
@@ -140,6 +141,7 @@ function catalogText(w: CatalogWords): DriverCatalogLocaleText {
         username: w.username,
         password: w.password,
         ssl: w.ssl,
+        allowPublicKeyRetrieval: w.allowPublicKeyRetrieval,
         autoMigrate: w.autoMigrate,
       },
     },
@@ -211,7 +213,12 @@ const zhHans: CatalogWords = {
       + '（名为 `warehouse` 的数据源读取 `OS_DATASOURCE_WAREHOUSE_PASSWORD`），'
       + '`os serve` / `os start` 默认启用此方式（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: '使用 SSL/TLS', description: '启用 TLS。证书填写在数据源级别的 `ssl` 配置块中。' },
+  ssl: { title: '使用 SSL/TLS', description: '启用 TLS。证书填写在数据源级别的 `ssl` 配置块中，须为 PEM 文本，不能是文件路径。' },
+  allowPublicKeyRetrieval: {
+    title: '允许获取公钥',
+    description:
+      '允许 `caching_sha2_password` 用户（MySQL 8 的默认方式）在没有 TLS 时登录。网络路径上的任何人都可能因此读到密码：请优先使用 `ssl`。',
+  },
   schema: { title: '模式', description: '默认模式（knex searchPath）' },
   applicationName: { title: '应用名称', description: 'Postgres 的 application_name' },
   statementTimeout: { title: '语句超时（毫秒）', description: '中止运行时间超过此值的语句（毫秒）' },
@@ -262,7 +269,12 @@ const zhHant: CatalogWords = {
       + '（名為 `warehouse` 的資料來源讀取 `OS_DATASOURCE_WAREHOUSE_PASSWORD`），'
       + '`os serve` / `os start` 預設啟用此方式（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: '使用 SSL/TLS', description: '啟用 TLS。憑證填寫在資料來源層級的 `ssl` 設定區塊中。' },
+  ssl: { title: '使用 SSL/TLS', description: '啟用 TLS。憑證填寫在資料來源層級的 `ssl` 設定區塊中，須為 PEM 文字，不能是檔案路徑。' },
+  allowPublicKeyRetrieval: {
+    title: '允許取得公鑰',
+    description:
+      '允許 `caching_sha2_password` 使用者（MySQL 8 的預設方式）在沒有 TLS 時登入。網路路徑上的任何人都可能因此讀到密碼：請優先使用 `ssl`。',
+  },
   schema: { title: '結構描述', description: '預設結構描述（knex searchPath）' },
   applicationName: { title: '應用程式名稱', description: 'Postgres 的 application_name' },
   statementTimeout: { title: '陳述式逾時（毫秒）', description: '中止執行時間超過此值的陳述式（毫秒）' },
@@ -325,7 +337,12 @@ const es: CatalogWords = {
       + 'de datos llamado `warehouse`), que `os serve` / `os start` respetan por defecto '
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'Usar SSL/TLS', description: 'Activa TLS. Los certificados van en el bloque `ssl` del origen de datos.' },
+  ssl: { title: 'Usar SSL/TLS', description: 'Activa TLS. Los certificados van en el bloque `ssl` del origen de datos, como texto PEM, no como ruta de archivo.' },
+  allowPublicKeyRetrieval: {
+    title: 'Permitir la obtención de la clave pública',
+    description:
+      'Permite que un usuario `caching_sha2_password` (el valor predeterminado de MySQL 8) inicie sesión sin TLS. Cualquiera en la ruta de red puede entonces leer la contraseña: es preferible `ssl`.',
+  },
   schema: { title: 'Esquema', description: 'Esquema predeterminado (knex searchPath)' },
   applicationName: { title: 'Nombre de la aplicación', description: 'application_name de Postgres' },
   statementTimeout: {
@@ -383,7 +400,12 @@ const ar: CatalogWords = {
       + '(`OS_DATASOURCE_WAREHOUSE_PASSWORD` لمصدر بيانات اسمه `warehouse`)، ويعتمده `os serve` / `os start` '
       + 'افتراضيًا (`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'استخدام SSL/TLS', description: 'يفعّل TLS. توضع الشهادات في كتلة `ssl` على مستوى مصدر البيانات.' },
+  ssl: { title: 'استخدام SSL/TLS', description: 'يفعّل TLS. توضع الشهادات في كتلة `ssl` على مستوى مصدر البيانات، كنص PEM وليس كمسار ملف.' },
+  allowPublicKeyRetrieval: {
+    title: 'السماح بجلب المفتاح العام',
+    description:
+      'يتيح لمستخدم `caching_sha2_password` (الافتراضي في MySQL 8) تسجيل الدخول دون TLS. يمكن عندئذ لأي طرف على مسار الشبكة قراءة كلمة المرور: يُفضَّل استخدام `ssl`.',
+  },
   schema: { title: 'المخطط', description: 'المخطط الافتراضي (knex searchPath)' },
   applicationName: { title: 'اسم التطبيق', description: 'قيمة application_name في Postgres' },
   statementTimeout: {
@@ -452,7 +474,12 @@ const fr: CatalogWords = {
   },
   ssl: {
     title: 'Utiliser SSL/TLS',
-    description: 'Active TLS. Les certificats se placent dans le bloc `ssl` de la source de données.',
+    description: 'Active TLS. Les certificats se placent dans le bloc `ssl` de la source de données, sous forme de texte PEM et non de chemin de fichier.',
+  },
+  allowPublicKeyRetrieval: {
+    title: 'Autoriser la récupération de la clé publique',
+    description:
+      'Permet à un utilisateur `caching_sha2_password` (le mode par défaut de MySQL 8) de se connecter sans TLS. Toute personne sur le chemin réseau peut alors lire le mot de passe : préférez `ssl`.',
   },
   schema: { title: 'Schéma', description: 'Schéma par défaut (knex searchPath)' },
   applicationName: { title: 'Nom de l’application', description: 'application_name de Postgres' },
@@ -519,7 +546,12 @@ const ptBR: CatalogWords = {
       + 'da fonte de dados (`OS_DATASOURCE_WAREHOUSE_PASSWORD` para uma fonte de dados chamada `warehouse`), que '
       + '`os serve` / `os start` respeitam por padrão (`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'Usar SSL/TLS', description: 'Ativa o TLS. Os certificados ficam no bloco `ssl` da fonte de dados.' },
+  ssl: { title: 'Usar SSL/TLS', description: 'Ativa o TLS. Os certificados ficam no bloco `ssl` da fonte de dados, como texto PEM, não como caminho de arquivo.' },
+  allowPublicKeyRetrieval: {
+    title: 'Permitir a obtenção da chave pública',
+    description:
+      'Permite que um usuário `caching_sha2_password` (o padrão do MySQL 8) entre sem TLS. Qualquer pessoa no caminho da rede pode então ler a senha: prefira `ssl`.',
+  },
   schema: { title: 'Esquema', description: 'Esquema padrão (knex searchPath)' },
   applicationName: { title: 'Nome da aplicação', description: 'application_name do Postgres' },
   statementTimeout: {
@@ -586,7 +618,12 @@ const ru: CatalogWords = {
   },
   ssl: {
     title: 'Использовать SSL/TLS',
-    description: 'Включает TLS. Сертификаты задаются в блоке `ssl` на уровне источника данных.',
+    description: 'Включает TLS. Сертификаты задаются в блоке `ssl` на уровне источника данных в виде текста PEM, а не пути к файлу.',
+  },
+  allowPublicKeyRetrieval: {
+    title: 'Разрешить получение открытого ключа',
+    description:
+      'Позволяет пользователю `caching_sha2_password` (по умолчанию в MySQL 8) входить без TLS. Тогда любой на сетевом пути может прочитать пароль: лучше используйте `ssl`.',
   },
   schema: { title: 'Схема', description: 'Схема по умолчанию (knex searchPath)' },
   applicationName: { title: 'Имя приложения', description: 'application_name в Postgres' },
@@ -654,7 +691,12 @@ const de: CatalogWords = {
       + 'namens `warehouse`); `os serve` / `os start` berücksichtigen sie standardmäßig '
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'SSL/TLS verwenden', description: 'Aktiviert TLS. Zertifikate gehören in den `ssl`-Block der Datenquelle.' },
+  ssl: { title: 'SSL/TLS verwenden', description: 'Aktiviert TLS. Zertifikate gehören als PEM-Text in den `ssl`-Block der Datenquelle, nicht als Dateipfad.' },
+  allowPublicKeyRetrieval: {
+    title: 'Abruf des öffentlichen Schlüssels erlauben',
+    description:
+      'Lässt einen `caching_sha2_password`-Benutzer (Standard in MySQL 8) ohne TLS anmelden. Jeder auf dem Netzwerkpfad kann dann das Passwort lesen: besser `ssl` verwenden.',
+  },
   schema: { title: 'Schema', description: 'Standardschema (knex searchPath)' },
   applicationName: { title: 'Anwendungsname', description: 'application_name von Postgres' },
   statementTimeout: {
@@ -714,7 +756,12 @@ const ja: CatalogWords = {
       + '（`warehouse` という名前のデータソースなら `OS_DATASOURCE_WAREHOUSE_PASSWORD`）。'
       + '`os serve` / `os start` は既定でこれに従います（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: 'SSL/TLS を使用', description: 'TLS を有効にします。証明書はデータソースレベルの `ssl` ブロックに指定します。' },
+  ssl: { title: 'SSL/TLS を使用', description: 'TLS を有効にします。証明書はデータソースレベルの `ssl` ブロックに、ファイルパスではなく PEM テキストで指定します。' },
+  allowPublicKeyRetrieval: {
+    title: '公開鍵の取得を許可',
+    description:
+      '`caching_sha2_password` ユーザー（MySQL 8 の既定）が TLS なしでサインインできるようにします。その場合、ネットワーク経路上の誰でもパスワードを読み取れます。`ssl` の使用を推奨します。',
+  },
   schema: { title: 'スキーマ', description: '既定のスキーマ（knex searchPath）' },
   applicationName: { title: 'アプリケーション名', description: 'Postgres の application_name' },
   statementTimeout: {
@@ -775,7 +822,12 @@ const ko: CatalogWords = {
       + '소스는 `OS_DATASOURCE_WAREHOUSE_PASSWORD`), `os serve` / `os start`는 기본적으로 이를 따릅니다'
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'SSL/TLS 사용', description: 'TLS를 활성화합니다. 인증서는 데이터 소스 수준의 `ssl` 블록에 넣습니다.' },
+  ssl: { title: 'SSL/TLS 사용', description: 'TLS를 활성화합니다. 인증서는 데이터 소스 수준의 `ssl` 블록에 파일 경로가 아닌 PEM 텍스트로 넣습니다.' },
+  allowPublicKeyRetrieval: {
+    title: '공개 키 가져오기 허용',
+    description:
+      '`caching_sha2_password` 사용자(MySQL 8 기본값)가 TLS 없이 로그인할 수 있게 합니다. 이 경우 네트워크 경로에 있는 누구나 비밀번호를 읽을 수 있으므로 `ssl` 사용을 권장합니다.',
+  },
   schema: { title: '스키마', description: '기본 스키마(knex searchPath)' },
   applicationName: { title: '애플리케이션 이름', description: 'Postgres의 application_name' },
   statementTimeout: {

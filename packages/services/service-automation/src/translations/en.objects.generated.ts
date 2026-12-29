@@ -92,7 +92,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Connector Credential",
     pluralLabel: "Connector Credentials",
-    description: "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins.",
+    description: "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins when the operator lists it.",
     fields: {
       ref: {
         label: "Credential Reference",
@@ -525,6 +525,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "Holds Read Position",
         help: "True on the one run per mapping (its package and name) and organization whose committed position the next pull starts from. Retention never removes that row."
+      },
+      degraded_reason: {
+        label: "Degraded Reason",
+        help: "Why the pull ended 'degraded': how many rows it refused, how many refused rows are still not written, or the `paging.nextPath` the source's answer held nothing at. Empty for every other status, and on a run recorded before this column existed."
       },
       failure_reason: {
         label: "Failure Reason",

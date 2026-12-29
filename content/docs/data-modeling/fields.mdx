@@ -315,9 +315,8 @@ product's `list_price`.
   write that sets the lookup fills nothing.
 - **In a line-item grid**, the column key `autofill` still governs only the grid's
   same-named copy; a declared pair applies whatever that key says and takes its
-  target out of that copy. A master-detail collection whose `relationshipField`
-  is set and whose every column carries its `type` loads no child fields, so it
-  sees no pairs and keeps only the same-named copy.
+  target out of that copy. This holds for a grid whose every column carries its
+  `type` too.
 - **The same-named copy keeps what a user wrote**, under the default overwrite rule
   above: it fills a cell only while the cell is empty or still holds the value an
   earlier pick on the same line filled in. A value the user typed, or one the saved
@@ -328,8 +327,7 @@ product's `list_price`.
   fills a cell nobody has edited since the line started on its field's default.
 - **To replace the cell on every pick**, declare the pair on the lookup field with
   `overwrite: true`: `{ target: 'unit_price', source: 'unit_price', overwrite: true
-  }`. The collection above that loads no child fields does not see it; leave the
-  `type` off one of its columns, and it does.
+  }`.
 
 The key's full contract is in the [Field reference](/docs/references/data/field).
 
@@ -514,7 +512,13 @@ may still ask whether a `secret` or `password` field holds a value
 (`{ api_token: { $null: false } }`). Each name is a field its object declares, or a
 column the platform provisions such as `created_at`. Saving, publishing or restoring an object with
 a summary that names any other column is refused with `422 INVALID_METADATA`, naming
-the column; a draft save leaves a field nobody declares yet to the publish. One that
+the column; a draft save leaves a field nobody declares yet to the publish.
+`os validate` and `os build` refuse a summary over a column the platform never
+returns the same way (`rollup/unreturned-column`), when the child object, and each
+object the `filter` reaches, is in the project. Saving or publishing an object, or
+an object extension, that makes such a column internal succeeds, and the answer's
+`advisories` name each summary it stops in its own package and the packages that one
+depends on; a draft save names none until it is published. One that
 is stored already, or that a package ships in code, is not computed: the server
 log names it once, a parent record keeps the value it holds, a new one gets
 none, and writes of the child object succeed.

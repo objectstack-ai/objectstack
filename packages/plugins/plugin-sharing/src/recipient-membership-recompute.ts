@@ -29,7 +29,9 @@
  * `bu-tree-recompute.ts` covers the two recipient kinds that read the
  * business-unit graph; this module covers the kinds whose expansion reads a
  * membership table instead. `user` (a literal id) and `field` (per record,
- * re-derived by the record's own write) have no membership table to watch.
+ * re-derived by the record's own write) have no membership table to watch. A
+ * `field` with `expandAs` gives one row that names a business unit (ADR-0172):
+ * who is in it is read with each request, so a membership write moves nothing here.
  *
  * [ADR-0142 D2/D7] A `queue` recipient expands through its member
  * specifications, so a position or team write moves it too: the rule
@@ -108,6 +110,7 @@
 import { storedHookRow, type StoredHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import { canHaveChanged } from './stored-change.js';
+import { sharesWithinRecordCompany } from './position-company-holders.js';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
@@ -152,6 +155,12 @@ export interface RecipientMembershipSource {
    * cannot change who holds what, and is skipped.
    */
   readonly expansionColumns: readonly string[];
+  /**
+   * [ADR-0117 D6] The columns that say where a holding is held. They change
+   * nobody's holding, so an update that moved only these re-evaluates the rules
+   * that share only within the record's company, and no other rule.
+   */
+  readonly placeColumns?: readonly string[];
 }
 
 /**
@@ -161,7 +170,9 @@ export interface RecipientMembershipSource {
  *  - `sys_user_position` — `PositionGraphService` filters on `position` and,
  *    for an organization rule, `organization_id`; it projects `user_id` and
  *    drops a holder outside `valid_from` / `valid_until` (ADR-0091 D2), so a
- *    change to the window moves the holding as surely as a change of user.
+ *    change to the window moves the holding as surely as a change of user. The
+ *    unit an assignment is held at decides the reach of the rules that share only
+ *    within the record's company, and of those alone.
  *  - `sys_member` — the same service unions the members whose `role` names the
  *    position among its comma-separated tiers, under the same organization
  *    scope; the row has no validity window. A tier matches as it is stored
@@ -176,6 +187,7 @@ export const RECIPIENT_MEMBERSHIP_SOURCES: readonly RecipientMembershipSource[] 
     recipientColumn: 'position',
     organizationScoped: true,
     expansionColumns: ['user_id', 'position', 'organization_id', 'valid_from', 'valid_until'],
+    placeColumns: ['business_unit_id'],
   },
   {
     object: 'sys_member',
@@ -312,17 +324,19 @@ export function bindRecipientMembershipRecompute(
   interface MovedHolding {
     readonly recipients: ReadonlySet<string>;
     readonly orgs: ReadonlySet<string | null> | null;
+    /** Only where the holding is held moved ({@link RecipientMembershipSource.placeColumns}). */
+    readonly placeOnly: boolean;
   }
 
   /** Reconcile the rules naming the written recipients for `users`; `committed`: the repeat after the write's commit. */
   const reconcileHolders = async (
     source: RecipientMembershipSource,
     event: string,
-    { recipients, orgs }: MovedHolding,
+    { recipients, orgs, placeOnly }: MovedHolding,
     users: Iterable<string>,
     committed: boolean,
   ): Promise<void> => {
-    const queueRules = queues ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
+    const queueRules = queues && !placeOnly ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
     // [ADR-0142 D2] The queues naming the written recipient, in the row's
     // organization(s) — or everywhere when the organization is unreadable.
     // After the commit a failed read is no answer: every queue rule is then
@@ -344,7 +358,7 @@ export function bindRecipientMembershipRecompute(
     const affected = [
       ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
       ...queueRules.filter((rule) => queueNames === null || queueNames.has(String(rule.recipient_id))),
-    ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
+    ].filter((rule) => ruleReadsRowsOf(source, rule, orgs) && (!placeOnly || sharesWithinRecordCompany(rule)));
     for (const rule of affected) {
       for (const userId of users) {
         // One rule failing for one user must not stop the rest: the next pair
@@ -387,7 +401,8 @@ export function bindRecipientMembershipRecompute(
   const onMembershipWrite = (source: RecipientMembershipSource, event: string) => async (hookCtx: any): Promise<void> => {
     try {
       const stored = storedHookRow(hookCtx);
-      if (!writeCanChangeHolders(source, event, hookCtx, stored)) return;
+      const placeOnly = !writeCanChangeHolders(source, event, hookCtx, stored);
+      if (placeOnly && !(source.placeColumns && canHaveChanged(stored, hookCtx?.input?.data, source.placeColumns))) return;
       const { rows, missing } = membershipRowsOf(event, stored);
       if (missing) {
         logger?.warn?.(
@@ -407,9 +422,9 @@ export function bindRecipientMembershipRecompute(
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const moved: MovedHolding = { recipients, orgs };
+      const moved: MovedHolding = { recipients, orgs, placeOnly };
       if (event !== 'afterInsert') {
-        const key = `membership:${source.object}:${JSON.stringify([[...recipients].sort(), orgs && [...orgs].sort()])}`;
+        const key = `membership:${source.object}:${placeOnly ? 'place:' : ''}${JSON.stringify([[...recipients].sort(), orgs && [...orgs].sort()])}`;
         await repeatAfterCommit(engine, hookCtx, key, users, async (everyUser) => {
           try {
             await reconcileHolders(source, event, moved, everyUser, true);

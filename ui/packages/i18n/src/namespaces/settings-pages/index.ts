@@ -22,7 +22,9 @@
  *   - `notificationSettings.*` and `slackLink.*` — the account app's
  *     Notification Settings page and its Slack section
  *     (`console/notification-settings/`);
- *   - `slackSetup.*` — Setup's Slack page (`views/setup/SlackSetupPage.tsx`).
+ *   - `slackSetup.*` — Setup's Slack page (`views/setup/SlackSetupPage.tsx`);
+ *   - `aiModelStatus.*` — the AI model panel a cloud page draws
+ *     (`console/diagnostics/CloudAiModelStatus.tsx`).
  *
  * Each page renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
@@ -87,6 +89,7 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'notificationSettings',
   'slackLink',
   'slackSetup',
+  'aiModelStatus',
 ]);
 
 /**

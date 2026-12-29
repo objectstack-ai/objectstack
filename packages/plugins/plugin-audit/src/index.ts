@@ -74,6 +74,18 @@ export type {
   PackageLifecycleAuditWriter,
   PackageLifecycleAuditWriterOptions,
 } from './package-lifecycle-audit.js';
+// The `download` row writer the storage service reaches through the `audit` slot.
+export {
+  buildFileDownloadAuditRow,
+  createFileDownloadAuditWriter,
+  FILE_DOWNLOAD_AUDIT_ACTION,
+} from './file-download-audit.js';
+export type {
+  FileDownloadAuditEvent,
+  FileDownloadAuditWriter,
+  FileDownloadAuditWriterOptions,
+  FileDownloadVia,
+} from './file-download-audit.js';
 // The `dataset_query` row writer the analytics dataset door reaches through
 // the `audit` slot, opted in per dataset.
 export {

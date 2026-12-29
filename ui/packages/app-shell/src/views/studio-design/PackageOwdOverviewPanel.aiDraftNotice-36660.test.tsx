@@ -12,6 +12,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
@@ -23,7 +25,7 @@ import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarnes
 
 const PKG = 'com.example.showcase';
 const en = (key: string) => t(key, 'en-US');
-const PUBLIC_READ = en('engine.studio.settings.sharingPublicRead');
+const PUBLIC_READ = en('engine.studio.settings.whoEveryone');
 
 type Body = Record<string, unknown>;
 type Change = { path: string[]; by: string; actor?: string; at: string };

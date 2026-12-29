@@ -3240,7 +3240,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
 
     for (const type of TYPES) {
         it(`(b) the control: a \`${type}\` to an ordinary platform table (\`sys_user\`) still saves, and the row lands`, async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows } = makeProtocol([{ name: 'sys_user', fields: {} }]);
 
             const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef(type, 'sys_user') });
 
@@ -5373,6 +5373,110 @@ describe('the connector save door carries connector-credential-literal as an adv
     });
 });
 
+// ── A credential reference names a credential of the app ────────────────────
+
+describe('the connector doors refuse a credential reference that names a platform setting', () => {
+    const NAME_RULE = 'connector-credential-platform-name';
+    const connector = (credentialRef: string, over: Record<string, unknown> = {}) => ({
+        name: 'vendor_api', label: 'Vendor API', type: 'api', provider: 'rest',
+        providerConfig: { baseUrl: 'https://api.vendor.invalid/v1' },
+        auth: { type: 'bearer', credentialRef },
+        ...over,
+    });
+    const at = { packageId: TEST_PKG, type: 'connector', name: 'vendor_api' };
+    const save = (protocol: any, item: unknown, mode?: string) => protocol.saveMetaItem({ ...at, item, ...(mode ? { mode } : {}) });
+    const refusal = (write: Promise<unknown>): Promise<any> =>
+        write.then(() => { throw new Error('the write was not refused'); }, (error) => error);
+    const ruled = (findings: any[] | undefined) => (findings ?? []).filter((f) => f.rule === NAME_RULE).map((f) => [f.path, f.severity]);
+    const live = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.type === 'connector' && r.state === 'active').map((r) => JSON.parse(r.metadata));
+    /** A live connector stored before the rule: saved with a name of its own, then respelled in its row. */
+    const stored = async (credentialRef: string) => {
+        const { protocol, rows } = makeProtocol();
+        await save(protocol, connector('VENDOR_API_TOKEN'));
+        for (const row of rows.values()) if (row.type === 'connector') row.metadata = JSON.stringify(connector(credentialRef));
+        return { protocol, rows };
+    };
+
+    it.each(['OS_VENDOR_TOKEN', 'os_vendor_token', 'OBJECTSTACK_VENDOR_TOKEN', 'AUTH_SECRET', 'DATABASE_URL'])(
+        'a new connector naming %s is not stored, and the refusal says to choose another name', async (name) => {
+            const { protocol, rows } = makeProtocol();
+            const error = await refusal(save(protocol, connector(name)));
+            expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            expect(ruled(error.issues)).toEqual([['connectors[0].auth.credentialRef', 'error']]);
+            expect(error.issues[0].message).toContain(`credential '${name}' names a setting of the platform`);
+            expect(live(rows)).toEqual([]);
+        });
+
+    it('CONTROL: a name of the app saves with no finding', async () => {
+        const { protocol } = makeProtocol();
+        expect(ruled((await save(protocol, connector('VENDOR_API_TOKEN'))).advisories)).toEqual([]);
+    });
+
+    it('a draft of one saves, and its publish is refused', async () => {
+        const { protocol, rows } = makeProtocol();
+        await save(protocol, connector('OS_VENDOR_TOKEN'), 'draft');
+        expect(ruled((await refusal(protocol.publishMetaItem(at))).issues)).toEqual([['connectors[0].auth.credentialRef', 'error']]);
+        expect(live(rows)).toEqual([]);
+    });
+
+    it('a stored connector is read, and its other keys are saved and published, with the name as an advisory', async () => {
+        const { protocol, rows } = await stored('OS_VENDOR_TOKEN');
+        expect((await protocol.getMetaItem(at)).item.auth.credentialRef).toBe('OS_VENDOR_TOKEN');
+        const saved = await save(protocol, connector('OS_VENDOR_TOKEN', { label: 'Renamed' }));
+        expect(ruled(saved.advisories)).toEqual([['connectors[0].auth.credentialRef', 'warning']]);
+        await save(protocol, connector('OS_VENDOR_TOKEN', { label: 'Edited' }), 'draft');
+        const published = await protocol.publishMetaItem({ type: 'connector', name: 'vendor_api' });
+        expect(ruled(published.advisories)).toEqual([['connectors[0].auth.credentialRef', 'warning']]);
+        expect(live(rows)).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it('a stored connector may not take another platform name, nor the old one back once renamed', async () => {
+        const { protocol } = await stored('OS_VENDOR_TOKEN');
+        expect(ruled((await refusal(save(protocol, connector('AUTH_SECRET')))).issues)).toHaveLength(1);
+        await save(protocol, connector('VENDOR_API_TOKEN', { label: 'Renamed' }));
+        expect(ruled((await refusal(save(protocol, connector('OS_VENDOR_TOKEN')))).issues)).toHaveLength(1);
+    });
+});
+
+describe('the flow doors refuse a hook secret named after a platform setting', () => {
+    const PATH = 'flows[0].nodes[0].config.secretRef';
+    const hook = (secretRef: string, over: Record<string, unknown> = {}) => ({
+        name: 'vendor_hook', label: 'Vendor hook', type: 'api', runAs: 'system', status: 'active',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { hookId: 'vendor', secretRef } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        ...over,
+    });
+    const save = (protocol: any, item: unknown, mode?: string) =>
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'vendor_hook', item, ...(mode ? { mode } : {}) });
+    const refusal = (write: Promise<unknown>): Promise<any> =>
+        write.then(() => { throw new Error('the write was not refused'); }, (error) => error);
+    const ruled = (findings: any[] | undefined) =>
+        (findings ?? []).filter((f) => f.rule === 'flow-secret-platform-name').map((f) => [f.path, f.severity]);
+
+    it.each(['OBJECTSTACK_HOOK_SECRET', 'AUTH_SECRET', 'PGPASSWORD'])('a new flow naming %s is refused, and a name of the app is taken', async (name) => {
+        const { protocol } = makeProtocol();
+        const error = await refusal(save(protocol, hook(name)));
+        expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(ruled(error.issues)).toEqual([[PATH, 'error']]);
+        expect(ruled((await save(protocol, hook('VENDOR_HOOK_SECRET'))).advisories)).toEqual([]);
+    });
+
+    it('a stored flow is saved and published with the name as an advisory, and takes no other platform name', async () => {
+        const { protocol, rows } = makeProtocol();
+        await save(protocol, hook('VENDOR_HOOK_SECRET'));
+        for (const row of rows.values()) if (row.type === 'flow') row.metadata = JSON.stringify(hook('AUTH_SECRET'));
+        expect(ruled((await save(protocol, hook('AUTH_SECRET', { label: 'Renamed' }))).advisories)).toEqual([[PATH, 'warning']]);
+        await save(protocol, hook('AUTH_SECRET', { label: 'Edited' }), 'draft');
+        const published = await protocol.publishMetaItem({ type: 'flow', name: 'vendor_hook' });
+        expect(ruled(published.advisories)).toEqual([[PATH, 'warning']]);
+        expect(ruled((await refusal(save(protocol, hook('DATABASE_URL')))).issues)).toHaveLength(1);
+    });
+});
+
 // #30023 — a stored sort naming a field whose author declared `sortable: false`
 // is refused at the publish door, judged by the sortability projection the
 // Data API list door refuses by (`400 INVALID_SORT`, reason `author-declared`,
@@ -5656,6 +5760,60 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
             hint: expect.stringContaining('Did you mean "subject"?'),
         })]);
         expect(activePages(rows)).toEqual([]);
+    });
+
+    // #46174 — two reads the server refuses: a tree list's tab filter, and the lines of a form that edits.
+    const tree = (field: string, control: Record<string, unknown> = { element: 'tabs' }, type = 'tree') => ({ type: 'list-view', properties: {
+        type, data: { provider: 'object', object: OBJECT }, columns: ['subject'],
+        userFilters: { ...control, tabs: [{ name: 'open', label: 'Open', filter: [{ field, operator: 'equals', value: 'x' }] }] },
+    } });
+    const linesForm = (relationshipField: string, form: Record<string, unknown>) => ({ type: 'object-master-detail-form', properties: {
+        objectName: OBJECT, ...form, details: [{ childObject: OBJECT, relationshipField, columns: [{ name: 'subject' }] }],
+    } });
+    const EDITS = { mode: 'edit', recordId: 'rec_1' };
+    const validated = (component: unknown) => {
+        const stack = { objects: [ticket], pages: [{ name: 'ticket_page', label: 'Tickets', type: 'app', regions: [{ name: 'main', components: [component] }] }] } as any;
+        return runAuthoringRules('validate', { normalized: stack, parsed: stack })
+            .filter((f) => f.rule === 'page-field-unknown').map((f) => [f.severity, f.path]);
+    };
+
+    it.each<[string, (field: string) => unknown, string, string]>([
+        ['a tree list\'s tab filter', tree, 'userFilters.tabs[0].filter[0].field', 'shows an error in place of its records'],
+        ['the link of a form that edits', (field) => linesForm(field, EDITS), 'details[0].relationshipField', 'shows an error in place of its lines'],
+    ])('refuses %s at the save and in os validate, and accepts a declared field in both', async (_slot, block, path, says) => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, block('subjcet')).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({
+            rule: 'page-field-unknown', severity: 'error', path: `${AT}.${path}`, message: expect.stringContaining(says),
+        })]);
+        expect(activePages(rows)).toEqual([]);
+        expect(validated(block('subjcet'))).toEqual([['error', `${AT}.${path}`]]);
+
+        const good = await savePage(protocol, block('subject'));
+        expect(good).toMatchObject({ success: true });
+        expect('advisories' in good, JSON.stringify(good.advisories)).toBe(false);
+        expect(validated(block('subject'))).toEqual([]);
+    });
+
+    it.each<[string, string, Record<string, unknown>]>([
+        ['tree', 'dropdown', { element: 'dropdown' }], ['tree', 'left out', {}], ['map', 'left out', {}],
+    ])('saves a %s list whose tabs are not drawn (element %s), and returns the advisory', async (type, _label, control) => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, tree('subjcet', control, type));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
+            ['page-field-unknown', 'warning', `${AT}.userFilters.tabs[0].filter[0].field`],
+        ]);
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
+    it('saves the same link on a form that creates, and returns the advisory', async () => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, linesForm('subjcet', { mode: 'create' }));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
+            ['page-field-unknown', 'warning', `${AT}.details[0].relationshipField`],
+        ]);
+        expect(activePages(rows)).toHaveLength(1);
     });
 
     it('saves a lane field the board only looks up, and returns the advisory', async () => {

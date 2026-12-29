@@ -132,7 +132,7 @@ import type { FieldErrorCode } from '@objectstack/spec/api';
 // [#24131] `isMissing` / `isEmptyForRequired` — the emptiness rule `required`
 // is judged by — live in core, so the public-form submit door in
 // `@objectstack/rest` judges a form's `required` by the same rule.
-import { SUPPORTED_TEMPORAL_YEARS, isOutsideTemporalYearRange, isUninterpretableTemporalComparand, multiValueStorageForm, isMissing, isEmptyForRequired, missingRequiredParts, ENGINE_LIFECYCLE_COLUMNS, blankAsNullColumns, blankStorageForm, type BlankAsNullReach } from '@objectstack/core';
+import { SUPPORTED_TEMPORAL_YEARS, isOutsideTemporalYearRange, isUninterpretableTemporalComparand, multiValueStorageForm, isMissing, isEmptyForRequired, isFederatedObject, missingRequiredParts, ENGINE_LIFECYCLE_COLUMNS, blankAsNullColumns, blankStorageForm, type BlankAsNullReach } from '@objectstack/core';
 import { isValueDomainMember, type ValueDomain } from '@objectstack/spec/shared';
 import {
   renderValidationMessage,
@@ -837,6 +837,22 @@ export type ReadonlyValueScope = 'skip' | 'include' | 'only';
 /** A field the caller writes and `validateRecord` has always walked. */
 function isCallerWritableField(name: string, def: FieldDef): boolean {
   return !SKIP_FIELDS.has(name) && !def.system && !def.readonly;
+}
+
+/**
+ * [#46593] Whether a create in an external object must bring its `id`: the
+ * object declares it `required`. The remote table is not the platform's, and
+ * its key can be a value only the caller knows (an order number), so the
+ * platform's own id, written where none is sent, would be a wrong one.
+ *
+ * The one exception to {@link SKIP_FIELDS}, and for presence alone: what an id
+ * may hold is the key's own door's to judge. ⛔ Not for a managed object, whose
+ * `id` the platform makes whatever is declared, and not on an update, whose
+ * `id` addresses the record.
+ */
+function callerOwesId(objectSchema: { fields?: Record<string, FieldDef> } | undefined | null): boolean {
+  const def = objectSchema?.fields?.id;
+  return !!def && def.required === true && def.readonly !== true && isFederatedObject(objectSchema);
 }
 
 /** Is `def` reached under `scope`? See {@link ReadonlyValueScope}. */
@@ -2547,6 +2563,9 @@ export function validateRecordInScope(
   if (mode === 'insert') {
     // Walk all declared fields — required check applies even when
     // the caller didn't supply the field at all.
+    if (scope !== 'only' && callerOwesId(objectSchema) && isEmptyForRequired(fields.id, data.id)) {
+      errors.push(buildFieldError({ field: 'id', code: 'required', def: fields.id }, messages));
+    }
     for (const [name, def] of Object.entries(fields)) {
       if (!isInReadonlyScope(name, def, scope)) continue;
       // [#21663] A readonly value: its SHAPE, never required (the engine owns

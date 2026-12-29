@@ -509,6 +509,14 @@ describe('New datasource — the form asks for the owning package (objectstack#4
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('a chosen package that is synced with files says that a datasource cannot be synced (objectstack#46783)', async () => {
+    from('?package=com.acme.sales');
+    renderPage({ packages: [OPS, { ...SALES, syncedTypes: ['object'] }] });
+    const dialog = await openNamed();
+    expect(within(dialog).getByTestId('package-ask-synced-note').textContent).toContain('Sales');
+    expect(createButton(dialog).disabled).toBe(false);
+  });
+
   it('(p) opened from Setup, Create waits for a pick among the writable packages, and the first create names it', async () => {
     const seen = renderPage({ packages: [SALES, CODE_BASE, OPS] });
     const dialog = await openNamed();

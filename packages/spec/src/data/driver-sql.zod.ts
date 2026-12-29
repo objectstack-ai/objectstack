@@ -56,16 +56,16 @@ export type DataTypeMapping = z.input<typeof DataTypeMappingSchema>;
  * @example PostgreSQL SSL configuration
  * {
  *   rejectUnauthorized: true,
- *   ca: '/path/to/ca-cert.pem',
- *   cert: '/path/to/client-cert.pem',
- *   key: '/path/to/client-key.pem'
+ *   ca: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----',
+ *   cert: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----',
+ *   key: '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'
  * }
  */
 export const SSLConfigSchema = lazySchema(() => z.object({
   rejectUnauthorized: z.boolean().default(true).describe('Reject connections with invalid certificates'),
-  ca: z.string().optional().describe('CA certificate file path or content'),
-  cert: z.string().optional().describe('Client certificate file path or content'),
-  key: z.string().optional().describe('Client private key file path or content'),
+  ca: z.string().optional().describe('CA certificate, as PEM text (not a file path)'),
+  cert: z.string().optional().describe('Client certificate, as PEM text (not a file path)'),
+  key: z.string().optional().describe('Client private key, as PEM text (not a file path)'),
 }).refine(dependentRequired({ cert: ['key'], key: ['cert'] }), {
   message: 'Client certificate (cert) and private key (key) must be provided together',
 }));
@@ -97,7 +97,7 @@ export type SSLConfigParsed = z.infer<typeof SSLConfigSchema>;
  *   ssl: true,
  *   sslConfig: {
  *     rejectUnauthorized: true,
- *     ca: '/etc/ssl/certs/ca.pem'
+ *     ca: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----'
  *   },
  *   poolConfig: {
  *     min: 2,

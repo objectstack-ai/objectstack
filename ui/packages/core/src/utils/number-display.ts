@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -237,6 +237,34 @@ export function keepCurrencySymbolOrder(text: string): string {
   return RTL_MARK.test(text) ? text.replace(LATIN_CURRENCY_SYMBOL, '$1\u200e') : text;
 }
 
+const numberFormats = new Map<string, Intl.NumberFormat>();
+/** The constructor {@link numberFormats} were built with. */
+let numberFormatsBuiltBy: typeof Intl.NumberFormat | undefined;
+
+/**
+ * `value` as `new Intl.NumberFormat(locale, options)` writes it, with one
+ * formatter for all the numbers of a column. A report of 10,000 lines and eight
+ * measures built 80,000 of them, twice, about three seconds of its drawing
+ * (objectstack#46776); `date-display.ts` keeps its formatters the same way. A
+ * locale or an option `Intl` refuses throws from here as it does from the
+ * constructor, and nothing is kept for it. A runtime whose `Intl.NumberFormat`
+ * is replaced (a polyfill, an instrument that records what it is asked) is
+ * asked anew.
+ */
+function writeNumber(value: number, locale: string | undefined, options: Intl.NumberFormatOptions): string {
+  if (numberFormatsBuiltBy !== Intl.NumberFormat) {
+    numberFormats.clear();
+    numberFormatsBuiltBy = Intl.NumberFormat;
+  }
+  const key = JSON.stringify([locale ?? null, options]);
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, options);
+    numberFormats.set(key, format);
+  }
+  return format.format(value);
+}
+
 /**
  * Format a number for DISPLAY, in the active locale, under the grouping policy
  * above.
@@ -290,11 +318,11 @@ export function formatDisplayNumber(
   }
 
   try {
-    return keepCurrencySymbolOrder(new Intl.NumberFormat(locale, intlOptions).format(value));
+    return keepCurrencySymbolOrder(writeNumber(value, locale, intlOptions));
   } catch {
     // Retry WITHOUT the locale, keeping every other option: this rescues a
     // malformed tag while still surfacing a genuinely bad `currency` to the
     // caller's own catch.
-    return keepCurrencySymbolOrder(new Intl.NumberFormat(undefined, intlOptions).format(value));
+    return keepCurrencySymbolOrder(writeNumber(value, undefined, intlOptions));
   }
 }

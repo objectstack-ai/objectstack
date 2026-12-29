@@ -634,6 +634,22 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
             'note above gives.',
     },
     {
+        code: 'TEAM_ALREADY_EXISTS',
+        file: 'packages/plugins/plugin-auth/src/create-recorded-first.ts',
+        shape: 'objlit',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            "better-auth 1.7.29's own organization-plugin vocabulary, spelled exactly so in the installed " +
+            'vendor at `dist/plugins/organization/error-codes.mjs`. Raised as an `APIError` inside ' +
+            '`/organization/create-team` and `/organization/update-team`, so it leaves as the vendor\'s own `Response`. ' +
+            'The vendor declares it and never looks for a team of that name; this file answers it when the ' +
+            'store refuses the name, with a sentence of its own. `parallel-creates.real-engine.test.ts` holds ' +
+            "the code to the vendor's own entry, so a vendor rename turns that pin red rather than minting a " +
+            'local code. Registering it would promote a vendor spelling into the platform vocabulary, for the ' +
+            'reason the section note above gives.',
+    },
+    {
         code: 'USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION',
         file: 'packages/plugins/plugin-auth/src/create-recorded-first.ts',
         shape: 'objlit',

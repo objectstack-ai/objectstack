@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -51,6 +51,7 @@ export interface KanbanBoardCoreProps {
   swimlaneLevelText?: KanbanBoardProps['swimlaneLevelText'];
   /** Forwarded unchanged — see `KanbanRendererProps.onCardMove`. */
   onCardMove?: KanbanRendererProps['onCardMove'];
+  onCardGrab?: KanbanRendererProps['onCardGrab'];
   /**
    * Whether the cards may be dragged at all (default `true`). A PROP, never a
    * schema key: `ObjectKanban` passes `false` when its `kanbanCardMove` row of
@@ -151,6 +152,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
   swimlaneTargetDef,
   swimlaneLevelText,
   onCardMove,
+  onCardGrab,
   cardsMovable,
   rowOpensRecord,
   canDropCard,
@@ -182,6 +184,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
       <LazyKanban
         columns={processedColumns}
         onCardMove={onCardMove}
+        onCardGrab={onCardGrab}
         cardsMovable={cardsMovable}
         rowOpensRecord={rowOpensRecord}
         canDropCard={canDropCard}

@@ -210,7 +210,7 @@ type Caller = 'administrator' | 'operator' | 'tenant-administrator';
  */
 async function mountWithV1(
     state: AccessState,
-    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[] } = {},
+    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[]; security?: Row } = {},
 ) {
     const installed = options.installed ?? vendorBody('1.0.0', V1);
     const { check } = accessCheck(state, installed);
@@ -227,6 +227,7 @@ async function mountWithV1(
             ...(options.registered ? { registry: { getAllPackages: () => options.registered } } : {}),
         }, INSTALLER),
         ...(options.withCheck === false ? {} : { [ACCESS_UPGRADE_CHECK_SERVICE]: { check } }),
+        ...(options.security ? { security: options.security } : {}),
     };
     const hooks = new Map<string, any>();
     const ctx = {
@@ -1039,5 +1040,119 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(record.vendorAddedSets(MEMBER)).toEqual([{ position: 'helper_lead', set: 'helper_editor' }]);
         expect(record.vendorAddedSets(VENDOR)).toEqual([]);
         expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
+    });
+});
+
+/**
+ * [ADR-0168 D4.7] A set whose adjustment stops composing grants nothing. The
+ * upgrade that causes it installs (ruling 7882563871 asks no acknowledgement
+ * for it) and warns: the set, how many people hold it, and the way back. The
+ * holders are the security service's own count, asked as the caller.
+ */
+describe('[ADR-0168 D4.7] install-local warns when the upgrade leaves an adjusted set granting nothing', () => {
+    const RULE = 'access-adjustment-set-grants-nothing';
+    /** The customer ticked Delete on the deal, in the app's sales set. */
+    const TICKED = { extend: V1.set, package: VENDOR, objects: { acme_deal: { allowDelete: true } } };
+    const state = (over: Partial<AccessState> = {}): AccessState => ({ ledger: [], customerSets: [], pair: { permissionExtensions: [TICKED] }, ...over });
+    /** The version whose sales set no longer lists the deal. */
+    const delisted = (version = '2.0.0', names: Names = V1): Row => {
+        const body = vendorBody(version, names);
+        return { ...body, permissions: (body.permissions as Row[]).map((p) => ({ ...p, objects: {} })) };
+    };
+    const usage = (holderCount: number | null) => ({
+        describePermissionSetUsage: vi.fn(async (sets: string[], _context?: Row) =>
+            sets.map((permissionSet) => ({ permissionSet, positions: [V1.position], holderCount, directHolderCount: 0 }))),
+    });
+    const warned = (advisories: unknown): Row[] => ((advisories ?? []) as Row[]).filter((a) => a.rule === RULE);
+
+    it('the upgrade installs, and its answer warns with the set, its holders and the way back', async () => {
+        const security = usage(12);
+        const { install, register, logger } = await mountWithV1(state(), { security });
+        const res = await install(makeC({ manifest: delisted() }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect(res.payload.data.accessAdjustments).toMatchObject([{ class: 'unreadable', name: V1.set, requiresAcknowledgement: false }]);
+        const [advisory, ...rest] = warned(res.payload.data.advisories);
+        expect(rest).toEqual([]);
+        expect(advisory).toMatchObject({ severity: 'warning', permissionSet: V1.set, label: 'Sales rep', packageId: VENDOR, holderCount: 12 });
+        expect(advisory.message).toContain(`'${V1.set}'`);
+        expect(advisory.message).toContain('grants nothing now');
+        expect(advisory.message).toContain('12 people');
+        // The way back first; the schema's own words for why come last.
+        expect(advisory.reason).toBeTruthy();
+        expect(advisory.message).not.toContain(advisory.reason);
+        expect(String(advisory.hint)).toMatch(/Delete this adjustment/);
+        expect(String(advisory.hint).endsWith(`Reason: ${advisory.reason}`)).toBe(true);
+        // Asked as the person installing, never as the system: the service decides whether they may see the count.
+        expect(security.describePermissionSetUsage).toHaveBeenCalledTimes(1);
+        const [sets, context] = security.describePermissionSetUsage.mock.calls[0];
+        expect(sets).toEqual([V1.set]);
+        expect(context).toMatchObject({ userId: INSTALLER });
+        expect(context?.isSystem).not.toBe(true);
+        expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes(V1.set) && String(m).includes('grants nothing now'))).toBe(true);
+    });
+
+    it.each([
+        ['the service may not tell this caller', () => usage(null)],
+        ['the read fails', () => ({ describePermissionSetUsage: vi.fn(async () => { throw new Error('store offline'); }) })],
+        ['the service describes no usage', () => ({})],
+    ])('holders that were not read are said to be unread, never 0: %s', async (_name, security) => {
+        const { install } = await mountWithV1(state(), { security: security() });
+        const res = await install(makeC({ manifest: delisted() }));
+        expect(res.status).toBe(200);
+        const [advisory] = warned(res.payload.data.advisories);
+        expect(advisory.holderCount).toBeNull();
+        expect(advisory.message).toContain('could not be read');
+        expect(advisory.message).not.toMatch(/\b0\b/);
+    });
+
+    it('nobody holds it: a read 0 is said as nobody', async () => {
+        const { install } = await mountWithV1(state(), { security: usage(0) });
+        const [advisory] = warned((await install(makeC({ manifest: delisted() }))).payload.data.advisories);
+        expect(advisory.holderCount).toBe(0);
+        expect(advisory.message).toContain('Nobody');
+    });
+
+    it('stopped for another finding, the refusal says it too, and the confirmed install warns', async () => {
+        const { install, register } = await mountWithV1(
+            { ...TYPES[3].state(), pair: { permissionExtensions: [TICKED] } }, { security: usage(1) });
+        const upgrade = delisted('2.0.0', TYPES[3].upgrade);
+        const res = await install(makeC({ manifest: upgrade }));
+        expect(res.status).toBe(409);
+        expect(register).not.toHaveBeenCalled();
+        // Not a finding to acknowledge: the token covers the other one alone.
+        expect(res.payload.error.details.findings).toHaveLength(1);
+        const [advisory] = warned(res.payload.error.details.advisories);
+        expect(advisory).toMatchObject({ permissionSet: V1.set, holderCount: 1 });
+        // Nothing was written: what would follow, never what did.
+        expect(advisory.message).toContain('would grant nothing');
+        expect(advisory.message).toContain('1 person');
+        expect(res.payload.error.message).toContain(String(advisory.message));
+        const ok = await install(makeC({ manifest: upgrade, confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+        expect(warned(ok.payload.data.advisories)).toHaveLength(1);
+    });
+
+    it('a set that granted nothing before this upgrade is not this upgrade\'s warning', async () => {
+        const { install } = await mountWithV1(state(), { security: usage(12), installed: delisted('1.0.0') });
+        const res = await install(makeC({ manifest: delisted() }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data.accessAdjustments).toMatchObject([{ class: 'unreadable', unchanged: true }]);
+        expect(warned(res.payload.data.advisories)).toEqual([]);
+        // It stays owed in Upgrade Notices: the record of settled adjustments never holds it.
+        expect(new LocalManifestSource(dir).read(VENDOR).entry).not.toHaveProperty('accessUpgradeUnchangedAdjustments');
+    });
+
+    it('CONTROL: an adjustment that still applies, and an app with none, warn of nothing and count nobody', async () => {
+        for (const over of [{}, { pair: undefined }]) {
+            rmSync(dir, { recursive: true, force: true });
+            dir = mkdtempSync(join(tmpdir(), 'mil-access-'));
+            const security = usage(12);
+            const { install } = await mountWithV1(state(over), { security });
+            const res = await install(makeC({ manifest: vendorBody('2.0.0', V1) }));
+            expect(res.status).toBe(200);
+            expect(res.payload.data).not.toHaveProperty('advisories');
+            expect(security.describePermissionSetUsage).not.toHaveBeenCalled();
+        }
     });
 });

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -39,7 +39,7 @@ describe('getServedBrandColor (objectstack#40330)', () => {
     serve(body);
     await initRuntimeConfig();
     expect(getServedBrandColor()).toBeUndefined();
-    expect(getBrandColor()).toBe('#4F46E5');
+    expect(getBrandColor()).toBe('#2563EB');
   });
 
   it('a failed request serves nothing', async () => {

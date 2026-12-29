@@ -85,7 +85,8 @@
 import { operatorFacingErrorText } from '@objectstack/types';
 import { isResultSet, normalizeRows } from './seed-tenancy-backfill.js';
 import { readColumnPresence } from './read-probe.js';
-import type { IndexExec } from './partial-index-probe.js';
+import type { IndexExec, RuntimeIndexForm } from './partial-index-probe.js';
+import type { TenantKeyForm } from './tenant-key-form.js';
 import { readRuntimeIndexForm } from './runtime-indexes-at-schema-sync.js';
 import {
     OVERLAY_INDEX_NAMES,
@@ -238,8 +239,13 @@ function isMysqlClient(client?: string): boolean {
  * migration prints in its boot report — runs on all three dialects, and
  * compiling a second variant of them would buy nothing and add a second
  * spelling of the same key.
+ *
+ * [#46588] `tenantKey` is how the two NULL-safe keys spell the organization
+ * column on the connected database ({@link collectRuntimeIndexPreflight} reads it).
  */
-export function runtimeIndexProbes(opts: { client?: string } = {}): RuntimeIndexProbe[] {
+export function runtimeIndexProbes(
+    opts: { client?: string; tenantKey?: TenantKeyForm } = {},
+): RuntimeIndexProbe[] {
     const overlay = (state: OverlayIndexState): RuntimeIndexProbe => ({
         migration: 'ensureMetadataOverlayIndexes',
         table: OVERLAY_TABLE,
@@ -256,7 +262,7 @@ export function runtimeIndexProbes(opts: { client?: string } = {}): RuntimeIndex
             migration: 'ensureSysSettingIdentityIndex',
             table: SYS_SETTING_TABLE,
             index: SYS_SETTING_IDENTITY_INDEX_NAME,
-            keyParts: sysSettingIdentityKeyParts(),
+            keyParts: sysSettingIdentityKeyParts(opts.tenantKey),
             // No `WHERE`: `sys_setting` has no lifecycle column and the
             // declaration means every row.
             rowScope: null,
@@ -266,20 +272,20 @@ export function runtimeIndexProbes(opts: { client?: string } = {}): RuntimeIndex
             // could classify a table it can see as absent, or the reverse.
             presenceSql: buildSysSettingPresenceSql(),
             duplicateSql: isMysqlClient(opts.client)
-                ? buildSysSettingDuplicateProbeSqlMysql()
-                : buildSysSettingDuplicateProbeSql(),
+                ? buildSysSettingDuplicateProbeSqlMysql(opts.tenantKey)
+                : buildSysSettingDuplicateProbeSql(opts.tenantKey),
         },
         {
             migration: 'ensureNotificationPreferenceIdentityIndex',
             table: NOTIFICATION_PREFERENCE_TABLE,
             index: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
-            keyParts: notificationPreferenceIdentityKeyParts(),
+            keyParts: notificationPreferenceIdentityKeyParts(opts.tenantKey),
             // No `WHERE`: every row, global defaults included — they are the
             // rows the NULL-safe key exists to constrain.
             rowScope: null,
             // The migration's own fallback presence statement, as for `sys_setting`.
             presenceSql: buildNotificationPreferencePresenceSql(),
-            duplicateSql: buildNotificationPreferenceDuplicateProbeSql(),
+            duplicateSql: buildNotificationPreferenceDuplicateProbeSql(opts.tenantKey),
         },
         {
             migration: 'ensureActivationLedgerPackagelessIndex',
@@ -520,8 +526,20 @@ export async function collectRuntimeIndexPreflight(
         // [#43198] MariaDB keeps the declared index and builds another beside it;
         // that other one is what colliding rows block. The rows are listed by the
         // same statement, the one its build counts them with.
-        const form = await readRuntimeIndexForm(exec, probe.table, opts.client);
-        results.push(await runProbe(exec, { ...probe, ...form }, opts.client));
+        // [#46588] Or the declared name's key folds the empty organization here, and
+        // then so does its listing.
+        let form: RuntimeIndexForm | undefined;
+        try {
+            form = await readRuntimeIndexForm(exec, probe.table, opts.client);
+        } catch (error) {
+            results.push({ ...probe, status: 'unreadable', groups: [], detail: operatorFacingErrorText(error) });
+            continue;
+        }
+        const { tenantKey, ...index } = form ?? {};
+        const listed = tenantKey
+            ? (runtimeIndexProbes({ ...opts, tenantKey }).find((p) => p.migration === probe.migration) ?? probe)
+            : probe;
+        results.push(await runProbe(exec, { ...listed, ...index }, opts.client));
     }
     return results;
 }

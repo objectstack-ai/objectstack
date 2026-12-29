@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-view",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Object View plugin for ObjectUI",
   "main": "dist/index.umd.cjs",
   "module": "dist/index.js",
@@ -88,6 +88,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

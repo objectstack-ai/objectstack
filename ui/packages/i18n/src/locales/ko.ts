@@ -405,6 +405,14 @@ const ko = {
       viewOnlyCannotShow: "이 파일은 여기에서 표시할 수 없으며 다운로드할 권한도 없습니다. 이 레코드를 편집할 수 있는 사람에게 문의하세요.",
       viewOnlyBusy: "미리보기 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
       viewOnlyLimitReached: "이번 달 온라인 미리보기 횟수를 모두 사용했습니다.",
+      downloadOriginal: '원본 다운로드',
+      downloadWatermarked: '워터마크 사본 다운로드',
+      watermarking: '워터마크를 추가하는 중…',
+      watermarkedFailed: '워터마크 사본을 다운로드하지 못했습니다. 잠시 후 다시 시도하세요.',
+      watermarkedPages: '워터마크 사본에는 이 파일의 처음 {{limit}}페이지만 들어 있습니다.',
+      watermarkedSheets: '워터마크 사본에는 각 시트의 처음 {{limit}}행만 들어 있습니다.',
+      dismiss: '닫기',
+      viewOnlyTryWatermarked: '이 파일은 여기에서 표시할 수 없습니다. 워터마크 사본을 다운로드할 수 있습니다.',
       viewOnlySheets: "각 시트의 처음 {{limit}}개 행을 표시합니다.",
       retry: "다시 시도",
       print: "인쇄",
@@ -593,6 +601,8 @@ const ko = {
       selectField: "사용자 필드 선택",
       noUserFields: "이 객체에는 사용자 필드가 없습니다",
       fieldNotUserTyped: "{{name}} — 사용자 필드가 아닙니다",
+      recordField: '레코드의 어느 필드',
+      recordFieldHelp: '이 개체에서 사업부를 담는 필드만 표시됩니다.',
     },
     filterCondition: {
       selectObjectFirst: "먼저 객체를 선택하세요.",
@@ -2746,6 +2756,13 @@ const ko = {
       envLockBadgeTitle: "플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다.",
       inUseLockBadge: "사용 중이라 잠김",
       inUseLockNote: "이 값을 무엇이 사용 중이고 언제 다시 변경할 수 있는지는 이 페이지 맨 위의 안내에서 확인하세요.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}}은(는) 사용 중인 언어를 바탕으로 한 제안이며 아직 저장되지 않았습니다. 기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyUnsetNote: '기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyChangeableNote: '기본 통화는 환율이나 환산 금액이 있는 레코드가 입력되기 전까지 변경할 수 있습니다. 입력된 뒤에는 변경할 수 없습니다.',
+      currencySuggestedConfirm: '{{currency}} 확인',
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
       clearSavedConfirm: "여기에 저장된 값을 지웁니다. 환경 변수를 제거해도 이 값으로 돌아가지 않습니다. 환경 변수 값은 계속 적용됩니다.",
@@ -2787,7 +2804,7 @@ const ko = {
     },
     firstRunChecklist: {
       title: "시스템 준비하기",
-      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
+      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2810,7 +2827,7 @@ const ko = {
         nameRequired: "조직 이름을 입력하세요.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '현재 시스템 기본 이름 "{{name}}"이(가) 사용되고 있습니다. 조직 고유의 이름을 입력하세요.',
-        prefilled: "아직 설정하지 않은 항목은 브라우저 설정을 바탕으로 제안했습니다. 저장을 누르기 전에는 아무것도 저장되지 않습니다.",
+        prefilled: "아직 설정하지 않은 항목은 언어와 브라우저 설정을 바탕으로 제안했습니다. 저장을 누르기 전에는 아무것도 저장되지 않습니다.",
         save: "저장",
         saved: "조직 기본 정보를 저장했습니다",
       },
@@ -3056,7 +3073,7 @@ const ko = {
     },
     moveCompany: {
       title: '다른 회사로 옮기기',
-      access: '레코드가 속한 회사가 바뀝니다. 레코드 범위가 ‘소속 회사’인 사람에게는 이후 새 회사가 기준이 됩니다. 다른 사람에게는 아무것도 바뀌지 않습니다.',
+      access: '레코드가 속한 회사가 바뀝니다. 액세스가 ‘소속 회사’로 설정된 곳에서는 이후 새 회사가 기준이 됩니다. 회사를 조건으로 하는 공유 규칙과 행 수준 규칙도 마찬가지입니다. 그 밖의 액세스는 바뀌지 않습니다.',
       selected: '레코드 {{count}}개를 선택했습니다.',
       selected_one: '레코드 {{count}}개를 선택했습니다.',
       selected_other: '레코드 {{count}}개를 선택했습니다.',
@@ -4312,6 +4329,8 @@ const ko = {
       allApps: '모든 앱',
       empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '홈 사용자 지정',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '먼저 무엇을 하시겠어요?',
@@ -4545,6 +4564,7 @@ const ko = {
       productHome: "{{product}} 홈",
       addApp: '앱 추가',
       areasOf: '{{app}}의 영역',
+      lastPage: '마지막 위치: “{{page}}”',
     },
     activityFeed: {
       title: "최근 활동",
@@ -4905,6 +4925,14 @@ const ko = {
         targetLabel: "목표",
         secondLayerTableOnly: "이 차트는 첫 번째 그룹화만 그립니다. 두 번째는 계산 값에 있습니다.",
       },
+      readerFilters: {
+        label: "열람자 필터",
+        add: "필터 추가",
+        remove: "이 필터 제거",
+        hint: "보고서를 보는 사람이 필터링할 수 있는 항목입니다. 레코드를 가리키는 그룹화 항목만 표시됩니다. 레코드에 트리 필드가 있으면 선택한 항목 아래의 모든 항목이 포함됩니다. 선택한 내용은 저장되지 않습니다.",
+        none: "이 데이터 소스에는 레코드를 가리키는 그룹화 항목이 없어 필터링할 항목이 없습니다.",
+        cleared: "열람자 필터는 이전 데이터 소스의 것이어서 제거되었습니다.",
+      },
       missing: {
         source: "데이터 소스를 선택하세요",
         noMeasures: "이 데이터 소스에는 지표가 없습니다",
@@ -5196,23 +5224,6 @@ const ko = {
     rejectTitle: "이 작업을 거부할까요?",
     rejectBody: "사유는 AI에 전달되어 다음 응답을 조정하는 데 사용됩니다.",
     rejectPlaceholder: "사유(선택). 예: ‘레코드 ID가 잘못되었습니다 — 사용자에게 먼저 확인하세요.’",
-  },
-  aiModelStatus: {
-    summary: "빌드 / 질문은 {{conversational}}({{conversationalSource}}), 구조화 출력은 {{structured}}({{structuredSource}})을(를) 사용합니다.",
-    summaryRouting: "라우팅 정책: 무료 요금제 → {{free}}, 유료 요금제 → {{paid}}.",
-    modelUnknown: "알 수 없음",
-    sourceUnknown: "어댑터가 보고하지 않음",
-    rowConversational: "Build / Ask 모델",
-    rowStructured: "구조화(블루프린트 / 시드)",
-    rowReasoning: "추론 강도",
-    readFailed: "유효한 AI 모델을 읽을 수 없습니다. 이 시스템에서 AI 서비스가 실행되지 않거나 ai:read 권한이 없을 수 있습니다.",
-    readFailedWithStatus: "유효한 AI 모델을 읽을 수 없습니다(HTTP {{status}}). 이 시스템에서 AI 서비스가 실행되지 않거나 ai:read 권한이 없을 수 있습니다.",
-    overridesInEffect: "적용 중인 재정의: ",
-    noOverrides: "없음 — 배포된 코드의 기본값으로 실행 중입니다.",
-    adapter: "어댑터: ",
-    sourceCodeDefault: "코드 기본값(env 재정의 없음)",
-    sourceInherits: "build/ask와 동일",
-    sourcePinned: "{{source}}에 의해 고정됨",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
@@ -6331,6 +6342,8 @@ const ko = {
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
     answerNotUsed: '플로우는 계속 진행되었지만 여기에 입력한 내용은 사용되지 않았습니다.',
+    recordsNotCreated: '생성되지 않은 레코드: {{total}}개 중 {{refused}}개',
+    firstRefusedRecord: '첫 번째 레코드의 이유: {{reason}}',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',
     invalidScreenInput: '이 단계의 일부 값이 허용되지 않았습니다. 확인한 후 다시 시도하세요.',
     fieldNotAccepted: '{{field}}: 이 값은 허용되지 않습니다',

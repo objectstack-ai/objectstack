@@ -92,7 +92,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "连接器凭据",
     pluralLabel: "连接器凭据",
-    description: "连接器凭据的存放处，只能写入，不能读出。管理员设置的每个凭据引用对应一条加密记录。如果服务器上有同名的环境变量，则优先使用环境变量。",
+    description: "连接器凭据的存放处，只能写入，不能读出。管理员设置的每个凭据引用对应一条加密记录。如果服务器上有同名的环境变量，并且运维人员已把它列入名单，则优先使用环境变量。",
     fields: {
       ref: {
         label: "凭据引用",
@@ -525,6 +525,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "持有读取位置",
         help: "每个组织的每个映射（按所属应用和名称区分）只有一次运行为“是”：下次同步从它保存的位置开始。清理过期记录时不会删除这条记录。"
+      },
+      degraded_reason: {
+        label: "降级原因",
+        help: "同步为什么以 `degraded` 结束：拒绝了多少行、还有多少被拒绝的行没有写入，或者来源的响应在哪个 `paging.nextPath` 处没有任何内容。其他状态下为空；增加此字段之前记录的运行也为空。"
       },
       failure_reason: {
         label: "失败原因",

@@ -73,7 +73,7 @@ const contextOf = (held: Held, more: Row = {}): Row => ({
 const ask = (w: ReturnType<typeof world>, opClass: 'read' | 'write', held: Held, more: Row = {}) =>
   resolveRecordDepth(w.host, opClass, DEAL, contextOf(held, more), held.map(([one]) => one));
 const reach = (withoutCompany: boolean, ...companies: string[]) => ({ companies, withoutCompany });
-const AT_TOP = { ...reach(true, 'east', 'group', 'south', 'suzhou'), countedUnits: ['east', 'group', 'south', 'suzhou'] };
+const AT_TOP = { ...reach(true, 'east', 'group', 'south', 'suzhou'), countedUnits: ['east', 'group', 'south', 'suzhou'], topOf: ['group'] };
 const AT_SALES: Held = [[COMPANY, at('sales')]];
 const EAST: RecordDepth = { scope: 'own', companies: reach(false, 'east', 'group') };
 

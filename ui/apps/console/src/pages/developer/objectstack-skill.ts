@@ -146,7 +146,9 @@ create/update payload.
   does not declare or into a stored-metadata table, and at a \`validation\` site
   an unguarded nullable field or a read of \`parent\`; at a \`flow_condition\`
   of a record-triggered flow, an unguarded nullable \`record.\`/\`previous.\`
-  read) and advisory warnings
+  read; at a \`validation\` site or a \`flow_condition\` of a record-triggered or
+  time-relative flow, a choice field compared with an option's label, not its
+  stored value) and advisory warnings
   (text/boolean fields misused in arithmetic; date-equality pitfalls; an error
   at a \`validation\` site,
   worded for the rule's \`severity\`, and at a \`flow_condition\` of a
@@ -167,7 +169,9 @@ create/update payload.
   At a \`flow_condition\` the verdict is the runtime publish gate's, the one a
   flow saved through MCP meets: \`os validate\` also judges bare names and
   unbound roots over the whole flow, so write \`record.<field>\`, and pass the
-  flow's \`startCondition\` for an edge or \`decision\` condition after it, and
+  flow's \`startCondition\` for an edge or \`decision\` condition after it,
+  \`'true'\` where the flow has none (omitted, the condition is judged both as
+  the start condition and as one after it, and gets the findings of either), and
   its declared \`variables\`: the shadowed-read warning, and the binding of a
   bare name to the variable rather than the field, need them at a
   \`flow_condition\`. Pass \`field\` (formula) to be judged as that field: its type, and the formula
@@ -256,13 +260,12 @@ create/update payload.
   its author declares \`ai.requiresConfirmation: false\` when it is safe
   unattended. A flow action that fails answers \`FLOW_FAILED\`: tell the user
   the reason its second text block gives, never the flow and node chain.
-- **resume_run({ runId, screenNodeId, values? })** — continue a flow run that
+- **resume_run({ runId, screenNodeId, screenVisitId, values? })** — continue a flow run that
   \`run_action\` answered with \`status: "paused"\` and a \`screen\` (a form the
   flow needs filled in). Send the screen's field values in \`values\`, keyed by
   the names in \`screen.fields\`, and always the screen's \`nodeId\` as
-  \`screenNodeId\`: values sent twice are then refused, not taken by the next
-  screen, as long as the author gave the screens of the flow, and of the flows
-  it calls, different node ids. The run completes, or pauses again on its next
+  \`screenNodeId\` and its \`visitId\` as \`screenVisitId\`: values sent twice are
+  then refused, not taken by the next screen. The run completes, or pauses again on its next
   screen, which you fill with another \`resume_run\`. Only the user whose call
   started the run can resume it, under the same gates as \`run_action\`
   (the person's confirmation, in your client or in the app, for an action its

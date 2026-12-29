@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -186,10 +186,10 @@ describe('ObjectCalendar — a marked refusal reaches the reschedule toast (#590
     expect(await rescheduleAndReadToast(forbidden(MARKED))).toBe(MARKED);
   });
 
-  it('keeps the generic string for an UNMARKED 409', async () => {
+  it('says in its own words that somebody else changed the record on an UNMARKED 409', async () => {
     const said = await rescheduleAndReadToast(conflict());
     expect(said).not.toBe(MARKED);
-    expect(said).toBe('Record was modified by another user');
+    expect(said).toBe('This record was modified by someone else');
   });
 
   it('keeps the generic string for an UNMARKED 400', async () => {

@@ -24,13 +24,37 @@
 
 import * as React from 'react';
 import { cn, HorizontalOverflowBox } from '@object-ui/components';
-import type { ReportTableSnapshot } from './ReportExport';
+import type { ReportExportCell, ReportTableSnapshot } from './ReportExport';
 
 /** The console's phone breakpoint, below which lists draw cards too (objectstack#27058). */
 export const REPORT_PHONE_WIDTH = 768;
 
 const TAP_CLASS =
   'cursor-pointer touch-manipulation transition-colors hover:bg-accent/40 active:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+
+/** A cell of the snapshot, with a total that could not be added up in its two parts. */
+export interface ReportPhoneCell extends ReportExportCell {
+  /** The mark that stands for the number, and why there is none. `text` holds both on one line, for the file. */
+  notAdded?: { text: string; reason: string };
+}
+
+/** The table's export snapshot, as this module reads it. */
+export interface ReportPhoneSnapshot extends Omit<ReportTableSnapshot, 'rows'> {
+  rows: ReportPhoneCell[][];
+}
+
+/** A measure's text; under a total that could not be added up, the reason, as a phone has no hover. */
+function CellText({ cell }: { cell: ReportPhoneCell | undefined }) {
+  if (!cell?.notAdded) return <>{cell?.text}</>;
+  return (
+    <>
+      {cell.notAdded.text}
+      <span className="block min-w-28 text-xs font-normal whitespace-normal text-muted-foreground" data-testid="report-phone-not-added">
+        {cell.notAdded.reason}
+      </span>
+    </>
+  );
+}
 
 /** The phone's drawing on the screen, the table itself on paper. */
 export function ReportPhoneFrame({ table, children }: { table: React.ReactNode; children: React.ReactNode }) {
@@ -48,7 +72,7 @@ export type ReportPhoneLineKind =
   | { kind: 'detail' };
 
 export interface ReportPhoneLinesProps {
-  snapshot: ReportTableSnapshot;
+  snapshot: ReportPhoneSnapshot;
   /** How many leading cells of a row are dimensions; the rest are measures. */
   dimensions: number;
   /** One entry per body row of the snapshot, the grand total excluded. */
@@ -101,6 +125,25 @@ function Names({ names }: { names: readonly string[] }) {
   );
 }
 
+/**
+ * Beyond this many lines the browser lays out only those near the screen
+ * (objectstack#46776): 10,000 lines of eight measures kept a phone busy for
+ * seconds. The others stay in the page, so its own search finds them.
+ */
+const MANY_LINES = 100;
+
+/**
+ * A line off the screen, with the height it is taken to have until it is drawn.
+ * It has to be close: lines that grow as they come near push the last one away
+ * from who jumps to the end. Both are the paddings and line heights below, with
+ * the measures two beside each other, as on a phone; a wider screen puts more
+ * in a row, and its lines shrink instead.
+ */
+const offScreenOf = (rem: number): React.CSSProperties => ({ contentVisibility: 'auto', containIntrinsicSize: `auto ${rem}rem` });
+const GROUP_REM = 2.25;
+const heightOf = (names: number, measures: number, beside: boolean): number =>
+  Math.max(2.75, 1 + (names > 0 ? 1.25 : 0) + (names > 1 ? 1 : 0) + (beside ? 0 : Math.ceil(measures / 2) * 3.125));
+
 export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: ReportPhoneLinesProps) {
   const dimensionLabels = snapshot.header.slice(0, dimensions);
   const measureLabels = snapshot.header.slice(dimensions);
@@ -113,6 +156,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
   // The group each level is in, which its subtotal names: on a phone the
   // group's own line is often off the screen by then.
   const groupAt: string[] = [];
+  const many = snapshot.rows.length > MANY_LINES;
 
   return (
     <div className="overflow-hidden rounded-md border" data-testid="report-phone-lines">
@@ -132,6 +176,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
               <li
                 key={at}
                 className={cn('border-t bg-muted/10 py-2 pe-3 text-sm font-semibold leading-5 wrap-anywhere', indentOf(line.level))}
+                style={many ? offScreenOf(GROUP_REM) : undefined}
                 data-testid="report-phone-group"
               >
                 {texts[line.level]}
@@ -156,7 +201,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
                 <Measure
                   label={measureLabels[0]}
                   labelInHead
-                  text={texts[dimensions]}
+                  cell={cells[dimensions]}
                   total={kind !== 'detail'}
                   onOpen={line ? drillOf(at, 0) : undefined}
                   className="max-w-[55%] shrink-0 text-end"
@@ -167,7 +212,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
                     <Measure
                       key={m}
                       label={label}
-                      text={texts[dimensions + m]}
+                      cell={cells[dimensions + m]}
                       total={kind !== 'detail'}
                       onOpen={line ? drillOf(at, m) : undefined}
                     />
@@ -186,6 +231,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
             <li
               key={at}
               className={cn('border-t', kind === 'subtotal' && 'bg-muted/20', kind === 'total' && 'bg-muted/30')}
+              style={many ? offScreenOf(heightOf(names.length, measureLabels.length, beside)) : undefined}
               data-testid={`report-phone-${kind}`}
             >
               {openLine ? (
@@ -211,14 +257,14 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
 function Measure({
   label,
   labelInHead = false,
-  text,
+  cell,
   total,
   onOpen,
   className,
 }: {
   label: string;
   labelInHead?: boolean;
-  text: string;
+  cell: ReportPhoneCell | undefined;
   /** A subtotal's or the grand total's, drawn in its line's own weight. */
   total: boolean;
   onOpen?: () => void;
@@ -231,7 +277,7 @@ function Measure({
       ) : (
         <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">{label}</span>
       )}
-      <span className={cn('block text-sm tabular-nums wrap-anywhere', !total && 'font-medium')}>{text}</span>
+      <span className={cn('block text-sm tabular-nums wrap-anywhere', !total && 'font-medium')}><CellText cell={cell} /></span>
     </>
   );
   // A negative margin around the padding: the target grows, the text stays put.
@@ -252,7 +298,7 @@ function Measure({
 }
 
 export interface ReportPhoneMatrixProps {
-  snapshot: ReportTableSnapshot;
+  snapshot: ReportPhoneSnapshot;
   /** How many leading cells of a row are its down dimensions. */
   dimensions: number;
   /** The last body row holds the column totals. */
@@ -300,7 +346,7 @@ export function ReportPhoneMatrix({ snapshot, dimensions, totalRow, totalColumns
                 <th scope="row" className={cn(nameClass, total ? 'bg-muted font-semibold' : 'bg-background font-medium')}>
                   <Names names={texts.slice(0, total ? 1 : dimensions)} />
                 </th>
-                {texts.slice(dimensions).map((text, c) => {
+                {cells.slice(dimensions).map((cell, c) => {
                   const open = total ? undefined : drillOf(r, c);
                   return (
                     <td
@@ -313,10 +359,10 @@ export function ReportPhoneMatrix({ snapshot, dimensions, totalRow, totalColumns
                     >
                       {open ? (
                         <button type="button" onClick={open} className={cn('min-h-11 w-full px-3 text-end', TAP_CLASS)}>
-                          {text}
+                          <CellText cell={cell} />
                         </button>
                       ) : (
-                        <span className="block px-3 py-2">{text}</span>
+                        <span className="block px-3 py-2"><CellText cell={cell} /></span>
                       )}
                     </td>
                   );

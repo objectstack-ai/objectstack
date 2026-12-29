@@ -38,7 +38,7 @@
  */
 
 import * as React from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useHref, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -109,6 +109,7 @@ import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { deleteSet, readSetForWrite, writeSetLive } from './permissionSetWrites.js';
 import {
   adjustBaseOf,
+  inForceDefinitionOf,
   adjustableContentOf,
   adjustedCountOf,
   adjustmentOf,
@@ -235,6 +236,8 @@ export function PermissionSetPage(): React.ReactElement {
   const { name = '', '*': rest = '' } = useParams();
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
+  // The set's address as a link carries it: `paths` leaves out the prefix the Console is served under.
+  const setHref = useHref(paths.set);
   const { data, canWrite } = usePermissionSetsContext();
   const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
@@ -247,10 +250,20 @@ export function PermissionSetPage(): React.ReactElement {
   const isAppSet = !!set && sourceOf.set(set).kind === 'app';
   const adjustment = React.useMemo(() => (set ? adjustmentOf(set) : null), [set]);
 
-  // An app's set is drawn as it is in force: the server's composition with the organization's adjustment.
-  const base = React.useMemo<SetDefinition | null>(
-    () => (set ? (isAppSet ? adjustBaseOf(set, adjustment) : (definitionOf(set) as SetDefinition)) : null),
+  // objectstack#41801 — 「调整」 mode.
+  const [adjusting, setAdjusting] = React.useState(false);
+
+  // An app's set is drawn as it is in force: the server's composition with the organization's
+  // adjustment, or nothing where that adjustment cannot be applied (the set then grants nothing).
+  const inForce = React.useMemo<SetDefinition | null>(
+    () => (set ? (isAppSet ? inForceDefinitionOf(set, adjustment) : (definitionOf(set) as SetDefinition)) : null),
     [set, isAppSet, adjustment],
+  );
+  // 「调整」 edits the same definition, except where the adjustment cannot be applied: the edit
+  // then starts from the app's set, so a save of it repairs the set.
+  const base = React.useMemo<SetDefinition | null>(
+    () => (set && isAppSet && adjusting && adjustment?.status === 'unreadable' ? adjustBaseOf(set, adjustment) : inForce),
+    [set, isAppSet, adjusting, adjustment, inForce],
   );
   const appDefinition = React.useMemo(() => (set && isAppSet ? appDefinitionOf(set) : null), [set, isAppSet]);
   const [draft, setDraft] = React.useState<SetDefinition | null>(null);
@@ -259,8 +272,7 @@ export function PermissionSetPage(): React.ReactElement {
   const [dialog, setDialog] = React.useState<
     'edit' | 'similar' | 'template' | 'delete' | 'compare' | 'restoreAll' | 'adjustSave' | null
   >(null);
-  // objectstack#41801 — 「调整」 mode, the door's dry-run answer, and a refusal tied to one cell.
-  const [adjusting, setAdjusting] = React.useState(false);
+  // objectstack#41801 — the door's dry-run answer, and a refusal tied to one cell.
   const [saveCheck, setSaveCheck] = React.useState<SaveCheck | null>(null);
   const [refused, setRefused] = React.useState<AdjustView['refused']>(null);
   const [logKey, setLogKey] = React.useState(0);
@@ -291,9 +303,9 @@ export function PermissionSetPage(): React.ReactElement {
   React.useEffect(() => {
     if (!dirty) return undefined;
     return registerUnsavedEdits(c('save.leave'), {
-      keeps: (url) => url.pathname === paths.set || url.pathname.startsWith(`${paths.set}/`),
+      keeps: (url) => url.pathname === setHref || url.pathname.startsWith(`${setHref}/`),
     });
-  }, [dirty, c, paths.set]);
+  }, [dirty, c, setHref]);
 
   if (data.loading) {
     return (
@@ -304,7 +316,7 @@ export function PermissionSetPage(): React.ReactElement {
       </div>
     );
   }
-  if (!set || !current || !base) {
+  if (!set || !current || !base || !inForce) {
     return (
       <div className="space-y-3 p-4 sm:p-6" data-testid="permission-set-page-not-found">
         <p className="text-sm">{data.error ?? c('page.notFound', { name })}</p>
@@ -345,11 +357,11 @@ export function PermissionSetPage(): React.ReactElement {
   // adjustment would store, the set the door's `audience_floor` judges. The door still decides,
   // and its refusal is worded in the UI's language below (a guest door's request the page cannot see).
   const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
-  const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
+  const becameHighBit = dirty && !isHighPrivilege(inForce, declared) ? highPrivilegeBitOfSet(current, declared) : null;
 
   // This edit turns on the capability whose holder counts as an administrator: said before the save, never a block.
   const becameAdministrator =
-    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(base.systemPermissions);
+    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(inForce.systemPermissions);
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
     name: cap.name,
@@ -543,7 +555,7 @@ export function PermissionSetPage(): React.ReactElement {
               {c('list.adjusted', { n: adjustedCount })}
             </Badge>
           )}
-          {isHighPrivilege(base, declared) && <HighPrivilegeTag />}
+          {isHighPrivilege(inForce, declared) && <HighPrivilegeTag />}
           <div className="ms-auto flex items-center gap-1.5">
             {canAdjust && !adjusting && (
               <Button size="sm" onClick={() => setAdjusting(true)} data-testid="permission-set-adjust">

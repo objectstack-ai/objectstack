@@ -145,6 +145,8 @@ import { effectiveSolutionType, readListingTaxonomy } from './marketplaceTaxonom
 import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
 import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
+import { ClosedSetsNote } from './ClosedSetsNote.js';
+import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
@@ -429,6 +431,8 @@ function MarketplacePackagePageBody() {
     // objectstack#43415 — the addresses the answer says the app opens to
     // callers who are not signed in; `null` when it could not read them.
     openAddresses?: OpenAddress[] | null;
+    // The permission sets this update left granting nothing (`closedSets.ts`).
+    closedSets?: ClosedPermissionSet[];
     // objectstack#30323 — what the install answer's `seeded` says its sample
     // data run did: what it wrote, what it left as it was and what did not
     // load (`outcome`); the sample records the app holds after it (`count`,
@@ -1109,6 +1113,9 @@ function MarketplacePackagePageBody() {
       if (earlier && (earlier.count > 0 || earlier.kept)) {
         setEarlierPrompt({ manifestId: result.manifestId, name, earlier });
       }
+      // Drawn with every answer of a managed install, one loading at the next restart included.
+      const closed = closedSetsOf(result);
+      const withClosedSets = closed.length > 0 ? { closedSets: closed } : {};
       const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {
         rememberSampleData({ manifestId: result.manifestId, name, count: loaded, path: `${basePath}/system/marketplace/${packageId}` });
@@ -1142,8 +1149,8 @@ function MarketplacePackagePageBody() {
       // and the page says when the app will appear.
       if (!result.hotLoaded) {
         setLocalResult(ignoredCopy
-          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withSampleData }
-          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withSampleData });
+          ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withClosedSets, ...withSampleData }
+          : { ok: true, message: t('marketplace.install.localLoadsAtRestart', { version: result.version, name }), ...withProtocolNote, ...withClosedSets, ...withSampleData });
         return;
       }
       try {
@@ -1152,13 +1159,14 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, ...withProtocolNote, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, ...withProtocolNote, ...withClosedSets, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
             credentials: { packageId: result.manifestId, note: result.credentialNote },
             openAddresses: result.openAddresses,
             ...withProtocolNote,
+            ...withClosedSets,
             ...withSampleData,
           });
       emitMetadataRefresh();
@@ -1773,6 +1781,7 @@ function MarketplacePackagePageBody() {
       <div className="flex-1">
         {localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
+        <ClosedSetsNote sets={localResult.closedSets} />
         <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:

@@ -304,7 +304,50 @@ export interface HomeAmountServing {
    * it a filled `rateFrom` lookup refuses the write.
    */
   amountOf?(object: string, field: string): NamedAmount | undefined;
+  /**
+   * The sentence of an `ERR_HOME_CURRENCY_UNSET` refusal in the writer's
+   * language ({@link HomeCurrencyUnsetWording}), or `undefined` for the
+   * built-in English one. Optional: a serving without it refuses in English.
+   */
+  unsetCurrencyMessage?(refused: HomeCurrencyUnsetRefused): Promise<string | undefined>;
 }
+
+/** The refusal an `ERR_HOME_CURRENCY_UNSET` sentence is worded for. */
+export interface HomeCurrencyUnsetRefused {
+  /** The organization the row lands in, or `undefined` for a row of none. */
+  readonly organizationId: string | undefined;
+  /** The object written, by its API name. */
+  readonly object: string;
+  readonly operation: 'insert' | 'update';
+  /** The amount whose home amount could not be computed, by its API name. */
+  readonly field: string;
+  /** What `localization.currency` holds when that is not an ISO 4217 code; `undefined` when it holds nothing. */
+  readonly held: string | undefined;
+}
+
+/** What {@link HomeCurrencyUnsetWording} is asked with: the refusal, and the languages the write carries. */
+export interface HomeCurrencyUnsetWordingInput extends HomeCurrencyUnsetRefused {
+  /** The writer's language (`ExecutionContext.locale`), when the write carries one. */
+  readonly locale: string | undefined;
+  /** The organization's language as the write carries it (`ExecutionContext.workspaceLocale`), when it does. */
+  readonly workspaceLocale: string | undefined;
+}
+
+/**
+ * Words an `ERR_HOME_CURRENCY_UNSET` refusal for a person (objectstack#46460):
+ * the host that owns the setting knows its page, its labels and the languages
+ * they are translated into, and the engine knows none of them. Handed over
+ * with the reading of the setting itself, as the optional
+ * `unsetCurrencyWording` member of a {@link HomeLocalizationResolver}.
+ *
+ * It words the sentence and nothing else. The refusal's `code`, status and
+ * fields are the engine's and never change with it; an answer that is not a
+ * non-empty string, or a wording that throws, leaves the built-in English
+ * sentence standing.
+ */
+export type HomeCurrencyUnsetWording = (
+  input: HomeCurrencyUnsetWordingInput,
+) => string | undefined | Promise<string | undefined>;
 
 /** An amount that stores its rate, as {@link HomeAmountServing.amountOf} answers it. */
 export interface NamedAmount {
@@ -330,8 +373,16 @@ export interface HomeLocalization {
   readonly timezone?: string;
 }
 
-/** Reads an organization's {@link HomeLocalization}; the engine's host bridge to the settings service. */
-export type HomeLocalizationResolver = (organizationId: string | undefined) => Promise<HomeLocalization | undefined>;
+/**
+ * Reads an organization's {@link HomeLocalization}; the engine's host bridge to
+ * the settings service. The same host may word the refusal of an amount while
+ * no currency is chosen (objectstack#46460): one registration carries both, so
+ * neither can be given without the other's owner.
+ */
+export type HomeLocalizationResolver = ((organizationId: string | undefined) => Promise<HomeLocalization | undefined>) & {
+  /** Optional. See {@link HomeCurrencyUnsetWording}. */
+  unsetCurrencyWording?: HomeCurrencyUnsetWording;
+};
 
 /**
  * What the write-time projection reads, handed to a caller that projects a
@@ -353,6 +404,7 @@ export function memoizeHomeAmountServing(serving: HomeAmountServing): HomeAmount
   const readParents = serving.parentRows;
   const amounts = new Map<string, NamedAmount | undefined>();
   return {
+    ...(serving.unsetCurrencyMessage ? { unsetCurrencyMessage: (refused: HomeCurrencyUnsetRefused) => serving.unsetCurrencyMessage!(refused) } : {}),
     ...(serving.amountOf
       ? {
         amountOf(object: string, field: string) {
@@ -480,12 +532,17 @@ export class HomeCurrencyUnsetError extends Error {
   /** The setting to fill, `namespace.key`. */
   readonly setting = 'localization.currency';
 
-  constructor(object: string, operation: 'insert' | 'update', entry: HomeAmountPlanEntry, held: string | undefined, recordId?: unknown) {
+  /**
+   * `worded`: the sentence a {@link HomeCurrencyUnsetWording} gave for this
+   * refusal. It replaces the built-in English message and nothing else.
+   */
+  constructor(object: string, operation: 'insert' | 'update', entry: HomeAmountPlanEntry, held: string | undefined, recordId?: unknown, worded?: string) {
     const state = held === undefined
       ? 'the organization has no home currency: the setting Setup → Company Settings → Language & Region → Default currency (localization.currency) is not set'
       : `the organization's home currency setting Setup → Company Settings → Language & Region → Default currency (localization.currency) holds '${held}', which is not an ISO 4217 currency code`;
     super(
-      `${verb(operation)} on '${object}'${rowPhrase(recordId)} was REFUSED: '${entry.amountField}' stores its amount `
+      worded
+        ?? `${verb(operation)} on '${object}'${rowPhrase(recordId)} was REFUSED: '${entry.amountField}' stores its amount `
         + `converted into the home currency in '${entry.homeField}', and ${state}. The row was not written. `
         + `Set Setup → Company Settings → Language & Region → Default currency to the organization's home currency (for example USD), then write `
         + `again. The platform never assumes a home currency.`,
@@ -689,7 +746,18 @@ export async function projectHomeAmounts(
     const homeValue = await serving.homeCurrency(write.organizationId);
     const home = typeof homeValue === 'string' && homeValue.trim() !== '' ? homeValue.trim() : undefined;
     if (home === undefined || !isIsoCurrency(home)) {
-      throw new HomeCurrencyUnsetError(write.object, write.operation, entry, home, write.recordId);
+      // The host's sentence, when it gives one. Wording never becomes the
+      // failure: whatever goes wrong there, this refusal stands in English.
+      let worded: string | undefined;
+      try {
+        const answer = await serving.unsetCurrencyMessage?.({
+          organizationId: write.organizationId, object: write.object, operation: write.operation, field: entry.amountField, held: home,
+        });
+        worded = typeof answer === 'string' && answer.trim() !== '' ? answer : undefined;
+      } catch {
+        worded = undefined;
+      }
+      throw new HomeCurrencyUnsetError(write.object, write.operation, entry, home, write.recordId, worded);
     }
     const places = CURRENCY_FRACTION_DIGITS[home]!;
 

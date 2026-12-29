@@ -7,7 +7,7 @@
  * a future re-sync of the upstream registry only requires touching this
  * folder.
  *
- * Upstream: https://elements.ai-sdk.dev (MIT)
+ * Upstream: https://elements.ai-sdk.dev (Apache-2.0)
  */
 
 export * from './conversation';

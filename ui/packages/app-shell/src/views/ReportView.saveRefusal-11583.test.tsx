@@ -360,11 +360,12 @@ describe('which reports open in the builder (objectstack#36374, opensInBuilder)'
     expect(opensInBuilder({ ...DATASET_REPORT, values: ['a', 'b'] })).toBe(false);
   });
 
-  it('a report with reader filters keeps the panel, which lists them (objectstack#46446)', () => {
-    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: { dimensions: ['owner'] } })).toBe(false);
-    // Nothing named is nothing to lose: the builder opens as for a report without the key.
-    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: { dimensions: [] } })).toBe(true);
-    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: undefined })).toBe(true);
+  it('reader filters do not decide: a report opens in the same editor before and after it gets one (objectstack#46552)', () => {
+    const userFilters = { dimensions: ['owner'] };
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters })).toBe(true);
+    // What the builder has no setting for still keeps the panel, which lists reader filters too.
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters, values: ['a', 'b'] })).toBe(false);
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters, type: 'joined' })).toBe(false);
   });
 
   it('a saved filter opens in the builder when its 「+ Filter」 can hold it, and keeps the panel when not (objectstack#36645)', () => {

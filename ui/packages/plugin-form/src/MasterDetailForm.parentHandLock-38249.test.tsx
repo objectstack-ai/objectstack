@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -69,7 +69,7 @@ function makeDS(status: string, note: Record<string, unknown> = {}) {
 
 /** Untyped authored columns: the child schema is read and each column hydrated from its field. */
 const DERIVED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty' }, { name: 'note', label: 'Note' }] }];
-/** A fully configured entry: typed columns and the FK, so no child schema is read. */
+/** A fully configured entry: typed columns and the FK, so its columns take nothing from the child's fields. */
 const CONFIGURED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }] }];
 
 function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit', fields = ['ref', 'status']) {
@@ -131,7 +131,7 @@ describe('MasterDetailForm: the parent object\'s uiReadonlyWhen hand-locks its i
     expect(noteCell().disabled).toBe(true);
   });
 
-  it('a fully configured entry (no child schema read) locks every line cell on a locked parent', async () => {
+  it('a fully configured entry (columns as authored) locks every line cell on a locked parent', async () => {
     const ds = makeDS('confirmed');
     mount(ds, CONFIGURED);
     await lineLoaded(ds);

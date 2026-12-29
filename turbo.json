@@ -367,7 +367,8 @@
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-column-twice.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts",
-        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts"
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts",
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/analytics-query-default-zone.test.ts"
       ]
     },
     "@objectstack/lint#test": {
@@ -881,7 +882,8 @@
         "!.turbo/**",
         "!**/node_modules/**",
         "$TURBO_ROOT$/packages/**/*.ts",
-        "$TURBO_ROOT$/skills/objectstack-mcp-build/evals/draft-door-procedure.json"
+        "$TURBO_ROOT$/skills/objectstack-mcp-build/evals/draft-door-procedure.json",
+        "$TURBO_ROOT$/scripts/js-comment-mask.mjs"
       ]
     },
     "@objectstack/runtime#test:repo": {

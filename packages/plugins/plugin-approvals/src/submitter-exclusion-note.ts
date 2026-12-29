@@ -25,6 +25,16 @@
  * English, which every reader without a locale is served; the approvals door
  * overlays the reader's language from the same catalog entries
  * (`approvalSubmitterExcluded*` in `./translations/messages.ts`).
+ *
+ * ## The people named by fields of the record
+ *
+ * [#46497] A node's `excludeUsersInFields` writes the same note, in sentences
+ * of its own (`approvalUsersExcluded*`): `people` is set where it took somebody
+ * off, whether or not the submitter was taken off as well. Its `fallback` and
+ * `administrators` say who decides in these people's place, also where other
+ * approvers are left beside them (`approval-service/excluded-places.ts`). The
+ * sentences name no person and no field, which a reader of the timeline may not
+ * be allowed to read.
  */
 
 import { approvalMessageKey } from './approval-notification-text.js';
@@ -62,6 +72,8 @@ export interface SubmitterExclusionNote {
   /** The `sys_approval_action` row (an `action: 'comment'` with no actor) this note is. */
   readonly action_id: string;
   readonly route: SubmitterExclusionRoute;
+  /** [#46497] Set where the node's `excludeUsersInFields` took somebody off. */
+  readonly people?: true;
 }
 
 const SENTENCE: Readonly<Record<SubmitterExclusionRoute, ApprovalMessageId>> = {
@@ -71,21 +83,28 @@ const SENTENCE: Readonly<Record<SubmitterExclusionRoute, ApprovalMessageId>> = {
   no_one: 'approvalSubmitterExcludedNoOne',
 };
 
+const PEOPLE_SENTENCE: Readonly<Record<SubmitterExclusionRoute, ApprovalMessageId>> = {
+  remaining_approvers: 'approvalUsersExcludedRemaining',
+  fallback: 'approvalUsersExcludedFallback',
+  administrators: 'approvalUsersExcludedAdministrators',
+  no_one: 'approvalUsersExcludedNoOne',
+};
+
 /**
  * The note's text. With no `render`, the English the row stores; with one,
  * the reader's language, or `undefined` when the pack does not hold the
  * sentence (the stored comment then stands).
  */
-export function submitterExclusionNoteText(note: Pick<SubmitterExclusionNote, 'route'>): string;
+export function submitterExclusionNoteText(note: Pick<SubmitterExclusionNote, 'route' | 'people'>): string;
 export function submitterExclusionNoteText(
-  note: Pick<SubmitterExclusionNote, 'route'>,
+  note: Pick<SubmitterExclusionNote, 'route' | 'people'>,
   render: ApprovalSentenceRender,
 ): string | undefined;
 export function submitterExclusionNoteText(
-  note: Pick<SubmitterExclusionNote, 'route'>,
+  note: Pick<SubmitterExclusionNote, 'route' | 'people'>,
   render?: ApprovalSentenceRender,
 ): string | undefined {
-  const id = SENTENCE[note.route];
+  const id = (note.people ? PEOPLE_SENTENCE : SENTENCE)[note.route];
   return render ? render(approvalMessageKey(id), {}) : enMessages[id];
 }
 
@@ -97,8 +116,8 @@ export function submitterExclusionNoteOf(snapshot: unknown): SubmitterExclusionN
   if (!snapshot || typeof snapshot !== 'object') return undefined;
   const note = (snapshot as Record<string, unknown>)[SUBMITTER_EXCLUSION_NOTE_SNAPSHOT_KEY];
   if (!note || typeof note !== 'object') return undefined;
-  const { action_id, route } = note as Record<string, unknown>;
+  const { action_id, route, people } = note as Record<string, unknown>;
   if (typeof action_id !== 'string' || !action_id) return undefined;
   if (!ROUTES.includes(route as SubmitterExclusionRoute)) return undefined;
-  return { action_id, route: route as SubmitterExclusionRoute };
+  return { action_id, route: route as SubmitterExclusionRoute, ...(people === true ? { people } : {}) };
 }

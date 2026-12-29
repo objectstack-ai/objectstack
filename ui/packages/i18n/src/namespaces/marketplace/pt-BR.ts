@@ -322,6 +322,21 @@ const pt = {
         unread: "O aplicativo está instalado, mas não foi possível ler quais dos seus endereços qualquer pessoa pode chamar sem fazer login. Ele pode abrir alguns. A página do aplicativo no marketplace os listará quando puderem ser lidos; o log do servidor informa o motivo.",
         pending: "O aplicativo está instalado, mas ainda não se sabe quais dos seus endereços qualquer pessoa pode chamar sem fazer login. Ele pode abrir alguns. A página do aplicativo no marketplace os listará quando o aplicativo estiver em execução.",
       },
+      closedSets: {
+        done: "Conjuntos de permissões que não concedem nada após esta atualização",
+        pending: "Conjuntos de permissões que não concederiam nada após esta atualização",
+        set: "{{set}}: o ajuste feito aqui não se encaixa na nova versão do aplicativo.",
+        holders: "{{count}} pessoas da sua organização o possuem.",
+        holders_one: "{{count}} pessoa da sua organização o possui.",
+        holders_many: "{{count}} de pessoas da sua organização o possuem.",
+        holders_other: "{{count}} pessoas da sua organização o possuem.",
+        holdersNone: "Ninguém na sua organização o possui.",
+        holdersUnread: "Não foi possível ler quantas pessoas o possuem.",
+        wayBack: "Para recuperá-lo, exclua o ajuste lá ou ajuste o conjunto novamente.",
+        wayBackPending: "Para recuperá-lo após a atualização, exclua o ajuste em Avisos de atualização ou ajuste o conjunto novamente.",
+        reason: "Motivo: {{reason}}",
+        open: "Abrir Avisos de atualização",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

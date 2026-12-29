@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -17,7 +17,7 @@ import { useRecordChangesHold } from '../context/RecordChangesContext.js';
  * only opens an address, and an entry the host draws for itself (Edit, Save,
  * Refresh, Share, each a function it handed over), does not.
  */
-function runsOnStoredRecord(action: unknown): boolean {
+export function runsOnStoredRecord(action: unknown): boolean {
   const a = action as { onClick?: unknown; actionType?: unknown; type?: unknown; navigate?: unknown } | null | undefined;
   if (!a) return false;
   if (typeof a.onClick === 'function') return false;

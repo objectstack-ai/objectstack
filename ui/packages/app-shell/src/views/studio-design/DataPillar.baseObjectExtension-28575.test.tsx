@@ -142,9 +142,11 @@ vi.mock('./packages-io', async (importOriginal) => {
   return { ...mod, fetchPackages: vi.fn(async () => []) };
 });
 
+/** The console's adapter: the object read its labels come from. */
+const adapter = { getObjectSchema: vi.fn(async (_name: string) => null) };
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
-  return { ...mod, useAdapter: () => ({}) };
+  return { ...mod, useAdapter: () => adapter };
 });
 
 vi.mock('@object-ui/plugin-view', async (importOriginal) => {
@@ -393,6 +395,9 @@ describe('Studio adds a field to a read-only base object as an extension in its 
       { timeout: 8000 },
     );
     expect(saves().filter(([t]) => t === 'object')).toEqual([]);
+    // Once it is live, the console reads the object again: its labels come from that read (objectstack#46634).
+    await waitFor(() => expect(adapter.getObjectSchema).toHaveBeenCalledWith(OBJECT), { timeout: 8000 });
+    expect(adapter.getObjectSchema.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(mockClient.publish.mock.invocationCallOrder.at(-1)!);
     // Shown with the patch applied, and still the base's field (its api name stays).
     expect(cardOf('Company')).toHaveLength(1);
   });
@@ -1009,12 +1014,15 @@ describe('the Validations tab of an installed object writes the customer’s rul
 
 describe('a base field renamed in a translated console is the pair translation, saved by the page Save (objectstack#39470)', () => {
   /** The base ships a zh-CN translation of `name`; the console reads zh-CN; the deployment authors in en. */
-  async function renderZh(over: Partial<StudioBaseCustomization> = {}, shown = '客户名称') {
+  const renderZh = (over: Partial<StudioBaseCustomization> = {}, shown = '客户名称') => renderIn('zh-CN', '客户名称', over, shown);
+
+  /** The Label input of `name` in a console that reads `language`, where the base's translation of it is `translated`. */
+  async function renderIn(language: 'en' | 'zh-CN', translated: string, over: Partial<StudioBaseCustomization> = {}, shown = translated) {
     srv.locales = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
     const instance = createI18n({
-      defaultLanguage: 'zh-CN',
+      defaultLanguage: language,
       detectBrowserLanguage: false,
-      resources: { 'zh-CN': { hotcrm: { fields: { [OBJECT]: { name: '客户名称' } } } } },
+      resources: { [language]: { hotcrm: { fields: { [OBJECT]: { name: translated } } } } },
     });
     render(
       <I18nProvider instance={instance}>
@@ -1025,14 +1033,12 @@ describe('a base field renamed in a translated console is the pair translation, 
     );
     await waitFor(() => expect(screen.getByTestId('records-panel')).toBeInTheDocument(), { timeout: 8000 });
     // A zh-CN console draws the designer in its zh table.
-    await userEvent.click(screen.getAllByRole('button', { name: t('engine.studio.data.tab.form', 'zh-CN') })[0]);
-    await screen.findByRole('button', { name: t('engine.studio.data.form.layout', 'zh-CN'), pressed: true });
-    const cards = [
-      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
-      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
-      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: '客户名称' })),
-      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: 'Account Name' })),
-    ];
+    await userEvent.click(screen.getAllByRole('button', { name: t('engine.studio.data.tab.form', language) })[0]);
+    await screen.findByRole('button', { name: t('engine.studio.data.form.layout', language), pressed: true });
+    const cards = [...new Set([translated, 'Account Name'])].flatMap((label) => [
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', language, { label })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', language, { label })),
+    ]);
     await userEvent.click(cards[0]!);
     const inspector = await screen.findByTestId('data-field-inspector');
     const label = within(inspector).getByTestId('field-label-input');
@@ -1064,6 +1070,18 @@ describe('a base field renamed in a translated console is the pair translation, 
     // The field's own label, which every other language reads, is not patched, and the base is never written.
     expect(extensionSaves()).toEqual([]);
     expect(saves().filter(([t]) => t === 'object')).toEqual([]);
+  });
+
+  it('objectstack#46634 — in the source language a label typed letter by letter stays the label itself', async () => {
+    // The package's own English translation repeats its label, as a generated bundle does.
+    const label = await renderIn('en', 'Account Name');
+    await userEvent.type(label, ' 2nd');
+    expect(label).toHaveValue('Account Name 2nd');
+    expect(screen.queryByTestId('field-label-translated-in')).toBeNull();
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toStrictEqual({ extend: OBJECT, fieldPatches: { name: { label: 'Account Name 2nd' } } });
+    expect(translationSaves()).toEqual([]);
   });
 
   it('Cancel drops the staged rename: nothing is written', async () => {

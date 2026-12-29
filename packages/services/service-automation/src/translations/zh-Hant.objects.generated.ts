@@ -92,7 +92,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "連接器憑證",
     pluralLabel: "連接器憑證",
-    description: "連接器憑證的存放處，只能寫入，不能讀出。管理員設定的每個憑證參照對應一筆加密記錄。如果伺服器上有同名的環境變數，則優先使用環境變數。",
+    description: "連接器憑證的存放處，只能寫入，不能讀出。管理員設定的每個憑證參照對應一筆加密記錄。如果伺服器上有同名的環境變數，並且維運人員已把它列入名單，則優先使用環境變數。",
     fields: {
       ref: {
         label: "憑證參照",
@@ -525,6 +525,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "持有讀取位置",
         help: "每個組織的每個對應（按所屬應用和名稱區分）只有一次執行為「是」：下次同步從它保存的位置開始。清理過期記錄時不會刪除這筆記錄。"
+      },
+      degraded_reason: {
+        label: "降級原因",
+        help: "同步為什麼以 `degraded` 結束：拒絕了多少列、還有多少被拒絕的列沒有寫入，或者來源的回應在哪個 `paging.nextPath` 處沒有任何內容。其他狀態下為空；新增此欄位之前記錄的執行也為空。"
       },
       failure_reason: {
         label: "失敗原因",

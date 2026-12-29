@@ -86,7 +86,7 @@ import { objectPermissionGrants, type ObjectPermissionVerbTarget } from '@object
 import { SystemFieldName } from '@objectstack/spec/system';
 
 import { rowOwner } from '../row-owner.js';
-import { personaReadReach } from './persona-read-reach.js';
+import { defaultKeepsReadsToOwner, personaReadReach } from './persona-read-reach.js';
 import { personaPermissionSetName, ROW_SCOPE_TAG, type ScenarioCard } from '../schema.js';
 import { approverExpressionRefusal, recordExpressionRefusal, rlsPredicateEnforces } from './scenario-expressions.js';
 import { artifactToEvalGraph } from './scenario-graph.js';
@@ -443,8 +443,8 @@ function scopedObjects(card: ScenarioArtifactCard): Map<string, string[]> {
 /**
  * Why `persona` is not kept to its rows of `object` by a route that enforces,
  * or `undefined` when it is. The routes are the three row-scope accepts
- * (#30883 item 4 as corrected): a private object (plugin-sharing's
- * `effectiveSharingModel`), a detail controlled by its parent — here only
+ * (#30883 item 4 as corrected): a private object (whose
+ * default does not say "own company"), a detail controlled by its parent — here only
  * when that master is itself kept so for the persona (ADR-0055: the detail
  * reads through it), or a read policy on the persona's own permission set.
  * A detail takes the last route too: the engine ANDs the detail's own read
@@ -463,7 +463,7 @@ function rowSecurityGap(f: ArtifactFacts, ctx: TagCheckContext, persona: string,
   const policies = readPolicies(f.permissionSets.find((ps) => ps.name === set), object);
   const dead = policies.find((r) => typeof r.using === 'string' && r.using.trim() !== '' && !rlsPredicateEnforces(r.using));
   if (dead) return `the read policy ${String(dead.name)} on ${set} does not lower to a filter on ${object}, so it matches no row`;
-  if (effectiveSharingModel(def) === 'private') return undefined;
+  if (defaultKeepsReadsToOwner(def)) return undefined;
   if (def.sharingModel === 'controlled_by_parent') {
     if (narrowsOnItsOwn(policies)) return undefined;
     const master = controlledByParentMasterOf(def.fields);
@@ -822,10 +822,9 @@ export const CAPABILITY_TAG_CHECKS: Readonly<Record<string, TagCheck>> = Object.
           const def = [...f.objects].find(([name]) => norm(name) === norm(object))?.[1];
           if (!def) return check(at, false, 'the build has no such object');
           const model = `sharingModel ${String(def.sharingModel ?? '(undeclared)')}`;
-          // `effectiveSharingModel` is plugin-sharing's own reading (ADR-0090
-          // D1: an undeclared custom object is private). A detail is public
-          // there because the security plugin scopes it through its master.
-          if (effectiveSharingModel(def) === 'private' || def.sharingModel === 'controlled_by_parent') return check(at, true, model);
+          // An undeclared custom object is private (ADR-0090 D1). A detail is
+          // public there because the security plugin scopes it through its master.
+          if (defaultKeepsReadsToOwner(def) || def.sharingModel === 'controlled_by_parent') return check(at, true, model);
           // Otherwise every persona that sees only part of the object must be
           // narrowed on its own: the read policies of its permission set AND
           // into its query (`skills/objectstack-data/rules/security.md` §RLS).

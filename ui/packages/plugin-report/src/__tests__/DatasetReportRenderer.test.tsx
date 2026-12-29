@@ -1312,6 +1312,35 @@ describe('DatasetReportRenderer — measure drill scopes (#30615)', () => {
     });
   });
 
+  it.each([
+    ['tabular', {}],
+    ['summary', {}],
+    ['matrix', { columns: ['reason'] }],
+  ])('a filtered measure names the field it adds up, in a %s (objectstack#46781)', async (type, extra) => {
+    const onDrill = vi.fn();
+    const sold = { $and: [{ reason: { $in: ['sale'] } }, { quantity: { $null: false } }] };
+    const line = { item: 'Desk', reason: 'sale', sold: 5, bought: 9 };
+    render(
+      <DatasetReportRenderer
+        report={{ name: 'r', type, dataset: 'stock', rows: ['item'], values: ['sold', 'bought'], ...extra }}
+        dataSource={makeSource({
+          stock: {
+            rows: [line],
+            object: 'stock_ledger',
+            dimensionFields: { item: 'item', reason: 'reason' },
+            drillRawRows: [{ item: 'i1', reason: 'sale' }],
+            drillScopes: { sold, bought: { $and: [{ reason: 'purchase' }, { quantity: { $null: false } }] } },
+            totals: [{ dimensions: [], rows: [{ sold: 5, bought: 9 }] }],
+          },
+        })}
+        onDrill={onDrill}
+      />,
+    );
+    fireEvent.click((await screen.findAllByText('5'))[0]);
+    expect(onDrill).toHaveBeenCalledTimes(1);
+    expect(onDrill.mock.calls[0][0].fields).toEqual(type === 'matrix' ? ['item', 'reason', 'quantity'] : ['item', 'quantity']);
+  });
+
   it('an unfiltered measure cell (`{}`) drills bucket AND report scope only', async () => {
     const onDrill = renderSummary(makeSource(invoiceAnswer(SCOPES)), ['invoice_count', 'paid_count', 'paid_rate']);
     await waitFor(() => expect(screen.getAllByTestId('dataset-drill-cell')).toHaveLength(2));

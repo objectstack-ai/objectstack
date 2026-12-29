@@ -20,6 +20,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
@@ -90,14 +92,14 @@ describe('PackageOwdOverviewPanel — the pending draft is read and re-saved as-
     // Red on base: the spread over `effective` showed `private` from the published row.
     // The dial is the shared Select's trigger (objectui#11865), so its text is what it shows.
     expect(internal.textContent).toBe(t('engine.studio.settings.sharingUnset', 'en-US'));
-    expect(internal).not.toHaveTextContent(t('engine.studio.settings.sharingPrivate', 'en-US'));
+    expect(internal).not.toHaveTextContent(t('engine.studio.settings.whoOwner', 'en-US'));
   });
 
   it('SAVE: an edit lands on the draft alone — the published model and description the draft deleted do not come back', async () => {
     render(<StudioSaveHarness><PackageOwdOverviewPanel client={makeClient()} packageId="com.example.showcase" locale="en-US" /></StudioSaveHarness>);
     await screen.findByTestId('owd-row-crm_contact');
 
-    await pickOwd('owd-internal-crm_contact', t('engine.studio.settings.sharingPublicRead', 'en-US'));
+    await pickOwd('owd-internal-crm_contact', t('engine.studio.settings.whoEveryone', 'en-US'));
     fireEvent.click(await screen.findByTestId('studio-save'));
 
     await waitFor(() => expect(saved).toHaveLength(1));

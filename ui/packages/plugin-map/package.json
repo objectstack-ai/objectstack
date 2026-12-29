@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-map",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Map visualization plugin for ObjectUI",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-map",
   "repository": {
@@ -81,6 +81,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

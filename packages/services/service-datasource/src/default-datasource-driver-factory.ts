@@ -401,10 +401,10 @@ function mysqlSslOption(resolved: unknown): unknown {
 }
 
 /**
- * What this factory says when `pg`'s own parser rejects a postgres DSN that
- * carries a bound credential (commit 096106522).
+ * What this factory says when `pg`'s own parser rejects a postgres DSN
+ * (commit 096106522).
  *
- * Reached only on the secret-bound path, and only for a url `pg` itself cannot
+ * Reached only for a url this factory reads itself and `pg` cannot
  * read: {@link postgresDsnFields} runs the client's own parser, so anything it
  * rejects would raise the identical error at connect time today (measured on
  * pg 8.22.0 — `postgresql://app@h1:5432,h2:5433/app` throws `ERR_INVALID_URL`
@@ -423,13 +423,23 @@ function unparseablePostgresDsnMessage(args: { datasource?: string; cause: unkno
   const where = args.datasource ? `datasource '${args.datasource}'` : 'this postgres datasource';
   const cause = args.cause instanceof Error ? args.cause.message : String(args.cause);
   return (
-    `The postgres ${where} binds a credential to a connection url that pg's own parser rejects `
+    `The postgres ${where} has a connection url that pg's own parser rejects `
     + `(${cause}). The url is not shown here because it may itself embed a credential. `
-    + `pg raises the same error when it opens a connection, so this datasource cannot connect `
-    + `with or without the bound secret — correct \`config.url\` to a form pg accepts `
+    + `Correct \`config.url\` to a form pg accepts `
     + `(\`postgresql://[user@][host][:port][/dbname][?params]\`, single host only).`
   );
 }
+
+/**
+ * What `pg`'s `ConnectionParameters` reads and its client's constructor does
+ * not, `password` aside: the bound secret takes its place. Pinned against the
+ * installed `pg` in `postgres-dsn-bound-secret.test.ts`.
+ */
+export const POSTGRES_DSN_PARAMETERS: readonly string[] = [
+  'user', 'database', 'port', 'host', 'options', 'ssl', 'sslnegotiation', 'client_encoding', 'replication',
+  'application_name', 'fallback_application_name', 'statement_timeout', 'lock_timeout',
+  'idle_in_transaction_session_timeout', 'query_timeout',
+];
 
 /**
  * `pg`'s own decomposition of a DSN, used as the connection config itself.
@@ -438,19 +448,79 @@ function unparseablePostgresDsnMessage(args: { datasource?: string; cause: unkno
  * safety argument for {@link buildSqlConnection}'s postgres DSN branch: the
  * fields handed to `pg` are the fields `pg` would have derived from the same
  * string, by construction, so there is no second dialect of `postgresql://…`
- * in this repo to drift out of agreement with the client. It also carries the
- * parts a partial parse would silently drop — `pg-connection-string` copies
- * EVERY query parameter into the config, which is how `?sslmode=`,
- * `?application_name=`, `?options=` and `?connect_timeout=` reach the client at
- * all (the same mechanism that makes `?password=` a credential spelling, which
+ * in this repo to drift out of agreement with the client. `pg-connection-string`
+ * copies EVERY query parameter into the config, which is how `?sslmode=`,
+ * `?application_name=` and `?options=` reach the client at all (the same
+ * mechanism that makes `?password=` a credential spelling, which
  * `PostgresConfigSchema` refuses at authoring since #8337).
+ *
+ * Passed on are the connection parameters among them, {@link POSTGRES_DSN_PARAMETERS}:
+ * the names `pg` itself takes from a url. An option of the client's constructor
+ * is the host's to set and is not read from a url, with or without a secret.
  */
 function postgresDsnFields(url: string, datasource?: string): Record<string, unknown> {
+  let parsed: Record<string, unknown>;
   try {
-    return parsePostgresConnectionString(url) as unknown as Record<string, unknown>;
+    parsed = parsePostgresConnectionString(url) as unknown as Record<string, unknown>;
   } catch (err) {
     throw new Error(unparseablePostgresDsnMessage({ datasource, cause: err }));
   }
+  return Object.fromEntries(
+    [...POSTGRES_DSN_PARAMETERS, 'password'].filter((name) => name in parsed).map((name) => [name, parsed[name]]),
+  );
+}
+
+/**
+ * Whether a postgres url sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=` and
+ * its siblings, `?sslnegotiation=direct`), by `pg`'s own parser. The url's setting
+ * then replaces the datasource's whole. A url the parser rejects sets nothing here:
+ * the datasource's block is judged first, and a block that passes leaves the url to
+ * be refused, or to fail, where it is read for the connection.
+ */
+function postgresUrlSetsTls(url: string): boolean {
+  try {
+    return 'ssl' in parsePostgresConnectionString(url);
+  } catch {
+    return false;
+  }
+}
+
+/** Connection values `pg` has no default for: `null` tells the driver there is none (`pg-connect-attempt.ts`). */
+const POSTGRES_NO_DEFAULT = ['options', 'application_name', 'client_encoding', 'replication', 'binary'] as const;
+
+/**
+ * An authored postgres connection that answers for every value itself: what the
+ * author wrote, else the default `PostgresConfigSchema` documents, else "none".
+ * `pg` reads an environment variable for each value it finds absent or empty,
+ * and those belong to the server's operator (`DatasourceConnectionSpec.serverAddress`).
+ *
+ * There is no default for the user, so a datasource without one is refused by
+ * name. "No password" is a function, the one form after which `pg` looks
+ * nowhere else; `pg` calls it only when the server asks for a password.
+ */
+function answeredPostgresConnection(connection: Record<string, unknown>, datasource?: string): Record<string, unknown> {
+  const where = datasource ? `datasource '${datasource}'` : 'this postgres datasource';
+  if (!connection.user) {
+    throw new Error(
+      `The postgres ${where} names no user. Set \`config.username\`, or write the user in \`config.url\` `
+      + '(`postgresql://user@host/dbname`). It is not read from the server\'s environment.',
+    );
+  }
+  return {
+    ...connection,
+    ...Object.fromEntries(POSTGRES_NO_DEFAULT.map((name) => [name, connection[name] || null])),
+    host: connection.host || 'localhost',
+    port: connection.port || 5432,
+    database: connection.database || connection.user,
+    ssl: connection.ssl ?? false,
+    sslnegotiation: connection.sslnegotiation || 'postgres',
+    password: connection.password || (() => {
+      throw new Error(
+        `The database server asked for a password, and the postgres ${where} has none. Bind a secret to it `
+        + '(`external.credentialsRef`, or the password field in Setup). It is not read from the server\'s environment.',
+      );
+    }),
+  };
 }
 
 /** Build the Knex `connection` for a SQL driver from a spec's config + secret. */
@@ -467,8 +537,10 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
 
   // pg — accept either a connection string (`url`) or discrete fields. The
   // secret is the password and is never part of `config`.
-  const ssl = resolveSslOption(spec);
   const url = cfg.url as string | undefined;
+  // Not resolved where the url sets TLS itself: `pg` would drop the value, so a
+  // certificate in it is not judged either.
+  const ssl = url && postgresUrlSetsTls(url) ? undefined : resolveSslOption(spec);
   if (url) {
     // The sibling keys, in the order they have always been layered. `pg` lets
     // a DSN's own `sslmode` override the datasource's `ssl` block and a DSN's
@@ -479,11 +551,9 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
       ...pgConnectionExtras(cfg),
     };
 
-    // Nothing bound: byte-for-byte the shape this arm has always emitted. The
-    // blast radius of commit 096106522 is "a secret was bound", so a datasource that binds
-    // none must not change at all — including keeping the DSN unparsed here, so
-    // a url `pg` rejects still fails where it fails today.
-    if (!spec.secret) return { connectionString: url, ...siblings };
+    // The server's own address with nothing bound stays unparsed: `pg` reads
+    // it, and what it leaves out, as it always has.
+    if (spec.serverAddress && !spec.secret) return { connectionString: url, ...siblings };
 
     // A bound secret, on the DSN branch (commit 096106522).
     //
@@ -563,13 +633,14 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
     // a datasource that connects today, and refusing would drop a credential the
     // operator bound. Making that contradictory pair loud belongs at the
     // authoring door, where both halves are visible at once (commit d491625c1).
-    return {
+    const fields = {
       ...siblings,
       ...postgresDsnFields(url, spec.name),
-      password: spec.secret,
+      ...(spec.secret ? { password: spec.secret } : {}),
     };
+    return spec.serverAddress ? fields : answeredPostgresConnection(fields, spec.name);
   }
-  return {
+  const fields = {
     host: cfg.host,
     port: cfg.port,
     database: cfg.database,
@@ -578,6 +649,7 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
     ...(ssl !== undefined ? { ssl } : {}),
     ...pgConnectionExtras(cfg),
   };
+  return spec.serverAddress ? fields : answeredPostgresConnection(fields, spec.name);
 }
 
 /**
@@ -784,17 +856,23 @@ function buildSqlPool(spec: DatasourceConnectionSpec): Record<string, unknown> {
 function buildMysqlConnection(spec: DatasourceConnectionSpec): unknown {
   const cfg = (spec.config ?? {}) as Record<string, unknown>;
   const mysqlSsl = mysqlSslOption(resolveSslOption(spec));
+  // As text: `mysql2` lets a url parameter win over a falsy option beside it, so
+  // a declared `false` would not hold against `?allowPublicKeyRetrieval=true`.
+  const keyRetrieval = typeof cfg.allowPublicKeyRetrieval === 'boolean'
+    ? { allowPublicKeyRetrieval: String(cfg.allowPublicKeyRetrieval) }
+    : undefined;
   const url = cfg.url as string | undefined;
   if (url) {
     // Nothing to carry beside the DSN: the bare-string passthrough this arm has
     // always emitted, unchanged. The blast radius of both commit 72050cc47 and
     // commit d70428ae7 is "something was declared", so a datasource that declared
-    // neither a secret nor TLS must not move at all.
-    if (mysqlSsl === undefined && !spec.secret) return url;
+    // none of a secret, TLS or the key retrieval must not move at all.
+    if (mysqlSsl === undefined && !spec.secret && !keyRetrieval) return url;
     return {
       uri: url,
       ...(spec.secret ? { password: spec.secret } : {}),
       ...(mysqlSsl !== undefined ? { ssl: mysqlSsl } : {}),
+      ...keyRetrieval,
     };
   }
   return {
@@ -804,6 +882,7 @@ function buildMysqlConnection(spec: DatasourceConnectionSpec): unknown {
     user: cfg.username,
     ...(spec.secret ? { password: spec.secret } : cfg.password ? { password: cfg.password } : {}),
     ...(mysqlSsl !== undefined ? { ssl: mysqlSsl } : {}),
+    ...keyRetrieval,
   };
 }
 
@@ -931,6 +1010,26 @@ function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unkno
   for (const key of NON_MEMORY_CONFIG_KEYS) delete cfg[key];
   if (cfg.persistence === undefined) return { ...cfg, persistence: false };
   return { ...cfg, persistence: scopeMemoryPersistence(cfg.persistence, spec.name ?? 'default') };
+}
+
+/**
+ * The file a `memory` datasource saves its data to, or `undefined` when it
+ * saves to none. Read from the config the driver is built with, so the judge
+ * of that file (`datasource-file-place.ts`) and the driver name the same one.
+ */
+export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
+  return persistenceFile(buildMemoryConfig(spec).persistence);
+}
+
+/** The file a memory driver built with this `persistence` saves to, by the driver's own reading of it. */
+export function persistenceFile(persistence: unknown): string | undefined {
+  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
+    type?: unknown;
+    path?: unknown;
+    adapter?: unknown;
+  };
+  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
+  return typeof path === 'string' && path ? path : join('.objectstack', 'data', 'memory-driver.json');
 }
 
 /**

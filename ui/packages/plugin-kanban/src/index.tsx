@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -329,6 +329,8 @@ export interface KanbanRendererProps {
    * and a silent drop if it is not; it must move the function to this prop.
    */
   onCardMove?: (cardId: string, fromColumnId: string, toColumnId: string, newIndex: number) => void;
+  /** A card was picked up, before any `onCardMove` of it. */
+  onCardGrab?: (cardId: string) => void;
 }
 
 /**
@@ -349,11 +351,12 @@ export interface KanbanRendererProps {
  * `ObjectKanbanSchema.onQuickAdd` is a tombstone on both faces. The full
  * argument is on `KanbanBoardCore`.
  */
-export const KanbanRenderer: React.FC<KanbanRendererProps> = ({ schema, objectFields, onCardMove }) => (
+export const KanbanRenderer: React.FC<KanbanRendererProps> = ({ schema, objectFields, onCardMove, onCardGrab }) => (
   <KanbanBoardCore
     schema={schema}
     objectFields={objectFields}
     onCardMove={onCardMove}
+    onCardGrab={onCardGrab}
     quickAdd={schema.quickAdd}
     onQuickAdd={schema.onQuickAdd}
   />

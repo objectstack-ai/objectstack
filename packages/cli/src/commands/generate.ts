@@ -3618,6 +3618,23 @@ const MAX_VARCHAR_CHARS = 16383;
 const MAX_KEYABLE_VARCHAR_CHARS = 768;
 
 /**
+ * The most characters a MySQL `TEXT` column is sure to hold: `driver-sql`'s own
+ * `MYSQL_TEXT_MAX_CHARS`. Transcribed and pinned for exactly the reasons
+ * {@link MAX_VARCHAR_CHARS} gives.
+ */
+const MYSQL_TEXT_MAX_CHARS = 16383;
+
+/**
+ * The typescript format's text column, as `createColumn`'s `textColumn()`
+ * builds it: LONGTEXT on MySQL for a declared length that `TEXT` cannot hold.
+ * knex reads the second argument on MySQL only; elsewhere the column is `text`.
+ */
+function textColumnTs(fieldName: string, maxLength: unknown): string {
+  const long = typeof maxLength === 'number' && Number.isInteger(maxLength) && maxLength > MYSQL_TEXT_MAX_CHARS;
+  return long ? `table.text('${fieldName}', 'longtext')` : `table.text('${fieldName}')`;
+}
+
+/**
  * The TEXT family, cased exactly as `SqlDriver.createColumn` cases it (#16091).
  *
  * The driver's arm is `case 'text': case 'textarea': case 'html': case
@@ -4459,7 +4476,7 @@ export function generateMigrationTs(config: Record<string, unknown>): string {
             declared.kind === 'sized'
               ? `table.string('${fieldName}', ${declared.chars})`
               : declared.kind === 'unbounded'
-                ? `table.text('${fieldName}')`
+                ? textColumnTs(fieldName, fieldDef.maxLength)
                 : `table.string('${fieldName}')`;
           break;
         }
@@ -4501,7 +4518,7 @@ export function generateMigrationTs(config: Record<string, unknown>): string {
           const keyable = keyColumns.has(fieldName) ? keyableTextChars(fieldDef.maxLength) : null;
           colMethod =
             keyable === null
-              ? `table.text('${fieldName}')`
+              ? textColumnTs(fieldName, fieldDef.maxLength)
               : `table.string('${fieldName}', ${keyable})`;
           break;
         }

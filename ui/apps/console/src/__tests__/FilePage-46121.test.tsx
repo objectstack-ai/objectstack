@@ -71,7 +71,7 @@ describe('FilePageHost (objectstack#46121)', () => {
 describe('FilePage (objectstack#46121)', () => {
   it('draws the file the address names, as the page', async () => {
     door.mockImplementation(async (url: string) =>
-      url === '/api/v1/storage/files/f1/url'
+      url === '/api/v1/storage/files/f1/url?purpose=view'
         ? new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/tok' } }))
         : new Response(url === '/api/v1/storage/_local/raw/tok' ? 'the words of the file' : 'elsewhere'),
     );

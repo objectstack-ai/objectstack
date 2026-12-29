@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -637,6 +637,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   saveWithOcc: 'update',
   saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
+  updateAsSeen: 'update',
 };
 
 type WriteSite =
@@ -933,6 +934,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/app-shell/src/views/recordEditState.tsx :: RecordEditStateController > save :: batch':
     mapped(['recordEdit', 'relatedNew', 'relatedRowDelete', 'editFormFields'], RECORD_PAGE, 'packages/plugin-form/src/RecordBodyTableEditor.tsx', FIELD_WRITE_GATE),
   // ── plugin-detail ──
+  'packages/plugin-detail/src/updateAsSeen.ts :: writeAsSeen :: update': helper('updateAsSeen'),
   'packages/plugin-detail/src/InlineEditSaveBar.tsx :: updateVia :: update': {
     ...mapped(['recordEdit'], RECORD_PAGE, RECORD_DETAILS, DETAIL_SECTION, HEADER_HIGHLIGHT),
     note: 'the page and the record body read the object verdict; the details body and the highlights strip ask each field the row\'s field question (objectui#12103)',
@@ -989,7 +991,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
-  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistDependencies :: update':
+  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistLink > write :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > confirmDelete :: delete':
     mapped(['rowDelete'], OBJECT_GANTT),
@@ -1044,6 +1046,9 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── runner ──
   'packages/runner/src/lib/mockDataSource.ts :: MockDataSource > batchTransaction :: batch': door(ADAPTER),
   // ── console ──
+  // The named form page's edit save. The page refuses to draw the form where the row reads closed.
+  'apps/console/src/components/FormPage.tsx :: FormPage > handleSubmit :: update':
+    mapped(['editFormFields'], 'apps/console/src/components/FormPage.tsx'),
   // objectstack#39902 — the language write moved from the profile page's
   // card to the Account app's Preferences page.
   'apps/console/src/pages/system/PreferencesPage.tsx :: AccountLanguageCard > useDeploymentDefault :: update':

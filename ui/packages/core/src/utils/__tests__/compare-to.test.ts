@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   shiftFilterByCompareTo,
   shiftRepeatedPeriod,
+  comparedBucketPairing,
   compareToTrendLabelKey,
   comparePeriodLabelKey,
 } from '../compare-to';
@@ -507,5 +508,73 @@ describe('compare-to on the {current_iso_week} period key', () => {
 
   it('labels the previousPeriod delta as vs previous period', () => {
     expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter)).toBe('vsPreviousPeriod');
+  });
+});
+
+// objectstack#46033: the rule the dataset executor lines a dataset chart up by.
+describe('comparedBucketPairing', () => {
+  const now = new Date(2026, 2, 15, 12);
+  const pairs = (window: [string, string], kind: 'previousPeriod' | 'previousYear', granularity: 'day' | 'week' | 'month' | 'quarter' | 'year', keys: unknown[]) => {
+    const pair = comparedBucketPairing({ d: { $gte: window[0], $lte: window[1] } }, { kind }, 'd', granularity, now)!;
+    return keys.map(pair);
+  };
+
+  it.each([
+    ['month', ['2026-03-01', '2026-03-31'], ['2026-02'], ['2026-03']],
+    ['month', ['2026-01-01', '2026-03-31'], ['2025-10', '2025-11', '2025-12'], ['2026-01', '2026-02', '2026-03']],
+    ['quarter', ['2026-01-01', '2026-06-30'], ['2025-Q3', '2025-Q4'], ['2026-Q1', '2026-Q2']],
+    ['year', ['2026-01-01', '2026-12-31'], ['2025'], ['2026']],
+    ['day', ['2026-03-01', '2026-03-31'], ['2026-02-01', '2026-02-28'], ['2026-03-01', '2026-03-28']],
+    // April has no 31st to stand beside.
+    ['day', ['2026-04-01', '2026-04-30'], ['2026-03-30', '2026-03-31'], ['2026-04-30', undefined]],
+    ['day', ['2026-03-03', '2026-03-20'], ['2026-02-13', '2026-03-02'], ['2026-03-03', '2026-03-20']],
+    // March 2026 starts on a Sunday, the last day of W09; February 2026 on a Sunday too, in W05.
+    ['week', ['2026-03-01', '2026-03-31'], ['2026-W05', '2026-W09'], ['2026-W09', '2026-W13']],
+    ['week', ['2026-01-05', '2026-01-11'], ['2026-W01'], ['2026-W02']],
+  ] as const)('previousPeriod by %s, %j: the n-th group goes with the n-th', (granularity, window, earlier, current) => {
+    expect(pairs([...window] as [string, string], 'previousPeriod', granularity, [...earlier])).toEqual([...current]);
+  });
+
+  it.each([
+    ['month', ['2026-01-01', '2026-12-31'], ['2025-01', '2025-12'], ['2026-01', '2026-12']],
+    ['quarter', ['2026-01-01', '2026-12-31'], ['2025-Q4'], ['2026-Q4']],
+    ['week', ['2026-01-01', '2026-12-31'], ['2025-W03'], ['2026-W03']],
+    ['day', ['2025-02-01', '2025-03-31'], ['2024-02-28', '2024-02-29', '2024-03-01'], ['2025-02-28', undefined, '2025-03-01']],
+  ] as const)('previousYear by %s, %j: the same group a year on', (granularity, window, earlier, current) => {
+    expect(pairs([...window] as [string, string], 'previousYear', granularity, [...earlier])).toEqual([...current]);
+  });
+
+  // Date words are read a year earlier, and their window can start on another date there.
+  it.each([
+    // Thursday 12 March 2026: Monday 9 to Sunday 15 March, against Monday 10 to Sunday 16 March 2025.
+    ['day', 'current_week_start', 'current_week_end', '2026-03-12', ['2025-03-10', '2025-03-16'], ['2026-03-09', '2026-03-15']],
+    ['week', 'current_week_start', 'current_week_end', '2026-03-12', ['2025-W11'], ['2026-W11']],
+    // Monday 4 January 2027, in W01, against the week of Saturday 4 January 2026.
+    ['week', 'current_week_start', 'current_week_end', '2027-01-04', ['2026-W01'], ['2027-W01']],
+    ['day', 'last_week_start', 'last_week_end', '2026-03-12', ['2025-03-03', '2025-03-09'], ['2026-03-02', '2026-03-08']],
+    // From 24 February 2029, and from 25 February in 2028, which has a 29th.
+    ['day', '7_days_ago', 'today', '2029-03-03', ['2028-02-25', '2028-02-29', '2028-03-03'], ['2029-02-24', '2029-02-28', '2029-03-03']],
+    // The same window in both years: 29 February has no day to stand beside.
+    ['day', 'current_month_start', 'current_month_end', '2029-02-10', ['2028-02-28', '2028-02-29'], ['2029-02-28', undefined]],
+    // Monday 1 June 2026, against 26 May to 1 June 2025: June goes with June, never May.
+    ['month', 'current_week_start', 'current_week_end', '2026-06-01', ['2025-05', '2025-06'], [undefined, '2026-06']],
+  ] as const)('previousYear by %s, {%s} to {%s} on %s', (granularity, start, end, today, earlier, current) => {
+    const [year, month, day] = today.split('-').map(Number);
+    const pair = comparedBucketPairing(
+      { d: { $gte: `{${start}}`, $lte: `{${end}}` } }, { kind: 'previousYear' }, 'd', granularity, new Date(year, month - 1, day, 12),
+    )!;
+    expect(earlier.map(pair)).toEqual([...current]);
+  });
+
+  it('answers null for a value that is no date group, which keeps its own key', () => {
+    expect(pairs(['2026-03-01', '2026-03-31'], 'previousPeriod', 'month', [null, '', 'won', '2026-02-01'])).toEqual([null, null, null, null]);
+  });
+
+  it('has no answer for a field the filter closes no compared window on', () => {
+    const filter = { d: { $gte: '{month_start}', $lte: '{month_end}' }, signed_on: { $gte: '2020-01-01' } };
+    const on = (field: string) => comparedBucketPairing(filter, { kind: 'previousPeriod' }, field, 'month', now);
+    expect(on('signed_on')).toBeUndefined();
+    expect(on('created')).toBeUndefined();
+    expect(on('d')!('2026-02')).toBe('2026-03');
   });
 });

@@ -98,4 +98,35 @@ describe('os package install --confirm-access-upgrade (ADR-0126 §6 wall 3)', ()
     expect(out).toContain("names capability 'crm.export'");
     expect(out).toContain(`os package install com.acme.crm --confirm-access-upgrade ${TOKEN}`);
   });
+
+  // A set the upgrade leaves granting nothing: a warning, never one of the findings to confirm.
+  const CLOSED = {
+    rule: 'access-adjustment-set-grants-nothing', severity: 'warning',
+    message: "Permission set 'crm_sales_user' grants nothing with this version. 12 people in your organization hold it and lose what it gave.",
+    hint: 'In Setup, open Upgrade Notices and choose "Delete this adjustment".',
+    permissionSet: 'crm_sales_user', packageId: 'com.acme.crm', holderCount: 12,
+  };
+
+  it('a successful upgrade prints the warning about a set left granting nothing, with its holders and the way back', async () => {
+    stubRuntime({ ok: true, status: 200, body: { success: true, data: { ...INSTALLED, advisories: [CLOSED] } } });
+    const { out, exit } = await runInstall([]);
+    expect(exit).toBeUndefined();
+    expect(out).toContain(CLOSED.message);
+    expect(out).toContain(CLOSED.hint);
+  });
+
+  it.each(['ACCESS_UPGRADE_CONFIRMATION_REQUIRED', 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED'])('an upgrade stopped by %s prints it beside the findings', async (code) => {
+    const refusal = (advisories?: unknown[]) => ({
+      ok: false, status: 409,
+      body: { success: false, error: { code, message: 'stopped', details: { findingSet: TOKEN, findings: [{ describe: 'another finding' }], ...(advisories ? { advisories } : {}) } } },
+    });
+    stubRuntime(refusal([CLOSED]));
+    const said = await runInstall([]);
+    expect(said.exit).toBe(1);
+    expect(said.out).toContain(CLOSED.message);
+    expect(said.out).toContain(CLOSED.hint);
+    // CONTROL: a refusal that carries none prints none.
+    stubRuntime(refusal());
+    expect((await runInstall([])).out).not.toContain('grants nothing');
+  });
 });

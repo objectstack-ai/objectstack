@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -20,12 +20,16 @@
  * - The form's value is what the person chose and nothing else, so a form
  *   nobody touched sends no company and the server fills it in as it always has.
  * - Where the server knows none, a choice is required. Only here: the API
- *   creates such a record without a company.
+ *   creates such a record without a company. It is not asked for where this
+ *   person has nothing to choose or belongs to no company: the field then says
+ *   that the record has none.
  * - An answer that could not be read requires nothing, and the save goes on.
  *
  * A line of a master-detail form has no field: its company is its master's.
  *
- * ⛔ Not a permission. Whoever may create the record may choose any company.
+ * ⛔ Not a permission. The server offers the companies this person may name
+ * (objectstack#46272) and refuses any other. A company the record gets anyway, of
+ * a customer of another company for example, is shown and is not sent.
  */
 
 import * as React from 'react';
@@ -52,6 +56,7 @@ const useCompanyTranslation = createSafeTranslation(
     'form.company.search': 'Search companies',
     'form.company.noMatch': 'No company found',
     'form.company.unread': 'The company could not be looked up. It is filled in when the record is saved, where one can be told.',
+    'console.moveCompany.noCompany': 'No company',
   },
   'form.company.choose',
 );
@@ -98,7 +103,10 @@ class CompanyQuestions {
 }
 
 const needsChoice = (answer: FormCompanyAnswer | null): boolean =>
-  answer !== null && answer.companyId === null && answer.companies.length > 0;
+  answer !== null && answer.companyId === null && answer.companies.length > 0 && !answer.noOwnCompany;
+
+/** Is the record created without a company, and nobody asked for one? */
+const staysWithout = (answer: FormCompanyAnswer): boolean => answer.companyId === null && !needsChoice(answer);
 
 /** What the field hands its widget beside the column's own definition. */
 interface CompanyFieldCarrier {
@@ -177,13 +185,18 @@ export function RecordCompanyField({
   const answer = read?.answer ?? null;
   const settled = read?.key === key;
   const chosen = typeof value === 'string' ? value : '';
+  const companies = answer?.companies ?? [];
+  // What the record gets anyway, where this person could not choose it: the one option that is no choice.
+  const given = answer?.companyId && !companies.some((company) => company.id === answer.companyId)
+    ? { id: answer.companyId, name: answer.companyName ?? answer.companyId }
+    : null;
   const { id, name, 'aria-invalid': refused } = control as { id?: string; name?: string; 'aria-invalid'?: boolean };
   const hint = !settled ? null
     : !answer ? t('form.company.unread')
       : chosen ? null
-        : answer.companyId ? t('form.company.filledIn')
+        : answer.companyId ? (companies.some((company) => company.id !== answer.companyId) ? t('form.company.filledIn') : null)
           // A refused form says the same sentence below the control.
-          : refused ? null : t('form.company.choose');
+          : refused || !needsChoice(answer) ? null : t('form.company.choose');
   const aria = Object.fromEntries(Object.entries(control).filter(([prop]) => prop.startsWith('aria-')));
   return (
     <div className="grid gap-1.5">
@@ -192,13 +205,13 @@ export function RecordCompanyField({
         id={id}
         name={name}
         className="w-full"
-        options={(answer?.companies ?? []).map((company) => ({ value: company.id, label: company.name }))}
+        options={[...(given ? [given] : []), ...companies].map((company) => ({ value: company.id, label: company.name }))}
         value={chosen || answer?.companyId || ''}
-        onValueChange={(next) => onChange(next)}
-        placeholder={String(t('form.company.placeholder'))}
+        onValueChange={(next) => onChange(next === given?.id ? '' : next)}
+        placeholder={String(answer && staysWithout(answer) ? t('console.moveCompany.noCompany') : t('form.company.placeholder'))}
         searchPlaceholder={String(t('form.company.search'))}
         emptyText={String(t('form.company.noMatch'))}
-        disabled={disabled || readonly || !answer}
+        disabled={disabled || readonly || !answer || companies.length === 0}
         data-testid="record-company-choice"
       />
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

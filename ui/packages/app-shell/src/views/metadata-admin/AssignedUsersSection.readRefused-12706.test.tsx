@@ -1,6 +1,6 @@
 /**
  * ObjectUI
- * Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
+ * Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
  *
  * A refused holders read is not an empty list (objectui#12706).
  *

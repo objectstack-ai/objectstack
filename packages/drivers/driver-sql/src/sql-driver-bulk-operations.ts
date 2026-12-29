@@ -37,6 +37,7 @@ import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import { deleteNamedRows, namesRows } from './sql-driver-delete-named-rows.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
@@ -480,7 +481,7 @@ export class BulkOperationsFacet {
       const issue = (candidate: Record<string, any>, issueOptions?: DriverOptions): Promise<number> => {
         const builder = this.getBuilder(target, issueOptions);
         this.applyTenantScope(builder, object, issueOptions);
-        if (query.where) this.applyFilters(builder, query.where, issueOptions);
+        if (query.where) this.applyFilters(builder, query.where, forRecords(issueOptions));
         return orValueRefusal(this, object, [candidate], builder.update(candidate) as unknown as Promise<number>);
       };
       total +=
@@ -508,7 +509,7 @@ export class BulkOperationsFacet {
     for (const target of this.rotationShardsOf(object) ?? [object]) {
       const builder = this.getBuilder(target, options);
       this.applyTenantScope(builder, object, options);
-      if (query.where) this.applyFilters(builder, query.where, options);
+      if (query.where) this.applyFilters(builder, query.where, forRecords(options));
       total += (await orValueRefusal(this, object, [], named ? deleteNamedRows(this, object, builder, options) : builder.delete())) || 0;
     }
     return total;
@@ -545,7 +546,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#count`; the method's docblock there is its contract. */
-  static async count(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'unresolvableFilterColumnRefusal'>, object: string, query?: DriverQuery, options?: DriverOptions): Promise<number> {
+  static async count(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'unresolvableFilterColumnRefusal'>, object: string, query?: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query?.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.

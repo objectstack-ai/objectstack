@@ -70,6 +70,8 @@ describe('[ADR-0117 D6] the company condition', () => {
 
   it('several reaches together: every company once, sorted, and the records without one where any reaches them', () => {
     expect(unitedCompanyReach([reach(false, 'south', 'east'), reach(true, 'east')])).toEqual(reach(true, 'east', 'south'));
+    expect(unitedCompanyReach([{ ...reach(true, 'north'), topOf: ['north'] }, { ...reach(true, 'east'), topOf: ['group', 'north'] }]))
+      .toEqual({ ...reach(true, 'east', 'north'), topOf: ['group', 'north'] });
     expect(unitedCompanyReach([])).toBe(NO_COMPANY_REACHED);
     expect(unitedCompanyReach([NO_COMPANY_REACHED, NO_COMPANY_REACHED])).toBe(NO_COMPANY_REACHED);
   });

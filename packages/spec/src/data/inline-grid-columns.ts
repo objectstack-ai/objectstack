@@ -32,8 +32,8 @@
  * `curateColumns`). Every child field, in the field map's own order, except:
  *
  *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS} (identity, audit, tenancy and
- *     ownership columns) or {@link INLINE_GRID_SORT_FIELDS} (a line's sort
- *     position: the grid stamps it on drag-reorder instead);
+ *     ownership columns), and a line-position field ({@link isLinePosition}:
+ *     the grid stamps it on drag-reorder instead);
  *   - the relationship field back to the parent, and any name in `exclude`;
  *   - a field flagged `system`, `readonly`, `uiReadonly` or `hidden` (a cell is
  *     an edit by hand, so the hand lock skips it as the server lock does);
@@ -70,8 +70,8 @@
  * `packages/spec/liveness/object.json`, row `fieldGroups.formColumns`).
  * Every child field, in the field map's own order, except:
  *
- *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS} or
- *     {@link INLINE_GRID_SORT_FIELDS} — the same two sets the grid skips;
+ *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS}, and a line-position field
+ *     ({@link isLinePosition}) — the grid skips both too;
  *   - the relationship field back to the parent, and any name in `exclude`;
  *   - a field flagged `system` or `hidden` — NOT `readonly`: the form shows a
  *     read-only value, where a cell would only waste the width;
@@ -93,13 +93,18 @@
  *
  * ## The line-position field ({@link deriveInlineGridSortField})
  *
- * Both derivations above skip the {@link INLINE_GRID_SORT_FIELDS} names because
- * the grid uses one of them differently: it stamps each line's position into
- * it on drag-reorder and loads the child rows ordered by it. Which one is the
- * renderer's rule too, measured in its `deriveDetail`
- * (`ui/packages/plugin-form/src/deriveMasterDetail.ts`): the first child
- * field, in field-map order, that carries one of the names. Every grid
- * resolves it, with authored columns or derived ones.
+ * Both derivations above skip a `number` field that carries one of the
+ * {@link INLINE_GRID_SORT_FIELDS} names, because the grid uses one such field
+ * differently: it stamps each line's position into it on drag-reorder and loads
+ * the child rows ordered by it. Which one is the renderer's rule too
+ * (`deriveDetail`, `ui/packages/plugin-form/src/deriveMasterDetail.ts`, asks
+ * this function): the first of them in field-map order. Every grid resolves it,
+ * with authored columns or derived ones.
+ *
+ * The type counts as much as the name (#46726). A `text` field named `sequence`
+ * or a `select` named `sort` holds a value somebody typed, which a stamped
+ * 0, 1, 2 would destroy, so it is an ordinary field: a column of the grid, an
+ * input of the row form, and never the position.
  */
 
 // The sort-position names live in their own module, reached by relative
@@ -219,6 +224,16 @@ function isComputed(def: unknown): boolean {
   return typeof source === 'string' && source.length > 0;
 }
 
+/**
+ * Whether a child field holds a line's position: a `number` field carrying one
+ * of the {@link INLINE_GRID_SORT_FIELDS} names. The one test all three
+ * derivations below ask, so a derived grid never stamps a field it draws. A
+ * written column may name that field, and is stamped.
+ */
+function isLinePosition(name: string, field: unknown): boolean {
+  return INLINE_GRID_SORT_FIELDS.has(name) && prop(field, 'type') === 'number';
+}
+
 interface Candidate {
   name: string;
   priority: number;
@@ -246,7 +261,7 @@ export function deriveInlineGridColumns(
 
   const candidates: Candidate[] = [];
   for (const [name, field] of Object.entries(fields as AnyRec)) {
-    if (INLINE_GRID_SYSTEM_FIELDS.has(name) || exclude.has(name) || INLINE_GRID_SORT_FIELDS.has(name)) continue;
+    if (INLINE_GRID_SYSTEM_FIELDS.has(name) || exclude.has(name) || isLinePosition(name, field)) continue;
     if (prop(field, 'system') || prop(field, 'readonly') || prop(field, 'uiReadonly') || prop(field, 'hidden')) continue;
     if (INLINE_GRID_NON_EDITABLE_TYPES.has(prop(field, 'type'))) continue;
     candidates.push({
@@ -307,7 +322,7 @@ export function deriveInlineRowFormFields(
 
   const out: string[] = [];
   for (const [name, field] of Object.entries(fields as AnyRec)) {
-    if (INLINE_GRID_SYSTEM_FIELDS.has(name) || exclude.has(name) || INLINE_GRID_SORT_FIELDS.has(name)) continue;
+    if (INLINE_GRID_SYSTEM_FIELDS.has(name) || exclude.has(name) || isLinePosition(name, field)) continue;
     if (prop(field, 'system') || prop(field, 'hidden')) continue;
     if (INLINE_ROW_FORM_NON_INPUT_TYPES.has(prop(field, 'type'))) continue;
     out.push(name);
@@ -321,25 +336,27 @@ export function deriveInlineRowFormFields(
  * definition (or any bare record shaped like one: `{ fields }` with the field
  * map the spec declares).
  *
- * The renderer's own rule, reproduced exactly: the FIRST child field, in the
- * field map's own order, whose name is one of {@link INLINE_GRID_SORT_FIELDS}.
- * Nothing else about the field is consulted — not its type and not its
- * `hidden` / `readonly` / `system` flags. Every inline grid resolves it, with
- * authored columns or derived ones: the grid writes it on drag-reorder and
- * loads the child rows ordered by it, so the field is read whenever such a grid
- * is drawn, though no column draws it (both derivations above skip it).
+ * The renderer's own rule: the FIRST child field, in the field map's own order,
+ * whose `type` is `number` and whose name is one of
+ * {@link INLINE_GRID_SORT_FIELDS}. A field of any other type is not a position,
+ * whatever its name: the grid would overwrite what people typed in it (#46726).
+ * Its `hidden` / `readonly` / `system` flags are not consulted. Every inline
+ * grid resolves it, with authored columns or derived ones: the grid writes it on
+ * drag-reorder and loads the child rows ordered by it, so the field is read
+ * whenever such a grid is drawn, though no column draws it (both derivations
+ * above skip it).
  *
  * The names stay private to the spec (`inline-grid-sort-fields.ts` says why);
  * a caller asking which field a grid reads asks this function, never a copy of
  * the list.
  *
- * Returns `undefined` when the child declares none of the names, or the
- * definition carries no field map.
+ * Returns `undefined` when the child declares no such field, or the definition
+ * carries no field map.
  */
 export function deriveInlineGridSortField(def: unknown): string | undefined {
   const fields = prop(def, 'fields');
   if (!fields || typeof fields !== 'object') return undefined;
-  return Object.keys(fields as AnyRec).find((name) => INLINE_GRID_SORT_FIELDS.has(name));
+  return Object.entries(fields as AnyRec).find(([name, field]) => isLinePosition(name, field))?.[0];
 }
 
 /**

@@ -308,6 +308,20 @@ const de = {
         unread: "Die App ist installiert, aber es konnte nicht gelesen werden, welche ihrer Adressen jeder ohne Anmeldung aufrufen kann. Möglicherweise öffnet sie einige. Die Marktplatz-Seite der App führt sie auf, sobald sie gelesen werden können; den Grund nennt das Serverprotokoll.",
         pending: "Die App ist installiert, aber es ist noch nicht bekannt, welche ihrer Adressen jeder ohne Anmeldung aufrufen kann. Möglicherweise öffnet sie einige. Die Marktplatz-Seite der App führt sie auf, sobald die App läuft.",
       },
+      closedSets: {
+        done: "Berechtigungssätze, die nach diesem Update nichts gewähren",
+        pending: "Berechtigungssätze, die nach diesem Update nichts gewähren würden",
+        set: "{{set}}: Die hier vorgenommene Anpassung passt nicht zur neuen Version der App.",
+        holders: "{{count}} Personen in Ihrer Organisation besitzen ihn.",
+        holders_one: "{{count}} Person in Ihrer Organisation besitzt ihn.",
+        holders_other: "{{count}} Personen in Ihrer Organisation besitzen ihn.",
+        holdersNone: "Niemand in Ihrer Organisation besitzt ihn.",
+        holdersUnread: "Wie viele Personen ihn besitzen, konnte nicht gelesen werden.",
+        wayBack: "Um ihn wiederherzustellen, löschen Sie dort die Anpassung oder passen Sie den Satz erneut an.",
+        wayBackPending: "Um ihn nach dem Update wiederherzustellen, löschen Sie die Anpassung in den Upgrade-Hinweisen oder passen Sie den Satz erneut an.",
+        reason: "Grund: {{reason}}",
+        open: "Upgrade-Hinweise öffnen",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

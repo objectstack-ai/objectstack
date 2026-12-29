@@ -554,7 +554,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Modell der Datensatz-Eigentümerschaft. Fehlt es, gilt user.",
         options: {
           user: "Benutzer — neu zuweisbarer owner_id plus owning_company_id",
-          business_unit: "Geschäftseinheit — kein owner_id",
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
@@ -572,7 +571,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Organisationsweite Standardsichtbarkeit von Datensätzen für interne Benutzer. Ein benutzerdefiniertes Objekt, das es weglässt, gilt zur Laufzeit als private (ADR-0090 D1).",
         options: {
           private: "Privat — nur Besitzer",
+          company_read: "Eigenes Unternehmen liest — das eigene Unternehmen liest, der Besitzer schreibt",
+          company_read_write: "Eigenes Unternehmen liest und schreibt — das eigene Unternehmen liest und schreibt",
           public_read: "Öffentlich lesbar — alle lesen, der Besitzer schreibt",
+          public_read_company_write: "Öffentlich lesbar, eigenes Unternehmen schreibt — alle lesen, das eigene Unternehmen schreibt",
           public_read_write: "Öffentlich lesen/schreiben — alle lesen und schreiben",
           controlled_by_parent: "Vom übergeordneten Datensatz gesteuert — vom Master-Datensatz abgeleitet"
         }
@@ -3497,6 +3499,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Absteigend"
         }
       },
+      hideSubtotals: {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsbericht mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung. Nützlich, wenn die weiteren Gruppierungen die erste nur beschreiben."
+      },
       hideZeroRows: {
         label: "Nullzeilen ausblenden",
         helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
@@ -3547,6 +3553,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideSubtotals": {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsblock mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung."
       },
       "blocks.hideZeroRows": {
         label: "Nullzeilen ausblenden",
@@ -5317,7 +5327,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Name des Geheimnisses",
-        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable fest."
+        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable des Servers fest, die der Betreiber freigegeben hat."
       },
       "auth.vendorPublicKeyRef": {
         label: "Name des öffentlichen Alipay-Schlüssels",

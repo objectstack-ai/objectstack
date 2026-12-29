@@ -66,6 +66,8 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
+import { withRowRuns } from './unit-row-runs.js';
+import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
@@ -86,6 +88,7 @@ import { createPredicateUpdateSummaryFold, loadPredicateUpdateSummaryBases, summ
 import type { BatchSummaryAccumulator, SummaryDependents, SummaryFoldStandDownSink } from './summary-batch-accumulation.js';
 import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
+import { writeNotingParents } from './summary-moved-parent.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
@@ -1135,6 +1138,9 @@ export class UpdateFacet {
                for (const name of Object.keys(readonlyHiddenFromHooks ?? {})) delete computed[name];
                applyStoredExpressionsToPatch(raw, computed, priorRecord);
            }
+           // [#39769] Asked again after the dispatch: a hook that ran may belong to a
+           // package switched off since, or to one that was still off here.
+           const hookedBefore = this.hasHooksFor('beforeUpdate', object);
            // [commit 706ad0fcc] All three `beforeUpdate` dispatch sites inside the hide
            // window share one wrapper, so a hook that faults reaching THROUGH a
            // key this pass withheld names that key instead of surfacing the
@@ -1142,7 +1148,7 @@ export class UpdateFacet {
            // rethrows the original error untouched on every other path.
            await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
              () => this.triggerHooks('beforeUpdate', hookContext));
-           if (increment && guard!.by !== 'compare' && this.hasHooksFor('beforeUpdate', object)) {
+           if (increment && guard!.by !== 'compare' && (hookedBefore || this.hasHooksFor('beforeUpdate', object))) {
              assertSameTransaction(object, lockedIn, this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction);
              assertRowNotMovedByHook(object, increment, lockedRow!, await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck));
            }
@@ -1457,6 +1463,8 @@ export class UpdateFacet {
            // [#44309] The foreign keys of the roll-ups this write can move, judged
            // by each branch on its final payload. None: no parent is recomputed.
            let summaryKeys: string[] = [];
+           // [#46464] The same keys of the rows it moved, as they were when it landed.
+           const parentsAtWrite: Record<string, unknown>[] = [];
            // [#34746] Set by each branch right after its read-only strips
            // (`everyCallerKeyDropped`); true skips the driver write, the
            // `afterUpdate` dispatch, the roll-up recompute and the change event.
@@ -1865,11 +1873,11 @@ export class UpdateFacet {
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
                  || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
-               // Both strips are done: wrap and judge what is left. [#46080] A field
-               // that reads a home amount or a base quantity holds its value over
-               // the last save here, so it is judged once it is computed (below).
-               const computedLater = new Set(steps.rounds.flatMap((round) => round.expressions.map((entry) => entry.name)));
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedLater.size > 0 ? (name) => !computedLater.has(name) : undefined);
+               // Both strips are done: wrap and judge what is left. [#46080][#46864]
+               // Not a stored computed field: it holds the value from before the
+               // hooks, the strips and the conversions, so the one stored is judged (below).
+               const computedNames = new Set(storedExpressionPlan.map((entry) => entry.name));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedNames.size > 0 ? (name) => !computedNames.has(name) : undefined);
                // [#44638] From here to the statement, one step over `priorRecord`
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
@@ -1950,8 +1958,14 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
-               // [#46080] The judgement put off above, on the value stored and still ahead of the strict verdict.
-               if (computedLater.size > 0) judgeValues(hookContext.input.data as Record<string, unknown>, (name) => computedLater.has(name));
+               // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
+               // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
+               // holds the value already, unless the caller sent one.
+               if (computedNames.size > 0) {
+                 const stored = hookContext.input.data as Record<string, unknown>;
+                 judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+               }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
@@ -2117,13 +2131,16 @@ export class UpdateFacet {
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
                      rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
-                   }, async (driverOptions) => increment
+                   }, (driverOptions) => writeNotingParents({
+                     driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && parentsAtWrite.length === 0 ? [storedPreImage(hookContext, priorRecord)] : [],
+                     target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                   }, async (_target, driverOptions) => increment
                      ? await (guard!.by === 'compare'
                        ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
                        : writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions))
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
-                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions));
+                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions)));
                } catch (driverError) {
                    // A caller's `expect` that matched no row: the record changed
                    // since the caller read it, said in those words (one code).
@@ -2147,6 +2164,7 @@ export class UpdateFacet {
                      },
                    }, async (row, options) => {
                      priorRecord = row;
+                     parentsAtWrite.push(row);
                      await settleAndWrite(options);
                    });
                } else {
@@ -2419,8 +2437,10 @@ export class UpdateFacet {
                // [#34746] The by-id branch's question, at the same point.
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>);
                // Both strips are done: wrap and judge what is left, as on the
-               // by-id branch.
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // by-id branch. [#46345] Not a stored computed field: a value sent
+               // for one never stands, so the one stored is judged (below).
+               const computedNames = new Set(storedExpressionPlan.map((entry) => entry.name));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedNames.size > 0 ? (name) => !computedNames.has(name) : undefined);
                // [#44793] From here to the statement, one step over the matched
                // rows and the options the statement rides, as on the by-id
                // branch: a payload that stores a computed value runs it on the
@@ -2517,6 +2537,12 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
+               // [#46345] The judgement put off above, at the by-id branch's point. A
+               // computed field is on the payload only when this update moves it on a
+               // matched row (`settleBulkStoredExpressions`), so a row that already
+               // breaks a limit stays open to an update that leaves the field alone.
+               // On a copy in the stored list form, as on the by-id branch.
+               if (computedNames.size > 0) judgeValues(inStoredMultiValueShape(hookContext.input.data as Record<string, unknown>), (name) => computedNames.has(name));
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
@@ -2810,7 +2836,10 @@ export class UpdateFacet {
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
-                       write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
+                       write: (reach, reachOptions) => writeNotingParents({
+                         driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
+                         target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                       }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
                      bulkPerRowRows = outcome.written;
@@ -2901,12 +2930,13 @@ export class UpdateFacet {
              // `onError: 'log'` still swallows it per row. `onError` needed no
              // new per-row meaning: it governs a HANDLER on a record-scoped
              // context, and that is now what it always gets.
-             for (const rowCtx of this.buildPerRowAfterContexts(
+             const rowContexts = this.buildPerRowAfterContexts(
                object, 'afterUpdate', bulkPerRowRows, hookContext,
                hookContext.input.data as Record<string, unknown>,
-             )) {
-               await this.triggerHooks('afterUpdate', rowCtx);
-             }
+             );
+             await withRowRuns(rowContexts, openTransactionKind(this, opCtx.context?.transaction) !== 'none', async () => {
+               for (const rowCtx of rowContexts) await this.triggerHooks('afterUpdate', rowCtx);
+             });
            } else {
              await this.triggerHooks('afterUpdate', hookContext);
            }
@@ -2941,11 +2971,12 @@ export class UpdateFacet {
            // [#26950] A predicate write passes its matched rows, old and new.
            // [#34746] A no-op moved no roll-up. [#44309] Nor did a write that
            // names no field of one; the rows carry the keys of the others only.
+           // [#46464] A row another save moved since it was read had a third parent.
            const summaryFailures = summaryKeys.length === 0
              ? []
              : await this.recomputeSummaries(
                  object, summaryKeyRows(summaryRows ? summaryRows.next : storedRow, summaryKeys),
-                 summaryKeyRows(summaryRows ? summaryRows.previous : priorRecord && storedPreImage(hookContext, priorRecord), summaryKeys), opCtx.context,
+                 summaryKeyRows([...(summaryRows ? summaryRows.previous : [priorRecord && storedPreImage(hookContext, priorRecord)]), ...parentsAtWrite], summaryKeys), opCtx.context,
                );
 
            // Publish the update event under whichever contract this write can

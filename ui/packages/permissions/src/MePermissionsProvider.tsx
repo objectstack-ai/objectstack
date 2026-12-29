@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -586,6 +586,8 @@ export function MePermissionsProvider({
     hasSeveralCompanies: authed?.hasSeveralCompanies,
     // [objectstack#46121] The server's one boolean, verbatim.
     fileDownloadsRestricted: authed?.fileDownloadsRestricted,
+    // [objectstack#46319] Likewise.
+    watermarkedCopiesOffered: authed?.watermarkedCopiesOffered,
     // The server's merged app tab map, verbatim — do NOT `?? {}` this:
     // absent means unknown, exactly as for `systemPermissions`.
     tabPermissions: authed?.tabPermissions,

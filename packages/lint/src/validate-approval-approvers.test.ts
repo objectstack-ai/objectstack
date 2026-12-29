@@ -16,6 +16,8 @@ import {
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
   APPROVAL_DECISION_OUTPUTS_RESERVED,
   APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
+  APPROVAL_EXCLUDE_FIELD_UNKNOWN,
 } from './validate-approval-approvers.js';
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
@@ -1152,5 +1154,77 @@ describe('approval-detail-editable-while-pending — the parent\'s served field 
     const objectExtensions = [{ extend: 'expense', fieldGroups: [{ key: 'main', label: 'Main' }] }];
     expect(ruleIdsOf(validateApprovalApprovers({ objects: [placing, LINE], flows, objectExtensions }))).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
     expect(ruleIdsOf(validateApprovalApprovers({ objects: [placing, LINE], flows }))).toContain(DETAIL_EDITABLE_WHILE_PENDING);
+  });
+});
+
+// [#46497] The fields that name whom a step keeps from approving.
+describe('excludeUsersInFields names user fields of the record', () => {
+  const ORDER: Record<string, any> = {
+    name: 'change_order',
+    label: 'Change order',
+    fields: {
+      title: { type: 'text', label: 'Title' },
+      engineer: { type: 'user', label: 'Engineer' },
+      reviewers: { type: 'user', label: 'Reviewers', multiple: true },
+      checked_by: { type: 'lookup', label: 'Checked by', reference: 'sys_user' },
+      project: { type: 'lookup', label: 'Project', reference: 'project' },
+    },
+  };
+  const flow = (excludeUsersInFields: unknown, objectName = 'change_order'): Record<string, any> => ({
+    name: 'change_order_approval',
+    label: 'Change order approval',
+    type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName } },
+      { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }], excludeUsersInFields } },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'review' }],
+  });
+  const judge = (fields: unknown, extra: Record<string, any> = {}, object = ORDER, name?: string) =>
+    validateApprovalApprovers({ objects: [object], flows: [flow(fields, name)], ...extra })
+      .map(({ severity, rule, path }) => [severity, rule, path]);
+  const at = (i: number) => `flows[0].nodes[1].config.excludeUsersInFields[${i}]`;
+
+  it('is silent on user fields: declared, several, a lookup to users, and the platform\'s own', () => {
+    expect(judge(['engineer', 'reviewers', 'checked_by', 'created_by'])).toEqual([]);
+    expect(judge(undefined)).toEqual([]);
+  });
+
+  it('refuses a field the object does not have, a path into another record included, and offers the nearest', () => {
+    expect(judge(['engineer', 'enginer', 'project.owner'])).toEqual([
+      ['error', APPROVAL_EXCLUDE_FIELD_UNKNOWN, at(1)],
+      ['error', APPROVAL_EXCLUDE_FIELD_UNKNOWN, at(2)],
+    ]);
+    const [finding] = validateApprovalApprovers({ objects: [ORDER], flows: [flow(['enginer'])] });
+    expect(finding!.message).toContain('Did you mean "engineer"?');
+  });
+
+  it('refuses the creator of an external object, which the platform registers and does not store', () => {
+    expect(judge(['created_by'], {}, { ...ORDER, external: { remoteName: 'change_orders' } }))
+      .toEqual([['error', APPROVAL_EXCLUDE_FIELD_UNKNOWN, at(0)]]);
+  });
+
+  it('warns about a field that does not hold users', () => {
+    expect(judge(['title', 'project'])).toEqual([
+      ['warning', APPROVAL_EXCLUDE_FIELD_NOT_A_USER, at(0)],
+      ['warning', APPROVAL_EXCLUDE_FIELD_NOT_A_USER, at(1)],
+    ]);
+  });
+
+  it('knows a field an extension of the object adds', () => {
+    const objectExtensions = [{ extend: 'change_order', fields: { signed_by: { type: 'user', label: 'Signed by' } } }];
+    expect(judge(['signed_by'], { objectExtensions })).toEqual([]);
+    expect(judge(['signed_by'])).toEqual([['error', APPROVAL_EXCLUDE_FIELD_UNKNOWN, at(0)]]);
+  });
+
+  it('does not judge an object the stack does not hold', () => {
+    expect(judge(['anything'], {}, ORDER, 'crm_quote')).toEqual([]);
+  });
+
+  it('refuses at the save door, and lets the warning through', () => {
+    const verdict = (fields: string[]) => runRuntimeAuthoringRules({ type: 'flow', item: flow(fields), context: { objects: [ORDER] } });
+    expect(ruleIdsOf(verdict(['enginer']).errors)).toContain(APPROVAL_EXCLUDE_FIELD_UNKNOWN);
+    expect(ruleIdsOf(verdict(['title']).errors)).not.toContain(APPROVAL_EXCLUDE_FIELD_NOT_A_USER);
+    expect(ruleIdsOf(verdict(['title']).advisories)).toContain(APPROVAL_EXCLUDE_FIELD_NOT_A_USER);
   });
 });

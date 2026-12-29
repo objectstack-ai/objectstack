@@ -301,6 +301,14 @@ describe('platform_admin approver: one slot the platform administrators decide u
     expect(Boolean(decision?.via_override)).toBe(false);
   });
 
+  it('[#46497] a platform administrator the record names cannot approve it; another one can', async () => {
+    const row = await open('named', 'host_review', PLATFORM, { excludeUsersInFields: ['reviewer'] }, { fields: { reviewer: 'u_root' } });
+    expect(row.pending_approvers).toEqual([SLOT]);
+    await expect(svc.decide(row.id, { decision: 'approve' } as any, as('u_root'))).rejects.toThrow(/^FORBIDDEN: 'u_root' is somebody/);
+    await expect(svc.decide(row.id, { decision: 'approve', actorId: SLOT } as any, as('u_root'))).rejects.toThrow(/^FORBIDDEN: 'u_root' is somebody/);
+    expect((await svc.decide(row.id, { decision: 'approve' } as any, as('u_owner_cfg'))).request.status).toBe('approved');
+  });
+
   it('the verified configured owner, who has no grant row, decides it too', async () => {
     const row = await open('owner', 'host_review', PLATFORM);
     expect(await inbox(as('u_owner_cfg'))).toContain(row.id);

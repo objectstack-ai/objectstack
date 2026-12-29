@@ -39,9 +39,9 @@ import type { DatasetScopedStrategyContext, StrategyContext } from './strategies
 /**
  * `(object, field) => the object `field` on `object` declares as its target`,
  * or `undefined` when the host cannot answer. `AnalyticsService` answers it
- * from `AnalyticsServiceConfig.relationshipResolver`, the declared `reference`
- * of a `lookup` / `master_detail` field that `AnalyticsServicePlugin` reads
- * off the data engine's object schema.
+ * from `AnalyticsServiceConfig.relationshipResolver`: the object a
+ * relationship field points at (`referenceTargetOf`), which
+ * `AnalyticsServicePlugin` reads off the data engine's object schema.
  */
 export type HopReference = (object: string, field: string) => string | undefined;
 

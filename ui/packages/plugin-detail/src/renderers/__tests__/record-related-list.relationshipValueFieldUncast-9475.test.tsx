@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * objectui#9475 — `record-related-list.tsx` read `relationshipValueField`
@@ -225,7 +225,7 @@ describe('objectui#9475 — the declaration reaches the read', () => {
     // Liveness first: a file that stopped reading `add` would satisfy the
     // negative below while having deleted the feature.
     expect(source).toMatch(/schema\.add\b/);
-    expect(source).toMatch(/pickLocalized\(schema\.add\.label, language\)/);
+    expect(source).toMatch(/pickLocalized\(add\.label, language\)/);
     // ⭐ The load-bearing NEGATIVE, and it is not per-site: this matcher fires
     // on ANY cast standing between `schema` and `add`, so one of the four
     // creeping back turns it red on its own.

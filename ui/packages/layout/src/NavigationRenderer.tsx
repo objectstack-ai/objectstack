@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -314,6 +314,15 @@ export type NavTargetIconResolver = (target: NavIconTarget) => string | undefine
 export type NavTargetColorResolver = (target: NavIconTarget) => string | undefined;
 
 /**
+ * The palette colour an entry that is not an object's is drawn on, by entry id
+ * (objectstack#46560). The host's own word about entries it supplies itself:
+ * the console's home menu, whose few fixed entries stand among object and app
+ * tiles. An entry it does not name keeps the neutral tile. Keep one identity
+ * across renders: the rows are memoised on it.
+ */
+export type NavEntryTileColors = Readonly<Record<string, string>>;
+
+/**
  * The icon name a navigation entry draws: its own `icon` when it names one,
  * else, for an `object` entry, the icon its object declares
  * ({@link NavTargetIconResolver}), else `undefined`, which
@@ -487,6 +496,13 @@ export interface NavigationRendererProps {
    */
   favoritesPlacement?: 'start' | 'end';
 
+  /**
+   * What the host draws right after the menu's own entries, above a Favorites
+   * section placed at the `end` (objectstack#46560): the console's home lists
+   * the person's apps there. Omitted, nothing is between the two.
+   */
+  afterEntries?: React.ReactNode;
+
   // RETIRED (objectui#12059): `enableReorder` / `onReorder`, drag-to-reorder of
   // the app's menu. A menu's order is authored in Studio and every user sees
   // that order (maintainer ruling on objectui#12059, reversing objectui#11626).
@@ -561,6 +577,8 @@ export interface NavigationRendererProps {
    * {@link NavTargetColorResolver}.
    */
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
 
   // RETIRED (`9c60144b5`): `resolveGroupLabel` / `resolveItemLabel`, the two
   // id-keyed label resolvers. They were unreachable by construction: they sat
@@ -1811,6 +1829,8 @@ interface NavRowProps {
   resolveTargetLabel?: NavTargetLabelResolver;
   resolveTargetIcon?: NavTargetIconResolver;
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
   locale?: string;
   t?: NavigationRendererProps['t'];
   templateContext?: NavTemplateContext;
@@ -2109,10 +2129,30 @@ interface NavItemRendererProps {
   resolveTargetLabel?: NavTargetLabelResolver;
   resolveTargetIcon?: NavTargetIconResolver;
   resolveTargetColor?: NavTargetColorResolver;
+  /** {@link NavEntryTileColors} */
+  entryTileColors?: NavEntryTileColors;
   locale?: string;
   t?: (key: string, options?: any) => string;
   templateContext?: NavTemplateContext;
 }
+
+/**
+ * An entry's count stands at the row's end. A row with an action (pin, the
+ * host's menu) keeps its last 24 px free for it, and where that action shows
+ * only on hover (a pointer that hovers, from 768 px) the free space read as a
+ * gap beside the count. There the count stands in it at rest, and moves over
+ * whenever the action shows: hover, focus in the row, its menu open. It is
+ * offset, not laid out anew, so a long label beside it never reflows. An
+ * icon-mode sidebar pads its rows evenly and keeps no such space, so the count
+ * is not offset there.
+ */
+const ENTRY_BADGE_CLASS = cn(
+  'ms-auto shrink-0 text-[10px] px-1.5 py-0 relative start-0 transition-[inset-inline-start] motion-reduce:transition-none',
+  '[@media(hover:hover)_and_(min-width:768px)]:not-group-data-[collapsible=icon]:group-has-[[data-sidebar=menu-action]:not([data-state=open])]/menu-item:group-[:not(:hover,:focus-within)]/menu-item:start-6',
+);
+
+/** The label gives way to the count beside it: the button itself cuts only its last child. */
+const BADGED_LABEL_CLASS = 'truncate';
 
 function NavigationItemRow({
   item,
@@ -2131,6 +2171,7 @@ function NavigationItemRow({
   resolveTargetLabel,
   resolveTargetIcon,
   resolveTargetColor,
+  entryTileColors,
   locale,
   t: tProp,
   templateContext,
@@ -2215,6 +2256,7 @@ function NavigationItemRow({
       resolveTargetLabel,
       resolveTargetIcon,
       resolveTargetColor,
+      entryTileColors,
       locale,
       t: tProp,
       templateContext,
@@ -2277,9 +2319,9 @@ function NavigationItemRow({
           {...(dragActivator ? dragActivatorProps(dragActivator) : {})}
         >
           <NeutralIconTile glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
-          <span>{actionLabel}</span>
+          <span className={item.badge != null ? BADGED_LABEL_CLASS : undefined}>{actionLabel}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
+            <Badge variant={item.badgeVariant ?? 'default'} className={ENTRY_BADGE_CLASS}>
               {item.badge}
             </Badge>
           )}
@@ -2321,6 +2363,7 @@ function NavigationItemRow({
   const objectTarget: NavIconTarget | null =
     item.type === 'object' && item.objectName ? { kind: 'object', objectName: item.objectName } : null;
   const iconName = objectTarget ? resolveNavItemIcon(item, resolveTargetIcon) : resolveNavKindIcon(item) ?? resolveNavItemIcon(item);
+  const entryColor = entryTileColors?.[item.id];
   const Icon = resolveIcon(iconName);
   const { href, external } = resolveHref(item, basePath, templateContext);
   const isActive = activeNavId !== null && item.id === activeNavId;
@@ -2328,20 +2371,20 @@ function NavigationItemRow({
 
   const content = (
     <>
-      {objectTarget ? (
+      {objectTarget || entryColor ? (
         <ObjectIconTile
           icon={iconName}
           glyph={Icon}
-          color={resolveTargetColor?.(objectTarget)}
+          color={objectTarget ? resolveTargetColor?.(objectTarget) : entryColor}
           size={isMobile ? 'md' : 'sm'}
           className="-mx-0.5"
         />
       ) : (
         <NeutralIconTile icon={iconName} glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
       )}
-      <span>{itemLabel}</span>
+      <span className={item.badge != null ? BADGED_LABEL_CLASS : undefined}>{itemLabel}</span>
       {item.badge != null && (
-        <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
+        <Badge variant={item.badgeVariant ?? 'default'} className={ENTRY_BADGE_CLASS}>
           {item.badge}
         </Badge>
       )}
@@ -2506,11 +2549,13 @@ export function NavigationRenderer({
   favoritesCollapsed = false,
   onFavoritesCollapsedChange,
   favoritesPlacement = 'start',
+  afterEntries,
   pinnedOrder,
   onPinnedReorder,
   resolveTargetLabel,
   resolveTargetIcon,
   resolveTargetColor,
+  entryTileColors,
   locale,
   t: tProp,
   templateContext,
@@ -2576,6 +2621,7 @@ export function NavigationRenderer({
     resolveTargetLabel,
     resolveTargetIcon,
     resolveTargetColor,
+    entryTileColors,
     locale,
     t: tProp,
     templateContext,
@@ -2690,6 +2736,7 @@ export function NavigationRenderer({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          {afterEntries}
           {favoritesBelow}
         </ActiveNavIdContext.Provider>
       </NavMobileSource>
@@ -2757,6 +2804,7 @@ export function NavigationRenderer({
         >
           {fragments}
         </PhoneFirstFrame>
+        {afterEntries}
         {favoritesBelow}
       </ActiveNavIdContext.Provider>
     </NavMobileSource>

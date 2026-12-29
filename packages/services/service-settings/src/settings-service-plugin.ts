@@ -21,7 +21,11 @@ import {
   // [ADR-0131 D9] The organization a caller that names none acts in — the
   // engine's own predicate, answered from the composition's facts.
   resolveGuestOrganization,
+  armBootReadMemo,
   armDefaultOrganizationBootMemo,
+  dropBootReadMemo,
+  isBootReadMemoOn,
+  readOncePerBoot,
   readDefaultOrganizationOncePerBoot,
   type TenancyPostureSource,
   type TenancyServiceResolver,
@@ -99,6 +103,8 @@ import { settingsBuiltinTranslations } from './translations/index.js';
  * only in force once `org-scoping` has registered, so a verdict taken there
  * could be contradicted later in the same boot.
  */
+const ROWS_BOOT_MEMO = 'com.objectstack.service-settings.rows-boot-memo';
+
 const UNWALLED_ONLY_NAMESPACES: ReadonlySet<string> = new Set(['branding']);
 
 /**
@@ -349,6 +355,7 @@ export class SettingsServicePlugin implements Plugin {
       // No engine: no stored secret can be read, so the canonical file stands.
     }
     armDefaultOrganizationBootMemo(ctx, startEngine);
+    armBootReadMemo(ctx, startEngine, { name: ROWS_BOOT_MEMO, objects: ['sys_platform_setting', 'sys_setting'] });
     await settleKeyFileChannel({
       readStoredSecret: startEngine
         ? storedSecretReaderOverEngine(startEngine as unknown as Parameters<typeof storedSecretReaderOverEngine>[0])
@@ -756,6 +763,12 @@ export class SettingsServicePlugin implements Plugin {
           const posture = await this.resolveAdmissionTenancyPosture(ctx);
           return readDefaultOrganizationOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
             () => resolveGuestOrganization(engine, posture), (decision) => decision.kind === 'derived');
+        },
+        // [#46671] And every namespace read of a boot asks the same two tables.
+        bootRows: {
+          on: () => isBootReadMemoOn(engine, ROWS_BOOT_MEMO),
+          read: (key, load) => readOncePerBoot(engine, ROWS_BOOT_MEMO, key, load),
+          drop: () => dropBootReadMemo(engine, ROWS_BOOT_MEMO),
         },
       },
     );

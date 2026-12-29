@@ -65,10 +65,15 @@ vi.mock('../../hooks/usePhoneViewport', () => ({ usePhoneViewport: () => viewpor
 
 import { AppSwitcher } from '../AppSwitcher';
 import { LauncherAppsProvider } from '../../hooks/useLauncherApps';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
-function renderSwitcher(onAppChange = vi.fn(), showNameOnPhone = false) {
+function renderSwitcher(onAppChange = vi.fn(), showNameOnPhone = false, path = '/apps/crm') {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <AppSwitcher activeAppName="crm" onAppChange={onAppChange} showNameOnPhone={showNameOnPhone} />
     </MemoryRouter>,
   );
@@ -139,7 +144,7 @@ describe('the phone app pill opens the app list as a bottom sheet (objectstack#3
     expect(sheet.getByTestId('phone-app-list-empty')).toBeInTheDocument();
   });
 
-  it('a pick switches by the app\'s address and closes the sheet; the current app does not switch', () => {
+  it('a pick switches by the app\'s address and closes the sheet; on its menu page the current app does not switch', () => {
     const onAppChange = renderSwitcher();
     let sheet = openSheet();
     fireEvent.click(sheet.getByTestId('phone-app-row-crm'));
@@ -150,7 +155,13 @@ describe('the phone app pill opens the app list as a bottom sheet (objectstack#3
     expect(screen.queryByTestId('app-switcher-sheet')).toBeNull();
   });
 
-  it('the pill shows the app name only where asked (the three tab pages)', () => {
+  it('from any other page of it, the current app opens its menu page (objectstack#46639)', () => {
+    const onAppChange = renderSwitcher(vi.fn(), false, '/apps/crm/dashboard/pipeline');
+    fireEvent.click(openSheet().getByTestId('phone-app-row-crm'));
+    expect(onAppChange).toHaveBeenCalledWith('crm');
+  });
+
+  it('the pill shows the app name only where asked (the menu page and the inboxes)', () => {
     renderSwitcher(vi.fn(), true);
     expect(screen.getByTestId('app-switcher-phone-name')).toHaveTextContent('CRM');
     cleanup();
@@ -202,11 +213,12 @@ describe('desktop and phone list the same apps in the same order (objectstack#39
     apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
     const desktop = desktopOrder();
     expect(desktop).toEqual(['workbench', 'crm', 'r6_app', 'r6_board', 'setup']);
-    expect(phoneOrder()).toEqual(desktop);
+    // On a phone the workbench is the home, which the bottom bar opens (objectstack#46639).
+    expect(phoneOrder()).toEqual(desktop.slice(1));
   });
 });
 
-describe('the workbench is the first app of the phone list (objectstack#39885)', () => {
+describe('the workbench is the home, not an app of the phone list (objectstack#46639)', () => {
   /** The list's app rows, top to bottom. */
   function rowIds(sheet: ReturnType<typeof openSheet>): Array<string | undefined> {
     return sheet
@@ -214,64 +226,35 @@ describe('the workbench is the first app of the phone list (objectstack#39885)',
       .filter((b) => b.dataset.testid?.startsWith('phone-app-row-'))
       .map((b) => b.dataset.testid);
   }
+  const PRODUCT_ROWS = ['phone-app-row-crm', 'phone-app-row-r6_app', 'phone-app-row-r6_board', 'phone-app-row-setup'];
 
   beforeEach(() => {
-    // Served last on purpose: the list, not the server's order, puts it first.
     apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
   });
 
-  it('from inside another app: the workbench first, then the apps in order', () => {
+  it('it is no row, from an app or from the workbench itself', () => {
     renderSwitcher();
-    const sheet = openSheet();
-    expect(rowIds(sheet)).toEqual([
-      'phone-app-row-workbench',
-      'phone-app-row-crm',
-      'phone-app-row-r6_app',
-      'phone-app-row-r6_board',
-      'phone-app-row-setup',
-    ]);
-  });
-
-  it('a pick opens the workbench by its address', () => {
-    const onAppChange = renderSwitcher();
-    fireEvent.click(openSheet().getByTestId('phone-app-row-workbench'));
-    expect(onAppChange).toHaveBeenCalledWith('com.objectstack.workbench');
-  });
-  it('inside the workbench it is the current app, checked, and not drawn twice', () => {
+    expect(rowIds(openSheet())).toEqual(PRODUCT_ROWS);
+    cleanup();
     render(
       <MemoryRouter>
         <AppSwitcher activeAppName="com.objectstack.workbench" onAppChange={vi.fn()} />
       </MemoryRouter>,
     );
-    const sheet = openSheet();
-    expect(rowIds(sheet)).toEqual([
-      'phone-app-row-workbench',
-      'phone-app-row-crm',
-      'phone-app-row-r6_app',
-      'phone-app-row-r6_board',
-      'phone-app-row-setup',
-    ]);
-    expect(sheet.getByTestId('phone-app-row-workbench')).toHaveAttribute('aria-current', 'true');
+    expect(rowIds(openSheet())).toEqual(PRODUCT_ROWS);
   });
 
-  it('search narrows the workbench row like any other', () => {
+  it('search does not find it', () => {
     renderSwitcher();
     const sheet = openSheet();
     fireEvent.change(sheet.getByTestId('phone-app-list-search'), { target: { value: 'work' } });
-    expect(rowIds(sheet)).toEqual(['phone-app-row-workbench']);
-    fireEvent.change(sheet.getByTestId('phone-app-list-search'), { target: { value: 'board' } });
-    expect(sheet.queryByTestId('phone-app-row-workbench')).toBeNull();
+    expect(sheet.getByTestId('phone-app-list-empty')).toBeInTheDocument();
   });
 
-  it('CONTROL — a list without the workbench is drawn as before', () => {
-    apps = apps.filter((app) => app.name !== 'workbench');
-    renderSwitcher();
-    expect(rowIds(openSheet())[0]).toBe('phone-app-row-crm');
-  });
-  it('a permission set that hides the workbench (`/me/apps`) hides its row too', async () => {
+  it('CONTROL — the list is narrowed by `/me/apps`', async () => {
     const fetcher = vi.fn(
       async (_url: unknown) =>
-        new Response(JSON.stringify({ apps: ['setup', 'crm', 'r6_app', 'r6_board'].map((name) => ({ name })) }), {
+        new Response(JSON.stringify({ apps: ['setup', 'crm', 'r6_app'].map((name) => ({ name })) }), {
           status: 200,
         }),
     );
@@ -289,7 +272,6 @@ describe('the workbench is the first app of the phone list (objectstack#39885)',
     expect(rowIds(openSheet())).toEqual([
       'phone-app-row-crm',
       'phone-app-row-r6_app',
-      'phone-app-row-r6_board',
       'phone-app-row-setup',
     ]);
   });

@@ -92,7 +92,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Credencial de conector",
     pluralLabel: "Credenciais dos conectores",
-    description: "Armazenamento de credenciais de conectores que só aceita gravação e nunca é lido de volta: um registro criptografado para cada referência definida por um administrador. Uma variável de ambiente do servidor com o mesmo nome tem prioridade.",
+    description: "Armazenamento de credenciais de conectores que só aceita gravação e nunca é lido de volta: um registro criptografado para cada referência definida por um administrador. Uma variável de ambiente do servidor com o mesmo nome tem prioridade quando o operador a inclui na lista.",
     fields: {
       ref: {
         label: "Referência da credencial",
@@ -525,6 +525,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "Tem a posição de leitura",
         help: "Sim em uma única execução por mapeamento (aplicativo e nome) e organização: a próxima sincronização começa na posição salva por ela. A limpeza de entradas antigas nunca a exclui."
+      },
+      degraded_reason: {
+        label: "Motivo do estado degradado",
+        help: "Por que a sincronização terminou em `degraded`: quantas linhas ela recusou, quantas linhas recusadas ainda não foram gravadas ou o `paging.nextPath` em que a resposta da fonte não continha nada. Vazio em qualquer outro status e em execuções registradas antes de este campo existir."
       },
       failure_reason: {
         label: "Motivo da falha",

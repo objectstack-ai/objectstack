@@ -219,6 +219,10 @@ const NOT_A_STAND_IN = {
     'would not carry a live ObjectKernel. It also CHECKS nothing — it is provisioning, so there is ' +
     'no conformance whose compile-time half the parameter type could be, and an assertion at a call ' +
     'site would delete no check.',
+  joinAdminOrganization:
+    'same `VerifyStack` handle as provisionRlsProbePersona: it adds a persona to the organization of ' +
+    "that stack's administrator, through the stack's own `add-member` route. `index.ts` does not " +
+    're-export it, and it CHECKS nothing, so an assertion at a call site would delete no check.',
   formatReport: 'formats a `VerifyReport` this package produced; presentation, not conformance.',
   formatRlsReport: 'formats an `RlsReport` this package produced; presentation, not conformance.',
   runReferenceShapeProofs: 'same `VerifyStack` handle as runCrudVerification.',

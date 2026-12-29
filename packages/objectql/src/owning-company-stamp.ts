@@ -53,6 +53,10 @@
  * write asks for a move to another company (`move-record-company.ts` in
  * `@objectstack/core`, [#44086]); so a system write and a move are judged here.
  *
+ * Whether a person REACHES the company they name is not asked here: the
+ * authorization step has refused that before ([#46272], `company-naming-gate.ts`
+ * in `@objectstack/plugin-security`).
+ *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
  * names none, the record's. Where neither names one (an object without the
@@ -68,13 +72,14 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record.
+ * it answers nothing for the next record, and no company is reached by it: a sharing
+ * rule within the record's company counts such a record as one without a company.
  *
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has
- * storage behind it ({@link carriesOwningCompany}). An object of the
- * `ownership: 'business_unit'` tier has no such column. ⛔ A
+ * storage behind it ({@link carriesOwningCompany}). An object with
+ * `ownership: 'org'` or `'none'` has no such column. ⛔ A
  * field of an app's own named `owning_business_unit_id` is another fact (it may
  * be a department) and is neither written nor judged here. A kernel with no
  * `sys_business_unit` derives nothing.
@@ -84,13 +89,15 @@
  * The system's, pinned to the write's organization and inside the write's
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
- * reference check, before anything is stored. The record scope `company`
- * and a default visibility that says "own company" decide access by the mark, and
- * so does a row rule or a sharing rule whose condition names the column.
+ * reference check, before anything is stored. The record scope `company`, a default
+ * visibility that says "own company", a sharing rule that shares within the record's
+ * company (`sharedWith.withinRecordCompany`, plugin-sharing), and a row rule or a
+ * sharing rule whose condition names the column decide access by the mark.
  */
 
 import {
   OWNING_COMPANY_UNIT_FIELDS,
+  currentInboundRequest,
   isActionBodyElevation,
   judgeOwningCompanies,
   resolveOwningCompanies,
@@ -110,7 +117,7 @@ import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
 import type { ObjectQL } from './engine.js';
 import { isCompanySource } from './owning-company-declaration.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
-import { trioCommitQueueOf } from './unit-detach.js';
+import { trioCommitQueueOf, type UnitSettlement } from './unit-detach.js';
 import { ValidationError, buildFieldError, type ValidationMessageContext } from './validation/record-validator.js';
 
 const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
@@ -126,8 +133,24 @@ type Row = Record<string, unknown>;
 export interface OwningCompanyHost {
   getObject(name: string): unknown;
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
-  /** The transaction the write runs in, where it has one: its inserts share what they read. */
+  /** What the write shares its reads with: {@link openTransactionOf}. */
   readonly transaction?: object;
+}
+
+/** Per inbound request, what stands for each engine it writes through. One engine's rows never answer another's. */
+const enginesOfRequest = new WeakMap<object, WeakMap<ObjectQL, object>>();
+/** Everything {@link engineInRequest} has answered, to tell it from a transaction. */
+const requestKeys = new WeakSet<object>();
+
+/** What `engine` keeps its reads under for the inbound request that runs, or `undefined` outside one. */
+function engineInRequest(engine: ObjectQL): object | undefined {
+  const request = currentInboundRequest();
+  if (!request) return undefined;
+  let engines = enginesOfRequest.get(request);
+  if (!engines) { engines = new WeakMap(); enginesOfRequest.set(request, engines); }
+  let key = engines.get(engine);
+  if (!key) { key = {}; engines.set(engine, key); requestKeys.add(key); }
+  return key;
 }
 
 /**
@@ -137,12 +160,16 @@ export interface OwningCompanyHost {
  * function: the SQL driver's is. None inside a savepoint (`runInSavepoint`): a
  * rollback to it takes back rows that a read in it has seen, so nothing read
  * there is kept.
+ *
+ * With no transaction open it stands for this engine in the inbound request the
+ * write is part of, if any: see "One request reads the units once".
  */
 export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
   const ambient = engine['txStore'].getStore() as { transaction?: unknown; savepoint?: boolean } | undefined;
   if (ambient?.savepoint) return undefined;
   const named: unknown = context?.transaction;
   const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
+  if (handle === undefined) return engineInRequest(engine);
   if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
   return engine['openedUnits'].get(handle) ?? trioCommitQueueOf(handle) ?? handle;
 }
@@ -160,9 +187,10 @@ export function carriesOwningCompany(schema: unknown): boolean {
 }
 
 /**
- * May this caller name the company of a record it creates? Anyone who may create
- * it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a company
- * no more than an owner, so the create-side read-only strip keeps the column.
+ * May this caller name a company on a record it creates at all? Anyone who may
+ * create it, but the guest (ADR-0138 D1): an anonymous caller assigns nobody, a
+ * company no more than an owner, so the create-side read-only strip keeps the
+ * column. WHICH company is the authorization step's (module header).
  */
 export function callerMayNameOwningCompany(schema: unknown, context: ExecutionContext | undefined): boolean {
   const guest = context?.principalKind === 'guest' && !context.userId;
@@ -234,14 +262,39 @@ interface ReadRows {
  * ({@link droppingOwningCompanyReads}). While such a write runs, nothing is kept
  * or answered from here: its hooks run before and after the row changes. A
  * change another process commits meanwhile is seen by the next transaction.
+ *
+ * ## One request reads the units once
+ *
+ * [#46524] The steps of a flow are writes of one inbound request, each on its
+ * own, and each asks which companies the organization has. So where no
+ * transaction is open the UNITS, and nothing else, are kept by the request
+ * (`currentInboundRequest`), and served while a fresh read would agree:
+ *
+ * - to the engine that read them, and to no other the request writes through;
+ * - until a write of a unit starts, by this request or another. While one runs,
+ *   or in a unit of work that has not ended, nothing is kept or answered: at
+ *   the commit or the rollback they are read again;
+ * - for {@link MAX_KEPT_MS} at most, for a change another process commits. After
+ *   a write whose end is not told, nothing is kept for as long: one in a
+ *   transaction this engine did not open, or a raw command in an
+ *   `engine.transaction`.
+ *
+ * A transaction is never answered from what the request read, nor the request
+ * from what a transaction did.
  */
-const readsOfTransaction = new WeakMap<object, Map<string, { version: number; rows: ReadRows }>>();
+const readsOfTransaction = new WeakMap<object, Map<string, { version: number; readAt: number; rows: ReadRows }>>();
+/** The longest a request is answered from a read of its own. */
+const MAX_KEPT_MS = 30_000;
 /**
  * Per object, by its stored name, or `''` for a write of nobody knows what: how
  * many writes have ended, and how many are running. Only a name the registry
- * resolves gets an entry, and it resolves an object by two names at most.
+ * resolves gets an entry, and it resolves an object by two names at most. The
+ * rest is known of the units and of `''` alone: how many of the ended writes sit
+ * in a unit of work that is still open, and until when a write with an unknown
+ * end may still land.
  */
-const writesOf = new Map<string, { ended: number; running: number }>();
+interface Writes { ended: number; running: number; open: number; unsureUntil: number }
+const writesOf = new Map<string, Writes>();
 
 /** Which state of `object` a read sees, or `undefined` while a write of it runs. */
 function versionOf(object: string): number | undefined {
@@ -250,21 +303,45 @@ function versionOf(object: string): number | undefined {
   return own?.running || raw?.running ? undefined : (own?.ended ?? 0) + (raw?.ended ?? 0);
 }
 
+/** {@link versionOf} for a read outside every transaction: it sees a write once the write's unit of work has ended. */
+function committedVersionOf(object: string, now: number): number | undefined {
+  let version = 0;
+  for (const writes of [writesOf.get(object), writesOf.get('')]) {
+    if (!writes) continue;
+    if (writes.running > 0 || writes.open > 0 || now < writes.unsureUntil) return undefined;
+    version += writes.ended;
+  }
+  return version;
+}
+
 /**
  * Run a write of `object`, a name the registry resolves, or with none a write
  * that may touch any (a raw command, a restore, an unknown name), and drop what
- * the open transactions have read of it.
+ * the open transactions and requests have read of it. `whenUnitEnds` is the
+ * engine's `runWhenOpenUnitSettles` for that write.
  */
-export async function droppingOwningCompanyReads<T>(object: string | undefined, write: () => Promise<T>): Promise<T> {
+export async function droppingOwningCompanyReads<T>(
+  object: string | undefined,
+  write: () => Promise<T>,
+  whenUnitEnds: (ended: (outcome: UnitSettlement) => void) => void,
+): Promise<T> {
   const key = object ?? '';
   let writes = writesOf.get(key);
-  if (!writes) { writes = { ended: 0, running: 0 }; writesOf.set(key, writes); }
-  writes.running += 1;
+  if (!writes) { writes = { ended: 0, running: 0, open: 0, unsureUntil: 0 }; writesOf.set(key, writes); }
+  const counted = writes;
+  counted.running += 1;
   try {
     return await write();
   } finally {
-    writes.running -= 1;
-    writes.ended += 1;
+    counted.running -= 1;
+    counted.ended += 1;
+    if (object === undefined || object === UNIT_OBJECT) {
+      counted.open += 1;
+      whenUnitEnds((outcome) => {
+        counted.open -= 1;
+        if (outcome === 'unknown') counted.unsureUntil = performance.now() + MAX_KEPT_MS;
+      });
+    }
   }
 }
 
@@ -287,8 +364,8 @@ export class OrganizationReads implements OwningCompanyReader {
   }
 
   /**
-   * What is already read of `object`: the transaction's, where it has one, else
-   * this write's own. `field` is the column asked for, and `''` stands for the
+   * What is already read of `object`: the transaction's, or of the units the
+   * request's, where it has one, else this write's own. `field` is the column asked for, and `''` stands for the
    * columns of a unit: a row read for one of them does not answer for another.
    */
   private rowsOf(object: string, field: string): ReadRows {
@@ -297,13 +374,16 @@ export class OrganizationReads implements OwningCompanyReader {
     if (rows) return rows;
     rows = { byId: new Map() };
     const { transaction } = this.host;
-    const version = versionOf(StorageNameMapping.resolveTableName(this.host.getObject(object) as never));
+    const readAt = performance.now();
+    const name = StorageNameMapping.resolveTableName(this.host.getObject(object) as never);
+    const ofRequest = transaction !== undefined && requestKeys.has(transaction);
+    const version = !ofRequest ? versionOf(name) : object === UNIT_OBJECT ? committedVersionOf(name, readAt) : undefined;
     if (transaction !== undefined && version !== undefined) {
       let kept = readsOfTransaction.get(transaction);
       if (!kept) { kept = new Map(); readsOfTransaction.set(transaction, kept); }
       const earlier = kept.get(key);
-      if (earlier?.version === version) rows = earlier.rows;
-      else kept.set(key, { version, rows });
+      if (earlier?.version === version && (!ofRequest || readAt - earlier.readAt < MAX_KEPT_MS)) rows = earlier.rows;
+      else kept.set(key, { version, readAt, rows });
     }
     this.held.set(key, rows);
     return rows;

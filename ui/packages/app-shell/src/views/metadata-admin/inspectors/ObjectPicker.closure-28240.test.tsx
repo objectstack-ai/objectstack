@@ -7,8 +7,8 @@
  * dependencies, a record trigger's object picker, and a showcase object the
  * publish gate would refuse after the save.
  *
- * The closure is computed by the real `@objectstack/lint` functions the gate
- * runs (`resolvePackageClosure`, `narrowObjectsToPackageClosure`); only the
+ * The closure is computed by the real functions the gate runs
+ * (`packageDependencyClosure`, `narrowObjectsToPackageClosure`); only the
  * two reads are doubled — the object list and `GET /api/v1/packages`.
  */
 
@@ -40,7 +40,9 @@ const h = vi.hoisted(() => {
 
 vi.mock('../useMetadata', () => ({ useMetadataClient: () => h.client }));
 
-import { ObjectPicker } from './ObjectPicker';
+import { ObjectPicker, type ObjectPickerProps } from './ObjectPicker';
+import { FieldTargetPackageContext } from './objectPickerClosure';
+import { loadPackageObjectClosure } from './objectPickerClosure';
 import { t, tFormat } from '../i18n';
 // The picker imports the lint module lazily; warmed here so its first load is
 // paid at import, not inside a test's bounded wait.
@@ -52,6 +54,8 @@ import '@objectstack/metadata-core';
 let deps: Record<string, string> = {};
 let packagesOk = true;
 let ownWritable = true;
+/** The other verdicts the acme package's row serves beside `writable`. */
+let ownVerdicts: Record<string, unknown> = {};
 /** The bodies the package edit door was sent. */
 const patched: Array<Record<string, unknown>> = [];
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -67,7 +71,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   const body = {
     success: true,
     data: [
-      { manifest: { id: OWN, name: 'Acme Custom', version: '0.1.0', dependencies: deps }, writable: ownWritable },
+      { manifest: { id: OWN, name: 'Acme Custom', version: '0.1.0', dependencies: deps }, writable: ownWritable, ...ownVerdicts },
       { manifest: { id: SHOWCASE, name: 'Showcase', version: '1.0.0' }, writable: false },
       { manifest: { id: CRM, name: 'Acme CRM', version: '7.1.0' }, writable: false },
     ],
@@ -79,6 +83,7 @@ beforeEach(() => {
   deps = {};
   packagesOk = true;
   ownWritable = true;
+  ownVerdicts = {};
   patched.length = 0;
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
@@ -93,13 +98,13 @@ const served = (names: Record<string, string>) => ({
   en: { app: { packages: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name }])) } },
 });
 
-function renderPicker(names: Record<string, string> = {}) {
+function renderPicker(names: Record<string, string> = {}, props: Partial<ObjectPickerProps> = {}) {
   const onCommit = vi.fn();
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false, resources: served(names) }}>
       <MemoryRouter initialEntries={[`/studio/${OWN}/automations`]}>
         <Routes>
-          <Route path="/studio/:packageId/:tab" element={<ObjectPicker label="Object" value="" onCommit={onCommit} />} />
+          <Route path="/studio/:packageId/:tab" element={<ObjectPicker label="Object" value="" onCommit={onCommit} {...props} />} />
         </Routes>
       </MemoryRouter>
     </I18nProvider>,
@@ -169,6 +174,49 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     });
     await waitFor(() => expect(option('showcase_task')).not.toBeNull());
     expect(option('showcase_task')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('[objectstack#46731] on an installed app\'s page, a field\'s target is judged by the package the field is written into', async () => {
+    const onCommit = vi.fn();
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false, resources: served({}) }}>
+        <MemoryRouter initialEntries={[`/studio/${SHOWCASE}/data`]}>
+          <FieldTargetPackageContext.Provider value={OWN}>
+            <Routes>
+              <Route
+                path="/studio/:packageId/:tab"
+                element={
+                  <>
+                    <ObjectPicker label="Target" value="" onCommit={onCommit} fieldTarget />
+                    <ObjectPicker label="Other" value="" onCommit={onCommit} />
+                  </>
+                }
+              />
+            </Routes>
+          </FieldTargetPackageContext.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    // The page's app can declare nothing; the package the field goes into can.
+    const target = screen.getByRole('combobox', { name: 'Target' });
+    await openAndSettle(target);
+    await userEvent.type(target, 'customer');
+    await waitFor(() => expect(document.querySelector(`[data-outside-declare="${CRM}"]`)).not.toBeNull());
+    expect(document.querySelector('[data-outside-reason]')).toHaveTextContent('Acme Custom can use only its own objects');
+    deps = { [CRM]: '^7.0.0' };
+    act(() => {
+      window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
+    });
+    await waitFor(() => expect(option('crm_customer')).not.toHaveAttribute('aria-disabled'));
+    await userEvent.click(option('crm_customer') as HTMLElement);
+    expect(onCommit).toHaveBeenCalledWith('crm_customer');
+
+    // Every other reference on the page is the app's own.
+    const other = screen.getByRole('combobox', { name: 'Other' });
+    await userEvent.click(other);
+    await userEvent.type(other, 'customer');
+    await waitFor(() => expect(option('crm_customer')).toHaveAttribute('aria-disabled', 'true'));
+    expect(document.querySelector('[data-outside-declare]')).toBeNull();
   });
 
   it('platform objects stay pickable without any declared dependency', async () => {
@@ -282,5 +330,113 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     await waitFor(() => expect(option('showcase_task')).not.toBeNull());
     expect(option('showcase_task')).not.toHaveAttribute('aria-disabled');
     expect(document.querySelector('[data-outside-toggle]')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#46631 — a package the platform keeps fixed (the organization
+ * customization package) can declare no dependency. The rule is read off its
+ * served row, so the package here has an ordinary id.
+ */
+describe('ObjectPicker — a package whose manifest the platform keeps fixed (objectstack#46631)', () => {
+  const FIXED = { disableable: false, uninstallable: false };
+  const EXTENDS = { admittedTypes: ['position', 'permission', 'view', 'object_extension'] };
+
+  const openOutside = async () => {
+    await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());
+    await userEvent.click(document.querySelector('[data-outside-toggle]') as HTMLElement);
+  };
+
+  it('a field may point at an installed app\'s object: offered with no dependency, and committed', async () => {
+    ownVerdicts = { ...FIXED, ...EXTENDS };
+    const { input, onCommit } = renderPicker({}, { fieldTarget: true, objectsOnly: true });
+    await openAndSettle(input);
+    // Asked after the picker asked, so the picker's own closure has answered too.
+    await act(async () => void (await loadPackageObjectClosure(OWN)));
+    await waitFor(() => expect(pickable()).toEqual(['acme_invoice', 'crm_customer', 'showcase_expense_report', 'overlay_note', 'showcase_task']));
+    expect(document.querySelector('[data-outside-toggle]')).toBeNull();
+    await userEvent.click(option('crm_customer') as HTMLElement);
+    expect(onCommit).toHaveBeenCalledWith('crm_customer');
+  });
+
+  it('any other reference there stays narrowed, says why, and offers no dependency to declare', async () => {
+    ownVerdicts = { ...FIXED, ...EXTENDS };
+    const { input } = renderPicker();
+    await openAndSettle(input);
+    await openOutside();
+    expect(option('crm_customer')).toHaveAttribute('aria-disabled', 'true');
+    expect(option('crm_customer')?.querySelector('[data-outside-from]')).toHaveTextContent('Acme CRM');
+    expect(document.querySelector('[data-outside-declare]')).toBeNull();
+    expect(document.querySelector('[data-outside-reason]')?.textContent).toBe(
+      tFormat('engine.inspector.objectPicker.outsideReasonFixed', 'en-US', { package: 'Acme Custom' }),
+    );
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an ordinary package', { disableable: true, uninstallable: true }],
+    ['an ordinary package that takes the same types', { disableable: true, uninstallable: true, ...EXTENDS }],
+    ['a row that serves no such verdict', { ...EXTENDS }],
+  ])('CONTROL: a field in %s still needs the dependency, and is offered the door', async (_name, verdicts) => {
+    ownVerdicts = verdicts;
+    const { input } = renderPicker({}, { fieldTarget: true, objectsOnly: true });
+    await openAndSettle(input);
+    await openOutside();
+    expect(option('crm_customer')).toHaveAttribute('aria-disabled', 'true');
+    expect(document.querySelector(`[data-outside-declare="${CRM}"]`)).not.toBeNull();
+    expect(document.querySelector('[data-outside-reason]')?.textContent).toBe(
+      tFormat('engine.inspector.objectPicker.outsideReason', 'en-US', { package: 'Acme Custom' }),
+    );
+  });
+
+  it('the types it takes do not matter: the gate asks no field of such a package for a dependency (objectstack#46731)', async () => {
+    ownVerdicts = { ...FIXED, admittedTypes: ['object', 'object_extension'] };
+    const { input } = renderPicker({}, { fieldTarget: true, objectsOnly: true });
+    await openAndSettle(input);
+    await waitFor(() => expect(option('crm_customer')).not.toHaveAttribute('aria-disabled'));
+    expect(document.querySelector('[data-outside-toggle]')).toBeNull();
+  });
+});
+
+describe('loadPackageObjectClosure asks the gate\'s own rule about a field\'s target (objectstack#46731)', () => {
+  const asked = [
+    { name: 'crm_customer', isSystem: false, packageId: CRM },
+    { name: 'sys_user', isSystem: true, packageId: 'com.objectstack.platform' },
+    { name: 'overlay_note', isSystem: false },
+  ];
+  const targets = async (verdicts: Record<string, unknown>) => {
+    ownVerdicts = verdicts;
+    const lint = await import('@objectstack/lint');
+    const ask = vi.fn(lint.fieldTargetsOutsideClosure);
+    const closure = await loadPackageObjectClosure(OWN, { loadLint: async () => ({ ...lint, fieldTargetsOutsideClosure: ask }) });
+    const names = [...(closure?.admittedNames(asked, true) ?? [])];
+    expect(ask).toHaveBeenCalledTimes(1);
+    return names;
+  };
+
+  it('a package that can declare a dependency: an undeclared package\'s object is left out', async () => {
+    expect(await targets({ disableable: true, uninstallable: true })).toEqual(['sys_user', 'overlay_note']);
+  });
+
+  it('a package the platform keeps fixed: every object is offered', async () => {
+    expect(await targets({ disableable: false, uninstallable: false })).toEqual(['crm_customer', 'sys_user', 'overlay_note']);
+  });
+
+  it('an App\'s customization package reaches the packages the App brings, as at the gate', async () => {
+    const APP = 'com.acme.suite', MODULE = 'com.acme.suite.repairs', PAIR = 'com.acme.suite.custom';
+    const row = (id: string, manifest: Record<string, unknown>) => ({ id, name: id, writable: id === PAIR, manifest: { id, version: '1.0.0', ...manifest } });
+    const rows = [
+      row(APP, { type: 'app', namespace: 'suite' }),
+      row(MODULE, { type: 'module', namespace: 'suite', dependencies: { [APP]: '*' } }),
+      row(PAIR, { type: 'app', dependencies: { [APP]: '*' } }),
+      row(CRM, { type: 'app', namespace: 'crm' }),
+    ];
+    const closure = await loadPackageObjectClosure(PAIR, { fetchManifests: async () => new Map(rows.map((r) => [r.id, r])) });
+    const objects = [
+      { name: 'suite_repair', isSystem: false, packageId: MODULE },
+      { name: 'suite_site', isSystem: false, packageId: APP },
+      { name: 'crm_customer', isSystem: false, packageId: CRM },
+    ];
+    expect([...closure!.admittedNames(objects, true)]).toEqual(['suite_repair', 'suite_site']);
+    expect([...closure!.admittedNames(objects)]).toEqual(['suite_repair', 'suite_site']);
   });
 });

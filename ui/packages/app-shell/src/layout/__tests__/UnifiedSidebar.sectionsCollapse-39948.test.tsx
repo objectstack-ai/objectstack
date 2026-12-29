@@ -127,6 +127,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';
@@ -238,7 +239,7 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
     expect(favoritesButton()).toHaveAttribute('aria-expanded', 'false');
     expect(recentButton()).toHaveAttribute('aria-expanded', 'true');
     expect(within(group(recentButton())).getByRole('link', { name: /Jane Doe/ })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)!)).toEqual([{ favorites: false, recent: true }]);
+    expect(JSON.parse(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)!)).toEqual([{ favorites: false, recent: true, apps: true }]);
   });
 });
 

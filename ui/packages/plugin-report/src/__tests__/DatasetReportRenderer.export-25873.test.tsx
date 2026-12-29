@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -209,6 +209,18 @@ describe('report export control (exportOptions, #25873)', () => {
     expect(downloads[0].blob.type).toContain('text/csv');
   });
 
+  it('a total that cannot be added up says why in the file, which has no hint to hover (objectstack#39768)', async () => {
+    renderReport(SUMMARY, {
+      result: { ...SUMMARY_RESULT, totals: [{ dimensions: [], rows: [{ amount: null, n: 6 }], notAdded: { amount: 'currency' } }] },
+    });
+    await screen.findByTestId('dataset-report-total-row');
+    await openMenu();
+    fireEvent.click(await screen.findByTestId('report-export-csv'));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const csv = parseCsv(await blobText(downloads[0].blob));
+    expect(csv.at(-1)).toEqual(['Total', '— (Not added up: different currencies)', '6']);
+  });
+
   it('CSV of a two-level summary is the drawn grouped table: headers, inner rows, subtotals, total', async () => {
     // objectstack-ai/objectstack#27975 — the export writes the grouped face cell for cell.
     renderReport(
@@ -236,6 +248,33 @@ describe('report export control (exportOptions, #25873)', () => {
     const csv = parseCsv(await blobText(downloads[0].blob));
     expect(csv).toEqual(drawnTable());
     expect(csv.map((row) => row[0])).toEqual(['owner', 'Amy Chen', '', '', 'Subtotal', 'Zoe Admin', '', 'Subtotal', 'Total']);
+  });
+
+  it('CSV of a two-level summary with `hideSubtotals` is one line for each combination, and the total', async () => {
+    // objectstack-ai/objectstack#46774.
+    renderReport(
+      { ...SUMMARY, rows: ['owner', 'stage'], values: ['amount'], hideSubtotals: true },
+      {
+        result: {
+          rows: [
+            { owner: 'Amy Chen', stage: 'Prospecting', amount: 1200 },
+            { owner: 'Amy Chen', stage: 'Proposal', amount: 300 },
+          ],
+          object: OBJECT,
+          totals: [{ dimensions: [], rows: [{ amount: 1500 }] }],
+        },
+      },
+    );
+    await screen.findByTestId('dataset-report-total-row');
+    await openMenu();
+    fireEvent.click(await screen.findByTestId('report-export-csv'));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+
+    const csv = parseCsv(await blobText(downloads[0].blob));
+    expect(csv).toEqual(drawnTable());
+    expect(csv.map((row) => row.slice(0, 2))).toEqual([
+      ['owner', 'stage'], ['Amy Chen', 'Prospecting'], ['Amy Chen', 'Proposal'], ['Total', ''],
+    ]);
   });
 
   it('absent formats offers both CSV and XLSX', async () => {

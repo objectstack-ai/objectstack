@@ -143,7 +143,7 @@ import { FLOW_TRIGGER_KINDS, type FlowTriggerKind } from '@objectstack/spec/auto
 // `validate_expression`'s `variables` takes at a flow condition, so a flow's
 // own `variables` array is handed over as it stands and judged by the spec's
 // own refusals, never a second hand-written shape.
-import { FlowVariableSchema } from '@objectstack/spec/automation';
+import { FlowRefusedWritesSchema, FlowVariableSchema } from '@objectstack/spec/automation';
 import {
   METADATA_UNAVAILABLE_CODE,
   metadataPartialListingSentence,
@@ -706,9 +706,11 @@ export interface RegisterObjectToolsOptions {
 export interface McpActionParamSummary {
   name: string;
   /**
-   * The JSON type of the value to send. `'object'` is only ever a flow input:
-   * a flow action that declares no params lists its flow's inputs. What an
-   * array or an object holds is not described.
+   * The JSON type of the value to send, for a declared param and for an input
+   * of a flow whose action declares no params alike. Where the word leaves
+   * something unsaid that the param's type settles (a list of record ids, an
+   * object with lat and lng), `description` ends with it; what any other array
+   * or object holds is not described.
    */
   type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
@@ -880,6 +882,7 @@ export interface McpActionBridge {
    * and a `screen`, submitting that screen's field values as `values`.
    * `screenNodeId` names the screen they answer (`screen.nodeId`): the host
    * refuses them, and moves nothing, when the run is on another one.
+   * `screenVisitId` names the one showing of it (`screen.visitId`), the same way.
    *
    * The host admits the call only where `runAction` would admit starting the
    * same flow on the same record for this caller. That means the run was
@@ -900,7 +903,7 @@ export interface McpActionBridge {
    */
   resumeRun?(
     runId: string,
-    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string; screenVisitId?: string } & AIActionConfirmation,
     door?: McpActionCallDoor,
     facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
@@ -1703,6 +1706,44 @@ function flowFailureRelaySentence(details: unknown, userMessage: string | undefi
   return usable(run.errorMessage)
     ?? usable(userMessage)
     ?? (inner && typeof inner === 'object' && typeof inner.code === 'string' ? usable(inner.message) : undefined);
+}
+
+/**
+ * The lead of the plain sentence a flow run's answer carries when the run
+ * succeeded and records its steps were given were refused. Exported for the
+ * pin; not on the package entry.
+ */
+export const REFUSED_WRITES_RELAY_LEAD =
+  'Tell the user this: the action ran, but not every record was saved. ';
+
+/**
+ * `run_action`'s and `resume_run`'s answer: the bridge's value as JSON, and,
+ * where the flow run in it reports refused records
+ * (`AutomationResult.refusedWrites`), a second text block that says so.
+ *
+ * The run succeeded, so `ok` and `success` are true and a model that reads no
+ * further tells the user it is done. `content[0]` stays the value byte for
+ * byte, as for a failed run ({@link flowFailureRelaySentence}). One line per
+ * object; the reason is the text marked for the user where there is one, else
+ * the refusal's own, and it stands last because it is data. An entry off the
+ * declared shape adds no line, so an action's own return value under this name
+ * is not read as one. The lead says what to do with it, so the tool
+ * descriptions, whose size is bounded, do not.
+ */
+function actionResult(value: unknown) {
+  const answer = textResult(value);
+  const run = (value as { result?: { refusedWrites?: unknown } | null } | null | undefined)?.result;
+  const entries = run && typeof run === 'object' && Array.isArray(run.refusedWrites) ? run.refusedWrites : [];
+  const lines = entries.flatMap((raw) => {
+    const parsed = FlowRefusedWritesSchema.safeParse(raw);
+    if (!parsed.success) return [];
+    const { object, total, refused, first } = parsed.data;
+    const reason = first && [first.userMessage, first.message].find((text) => text !== undefined && text.trim() !== '');
+    return [`${object}: ${refused} of ${total} refused.${reason ? ` ${refused === 1 ? 'Reason' : 'First reason'}: ${reason}` : ''}`];
+  });
+  return lines.length === 0
+    ? answer
+    : { content: [...answer.content, { type: 'text' as const, text: `${REFUSED_WRITES_RELAY_LEAD}${lines.join('\n')}` }] };
 }
 
 /**
@@ -3317,9 +3358,15 @@ function jsonText(value: unknown): string {
  * and the unprovisioned-anchor warning. A bare name's null guard and a root
  * the run does not bind are `os validate`'s whole-flow judgments, over the
  * flow's variables, node ids and entrances; that door does not give them, and
- * neither does the tool. The door does warn on a bare read of a name a flow
- * variable shares with a field, but the tool is never handed the flow's
- * variables, so it cannot give that warning.
+ * neither does the tool. The door also warns on a bare read of a name a flow
+ * variable shares with a field; [#33176] the tool gives that warning when it
+ * is handed the flow's `variables`.
+ *
+ * [#46630] The save runs more rules beside that walk, and some judge the
+ * expression: a choice field compared with an option's label is refused, a
+ * date-equality start condition is warned about. The same entry asks every
+ * rule the save runs for that write, from the save's own registry, so the
+ * tool names none of them here.
  */
 const VALIDATE_SITE_MAP: Record<
   string,
@@ -3377,10 +3424,15 @@ const VALIDATE_SITE_MAP: Record<
   template: { role: 'template', scope: 'record', slot: TemplateExpressionInputSchema },
 };
 
-/** [#32872] A gate pass's finding, as the tool answers it: the source it reads and the gate's sentence. */
+/**
+ * [#32872] A gate pass's finding, as the tool answers it: the source it reads
+ * and the gate's sentence, and [#46630] as `code` the rule id the save reports
+ * it under, where it has one of its own.
+ */
 interface GatePassFinding {
   source: string;
   message: string;
+  code?: string;
 }
 
 const NO_GATE_PASS_FINDINGS: { errors: GatePassFinding[]; warnings: GatePassFinding[] } = { errors: [], warnings: [] };
@@ -3463,8 +3515,8 @@ async function gatePassFindings(
   });
   const errors: GatePassFinding[] = [];
   const warnings: GatePassFinding[] = [];
-  for (const { severity: level, source, message } of findings) {
-    (level === 'warning' ? warnings : errors).push({ source, message });
+  for (const { severity: level, source, message, rule } of findings) {
+    (level === 'warning' ? warnings : errors).push({ source, message, ...(rule ? { code: rule } : {}) });
   }
   return { errors, warnings };
 }
@@ -4248,7 +4300,9 @@ export function registerFederationTools(
         'read-only unless writable is true (which also needs the datasource to allow writes), and maps the ' +
         'remote types to field types. A navigation becomes a lookup only when its target is already imported, ' +
         'so import targets first; the result\'s review lists lossy columns, navigations left out, columns whose ' +
-        'digits a field cannot declare, and the digits an import over an existing object narrows. ' +
+        'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
+        'key column is saved as the field id; the review says so where the column has another name, or why ' +
+        'no column could be and what to do. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {
@@ -4573,8 +4627,8 @@ export function registerObjectTools(
               .string()
               .optional()
               .describe(
-                'site flow_condition only: the flow\'s start condition, when the expression is an edge or `decision` ' +
-                'branch condition after it. Omit it for the start condition itself.',
+                'site flow_condition only: for an edge or `decision` condition, the flow\'s start condition (`\'true\'` ' +
+                'if none). Omitted: judged as the start condition and as one after it.',
               ),
             // [#33176] The third fact the gate reads off the flow.
             variables: z
@@ -5812,7 +5866,7 @@ export function registerActionTools(
           : facts
             ? await bridge.runAction(actionName, request, undefined, facts)
             : await bridge.runAction(actionName, request);
-        return textResult(result);
+        return actionResult(result);
       } catch (err) {
         return landedWriteResultOrError(
           err,
@@ -5841,7 +5895,7 @@ export function registerActionTools(
       {
         description:
           'Continue a flow run that run_action (or an earlier resume_run) answered with result.status ' +
-          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId. The result ' +
+          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId and screenVisitId. The result ' +
           'has run_action\'s shape: the run completes, or pauses on its next screen. Only the user whose call ' +
           'started the run can resume it, gated as run_action is: for an action declared ' +
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
@@ -5869,6 +5923,7 @@ export function registerActionTools(
               screen: 'screenNodeId',
               screenId: 'screenNodeId',
               nodeId: 'screenNodeId',
+              visitId: 'screenVisitId',
             },
           },
           {
@@ -5891,6 +5946,11 @@ export function registerActionTools(
                 + 'screen the call is refused and nothing is submitted. Without it the values go to whichever '
                 + 'screen the run is on.',
               ),
+            screenVisitId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe('The screen.visitId of that screen, when it has one. Always send it too: two screens can share a nodeId.'),
             // [#34209] No confirmation member, as on `run_action`: a call
             // carrying it is refused with the same prescription.
           },
@@ -5900,14 +5960,18 @@ export function registerActionTools(
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async (args, extra) => {
-        const { runId, values, screenNodeId } = args;
+        const { runId, values, screenNodeId, screenVisitId } = args;
         if (!runId || typeof runId !== 'string') {
           return errorResult('runId is required');
         }
         try {
           // [#34209] `values` and the screen they answer: the retired confirmation member is refused
           // at the closed input, as on `run_action`.
-          const request = { values, ...(screenNodeId !== undefined ? { screenNodeId } : {}) };
+          const request = {
+            values,
+            ...(screenNodeId !== undefined ? { screenNodeId } : {}),
+            ...(screenVisitId !== undefined ? { screenVisitId } : {}),
+          };
           // [#33712] As `run_action`: asked in place where the client can be.
           // [#34325] And the same door facts for a no-service refusal.
           const { door, facts } = actionCallDoorFor(server, extra);
@@ -5916,7 +5980,7 @@ export function registerActionTools(
             : facts
               ? await resumeRun(runId, request, undefined, facts)
               : await resumeRun(runId, request);
-          return textResult(result);
+          return actionResult(result);
         } catch (err) {
           return errorResultFromThrown(err, `resume_run ${runId}`, undefined, faultLogger);
         }

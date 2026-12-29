@@ -274,6 +274,20 @@ const zh = {
           unread: '应用已安装，但没能读取它开放了哪些不用登录就能访问的地址，它可能开放了一些。能读取后，应用的市场页面会列出这些地址；原因见服务器日志。',
           pending: '应用已安装，但现在还不知道它开放了哪些不用登录就能访问的地址，它可能开放了一些。应用启动后，它的市场页面会列出这些地址。',
         },
+        closedSets: {
+          done: '更新后不授予任何权限的权限集',
+          pending: '更新后将不授予任何权限的权限集',
+          set: '{{set}}：在这里对它做的调整，和应用的新版本对不上。',
+          holders: '本组织有 {{count}} 人持有它。',
+          holders_one: '本组织有 {{count}} 人持有它。',
+          holders_other: '本组织有 {{count}} 人持有它。',
+          holdersNone: '本组织没有人持有它。',
+          holdersUnread: '没能读取有多少人持有它。',
+          wayBack: '想恢复，在那里删除这份调整，或重新调整这个权限集。',
+          wayBackPending: '更新后想恢复，在「应用升级提示」里删除这份调整，或重新调整这个权限集。',
+          reason: '原因：{{reason}}',
+          open: '打开「应用升级提示」',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

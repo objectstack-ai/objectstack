@@ -650,7 +650,7 @@ const CBP_OWNER_COLUMN = 'owner_id';
  * asks the REGISTERED schema's field map, which holds the registry's injected
  * columns and the author's own; at author time that is the spec's injection
  * plan (`injectedColumnsFor`: `owner_id` under `ownership: 'user'`, the
- * default, and never under `'business_unit' | 'org' | 'none'`, `managedBy` or
+ * default, and never under `'org' | 'none'`, `managedBy` or
  * a `sys_*` name) plus a field the author declared under that name.
  */
 function carriesCbpOwnerColumn(obj: AnyRec): boolean {
@@ -1777,7 +1777,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   // grants allowRead with neither readScope nor viewAllRecords: every reader
   // sees ONLY their own records. Legitimate (personal to-dos) often enough
   // that this stays `info` — but it is the #1 "why can't 李四 see the data"
-  // support class, so say it out loud at author time. An object without a
+  // support class, so say it out loud at author time. "Own company" is not
+  // that: its holder reads the records of their company. An object without a
   // readable owner is `security-private-no-readable-owner`'s, not this one's.
   const privateObjects = new Set(
     objects

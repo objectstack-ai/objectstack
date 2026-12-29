@@ -322,6 +322,21 @@ const fr = {
         unread: "L’application est installée, mais il n’a pas été possible de lire lesquelles de ses adresses tout le monde peut appeler sans se connecter. Elle en ouvre peut-être. La page de l’application dans la marketplace les affichera dès qu’elles pourront être lues ; le journal du serveur en donne la raison.",
         pending: "L’application est installée, mais on ne sait pas encore lesquelles de ses adresses tout le monde peut appeler sans se connecter. Elle en ouvre peut-être. La page de l’application dans la marketplace les affichera dès que l’application sera en service.",
       },
+      closedSets: {
+        done: "Ensembles d’autorisations qui n’accordent rien après cette mise à jour",
+        pending: "Ensembles d’autorisations qui n’accorderaient rien après cette mise à jour",
+        set: "{{set}} : l’ajustement fait ici ne correspond pas à la nouvelle version de l’application.",
+        holders: "{{count}} personnes de votre organisation le détiennent.",
+        holders_one: "{{count}} personne de votre organisation le détient.",
+        holders_many: "{{count}} de personnes de votre organisation le détiennent.",
+        holders_other: "{{count}} personnes de votre organisation le détiennent.",
+        holdersNone: "Personne dans votre organisation ne le détient.",
+        holdersUnread: "Le nombre de personnes qui le détiennent n’a pas pu être lu.",
+        wayBack: "Pour le rétablir, supprimez-y l’ajustement ou ajustez de nouveau l’ensemble.",
+        wayBackPending: "Pour le rétablir après la mise à jour, supprimez l’ajustement dans Avis de mise à niveau ou ajustez de nouveau l’ensemble.",
+        reason: "Raison : {{reason}}",
+        open: "Ouvrir Avis de mise à niveau",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

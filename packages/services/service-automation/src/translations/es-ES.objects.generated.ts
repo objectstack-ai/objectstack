@@ -92,7 +92,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Credencial de conector",
     pluralLabel: "Credenciales de conectores",
-    description: "Almacén de credenciales de conectores en el que solo se puede escribir, nunca leer: un registro cifrado por cada referencia que configuró un administrador. Si el servidor tiene una variable de entorno con el mismo nombre, se usa esa.",
+    description: "Almacén de credenciales de conectores en el que solo se puede escribir, nunca leer: un registro cifrado por cada referencia que configuró un administrador. Si el servidor tiene una variable de entorno con el mismo nombre y el operador la ha incluido en la lista, se usa esa.",
     fields: {
       ref: {
         label: "Referencia de la credencial",
@@ -525,6 +525,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "Tiene la posición de lectura",
         help: "Sí en una sola ejecución por mapeo (aplicación y nombre) y organización: la siguiente sincronización empieza en su posición guardada. La limpieza de entradas antiguas nunca la elimina."
+      },
+      degraded_reason: {
+        label: "Motivo del estado degradado",
+        help: "Por qué la sincronización terminó en `degraded`: cuántas filas rechazó, cuántas filas rechazadas siguen sin escribirse o el `paging.nextPath` en el que la respuesta de la fuente no contenía nada. Vacío en cualquier otro estado y en las ejecuciones registradas antes de que existiera este campo."
       },
       failure_reason: {
         label: "Motivo del fallo",

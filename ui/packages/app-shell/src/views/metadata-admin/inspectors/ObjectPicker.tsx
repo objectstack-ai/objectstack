@@ -56,6 +56,9 @@
  *   (objectstack#44767); a declaration made there re-reads the closure and
  *   the object becomes pickable. The closure is the gate's own
  *   (`objectPickerClosure.ts`); where it cannot be read nothing is disabled.
+ *   A package whose manifest the platform keeps fixed can declare nothing, so
+ *   it draws no such door, and the target of a field there (`fieldTarget`) is
+ *   not narrowed (objectstack#46631).
  *
  * - **At rest it reads as the label (objectui#12303).** While the input does
  *   not have focus, a committed name the catalog knows shows as that object's
@@ -80,7 +83,7 @@ import { usePickerLoad } from '../loadState.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { PackageFormDialog } from '../PackageFormDialog.js';
 import { installedVersionRange } from '../packageDependencyRange.js';
-import { usePackageObjectClosure } from './objectPickerClosure.js';
+import { FieldTargetPackageContext, usePackageObjectClosure } from './objectPickerClosure.js';
 
 /** One object the picker can offer, read off one served list entry. */
 export interface ObjectCatalogEntry {
@@ -294,6 +297,11 @@ export interface ObjectPickerProps {
    * beneath it. Off by default; the flow node panel turns it on.
    */
   nameOnHover?: boolean;
+  /**
+   * The name is the target of a field: a Lookup's related object, a roll-up's
+   * child object. Off for every other reference.
+   */
+  fieldTarget?: boolean;
 }
 
 export function ObjectPicker({
@@ -306,12 +314,14 @@ export function ObjectPicker({
   locale: localeProp,
   objectsOnly = false,
   nameOnHover = false,
+  fieldTarget = false,
 }: ObjectPickerProps) {
   const contextLocale = useMetadataLocale();
   const locale = localeProp ?? contextLocale;
   const catalog = useObjectCatalog();
   const editingPackageId = useEditingPackageId();
-  const closure = usePackageObjectClosure(editingPackageId);
+  const fieldPackageId = React.useContext(FieldTargetPackageContext);
+  const closure = usePackageObjectClosure((fieldTarget && fieldPackageId) || editingPackageId);
 
   const inputId = React.useId();
   const listId = React.useId();
@@ -350,7 +360,9 @@ export function ObjectPicker({
   const query = typed ? text.trim().toLowerCase() : '';
   // objectstack#28240 — the names the edited package's closure admits; `null`
   // narrows nothing.
-  const admitted = React.useMemo(() => (closure ? closure.admittedNames(entries) : null), [closure, entries]);
+  const admitted = React.useMemo(() => (closure ? closure.admittedNames(entries, fieldTarget) : null), [closure, entries, fieldTarget]);
+  // Whether a dependency can be declared on the edited package at all.
+  const canDeclare = closure?.pkg.writable === true && !closure.fixed;
 
   // A package as Installed apps names it: in the reader's language, else its own name, else its id.
   const { packageName: localizedName } = useObjectLabel();
@@ -378,7 +390,7 @@ export function ObjectPicker({
     const systemAll = pick('system');
     const outsideAll = pick('outside');
     // The reason once, then each package's objects under that package's door.
-    // A package that cannot be edited here draws no door.
+    // A package no dependency can be declared on draws no door.
     const outsideRows = (outside: ObjectCatalogEntry[]): Row[] => {
       const byPackage = new Map<string, ObjectCatalogEntry[]>();
       for (const e of outside) {
@@ -390,7 +402,7 @@ export function ObjectPicker({
         ...[...byPackage]
           .sort(([a], [b]) => packageName(a).localeCompare(packageName(b)) || a.localeCompare(b))
           .flatMap(([from, members]): Row[] => [
-            ...(from && closure?.pkg.writable === true ? [{ kind: 'declare' as const, id: '', packageId: from }] : []),
+            ...(from && canDeclare ? [{ kind: 'declare' as const, id: '', packageId: from }] : []),
             ...members.map((entry): Row => ({ kind: 'option', id: '', entry, disabled: true })),
           ]),
       ];
@@ -430,7 +442,7 @@ export function ObjectPicker({
     let i = 0;
     for (const s of out) for (const r of s.rows) r.id = `${optionIdBase}-${i++}`;
     return out;
-  }, [entries, query, editingPackageId, admitted, closure, packageName, systemOpen, outsideOpen, locale, optionIdBase]);
+  }, [entries, query, editingPackageId, admitted, canDeclare, packageName, systemOpen, outsideOpen, locale, optionIdBase]);
 
   const rows = React.useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const systemCount = React.useMemo(
@@ -678,9 +690,13 @@ export function ObjectPicker({
                         className={cn('rounded-sm px-2 py-1', isActive && 'bg-accent text-accent-foreground')}
                       >
                         <span data-outside-reason="" className="block text-2xs leading-snug text-muted-foreground">
-                          {tFormat('engine.inspector.objectPicker.outsideReason', locale, {
-                            package: packageName(closure?.pkg.id ?? editingPackageId ?? ''),
-                          })}
+                          {tFormat(
+                            closure?.fixed
+                              ? 'engine.inspector.objectPicker.outsideReasonFixed'
+                              : 'engine.inspector.objectPicker.outsideReason',
+                            locale,
+                            { package: packageName(closure?.pkg.id ?? editingPackageId ?? '') },
+                          )}
                         </span>
                       </div>
                     );
@@ -745,8 +761,8 @@ export function ObjectPicker({
                           <span className="truncate font-mono text-[11px] text-muted-foreground">{entry.name}</span>
                         </>
                       )}
-                      {/* A package that cannot be edited here draws no heading over its outside objects. */}
-                      {row.disabled && entry.packageId && !closure?.pkg.writable && (
+                      {/* A package no dependency can be declared on draws no heading over its outside objects. */}
+                      {row.disabled && entry.packageId && !canDeclare && (
                         <>
                           {' '}
                           <span data-outside-from="" className="truncate text-[10px] text-muted-foreground">

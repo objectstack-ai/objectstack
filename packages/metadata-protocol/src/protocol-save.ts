@@ -45,6 +45,7 @@ import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
+import { storedRetiredFieldReferences } from './stored-retired-fields.js';
 import { withStoredPairRuleRenames } from './protocol-stored-pair-validation-rule-rename.js';
 import type {
     StoredFlowCanonicalization,
@@ -2266,6 +2267,11 @@ export class ProtocolSaveFacet {
             ...(singularType === 'flow' && request.copyPlanFlowNames !== undefined && request.copyPlanFlowNames.length > 0
                 ? { pending: { flows: request.copyPlanFlowNames.map((name) => ({ name })) } }
                 : {}),
+            // [#46730] The objects the same install or copy writes beside this
+            // one, stated by its door: a field may point at one that is not in yet.
+            ...((singularType === 'object' || singularType === 'object_extension') && request.plannedObjectNames !== undefined
+                ? { pending: { objectNames: request.plannedObjectNames } }
+                : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives
@@ -3103,6 +3109,7 @@ export class ProtocolSaveFacet {
             rows: [],
             decisionModeReview: [],
             viewAllFieldsReview: [],
+            retiredFieldReferences: [],
         };
 
         // Two scoped queries rather than one unfiltered scan: `state` is an
@@ -3218,6 +3225,14 @@ export class ProtocolSaveFacet {
                 });
                 continue;
             }
+
+            // The places that name a field the platform no longer adds, read
+            // off the stored body before anything below reports or converts the
+            // row: they are listed whatever its outcome, and nothing rewrites them.
+            report.retiredFieldReferences?.push(...storedRetiredFieldReferences(
+                { id: base.id, type: singular, name: base.name, organizationId, packageId, state },
+                row.metadata, host.engine.registry,
+            ));
 
             // [ADR-0131 D6] An organization-scoped row is reported, never
             // re-saved: the protocol refuses every organization-scoped write,

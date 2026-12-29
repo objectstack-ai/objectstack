@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -152,6 +152,14 @@ export interface PermissionContextValue {
    * download door before it offers a download.
    */
   fileDownloadsRestricted?: boolean;
+  /**
+   * [objectstack#46319] Whether the caller's organization lets whoever may read
+   * a file download a watermarked copy of it. `/auth/me/permissions` serves it
+   * as `watermarkedCopiesOffered`, handed on here verbatim. `undefined` means it
+   * does not, or no answer. A consumer reads only `=== true`; the storage door
+   * decides every download itself.
+   */
+  watermarkedCopiesOffered?: boolean;
   /**
    * The caller's merged app tab values, keyed by app name — the
    * `tabPermissions` map of the `/auth/me/permissions` response, handed on

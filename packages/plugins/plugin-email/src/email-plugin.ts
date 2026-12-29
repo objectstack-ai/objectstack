@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { publicOriginService, type Plugin, type PluginContext } from '@objectstack/core';
+import { publicOriginService, runBesideBoot, type Plugin, type PluginContext } from '@objectstack/core';
 import { withDeploymentBaseUrl } from './deployment-base-url.js';
 import type { IDataEngine, II18nService } from '@objectstack/spec/contracts';
 import type {
@@ -772,24 +772,26 @@ export class EmailServicePlugin implements Plugin {
     // reported, never bound; never fails the boot. See
     // `stored-template-package-backfill.ts`.
     ctx.hook('kernel:bootstrapped', async () => {
-      try {
-        const engine = resolveDataEngine(ctx) as unknown as { find?: unknown; update?: unknown; registry?: unknown } | null;
-        const registry = engine?.registry as (Partial<PackageScopedRegistry> & { bareNameHoldersAreSealed?: boolean; getObject?(name: string): unknown }) | undefined;
-        if (!engine || typeof engine.find !== 'function' || typeof engine.update !== 'function') return;
-        if (registry?.bareNameHoldersAreSealed !== true) return;
-        if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.getPackageScopedItem !== 'function'
-          || typeof registry.getEnvironmentScopedItem !== 'function' || typeof registry.getPackage !== 'function'
-          || typeof registry.getAllPackages !== 'function') return;
-        if (!registry.getObject?.('sys_email_template')) return;
-        const report = await backfillTemplatePackages(engine as any, registry as PackageScopedRegistry);
-        logTemplatePackageBackfill(report, ctx.logger as any);
-      } catch (err) {
-        ctx.logger.warn(
-          '[email] the sys_email_template.package_id backfill did not finish: rows that name no package keep naming none, '
-            + 'and the next boot tries again.',
-          { error: err instanceof Error ? err.message : String(err) },
-        );
-      }
+      void runBesideBoot(ctx, 'kernel:bootstrapped', 'email: package of stored templates', async () => {
+        try {
+          const engine = resolveDataEngine(ctx) as unknown as { find?: unknown; update?: unknown; registry?: unknown } | null;
+          const registry = engine?.registry as (Partial<PackageScopedRegistry> & { bareNameHoldersAreSealed?: boolean; getObject?(name: string): unknown }) | undefined;
+          if (!engine || typeof engine.find !== 'function' || typeof engine.update !== 'function') return;
+          if (registry?.bareNameHoldersAreSealed !== true) return;
+          if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.getPackageScopedItem !== 'function'
+            || typeof registry.getEnvironmentScopedItem !== 'function' || typeof registry.getPackage !== 'function'
+            || typeof registry.getAllPackages !== 'function') return;
+          if (!registry.getObject?.('sys_email_template')) return;
+          const report = await backfillTemplatePackages(engine as any, registry as PackageScopedRegistry);
+          logTemplatePackageBackfill(report, ctx.logger as any);
+        } catch (err) {
+          ctx.logger.warn(
+            '[email] the sys_email_template.package_id backfill did not finish: rows that name no package keep naming none, '
+              + 'and the next boot tries again.',
+            { error: err instanceof Error ? err.message : String(err) },
+          );
+        }
+      });
     });
 
     ctx.hook('kernel:ready', async () => {

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { noApproverNoteText, noApproverNotice, noApproverWho, remindThrottledUserMessage, submitterRefusalUserMessage } from './no-approver-note.js';
+import { noApproverNotesOf, noApproverNoteText, noApproverNotice, noApproverWho, remindThrottledUserMessage, submitterRefusalUserMessage } from './no-approver-note.js';
 import { interpolate, type ApprovalScalarParam, type ApprovalTextParam } from './approval-notification-text.js';
 import type { ApprovalSentenceRender } from './admin-rescue-note.js';
 import { approvalMessages, enMessages, NO_APPROVER_NOTICE_MAX_SLOTS } from './translations/messages.js';
@@ -246,14 +246,27 @@ describe('[#36463] the decision door\'s refusal of a submitter\'s own approval, 
 
   it('every shipped pack composes every refusal in its own language, with no hole left', () => {
     for (const locale of Object.keys(approvalMessages) as Locale[]) {
-      for (const refusal of ['excludeSubmitter', 'override'] as const) {
+      for (const refusal of ['excludeSubmitter', 'override', 'excludeUsers'] as const) {
         for (const slate of [SLATE, undefined]) {
           const text = submitterRefusalUserMessage(refusal, slate, renderIn(locale), label);
           expect(text, `${locale} ${refusal}`).not.toMatch(/\{\{/);
-          if (locale !== 'en') expect(text, `${locale} ${refusal}`).not.toContain('You submitted');
+          if (locale !== 'en') expect(text, `${locale} ${refusal}`).not.toMatch(/You submitted|does not let you/);
         }
       }
     }
+  });
+
+  // [#46497] A place somebody was taken out of and nobody could fill.
+  it('a place nobody holds is a sentence of its own in every pack, and the notes before the latest one still render', () => {
+    const texts = (Object.keys(approvalMessages) as Locale[]).map((locale) => noApproverNoteText({ place: true }, renderIn(locale)));
+    expect(new Set(texts).size).toBe(texts.length);
+    for (const text of texts) expect(text).toBeTruthy();
+    expect(noApproverNoteText({ place: true })).toBe(approvalMessages.en.approvalPlaceNotFilled);
+    const earlier = { action_id: 'aact_1', place: true as const };
+    expect(noApproverNotesOf({ __noApproverNote: { action_id: 'aact_2', earlier: [earlier, 'not a note'] } }))
+      .toEqual([{ action_id: 'aact_2' }, earlier]);
+    expect(noApproverNotesOf({ __noApproverNote: earlier })).toEqual([earlier]);
+    expect(noApproverNotesOf({})).toEqual([]);
   });
 
   it('with no reader language, and when the pack lacks a sentence, the whole text is English, never half of each', () => {

@@ -271,6 +271,10 @@ describe('the connector redactor — credentials inside a URL under `providerCon
     for (const name of ['password', 'authToken', 'api_key', 'apikey', 'access_token', 'token', 'key', 'sig', 'client_secret']) {
       expect(CONNECTOR_CREDENTIAL_URL_QUERY_PARAM_NAMES).toContain(name);
     }
+    // This list REFUSES at the write door: a name the datasource read only hides is not in it.
+    for (const name of ['password2', 'password3', 'proxyPassword', 'tlsCertificateKeyFilePassword', 'passphrase', 'authMechanismProperties']) {
+      expect(CONNECTOR_CREDENTIAL_URL_QUERY_PARAM_NAMES).not.toContain(name);
+    }
   });
 });
 

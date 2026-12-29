@@ -44,10 +44,10 @@ import {
 import { AddFieldPopover, FieldListRow } from '../previews/ViewColumnPanes.js';
 import { toFieldNameLoose, toFieldNameOrEmpty } from '../previews/object-fields-io.js';
 import { romanizeHan, useWhenRomanizerLands } from '../romanizeHan.js';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { SchemaForm } from '../SchemaForm.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
+import { readerFilterDimensions } from './readerFilterDimensions.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import {
   useDatasetCatalog,
@@ -93,8 +93,8 @@ const REPORT_CURATED_FIELDS = new Set([
  * `values` — so `ReportSchema`'s joined arm refuses the four selection keys on
  * the container ("a `joined` report selects per block — move `KEY` onto
  * `blocks[]`, or delete it", PR objectstack#20160) and has always refused a
- * container `order` ("a `joined` report orders per block"); `hideZeroRows` is
- * per block in the same way. `chart` is inert
+ * container `order` ("a `joined` report orders per block"); `hideZeroRows` and
+ * `hideSubtotals` are per block in the same way. `chart` is inert
  * on a joined container (objectstack#20161) and is hidden by the same switch.
  * `dateRange` and `exportOptions` are keys of ONE table over ONE dataset, and
  * the joined arm refuses both whatever their value (objectstack#26548); the
@@ -130,6 +130,7 @@ const JOINED_CONTAINER_CLEARED_KEYS = [
   'chart',
   'order',
   'hideZeroRows',
+  'hideSubtotals',
   'dateRange',
   'exportOptions',
   'userFilters',
@@ -271,17 +272,6 @@ export function datasetDimensionOptions(dimensions: DatasetDimensionInfo[]): Obj
     type: d.type ?? 'text',
     hidden: false,
   }));
-}
-
-/**
- * The dimensions a reader filter can name: the ones that read a field pointing
- * to records, which is what `@objectstack/lint` asks of the key. A dimension
- * whose field type is not known (the object's fields have not answered, or do
- * not list it) stays on offer; the record's own `id` points to no other record.
- */
-export function readerFilterDimensions(dimensions: DatasetDimensionInfo[]): DatasetDimensionInfo[] {
-  return dimensions.filter((d) =>
-    d.fieldType ? REFERENCE_VALUE_TYPES.has(d.fieldType) : d.field?.split('.').pop() !== 'id');
 }
 
 /**
@@ -755,7 +745,7 @@ export function ReportDefaultInspector({
               emptyText={tr('engine.inspector.report.userFiltersEmpty')}
               names={filterNames}
               options={filterOptions}
-              loading={semantics.loading}
+              loading={semantics.loading || !!semantics.fieldTypesLoading}
               error={semantics.error}
               readOnly={readOnly}
               // No filter left is no key, as a report that never had one stores.

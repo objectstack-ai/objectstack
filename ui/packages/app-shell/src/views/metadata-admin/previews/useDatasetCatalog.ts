@@ -362,6 +362,11 @@ export interface UseDatasetSemanticsResult {
   dimensions: DatasetDimensionInfo[];
   measures: DatasetMeasureInfo[];
   loading: boolean;
+  /**
+   * The object's fields are still being read, so no dimension carries its
+   * {@link DatasetDimensionInfo.fieldType} yet. A list judged on it waits.
+   */
+  fieldTypesLoading?: boolean;
   error: string | null;
 }
 
@@ -427,7 +432,7 @@ export function useDatasetSemantics(
   // The base object's field catalog, for the members that declare no label
   // (objectstack#39427). Best-effort: until it answers, or if it fails, the
   // members read as before.
-  const { fieldOptions } = useDatasetFieldCatalog(resolved?.object, resolved?.include ?? NO_INCLUDE);
+  const { fieldOptions, loading: fieldTypesLoading } = useDatasetFieldCatalog(resolved?.object, resolved?.include ?? NO_INCLUDE);
   const dimensions = React.useMemo(
     () => withSourceFieldTypes(withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions), fieldOptions),
     [resolved, fieldOptions],
@@ -441,6 +446,7 @@ export function useDatasetSemantics(
     dimensions,
     measures,
     loading: catalog.loading || (needsFetch && fetched?.name !== name),
+    fieldTypesLoading,
     error: (own ? (own.notFound ? t('engine.form.datasetNotFound', locale) : own.error) : null) ?? catalog.error,
   };
 }

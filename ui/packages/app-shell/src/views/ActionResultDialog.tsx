@@ -78,7 +78,7 @@ import {
   type AnswerTableColumn,
   type FieldFormat,
 } from './actionResultValues.js';
-import { useAnswerLocale } from './answerLocale.js';
+import { AnswerLocale, useAnswerLocale } from './answerLocale.js';
 import { Copy, Download, Eye, EyeOff, Check, Printer } from 'lucide-react';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // for the KEYED vocabulary, which does not accept the inline per-locale map
@@ -119,7 +119,20 @@ export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionRes
   // designer's two bundled locales. One source, so a title and the
   // surrounding chrome cannot disagree about the user's language.
   const { t, language } = useObjectTranslation();
-  const { spec, data } = state;
+  // The answer the dialog draws. Its hosts drop the answer as they close it,
+  // while the dialog still fades out: it keeps the one it had until it is off
+  // the page, and lets go of it then, as it may be a value shown once. The
+  // locale the answer came with stays with it, and each answer starts with
+  // fields of its own, also one that comes while the last one fades out.
+  const given = useAnswerLocale();
+  const [kept, setKept] = useState<{ state: ResultDialogState; locale: string } | null>(null);
+  const [answers, setAnswers] = useState(0);
+  if (state.open && (kept?.state !== state || kept.locale !== given)) {
+    setKept({ state, locale: given });
+    if (kept?.state !== state) setAnswers(answers + 1);
+  }
+  const drawn = state.open ? state : kept?.state ?? state;
+  const { spec, data } = drawn;
   // Focus returns to the control that started the action (see the helper).
   const returnFocus = useActionDialogReturnFocus(state.open);
 
@@ -146,7 +159,7 @@ export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionRes
   // dialog widens when it draws one.
   const drawsTable = fields.some(({ field, value }) => field.format === 'table' && Array.isArray(value));
 
-  const locale = useAnswerLocale();
+  const locale = state.open ? given : kept?.locale ?? given;
   const heading = useResultDialogTitle(spec);
   // Set as a link takes the reader to a record: focus goes with them, not back
   // to the control that ran the action.
@@ -168,6 +181,7 @@ export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionRes
   const [printed, setPrinted] = useState<ResultDialogState | null>(null);
   const [exporting, setExporting] = useState(false);
   const print = () => {
+    if (!state.open) return;
     flushSync(() => setPrinted(state));
     window.print();
   };
@@ -192,6 +206,8 @@ export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionRes
       <DialogContent
         ref={returnFocus.contentRef}
         onCloseAutoFocus={(e) => {
+          setKept(null);
+          setPrinted(null);
           if (followed.current) e.preventDefault();
           else returnFocus.onCloseAutoFocus(e);
         }}
@@ -238,16 +254,18 @@ export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionRes
             <DialogDescription className="text-center sm:text-start">{description}</DialogDescription>
           ) : null}
           <div className="space-y-4 py-2">
-            <AnswerRecordLinks fields={spec?.fields} answer={data} routes={state.routes} onFollow={follow}>
-              {fields.map(({ field, value }, idx) => (
-                <ResultField
-                  key={`${field.path}-${idx}`}
-                  field={field}
-                  value={value}
-                  defaultFormat={spec?.format}
-                />
-              ))}
-            </AnswerRecordLinks>
+            <AnswerLocale.Provider value={locale}>
+              <AnswerRecordLinks key={answers} fields={spec?.fields} answer={data} routes={drawn.routes} onFollow={follow}>
+                {fields.map(({ field, value }, idx) => (
+                  <ResultField
+                    key={`${field.path}-${idx}`}
+                    field={field}
+                    value={value}
+                    defaultFormat={spec?.format}
+                  />
+                ))}
+              </AnswerRecordLinks>
+            </AnswerLocale.Provider>
           </div>
         </div>
 

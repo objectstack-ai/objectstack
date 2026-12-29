@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -287,10 +287,19 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
     ]);
   });
 
-  it('lists the records of a date group that only the period before has', async () => {
+  // The bar of January stands beside February's (objectstack#46033), and lists January.
+  it('lists the records of the earlier date group that a bar was counted in', async () => {
     const month = { field: 'closed_on', dateGranularity: 'month' };
     expect(await bars(month, { kind: 'previousPeriod' }, during('month'))).toEqual([
-      ['Feb 2026', 'd'], ['Jan 2026 × vs previous month', 'bc'],
+      ['Feb 2026', 'd'], ['Feb 2026 × vs previous month', 'bc'],
+    ]);
+  });
+
+  it('reads the earlier date group in an authored filter that writes it into a longer text', async () => {
+    const month = { field: 'closed_on', dateGranularity: 'month' };
+    const authored = { drillDown: { filter: { closed_on: { $gte: '${event.category}-01' } } } };
+    expect(await bars(month, { kind: 'previousPeriod' }, during('month'), authored)).toEqual([
+      ['Feb 2026', 'd'], ['Feb 2026 × vs previous month', 'bc'],
     ]);
   });
 
@@ -302,11 +311,13 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
   });
 
   it('names the period before for a click beside the marks of a group that only it has', async () => {
-    await drawBars({ field: 'closed_on', dateGranularity: 'month' }, { compareTo: { kind: 'previousPeriod' }, filter: during('month') });
+    // In `apac`, February holds `d`, March holds none, and January, two months before March, holds `b`.
+    const filter = { closed_on: { $gte: '2026-02-01', $lte: '2026-03-31' }, region: 'apac' };
+    await drawBars({ field: 'closed_on', dateGranularity: 'month' }, { compareTo: { kind: 'previousPeriod' }, filter });
     const surface = document.querySelector('.recharts-wrapper')!;
     const beside = (clientX: number) => drawerOf(() => fireEvent.click(surface, { clientX, clientY: 20 }));
     expect(await beside(200)).toEqual(['Feb 2026', 'd']);
-    expect(await beside(500)).toEqual(['Jan 2026 × vs previous month', 'bc']);
+    expect(await beside(500)).toEqual(['Mar 2026 × vs previous period', 'b']);
   });
 });
 
