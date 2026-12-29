@@ -59,7 +59,7 @@ async function mount(s: ReturnType<typeof makeStore>) {
   await screen.findByTestId('gantt-task-bar-b');
 }
 
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+const settle = () => act(async () => {});
 const pointer = (type: string, clientX: number) =>
   new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 100, pointerType: 'mouse', button: 0, isPrimary: true });
 /** 110 pixels are one day at this width. */
