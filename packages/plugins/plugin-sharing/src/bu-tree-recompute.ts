@@ -31,7 +31,7 @@
  * | `user`                  | the literal id                              | no |
  * | `team`                  | `TeamGraphService` (`sys_team_member`, `sys_member`, `sys_user`) | no |
  * | `business_unit`         | `BusinessUnitGraphService.expandUnitMembers` | YES |
- * | `position`              | `PositionGraphService` (`sys_user_position`, `sys_member`) | no |
+ * | `position`              | `PositionGraphService` (`sys_user_position`, `sys_member`) | only a rule that shares within the record's company (below) |
  * | `unit_and_subordinates` | `BusinessUnitGraphService.expandUsers`      | YES |
  * | `queue`                 | the ownership-queue service's expansion of the queue's member specifications (ADR-0142 D2) | only when the queue has a `business_unit` or `unit_and_subordinates` member |
  * | `field`                 | the matched record's own user column, per record (#15072; `expandRecipientForRecord`, never rule-wide) | no |
@@ -47,6 +47,16 @@
  * members. What changed is the blast radius, not the coverage — a re-parent no
  * longer moves a `business_unit` rule's recipients (its anchor's own membership
  * is what moves them), while a deactivation or a membership edit still does.
+ *
+ * [ADR-0117 D6] A `position` rule that shares only within the record's company
+ * asks which companies a post covers (`position-company-holders.ts`), so the tree
+ * moves it too: a unit that changes its parent, its kind or is switched off, a
+ * second company that comes or goes. It is withdrawn and re-granted as the
+ * unit kinds are; its withdrawal also reads the company of each record its
+ * grants stand on, so it grows with the rule's grants. A new unit that is no
+ * company takes nobody's access away, so it only re-grants. A membership moves
+ * only the person it names, for a post without a unit, so there that person alone is
+ * reconciled. A `position` rule without the option is untouched.
  *
  * Everything else is deliberately NOT recomputed. That exclusion is a
  * requirement, not an optimisation: a fix that recomputed every rule on every
@@ -104,6 +114,8 @@
 import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import { canHaveChanged } from './stored-change.js';
+import { sharesWithinRecordCompany } from './position-company-holders.js';
+import { ruleReadsRowsOf } from './recipient-membership-recompute.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
@@ -127,8 +139,8 @@ export const BU_TREE_RECOMPUTE_PACKAGE = 'plugin-sharing:bu-tree-recompute';
  * The recipient kinds whose expansion reads the business-unit graph.
  *
  * This set is the non-regression guarantee. A rule recipient that never reads
- * the BU tree (`user` / `team` / `position` / `field`) is not recomputed by a
- * BU write at all — not more cheaply, not at all — so a deployment whose rules
+ * the BU tree (`user` / `team` / `field`, and a `position` rule that does not
+ * share only within the record's company) is not recomputed by a BU write at all — not more cheaply, not at all — so a deployment whose rules
  * are all `user`-recipient pays one `sys_sharing_rule` read per BU write and
  * nothing else. A `queue` recipient is decided per rule, by its queue's
  * members ({@link QueueReadsBusinessUnits}), so it is not in this set.
@@ -137,6 +149,9 @@ export const BU_TREE_RECIPIENT_TYPES: ReadonlySet<SharingRuleRecipientType> = ne
   'business_unit',
   'unit_and_subordinates',
 ]);
+
+/** Both tables' rows count for a rule of their own organization, or a rule of none. */
+const ORGANIZATION_SCOPED = { organizationScoped: true } as const;
 
 /** The two tables whose writes can move a BU-tree recipient expansion. */
 export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'] as const;
@@ -152,6 +167,9 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
  * cannot read confidently is treated as "might have" and recomputed.
  */
 const BU_EXPANSION_FIELDS = ['parent_business_unit_id', 'active', 'organization_id'] as const;
+
+/** [ADR-0117 D6] The column that, beside those, decides which companies there are and which of them a post covers. */
+const COMPANY_FIELDS = ['kind'] as const;
 
 /**
  * Columns of `sys_business_unit_member` the same expansion reads:
@@ -195,6 +213,8 @@ export interface BuTreeRecomputeRuleService {
   /** Does `rule` store rows that name its unit? Absent, none does. */
   storesUnitRows?(rule: SharingRuleRow): boolean;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
+  /** One rule for one person; absent, a membership write recomputes a rule within the record's company whole. */
+  reconcileRuleForUser?(rule: SharingRuleRow, userId: string): Promise<unknown>;
 }
 
 /**
@@ -227,6 +247,49 @@ export function writeCanChangeExpansion(objectName: string, event: string, hookC
   if (event !== 'afterUpdate') return true;
   const fields = objectName === 'sys_business_unit' ? BU_EXPANSION_FIELDS : MEMBER_EXPANSION_FIELDS;
   return canHaveChanged(storedHookRow(hookCtx), hookCtx?.input?.data, fields);
+}
+
+/** What one write, or every row of one predicate write, moved. */
+interface GraphMove {
+  /** Can the recipients of a rule for a unit have changed? */
+  tree: boolean;
+  /** Can a rule within the record's company have lost somebody? Only a new unit that is no company answers no. */
+  narrows: boolean;
+  /** The people a membership write names; empty: not one person's write, or the row could not be read. */
+  users: string[];
+  /** The organizations of the rows; `null`: not readable, so every rule's. */
+  organizations: (string | null)[] | null;
+}
+
+/** What the write in `hookCtx` moved; `null` when it can have changed no rule's reach. */
+function graphMoveOf(objectName: string, event: string, hookCtx: any): GraphMove | null {
+  const stored = storedHookRow(hookCtx);
+  const tree = writeCanChangeExpansion(objectName, event, hookCtx);
+  if (!tree && (objectName !== 'sys_business_unit' || !canHaveChanged(stored, hookCtx?.input?.data, COMPANY_FIELDS))) return null;
+  const rows = [stored.previous, stored.result].filter((row): row is Record<string, unknown> => row !== null && typeof row === 'object');
+  const text = (value: unknown): string | null => (value == null || value === '' ? null : String(value));
+  const readable = rows.length > 0 && rows.every((row) => Object.prototype.hasOwnProperty.call(row, 'organization_id'));
+  return {
+    tree,
+    narrows: event !== 'afterInsert' || rows.length === 0 || rows.some((row) => row.kind === undefined || row.kind === 'company'),
+    users: objectName === 'sys_business_unit_member'
+      ? [...new Set(rows.map((row) => text(row.user_id)).filter((user): user is string => user !== null))]
+      : [],
+    organizations: readable ? [...new Set(rows.map((row) => text(row.organization_id)))] : null,
+  };
+}
+
+/** The moves of a write's rows, each as the text {@link repeatAfterCommit} gathers, as one. */
+function together(moves: Iterable<string>): GraphMove {
+  const all = [...moves].map((move) => JSON.parse(move) as GraphMove);
+  return {
+    tree: all.some((move) => move.tree),
+    narrows: all.some((move) => move.narrows),
+    users: [...new Set(all.flatMap((move) => move.users))],
+    organizations: all.some((move) => move.organizations === null)
+      ? null
+      : [...new Set(all.flatMap((move) => move.organizations!))],
+  };
 }
 
 /**
@@ -355,17 +418,52 @@ export function bindBusinessUnitTreeRecompute(
    */
   interface Halves { readonly revoke: boolean; readonly regrant: boolean; readonly committed: boolean }
 
-  const recompute = async (objectName: string, event: string, halves: Halves): Promise<void> => {
+  /** Reconcile one rule within the record's company for the people a membership write names. Never throws. */
+  const reconcilePeople = async (rule: SharingRuleRow, users: readonly string[], event: string, committed: boolean): Promise<void> => {
+    for (const user of users) {
+      try {
+        await service.reconcileRuleForUser!(rule, user);
+      } catch (err: any) {
+        if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
+        const meta = { rule: rule.name ?? rule.id, object: 'sys_business_unit_member', event, user, error: err?.message };
+        if (committed) {
+          reportError(
+            logger,
+            `[sharing-rule] a unit membership write committed, and re-evaluating sharing rule '${String(rule.name ?? rule.id)}' ` +
+              `for its user failed, so the user's grants may not match the rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            meta,
+          );
+          continue;
+        }
+        logger?.warn?.(
+          '[sharing-rule] a unit membership changed and the person\'s grants of a rule could not be re-evaluated inside the '
+            + 'transaction — they may not match the rule until the run after the commit, or the next reconcile',
+          meta,
+        );
+      }
+    }
+  };
+
+  const recompute = async (objectName: string, event: string, halves: Halves, moved: GraphMove): Promise<void> => {
     const rules = await service.listEveryRule({ activeOnly: true }, SYSTEM_CTX as any);
+    // [ADR-0117 D6] The rules that ask which companies a post covers, in the organizations the write touched.
+    const organizations = moved.organizations && new Set(moved.organizations);
+    let within = (rules ?? []).filter((r) => sharesWithinRecordCompany(r) && ruleReadsRowsOf(ORGANIZATION_SCOPED, r, organizations));
+    if (within.length > 0 && moved.users.length > 0 && service.reconcileRuleForUser) {
+      // A new membership takes nobody's access away, and its pass confirms its own grants after the commit.
+      if (halves.revoke) for (const rule of within) await reconcilePeople(rule, moved.users, event, halves.committed);
+      within = [];
+    }
     // [ADR-0170 D5] A row that names the unit is right wherever the unit is and whoever is in it.
-    const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type) && !service.storesUnitRows?.(r));
+    const affected = !moved.tree ? [] : (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type) && !service.storesUnitRows?.(r));
     // [ADR-0142 D2] A queue recipient reads the BU tree exactly when its
     // queue has a business-unit member; asked per queue rule, never assumed.
-    if (queueReadsBusinessUnits) {
+    if (moved.tree && queueReadsBusinessUnits) {
       for (const r of rules ?? []) {
         if (r.recipient_type === 'queue' && (await queueReadsBusinessUnits(r).catch(() => true))) affected.push(r);
       }
     }
+    affected.push(...within);
     if (affected.length === 0) return;
     // Recorded before anything is withdrawn or queued, and inside a transaction
     // with it, so a process that stops before the queued pass ran leaves the
@@ -376,7 +474,9 @@ export function bindBusinessUnitTreeRecompute(
     await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
     for (const rule of affected) {
       // Safety half — synchronous and complete.
-      const withdrawn = !halves.revoke || await withdrawRetired(rule, objectName, event, halves.committed);
+      // A second company takes access away from people of the first, also as a new unit whose write has committed.
+      const revoke = sharesWithinRecordCompany(rule) ? moved.narrows : halves.revoke;
+      const withdrawn = !revoke || await withdrawRetired(rule, objectName, event, halves.committed);
       // Restoration half — queued, coalesced, never awaited.
       if (halves.regrant) queueRegrant(rule, !withdrawn);
     }
@@ -393,17 +493,18 @@ export function bindBusinessUnitTreeRecompute(
   const onGraphWrite = (objectName: string, event: string) => async (hookCtx: any): Promise<void> => {
     const open = awaitsCommit(engine);
     try {
-      if (!writeCanChangeExpansion(objectName, event, hookCtx)) return;
+      const moved = graphMoveOf(objectName, event, hookCtx);
+      if (!moved) return;
       if (open) {
-        await repeatAfterCommit(engine, hookCtx, `bu-tree:${objectName}`, [], async () => {
+        await repeatAfterCommit(engine, hookCtx, `bu-tree:${objectName}`, [JSON.stringify(moved)], async (moves) => {
           try {
-            await recompute(objectName, event, { revoke: event !== 'afterInsert', regrant: true, committed: true });
+            await recompute(objectName, event, { revoke: event !== 'afterInsert', regrant: true, committed: true }, together(moves));
           } catch (err: any) {
             reportNotRecomputed(objectName, event, err);
           }
         });
       }
-      await recompute(objectName, event, { revoke: true, regrant: !open, committed: !open });
+      await recompute(objectName, event, { revoke: true, regrant: !open, committed: !open }, moved);
     } catch (err: any) {
       // A hook must not fail an operator's write.
       if (!open) {

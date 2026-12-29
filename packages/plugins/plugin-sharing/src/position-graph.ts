@@ -3,7 +3,7 @@
 import { isGrantActive } from '@objectstack/core';
 
 import type { SharingEngine } from './sharing-service.js';
-import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldings, rolesHeldBy, type HeldBy } from './team-graph.js';
+import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldings, readRoleTiers, rolesHeldBy, type HeldBy } from './team-graph.js';
 
 /**
  * The `sys_user_position` predicate "assignments of `positionName`", scoped to
@@ -58,6 +58,52 @@ export async function readPositionHoldings(
     userId: String(r.user_id ?? ''),
     organizationId: r.organization_id == null || r.organization_id === '' ? null : String(r.organization_id),
   }));
+}
+
+/** One post of a holder: whose it is, and the unit it is held at (`null`: a post without one, a membership tier included). */
+export interface PositionPost {
+  readonly userId: string;
+  readonly unit: string | null;
+}
+
+/**
+ * Every post through which somebody holds `positionName` now: the two sources,
+ * the organization scope and the ADR-0091 D2 window of
+ * {@link PositionGraphService.expandPositionUsers}, so the people the posts name
+ * are exactly the ones it answers, with the unit of each assignment beside them.
+ * A membership tier names no unit. `userId` narrows both reads to one person, as
+ * {@link PositionGraphService.holdsPosition} does. A failed read refuses.
+ *
+ * ⛔ Not exported from the package index: `position-company-holders.ts` reads it.
+ */
+export async function readPositionPosts(
+  engine: SharingEngine,
+  positionName: string,
+  organizationId: string | null,
+  userId?: string,
+): Promise<PositionPost[]> {
+  if (!positionName) return [];
+  const scope = organizationId ? ` in organization '${organizationId}'` : '';
+  const one = userId === undefined ? {} : { user_id: userId };
+  const kind = userId === undefined ? 'expansion' : 'check';
+  const [assignments, tiers] = await Promise.all([
+    readMembershipToCompletion(engine, {
+      object: 'sys_user_position',
+      where: { ...positionAssignmentPredicate(positionName, organizationId), ...one },
+      fields: [...ASSIGNMENT_FIELDS, 'business_unit_id'],
+      subject: `the assignments of position '${positionName}'${scope}`,
+      kind,
+    }),
+    readRoleTiers(engine, positionName, organizationId, userId),
+  ]);
+  const nowMs = Date.now();
+  const posts: PositionPost[] = [];
+  for (const row of assignments ?? []) {
+    const holder = String(row.user_id ?? '');
+    if (holder && isGrantActive(row as any, nowMs)) posts.push({ userId: holder, unit: row.business_unit_id ? String(row.business_unit_id) : null });
+  }
+  for (const holder of tiers) posts.push({ userId: holder, unit: null });
+  return posts;
 }
 
 /**

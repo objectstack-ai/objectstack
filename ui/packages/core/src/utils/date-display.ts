@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -154,6 +154,47 @@ function zoneFor(date: Date): string | undefined {
 /** `Intl` options naming `timeZone`, or none, so a face with no zone keeps its exact options bag. */
 function inZone(timeZone: string | undefined): Intl.DateTimeFormatOptions {
   return timeZone ? { timeZone } : {};
+}
+
+const faceFormats = new Map<string, Intl.DateTimeFormat>();
+/** The constructor {@link faceFormats} were built with. */
+let faceFormatsBuiltBy: typeof Intl.DateTimeFormat | undefined;
+
+/** The viewer's wall clock at `date`, as the instant at which UTC's clock says the same. */
+function viewerClockAsUtc(date: Date): Date {
+  const clock = new Date(0);
+  clock.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  clock.setUTCHours(date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds());
+  return clock;
+}
+
+/**
+ * `date` in `timeZone` (the viewer's when `undefined`), written by `locale` as
+ * `face` asks. What `date.toLocaleDateString(locale, face)` answers for a face
+ * that names its own parts, without the formatter that call builds and drops
+ * every time: a list draws one date per row and column, and building it costs
+ * about a millisecond (objectstack#46560). The viewer's own zone is not named
+ * to the formatter but read off the `Date`, so no kept formatter holds a zone
+ * the machine has since left. A runtime whose `Intl.DateTimeFormat` is replaced
+ * (a polyfill, an instrument that records what it is asked) is asked anew.
+ */
+function writeFace(
+  date: Date,
+  timeZone: string | undefined,
+  locale: string | undefined,
+  face: Omit<Intl.DateTimeFormatOptions, 'timeZone'>,
+): string {
+  if (faceFormatsBuiltBy !== Intl.DateTimeFormat) {
+    faceFormats.clear();
+    faceFormatsBuiltBy = Intl.DateTimeFormat;
+  }
+  const key = JSON.stringify([locale ?? '', timeZone ?? '', face]);
+  let format = faceFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { ...face, timeZone: timeZone ?? 'UTC' });
+    faceFormats.set(key, format);
+  }
+  return format.format(timeZone ? date : viewerClockAsUtc(date));
 }
 
 /** Per locale tag (`''` for the runtime default): whether it writes a date month → day → year. */
@@ -775,9 +816,9 @@ export function formatDate(value: string | Date | number, style?: string, option
     // so a `zh-CN` record page and its printed document read `11月 15, '26` —
     // an English-order date in Chinese month words.
     if (!writesMonthDayYear(options?.locale)) {
-      return date.toLocaleDateString(options?.locale, { year: 'numeric', month: 'short', day: 'numeric', ...inZone(zone) });
+      return writeFace(date, zone, options?.locale, { year: 'numeric', month: 'short', day: 'numeric' });
     }
-    const month = date.toLocaleDateString(options?.locale, { month: 'short', ...inZone(zone) });
+    const month = writeFace(date, zone, options?.locale, { month: 'short' });
     const { day, year } = dayIn(date, zone);
     return `${month} ${day}, '${String(year).slice(-2)}`;
   }
@@ -805,11 +846,10 @@ export function formatDate(value: string | Date | number, style?: string, option
  */
 function dayFace(date: Date, zone: string | undefined, options?: DateDisplayOptions): string {
   const isCurrentYear = dayIn(date, zone).year === dayIn(new Date(), displayTimeZone).year;
-  return date.toLocaleDateString(options?.locale, {
+  return writeFace(date, zone, options?.locale, {
     year: isCurrentYear && options?.alwaysShowYear !== true ? undefined : 'numeric',
     month: 'short',
     day: 'numeric',
-    ...inZone(zone),
   });
 }
 
@@ -831,13 +871,12 @@ function clockFace(
   locale: string | undefined,
   seconds?: { fractionDigits: 0 | 1 | 2 | 3 },
 ): string {
-  return date.toLocaleTimeString(locale, {
+  return writeFace(date, zone, locale, {
     hour: 'numeric',
     minute: '2-digit',
     ...(seconds ? { second: '2-digit' as const } : {}),
     ...(seconds && seconds.fractionDigits > 0 ? { fractionalSecondDigits: seconds.fractionDigits as 1 | 2 | 3 } : {}),
     hour12: true,
-    ...inZone(zone),
   }).toLowerCase();
 }
 
@@ -992,12 +1031,11 @@ export function formatDateTime(value: string | Date | number, options?: DateDisp
     return parts ? `${parts.date} ${parts.time}` : '—';
   }
 
-  return date.toLocaleDateString(options?.locale, {
+  return writeFace(date, zoneFor(date), options?.locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    ...inZone(zoneFor(date)),
   });
 }

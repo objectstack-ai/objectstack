@@ -2608,7 +2608,11 @@ export const FieldSchema = lazySchema(() => {
     + 'it is a formula reading through another reference, an explicit `nameField` (or its `displayNameField` '
     + 'alias) points at a column that is neither title-typed nor autonumber, or no field-level answer can be '
     + 'had for the reader. A target '
-    + 'with no resolvable or no non-empty name reads as the same floor. A principal who can read the target is '
+    + 'with no resolvable or no non-empty name reads as the same floor. So does a row of a platform table whose '
+    + 'name is served by that table\'s own read alone (the activity stream, comments and their reactions, '
+    + 'attachments and their versions, sent and received mail and its links to records, in-app notifications, '
+    + 'a person\'s devices and chat-workspace links): '
+    + 'the id is served, the name is the floor. A principal who can read the target is '
     + 'served exactly what it is served without the key. Absent or false keeps the restricted-reference '
     + 'posture for a target the reader cannot read. Declared on the referencing field only; there is no '
     + 'target-object switch. Refused on any other type.'
@@ -2790,12 +2794,15 @@ export const FieldSchema = lazySchema(() => {
    * `expandViewContainer`, `ui/view.zod.ts`). On the wire this reaches the
    * server as the REST shorthand `sort=<field>` / `sort=-<field>` (objectui's
    * `serializeOrderBy` lowers `QueryParams.$orderby` to this shape) — never the
-   * OData `$orderby` token. A child object with no list-view sort emits no
-   * ordering parameter at all, and rows fall back to record-id order.
+   * OData `$orderby` token. Where the child object has no list-view sort,
+   * [#46624] the lines of a document (a `master_detail` child) come by their
+   * position field, the one the line grid stamps (`deriveInlineGridSortField`),
+   * or without one in the order they were created in; a `lookup` child emits no
+   * ordering parameter at all, and its rows fall back to record-id order.
    */
   relatedList: z.literal(false, {
     error: (issue) => (issue.input === true || issue.input === 'primary' ? RELATED_LIST_PLACEMENT_RETIRED : undefined),
-  }).optional().describe('false = this relationship derives no related list on the parent\'s record page (not a permission switch: the read gate is the child\'s canRead). Absent = a related list: an auxiliary panel of the parent\'s record page, or a body table (a full-width table in the record\'s detail body) where a field group of the parent names this child (fieldGroups[].relatedList); where the list sits is the parent\'s layout, never this key\'s. \'primary\' and true are refused: name the child in a field group of the parent for a body table. The page layout is defined by ADR-0085. A derived related list inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. A child object with no list-view sort emits no ordering parameter, and rows fall back to record-id order.'),
+  }).optional().describe('false = this relationship derives no related list on the parent\'s record page (not a permission switch: the read gate is the child\'s canRead). Absent = a related list: an auxiliary panel of the parent\'s record page, or a body table (a full-width table in the record\'s detail body) where a field group of the parent names this child (fieldGroups[].relatedList); where the list sits is the parent\'s layout, never this key\'s. \'primary\' and true are refused: name the child in a field group of the parent for a body table. The page layout is defined by ADR-0085. A derived related list inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. Where the child object has no list-view sort, the lines of a document (a master_detail child) come by their position field (`position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`: the one the line grid stamps), or without one in the order they were created in; a lookup child emits no ordering parameter, and its rows fall back to record-id order.'),
   /**
    * Retired (protocol 19.1, as {@link inlineEdit}): a related list's title is
    * the `label` of the parent's `relatedLists` entry `{ list, label }`.

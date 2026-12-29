@@ -28,6 +28,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
   datasetBoundObjectNames,
   narrowObjectsToPackageClosure,
   runRuntimeAuthoringRules,
@@ -35,6 +36,7 @@ import {
 } from './runtime-gate.js';
 import { validateFlowTriggerReadiness } from './validate-flow-trigger-readiness.js';
 import { validateListViewFieldRefs } from './validate-list-view-field-refs.js';
+import { validateObjectReferences } from './validate-object-references.js';
 
 type AnyRec = Record<string, any>;
 
@@ -773,5 +775,110 @@ describe('a dataset outside the closure: its filter keys are judged against its 
     expect([...datasetBoundObjectNames('report', report({}), datasets)]).toEqual(['showcase_task']);
     expect(datasetBoundObjectNames('view', { chart: { dataset: 'showcase_task_metrics' } }, datasets).size).toBe(0);
     expect(datasetBoundObjectNames('dashboard', board({}), undefined).size).toBe(0);
+  });
+});
+
+/**
+ * [#46631] `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED` says what the gate does with
+ * the target of a field an `object_extension` adds. It mirrors the gate, so the
+ * real gate is asked here and the constant is held to its answer: whoever makes
+ * the gate judge these targets against the closure turns these cases red, sets
+ * the constant, and Studio's object picker follows.
+ */
+describe('EXTENSION_FIELD_TARGET_CLOSURE_JUDGED mirrors what the gate does today (#46631)', () => {
+  const objects = [obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true })];
+  /** The real gate on one field added to `sys_user` by the written package, under its closure. */
+  const refusesTarget = (field: AnyRec) => {
+    const result = runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item: { extend: 'sys_user', fields: { added__c: { label: 'Added', ...field } } },
+      context: { objects },
+      packageScope: SCOPE,
+    });
+    // The reference rules did run: a `false` below is their answer, not their absence.
+    expect(result.rulesRun).toContain('validateReferenceIntegrity');
+    return result.errors.length > 0;
+  };
+
+  it('the object these fields point at is outside the closure', () => {
+    const inside = (narrowObjectsToPackageClosure(objects, SCOPE) as AnyRec[]).map((o) => o.name);
+    expect(inside).toEqual(['crm_account', 'sys_user']);
+  });
+
+  it.each([
+    ['a lookup', { type: 'lookup', reference: 'analytics_cube' }],
+    ['a master-detail', { type: 'master_detail', reference: 'analytics_cube' }],
+    ['a roll-up', { type: 'summary', summaryOperations: { object: 'analytics_cube', function: 'count' } }],
+  ])('%s to an object outside the closure is refused exactly when the constant says so', (_kind, field) => {
+    expect(refusesTarget(field)).toBe(EXTENSION_FIELD_TARGET_CLOSURE_JUDGED);
+  });
+
+  it('CONTROL: under the same closure a list view of that object is refused, so the closure is in force', () => {
+    const result = runRuntimeAuthoringRules({
+      type: 'view',
+      item: listViewOn('analytics_cube', ['name']),
+      context: { objects },
+      packageScope: SCOPE,
+    });
+    expect(result.errors.map((e) => e.rule)).toContain('list-view-object-outside-closure');
+  });
+});
+
+/**
+ * [#46695] The other half of that question, answered for every package: the
+ * object a field of an extension points at must EXIST. Asked of the real gate,
+ * with and without a closure in force.
+ */
+describe('the target of a field an object extension adds must exist (#46695)', () => {
+  const objects = [
+    obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true }),
+  ];
+  const judge = (fields: AnyRec, more: AnyRec = {}) => runRuntimeAuthoringRules({
+    type: 'object_extension',
+    item: { extend: 'sys_user', fields },
+    context: { objects },
+    packageScope: SCOPE,
+    ...more,
+  });
+  const lookup = (reference: string) => ({ added__c: { type: 'lookup', label: 'Added', reference } });
+  const KINDS: Array<[string, (target: string) => AnyRec, string]> = [
+    ['lookup', (t) => ({ type: 'lookup', reference: t }), 'reference'],
+    ['master_detail', (t) => ({ type: 'master_detail', reference: t }), 'reference'],
+    ['summary', (t) => ({ type: 'summary', summaryOperations: { object: t, function: 'count' } }), 'summaryOperations.object'],
+  ];
+
+  it.each(KINDS)('a %s to an object nobody installed is refused at the key that names it', (_type, field, key) => {
+    for (const target of ['crm_acount', 'sys_no_such_thing']) {
+      const errors = judge({ added__c: { label: 'Added', ...field(target) } }).errors;
+      expect(errors.map((e) => e.rule)).toEqual(['object-reference-unknown']);
+      expect(errors[0]!.path).toMatch(new RegExp(`fields\\.added__c\\.${key.replace('.', '\\.')}$`));
+      expect(errors[0]!.message).toContain(`"${target}" is not a published object of this deployment`);
+    }
+  });
+
+  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, another package\'s, a platform one', (_type, field) => {
+    for (const target of ['crm_account', 'analytics_cube', 'sys_user']) {
+      const rules = judge({ added__c: { label: 'Added', ...field(target) } }).errors.map((e) => e.rule);
+      expect(rules, target).not.toContain('object-reference-unknown');
+    }
+  });
+
+  it('is refused with no closure in force too, against the whole collection; an empty collection judges nothing', () => {
+    expect(judge(lookup('no_such_thing'), { packageScope: undefined }).errors.map((e) => e.rule)).toEqual(['object-reference-unknown']);
+    expect(judge(lookup('analytics_cube'), { packageScope: undefined }).errors).toEqual([]);
+    expect(judge(lookup('no_such_thing'), { context: { objects: [] } }).errors).toEqual([]);
+  });
+
+  it('a field the published extension already points there is left alone; one that newly does is not', () => {
+    const live = (fields: AnyRec) => ({ liveObjectExtension: { extend: 'sys_user', packageId: OWN, fields } });
+    const both = { ...lookup('gone_thing'), note__c: { type: 'text', label: 'Note' } };
+    expect(judge(both, live(lookup('gone_thing'))).errors).toEqual([]);
+    expect(judge(both, live(lookup('crm_account'))).errors.map((e) => e.rule)).toEqual(['object-reference-unknown']);
+    expect(judge(both, live({ note__c: { type: 'text', label: 'Note' } })).errors.map((e) => e.rule)).toEqual(['object-reference-unknown']);
+  });
+
+  it('a build does not judge it: the artifact need not carry the package the extension reaches', () => {
+    const stack = { objects: [obj('crm_account', OWN)], objectExtensions: [{ extend: 'sys_user', fields: lookup('no_such_thing') }] };
+    expect(validateObjectReferences(stack)).toEqual([]);
   });
 });

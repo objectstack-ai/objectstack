@@ -2809,6 +2809,13 @@ const pt = {
       envLockBadgeTitle: "Fixado pelo administrador da plataforma — não pode ser alterado aqui.",
       inUseLockBadge: "Bloqueado: em uso",
       inUseLockNote: "O aviso no topo desta página informa o que usa este valor e quando ele poderá ser alterado novamente.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} é uma sugestão com base no seu idioma e ainda não foi salva. Depois de salva, a moeda padrão não pode mais ser alterada assim que uma taxa de câmbio, ou um registro com valores convertidos, for inserido. Se já houver algum, ela não pode mais ser alterada a partir do momento em que você salvar.',
+      currencyUnsetNote: 'Depois de salva, a moeda padrão não pode mais ser alterada assim que uma taxa de câmbio, ou um registro com valores convertidos, for inserido. Se já houver algum, ela não pode mais ser alterada a partir do momento em que você salvar.',
+      currencyChangeableNote: 'A moeda padrão pode ser alterada até que uma taxa de câmbio, ou um registro com valores convertidos, seja inserido. Depois disso, não pode mais ser alterada.',
+      currencySuggestedConfirm: 'Confirmar {{currency}}',
       savedBeneathPin: "Também há um valor salvo aqui. O valor da variável de ambiente continua em vigor; o valor salvo volta a valer se a variável for removida.",
       clearSaved: "Limpar o valor salvo",
       clearSavedConfirm: "O valor salvo aqui é limpo e não volta a valer quando a variável de ambiente for removida. O valor da variável de ambiente continua em vigor.",
@@ -2850,7 +2857,7 @@ const pt = {
     },
     firstRunChecklist: {
       title: "Prepare seu sistema",
-      description: "O que configurar antes de seus colegas começarem. Cada item pode ser alterado depois em Configuração.",
+      description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2873,7 +2880,7 @@ const pt = {
         nameRequired: "Informe um nome para a sua organização.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: 'A organização ainda usa o nome padrão da plataforma "{{name}}". Informe o nome da sua organização.',
-        prefilled: "Os valores ainda não definidos são sugeridos com base no seu navegador. Nada é salvo até você clicar em Salvar.",
+        prefilled: "Os valores ainda não definidos são sugeridos com base no seu idioma e no seu navegador. Nada é salvo até você clicar em Salvar.",
         save: "Salvar",
         saved: "Dados básicos da organização salvos",
       },
@@ -4408,6 +4415,8 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personalizar a página inicial',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'O que você quer fazer primeiro?',
@@ -4650,6 +4659,7 @@ const pt = {
       productHome: "Início do {{product}}",
       addApp: 'Adicionar aplicativo',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: “{{page}}”',
     },
     activityFeed: {
       title: "Atividade recente",

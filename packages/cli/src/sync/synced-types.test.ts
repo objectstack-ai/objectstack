@@ -6,6 +6,8 @@
  * file; a change made in the interface arrives alone. A new row needs a case.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+// `checkDocuments` imports it dynamically; loaded here, not inside a case's time limit.
+import '@objectstack/spec/system';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,15 +17,66 @@ import { computePull, type PullResult } from './pull.js';
 import { adoptDrafts, planPush, sendPush } from './push.js';
 import { SyncServer } from './server.js';
 import type { SyncState } from './state.js';
-import { FILES, ID, folderWith, reader } from './sync-46467.fixture.js';
+import { ID, folderWith, reader } from './sync-46467.fixture.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-types.js';
+
+/** The fixture's folder with a file of each type it does not hold itself. */
+const FOLDER = folderWith({
+  'index.ts': (text) => text
+    .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as apps")
+    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  apps:'),
+  'datasets/index.ts': "export { LeaveNumbersDataset } from './leave_numbers.dataset.js';\n",
+  'datasets/leave_numbers.dataset.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const LeaveNumbersDataset: UI.Dataset = {
+  name: 'leave_numbers',
+  label: 'Leave numbers',
+  object: 'leave_request',
+  include: ['leave_type'],
+  dimensions: [
+    { name: 'status', label: 'Status', field: 'status' }, // set by the manager
+    { name: 'type', label: 'Type', field: 'leave_type.name' },
+  ],
+  measures: [
+    { name: 'requests', label: 'Requests', aggregate: 'count' },
+    // Half days count as 0.5.
+    { name: 'days', label: 'Days', aggregate: 'sum', field: 'days' },
+  ],
+};
+`,
+  'reports/index.ts': "export { LeaveByTypeReport } from './leave_by_type.report.js';\n",
+  'reports/leave_by_type.report.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const LeaveByTypeReport: UI.Report = {
+  name: 'leave_by_type',
+  label: 'Leave by type',
+  type: 'summary',
+  dataset: 'leave_numbers',
+  rows: ['type'],
+  values: ['requests', 'days'], // the total comes last
+};
+`,
+  'dashboards/index.ts': "export { LeaveOverviewDashboard } from './leave_overview.dashboard.js';\n",
+  'dashboards/leave_overview.dashboard.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const LeaveOverviewDashboard: UI.Dashboard = {
+  name: 'leave_overview',
+  label: 'Leave overview',
+  widgets: [
+    // The number the team asks for first.
+    { id: 'total_days', title: 'Days off', type: 'metric', dataset: 'leave_numbers', values: ['days'], layout: { x: 0, y: 0, w: 4, h: 2 } },
+    { id: 'by_status', title: 'By status', type: 'bar', dataset: 'leave_numbers', dimensions: ['status'], values: ['requests'], layout: { x: 0, y: 2, w: 12, h: 4 } },
+  ],
+};
+`,
+});
 
 interface Case {
   file: string;
   /** The stored item an interface saves, and what it changes. */
   item: string;
   change: (body: any) => void;
-  /** The line that goes, and the one that comes in its place. */
+  /** The text that goes, and what comes in its place. */
   line: [string, string];
   /** The files that name it, which go when it goes. */
   needs?: string[];
@@ -34,12 +87,28 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['views/leave_request.view.ts', 'apps/leave_app.app.ts'],
+    needs: ['views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
   },
   view: {
     file: 'views/leave_request.view.ts', item: 'view/leave_request.all',
     change: (b) => { b.config.columns[0].width = 300; },
     line: ["{ field: 'name', width: 240 },", "{ field: 'name', width: 300 },"],
+  },
+  dataset: {
+    file: 'datasets/leave_numbers.dataset.ts', item: 'dataset/leave_numbers',
+    change: (b) => { b.dimensions[0].label = 'State'; },
+    line: ["{ name: 'status', label: 'Status', field: 'status' }, // set", "{ name: 'status', label: 'State', field: 'status' }, // set"],
+    needs: ['reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+  },
+  report: {
+    file: 'reports/leave_by_type.report.ts', item: 'report/leave_by_type',
+    change: (b) => { b.values = ['days']; },
+    line: ["values: ['requests', 'days'], // the", "values: ['days'], // the"],
+  },
+  dashboard: {
+    file: 'dashboards/leave_overview.dashboard.ts', item: 'dashboard/leave_overview',
+    change: (b) => { b.widgets[0].layout.w = 8; },
+    line: ['w: 4, h: 2', 'w: 8, h: 2'],
   },
   app: {
     file: 'apps/leave_app.app.ts', item: 'app/leave_app',
@@ -100,31 +169,31 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
 
   it('is the same body when it is pushed twice, and the same file when it is pulled back', async () => {
     expect(file.startsWith(`${folder}/`) && file.endsWith(ending)).toBe(true);
-    await push(folderWith());
+    await push(FOLDER);
     const first = bodies();
     expect(first).toHaveProperty([item]);
-    expect(await push(folderWith())).toEqual([]);
-    expect((await pull(folderWith())).files).toEqual(folderWith());
+    expect(await push(FOLDER)).toEqual([]);
+    expect((await pull(FOLDER)).files).toEqual(FOLDER);
     // The server holds it as it came, so another folder may write it again.
     state = null;
-    expect(await push(folderWith())).toEqual([]);
+    expect(await push(FOLDER)).toEqual([]);
     expect(bodies()).toEqual(first);
   });
 
   it('brings a change of the interface alone, and has nothing to send after it', async () => {
-    await push(folderWith());
+    await push(FOLDER);
     const body = structuredClone(doors.items.get(item)!.body);
     change(body);
     doors.save(item, body);
-    const { files, changes } = await pull(folderWith());
+    const { files, changes } = await pull(FOLDER);
     expect(changes).toHaveLength(1);
-    expect(files).toEqual(folderWith({ [file]: FILES[file]!.replace(line[0], line[1]) }));
-    expect(files).not.toEqual(folderWith());
+    expect(FOLDER.get(file)).toContain(line[0]);
+    expect(files).toEqual(new Map(FOLDER).set(file, FOLDER.get(file)!.replace(line[0], line[1])));
     expect(await push(files)).toEqual([]);
   });
 
   it('is written into a file of its own when no folder holds it yet, which pushes back unchanged', async () => {
-    await push(folderWith());
+    await push(FOLDER);
     const first = bodies();
     state = null;
     const { files } = await pull(null);
@@ -136,24 +205,65 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
   });
 
   it('goes from either side when the other side deleted it', async () => {
-    const without = [file, ...needs].reduce(removed, folderWith());
+    const without = [file, ...needs].reduce(removed, FOLDER);
     await push(without);
     const rest = bodies();
     [doors.manifest, state] = [null, null];
     doors.items.clear();
 
-    await push(folderWith());
+    await push(FOLDER);
     const gone = [...doors.items.keys()].filter((key) => !(key in rest));
     expect(gone).toContain(item);
     expect(await push(without)).toEqual(expect.arrayContaining(gone.map((key) => expect.stringContaining(`delete ${key.replace('/', " '")}'`))));
     expect(bodies()).toEqual(rest);
 
-    await push(folderWith());
+    await push(FOLDER);
     for (const key of gone) doors.items.delete(key);
-    expect((await pull(folderWith())).files).toEqual(without);
+    expect((await pull(FOLDER)).files).toEqual(without);
   });
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, list views, apps and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, list views, datasets, reports, dashboards, apps and translations');
+});
+
+it('refuses a name that stands for nothing in the package, at its line', async () => {
+  const refused = async (file: string, from: string, to: string): Promise<unknown> => {
+    expect(FOLDER.get(file)).toContain(from);
+    return (await checkPackageSource(readPackageSource(reader, ID, new Map(FOLDER).set(file, FOLDER.get(file)!.replace(from, to))))).map(({ file: at, line, message }) => `${at}:${line} ${message}`);
+  };
+  expect(await refused('datasets/leave_numbers.dataset.ts', "object: 'leave_request'", "object: 'sys_user'"))
+    .toEqual(["datasets/leave_numbers.dataset.ts:6 It reads the object 'sys_user', which is not in this package."]);
+  expect(await refused('reports/leave_by_type.report.ts', "dataset: 'leave_numbers'", "dataset: 'sales'"))
+    .toEqual(["reports/leave_by_type.report.ts:7 It reads the dataset 'sales', which is not in this package."]);
+  expect(await refused('reports/leave_by_type.report.ts', "  type: 'summary',\n  dataset: 'leave_numbers',\n  rows: ['type'],\n  values: ['requests', 'days'], // the total comes last", "  type: 'joined',\n  blocks: [\n    { name: 'one', dataset: 'sales', values: ['days'] },\n  ],"))
+    .toEqual(["reports/leave_by_type.report.ts:8 It reads the dataset 'sales', which is not in this package."]);
+  expect(await refused('dashboards/leave_overview.dashboard.ts', "type: 'bar', dataset: 'leave_numbers'", "type: 'bar', dataset: 'sales'"))
+    .toEqual(["dashboards/leave_overview.dashboard.ts:9 It reads the dataset 'sales', which is not in this package."]);
+  const filters = (...objects: string[]): string => `label: 'Leave overview',\n  globalFilters: [\n${objects.map((object) => `    ${object}\n`).join('')}  ],`;
+  expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
+    "{ field: 'account', object: 'sales_order', type: 'lookup' },",
+    "{ field: 'region', type: 'lookup', optionsFrom: { object: 'sales_region', valueField: 'id', labelField: 'name' } },",
+  ))).toEqual([
+    "dashboards/leave_overview.dashboard.ts:7 It reads the object 'sales_order', which is neither in this package nor one of the platform's.",
+    "dashboards/leave_overview.dashboard.ts:8 It reads the object 'sales_region', which is neither in this package nor one of the platform's.",
+  ]);
+  expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
+    "{ field: 'leave_type', object: 'leave_request', type: 'lookup', optionsFrom: { object: 'leave_type', valueField: 'id', labelField: 'name' } },",
+    "{ field: 'owner_id', type: 'lookup', optionsFrom: { object: 'sys_user', valueField: 'id', labelField: 'name' } },",
+  ))).toEqual([]);
+  const entry = "label: 'Requests' },";
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_sales', type: 'dashboard', dashboardName: 'sales', label: 'Sales' },\n    { id: 'nav_more', type: 'report', reportName: 'more', label: 'More' },`)).toEqual([
+    "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
+    "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
+  ]);
+  // `requiresObject` lets an entry open another package's object, and no other thing of it.
+  const without = [...FOLDER.keys()].filter((file) => file.startsWith('dashboards/') || file.startsWith('reports/')).reduce((files, file) => { files.delete(file); return files; }, new Map(FOLDER));
+  without.set('index.ts', FOLDER.get('index.ts')!.replace(/^.*(reports|dashboards).*\n/gm, ''));
+  without.set('apps/leave_app.app.ts', FOLDER.get('apps/leave_app.app.ts')!.replace(entry, `${entry}\n    { id: 'nav_sales', type: 'dashboard', dashboardName: 'sales', requiresObject: 'sales_order', label: 'Sales' },\n    { id: 'nav_more', type: 'report', reportName: 'more', requiresObject: 'sales_order', label: 'More' },\n    { id: 'nav_orders', type: 'object', objectName: 'sales_order', requiresObject: 'sales_order', label: 'Orders' },`));
+  expect((await checkPackageSource(readPackageSource(reader, ID, without))).map(({ file, line, message }) => `${file}:${line} ${message}`)).toEqual([
+    "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
+    "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
+  ]);
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_over', type: 'dashboard', dashboardName: 'leave_overview', label: 'Overview' },\n    { id: 'nav_by', type: 'report', reportName: 'leave_by_type', label: 'By type' },`)).toEqual([]);
 });

@@ -17,7 +17,7 @@ import {
   BODY_MAIL_RECIPIENT_LIMIT,
 } from '@objectstack/spec/data';
 import { buildBodyDoors, appMailHourlyLimit, callerScopeOf, DEFAULT_APP_MAIL_HOURLY_LIMIT, type BodyDoorCaller, type BodyDoorTransaction } from './body-doors.js';
-import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
+import { APP_AUTOMATION_ELEVATION, isAskedByAWrite } from '@objectstack/core';
 
 const ANN: BodyDoorCaller = { userId: 'usr_ann', organizationId: 'org_acme', readContext: { userId: 'usr_ann', tenantId: 'org_acme' } };
 
@@ -104,6 +104,20 @@ describe('ctx.email.send sends as the calling user, under the caller\'s organiza
     });
     expect(w.reads).toEqual([{ object: 'crm_contact', context: ANN.readContext }]);
     expect(w.sent).toHaveLength(0);
+  });
+
+  it('asks for the related record on the message\'s behalf, by either way the host reads it', async () => {
+    const asked: boolean[] = [];
+    const w = world();
+    const { findOne } = w.ql;
+    w.ql.findOne = async (object, query, options) => {
+      if (object === 'crm_contact') asked.push(isAskedByAWrite());
+      return findOne(object, query, options);
+    };
+    const reader: BodyDoorCaller = { ...ANN, readRecord: async (_object, id) => { asked.push(isAskedByAWrite()); return { id }; } };
+    for (const caller of [ANN, reader]) await doors(w, caller).email.send({ ...message, related: { object: 'crm_contact', id: 'c1' } });
+    expect(asked).toEqual([true, true]);
+    expect(isAskedByAWrite(), 'and the scope is closed again').toBe(false);
   });
 
   for (const key of ['from', 'sentBy', 'organizationId', 'headers', 'identityMail']) {

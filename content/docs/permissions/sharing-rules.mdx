@@ -297,6 +297,12 @@ export const PortalCatalogue = definePermissionSet({
   The step does not open a write of the record, of those details or of the
   record's shares, nor a share link to it: each is answered as if no step waited
   on them. Whoever reads the record by another right keeps those.
+- Beside reading, a waiting step opens the decision on the request and nothing
+  else. A comment, a reaction or an attachment of theirs on the record, an action
+  or a flow run on it, a row, a task or a note that names it, a copy of it and a
+  copy of its files are each answered as if no step waited on them. What they
+  have to say goes into the approval: every verb of the request takes a comment.
+  To let an approver do more while they review, share the record with them.
 - The server names, in one warning at start, each object without an owner that
   an external member holds read on with no row rule.
 

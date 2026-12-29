@@ -716,6 +716,27 @@ export function datasetBoundObjectNames(
   return objects;
 }
 
+/**
+ * [#46631] Whether the publish gate judges the TARGET of a field an
+ * `object_extension` adds (a lookup's `reference`, a roll-up's
+ * `summaryOperations.object`) against the written package's closure.
+ *
+ * It does not, for any package: `validateObjectReferences` asks only that such
+ * a target EXISTS in the deployment (#46695), so an extension field pointing at
+ * an object of a package nobody declared publishes. Only the EXTENDED object is
+ * held to the closure, by the `object_extension` item gate.
+ *
+ * ⚠️ This mirrors what the gate does today. It is not a rule of its own and
+ * decides nothing here. Two doors judge an extension, and each one's own test
+ * holds its answer to this constant: these rules
+ * (`runtime-gate.package-closure.test.ts`), and the item gate
+ * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`,
+ * `protocol-object-extension-item.kernel-owner.test.ts`). Whoever makes either
+ * judge these targets against the closure sets this to `true` in the same
+ * change, and Studio's object picker, its one reader, narrows with it.
+ */
+export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
+
 /** Every name in an object collection, narrowed or not. */
 function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
   const names = (objects ?? []).map((entry) => (entry as AnyRec | null | undefined)?.name);
@@ -1675,7 +1696,8 @@ export function runRuntimeAuthoringRules(args: {
    * `context.objects` therefore leaves out. The {@link LIVE_SELF_PASS_ENTRIES}
    * judge the stored universe with it put back in the written entry's place,
    * so a finding on another entry that already stands is not charged to this
-   * write. No other entry reads it. Omitted for a first extension, or by a
+   * write. [#46695] `validateObjectReferences` reads its fields too, handed as
+   * `AuthoringRuleContext.liveObjectExtension`. No other entry reads it. Omitted for a first extension, or by a
    * host that cannot answer: those entries then judge against the baseline
    * alone. Ignored on every other write type.
    */
@@ -1804,10 +1826,10 @@ export function runRuntimeAuthoringRules(args: {
     // nowhere in this deployment; only the CLI, whose stack is one app, still
     // cannot decide that.
     ...(packageScopeInForce(args.packageScope) ? { packageScope: args.packageScope } : {}),
-    // [#44031] On a page write under a closure, the names of the WHOLE
+    // [#44031, #46695] On a page or extension write under a closure, the names of the WHOLE
     // collection the builder above narrowed; the same value in every pass, so
     // it moves no baseline. Names only: the snapshot's `objects` stay the closure.
-    ...(args.type === 'page' && packageScopeInForce(args.packageScope)
+    ...((args.type === 'page' || args.type === 'object_extension') && packageScopeInForce(args.packageScope)
       ? { deploymentObjectNames: objectNamesOf(args.context?.objects) }
       : {}),
     // [#20611] Spelled against the CANDIDATE, the one snapshot that holds the
@@ -1836,6 +1858,11 @@ export function runRuntimeAuthoringRules(args: {
     // pass, so it moves no baseline (the baseline carries no written entry).
     ...(args.type === 'object_extension' && args.storedObjectExtensions !== undefined
       ? { storedObjectExtensions: args.storedObjectExtensions }
+      : {}),
+    // [#46695] The entry the write replaces, so a field it already points at
+    // the same object is not judged again.
+    ...(args.type === 'object_extension' && args.liveObjectExtension !== undefined
+      ? { liveObjectExtension: args.liveObjectExtension }
       : {}),
     // The sealed vocabulary, stated by the host; the same value in every pass,
     // so it moves no baseline.

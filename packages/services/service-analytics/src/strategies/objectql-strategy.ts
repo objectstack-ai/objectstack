@@ -38,13 +38,16 @@ import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.
 import { declaredValueShapeResolver, whereEmptyLeafSql } from '../empty-operator-sql.js';
 import { readScopeJsonColumnClassResolver, refuseWhereJsonColumnComparison } from '../json-column-comparison-refusal.js';
 // [#20986] The one resolver of the object a relationship-path hop reads.
-import { columnObjectOf, relationshipReferenceOf, resolvePathHops, type HopReference } from '../hop-object.js';
-import { invalidMemberError } from '../dataset-refusal.js';
+import { columnObjectOf, relationshipReferenceOf, resolvePathHops, type HopReference, type ResolvedHop } from '../hop-object.js';
+import { invalidMemberError, type AnalyticsRequestKey } from '../dataset-refusal.js';
+import { filterFieldNames } from '../dataset-next-step.js';
+import { scopedMeasureFilter } from '../scoped-measure-key.js';
 // A cross-object `where` leaf, served as the engine's nested-relation condition.
 import {
   CROSS_OBJECT_JOIN_ROUTE,
   CROSS_OBJECT_WHERE_MAX_HOPS,
   lowerCrossObjectWhere,
+  relationshipHoldingSeveral,
   type CrossObjectWhereLowering,
   type CrossObjectWhereReader,
   type ServedCrossObjectLeaf,
@@ -257,8 +260,8 @@ function bucketEchoRefused(dimension: string, granularity: string, cause: Bucket
           `statement the database runs groups by those bucket keys. (A driver that declares zone-aware ` +
           `bucketing, such as PostgreSQL, does, for a zone the runtime resolves to an IANA area/location name, ` +
           `and this dry run then prints its expression.) Refusing rather than printing one that groups on ` +
-          `another calendar. Run the query itself (/analytics/query) to get its rows; with timezone "UTC" or ` +
-          `none, this dry run renders the expression the driver groups the bucket by, where the driver has one.`
+          `another calendar. Run the query itself (/analytics/query) to get its rows; with timezone "UTC", ` +
+          `this dry run renders the expression the driver groups the bucket by, where the driver has one.`
         : (cause.dialect === 'unknown'
             ? `: the driver behind this datasource names no SQL dialect and renders no expression for it. A ` +
               `driver that runs no SQL, such as the in-memory or MongoDB driver, buckets it without one: the ` +
@@ -721,9 +724,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // differently for one query. `/analytics/query` reached `engine.aggregate`
     // with a predicate the engine cannot join and silently mis-bucketed it,
     // which is the exact outcome #3654's loud refusal exists to prevent.
-    const plan = this.planCrossObject(
-      cube, query, this.filterMemberView(cube, served.query, ctx, servedScope.filter), relationshipReferenceOf(ctx), served.lowering.unserved,
-    );
+    const plan = this.crossObjectPlanOf(cube, query, served, servedScope.filter, ctx);
     if (plan) {
       return this.executeCrossObject(cube, query, aggregations, filter, plan, ctx);
     }
@@ -1009,9 +1010,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // both faces judge one member view.
     const served = this.servedWhere(cube, query, ctx);
     const servedScope = this.servedScope(cube, query, ctx);
-    const plan = this.planCrossObject(
-      cube, query, this.filterMemberView(cube, served.query, ctx, servedScope.filter), relationshipReferenceOf(ctx), served.lowering.unserved,
-    );
+    const plan = this.crossObjectPlanOf(cube, query, served, servedScope.filter, ctx);
     // Read once, reused below for both the per-measure conditional aggregate
     // (#10413 phase 2) and the dataset-scope WHERE conjunct (#10413 phase 1) —
     // the same channel `execute()` reads it from, so the echo cannot drift
@@ -1496,6 +1495,75 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     return { filter: lowering.where, served: lowering.served };
   }
 
+  /**
+   * {@link planCrossObject} for one query, with what a relationship that holds
+   * several records (`multiple: true`) changes ([#46536]). `NativeSQLStrategy`
+   * sends every query through one here, so no refusal of such a query may send
+   * its author to a native-SQL driver:
+   *
+   * - a group or a measure beyond it has no one value per row, on any driver;
+   * - a filter beyond it is served, but not beside a member only a join can
+   *   serve. Then the refusal names both.
+   */
+  private crossObjectPlanOf(
+    cube: Cube,
+    query: AnalyticsQuery,
+    served: { query: AnalyticsQuery; lowering: CrossObjectWhereLowering },
+    scopeFilter: unknown,
+    ctx: StrategyContext,
+  ): CrossObjectPlan | null {
+    const baseObject = this.extractObjectName(cube);
+    const referenceOf = relationshipReferenceOf(ctx);
+    const shapeOf = (ctx as DatasetScopedStrategyContext).declaredValueShape?.bind(ctx);
+    const severalOn = (field: string) => relationshipHoldingSeveral(cube, baseObject, field, referenceOf, shapeOf);
+    const holdsSeveral = (hop: ResolvedHop) => `the field "${hop.field}" of "${hop.from}" holds several records (\`multiple: true\`)`;
+
+    const grouped = (m: string) => this.resolveFieldName(cube, m, 'dimension');
+    const asked = [
+      ...(query.dimensions ?? []).map((m) => ({ param: 'dimensions' as const, member: m, field: grouped(m) })),
+      ...(query.timeDimensions ?? []).map(({ dimension: m }) => ({ param: 'timeDimensions' as const, member: m, field: grouped(m) })),
+      ...(query.measures ?? []).map((m) => ({ param: 'measures' as const, member: m, field: this.resolveMeasureAggregation(cube, m).field })),
+    ];
+    for (const { param, member, field } of asked) {
+      const hop = severalOn(field);
+      if (!hop) continue;
+      throw invalidMemberError(
+        `[Analytics] Cannot ${param === 'measures' ? 'compute a measure over' : 'group by'} "${field}": ${holdsSeveral(hop)}, ` +
+        `so one row has no single value for it. A filter on "${field}" is served: it keeps a row when one of those records matches.`,
+        { member, param, cube: cube.name },
+      );
+    }
+
+    try {
+      return this.planCrossObject(
+        cube, query, this.filterMemberView(cube, served.query, ctx, scopeFilter), referenceOf, served.lowering.unserved,
+      );
+    } catch (err) {
+      const datasetScope = (ctx as DatasetScopedStrategyContext).getDatasetScope?.(query.cube!);
+      const filters = [this.loweredWhere(query), datasetScope?.filter, ...(query.measures ?? []).map((m) => scopedMeasureFilter(datasetScope, m, cube.name))];
+      const field = filters.flatMap(filterFieldNames).map((m) => this.resolveFieldName(cube, m, 'any')).find(severalOn);
+      const { member, param } = err as { member?: string; param?: AnalyticsRequestKey };
+      if (field === undefined || member === undefined) throw err;
+      const reader = this.crossObjectWhereReader(cube, ctx);
+      const reason = filters.map((where) => lowerCrossObjectWhere(this.loweredWhere({ where } as AnalyticsQuery) as Record<string, unknown> | null, reader).unserved.get(member)?.reason).find(Boolean);
+      const condition = reason === 'multi-hop' ? `, which is more than ${CROSS_OBJECT_WHERE_MAX_HOPS} relationships away`
+        : reason === 'field-reference' ? ', which compares it with another field'
+          : reason === 'join-target' ? ', whose relationship the cube joins onto another object than its field declares'
+            : reason !== 'negated' ? ' as it is written'
+              : severalOn(member) ? ' under a $not. There, $ne and $nin ask another question: they keep a row when one of those records differs, not when none matches'
+                : ' under a $not. Write it with $ne or $nin instead';
+      const beside = param === 'measures' ? `the measure "${member}", which is over a field of a related record`
+        : param === 'dimensions' ? `the grouping by "${member}", which is more than one relationship away`
+          : param === 'timeDimensions' ? `the time dimension "${member}", which is on a related record`
+            : `the condition on "${member}"${condition}`;
+      throw invalidMemberError(
+        `[Analytics] Cannot answer this query with a filter on "${field}": ${holdsSeveral(severalOn(field)!)}, so the filter is ` +
+        `answered by reading those records first, on every driver. That way cannot answer ${beside}. Otherwise leave one of the two out.`,
+        { member, ...(param ? { param } : {}), cube: cube.name },
+      );
+    }
+  }
+
   /** What {@link lowerCrossObjectWhere} reads a member through, on this cube. */
   private crossObjectWhereReader(cube: Cube, ctx: StrategyContext): CrossObjectWhereReader {
     const baseObject = this.extractObjectName(cube);
@@ -1517,14 +1585,17 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
    * declared target, else the alias. A field whose DECLARED target is the base
    * object itself — a self-reference, named differently from that object — is
    * still a traversal: its value is another record's id, read through the
-   * FK-expand like any other. Only the cube's own qualifier (`<cube>.<field>`,
+   * FK-expand like any other. That holds where a dataset's `include` made it a
+   * join of the cube too (#46553: a `tree`, or a `lookup` to its own object).
+   * Only the cube's own qualifier (`<cube>.<field>`,
    * which no field declares) and a join the cube declares onto its own object
    * keep reading as base.
    */
   private isCrossObjectField(cube: Cube, field: string, baseObject: string, referenceOf: HopReference | undefined): boolean {
     if (!field.includes('.')) return false;
-    const [hop] = resolvePathHops(cube, baseObject, [field.split('.')[0]], referenceOf);
-    return hop.via === 'reference' || hop.object !== baseObject;
+    const first = field.split('.')[0];
+    const [hop] = resolvePathHops(cube, baseObject, [first], referenceOf);
+    return hop.object !== baseObject || referenceOf?.(baseObject, first) !== undefined;
   }
 
   /**

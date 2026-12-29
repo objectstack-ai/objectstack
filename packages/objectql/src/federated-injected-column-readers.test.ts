@@ -385,6 +385,14 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
   },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a bulk event of a federated object names no organization of this install: the rows are the remote\'s; it reads no row',
+  },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asks whether the object is scoped to an organization at all, after the federated test has returned; it reads no row',
+  },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',

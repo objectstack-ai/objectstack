@@ -80,6 +80,8 @@ import {
 import { SETTINGS_SECRET_MASK } from './settings-secret-redaction.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
 import { settingsActionCopy } from './settings-action-copy.js';
+import { homeCurrencyUnsetSentence } from './localization-currency-lock.js';
+import type { HomeCurrencyUnsetWordingInput } from '@objectstack/objectql';
 import { organizationNameOf, takesOrganizationNameDefault } from './organization-name-default.js';
 import {
   firstRejectedDomainMember,
@@ -978,6 +980,19 @@ interface RegisteredManifest {
   maps: Map<string, { shape: DeclaredMapShape; declaredKeys: string[] }>;
 }
 
+/** [#46671] The most stored rows a boot reads at once and keeps. */
+const BOOT_ROWS_MAX = 1000;
+
+/** [#46671] What keeps stored rows for the length of one boot (`boot-read-memo.ts` in `@objectstack/core`). */
+export interface SettingsBootRows {
+  /** Whether rows are kept now. */
+  on(): boolean;
+  /** Answer `load()`, or what `key` was answered earlier in this boot. */
+  read(key: string, load: () => Promise<any[] | null>): Promise<any[] | null>;
+  /** Forget what was kept. */
+  drop(): void;
+}
+
 type BindArguments = Parameters<SettingsService['bindEngine']>;
 
 let bindReads: (service: SettingsService, ...bind: BindArguments) => void;
@@ -998,6 +1013,30 @@ export function bindSettingsReads(service: SettingsService, ...bind: BindArgumen
  * the supporting types and `README.md` for the high-level contract.
  */
 export class SettingsService {
+  /**
+   * [#46460] The sentence of the engine's `ERR_HOME_CURRENCY_UNSET` refusal for
+   * a person. No currency is stored by a guess any more, so that refusal is
+   * what someone who saved an amount before anyone chose reads first. This
+   * service owns the setting, its page and their translations, so it words
+   * the sentence: in the writer's language, else the language the write
+   * carries for the organization, else the organization's stored one (one
+   * settings read, at a refusal only), else English. The engine's host asks
+   * through the `unsetCurrencyWording` member of its localization resolver;
+   * the refusal's `code`, status and fields stay the engine's.
+   */
+  async homeCurrencyUnsetWording(input: HomeCurrencyUnsetWordingInput): Promise<string> {
+    let language = input.locale ?? input.workspaceLocale;
+    if (language === undefined) {
+      try {
+        const stored = await this.get('localization', 'locale', input.organizationId !== undefined ? { tenantId: input.organizationId } : {});
+        language = typeof stored?.value === 'string' && stored.value.trim() !== '' ? stored.value : undefined;
+      } catch {
+        language = undefined;
+      }
+    }
+    return homeCurrencyUnsetSentence(language, input.held);
+  }
+
   private engine?: SettingsEngine;
   private readonly crypto: CryptoAdapter;
   private cryptoProvider?: import('@objectstack/spec/contracts').ICryptoProvider;
@@ -1086,6 +1125,8 @@ export class SettingsService {
     ns?: string;
     handler: SettingsChangeHandler;
   }>();
+  /** [#46671] What one boot keeps of the stored rows; see {@link rowsOfBoot}. */
+  private bootRows?: SettingsBootRows;
   /** The cluster transport, when a bridge attached one (the settings lane). */
   private clusterPubSub?: IPubSub;
   /** This node's cluster id: stamps `originNode` for loopback suppression. */
@@ -1135,6 +1176,8 @@ export class SettingsService {
        * D9 through `engine` itself (see `organizationDecision`).
        */
       organization?: SettingsOrganizationSource;
+      /** [#46671] The stored rows one boot reads once. Omitted, every read asks the store. */
+      bootRows?: SettingsBootRows;
     },
   ): void {
     // The window is over, for writes too.
@@ -1155,6 +1198,7 @@ export class SettingsService {
     if (extras?.cryptoProvider) this.cryptoProvider = extras.cryptoProvider;
     if (extras?.tenancyPosture) this.tenancyPosture = extras.tenancyPosture;
     if (extras?.organization) this.organizationSource = extras.organization;
+    if (extras?.bootRows) this.bootRows = extras.bootRows;
 
     // Notify subscribers that the persistent store is now available so
     // late-binders (e.g. AIServicePlugin's adapter rebuild on saved
@@ -1413,6 +1457,8 @@ export class SettingsService {
    * are expected to enqueue async work themselves.
    */
   private emitChange(event: SettingsChangeEvent): void {
+    // Before any subscriber re-reads: a peer's write reaches no hook of this engine.
+    this.bootRows?.drop();
     if (this.subscribers.size === 0) return;
     for (const sub of this.subscribers) {
       if (sub.ns && sub.ns !== event.namespace) continue;
@@ -4576,6 +4622,8 @@ export class SettingsService {
    * tenant-audit bypass. The explicit system opt-in: see SETTINGS_SYSTEM_CONTEXT.
    */
   private async loadGlobalRows(namespace: string): Promise<SettingsRow[]> {
+    const ofBoot = await this.rowsOfBoot('global', PLATFORM_SETTING_OBJECT, { context: SETTINGS_SYSTEM_CONTEXT });
+    if (ofBoot) return ofBoot.filter((r) => r.namespace === namespace).map((r) => this.toSettingsRow(r, 'global'));
     const rows = await this.engine!.find(PLATFORM_SETTING_OBJECT, {
       where: { namespace },
       context: SETTINGS_SYSTEM_CONTEXT,
@@ -4599,6 +4647,16 @@ export class SettingsService {
     // No organization to name: no tenant or user rung, so nothing to read.
     const organization_id = organizationReachRowOwner(reach);
     if (organization_id === undefined) return [];
+    const ofBoot = await this.rowsOfBoot(`organization:${JSON.stringify(organization_id)}`, this.objectName, {
+      where: { organization_id, scope: { $in: ['tenant', 'user'] } },
+      bypassTenantAudit: true,
+      context: SETTINGS_SYSTEM_CONTEXT,
+    });
+    if (ofBoot) {
+      return ofBoot
+        .filter((r) => r.namespace === namespace && (userId === null || r.user_id === userId || r.scope === 'tenant'))
+        .map((r) => this.toSettingsRow(r, r.scope as SpecifierScope));
+    }
     // A user-keyed load must still see the tenant rows (user_id NULL):
     // resolveKey's user→tenant→global cascade and the Phase-2 upper-scope lock
     // check both search THIS one result set, so a bare user_id equality starves
@@ -4629,6 +4687,22 @@ export class SettingsService {
       context: SETTINGS_SYSTEM_CONTEXT,
     } as any);
     return rows.map((r) => this.toSettingsRow(r, r.scope as SpecifierScope));
+  }
+
+  /**
+   * [#46671] The rows of every namespace at once, while a boot keeps them: a
+   * boot reads some ten namespaces one after another, and each was a round trip
+   * a hosted environment's visitor waited for. `undefined` outside a boot, and
+   * for a store that holds more rows than one read should carry, whose
+   * namespaces are read one by one as they always were.
+   */
+  private async rowsOfBoot(key: string, object: string, query: Parameters<SettingsEngine['find']>[1]): Promise<any[] | undefined> {
+    if (!this.bootRows?.on()) return undefined;
+    const rows = await this.bootRows.read(key, async () => {
+      const found = await this.engine!.find(object, { ...query, limit: BOOT_ROWS_MAX + 1 });
+      return found.length > BOOT_ROWS_MAX ? null : found;
+    });
+    return rows ?? undefined;
   }
 
   /** A stored row in the cascade's shape, on the rung its store says it is. */

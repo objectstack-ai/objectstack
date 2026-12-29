@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -989,7 +989,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
-  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistDependencies :: update':
+  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistLink > write :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > confirmDelete :: delete':
     mapped(['rowDelete'], OBJECT_GANTT),

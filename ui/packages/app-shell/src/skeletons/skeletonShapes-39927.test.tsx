@@ -10,11 +10,14 @@
  */
 
 // The workbench home's loader case loads `services/builtinComponents.tsx`,
-// whose registrations reach `@objectstack/lint` behind a dynamic import (the
-// CEL authoring helpers): paid here, during collection, so no clocked case
+// whose registrations reach these behind dynamic imports (the
+// CEL authoring helpers among them): paid here, during collection, so no clocked case
 // pays that transform (`scripts/check-test-source-alias.mjs`, "The source
 // reach").
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -119,13 +122,21 @@ describe('the page and home skeletons (objectstack#39927)', () => {
     expect(shapeOf('dashboard')).toBe('unmarked');
   });
 
-  it('the home skeleton is a greeting, a row of app tiles and two list cards', () => {
-    const { container } = render(<SkeletonHome />);
-    const inner = container.querySelector('[data-skeleton-shape="home"]')!.firstElementChild!;
-    const [greeting, tiles, lists] = Array.from(inner.children);
-    expect(greeting.children.length).toBe(2);
-    expect(tiles.children.length).toBe(4);
-    expect(lists.children.length).toBe(2);
+  it('the home skeleton is a greeting, a row of app tiles and two list cards; from 1024 px up no tiles (objectstack#46560)', () => {
+    const parts = () => {
+      const { container, unmount } = render(<SkeletonHome />);
+      const inner = container.querySelector('[data-skeleton-shape="home"]')!.firstElementChild!;
+      const counts = Array.from(inner.children, (part) => part.children.length);
+      unmount();
+      return counts;
+    };
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setViewport: (v: { width: number; height: number }) => void };
+    };
+    happyDOM.setViewport({ width: 1023, height: 768 });
+    expect(parts()).toEqual([2, 4, 2]);
+    happyDOM.setViewport({ width: 1024, height: 768 });
+    expect(parts()).toEqual([2, 2]);
   });
 });
 

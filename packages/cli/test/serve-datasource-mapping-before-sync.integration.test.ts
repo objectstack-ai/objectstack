@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 30 — spawns the real producer once per single-cause fixture: two production boots of the built CLI (a `default: true` mapping over a declared sqlite datasource, and the same config with no mapping), each fixture differing only in that rule; 17.6 s, the slower of two local runs on a shared container, x 1.25, no CI reading yet
+// test-budget: 40 — spawns the real producer once per single-cause fixture: three production boots of the built CLI (a `sys_*` rule and a `default: true` rule over a declared sqlite datasource, and the same config with no mapping), each fixture differing only in that rule; 26.5 s, one local run on a shared container, x 1.25, no CI reading yet
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
@@ -19,8 +19,9 @@ import {
 } from './helpers/serve-process.js';
 
 /**
- * A served host config whose `datasourceMapping` routes every object to a
- * declared datasource (#23649), measured at the public door.
+ * A served host config whose `datasourceMapping` routes platform objects to a
+ * declared datasource (#23649), measured at the public door, with
+ * `OS_DATABASE_URL` naming another store.
  *
  * ## The defect
  *
@@ -35,11 +36,15 @@ import {
  *
  * ## What is pinned
  *
- *   1. the mapped boot reaches its banner with no "no such table" and no
- *      "is not registered" line, and afterwards `primary` holds the platform
- *      tables and the one Default Organization while the URL store holds no
- *      `sys_organization` table at all;
- *   2. CONTROL: the same config with no mapping keeps all of it in the URL
+ *   1. a rule that names the platform objects (`sys_*`) is honoured from the
+ *      first schema sync: the boot reaches its banner with no "no such table"
+ *      and no "is not registered" line, and afterwards `primary` holds the
+ *      platform tables and the one Default Organization while the URL store
+ *      holds no `sys_organization` table at all;
+ *   2. [#46604] a `default: true` rule yields to the URL the operator named: the
+ *      URL store holds all of it, and `primary` is never opened. This file
+ *      pinned the opposite until then, as its way to reach the boot order in 1;
+ *   3. CONTROL: the same config with no mapping keeps all of it in the URL
  *      store, and the managed, unrouted `primary` is never opened.
  *
  * ## Why `bin/run.js` with `NODE_ENV` unset, and why `.integration`
@@ -77,6 +82,7 @@ type BootChild = ChildProcessByStdio<null, Readable, Readable>;
 const children: BootChild[] = [];
 let root: string;
 let mappedDir: string;
+let defaultRuleDir: string;
 let controlDir: string;
 
 function writeFixture(dir: string, mapping: string): void {
@@ -168,7 +174,9 @@ beforeAll(() => {
   requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
   root = mkdtempSync(join(tmpdir(), 'os-serve-mapping-before-sync-'));
   mappedDir = join(root, 'mapped');
-  writeFixture(mappedDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
+  writeFixture(mappedDir, ` datasourceMapping: [{ objectPattern: 'sys_*', datasource: 'primary' }],`);
+  defaultRuleDir = join(root, 'default-rule');
+  writeFixture(defaultRuleDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
   controlDir = join(root, 'control');
   writeFixture(controlDir, '');
 });
@@ -180,7 +188,7 @@ afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
-describe('os serve — a host config whose datasourceMapping routes every object to a declared datasource (#23649)', () => {
+describe('os serve — a host config whose datasourceMapping routes platform objects to a declared datasource (#23649)', () => {
   it(
     'boots over ONE store: the mapped datasource holds the platform tables and the Default Organization',
     async () => {
@@ -191,7 +199,7 @@ describe('os serve — a host config whose datasourceMapping routes every object
       expect(output, `a routed read hit a never-connected datasource${seen}`).not.toContain(NOT_REGISTERED);
 
       const primary = readStore(join(mappedDir, PRIMARY_STORE));
-      for (const table of ['sys_organization', 'sys_metadata', 'sys_user', 'fx_task']) {
+      for (const table of ['sys_organization', 'sys_metadata', 'sys_user']) {
         expect(primary.tables, `${table} is not on the mapped datasource${seen}`).toContain(table);
       }
       expect(primary.organizations, 'the Default Organization is not on the mapped datasource').toBe(1);
@@ -201,6 +209,27 @@ describe('os serve — a host config whose datasourceMapping routes every object
       const url = readStore(join(mappedDir, URL_STORE));
       expect(url.tables, 'the platform schema was synced onto the URL store').not.toContain('sys_organization');
       expect(url.tables).not.toContain('sys_metadata');
+      // The app object matches no rule.
+      expect(url.tables).toContain('fx_task');
+    },
+    240_000,
+  );
+
+  it(
+    '[#46604] a `default: true` rule yields to OS_DATABASE_URL: the URL store holds everything, and the boot says so once',
+    async () => {
+      const { output, ready } = await boot(defaultRuleDir);
+      const seen = `\n--- output ---\n${output}`;
+      expect(ready, `the boot did not reach its banner${seen}`).toBe(true);
+      expect(output, `a platform read hit an unsynced datasource${seen}`).not.toContain(NO_SUCH_TABLE);
+
+      const url = readStore(join(defaultRuleDir, URL_STORE));
+      for (const table of ['sys_organization', 'sys_metadata', 'sys_user', 'fx_task']) {
+        expect(url.tables, `${table} is not on the URL store${seen}`).toContain(table);
+      }
+      expect(url.organizations).toBe(1);
+      expect(existsSync(join(defaultRuleDir, PRIMARY_STORE)), 'the replaced default was opened').toBe(false);
+      expect(output.match(/in place of the project's declared default datasource 'primary'/g), seen).toHaveLength(1);
     },
     240_000,
   );
