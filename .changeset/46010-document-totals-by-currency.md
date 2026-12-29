@@ -1,5 +1,6 @@
 ---
 '@object-ui/plugin-form': patch
+'@objectstack/spec': patch
 ---
 
 fix(plugin-form): the totals under a document's lines never add two currencies
@@ -15,3 +16,5 @@ On a create or edit form whose parent has a tax rate, the Subtotal, Tax and Tota
 - Several line tables in different currencies are kept apart in the same way.
 
 A total that the save writes to a field of the document (`totalField`), and a `summary` field, are as before.
+
+The description of `taxRateField` on `object-master-detail-form` names the parent object now. It said that the field is on the lines, and an author who followed it got no totals: the form reads the tax rate from the parent record, in percent, from `tax_rate` when the key is left out. Only the text changes.
