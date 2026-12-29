@@ -25,7 +25,8 @@
  * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
  * | an integer or a `bit` on SQL Server | a fraction, an exponent, a text with no letter and no digit |
  * | a `decimal`, `numeric` or `money` on SQL Server | a fraction longer than its scale, an exponent, a text with no letter and no digit, one with digits that is not a plain number |
- * | anything else (text, a uuid) | nothing |
+ * | a `uniqueidentifier` on SQL Server | a text that is not one uuid, a number |
+ * | anything else (text, a uuid elsewhere) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
@@ -85,16 +86,16 @@
  * A walk of the filter. The catalog is read only for an external object's table
  * that is sent a text of the suspect form, once per table and knex client; on
  * MySQL that is any text that is no number, so an external table keyed by text
- * costs that one read too. On SQL Server it is a fraction, an exponent, a text
- * with no letter and no digit, or another text with digits that is not a plain number,
- * so an ordinary whole id, and most ids with a letter, cost no read there.
- * A row that is written follows the same rule: on MySQL its door reads the
- * catalog already, and elsewhere only a suspect text in a key of it adds the read.
+ * costs that one read too. On SQL Server it is any text that is no uuid, and a
+ * number (see "A uuid on SQL Server"). A row that is written follows the same
+ * rule elsewhere; on MySQL, SQL Server and Oracle its door reads the catalog for
+ * every external table, once per table and knex client: on the last two that
+ * reading is what a refused value is traced by (`sql-driver-federated-value-refusal.ts`).
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
  *
- * For that cost a whole number is passed to SQL Server unjudged, over any type.
- * Oracle is not read, and was not measured.
+ * A whole number is passed to SQL Server unjudged over a number key.
+ * Oracle's number keys are not judged, and were not measured.
  *
  * ## A uuid kept as bytes
  *
@@ -103,6 +104,22 @@
  * row, so on MySQL the catalog is read for every external table, once per table
  * and knex client, whatever the filter holds. A filter on any such column, a
  * key or not, and an id of one, is refused where it is no uuid.
+ *
+ * ## A uuid on SQL Server
+ *
+ * [#46598] SQL Server fails the statement over a text it cannot turn into a
+ * `uniqueidentifier` (8169), which left as a 500 where MySQL and Oracle refuse
+ * the same id with a 400. It cannot be told apart afterwards: the error names
+ * neither the value nor the column, so a cast inside a view reads the same, and
+ * the transaction it ran in is gone, so nothing can be asked there. It is
+ * therefore judged before the statement, by the columns the catalog calls
+ * `uniqueidentifier`, a key or not, as MySQL's are.
+ *
+ * It also reads the first 36 characters of a longer text and drops the rest, so
+ * `<uuid>xyz` reached, changed and deleted the row of `<uuid>`. That is a key
+ * rounded to another one, and is refused too. What names one uuid whole is
+ * taken as before: 8-4-4-4-12 hexadecimal digits, in braces or not, and blanks
+ * after them. Undashed digits the server does not read.
  *
  * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
  * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
@@ -239,6 +256,16 @@ function isSuspect(text: unknown, dialect: string): text is string {
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
 
+/** The texts SQL Server reads whole as one uuid. */
+const MSSQL_GUID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\})\s*$/i;
+
+/** [#46598] Whether `value` is a text or a number that names no uuid. Another kind of value is not judged. */
+const isNoGuid = (value: unknown): boolean =>
+  typeof value === 'string' ? !MSSQL_GUID.test(value) : typeof value === 'number' || typeof value === 'bigint';
+
+/** Whether `value` asks for the column types: {@link isSuspect}, and on SQL Server also {@link isNoGuid}. */
+const asksForTypes = (value: unknown, dialect: string): boolean => isSuspect(value, dialect) || (dialect === 'mssql' && isNoGuid(value));
+
 /** Whether a text is compared with the column, or stored in it. */
 type KeyUse = 'compared' | 'stored';
 
@@ -271,7 +298,7 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined, 
 }
 
 /** What a column's type says of the values it is compared with; `undefined` when it says nothing. */
-type ColumnKind = KeyColumn | 'uuid' | 'bits' | undefined;
+type ColumnKind = KeyColumn | 'uuid' | 'guid' | 'bits' | undefined;
 
 /** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
@@ -282,6 +309,8 @@ interface KeyColumns {
   readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
+  /** [#46598] SQL Server's `uniqueidentifier` columns, as the catalog spells them. Its driver binds and answers their text itself. */
+  readonly guids: ReadonlySet<string>;
   /** [#45794] PostgreSQL's `bit` columns of more than one bit, and its `bit varying` ones. */
   readonly bits: ReadonlySet<string>;
 }
@@ -397,7 +426,8 @@ async function mssqlColumns(_runner: Pick<Knex, 'raw'>, _path: string[], table: 
   return [...types].map(([name, type]) => [name, mssqlKind(type)]);
 }
 
-function mssqlKind({ name, digits }: FederatedColumnType): KeyColumn | undefined {
+function mssqlKind({ name, digits }: FederatedColumnType): KeyColumn | 'guid' | undefined {
+  if (name === 'uniqueidentifier') return 'guid';
   if (/^(?:(?:tiny|small|big)?int|bit)$/.test(name)) return MSSQL_INTEGER;
   if (name === 'float') return MSSQL_FLOAT;
   if (name === 'real') return MSSQL_REAL;
@@ -458,18 +488,20 @@ async function tableColumns(
     if (rows.length === 0) return undefined;
     const numbers = new Map<string, KeyColumn | undefined>();
     const uuids = new Set<string>();
+    const guids = new Set<string>();
     const bits = new Set<string>();
     for (const [spelled, kind] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (kind === 'uuid') uuids.add(name);
+      else if (kind === 'guid') guids.add(spelled);
       else if (kind === 'bits') bits.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
     }
     // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
-    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' ? undefined : kind);
-    const columns: KeyColumns = { numbers, uuids, bits };
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' || kind === 'guid' ? undefined : kind);
+    const columns: KeyColumns = { numbers, uuids, guids, bits };
     byTable.set(key, columns);
     return columns;
   } catch (err) {
@@ -483,6 +515,13 @@ async function tableColumns(
 
 function kindOf(columns: KeyColumns | undefined, column: string): KeyColumn | undefined {
   return columns?.numbers.get(columns.numbers.has(column) ? column : column.toLowerCase());
+}
+
+/** [#46598] Whether `column` is one of {@link KeyColumns.guids}: under its exact spelling where the table has it, in any case otherwise. */
+function isGuidColumn(columns: KeyColumns | undefined, column: string): boolean {
+  if (columns === undefined || columns.guids.size === 0) return false;
+  if (columns.numbers.has(column)) return columns.guids.has(column);
+  return [...columns.guids].some((name) => name.toLowerCase() === column.toLowerCase());
 }
 
 /** A column as a joined statement spells it, without its table. */
@@ -526,7 +565,7 @@ const namesUuid = (value: unknown): boolean => value === null || value === undef
  * `$null` and of `$exists` is no value of the column, and adds nothing.
  */
 function collectSuspectObjects(node: unknown, object: string, dialect: string, out: Set<string>): void {
-  if (isSuspect(node, dialect) || (typeof node === 'boolean' && dialect === 'postgresql')) {
+  if (asksForTypes(node, dialect) || (typeof node === 'boolean' && dialect === 'postgresql')) {
     out.add(object);
     return;
   }
@@ -577,6 +616,9 @@ const ROUNDED =
 const NOT_A_NUMBER =
   'is empty, or is not a number, and the key is a number in the database. ' +
   'The database would read it as the number it starts with, or as 0, so it could reach another record.';
+const NOT_A_GUID =
+  'is not a uuid. The column is a uniqueidentifier in the database, and only uuid text ' +
+  '(8-4-4-4-12 hexadecimal digits, the form the column reads back as) can be compared with it or stored in it.';
 const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 const RELATED_REMEDY = "Send the related record's key as a string of its digits, the way that record answers it, or null for no related record.";
@@ -598,7 +640,7 @@ export interface KeyTextFilterHost {
 /**
  * Refuse (`INVALID_FILTER` / 400) a comparison of a key of `object`, an external
  * object, with a text its column would round or misread, and of any uuid column
- * kept as bytes with a value that is no uuid. [#45794] And, on PostgreSQL, of a
+ * of MySQL (kept as bytes) or of SQL Server with a value that is no uuid. [#45794] And, on PostgreSQL, of a
  * declared boolean over a wider bit column with true or false. `column` is the
  * field's column, as the statement names it.
  */
@@ -634,10 +676,18 @@ export function assertExactKeyText(
       subtree,
     );
   }
-  if (!members.some((member) => isSuspect(member, dialect))) return;
+  if (!members.some((member) => asksForTypes(member, dialect))) return;
+  const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
+  if (members.some(isNoGuid) && (isGuidColumn(columns, column) || isGuidColumn(columns, unqualified(column)))) {
+    throw withheldFilterError(
+      `This filter compares a uuid column with a value that ${NOT_A_GUID} The filter was NOT applied. ` +
+        'The field is withheld from the message; the full diagnostic is in the server log.',
+      `"${field}" is compared with a value that ${NOT_A_GUID} The filter was NOT applied.`,
+      subtree,
+    );
+  }
   if (host.managedObjectFields.has(object)) return;
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
-  const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
   const kind = kindOf(columns, column) ?? kindOf(columns, unqualified(column));
   const why = firstRefusal(members, kind, 'compared');
   if (why === undefined) return;
@@ -691,7 +741,10 @@ async function assertExactValues(
   // but for a host that registers its own tables there too.
   if (host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
   const dialect = dialectOf((host.getBuilder(object) as Knex.QueryBuilder).client);
-  if (dialect !== 'mysql' && !sent.some(([, values]) => values.some((value) => isSuspect(value, dialect)))) return;
+  // [#46598] Read before the write, because a refused one can ask nothing any more.
+  if (dialect === 'oracle' && use === 'stored') await federatedColumnTypes(host.getBuilder(object) as Knex.QueryBuilder, dialect, options);
+  const reads = dialect === 'mysql' || (dialect === 'mssql' && use === 'stored');
+  if (!reads && !sent.some(([, values]) => values.some((value) => asksForTypes(value, dialect)))) return;
   const columns = await keyColumnsOf(host, object, options);
   const findings: KeyFinding[] = [];
   for (const [field, values] of sent) {
@@ -699,6 +752,10 @@ async function assertExactValues(
     // A related uuid is judged where the row is formatted (`writtenUuidBytes`).
     if (field === 'id' && columns?.uuids.has(column.toLowerCase())) {
       if (!values.every(namesUuid)) findings.push({ field, code: 'invalid_format', message: `id ${NOT_A_BINARY_UUID}` });
+      continue;
+    }
+    if (isGuidColumn(columns, column)) {
+      if (values.some(isNoGuid)) findings.push({ field, code: 'invalid_format', message: `${field} ${NOT_A_GUID}` });
       continue;
     }
     const why = firstRefusal(values, kindOf(columns, column), use);

@@ -53,7 +53,7 @@
  *
  * `@objectstack/types` because every consumer of the question already depends
  * on it, so adopting the predicate never adds an edge. This module deliberately
- * imports nothing.
+ * imports nothing but its sibling that reads Oracle's and SQL Server's text.
  *
  * ## The second question, answered separately
  *
@@ -87,6 +87,8 @@
  * `unbacked-conflict-target.test.ts` pins both predicates' verdicts per dialect,
  * so neither the fix nor a fresh drift can land silently in either direction.
  */
+
+import { oracleUniqueTargets } from './federated-constraint-text.js';
 
 /**
  * One dialect vocabulary, in the three channels drivers actually use.
@@ -130,6 +132,13 @@ interface UniqueViolationSignature {
  *    limb reading it is a tautology, with none of the false-positive risk the
  *    message limbs are rationed against. It is also load-bearing rather than
  *    cosmetic — see the note below.
+ *
+ *  - `ORA-00001` — Oracle's one code for a unique or a primary key broken by a
+ *    row, as node-oracledb states it on `code` ([#46598]). On the `codes`
+ *    channel alone: its number names the condition exactly, and its text needs no
+ *    limb. SQL Server has no entry, because it states `EREQUEST` for every
+ *    refusal and its text (`Cannot insert duplicate key in object …`) is
+ *    already a `duplicate key` sentence.
  *
  * The message limbs are a **superset of what `mapDataError` already treated as
  * 409**, which is what makes routing REST through this predicate incapable of
@@ -183,10 +192,10 @@ interface UniqueViolationSignature {
  * **unrecognised is `false`**, so a sentence nobody has measured is not a
  * conflict until a limb says it is.
  *
- * ⚠️ The three supported dialect families are exactly sqlite / postgres / mysql
- * (`sql-driver.ts` recognises no others), and all three were measured on live
- * servers for #8590, in both directions, including MySQL's `Duplicate entry`
- * path. A dialect added later needs its violation spelling added HERE, measured
+ * ⚠️ The sqlite / postgres / mysql families were measured on live servers for
+ * #8590, in both directions, including MySQL's `Duplicate entry` path; SQL
+ * Server and Oracle, which hold external tables only, for #46598. A dialect
+ * added later needs its violation spelling added HERE, measured
  * off a thrown error — not a loosened limb.
  *
  * ## Why an in-process driver's refusal had to be recognised here (commit 56c093c4d)
@@ -205,7 +214,7 @@ interface UniqueViolationSignature {
  * rather than in prose the driver would have to imitate a dialect to emit.
  */
 const UNIQUE_VIOLATION: UniqueViolationSignature = {
-    codes: new Set(['23505', 'ER_DUP_ENTRY', 'SQLITE_CONSTRAINT_UNIQUE', 'UNIQUE_VIOLATION']),
+    codes: new Set(['23505', 'ER_DUP_ENTRY', 'SQLITE_CONSTRAINT_UNIQUE', 'ORA-00001', 'UNIQUE_VIOLATION']),
     errnos: new Set([1062]),
     message: /unique constraint failed|violates unique constraint|unique violation|duplicate key|duplicate entry/i,
 };
@@ -366,6 +375,10 @@ function columnFromText<T>(text: string, setAsideOrganization: boolean, read: Ta
 
     const postgres = POSTGRES_DETAIL_TARGETS.exec(text);
     if (postgres) return read(postgres[1], setAsideOrganization);
+
+    // Oracle 23ai lists the key's columns; an older release names the constraint alone.
+    const oracle = oracleUniqueTargets(text);
+    if (oracle !== undefined) return read(oracle, setAsideOrganization);
 
     // MySQL deliberately has no limb here — see the doc comment on
     // `uniqueViolationColumn`. `Duplicate entry 'x' for key 'i'` names `i`,

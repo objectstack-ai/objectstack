@@ -41,6 +41,7 @@ import {
 } from './thrown-http-error.js';
 import { isScriptFaultMessage, sandboxBusinessMessage } from './sandbox-business-message.js';
 import { declaredNotReady } from './not-ready-answer.js';
+import { federatedNotNullSite, statesFederatedNotNull } from './federated-constraint-text.js';
 import { unevaluableHookConditionRefusal } from './hook-condition-refusal.js';
 import { refusalHeadOf } from '@objectstack/spec/api';
 
@@ -1987,7 +1988,8 @@ function classifyDataError(error: any, object?: string): { status: number; body:
         };
     }
 
-    const notNull = notNullSiteInText(raw);
+    // [#46598] SQL Server states the procedure a refusal came from beside its text, so the error is asked too.
+    const notNull = statesFederatedNotNull(error) === false ? undefined : notNullSiteInText(raw);
     if (notNull) {
         const field = notNull.column;
         // The metadata required-check (`record-validator`) runs BEFORE the
@@ -2164,6 +2166,7 @@ function classifyDataError(error: any, object?: string): { status: number; body:
  * | SQLite | `NOT NULL constraint failed: <table>.<column>` | yes |
  * | Postgres | `null value in column "<column>" of relation "<table>" violates not-null constraint` | yes (the `of relation` clause) |
  * | MySQL | `Column '<column>' cannot be null` | no |
+ * | SQL Server, Oracle | see `federated-constraint-text.ts` ([#46598]) | yes |
  *
  * The three column captures are the ones the classification branch has always
  * used, in the same order, so the column a refusal names is unchanged; the
@@ -2182,7 +2185,7 @@ function notNullSiteInText(raw: string): NotNullRefusalSite | undefined {
     const postgres = /null value in column\s+["'`]([a-z0-9_]+)["'`](?:\s+of\s+relation\s+["'`]([^"'`]+)["'`])?/i.exec(raw);
     if (postgres) return postgres[2] ? { column: postgres[1], table: postgres[2] } : { column: postgres[1] };
     const mysql = /column\s+["'`]([a-z0-9_]+)["'`]\s+cannot be null/i.exec(raw);
-    return mysql ? { column: mysql[1] } : undefined;
+    return mysql ? { column: mysql[1] } : federatedNotNullSite(raw);
 }
 
 /**
@@ -2191,7 +2194,8 @@ function notNullSiteInText(raw: string): NotNullRefusalSite | undefined {
  * `code: 'SQLITE_CONSTRAINT'` with `extendedCode: 'SQLITE_CONSTRAINT_NOTNULL'`
  * (`rawCode: 1299`), and the same code again on its `cause`; node-postgres
  * SQLSTATE `23502`; mysql2 `code: 'ER_BAD_NULL_ERROR'`, `errno: 1048`. sql.js
- * (`driver-sqlite-wasm`) states no code at all, only the text.
+ * (`driver-sqlite-wasm`) states no code at all, only the text. SQL Server and
+ * Oracle are read by {@link statesFederatedNotNull}.
  */
 const NOT_NULL_CODES = new Set(['SQLITE_CONSTRAINT_NOTNULL', '23502', 'ER_BAD_NULL_ERROR']);
 const NOT_NULL_ERRNOS = new Set([1048]);
@@ -2259,6 +2263,8 @@ function findNotNullViolationSite(error: unknown, depth: number): NotNullRefusal
 function statedNotNull(err: {
     code?: unknown; extendedCode?: unknown; rawCode?: unknown; errno?: unknown;
 }): boolean | undefined {
+    const federated = statesFederatedNotNull(err);
+    if (federated !== undefined) return federated;
     if (typeof err.extendedCode === 'string') return NOT_NULL_CODES.has(err.extendedCode);
     if (typeof err.rawCode === 'number') return err.rawCode === SQLITE_CONSTRAINT_NOTNULL_RAW;
     if (typeof err.code === 'string' && err.code !== '') {
