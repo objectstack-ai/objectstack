@@ -155,7 +155,7 @@ const OPS_APP = {
 };
 
 /** The record page's first request for `crm_account` under this harness: the page's own bytes. */
-const ACCOUNT_FIRST_PAINT = { expand: ['owner', 'parent'], related: [], fieldAccess: true, dataLock: true };
+const ACCOUNT_FIRST_PAINT = { expand: ['owner', 'parent'], related: [], fieldAccess: true, dataLock: true, readBasis: true };
 
 /** What the server's bundle holds for the app: its navigation's objects and every object pointing at one. */
 function serverBundle() {
