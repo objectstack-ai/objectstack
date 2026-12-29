@@ -285,14 +285,16 @@ describe('ObjectQLPlugin — stored rows that name a field the platform no longe
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const warn = vi.spyOn((kernel as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn');
     const notice = vi.fn(() => 'two places');
-    const protocol: Plugin = {
-      name: 'fx-protocol-plugin', version: '1.0.0',
+    // The plugin assembles the protocol in its own `init`; only its hydration is answered here.
+    const hydration: Plugin = {
+      name: 'fx-hydration-plugin', version: '1.0.0',
       init: async (ctx: PluginContext) => {
-        ctx.registerService('protocol', protocolReturning({ ...restored, retiredFieldNotice: notice }));
+        const protocol = ctx.getService<{ loadMetaFromDb(): Promise<AnyRecord> }>('protocol');
+        vi.spyOn(protocol, 'loadMetaFromDb').mockResolvedValue({ ...restored, retiredFieldNotice: notice });
       },
     };
-    await kernel.use(protocol);
     await kernel.use(new ObjectQLPlugin());
+    await kernel.use(hydration);
     await kernel.bootstrap();
     try {
       expect(notice).toHaveBeenCalledTimes(1);
