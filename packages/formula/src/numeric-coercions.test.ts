@@ -70,6 +70,17 @@ describe('a whole number and a number field, then another whole number', () => {
     expect(answer(source)).toBe(value);
   });
 
+  // The first two faulted here while the brackets were kept (#46951) and the sum still counted as whole.
+  it.each<[string, number]>([
+    ['1 + (1 + record.x)', 6],
+    ['1 + (1 - record.x)', -2],
+    ['2 + record.x', 6],
+    ['1.0 + (1.0 + record.x)', 6],
+  ])('under a condition, %s is %d', (source, value) => {
+    expect(answer(`record.n > 1 ? ${source} : null`)).toBe(value);
+    expect(answer(`record.n > 1 ? ${source} : null`, { ...ROW, n: 0 })).toBeNull();
+  });
+
   it.each(OP_NAMES)('%s first, every operator after it, on both sides', (inner) => {
     for (const [left, l, right, r] of [['100', 100, 'record.n', 7], ['record.n', 7, '3', 3]] as const) {
       const mixed = OPS[inner](l, r);
