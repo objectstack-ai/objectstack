@@ -449,6 +449,18 @@ describe('organization-ownership --apply: a settled clone whose declaration has 
     expect(note).toMatch(written.length ? /webhook\/deal_won, POST .*deal_won\?package=com\.example\.app, POST .*\?package=com\.example\.off\./ : /which does not decide between them.*no switch row was written/);
   });
 
+  it('a declaration that only reworded its label and description since keeps the switch; a label edited on the row is an edit', async () => {
+    declaredWebhooks = [declaredWebhook('deal_won', { definition: { ...envelopeOf('deal_won'), label: 'Deal won, reworded', description: 'New', timeoutMs: 30_000 } })];
+    webhook('whk_1', 'deal_won', { customized: 1, active: 1 });
+    await apply(ledger());
+    expect(rows('SELECT id FROM sys_webhook')).toEqual([]);
+    expect(switches()).toEqual([{ ...off('webhook', 'deal_won'), active: 1 }]);
+    createDatabase();
+    webhook('whk_1', 'deal_won', { customized: 1, label: 'Our own label' });
+    await apply(ledger());
+    expect(rows('SELECT name FROM sys_webhook')).toEqual([{ name: 'deal_won_custom' }]);
+  });
+
   it.each([{ secret: 'declared' }, { headers: { 'X-Key': 'declared' } }])('a declaration that carries a credential is never only switched: %j', async (credential) => {
     declaredWebhooks = [declaredWebhook('deal_won', { definition: { ...envelopeOf('deal_won'), timeoutMs: 30_000, ...credential } })];
     webhook('whk_1', 'deal_won', { customized: 1, active: 0, definition_json: JSON.stringify({ ...envelopeOf('deal_won'), ...credential, _packageId: PKG }) });

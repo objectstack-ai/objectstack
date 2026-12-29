@@ -3402,12 +3402,13 @@ function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, u
   if (text(row.headers_secret) !== null || text(row.signing_secret) !== null) return false;
   const same = (a: unknown, b: unknown): boolean => text(a) === text(b);
   return (
-    same(row.label, def.label ?? def.name) &&
+    // Display text: against the row's own definition, since the package may have reworded it since.
+    same(row.label, stored.label ?? stored.name) &&
+    same(row.description, stored.description ?? null) &&
     same(row.object_name, def.object ?? null) &&
     triggerList(row.triggers) === triggerList(def.triggers) &&
     same(row.url, def.url) &&
-    same(String(row.method ?? 'post').toLowerCase(), String(def.method ?? 'POST').toLowerCase()) &&
-    same(row.description, def.description ?? null)
+    same(String(row.method ?? 'post').toLowerCase(), String(def.method ?? 'POST').toLowerCase())
   );
 }
 
@@ -3415,9 +3416,9 @@ function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, u
 const authored = (def: Readonly<Record<string, unknown>>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(def).filter(([key]) => !key.startsWith('_')));
 
-/** What two parsed definitions are compared by: every authored key but the switch. */
+/** What two parsed definitions are compared by: every authored key but the switch and the two display texts, which a package may reword from one version to the next. */
 function comparable(def: Readonly<Record<string, unknown>>): string {
-  const { isActive: _switch, triggers, ...rest } = authored(def);
+  const { isActive: _switch, label: _label, description: _description, triggers, ...rest } = authored(def);
   const sorted = (value: unknown): unknown =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]))
