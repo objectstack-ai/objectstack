@@ -3,6 +3,7 @@
 **Status**: Accepted
   · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): `sys_position_permission_set`, which D1 and the non-goals leave undated, and the `sys_position` row L2 adds `delegatable` to, are retired by #15204 stage 8 (`66949b7729`, 2026-10-13); a position's sets and its `delegatable` flag are its metadata-registry definition. D1's dated assignment rows stand.
   · **Amended** (2026-12-27, [#44458](https://github.com/objectstack-ai/objectstack/pull/44458), adopted by the merge of this note): D2's "no background job is required for correctness" holds for what a request resolves. A sharing rule's stored grants follow a passed date in a background pass where they are stored per person. See the note under D2.
+  · **Amended** (2026-12-29, [#42880](https://github.com/objectstack-ai/objectstack/pull/42880), ruling record [`7928442220`](https://github.com/objectstack-ai/objectstack/issues/42648#issuecomment-7928442220) on #42648, 「B 只在授权表的门上拒绝」): a permission set given to a person directly must state its end date and its reason at every door a non-system writer reaches. D1's "Null = never expires" holds for a stored row and for the writers the note names. See the second note under D1.
 - **Date:** 2026-07-09 (proposed) · 2026-07-10 (accepted)
 - **Deciders:** jack@objectstack.ai
 - **Relates to:** ADR-0090 (Permission Model v2 — named follow-up #1), ADR-0057 (assignment tables), ADR-0049 (no unenforced security properties), ADR-0016 (open-core boundary)
@@ -83,6 +84,35 @@ do). Existing rows carry nulls — zero migration.
 > execution of [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13: a position's sets
 > are part of its definition (`PositionSchema.permissionSets`), so a dated binding change is a
 > definition change, the publish track this paragraph already sends it to.
+
+> **Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); built by PR
+> [#42880](https://github.com/objectstack-ai/objectstack/pull/42880) for
+> [#42648](https://github.com/objectstack-ai/objectstack/issues/42648), merge `05fd5b7543`) — a permission
+> set given to a person directly must state its end date and its reason.** The table above says of
+> `valid_until` "Null = never expires", and the paragraph under it calls `reason` "required for
+> delegation/break-glass rows". Both still describe the columns: a stored row with no end date does not
+> expire. What changed is what a new `sys_user_permission_set` row may leave out. The maintainer ruled on
+> #42648 (ruling record
+> [`7928442220`](https://github.com/objectstack-ai/objectstack/issues/42648#issuecomment-7928442220),
+> 2026-12-21), verbatim, 「B 只在授权表的门上拒绝」.
+>
+> - **What is refused.** A new row that states no `valid_until` or no `reason` is refused
+>   `400 VALIDATION_FAILED` (`required`). So is an update that points a stored grant at another user or
+>   another permission set without them, and an update that clears an end date or a reason the row has.
+>   This holds at every door that reaches the engine as a non-system writer: the data door,
+>   `POST /batch`, an MCP tool, and a flow that runs as its user
+>   (`packages/plugins/plugin-security/src/grant-exception-terms.ts#registerGrantExceptionTermsHook`).
+> - **What is not.** A stored row that has no end date or no reason keeps its meaning and keeps taking
+>   other edits. A write in a system context stores the window it was given, open-ended included. The
+>   set a new account starts with is written without the two by Create User and by Add SSO users, under
+>   a mark the server sets for that one user
+>   (`packages/core/src/security/account-creation-grant.ts#markAccountCreationGrant`); the row records
+>   it in `granted_at_account_creation`.
+> - **This table only.** The rule judges `sys_user_permission_set`. `sys_user_position` is not judged by
+>   it.
+>
+> No decision of D1 changes: the two columns, the half-open window and "Existing rows carry nulls" stand
+> as written.
 
 ### D2 — Correctness = resolution-time filtering, fail-closed
 

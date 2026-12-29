@@ -453,6 +453,21 @@ the same change as this addendum; the 2026-11-07 amendment below brought in a th
 > write of `active: true` is the mint), so provisioning resumes only by minting a new one. The lists
 > below are the amended record.
 
+> Amended (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768) — PR
+> [#46548](https://github.com/objectstack-ai/objectstack/pull/46548), merge `37370d5b28`; the maintainer's
+> ruling of 2026-12-28, as that PR's `Ruling-ref:` line records it, verbatim:
+> 「助手邀请成员、改组织信息前，要不要先请人确认？ 同意。」): bucket E's cell says "confirmation is the
+> author's choice (none is declared today)". Three E actions now declare it. `invite_user`, on `sys_user`,
+> `sys_invitation`, `sys_organization` and `sys_member`, `sys_organization.update_organization` and
+> `sys_organization.rename_organization` each declare
+> `ai: { exposed: true, description, requiresConfirmation: true }`: six declarations. That is the author's
+> choice the bucket allows. The three stay in E, no action moves, and the bucket's test and the counts
+> (H 24 / C 18 / E 19) are unchanged. A call of one of them meets the gate a C action meets: it is refused
+> `428 ACTION_CONFIRMATION_REQUIRED`, nothing run, until it carries `confirm: true`
+> (`packages/runtime/src/action-execution.ts#actionConfirmationRefusal`). So where "How the declarations
+> reach an agent" and the paragraph after it say that a C action is refused `428`, these six declarations
+> are refused so too. Every other E declaration is exposed by plain declaration, as before.
+
 **H — human-only (24):** `sys_user.impersonate_user` · `sys_user.set_user_password` ·
 `sys_user.create_user` · `sys_user.delete_my_account` · `sys_user.change_my_password` ·
 `sys_user.change_my_email` · `sys_user.disable_two_factor` · `sys_user.generate_backup_codes` ·

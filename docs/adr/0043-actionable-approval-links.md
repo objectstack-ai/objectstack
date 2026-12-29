@@ -1,6 +1,6 @@
 # ADR-0043: Actionable approval links — single-use tokens with a session-less confirm page
 
-**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged) · **Amended** (2026-12-11, #35844 — absolute links are built under the deployment's one public origin, read from the kernel's `public-origin` resolver; `publicBaseUrl` registers that origin and is no longer a source of its own; see the URLs bullet under Mechanics. Relative-by-default, the token table and every decision below are unchanged) · **Amended** (2026-12-24, [#44328](https://github.com/objectstack-ai/objectstack/pull/44328) and [#44496](https://github.com/objectstack-ai/objectstack/pull/44496) — issue and redemption also ask whether the person the token names may decide: a current member of the request's organization, not banned; see the invalidation row of the TL;DR table and the Note of that date under Non-goals)
+**Status**: Accepted — implemented (proposed 2026-06-12 · calibrated 2026-06-12) · **Amended** (2026-10-10, #22631 — open-time notification is the approvals service's own `approval.requested` topic, not a flow-authored `notify` node; see the Issue bullet under Mechanics. One-tap links stay `remind()`-only; the token table and every decision below are unchanged) · **Amended** (2026-12-11, #35844 — absolute links are built under the deployment's one public origin, read from the kernel's `public-origin` resolver; `publicBaseUrl` registers that origin and is no longer a source of its own; see the URLs bullet under Mechanics. Relative-by-default, the token table and every decision below are unchanged) · **Amended** (2026-12-24, [#44328](https://github.com/objectstack-ai/objectstack/pull/44328) and [#44496](https://github.com/objectstack-ai/objectstack/pull/44496) — issue and redemption also ask whether the person the token names may decide: a current member of the request's organization, not banned; see the invalidation row of the TL;DR table and the Note of that date under Non-goals) · **Amended** (2026-12-29, [#45768](https://github.com/objectstack-ai/objectstack/issues/45768) — this plugin builds no action link and no message it sends carries one (PRs [#24620](https://github.com/objectstack-ai/objectstack/pull/24620) and [#44426](https://github.com/objectstack-ai/objectstack/pull/44426)), and of the "audit-first discipline" the "Builds on" line names, only the escalation's marker is still written first (PR [#42978](https://github.com/objectstack-ai/objectstack/pull/42978)); see the Note of that date under Mechanics. The token table, the two pages and every row of the TL;DR table are unchanged)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0042](./0042-approval-sla-escalation.md) (reserved system actors, audit-first discipline), thread interactions (#1740), [ADR-0012/0030](./0030-notification-platform-convergence.md) (messaging + outbox)
 **Closes**: [#1743](https://github.com/objectstack-ai/objectstack/issues/1743)
@@ -85,6 +85,56 @@ GET-executes design gets requests approved by robots.
   registers nothing; and the e-mail template's `{{baseUrl}}` reads the
   same origin as these links. A notification's own `actionUrl` stays relative: a channel outside the
   Console makes it absolute under this origin and the Console's mount.)
+
+Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768)):
+two places where this record is out of step with `main`. No decision
+changes, and the "Builds on" line and the bullets above are left as
+written.
+
+1. **The "Builds on" line names ADR-0042's "audit-first discipline".**
+   Since PR [#42978](https://github.com/objectstack-ai/objectstack/pull/42978)
+   (merge `1a183806b`) that order is the escalation's alone: a sweep
+   still writes its `escalate` row before it changes the request. Every
+   other action of the service takes the request first, and its action
+   row follows
+   (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#claimTransition`).
+   A decision by a link is one of those: its `approve` or `reject` row
+   follows the request's new state.
+   [ADR-0042](./0042-approval-sla-escalation.md)'s Notes of 2026-12-25
+   and of this date under its §1 have the detail.
+2. **The URLs bullet has this plugin build the action links.** As
+   amended 2026-12-11 it counts "the action links" among the absolute
+   links these messages carry, and says the plugin "builds the e-mail's
+   link and the action links" under the public origin. On `main` the
+   plugin builds no action link, and no message it sends carries one.
+   - **No notification carries a link or a raw token**, since PR
+     [#24620](https://github.com/objectstack-ai/objectstack/pull/24620)
+     (merge `65a8eeb7d4`). Messaging keeps the payload it is handed, and
+     the storage row of the TL;DR table has the database hold no usable
+     link
+     (`packages/plugins/plugin-approvals/src/approval-service/notice.ts#ApprovalNotificationPayload`).
+     So `remind()` issues no token. "Wired into `remind()`" and "one-tap
+     links remain `remind()`-only" in the Issue bullet, "One-tap links
+     stay `remind()`-only" on the Status line, and the first bullet under
+     Consequences describe the slice as it was first built.
+   - **The method that joined a link is gone.** PR
+     [#44426](https://github.com/objectstack-ai/objectstack/pull/44426)
+     (merge `81e3f26072`) removed `ApprovalService.actionLinkUrl`,
+     which nothing called.
+   - **What the plugin builds under the public origin** is the approval
+     e-mail's link to the request page and the inbox link on the two
+     action pages
+     (`packages/plugins/plugin-approvals/src/public-base-url.ts#consolePageLink`).
+     The origin, its one resolver and what fails the boot are as the
+     bullet says.
+   - **Who builds an action link.** A host that issues tokens with
+     `issueActionTokens` joins the link itself: the deployment's public
+     origin, the confirm page's path (`/api/v1/approvals/act`) and the
+     token as `token`. A raw token, or a link that carries one, may
+     travel only in a message that is sent and not kept
+     (`packages/plugins/plugin-approvals/src/approval-service.ts#issueActionTokens`).
+     The token table, the confirm page, redemption and every row of the
+     TL;DR table are unchanged.
 
 ## Non-goals (v1)
 
