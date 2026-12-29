@@ -1271,10 +1271,6 @@ function principalRows(
   return rows;
 }
 
-/** Why explain and the door disagree on an on-behalf-of write of a row the delegator did not create (#46791). */
-const EXPLAIN_KEEPS_FLOOR =
-  'explain still ANDs a floor-standing composition of the delegator\'s filter (`delegatorRecordWriteFilter`), so it answers no for a write the door admits';
-
 /**
  * #24646 ruling item 3, as rows: an on-behalf-of caller's record-grained
  * `update` / `delete` verdict against its by-id PATCH / DELETE, under one
@@ -1283,14 +1279,14 @@ const EXPLAIN_KEEPS_FLOOR =
  * caller cannot read).
  */
 function delegatedRows(posture: TenancyPosture, label: string, walled: boolean): Row[] {
-  type Cell = [who: string, onBehalf: boolean, op: 'update' | 'delete', object: 'PARENT' | 'DETAIL', id: string, shape: string, enforced: Enforced | 'admitted', card?: string, divergence?: string];
+  type Cell = [who: string, onBehalf: boolean, op: 'update' | 'delete', object: 'PARENT' | 'DETAIL', id: string, shape: string, enforced: Enforced | 'admitted', card?: string];
   const cells: Cell[] = [
     // The delegated path's two legs, each deciding a row.
     [D_ORG, true, 'update', 'PARENT', 'p_theirs_created_by_org', 'a row owned by someone else that it created', 'admitted'],
-    [D_ORG, true, 'update', 'PARENT', 'p_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791', EXPLAIN_KEEPS_FLOOR],
+    [D_ORG, true, 'update', 'PARENT', 'p_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791'],
     [D_ORG, true, 'delete', 'PARENT', 'p_del_theirs_created_by_org', 'a row owned by someone else that it created', 'admitted'],
-    [D_ORG, true, 'delete', 'PARENT', 'p_del_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791', EXPLAIN_KEEPS_FLOOR],
-    [D_ORG, true, 'update', 'PARENT', 'p_theirs', 'a row owned and created by someone else', 'admitted', '#46791', EXPLAIN_KEEPS_FLOOR],
+    [D_ORG, true, 'delete', 'PARENT', 'p_del_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791'],
+    [D_ORG, true, 'update', 'PARENT', 'p_theirs', 'a row owned and created by someone else', 'admitted', '#46791'],
     [D_ORG, true, 'update', 'PARENT', 'p_org_mine', 'its own row', 'admitted'],
     [D_ORG, true, 'update', 'PARENT', 'p_beta', "its own row in another organization", walled ? REFUSED_NOT_FOUND : 'admitted'],
     [D_ORG, true, 'update', 'DETAIL', 'd_under_org', 'a detail under its own master', 'admitted'],
@@ -1317,14 +1313,13 @@ function delegatedRows(posture: TenancyPosture, label: string, walled: boolean):
     // [#35917, ruled A] The floor stays an OR term beside the authored policy: a held row the writer created is admitted.
     [D_BOUNDED, true, 'update', 'PARENT', 'p_bounded_held_created', 'a held row it created, which the ownership floor admits beside its authored update policy', 'admitted', '#35917'],
     [D_BOUNDED, false, 'update', 'PARENT', 'p_bounded_held_created', 'a held row it created, which the ownership floor admits beside its authored update policy', 'admitted', '#35917'],
-    [D_BOUNDED, true, 'delete', 'PARENT', 'p_del_bounded_held', 'a held row it owns, which ownership admits beside its authored delete policy', 'admitted', '#46791', EXPLAIN_KEEPS_FLOOR],
+    [D_BOUNDED, true, 'delete', 'PARENT', 'p_del_bounded_held', 'a held row it owns, which ownership admits beside its authored delete policy', 'admitted', '#46791'],
     [D_BOUNDED, true, 'update', 'DETAIL', 'd_under_bounded_held', 'a detail under a master its own authored update policy refuses', REFUSED_DENIED, '#24746'],
     [D_BOUNDED, false, 'update', 'DETAIL', 'd_under_bounded_held', 'a detail under a master its own authored update policy refuses', REFUSED_DENIED, '#24746'],
     [D_BOUNDED, true, 'update', 'DETAIL', 'd_under_bounded_free', 'a detail under a master its own authored update policy admits', 'admitted', '#24746'],
   ];
   const depthOf = (who: string): string => (who === D_ORG ? 'org' : who === D_OWN ? 'own' : 'bounded');
-  return cells.map(([who, onBehalf, op, object, id, shape, enforced, card, divergence]) => ({
-    divergence,
+  return cells.map(([who, onBehalf, op, object, id, shape, enforced, card]) => ({
     card: card ?? '#24646 item 3',
     shape: `${label}: ${onBehalf ? `an agent on behalf of the \`${depthOf(who)}\` writer` : `the \`${depthOf(who)}\` writer`}, ${shape}, ${op}`,
     position: 'record.visible' as const,
@@ -1586,9 +1581,8 @@ describe('an app-authored row-level write policy the by-id write gate defers to 
  * by-id update of that parent is, under a walled and a wall-less posture —
  * for the `org` writer ruling B admits, for a `controlled_by_parent` parent
  * judged through its master, and for an on-behalf-of caller, whose by-id write
- * the gate now judges by explain's delegated verdict (#24646 item 3): where
- * that verdict still answers no for a write the door admits (#46791, the
- * divergence the table above measures) the gate refuses with it. A
+ * the gate now judges by explain's delegated verdict (#24646 item 3), the one
+ * its write is answered by (#46791). A
  * refusal names the parent (`RECORD_NOT_ACCESSIBLE`) to a caller who reads it
  * and answers the not-visible refusal (`PERMISSION_DENIED`) to one who does not.
  */
@@ -1597,7 +1591,7 @@ describe('the real comment moderation gate admits exactly what the parent by-id 
   type GateAnswer = { kind: 'admitted' } | ({ kind: 'refused' } & Envelope);
   const NAMED: GateAnswer = { kind: 'refused', code: 'RECORD_NOT_ACCESSIBLE', status: 403 };
   const NOT_VISIBLE: GateAnswer = { kind: 'refused', code: 'PERMISSION_DENIED', status: 403 };
-  type GateCell = [who: string, onBehalf: boolean, object: 'PARENT' | 'DETAIL', id: string, shape: string, gate: GateAnswer, byIdUpdate?: 'admitted'];
+  type GateCell = [who: string, onBehalf: boolean, object: 'PARENT' | 'DETAIL', id: string, shape: string, gate: GateAnswer];
   const CELLS: GateCell[] = [
     [D_ORG, false, 'PARENT', 'p_theirs', 'the `org` writer, a row owned by someone else', { kind: 'admitted' }],
     [D_OWN, false, 'PARENT', 'p_own_mine', 'the `own` writer, its own row', { kind: 'admitted' }],
@@ -1605,16 +1599,18 @@ describe('the real comment moderation gate admits exactly what the parent by-id 
     [D_ORG, false, 'DETAIL', 'd_under_theirs', "the `org` writer, a detail under someone else's master", { kind: 'admitted' }],
     [D_OWN, false, 'DETAIL', 'd_under_org', "the `own` writer, a detail it reads under someone else's master", NAMED],
     [D_ORG, true, 'PARENT', 'p_theirs_created_by_org', 'an agent on behalf of the `org` writer, a row owned by someone else that it created', { kind: 'admitted' }],
-    [D_ORG, true, 'PARENT', 'p_org_mine_created_by_other', 'an agent on behalf of the `org` writer, its own row someone else created', NAMED, 'admitted'],
+    [D_ORG, true, 'PARENT', 'p_org_mine_created_by_other', 'an agent on behalf of the `org` writer, its own row someone else created', { kind: 'admitted' }],
+    [D_BOUNDED, true, 'PARENT', 'p_bounded_held', 'an agent on behalf of the `bounded` writer, a row its own authored update policy refuses', NAMED],
+    [D_OWN, true, 'PARENT', 'p_theirs', 'an agent on behalf of the `own` writer, a row it cannot read', NOT_VISIBLE],
   ];
   for (const posture of ['isolated', 'single'] as const) {
-    for (const [who, onBehalf, object, id, shape, gate, byIdUpdate] of CELLS) {
+    for (const [who, onBehalf, object, id, shape, gate] of CELLS) {
       it(`\`${posture}\` · ${shape} → ${gate.kind === 'admitted' ? 'admitted' : `refused ${gate.code} / ${gate.status}`}`, async () => {
         const rig = await sharedDelegatedRig(posture);
         const moderated = await rig.moderate(who, onBehalf, object, id);
         const updated = await rig.update(who, onBehalf, object, id);
         expect(moderated.kind === 'refused' ? { kind: 'refused', ...envelopeKeysOf(moderated) } : moderated).toStrictEqual(gate);
-        expect(updated.kind, `the by-id update answered ${JSON.stringify(updated)}`).toBe(byIdUpdate ?? gate.kind);
+        expect(updated.kind, `the by-id update answered ${JSON.stringify(updated)}`).toBe(gate.kind);
       }, 60_000);
     }
   }

@@ -14,12 +14,20 @@
 //   - a worker, whose write scope is their own records, on a colleague's
 //     record shared with them for editing, shared for reading, and not shared;
 //   - a flow the assistant starts, which runs with the same two bounds;
-//   - an assistant with read access alone, which changes nothing.
+//   - an assistant with read access alone, which changes nothing;
+//   - what follows the right to change a record: a file attached to it, and a
+//     comment on it that somebody else wrote taken away. Both gates ask the
+//     access explanation whether the record may be changed.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MCPServerPlugin } from '@objectstack/mcp';
+import { AuditPlugin } from '@objectstack/plugin-audit';
+import { StorageServicePlugin } from '@objectstack/service-storage';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -37,12 +45,16 @@ const READ_SCOPE = 'openid profile email offline_access data:read actions:execut
 const rowsOf = (r: any): any[] => (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : []);
 
 const EDIT_FLOW = 'darw_edit_case';
+const MODERATE_FLOW = 'darw_moderate_case';
 const caseObject = ObjectSchema.create({
-  name: CASE, label: 'Case', sharingModel: 'private',
+  name: CASE, label: 'Case', sharingModel: 'private', enable: { files: true },
   fields: { title: Field.text({ label: 'Title' }), status: Field.text({ label: 'Status' }) },
   actions: [{
     name: 'run_edit_case', label: 'Close this case', type: 'flow', target: EDIT_FLOW, locations: ['record_page'],
     ai: { exposed: true, description: 'Close this case and everything it needs for that.' },
+  }, {
+    name: 'run_moderate_case', label: 'Clear the comments', type: 'flow', target: MODERATE_FLOW, locations: ['record_page'],
+    ai: { exposed: true, description: 'Take away the comments on this case, whoever wrote them.' },
   }],
 } as never);
 const stackConfig = defineStack({
@@ -61,6 +73,15 @@ const stackConfig = defineStack({
       { id: 'end', type: 'end', label: 'End' },
     ],
     edges: [{ id: 'e1', source: 'start', target: 'up' }, { id: 'e2', source: 'up', target: 'end' }],
+  }, {
+    name: MODERATE_FLOW, label: 'Clear the comments', type: 'autolaunched', status: 'active', runAs: 'user',
+    variables: [{ name: 'recordId', type: 'text', isInput: true, isOutput: false }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'del', type: 'delete_record', label: 'Clear', config: { objectName: 'sys_comment', filter: { id: { dialect: 'cel', source: "'comment_' + recordId" } } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'del' }, { id: 'e2', source: 'del', target: 'end' }],
   }],
 } as never);
 
@@ -113,6 +134,7 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
   let ql: any;
   let organization: string;
   let priorOidc: string | undefined;
+  let files: string;
   const ids: Record<string, string> = {};
   const sessions: Record<string, string> = {};
   const assistants: Record<string, string> = {};
@@ -160,9 +182,10 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
   beforeAll(async () => {
     priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
     process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    files = mkdtempSync(join(tmpdir(), 'darw-files-'));
     stack = await bootStack(stackConfig as unknown as Parameters<typeof bootStack>[0], {
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, managerSet, workerSet] }),
-      extraPlugins: [new MCPServerPlugin()],
+      extraPlugins: [new StorageServicePlugin({ adapter: 'local', local: { rootDir: files }, bindToSettings: false }), new AuditPlugin(), new MCPServerPlugin()],
     });
     ql = await stack.kernel.getServiceAsync('objectql');
     await stack.signIn();
@@ -179,6 +202,7 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
 
   afterAll(async () => {
     await stack?.stop?.();
+    if (files) rmSync(files, { recursive: true, force: true });
     if (priorOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED; else process.env.OS_OIDC_PROVIDER_ENABLED = priorOidc;
   });
 
@@ -224,6 +248,44 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
   it('an assistant with read access changes nothing its person may change', async () => {
     for (const verb of ['update', 'delete'] as const) {
       expect((await asAssistant('reader', verb, await colleaguesCase())).done).toBe(false);
+    }
+  });
+
+  /** Puts a file on the case, by the door each has: the record page's upload, or the link an assistant is given. */
+  const attach = async (who: string, by: 'person' | 'assistant', id: string): Promise<Answer> => {
+    const at = (url: string) => url.replace(/^https?:\/\/[^/]+/, '');
+    let body: any;
+    if (by === 'person') {
+      const presigned: any = await (await stack.apiAs(sessions[who]!, 'POST', '/storage/upload/presigned', { filename: 'n.txt', mimeType: 'text/plain', size: 5, scope: 'attachments' })).json();
+      await stack.raw(at(String(presigned.data.uploadUrl)), { method: 'PUT', headers: presigned.data.headers ?? { 'content-type': 'text/plain' }, body: 'hello' });
+      body = await (await stack.apiAs(sessions[who]!, 'POST', '/storage/upload/complete', { fileId: presigned.data.fileId, attachTo: { parentObject: CASE, parentId: id } })).json();
+    } else {
+      body = await callTool(assistants[who]!, 'create_upload_link', { objectName: CASE, recordId: id, attachments: true });
+      if (body?.url) {
+        const put = await stack.raw(at(String(body.url)), { method: 'PUT', headers: { 'content-type': 'text/plain', 'x-file-name': 'n.txt', Authorization: `Bearer ${sessions[who]}` }, body: 'hello' });
+        body = await put.json();
+      }
+    }
+    const links = rowsOf(await ql.find('sys_attachment', { where: { parent_id: id }, context: SYS }));
+    for (const link of links) expect(String(link.uploaded_by)).toBe(ids[who]);
+    return { done: links.length === 1, code: body?.code ?? body?.error?.code };
+  };
+  /** Takes away the comment a colleague wrote on the case. */
+  const moderate = async (who: string, by: 'person' | 'assistant', id: string): Promise<{ done: boolean }> => {
+    await ql.getDriver('sys_comment').create('sys_comment', { id: `comment_${id}`, thread_id: `${CASE}:${id}`, body: 'Hello', author_id: ids.colleague, created_by: ids.colleague, organization_id: organization });
+    if (by === 'person') await stack.apiAs(sessions[who]!, 'DELETE', `/data/sys_comment/comment_${id}`);
+    else await callTool(assistants[who]!, 'run_action', { actionName: 'run_moderate_case', objectName: CASE, recordId: id });
+    return { done: rowsOf(await ql.find('sys_comment', { where: { id: `comment_${id}` }, context: SYS })).length === 0 };
+  };
+
+  it.each([
+    ['the write scope `company`', 'manager', undefined, true],
+    ['a share for editing', 'worker', { with: 'worker', level: 'edit' }, true],
+    ['a share for reading', 'worker', { with: 'worker', level: 'read' }, false],
+  ] as const)('%s: a file on a colleague\'s record, and a colleague\'s comment on it', async (_how, who, share, may) => {
+    for (const by of ['person', 'assistant'] as const) {
+      expect(await attach(who, by, await colleaguesCase(share)), `${by}: a file`).toEqual({ done: may, code: may ? undefined : 'ATTACHMENT_PARENT_ACCESS' });
+      expect(await moderate(who, by, await colleaguesCase(share)), `${by}: a comment`).toEqual({ done: may });
     }
   });
 });

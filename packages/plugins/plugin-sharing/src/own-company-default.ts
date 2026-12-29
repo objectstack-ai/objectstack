@@ -18,9 +18,7 @@
  *    company below it. A record marked with no company is reached by nobody
  *    this way, the people of the group's top included.
  *  - An organization with fewer than two companies has nothing to keep apart:
- *    own company is everyone there. For an agent's write it is not: the floor on
- *    what an agent changes is lifted by `public_read_write` alone, so it changes
- *    what it changes on a `private` object, as with the `company` depth.
+ *    own company is everyone there, an agent acting for one of them included.
  *  - A request that reads several organizations (posture `group`) judges each
  *    record by its own.
  *  - An external member and a guest get nothing by it, however many companies

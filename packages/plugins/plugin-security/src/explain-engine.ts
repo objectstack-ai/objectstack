@@ -2216,20 +2216,17 @@ interface RecordAttributionContext {
 /**
  * [ADR-0090 D10] The delegator's write filter an on-behalf-of by-id write's
  * pre-image re-read (step 2.7) ANDs beside the principal's, as the door
- * composes it — two compositions of the delegator's own sets and context,
- * ANDed:
+ * composes it: what the delegator's OWN direct by-id write of the record is
+ * held to (`by-id-write-composition.ts`).
  *
- *  - {@link ExplainEngineDeps.computeRlsFilter}: the delegator's filter as the
- *    delegated path composes it (the floor standing);
- *  - {@link ExplainEngineDeps.computeLayeredRlsFilter}: the delegator's OWN
- *    record-grained write composition — the one the delegator's own
- *    explanation of this record is judged on, carrying the floor decision the
- *    delegator's own by-id write of the record gets.
- *
- * So an on-behalf-of record write verdict never admits a row the delegator's
- * own record write verdict refuses. The AND only narrows. An engine that
- * cannot split the layers composes the first alone, as its record story does
- * for every principal.
+ * {@link ExplainEngineDeps.computeLayeredRlsFilter}, asked with the
+ * delegator's sets and context, is that composition: the one the delegator's
+ * own explanation of this record is judged on, carrying the floor decision and
+ * the coverage vouch the delegator's own write gets. So this half of an
+ * on-behalf-of verdict is the delegator's own record write verdict, no wider
+ * and no narrower. An engine that cannot split the layers composes
+ * {@link ExplainEngineDeps.computeRlsFilter} instead, whose floor stands, as
+ * its record story does for every principal.
  */
 async function delegatorRecordWriteFilter(
   deps: ExplainEngineDeps,
@@ -2237,15 +2234,9 @@ async function delegatorRecordWriteFilter(
   object: string,
   rlsOp: string,
 ): Promise<Record<string, unknown> | null> {
-  const parts: Record<string, unknown>[] = [];
-  const delegated = await deps.computeRlsFilter(delegator.sets, object, rlsOp, delegator.context);
-  if (delegated) parts.push(delegated);
-  const own = deps.computeLayeredRlsFilter
-    ? await deps.computeLayeredRlsFilter(delegator.sets, object, rlsOp, delegator.context)
-    : undefined;
-  const ownFilter = own ? andComposeLayers(own.layer0, own.layer1) : null;
-  if (ownFilter) parts.push(ownFilter);
-  return parts.length === 0 ? null : parts.length === 1 ? parts[0] : { $and: parts };
+  if (!deps.computeLayeredRlsFilter) return (await deps.computeRlsFilter(delegator.sets, object, rlsOp, delegator.context)) ?? null;
+  const own = await deps.computeLayeredRlsFilter(delegator.sets, object, rlsOp, delegator.context);
+  return andComposeLayers(own.layer0, own.layer1);
 }
 
 /**
