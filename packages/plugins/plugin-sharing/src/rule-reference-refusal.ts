@@ -36,6 +36,11 @@
  *   the resolver's to refuse.
  * - **field**: a field of the object that holds users ({@link fieldHoldsUsers}),
  *   the evaluator's own test.
+ * - **field with `expandAs`** ([ADR-0172 D1, D4, D5]): the field names a business unit.
+ *   The width belongs to a `field` recipient alone and is one of two words; the field is
+ *   one the application declares and holds one unit; and the object and the database can
+ *   serve such a rule. The last three are the pass's own verdict
+ *   (`SharingRuleService.recordUnitRuleRefusal`).
  * - **criteria**: every key that names a field, by the REST filter door's rules
  *   (`collectFilterFieldKeys`, `@objectstack/metadata-protocol`): the head of a
  *   dotted path, under `$and` / `$or` / `$not`, and never a key inside a
@@ -53,11 +58,13 @@
 
 import { securityCatalogReaderOf } from '@objectstack/core';
 import { BUILTIN_MEMBERSHIP_ROLES } from '@objectstack/spec';
+import type { SharingRuleRow } from '@objectstack/spec/contracts';
 
 import { parseCriteria } from './rule-criteria.js';
 import { sameCriteria } from './rule-criteria-option-label.js';
 // The service imports this module too: safe, because neither calls the other while loading.
 import { EXPAND_AS_COLUMN } from './record-unit-rule.js';
+import { UNIT_WORDS } from './unit-rule-pass.js';
 import { fieldHoldsUsers } from './sharing-rule-service.js';
 import type { SharingEngine } from './sharing-service.js';
 import { TeamGraphService, probeMembership } from './team-graph.js';
@@ -86,6 +93,8 @@ export interface RuleReferenceSources {
   readonly engine: SharingEngine;
   /** Is the deployment walled by organization (`SharingService.organizationScopeRequired`)? */
   readonly walled: boolean;
+  /** Why a rule that takes its unit from the record would share nothing here, or `null` (`SharingRuleService.recordUnitRuleRefusal`). */
+  readonly recordUnitRefusal: (rule: Pick<SharingRuleRow, 'object_name' | 'recipient_type' | 'recipient_id' | 'recipient_expand_as'>) => string | null;
 }
 
 /** What a stored `sys_sharing_rule` row names. */
@@ -128,20 +137,17 @@ export async function ruleReferenceRefusal(
   const expandAs = next.expandAs || null;
   const sameWidth = stored !== undefined && (stored.expandAs || null) === expandAs;
   if (expandAs !== null && (objectMoved || !sameWidth || stored!.recipientType !== type || stored!.recipientId !== recipient)) {
-    return {
-      field: EXPAND_AS_COLUMN,
-      message: `${EXPAND_AS_COLUMN} cannot be set: this version does not serve a rule that takes its business unit from a field `
-        + 'of the record, so the rule would share nothing. Name the business unit on the rule itself.',
-    };
+    const refusal = recordUnitRecipientRefusal(sources, object, type, recipient, expandAs);
+    if (refusal) return refusal;
   }
-  if (type !== null && recipient !== null) {
+  if (type !== null && recipient !== null && expandAs === null) {
     const kept = sameWidth && stored!.recipientType === type && stored!.recipientId === recipient;
     const moved = type === 'field'
       ? objectMoved
       : stored !== undefined && next.organizationId !== null && next.organizationId !== stored.organizationId;
     if (!kept || moved) {
       const message = type === 'field'
-        ? fieldRecipientRefusal(object, fields, recipient)
+        ? fieldRecipientRefusal(sources, object, fields, recipient)
         : await principalRecipientRefusal(sources, type, recipient, next.organizationId);
       if (message) return { field: 'recipient_id', message };
     }
@@ -196,14 +202,46 @@ function criteriaFieldNames(node: unknown, depth = 0): string[] {
   });
 }
 
+/** [ADR-0172 D1, D4, D5] Why a rule with the width `expandAs` is refused, or `null`. */
+function recordUnitRecipientRefusal(
+  { recordUnitRefusal }: RuleReferenceSources,
+  object: string | null,
+  type: string | null,
+  recipient: string | null,
+  expandAs: unknown,
+): RuleReferenceRefusal | null {
+  if (type !== 'field') {
+    return {
+      field: EXPAND_AS_COLUMN,
+      message: `expandAs belongs to a rule whose recipient type is 'field' alone (got ${JSON.stringify(type)}): it says that the field `
+        + 'named as the recipient holds a business unit. Clear it, or name a field of the record that holds one.',
+    };
+  }
+  if (typeof expandAs !== 'string' || !UNIT_WORDS.includes(expandAs)) {
+    return {
+      field: EXPAND_AS_COLUMN,
+      message: `expandAs ${JSON.stringify(expandAs)} is not a reach this version knows, so the rule would share nothing. `
+        + `Write one of: ${UNIT_WORDS.map((word) => JSON.stringify(word)).join(', ')}.`,
+    };
+  }
+  if (object === null || recipient === null) return null;
+  const message = recordUnitRefusal({ object_name: object, recipient_type: type, recipient_id: recipient, recipient_expand_as: expandAs });
+  return message === null ? null : { field: 'recipient_id', message };
+}
+
 function fieldRecipientRefusal(
+  { recordUnitRefusal }: RuleReferenceSources,
   object: string | null,
   fields: ReadonlyMap<string, unknown> | null | undefined,
   field: string,
 ): string | null {
   if (object === null || !fields || fieldHoldsUsers(fields.get(field))) return null;
+  const holdsUnit = UNIT_WORDS.some((word) => recordUnitRefusal(
+    { object_name: object, recipient_type: 'field', recipient_id: field, recipient_expand_as: word },
+  ) === null);
   return `recipientId ${JSON.stringify(field)} does not name a field of object ${JSON.stringify(object)} that holds users, `
-    + 'so the rule would grant no one access. Name a user field, or a lookup to the user object.';
+    + 'so the rule would grant no one access. Name a user field, or a lookup to the user object'
+    + `${holdsUnit ? `, or share with the business unit this field holds: add expandAs, ${UNIT_WORDS.map((word) => JSON.stringify(word)).join(' or ')}` : ''}.`;
 }
 
 /** A recipient kind that names a row or a definition, and how it is worded. */

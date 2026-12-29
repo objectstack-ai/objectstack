@@ -202,6 +202,11 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'asked only after the federated target has been let through to the second look; the column it names is projected, never filtered on',
   },
+  // [#46593] A create in an external object that declares `id` required.
+  'validation/record-validator.ts#callerOwesId :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the object is external before it holds the declared `required` of `id`, the key and never an injected column; it judges the row a create sends and reads no row',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -586,6 +591,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand; asked only where `carriesOwningCompany` answers, so never for a federated object',
+  },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a preview row in hand; the row is never stored',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
@@ -766,6 +779,10 @@ const READERS: Record<string, Row> = {
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
+  },
+  'summary-moved-parent.ts#writeNotingParents :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table when the parents of a moved row are read again; it reads and names no injected column',
   },
   'summary-unmoved-parent.ts#proofFor :: isFederatedObject()': {
     disposition: 'not-a-read',

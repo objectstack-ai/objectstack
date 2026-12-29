@@ -48,6 +48,8 @@ const srv = vi.hoisted(() => ({
   saves: [] as Array<{ body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   publishes: [] as Array<{ ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   seq: 0,
+  /** What the publish door refuses the extension with, once. */
+  refusal: null as Error | null,
 }));
 
 async function conflictRefusal(head: string | null): Promise<MetadataError> {
@@ -87,6 +89,7 @@ const served = (): Row => ({
 const extFields = (row: Row | null | undefined) => Object.keys((row?.fields ?? {}) as Row);
 
 const mockClient = {
+  withPreviewDrafts: vi.fn((): unknown => mockClient),
   list: vi.fn(async (_type: string, opts?: { packageId?: string }) =>
     opts?.packageId === PAIR ? [] : [{ name: OBJECT, label: 'Account' }],
   ),
@@ -115,6 +118,7 @@ const mockClient = {
   publish: vi.fn(async (type: string, _name: string, options?: { ifMatch?: string; ifNoneMatch?: '*' }) => {
     if (type !== EXT) return {};
     srv.publishes.push({ ifMatch: options?.ifMatch, ifNoneMatch: options?.ifNoneMatch });
+    if (srv.refusal) throw srv.refusal;
     const live = srv.publishedExt ? srv.publishedVersion : null;
     if (options?.ifMatch !== undefined && options.ifMatch !== live) throw await conflictRefusal(live);
     if (options?.ifNoneMatch !== undefined && live !== null) throw await conflictRefusal(live);
@@ -212,6 +216,7 @@ beforeEach(() => {
   srv.saves.length = 0;
   srv.publishes.length = 0;
   srv.seq = 0;
+  srv.refusal = null;
   ensure.mockImplementation(async () => PAIR);
 });
 
@@ -362,5 +367,32 @@ describe('Extension — a reload over a pending draft does not pin its publish t
     await screen.findByTestId('draft-conflict-dialog', undefined, WAIT);
     expect(srv.publishes.slice(publishesBefore).map((p) => p.ifMatch)).toEqual([LIVE]);
     expect(extFields(srv.publishedExt)).toEqual(['region__c', 'score__c']);
+  }, 30_000);
+});
+
+describe('Extension — a target in an app the pair does not declare (objectstack#46731)', () => {
+  it('the refused Save offers to declare the dependency on the pair, which holds the field', async () => {
+    const CRM = 'com.example.sites';
+    const row = (id: string, name: string, writable: boolean) => ({ manifest: { id, name, version: '1.2.0' }, writable });
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, data: [row(BASE, 'HotCRM', false), row(PAIR, 'HotCRM (custom)', true), row(CRM, 'Sites', false)] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })));
+    mockClient.list.mockImplementation(async (_type: string, opts?: { packageId?: string }) =>
+      opts?.packageId === PAIR ? [] : [{ name: OBJECT, label: 'Account', _packageId: BASE }, { name: 'sit_site', label: 'Site', _packageId: CRM }]);
+    srv.publishedExt = { extend: OBJECT, fields: { region__c: { type: 'lookup', label: 'Region', reference: 'sit_site' } } };
+    await openOnForm();
+    await addField('Tier');
+    srv.refusal = Object.assign(new Error('object_extension/crm_account failed author-time validation'), {
+      status: 422,
+      code: 'INVALID_METADATA',
+      issues: [{ rule: 'field-target-outside-closure', path: 'objectExtensions[0].fields.region__c.reference', message: 'outside' }],
+    });
+    await save();
+    const remedy = await screen.findByTestId('studio-refusal-outside', undefined, WAIT);
+    await waitFor(() => expect(remedy).toHaveTextContent('Sites'), WAIT);
+    await userEvent.click(within(remedy).getByRole('button', { name: 'Declare a dependency' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(PAIR), WAIT);
   }, 30_000);
 });

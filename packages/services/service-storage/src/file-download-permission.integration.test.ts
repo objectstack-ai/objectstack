@@ -24,6 +24,9 @@
  *   - A file no business record holds, any other platform object's file and a
  *     `public_read` file keep their own rules.
  *   - The restriction read failing opens nothing.
+ *   - [#46319] A watermarked copy goes to whoever may read the file, signed in,
+ *     where the organization offers it; the door itself is pinned in
+ *     `storage-routes.watermarked.test.ts`.
  *   - Copying a file one may only view onto another record is refused.
  *
  * Stand-ins: authentication (one `x-test-user` header), the security
@@ -226,7 +229,12 @@ describe('#46121 — view a file without the right to download it', () => {
     restrict(async () => true);
   });
 
-  const ask = async (door: '' | '/url' | '/preview' | '/preview/url', fileId: string, headers: Record<string, string> = { 'x-test-user': READER }) => {
+  const ask = async (
+    door: '' | '/url' | '/preview' | '/preview/url',
+    fileId: string,
+    headers: Record<string, string> = { 'x-test-user': READER },
+    query: Record<string, unknown> = {},
+  ) => {
     const out: { status: number; body?: any; location?: string } = { status: 200 };
     const res: any = {
       json(data: any) { out.body = data; return res; },
@@ -235,7 +243,7 @@ describe('#46121 — view a file without the right to download it', () => {
       header(name: string, value: string) { if (name === 'Location') out.location = value; return res; },
     };
     const path = `${FILES}${door}`;
-    await routes.get(`GET:${path}`)!({ params: { fileId }, query: {}, headers, method: 'GET', path } as any, res);
+    await routes.get(`GET:${path}`)!({ params: { fileId }, query, headers, method: 'GET', path } as any, res);
     return { status: out.status, code: out.body?.error?.code as string | undefined, url: out.location ?? out.body?.data?.url };
   };
   const REFUSED = { status: 403, code: 'FILE_DOWNLOAD_NOT_PERMITTED', url: undefined };
@@ -399,6 +407,176 @@ describe('#46121 — view a file without the right to download it', () => {
       expect((await files.readRecordFileAs('contract', 'c1', { field: 'doc' }, admin, { maxBytes: 1 << 20 })).download).not.toBeNull();
       editable = new Set(['contract/c1']);
       expect((await read()).download).toMatchObject({ url: expect.any(String) });
+    });
+  });
+
+  describe('#46319 — the watermarked copy', () => {
+    const make = vi.fn(async (request: any) => {
+      const bytes = await request.read();
+      return { ok: true, bytes: Buffer.concat([Buffer.from('%PDF-marked '), bytes]), contentType: 'application/pdf', pageCount: 1 };
+    });
+    const offer = (isOffered: (query: unknown) => Promise<boolean> = async () => true) =>
+      services.set(FILE_DOWNLOAD_CONTROL_SERVICE, { isRestricted: async () => true, watermarkedCopy: { isOffered, make } });
+    const take = async (fileId: string, headers: Record<string, string> = { 'x-test-user': READER }) => {
+      const out: { status: number; body?: any; sent?: Buffer } = { status: 200 };
+      const res: any = {
+        json(data: any) { out.body = data; return res; },
+        send(data: any) { out.sent = data; return res; },
+        status(code: number) { out.status = code; return res; },
+        header() { return res; },
+      };
+      const path = `${FILES}/watermarked`;
+      await routes.get(`GET:${path}`)!({ params: { fileId }, query: {}, headers, method: 'GET', path } as any, res);
+      return { status: out.status, code: out.body?.error?.code as string | undefined, sent: out.sent?.toString() };
+    };
+    const NOT_OFFERED = { status: 404, code: 'WATERMARKED_COPY_NOT_OFFERED', sent: undefined };
+    beforeEach(() => { make.mockClear(); });
+
+    it('serves a person who may only view the file, naming them, and still refuses them the original', async () => {
+      offer();
+      expect(await take(F_FIELD)).toEqual({ status: 200, code: undefined, sent: `%PDF-marked bytes of ${F_FIELD}` });
+      const row = await engine.findOne('sys_file', { where: { id: F_FIELD }, context: SYS });
+      expect(make).toHaveBeenCalledWith({
+        ...(row?.organization_id ? { organizationId: row.organization_id } : {}),
+        userId: READER, fileId: F_FIELD, sizeBytes: 2048, read: expect.any(Function),
+      });
+      expect(await ask('/url', F_FIELD)).toEqual(REFUSED);
+      // A public file has no gate to name its caller, and is judged here all the same.
+      expect((await take(F_PUBLIC)).status).toBe(200);
+      expect(make).toHaveBeenLastCalledWith(expect.objectContaining({ userId: READER, fileId: F_PUBLIC }));
+    });
+
+    it('serves nobody who may not read the file, and nobody who is not signed in', async () => {
+      offer();
+      closed = new Set(['contract']);
+      expect(await take(F_FIELD)).toMatchObject({ status: 403, code: 'FILE_DOWNLOAD_DENIED', sent: undefined });
+      expect(await take(F_FIELD, {})).toMatchObject({ status: 401, code: 'AUTH_REQUIRED', sent: undefined });
+      expect(make).not.toHaveBeenCalled();
+    });
+
+    it('is offered by nobody without a provider, without the switch, and when the switch cannot be read', async () => {
+      restrict(async () => true);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      services.delete(FILE_DOWNLOAD_CONTROL_SERVICE);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      offer(async () => false);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      offer(async () => { throw new Error('boom'); });
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      expect(make).not.toHaveBeenCalled();
+    });
+
+    it('tells the audit log which copy it was', async () => {
+      offer();
+      const recordFileDownload = vi.fn(async (_event: any) => undefined);
+      services.set('audit', { recordFileDownload });
+      await take(F_FIELD);
+      make.mockResolvedValueOnce({ ok: false, reason: 'failed' } as never);
+      await take(F_FIELD); // refused: no download
+      services.delete('audit');
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+      expect(recordFileDownload.mock.calls[0]![0]).toMatchObject({
+        file: { id: F_FIELD }, record: { object: 'contract', id: 'c1', field: 'doc' }, via: 'session', rendition: 'watermarked',
+      });
+    });
+  });
+
+  /**
+   * #46318 — the storage side of the ledger's `download` row: which request is a
+   * download, who made it and which record holds the file. The `audit` slot is a
+   * stand-in; the row itself is pinned in plugin-audit's `file-download-audit.test.ts`,
+   * and both halves together in `file-download-audit-row.dogfood.test.ts`.
+   */
+  describe('#46318 — a download is told to the audit log', () => {
+    const recordFileDownload = vi.fn(async (_event: any) => undefined);
+    const told = () => recordFileDownload.mock.calls.map(([event]) => event);
+
+    beforeEach(() => {
+      recordFileDownload.mockReset().mockResolvedValue(undefined);
+      services.set('audit', { recordFileDownload });
+      restrict(async () => false);
+    });
+    afterAll(() => { services.delete('audit'); });
+
+    it('names the caller, the file and the record that holds it', async () => {
+      expect((await ask('/url', F_FIELD, undefined, { purpose: 'download' })).status).toBe(200);
+      expect(told()).toEqual([expect.objectContaining({
+        context: expect.objectContaining({ userId: READER }),
+        file: expect.objectContaining({ id: F_FIELD, name: `${F_FIELD}.pdf`, mimeType: 'application/pdf', size: 2048 }),
+        record: { object: 'contract', id: 'c1', field: 'doc' },
+        via: 'session',
+      })]);
+      // Never the link, the storage key or a byte.
+      expect(JSON.stringify(told()[0].file)).not.toMatch(/files\/|_local|token/);
+    });
+
+    it.each([
+      // door, file, purpose, is a download
+      ['/url', F_FIELD, 'view', false],
+      ['/url', F_FIELD, 'open', false], // a tab shows a PDF
+      ['/url', F_ZIP, 'open', true], // and saves a zip
+      ['/url', F_FIELD, undefined, true], // a link handed out with nothing said
+      ['', F_FIELD, 'download', true],
+      ['', F_FIELD, undefined, false],
+      ['', F_ZIP, undefined, true],
+      ['', F_IMAGE, undefined, false],
+    ] as const)('GET %s of %s with purpose %s: a download is %s', async (door, id, purpose, isDownload) => {
+      expect((await ask(door, id, undefined, purpose ? { purpose } : {})).status).toBeLessThan(400);
+      expect(recordFileDownload).toHaveBeenCalledTimes(isDownload ? 1 : 0);
+    });
+
+    it('refuses a purpose it does not know, before anything is served or recorded', async () => {
+      for (const door of ['/url', ''] as const) {
+        expect(await ask(door, F_FIELD, undefined, { purpose: 'peek' })).toEqual({ status: 400, code: 'VALIDATION_ERROR', url: undefined });
+      }
+      expect(recordFileDownload).not.toHaveBeenCalled();
+    });
+
+    it('records no refused download and no preview', async () => {
+      restrict(async () => true);
+      expect(await ask('/url', F_FIELD)).toEqual(REFUSED);
+      expect((await ask('/preview/url', F_FIELD)).status).toBe(200);
+      expect((await ask('/url', F_FIELD, {})).status).toBe(401);
+      expect(recordFileDownload).not.toHaveBeenCalled();
+    });
+
+    it('names a record the caller reads when several hold the file, and an old version’s record', async () => {
+      await ask('/url', F_TWO_PARENTS);
+      closed = new Set(['contract']);
+      await ask('/url', F_TWO_PARENTS);
+      closed = new Set();
+      await ask('/url', F_OLD_VERSION);
+      expect(told().map((e) => [e.record, e.recordCount])).toEqual([
+        [{ object: 'contract', id: 'c1' }, 2],
+        [{ object: 'quote', id: 'q1' }, 2],
+        [{ object: 'contract', id: 'c1' }, 1],
+      ]);
+    });
+
+    it('names no record for a file none holds, and no one for an anonymous read of a public file', async () => {
+      await ask('/url', F_UNCLAIMED);
+      expect(told()[0].record).toBeUndefined();
+      expect((await ask('/url', F_PUBLIC, {})).status).toBe(200);
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+      await ask('/url', F_PUBLIC);
+      expect(told()[1]).toMatchObject({ context: { userId: READER }, record: { object: 'contract', id: 'c2' } });
+    });
+
+    it('records the link an agent is handed, and not a read without one', async () => {
+      const files = services.get('file-attachments') as any;
+      const read = () => files.readRecordFileAs('contract', 'c1', { field: 'doc' }, { userId: READER, isSystem: false }, { maxBytes: 1 << 20 });
+      await read();
+      expect(told()).toEqual([expect.objectContaining({ via: 'record_file_read', record: { object: 'contract', id: 'c1', field: 'doc' } })]);
+      restrict(async () => true);
+      expect((await read()).download).toBeNull();
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves the download when the ledger throws, and when there is none', async () => {
+      recordFileDownload.mockRejectedValueOnce(new Error('ledger down'));
+      expect((await ask('/url', F_FIELD)).status).toBe(200);
+      services.delete('audit');
+      expect((await ask('/url', F_FIELD)).status).toBe(200);
     });
   });
 });

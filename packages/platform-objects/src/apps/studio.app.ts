@@ -65,7 +65,7 @@ export const STUDIO_APP: App = {
   // platform's own flagship authoring surface.
   defaultAgent: 'build',
   branding: {
-    primaryColor: '#6366f1', // Indigo-500 — distinct from Setup's slate
+    primaryColor: '#2563eb', // blue-600, the console's primary — distinct from Setup's slate
   },
   requiredPermissions: ['studio.access'],
   contextSelectors: [

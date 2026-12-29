@@ -6,7 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-/** objectstack#46121 — `fileDownloadsRestricted` is the server's word, and absent without it. */
+/**
+ * objectstack#46121, objectstack#46319 — `fileDownloadsRestricted` and
+ * `watermarkedCopiesOffered` are the server's word, and absent without it.
+ */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -14,15 +17,16 @@ import { MePermissionsProvider } from '../MePermissionsProvider';
 import { usePermissions } from '../usePermissions';
 
 function Probe() {
-  const { fileDownloadsRestricted, isLoaded } = usePermissions();
-  return <span data-testid="said">{`${isLoaded} ${fileDownloadsRestricted}`}</span>;
+  const { fileDownloadsRestricted, watermarkedCopiesOffered, isLoaded } = usePermissions();
+  return <span data-testid="said">{`${isLoaded} ${fileDownloadsRestricted} ${watermarkedCopiesOffered}`}</span>;
 }
 afterEach(() => vi.restoreAllMocks());
 
 describe('MePermissionsProvider — fileDownloadsRestricted (objectstack#46121)', () => {
   it.each([
-    [{ fileDownloadsRestricted: true }, 'true true'],
-    [{}, 'true undefined'],
+    [{ fileDownloadsRestricted: true }, 'true true undefined'],
+    [{ watermarkedCopiesOffered: true }, 'true undefined true'],
+    [{}, 'true undefined undefined'],
   ])('answer %j reads %s', async (extra, said) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({
@@ -36,6 +40,6 @@ describe('MePermissionsProvider — fileDownloadsRestricted (objectstack#46121)'
 
   it('with no provider nothing is restricted', () => {
     render(<Probe />);
-    expect(screen.getByTestId('said').textContent).toContain('undefined');
+    expect(screen.getByTestId('said').textContent).toContain('undefined undefined');
   });
 });

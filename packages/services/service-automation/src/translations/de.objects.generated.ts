@@ -92,7 +92,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Konnektor-Anmeldedaten",
     pluralLabel: "Konnektor-Anmeldedaten",
-    description: "Speicher für die Anmeldedaten von Konnektoren, der nur beschrieben und nie ausgelesen werden kann: ein verschlüsselter Datensatz je Referenz, die ein Administrator gesetzt hat. Eine gleichnamige Umgebungsvariable des Servers hat Vorrang.",
+    description: "Speicher für die Anmeldedaten von Konnektoren, der nur beschrieben und nie ausgelesen werden kann: ein verschlüsselter Datensatz je Referenz, die ein Administrator gesetzt hat. Eine gleichnamige Umgebungsvariable des Servers hat Vorrang, wenn der Betreiber sie freigegeben hat.",
     fields: {
       ref: {
         label: "Referenz der Anmeldedaten",
@@ -525,6 +525,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       holds_position: {
         label: "Hält die Leseposition",
         help: "Ja bei genau einem Lauf je Zuordnung (App und Name) und Organisation: Ab seiner gespeicherten Position beginnt die nächste Synchronisierung. Beim Aufräumen alter Einträge wird er nie gelöscht."
+      },
+      degraded_reason: {
+        label: "Grund der Einschränkung",
+        help: "Warum die Synchronisierung mit `degraded` endete: wie viele Zeilen sie abgelehnt hat, wie viele abgelehnte Zeilen noch nicht geschrieben sind, oder der `paging.nextPath`, an dem die Antwort der Quelle nichts enthielt. Leer bei jedem anderen Status und bei Läufen, die vor diesem Feld aufgezeichnet wurden."
       },
       failure_reason: {
         label: "Fehlerursache",

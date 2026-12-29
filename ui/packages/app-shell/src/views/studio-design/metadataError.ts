@@ -765,12 +765,14 @@ export function publishFailureOf(type: string, name: string, e: unknown): Publis
 /**
  * objectstack#44714 — the gate's rules that refuse an object outside the
  * package's closure (`@objectstack/lint`: `LIST_VIEW_OBJECT_OUTSIDE_CLOSURE`,
- * `PAGE_OBJECT_OUTSIDE_CLOSURE`). Spelled here because that module is loaded
+ * `PAGE_OBJECT_OUTSIDE_CLOSURE`, and since objectstack#46731
+ * `FIELD_TARGET_OUTSIDE_CLOSURE`). Spelled here because that module is loaded
  * lazily in the browser. Both report at the key that names the object.
  */
 const OUTSIDE_PACKAGE_RULES: ReadonlySet<string> = new Set([
   'list-view-object-outside-closure',
   'page-object-outside-closure',
+  'field-target-outside-closure',
 ]);
 
 /** The object name `body` holds at `path`, or `null` when it holds none there. */

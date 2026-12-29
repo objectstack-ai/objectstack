@@ -133,16 +133,21 @@ export class SyncServer {
   }
 
   /**
-   * Whether the server answers that the caller may not change metadata. To such
-   * a caller it serves a menu without the entries they may not open, which
-   * would read as entries somebody deleted.
+   * Whether the server lets this key change no metadata. To such a caller it
+   * serves a menu without the entries they may not open, which would read as
+   * entries somebody deleted.
+   *
+   * The package's access census asks the question every save is asked before it
+   * reads anything, writes nothing, and answers a key as it answers a session.
+   * `/auth/me/permissions` does not: it describes a session, and tells a key
+   * that nobody is signed in.
    */
-  async readsOnly(): Promise<boolean> {
+  async refusesChanges(id: string): Promise<boolean> {
     try {
-      const { systemPermissions } = await this.request('GET', '/auth/me/permissions');
-      return Array.isArray(systemPermissions) && !systemPermissions.includes('manage_metadata');
+      await this.request('GET', `/security/package-access-census?package=${encodeURIComponent(id)}`);
+      return false;
     } catch (error) {
-      if (error instanceof SyncRequestError && error.status === 404) return false;
+      if (error instanceof SyncRequestError && error.status === 403) return true;
       throw error;
     }
   }

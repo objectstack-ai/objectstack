@@ -108,6 +108,17 @@ export const RecordPageExplainFormSchema = z.enum(['decision', 'verdict']);
 export type RecordPageExplainForm = z.input<typeof RecordPageExplainFormSchema>;
 export type RecordPageExplainFormParsed = z.infer<typeof RecordPageExplainFormSchema>;
 
+/**
+ * [#46763] What lets the caller read the record. `own`: the caller reads it by a
+ * right of theirs (ownership, a share, a rule, their position), whatever else
+ * lets them read it too. `approval_step`: only a pending approval step that waits on the
+ * caller lets them read it (a detail line: its master's step), so they may read
+ * and decide and every write on the record is refused.
+ */
+export const RecordPageReadBasisSchema = z.enum(['own', 'approval_step']);
+export type RecordPageReadBasis = z.input<typeof RecordPageReadBasisSchema>;
+export type RecordPageReadBasisParsed = z.infer<typeof RecordPageReadBasisSchema>;
+
 /** One related list a record page draws. */
 export const RecordPageRelatedRequestSchema = lazySchema(() => z.object({
   object: z.string().min(1).describe('The child object whose records the list shows.'),
@@ -241,6 +252,10 @@ export const RecordPageRequestSchema = lazySchema(() => z.object({
   dataLock: z.boolean().optional().describe(
     'Return the record\'s data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a '
     + 'closed state or an approval locks the record for this caller, and which.',
+  ),
+  readBasis: z.boolean().optional().describe(
+    'Return what lets the caller read the record (`RecordPageReadBasisSchema`): a right of their own, or only a '
+    + 'pending approval step that waits on them.',
   ),
   discussion: z.boolean().optional().describe(
     'Return the record\'s discussion: its comment thread and those comments\' reactions (`RecordPageDiscussionSchema`).',
@@ -442,6 +457,10 @@ export const RecordPageResponseSchema = lazySchema(() => z.object({
     'The data lock part, when the request asked for it: the record\'s lock exactly as `GET /data/{object}/{id}/lock` '
     + 'answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. '
     + 'The approval part\'s own `lock` is a different read and is unchanged.',
+  ),
+  readBasis: z.union([RecordPageReadBasisSchema, RecordPageStreamRefusalSchema]).optional().describe(
+    'What lets the caller read the record, when the request asked for it: `own`, or `approval_step` where only a pending '
+    + 'approval step that waits on the caller does, so every write on the record is refused; or the refusal of that read.',
   ),
   discussion: z.union([RecordPageDiscussionSchema, RecordPageStreamRefusalSchema]).optional().describe(
     'The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read.',

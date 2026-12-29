@@ -34,6 +34,7 @@ import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
+import '@objectstack/plugin-sharing';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';

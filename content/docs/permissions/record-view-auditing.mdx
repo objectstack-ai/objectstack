@@ -20,7 +20,9 @@ finds nothing at all.
 the same plugin writes from ObjectQL lifecycle hooks are the write side of the
 same ledger and are not described here; `login` / `logout` rows arrive through a
 different surface entirely, the
-[`services.audit` slot](/docs/kernel/runtime-services/audit-service).
+[`services.audit` slot](/docs/kernel/runtime-services/audit-service). Who
+**downloaded** a file is recorded without an opt-in, as `download` rows: see
+[Who downloaded a file](/docs/permissions/attachments-access#who-downloaded-a-file).
 </Callout>
 
 ## Turning it on
@@ -226,7 +228,9 @@ action, a view) carries that item's body, with the code of a handler in it,
 only for a holder of this capability or of an authoring capability
 (`manage_metadata`, `studio.access`); every other reader of the ledger is served
 the row without the body, and may query the ledger by `old_value` or
-`new_value` only when the query names the other objects it is about. Grant the
+`new_value` only when the query names the other objects it is about. A search
+that names no `searchFields` leaves the columns to the server and is not refused:
+where the reader may not query by those two, it looks only in the others. Grant the
 capability as you would grant the reading of that code. Platform administrators
 hold it by default;
 anyone else holds it only through a permission set whose `systemPermissions`

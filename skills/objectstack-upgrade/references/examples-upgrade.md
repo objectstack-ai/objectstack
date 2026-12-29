@@ -21,7 +21,7 @@ Three sources, in order of authority:
 `--from` takes `N`, `N.m` or `N.m.p`. A bare `N` reads as N's latest release
 and skips step N. `N.m` also replays the step-N entries first shipped after
 that release, then every later step: an app on 18.2 passes `--from 18.2`.
-The scaffold's `'^18'` names no minor; source 2 does. A bare-major run that
+A bare-major run that
 skipped such entries counts them in one line, `… first shipped after 18.0
 may have been missed`, and names the rerun: run it unless the app was on the
 latest 18.x. `--json` omits the line.
@@ -82,7 +82,7 @@ parses the result against the current schema to prove the output is valid. Its
   beside View All and Modify All, so a project that commits
   `access-matrix.json` stops on "Access matrix drift". Run
   `os build --update-access-matrix`; the owner reviews and commits the matrix
-  diff, the review of who can do what.
+  diff.
 - **`os migrate apply --yes`**, per deployment, after `os migrate plan`:
   without `--yes` a non-interactive shell applies nothing and exits `1`.
 - **`os migrate protocol --to 19`**, per deployment: a preview, then
@@ -120,10 +120,13 @@ is left. No run rewrites them, and which field each meant is the owner's call:
 - **Row rules first**: one matches no record, so its people see none of
   theirs. Say who, and ask: the unit field the app declares, or this field
   declared on the object.
-- **`NOT judged`, object not served** (a removed package left the row):
-  red until somebody edits or deletes it.
+- **`NOT judged`, object not served**: red until the row is edited or deleted.
 - **A flow expression on a record whose object the flow does not name** is
   listed, never red: check it.
+
+Edit a row in Studio (a row rule: the permission set's Record Scope Rules)
+or with a `PUT /api/v1/meta/{type}/{name}`; for a row listed as `draft`,
+add `?mode=draft`.
 
 ## 2 · Semantic residue
 
@@ -132,8 +135,7 @@ declared block. It cannot make a decision. Everything it cannot do lands here.
 
 ### 2.1 Harvest the instruction sources — all of them ship
 
-The prescriptions ship inside the installed package, offline. **Measured**
-against the published `@objectstack/spec` file list:
+The prescriptions ship inside the installed package, offline:
 
 | Source | Where, in a consumer project | Carries |
 |:--|:--|:--|

@@ -14,7 +14,7 @@
  */
 
 import type { FlowParsed } from '../automation/flow.zod';
-import type { ExecutionLog, ExecutionStatus, FlowRunSummary } from '../automation/execution.zod';
+import type { ExecutionLog, ExecutionStatus, FlowRefusedWrites, FlowRunSummary } from '../automation/execution.zod';
 import type { ActionDescriptor } from '../automation/node-executor.zod';
 import type { ConnectorDescriptor, ConnectorState } from '../integration/connector-descriptor';
 import type { ConversionNotice, ConversionTodoNotice } from '../conversions/types';
@@ -531,6 +531,17 @@ export interface ScreenSpec {
     /** The screen node's id (correlates the resume back to this pause point). */
     nodeId: string;
     /**
+     * This one showing of the screen: a random text the engine makes each time
+     * a run pauses to show a screen, and which says nothing else. Two screens
+     * with the same {@link nodeId} (a flow and the flow it calls, a flow that
+     * comes back to its form) differ in it, and every read of one showing
+     * answers the same one. Send it back as {@link ResumeSignal.screenVisitId}.
+     *
+     * Absent on a run that was paused before the engine made one, and from a
+     * server that predates this member.
+     */
+    visitId?: string;
+    /**
      * The heading, rendered: `config.title`, or the node label when the screen
      * declares none, with its `{{ }}` holes filled — in the run's language. The
      * engine picks the translated template (`flowScreenCopyKey`, #22507) in
@@ -721,7 +732,8 @@ export interface AutomationResult {
      *       does not help and an operator cancels this run.
      *    3. The run is at another pause than the one this resume answers: the
      *       one its signal names (`ResumeSignal.correlation`), the one that
-     *       shows the screen it names (`ResumeSignal.screenNodeId`), or the one
+     *       shows the screen it names (`ResumeSignal.screenNodeId`,
+     *       `ResumeSignal.screenVisitId`), or the one
      *       it was at when the resume was asked for. The caller reads the run
      *       again before resuming it.
      *  - `'RESUME_CHILD_PENDING'` — the run is parked on a `map` node (directly,
@@ -976,8 +988,8 @@ export interface AutomationResult {
      *
      * ⛔ Not a failure, and it moves nothing else: `success`, `status` and
      * `summary` read exactly as they would without it. Set on a TERMINAL
-     * success only (the run's own write steps, before and after any pause
-     * it resumed from), and only when at least one step dropped a field —
+     * success only, a run that ended `'refused'` included (the run's own
+     * write steps, before and after any pause it resumed from), and only when at least one step dropped a field —
      * absent, never `[]`, otherwise.
      *
      * Delegated writes roll up onto this answer too: a `subflow` child's run
@@ -991,6 +1003,36 @@ export interface AutomationResult {
      * run's drops, like its totals, reach the parent nowhere.
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * The records this run's steps were given and the platform REFUSED to
+     * store, where the run went on: one entry per object, in first-seen order,
+     * with the counts and the first refusal's reason.
+     *
+     * A `create_record` step with a list takes a refused record as a result,
+     * not as a failure, so a run can succeed with none of its records stored.
+     * The step's output variable says so to the flow; this says so to whoever
+     * started the run. A caller that shows the answer to a person says it.
+     *
+     * ⛔ Not a failure, and it moves nothing else: `success`, `status`,
+     * `summary` and `output` read exactly as they would without it. Set on a
+     * TERMINAL success only, a run that ended `'refused'` included, and only
+     * when at least one record was refused: absent, never `[]`, otherwise. A
+     * failed run carries its reason as {@link innerRefusal} and never this.
+     *
+     * It covers the whole run, the steps before a pause included. So whoever
+     * resumes the run (an approver, the user of the next screen) can read why
+     * a record in the part before the pause was refused.
+     *
+     * A `subflow` child's run and each `map` item's run roll up here, as they
+     * do under {@link droppedFields}.
+     *
+     * ⛔ An absent member is not proof that no write was refused. Where a
+     * refusal FAILS its step (a single `create_record`, an `update_record`, a
+     * `delete_record`) and the flow handles that failure, by a `fault` edge, a
+     * `try_catch` or `continue_on_error`, it is counted in `summary.failed`
+     * and not here. And a child run that failed hands none up.
+     */
+    refusedWrites?: FlowRefusedWrites[];
     /**
      * What a {@link IAutomationService.resume} sent and the run did not take,
      * by name and never by value: the keys of {@link ResumeSignal.variables}
@@ -1187,7 +1229,7 @@ export interface ResumeSignal {
      * stays suspended. The empty string names a pause that has no
      * `correlation`. A signal without this member is judged as every other
      * member says. A `screen` step's pause has none: an answer to a screen
-     * names it by {@link screenNodeId}.
+     * names it by {@link screenVisitId} and {@link screenNodeId}.
      */
     correlation?: string;
     /**
@@ -1207,18 +1249,26 @@ export interface ResumeSignal {
      * with no fields is confirmed by an answer that carries no values.
      *
      * It names a screen by its node id alone, not one showing of it. A flow that
-     * comes back to the same screen, or whose next screen has the same node id,
-     * takes the late answer there: a second call of one flow, two called flows,
-     * or a flow and the flow it calls. The screens of a flow and of the flows it
-     * calls therefore need node ids that differ. Studio names the nodes of every
-     * flow `node_1`, `node_2` and so on, so flows drawn there share ids until
-     * the author changes one.
+     * comes back to the same screen, or whose next screen has the same node id
+     * (a flow and the flow it calls, both drawn in Studio), takes the late
+     * answer there. {@link screenVisitId} names the showing: send both.
      *
      * Not judged where a restored pause holds the result which the called run
      * handed over: the run goes on with that result and takes nothing from the
      * signal.
      */
     screenNodeId?: string;
+    /**
+     * The one showing of a screen this signal answers, by the
+     * `ScreenSpec.visitId` it was shown with. Judged where and as
+     * {@link screenNodeId} is, and refused with the same codes, also where the
+     * run now shows a screen with the same node id: the called flow's, or the
+     * same one again in a loop. Beside {@link screenNodeId} both must hold.
+     *
+     * Send it whenever the screen carried one. A signal without it is judged as
+     * every other member says.
+     */
+    screenVisitId?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
@@ -1807,6 +1857,22 @@ export interface ConnectorSourcePullResultBase {
      * from an implementation that does not keep them.
      */
     openRefused?: { rows: number; atLeast: boolean };
+    /**
+     * [ADR-0153 D7] Why the run ended `degraded`, in one sentence for an
+     * operator: rows refused, refused rows still not written, or a source whose
+     * answer held no next-page marker, which may have more records than were
+     * read. Present exactly when the run is `degraded`, so a caller that records
+     * the outcome (a job run) reads it here and never derives it from the
+     * counts. Consumers render it and never parse it. Absent on a `completed`
+     * run, and from an implementation written before it: only then do
+     * `summary.errors` and `openRefused` say it.
+     */
+    degradedReason?: string;
+    /**
+     * [ADR-0153 D7] The pull's `sys_sync_run` row, so a job run can name it.
+     * Absent from an implementation that keeps no run record.
+     */
+    syncRunId?: string;
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
@@ -1857,8 +1923,8 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
  * whether it is set — ⛔ never its value, which no read of this door returns.
  *
  * The chain is env → the `sys_connector_credential` row an administrator set →
- * the host's injected resolver. An environment variable of the same name wins,
- * so such a reference reports `source: 'env'` and `writable: false`. Under a
+ * the host's injected resolver. An environment variable of the same name wins when
+ * the operator lists it, so such a reference reports `source: 'env'` and `writable: false`. Under a
  * walled tenancy posture (`group` / `isolated`) the stored arm is not read, and
  * nothing is `writable`.
  */

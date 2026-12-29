@@ -9,6 +9,7 @@ import { resolveValueSlotMap } from './value-slot-map.js';
 import { refuseNode } from '../guard-refusal.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { takeChildRunFailure } from '../child-run-failure.js';
+import { foldWriteReports } from '../run-refused-writes.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
 
@@ -252,8 +253,9 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
         // #32861 — the values the child's write steps did not store ride up
         // onto this step, so the parent's answer (`AutomationResult.droppedFields`)
         // tells the caller about a drop its delegated write met. Set by the
-        // child's terminal success only, so a failed child carries none.
-        ...(child.droppedFields?.length ? { droppedFields: child.droppedFields } : {}),
+        // child's terminal success only, so a failed child carries none. So do
+        // the records its steps were refused (`refusedWrites`).
+        ...foldWriteReports([child]),
       };
 
       // [#18110] The child REFUSED — an `end` inside it declared

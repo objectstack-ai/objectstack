@@ -27,14 +27,18 @@
  * A value a statement only COMPARES against answers `INVALID_FILTER` / 400
  * ({@link predicateValueRefusal}), and only where the database's own error says
  * a bound value was at fault: that is not the guess `backendStatementFault`
- * refuses to make for the other states. The field is not named there. Text
- * against a number column (`22P02`) is left to the engine's own comparand door.
+ * refuses to make for the other states. The field is not named there. A text
+ * that is no uuid is one of them ([#46598]); a text against a number column
+ * (the same `22P02`) is left to the engine's own comparand door.
  *
  * ⛔ No refusal text carries the value or any of the dialect's words: both
  * PostgreSQL and MySQL quote the value in their own diagnostic. The dialect
  * error rides along as a non-enumerable `cause`, as on the other envelopes.
  *
- * SQL Server and Oracle are not read here; their refusals stay faults.
+ * SQL Server and Oracle are read next door (`sql-driver-federated-value-refusal.ts`,
+ * [#46598]), for a value that is written. A value they only compare stays a
+ * fault, but for a uuid, which is judged before the statement
+ * (`sql-driver-federated-key-text.ts`, `sql-driver-oracle-dialect.ts`).
  *
  * One refusal is not about a value: a write that found its rows by a field of an
  * external object that has no remote column
@@ -44,14 +48,18 @@
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
+import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
 import { indexedKeyColumns } from './schema-drift.js';
+import { federatedMisfits, type FederatedMisfit } from './sql-driver-federated-value-refusal.js';
 import { rowsByFieldWithoutRemoteColumnRefusal } from './sql-driver-field-mapping.js';
+import { heldColumnTypes } from './sql-driver-instant-order-federated.js';
 import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
 /** The `SqlDriver` members {@link writeValueRefusal} reads, present on every write facet's host. */
 export interface ValueRefusalHost {
+  getBuilder: SqlDriver['getBuilder'];
   remoteColumn: SqlDriver['remoteColumn'];
   readonly valueShapeFields: SqlDriver['valueShapeFields'];
 }
@@ -116,6 +124,16 @@ const WHOLE_NUMBER_REASON: Reason = {
 const BOOLEAN_REASON: Reason = { code: 'invalid_boolean', says: 'is not a boolean. Send true, false or null.' };
 const TYPE_REASON: Reason = { code: 'invalid_type', says: 'is not a value its database column can store.' };
 
+/** [#46598] By what {@link federatedMisfits} says of a column's value; a length and a range are worded with their own. */
+const MISFIT_REASONS: Readonly<Record<Exclude<FederatedMisfit, 'length' | 'range'>, Reason>> = {
+  number: NUMBER_REASON,
+  whole: WHOLE_NUMBER_REASON,
+  boolean: BOOLEAN_REASON,
+  date: DATE_REASON,
+  time: TIME_REASON,
+  type: TYPE_REASON,
+};
+
 function tooLong(limit?: string): Reason {
   return {
     code: 'max_length',
@@ -139,9 +157,14 @@ function unreadableReason(type: string): Reason {
   return TYPE_REASON;
 }
 
-/** PostgreSQL's `character_not_in_repertoire` for the one byte a JS string can bring it: U+0000. */
+/**
+ * PostgreSQL's `character_not_in_repertoire` for the one byte a JS string can
+ * bring it, U+0000, and [#46607] its `untranslatable_character` for the same
+ * character escaped in a JSON value, which `jsonb` cannot hold.
+ */
 export function isNulCharacterRefusal(error: unknown): boolean {
   const e = error as DialectError | null | undefined;
+  if (e?.code === '22P05') return typeof e.detail === 'string' && e.detail.startsWith('\\u0000 ');
   return e?.code === '22021' && typeof e.message === 'string' && /0x00\s*$/.test(e.message);
 }
 
@@ -157,26 +180,40 @@ function refusedParameter(error: DialectError): number | undefined {
 }
 
 /**
+ * The type PostgreSQL says it could not read a text as, from its own sentence.
+ * The first one is its own: the statement in front of it holds `$n` for each
+ * value, and the text it quotes behind it is the caller's and can spell anything.
+ */
+function unreadType(message: string): string | undefined {
+  return /(?:^| - )invalid input syntax for type ([a-z][a-z ]*): "/.exec(message)?.[1];
+}
+
+/**
  * The `INVALID_FILTER` / 400 for a statement refused over a value it compares
  * against, or `undefined` when the database's error does not say that.
  *
  *  - PostgreSQL names the bound parameter it could not read: a date, time or
  *    zone it does not know, a number past the column's range (which it reports
  *    as unreadable, not out of range, once JavaScript spells it `1e+40`), or a
- *    text holding U+0000.
+ *    text holding U+0000. Also a text that is no uuid, against a uuid column.
  *  - MySQL says `Incorrect DATE value: '…'` of a value a read compares. In an
  *    UPDATE or DELETE it names the column too, see {@link isComparedColumn}.
  */
 export function predicateValueRefusal(error: unknown): Error | undefined {
   const e = error as DialectError | null | undefined;
   if (typeof e?.code !== 'string' || typeof e.message !== 'string') return undefined;
-  if (isNulCharacterRefusal(error)) {
+  // [#46607] The escaped character is the comparand's only when PostgreSQL says so:
+  // a statement of someone else's may cast a stored value that holds it.
+  if (isNulCharacterRefusal(error) && (e.code !== '22P05' || refusedParameter(e) !== undefined)) {
     return unreadableComparandError(
       'A text value this query compares against holds the NUL character (U+0000). PostgreSQL text ' +
         'cannot hold that character, so no stored value can match and the query was not run. Remove ' +
         'the character from the value.',
       error,
     );
+  }
+  if (e.code === '22P02' && refusedParameter(e) !== undefined && unreadType(e.message) === 'uuid') {
+    return unreadableComparandError(NOT_A_UUID, error);
   }
   const unreadable =
     e.code === 'ER_WRONG_VALUE'
@@ -191,6 +228,11 @@ const UNREADABLE_COMPARAND =
   'A value this query compares against is not one the database can read for its field: an empty ' +
   'string or a boolean on a date or a time, or a number past the range of the column. The query ' +
   'was not run. Correct the value, or compare with null to match records that have none.';
+
+/** [#46598] MySQL, SQL Server and Oracle say the same before the statement, where the column is known. */
+const NOT_A_UUID =
+  'This query compares a uuid column with a value that is not a uuid. Only uuid text can be ' +
+  'compared with it, the form the column reads back as. The filter was NOT applied.';
 
 /**
  * Built from a dialect error AFTER the statement ran, so it holds no filter node
@@ -289,20 +331,38 @@ export function writeValueRefusal(
     (mapped ? undefined : column);
   const typeOf = (column: string): string => String(shapes[fieldOf(column) ?? '']?.type ?? '');
   const valuesOf = (column: string): unknown[] => rows.map((row) => row?.[column]).filter((v) => v !== undefined && v !== null);
-  const refuse = (columns: readonly string[], reason: Reason, named = true): Error | undefined => {
-    if (columns.length === 0) return undefined;
-    const fields = (named ? columns : [])
-      .map(fieldOf)
-      .filter((field) => field !== undefined)
-      .map((field) => ({ field, code: reason.code, message: `${field} ${reason.says}` }));
+  const refuse = (columns: readonly string[], reason: Reason, named = true): Error | undefined =>
+    columns.length === 0 ? undefined : refuseEach(columns.map((column) => [column, reason]), named);
+  const refuseEach = (refused: ReadonlyArray<readonly [column: string, reason: Reason]>, named = true): Error => {
+    const fields = (named ? refused : [])
+      .map(([column, reason]) => ({ field: fieldOf(column), code: reason.code, says: reason.says }))
+      .filter((entry): entry is typeof entry & { field: string } => entry.field !== undefined)
+      .map(({ field, code: reason, says }) => ({ field, code: reason, message: `${field} ${says}` }));
     const err = validationFailure(
-      fields.length > 0 ? fields.map((f) => f.message).join(' ') : `A value of this '${object}' record ${reason.says}`,
+      fields.length > 0 ? fields.map((f) => f.message).join(' ') : `A value of this '${object}' record ${refused[0]![1].says}`,
       fields satisfies RefusedField[],
     ) as Error & { status?: number; object?: string };
     err.status = VALIDATION_FAILED_STATUS;
     err.object = object;
     return withCause(err, error);
   };
+
+  // [#46598] SQL Server and Oracle.
+  const misfits = federatedMisfits(error, {
+    columns: written,
+    valuesOf,
+    // Read when a refusal has to be explained, from what the write read before its statement.
+    get types() { return heldColumnTypes(host.getBuilder(object) as Knex.QueryBuilder); },
+  });
+  if (misfits !== undefined) {
+    return refuseEach([...misfits].map(([column, why]) => [
+      column,
+      why === 'length' ? tooLong()
+        : why === 'range' ? outOfRange(valuesOf(column))
+        // A boolean on Oracle is a `NUMBER(1)`, so the declared type speaks first there.
+        : /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON : MISFIT_REASONS[why],
+    ]));
+  }
 
   // MySQL names the column in every one of its value refusals.
   if (/^(?:ER_DATA_TOO_LONG|ER_WARN_DATA_OUT_OF_RANGE|ER_TRUNCATED_WRONG_VALUE|ER_TRUNCATED_WRONG_VALUE_FOR_FIELD|WARN_DATA_TRUNCATED)$/.test(code)) {
@@ -317,7 +377,7 @@ export function writeValueRefusal(
   }
 
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
-  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02)$/.test(code)) return undefined;
+  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02|22P05)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
   const parameter = refusedParameter(e);
   if (parameter !== undefined) {

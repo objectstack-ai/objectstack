@@ -50,7 +50,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauración",
           identity_linked: "Identidad vinculada",
           identity_unlinked: "Identidad desvinculada",
-          purge: "Eliminación permanente de la papelera"
+          purge: "Eliminación permanente de la papelera",
+          download: "Descargar"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Registro",
         help: "ID del registro afectado."
+      },
+      file_name: {
+        label: "Archivo",
+        help: "Nombre del archivo descargado"
       },
       old_value: {
         label: "Valor anterior",
@@ -114,6 +119,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No hay vistas de registro",
           message: "La auditoría de vistas de registro se activa por objeto. Las filas aparecen aquí cuando se añade un objeto a la lista readAudit.objects del plugin de auditoría y alguien abre uno de sus registros."
+        }
+      },
+      downloads: {
+        label: "Descargas",
+        emptyState: {
+          title: "Aún no hay descargas",
+          message: "Aquí aparece una fila cada vez que alguien descarga un archivo. Abrir un archivo para verlo no añade ninguna."
         }
       },
       config_changes: {

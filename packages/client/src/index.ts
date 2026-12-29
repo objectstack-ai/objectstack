@@ -241,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation, SharingRuleExpandAs } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -6611,7 +6611,8 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Get the PDF preview of an Office file (Word, Excel, PowerPoint,
+     * OpenDocument, RTF or WPS Office).
      * Gated exactly as {@link getDownloadUrl}. The server converts the file in
      * the background and never holds the request, so the answer is one of two:
      *
@@ -7224,12 +7225,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
-       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * **Name the screen you answer:**
+       * `{ inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }`.
        * An answer sent twice (a repeated click, a retry after a lost response)
        * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
        * Without it the second one is taken as the answer to the next screen.
-       * This client keeps no screen between calls, so it cannot add the id
-       * itself. A server older than this member refuses it as an unknown key
+       * `visitId` tells one showing of a screen from the next where both have the
+       * same node id. This client keeps no screen between calls, so it cannot add
+       * the ids itself. A server older than a member refuses it as an unknown key
        * (**400** `VALIDATION_FAILED`) and leaves the run paused.
        *
        * **Not the door for an approval (#3801).** A run parked on an
@@ -7248,7 +7251,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7303,6 +7306,8 @@ export class ObjectStackClient {
               branchLabel?: string;
               /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
               screenNodeId?: string;
+              /** The one showing of that screen (`screen.visitId`, `undefined` where it has none): refused the same way. */
+              screenVisitId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -8175,6 +8180,8 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'field'`: the field holds a business unit, and the rule reaches this far below it. */
+            expandAs?: SharingRuleExpandAs;
             /** With `recipientType: 'position'` only: share each record within the company it belongs to. */
             withinRecordCompany?: boolean;
             accessLevel?: string;
@@ -9449,6 +9456,8 @@ export class ObjectStackClient {
      * state and its data lock (`request.dataLock`, the answer of
      * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
+     * `request.readBasis` asks what lets the caller read the record at all: a
+     * right of their own, or only a pending approval step that waits on them.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
      */
@@ -10404,6 +10413,8 @@ export class ScopedEnvironmentClient {
         branchLabel?: string;
         /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
         screenNodeId?: string;
+        /** The one showing of it (`screen.visitId`), as on the unscoped method. */
+        screenVisitId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

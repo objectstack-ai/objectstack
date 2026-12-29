@@ -663,7 +663,7 @@ describe('RecordAttachmentsPanel — authenticated signed-URL download (#2970)',
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     const calledUrl = String(fetchSpy.mock.calls[0][0]);
-    expect(calledUrl).toContain('/api/v1/storage/files/f1/url');
+    expect(calledUrl).toContain('/api/v1/storage/files/f1/url?purpose=download');
     await waitFor(() =>
       expect(openSpy).toHaveBeenCalledWith(
         expect.stringContaining('/api/v1/storage/_local/raw/tok123'),
@@ -1123,7 +1123,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     await user.click(await screen.findByRole('button', { name: 'report.pdf' }));
     const dialog = await screen.findByTestId('file-preview-dialog');
     await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/tok-f1'));
-    expect(String(fetchSpy.mock.calls[0]![0])).toContain('/api/v1/storage/files/f1/url');
+    expect(String(fetchSpy.mock.calls[0]![0])).toContain('/api/v1/storage/files/f1/url?purpose=view');
     expect(within(dialog).getByText('1 / 3')).toBeInTheDocument();
   });
 

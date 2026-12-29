@@ -71,7 +71,7 @@ export class SourceFileReader {
     const marker = /^(<{7}|={7}|>{7})( |\r?$)/m.exec(text);
     if (marker) {
       const line = text.slice(0, marker.index).split('\n').length;
-      this.findings.push({ file, line, message: 'A conflict of an earlier pull is not resolved yet: keep one side and delete the three marker lines.' });
+      this.findings.push({ file, line, message: 'The marks of a merge conflict are still here. Put both sides together, or keep one, then delete the marker lines.' });
       return;
     }
     const broken = (this.sf as unknown as { parseDiagnostics?: TS.DiagnosticWithLocation[] }).parseDiagnostics?.[0];

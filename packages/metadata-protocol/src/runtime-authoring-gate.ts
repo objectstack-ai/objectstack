@@ -98,6 +98,7 @@ import {
     // [ADR-0150 D3] The package an agent's batch skill drafts belong to.
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
+import { judgeOverWrite, objectsChangedByWrite, withFieldsServed, type FieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
 import {
     EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
@@ -809,7 +810,18 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * sets that position gives.
      */
     positions?: readonly unknown[];
+    /**
+     * [#46730] The names of objects an install or copy writes in the same
+     * request, one at a time, as its door plans them (`plannedObjectNames`,
+     * `protocol-door-requests.ts`). Not a context collection: a name carries no
+     * body, so it joins only the names an object or extension field may point
+     * at. A publish batch states its drafts in `objects` instead.
+     */
+    objectNames?: readonly string[];
 };
+
+/** The batch's drafts alone: every key of {@link RuntimePendingDeclarations} that holds item bodies. */
+export type RuntimePendingDrafts = Omit<RuntimePendingDeclarations, 'objectNames'>;
 
 /**
  * Which context collection a pending draft of a given metadata type joins.
@@ -870,7 +882,7 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // permission-set write of the same batch reads, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     position: 'positions',
-} as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
+} as const satisfies Readonly<Record<string, keyof RuntimePendingDrafts>>;
 
 /**
  * Every context collection some row above routes into.
@@ -1583,9 +1595,11 @@ export function evaluateRuntimeAuthoringGate(args: {
      * The third input of the #6285 kind: a fact only the host holds (its live
      * engine), gathered by the impure caller — `assertRuntimeAuthoringRules`,
      * which probes `typeof engine.judgeFilter === 'function'` — and passed in
-     * so this function stays pure. Handed to the shared rules unchanged, where
+     * so this function stays pure. Handed to the shared rules, where
      * `validateRlsPredicateEnforceability` judges each read-scope RLS `using`
-     * with it (ADR-0058 D2). Absent (a host without the member, a test
+     * with it (ADR-0058 D2). [#46713] It is told the definitions of the objects
+     * this write changes ({@link judgeOverWrite}), so a rule on an object that
+     * is itself a draft is judged on what it will be. Absent (a host without the member, a test
      * double), that judgement is skipped and every rule answers as before.
      */
     judgeFilter?: IObjectQLEngine['judgeFilter'];
@@ -1775,6 +1789,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      * batch's own extension draft of it (`pending.objectExtensions`).
      */
     ownObjectExtensionFields?: Readonly<Record<string, unknown>>;
+    /**
+     * [#46713] On an `object` or `permission` write: the fields each object the
+     * write changes will be served with once it lands, as the registry folds
+     * them (`fieldsServedAfterWrite`). A fact only the host holds, of the
+     * #6285 kind. {@link judgeFilter} is told those fields, and a permission
+     * set's names resolve against them. ⛔ An `object` write's own body is still
+     * resolved as `os build` sees it ({@link objectBodyAsJudged}). Absent, or
+     * for an object it leaves out, the drafted fields are read.
+     */
+    servedFields?: FieldsServedAfterWrite;
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1800,11 +1824,15 @@ export function evaluateRuntimeAuthoringGate(args: {
     // [#33152] …with the batch's extension drafts folded onto their targets,
     // bar an extension write's own (its rules fold the written entry).
     const extensionWriteTarget = objectExtensionWriteTarget(args.type, args.name, args.body);
-    const objects = foldPendingObjectExtensions(
+    // [#46713] …and on a permission-set write, each changed object with the
+    // fields the registry will serve it with: another package's extension of it
+    // is on it, as it is on every object no draft touches.
+    const drafted = foldPendingObjectExtensions(
         mergePendingDeclarations(args.objects ?? [], args.pending?.objects),
         args.pending?.objectExtensions,
         extensionWriteTarget,
     );
+    const objects = args.type === 'permission' ? withFieldsServed(drafted, args.servedFields) : drafted;
     // [#32666] The flows an object or permission-set write judges as subjects; none on any other type.
     const subjectFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
     // [#41954] …and the hooks an object write judges as subjects.
@@ -1849,6 +1877,10 @@ export function evaluateRuntimeAuthoringGate(args: {
         args.ownObjectExtensionFields,
         args.pending?.objectExtensions,
     );
+    const judgeFilter = judgeOverWrite(
+        args.judgeFilter,
+        objectsChangedByWrite({ type: args.type, judgedBody, objects, pending: args.pending, served: args.servedFields }),
+    );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,
         item: judgedBody,
@@ -1870,7 +1902,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),
         ...(args.sduiManifest !== undefined ? { sduiManifest: args.sduiManifest } : {}),
-        ...(args.judgeFilter !== undefined ? { judgeFilter: args.judgeFilter } : {}),
+        ...(judgeFilter !== undefined ? { judgeFilter } : {}),
         ...(args.restoredCredentialPaths !== undefined
             ? { restoredCredentialPaths: args.restoredCredentialPaths }
             : {}),
@@ -1882,6 +1914,11 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.liveObjectExtension !== undefined
             ? { liveObjectExtension: args.liveObjectExtension }
+            : {}),
+        // [#46730] The objects the same install or copy writes, for the targets
+        // of the fields an object or extension write carries.
+        ...(args.pending?.objectNames !== undefined
+            ? { plannedObjectNames: args.pending.objectNames }
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }

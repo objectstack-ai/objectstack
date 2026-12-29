@@ -352,7 +352,11 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
     // against `stack.objects`. Measured over the shipped object corpus (127
     // objects, 102 list views, 113 sort keys, 0 findings); its controls are
     // below.
+    // [#46730] `validateObjectReferences` judges the written object's own fields
+    // alone at this door (`objectWrite`): does each target exist in the deployment.
+    // Its pins live in `runtime-gate.package-closure.test.ts`.
     expect(crossed).toEqual([
+      'validateObjectReferences',
       'validateSearchableFields',
       'validateSortableFields',
       'validateListViewFieldRefs',

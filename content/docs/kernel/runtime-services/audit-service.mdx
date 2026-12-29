@@ -24,7 +24,7 @@ there is no service slot to resolve for them. See
 
 ## Method
 
-The slot's entire surface is one method:
+Auth events go through one method:
 
 ```ts
 services.audit.recordAuthEvent(event: {
@@ -101,6 +101,16 @@ services.audit.recordAuthEvent(event: {
     1000 rows per 10-minute window, with one operator `warn` line in a window once the cap
     drops a row. The bound is held in each server process, so N replicas write up to N
     times as many rows.
+
+## File downloads
+
+The slot also carries `recordFileDownload(event)`, which `@objectstack/service-storage`
+calls each time it hands out a file as a download. Canonical source:
+`packages/plugins/plugin-audit/src/file-download-audit.ts`. The event names the caller's
+`context`, the `file`, the `record` that holds it and `via` (`session`, `api_key` or
+`record_file_read`), and the slot appends one `download` row. It never throws. What counts as
+a download is described in
+[Who downloaded a file](/docs/permissions/attachments-access#who-downloaded-a-file).
 
 ## Notes
 

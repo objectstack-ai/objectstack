@@ -554,7 +554,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "レコードの所有権モデル。未設定の場合は user として解決されます。",
         options: {
           user: "ユーザー — 再割り当て可能な owner_id と owning_company_id",
-          business_unit: "事業部門 — owner_id なし",
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
@@ -3500,6 +3499,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降順"
         }
       },
+      hideSubtotals: {
+        label: "小計を表示しない",
+        helpText: "グループが 2 つ以上あるサマリーレポートで、グループごとに 1 行と合計だけを表示し、外側のグループの見出しと小計を省きます。2 つ目以降のグループが最初のグループの補足にすぎない場合に便利です。"
+      },
       hideZeroRows: {
         label: "すべて 0 の行を表示しない",
         helpText: "すべての数値が 0 の行を省きます。合計は変わりません。"
@@ -3550,6 +3553,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "並び順"
+      },
+      "blocks.hideSubtotals": {
+        label: "小計を表示しない",
+        helpText: "グループが 2 つ以上あるサマリーブロックで、グループごとに 1 行と合計だけを表示し、外側のグループの見出しと小計を省きます。"
       },
       "blocks.hideZeroRows": {
         label: "すべて 0 の行を表示しない",
@@ -5320,7 +5327,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "シークレット名",
-        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または運用担当者がリストに登録した同じ名前のサーバー環境変数で設定します。"
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 公開鍵の名前",

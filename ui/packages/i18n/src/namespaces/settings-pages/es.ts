@@ -260,6 +260,23 @@ const es = {
     linkRemoved: "Se quitó el vínculo con Slack de {{person}}.",
     cancel: "Cancelar",
   },
+  aiModelStatus: {
+    summary: "Crear / Preguntar usa {{conversational}} ({{conversationalSource}}); estructurado usa {{structured}} ({{structuredSource}}).",
+    summaryRouting: "Política de enrutamiento: planes gratuitos → {{free}}, planes de pago → {{paid}}.",
+    modelUnknown: "desconocido",
+    sourceUnknown: "no informado por el adaptador",
+    rowConversational: "Modelo Build / Ask",
+    rowStructured: "Estructurado (blueprint / seed)",
+    rowReasoning: "Esfuerzo de razonamiento",
+    readFailed: "No se pudo leer el modelo de IA efectivo. Puede que este sistema no ejecute un servicio de IA o que no tenga el permiso ai:read.",
+    readFailedWithStatus: "No se pudo leer el modelo de IA efectivo (HTTP {{status}}). Puede que este sistema no ejecute un servicio de IA o que no tenga el permiso ai:read.",
+    overridesInEffect: "Anulaciones vigentes: ",
+    noOverrides: "ninguna: se usan los valores predeterminados del código desplegado.",
+    adapter: "Adaptador: ",
+    sourceCodeDefault: "valor predeterminado del código (sin anulación env)",
+    sourceInherits: "igual que build/ask",
+    sourcePinned: "fijado por {{source}}",
+  },
 };
 
 export default es;

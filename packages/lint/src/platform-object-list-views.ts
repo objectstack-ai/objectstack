@@ -23,7 +23,7 @@ export const PLATFORM_OBJECT_LIST_VIEWS: Readonly<Record<string, readonly string
   sys_approval_delegation: ['active', 'mine'],
   sys_approval_request: ['all_requests', 'completed', 'my_pending', 'submitted_by_me'],
   sys_assignment_rule: ['by_object'],
-  sys_audit_log: ['all_events', 'auth_events', 'config_changes', 'recent', 'record_views', 'writes_only'],
+  sys_audit_log: ['all_events', 'auth_events', 'config_changes', 'downloads', 'recent', 'record_views', 'writes_only'],
   sys_business_unit: ['active', 'all_departments', 'by_kind', 'inactive', 'org_chart'],
   sys_calendar_feed: ['mine'],
   sys_exchange_rate: ['all_rates'],

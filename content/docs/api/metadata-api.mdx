@@ -261,7 +261,9 @@ may call it.
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
 `disableable: false`, `uninstallable: false` and
 `admittedTypes: ["position", "permission", "view", "object_extension"]`, the types it takes;
-no other row carries `admittedTypes`. Read those verdicts from the row, never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
+no other row carries `admittedTypes`. A [syncable package's](/docs/deployment/syncable-packages)
+row serves `syncedTypes`, the types `os pull` and `os push` carry; the server refuses no other
+type there, and both commands stop on one. Read those verdicts from the row, never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
 uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,
 and its manifest is never edited (`PATCH /packages/:id`, or a `POST /packages` overwrite):
 each is refused `409 RESOURCE_CONFLICT` naming the package, and nothing changes. Enabling it

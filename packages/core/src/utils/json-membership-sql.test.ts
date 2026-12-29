@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { jsonMembershipCandidates, jsonMembershipPredicate, type JsonMembershipEmitters } from './json-membership-sql';
+import { jsonMembershipCandidates, jsonMembershipPredicate, postgresStoredJsonbSql, type JsonMembershipEmitters } from './json-membership-sql';
 
 /** Emitters that render `C` for the column and `?` for a value, recording each call in order. */
 function recording(): { emit: JsonMembershipEmitters; calls: string[] } {
@@ -74,10 +74,24 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
     expect(calls).toEqual(['column', 'column', 'value "u1"']);
   });
 
+  it('postgres: the cast of a stored column names it by one emitter call per reference, and holds nothing to bind (#46607, #46785)', () => {
+    const { emit, calls } = recording();
+    const sql = postgresStoredJsonbSql(emit.column);
+    expect(sql).toBe(postgresStoredJsonbSql('C'));
+    expect(sql.match(/CAST\(C AS text\)/g)).toHaveLength(calls.length);
+    // `?` and `$` are placeholders, and a backslash depends on `standard_conforming_strings`.
+    expect(sql).not.toMatch(/[?$\\]/);
+  });
+
+  it('postgres: a text with no unicode escape is cast as it is, before any other test (#46785)', () => {
+    expect(postgresStoredJsonbSql('C')).toMatch(/^\(CASE WHEN strpos\(CAST\(C AS text\), chr\(92\) \|\| 'u'\) = 0 THEN CAST\(C AS text\) WHEN /);
+  });
+
   it('postgres: jsonb containment of the array-wrapped candidate', () => {
     const { emit, calls } = recording();
-    expect(jsonMembershipPredicate('postgres', emit, 'u1')).toBe('(C::jsonb @> ?::jsonb)');
-    expect(calls).toEqual(['column', 'value ["u1"]']);
+    expect(jsonMembershipPredicate('postgres', emit, 'u1')).toBe(`(${postgresStoredJsonbSql('C')} @> ?::jsonb)`);
+    expect(calls.pop()).toBe('value ["u1"]');
+    expect(new Set(calls)).toEqual(new Set(['column']));
   });
 
   it('mysql: JSON_CONTAINS of the array-wrapped candidate', () => {
@@ -88,8 +102,9 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
 
   it('two candidates are OR-ed inside one pair of parentheses, emitted left to right', () => {
     const { emit, calls } = recording();
-    expect(jsonMembershipPredicate('postgres', emit, '1.50')).toBe('(C::jsonb @> ?::jsonb OR C::jsonb @> ?::jsonb)');
-    expect(calls).toEqual(['column', 'value ["1.50"]', 'column', 'value [1.5]']);
+    expect(jsonMembershipPredicate('postgres', emit, '1.50')).toBe(`(${postgresStoredJsonbSql('C')} @> ?::jsonb OR ${postgresStoredJsonbSql('C')} @> ?::jsonb)`);
+    // One entry per run of column references, however many the cast holds.
+    expect(calls.filter((call, i) => call !== calls[i - 1])).toEqual(['column', 'value ["1.50"]', 'column', 'value [1.5]']);
   });
 
   it("'unknown' answers null and calls neither emitter", () => {
@@ -105,7 +120,7 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
       { column: () => '"t"."tags"', value: (v) => { params.push(v); return `$${params.length}`; } },
       'true',
     );
-    expect(sql).toBe('("t"."tags"::jsonb @> $1::jsonb OR "t"."tags"::jsonb @> $2::jsonb)');
+    expect(sql).toBe(`(${postgresStoredJsonbSql('"t"."tags"')} @> $1::jsonb OR ${postgresStoredJsonbSql('"t"."tags"')} @> $2::jsonb)`);
     expect(params).toEqual(['["true"]', '[true]']);
   });
 });

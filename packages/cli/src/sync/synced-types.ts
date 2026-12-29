@@ -5,7 +5,9 @@
  *
  * A type whose file says what its one stored item says needs its row, and its
  * case in `synced-types.test.ts`, which holds every row to the round trip D2
- * asks of a type. The row's `type` is also the name the server's doors know it
+ * asks of a type, and its place in `SYNCABLE_PACKAGE_METADATA_TYPES`
+ * (`@objectstack/spec/kernel`), from which Studio learns which types to warn
+ * about. The row's `type` is also the name the server's doors know it
  * by, and its place in the table is the order in which items are saved, and
  * deleted backwards.
  *

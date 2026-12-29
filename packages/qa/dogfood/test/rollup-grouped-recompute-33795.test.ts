@@ -363,11 +363,12 @@ describe.each(CELLS)('roll-up grouped recompute (#33795): $name', ({ url, make }
     }
     // The control: no summary field, no recompute — the base the others add to.
     const base = { createMany: measured.createMany[0], updateLoop: measured.updateLoop[0] };
-    // createMany: one aggregate per field, one read of what the parents store
-    // (#46412), then one write per parent (3 statements: the update and its two
-    // reads of the parent row), then the aggregate per field once more (#46117).
-    expect(measured.createMany[1] - base.createMany, JSON.stringify(measured)).toBe(1 * 2 + 1 + PARENTS * 3);
-    expect(measured.createMany[2] - base.createMany, JSON.stringify(measured)).toBe(2 * 2 + 1 + PARENTS * 3);
+    // createMany: one aggregate per field, then one write per parent (3
+    // statements: the update and its two reads of the parent row), then the
+    // aggregate per field once more (#46117). Every new row has a quantity, so
+    // it moves the sum and what the parents store is not read first (#46525).
+    expect(measured.createMany[1] - base.createMany, JSON.stringify(measured)).toBe(1 * 2 + PARENTS * 3);
+    expect(measured.createMany[2] - base.createMany, JSON.stringify(measured)).toBe(2 * 2 + PARENTS * 3);
     // The per-row update loop names one parent per row: per row, two
     // aggregates, the read of the stored total and one write carrying every
     // field. Fields over the same rows of one parent share the aggregate

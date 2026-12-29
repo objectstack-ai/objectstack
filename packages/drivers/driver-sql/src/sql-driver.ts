@@ -9592,7 +9592,7 @@ export class SqlDriver implements IDataDriver {
       get insertReturnsStoredRows() { return driver.insertReturnsStoredRows; },
       get isMssql() { return driver.isMssql; },
       get isOracle() { return driver.isOracle; },
-      get isSqlite() { return driver.isSqlite; },
+      get isSqlite() { return driver.isSqlite; }, isJsonColumn: (...a) => driver.isJsonColumn(...a), // [#46607]
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),

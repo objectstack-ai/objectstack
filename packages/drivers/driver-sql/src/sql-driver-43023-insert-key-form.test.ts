@@ -213,7 +213,11 @@ it.each([
   Object.assign((driver.getKnex() as unknown as { client: object }).client, {
     acquireConnection: async () => ({}),
     releaseConnection: async () => undefined,
-    _query: async (_connection: unknown, query: { sql: string }) => { sent.push(query.sql); return { ...query, response: [{ type: 'int' }] }; },
+    _query: async (_connection: unknown, query: { sql: string }) => { 
+      // [#46598] The column types are read before any write; what the upsert sends is what counts here.
+      if (!/dm_exec_describe_first_result_set/.test(query.sql)) sent.push(query.sql);
+      return { ...query, response: [{ type: 'int' }] };
+    },
     processResponse: (query: { response: unknown }) => query.response,
   });
   driver.registerExternalObject({

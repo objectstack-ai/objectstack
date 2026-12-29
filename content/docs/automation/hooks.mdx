@@ -926,7 +926,10 @@ export const planGate = {
   writes, `hooks.<hook>.refusals.<CODE>.message` and
   `hooks.<hook>.refusals.<CODE>.reasons.<REASON>.message`; `os i18n extract`
   scaffolds them and `os i18n check` counts them. A translation keeps the
-  entry's `{{ }}` holes. See [Translations](/docs/ui/translations).
+  entry's `{{ }}` holes, and `os validate`, `os lint` and `os build` judge them
+  as they judge the declared sentence's. Where the entry declares `params`, a
+  translation whose holes do not render is answered with the declared sentence,
+  filled. See [Translations](/docs/ui/translations).
 
 A hook that declares no `refusals` refuses exactly as before: the thrown
 error's own `code`, `status` and message reach the caller.

@@ -597,6 +597,24 @@ describe('the read question, engine level: who it is asked of, and how often', (
     }
   });
 
+  it('[ADR-0117 D7] a write that stops at the read: the companies are told by the write\'s own story, and the rest of the report is the one without them', async () => {
+    for (const forItself of [false, true]) for (const verb of WRITE_VERBS) {
+      const stories: Array<[string, string | undefined, boolean]> = [];
+      const bag: ExplainEngineDeps = { ...deps(door(...(forItself ? [] : [EXPLAINED]))), ...(forItself ? { recordAbsentToWrite: door(EXPLAINED) } : {}) };
+      const input = { object: OBJECT, operation: verb, context: EXPLAINED, recordId: STORED.id };
+      const explainCompanies: ExplainEngineDeps['explainCompanies'] = async ({ opClass, unread, visible }) => {
+        stories.push([opClass, unread, visible]);
+        return { record: null, counted: [], reason: { kind: opClass === 'read' ? 'none' : 'scope' } };
+      };
+      const { companies, ...told } = await explainFor({ ...bag, explainCompanies }, input, ASKER);
+      expect(told, verb).toEqual(await explainFor(bag, input, ASKER));
+      expect(told.record?.visible, verb).toBe(false);
+      expect(companies?.reason, verb).toEqual({ kind: 'scope' });
+      // Only a read the row rules refuse is one that a grant of reading would open.
+      expect(stories.at(-1), verb).toEqual(['write', forItself ? 'other' : 'row', true]);
+    }
+  });
+
   it('[ruling 6429330267] many records at once: each is told as it is told alone, one the principal cannot read and one it reads for itself alone, in either order', async () => {
     const [HIDDEN_ROW, FOR_ITSELF] = ['r_hidden', 'r_for_itself'];
     const d: ExplainEngineDeps = {
