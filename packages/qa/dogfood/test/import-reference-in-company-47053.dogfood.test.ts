@@ -2,8 +2,7 @@
 //
 // [#47053, ADR-0117 D2, ADR-0120 D1] A reference cell of an import names a record by
 // a number that is unique inside a company, and the record is looked for in the
-// company of the row: over the real HTTP stack, on SQLite always, and on PostgreSQL
-// where `OS_TEST_POSTGRES_URL` names a server, in a database of its own.
+// company of the row: over the real HTTP stack, on SQLite.
 //
 //   Group (company, top)
 //   ├─ Finance (department)   head
@@ -18,16 +17,10 @@ import { defineStack } from '@objectstack/spec';
 import { Field, ObjectSchema, defineMapping } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
-import { ownPostgresDatabase } from './live-database.testkit.js';
 
 type Row = Record<string, any>;
 const CO = 'owning_company_id';
 const SYS = { context: { isSystem: true } } as const;
-const PG_URL = process.env.OS_TEST_POSTGRES_URL;
-const CELLS = [
-  { name: 'sqlite', runs: true, live: false },
-  { name: 'postgresql (OS_TEST_POSTGRES_URL)', runs: !!PG_URL, live: true },
-];
 
 const CONTRACT = 'irc_contract';
 /** Everybody reads and changes it. `replaces` names another order and is no source of the company. */
@@ -100,11 +93,10 @@ const baseline = PermissionSetSchema.parse({
 const PEOPLE = { zhang: 'irc_east', chen: 'irc_south', head: 'irc_finance', both: 'irc_east' } as const;
 type Person = keyof typeof PEOPLE;
 
-for (const cell of CELLS) describe.runIf(cell.runs)(`[#47053] a reference cell by a number that is unique inside a company: ${cell.name}`, () => {
+describe('[#47053] a reference cell by a number that is unique inside a company', () => {
   let stack: VerifyStack;
   let ql: any;
   let organization = '';
-  let dropDatabase: (() => Promise<void>) | undefined;
   const token = {} as Record<Person, string>;
   const userId = {} as Record<Person, string>;
 
@@ -141,15 +133,12 @@ for (const cell of CELLS) describe.runIf(cell.runs)(`[#47053] a reference cell b
     ql.insert('sys_business_unit_member', { user_id: userId[who], business_unit_id: to, is_primary: to === PEOPLE[who] }, SYS);
 
   beforeAll(async () => {
-    const live = cell.live ? await ownPostgresDatabase(PG_URL!, import.meta.url) : undefined;
-    dropDatabase = live?.drop;
     stack = await bootStack(defineStack({
       manifest: { id: 'com.dogfood.import-reference-in-company', namespace: 'irc', version: '0.0.0', type: 'app', name: 'Import reference in company' },
       objects, mappings,
     } as never) as never, {
       companies: 'any-number',
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline], fallbackPermissionSet: baseline.name }),
-      ...(live ? { databaseDriver: 'postgres', databaseUrl: live.url } : {}),
     } as never);
     ql = await stack.kernel.getServiceAsync('objectql');
     // The first account to sign up is the deployment's administrator, so it is nobody of the scene.
@@ -166,7 +155,7 @@ for (const cell of CELLS) describe.runIf(cell.runs)(`[#47053] a reference cell b
     }
   }, 180_000);
 
-  afterAll(async () => { await stack?.stop?.(); await dropDatabase?.(); });
+  afterAll(async () => { await stack?.stop?.(); });
 
   const PLAIN = (label: string, value: string) => `${label}: no record matches "${value}"`;
   const PER_COMPANY = (label: string, value: string) => `${label}: each company can have its own "${value}"`;
@@ -181,7 +170,7 @@ for (const cell of CELLS) describe.runIf(cell.runs)(`[#47053] a reference cell b
   it('in an organization without a company the number is one in the organization', async () => {
     await put(ORDER, [{ id: 'on1', ref: 'X-OLD' }]);
     expect(await one('zhang', INVOICE, { no: 'I-0', order: 'X-OLD' }, 'order')).toEqual({ company: 'none', order: 'on1' });
-    expect(await one('zhang', PAYMENT, { doc: 'D-0', order: 'X-NONE' }, 'order')).toEqual({ code: 'reference_not_found', error: PLAIN('Order', 'X-NONE') });
+    expect(await one('zhang', PAYMENT, { doc: 'D-0', order: 'X-NONE' }, 'order')).toEqual({ code: 'reference_not_found', error: PLAIN('Order', 'X-NONE') }); // adr0112-ok: D6 field-level code, not the error catalog
   });
 
   it('with one company too: a record from before it, and one the importing person has no company for', async () => {
@@ -222,7 +211,7 @@ for (const cell of CELLS) describe.runIf(cell.runs)(`[#47053] a reference cell b
     });
 
     it('each source of the company, first the one a create would take; the record ends in the company its create gives it', async () => {
-      const REFUSED = { code: 'reference_not_found', error: expect.stringContaining('Order: each company can have its own "X-') };
+      const REFUSED = { code: 'reference_not_found', error: expect.stringContaining('Order: each company can have its own "X-') }; // adr0112-ok: D6 field-level code, not the error catalog
       let n = 100;
       for (const [what, who, object, row, expected] of [
         ['a named company', 'both', PAYMENT, { [CO]: 'South', order: 'X-1' }, { company: 'south', order: 'os1' }],

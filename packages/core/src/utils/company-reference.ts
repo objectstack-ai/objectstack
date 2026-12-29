@@ -286,7 +286,7 @@ export class CompanyReferences {
     const settled = rowCompany(company.company, true, company.unsure);
     const read = await coerceRow(cells, this.metaMap, this.contextOf(settled), source);
     for (const error of read.errors) {
-      const value = error.code === 'reference_not_found' ? settled.refused.get(error.field) : undefined;
+      const value = error.code === 'reference_not_found' ? settled.refused.get(error.field) : undefined; // adr0112-ok: D6 field-level code, not the error catalog
       if (value === undefined) continue;
       error.message = renderValidationMessage(
         { messageKey: 'import_reference_per_company', label: this.metaMap.get(error.field)?.label?.trim() || error.field, field: error.field, params: { value } },

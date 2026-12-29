@@ -7,7 +7,7 @@ feat(import): a reference cell finds a record by a number that is unique inside 
 
 Clause-②: yes (widening)
 Metadata-protocol: none
-Skills-docs: follow-up #46240 (`skills/objectstack-data`, where that card names the scope). `content/docs/data-modeling/import-mappings.mdx` carries the rule.
+Skills-docs: none — no published skill says how an import reads such a cell; `content/docs/data-modeling/import-mappings.mdx` carries the rule and is updated here
 
 An invoice file names its order by the order number. Where each company counts its own (`unique: 'company'`), that cell failed with `reference_not_found`, also where the import could tell the company. Now the number is looked up in the company of the row:
 

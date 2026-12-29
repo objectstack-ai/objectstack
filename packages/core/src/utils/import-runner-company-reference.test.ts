@@ -103,7 +103,7 @@ const upsert = (matchFields: string[]): Partial<RunImportOptions> => ({ writeMod
 const PER_COMPANY = (value: string, label = 'Order') => `${label}: each company can have its own "${value}", and the company of this row does not settle which one is meant. `
   + 'Name the right company in the row, or use the record id';
 const PLAIN = (value: string, label = 'Order') => `${label}: no record matches "${value}"`;
-const refused = (error: string) => [expect.objectContaining({ ok: false, code: 'reference_not_found', error })];
+const refused = (error: string) => [expect.objectContaining({ ok: false, code: 'reference_not_found', error })]; // adr0112-ok: D6 field-level code, not the error catalog
 const linked = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.order);
 
 describe('[#47053] the company a number is looked up in', () => {
@@ -143,7 +143,7 @@ describe('[#47053] the company a number is looked up in', () => {
     const w = world({ rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o2', 'c2', 'X-1'), order('p1', 'c1', 'X-2'), order('p2', 'c2', 'X-3')] } });
     const done = await run(w, [{ orders: 'X-1;X-2' }, { orders: 'X-1;X-3' }]);
     expect(w.createData.mock.calls.map(([a]) => a.data.orders)).toEqual([['o1', 'p1']]);
-    expect(done.results[1]).toMatchObject({ ok: false, code: 'reference_not_found', error: PER_COMPANY('X-3', 'Orders') });
+    expect(done.results[1]).toMatchObject({ ok: false, code: 'reference_not_found', error: PER_COMPANY('X-3', 'Orders') }); // adr0112-ok: D6 field-level code, not the error catalog
     // No record takes its company from such a cell, so nothing is asked with one.
     const asked = w.owningCompaniesOf.mock.calls.flatMap(([a]) => a.records);
     expect(asked.filter((r) => r.orders !== undefined && !Array.isArray(r.orders))).toEqual([]);
