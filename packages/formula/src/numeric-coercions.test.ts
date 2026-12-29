@@ -201,7 +201,7 @@ describe('the fault an author sees is the first reading\'s', () => {
   });
 
   it('compile accepts what either reading accepts, and refuses in the words of the first', () => {
-    for (const source of ['record.n > 1 ? 1.5 - 1 : 0', '1.5 + 1 == 2.5']) {
+    for (const source of ['record.n > 1 ? 1.5 - 1 : 0', '1 + 1.5 == 2.5']) {
       expect(celEngine.compile(source).ok, source).toBe(true);
     }
     const refused = "[1 + record.x, 'a']";

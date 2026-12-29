@@ -24,7 +24,7 @@ With discount 7:
 
 **Other answers that change**: `int(1 + record.rate)` drops the decimals (it answered 3.5 for a rate of 2.5, now 3), `type(1 + record.rate)` says `double`, and the text of a division by zero is `+Inf` where it was `Infinity`.
 
-**More formulas pass.** `os validate` and the save and publish doors accept `record.a > 1 ? 1.5 - 1 : 0` and `1.5 + 1 == 2.5`, which they refused.
+**More formulas pass.** `os validate` and the save and publish doors accept `record.a > 1 ? 1.5 - 1 : 0` and `1 + 1.5 == 2.5`, which they refused.
 
 **No formula loses its answer.** A few shapes answer only because the result counts as a whole number: `daysFromNow(1 + record.x)`, `[1 + record.x, 2]`, `'text'.substring(1 + record.x)`, `(10 - record.x) % record.a`. The engine reads such a formula a second time, the old way, on the records where the first reading fails. Two whole numbers are divided as before (`7 / 2` is 3), and `daysFromNow(record.x)` still needs `int(…)`. When both readings fail, the error is that of the first one, so its words can differ from before.
 
