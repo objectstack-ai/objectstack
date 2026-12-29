@@ -1,0 +1,383 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#47053, ADR-0117 D2, ADR-0120 D1] An import whose reference cell names a
+ * record by a number that is unique inside a company only (`unique: 'company'`).
+ *
+ * Such a number names one record per company, so it is looked for in the company
+ * of the ROW, after every wider name missed (`resolveRef` in `import-runner.ts`).
+ * Which company that is, the first line that applies:
+ *
+ *  1. **A row that updates a stored record**: the company that record is in. An
+ *     update never moves a record, so a company the row names does not count. A
+ *     key that holds the cell itself cannot find the record before the cell is
+ *     read, and one that is unique inside a company finds it in the company of
+ *     the next line anyway: both take the next line.
+ *  2. **A new record**: the company its create would give it, asked of the
+ *     insert's own derivation as the match key does (`companiesOfRows`), ⛔ never
+ *     a second reading of the rule here. In short: the company the row names,
+ *     else that of its source document or its master, else its owner's, else that
+ *     of the person who imports.
+ *  3. **A line of a document in the same file**: the company it names, else its
+ *     document's ({@link CompanyReferences.settleLines}).
+ *
+ * ## A cell never decides the company it is looked up in
+ *
+ * The company is asked for with every such cell of the row left out, so two of
+ * them are looked up in one company, which neither chose. Where the cell WOULD
+ * decide (it names the source document, and nothing before it does), the answer
+ * without it is only a guess at what the file means. The guess stands while the
+ * number names one record the caller reads. Where it also names one that would
+ * put the row into another company, the cell is refused.
+ *
+ * ## What is not certain is refused
+ *
+ * A company that cannot be told, a number this company does not hold, and the
+ * case above: the cell fails as `reference_not_found` and nothing of the row is
+ * written. An organization with fewer than two companies has nothing to tell
+ * apart, so there the number names the one record that holds it, whatever its mark.
+ *
+ * ## ⛔ Nothing is said of a record the caller cannot read
+ *
+ * Every lookup is the caller's own read, and only what it answered chooses the
+ * sentence. With no record in it the cell answers the plain "no record matches",
+ * whether another company holds the number or not. The company of a row is the
+ * platform's answer and is handed to no caller.
+ */
+
+import { SystemFieldName, renderValidationMessage } from '@objectstack/spec/system';
+import { isMultiValueField } from '@objectstack/spec/data';
+import { resolveNameableCompanies } from '../nameable-companies.js';
+import { companiesAsFarAsKnown } from './company-match-key.js';
+import { coerceRow, isBlank, type CoerceContext, type RefMatch, type RefResolver } from './import-coerce.js';
+import type { ExportFieldMeta } from './import-field-meta.js';
+import type { RunImportOptions } from './import-runner.js';
+import { keySetOf, type MatchVerdict } from './match-key.js';
+
+const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
+const ORGANIZATION_FIELD = SystemFieldName.ORGANIZATION_ID;
+/** The most records one number is read for. A read that fills it tells nothing for certain. */
+const MAX_HOLDERS = 500;
+/** How many rows one question for their companies names. */
+const ASK_AT_ONCE = 200;
+/** Stands for a cell that is not read yet, where it is only asked whether the cell is filled. */
+const NOT_READ_YET = 'a cell that is not read yet';
+
+type Row = Record<string, any>;
+type CoercedRow = Awaited<ReturnType<typeof coerceRow>>;
+type Scope = Readonly<Record<string, unknown>> | undefined;
+
+/** A record the caller reads by the number. What the read did not say is `undefined`. */
+interface Holder {
+  id: string;
+  company: string | null | undefined;
+  organization: string | null | undefined;
+}
+
+/** The company the numbers of one row are looked up in, and what the lookup met. */
+export interface RowCompany {
+  /** `null` for none, `undefined` where it cannot be told. */
+  readonly company: string | null | undefined;
+  /** `false` while the cells are read to learn the company: a number is then noted and not resolved. */
+  readonly settled: boolean;
+  /** The cells for which that company is a guess the caller's own records speak against. */
+  readonly unsure: ReadonlySet<string>;
+  /** Per cell whose number has holders: one list for each field and value it was asked by. */
+  readonly cells: Map<string, Array<readonly Holder[]>>;
+  /** The cells no record was certain for, with the value. */
+  readonly refused: Map<string, string>;
+}
+
+const rowCompany = (company: string | null | undefined, settled: boolean, unsure: ReadonlySet<string> = new Set()): RowCompany =>
+  ({ company, settled, unsure, cells: new Map(), refused: new Map() });
+
+const valueOf = (record: Row, field: string): string | null | undefined => {
+  if (!Object.prototype.hasOwnProperty.call(record, field)) return undefined;
+  const value = record[field];
+  return value === null || value === undefined || value === '' ? null : String(value);
+};
+
+/** The company a stored record is in, as the caller reads it: `null` for none, `undefined` where the read does not say. */
+const companyOfRecord = (record: Row): string | null | undefined => valueOf(record, COMPANY_FIELD);
+
+/** The first of `lists` with a holder in `company`, and that company's holders in it. */
+function heldIn(lists: ReadonlyArray<readonly Holder[]>, company: string | null | undefined): { list: readonly Holder[]; own: readonly Holder[] } | undefined {
+  if (company === undefined) return undefined;
+  for (const list of lists) {
+    const own = list.filter((h) => h.company === company);
+    if (own.length > 0) return { list, own };
+  }
+  return undefined;
+}
+
+/** How the lookups of one import reach the store. */
+export interface NumberLookupHost {
+  /** Read `object` under `context`. */
+  find: (object: string, query: Row, context: any) => Promise<Row[]>;
+  /** The caller's own context. */
+  context: any;
+  /** The lookup by everything that is wider than a company. */
+  resolveRef: RefResolver;
+  /** The fields of a lookup target that are unique inside a company; none for one that is not served. */
+  companyFieldsOf: (object: string) => Promise<readonly string[]>;
+  /** Writes what is held back of that object. `true`: look again. */
+  onMiss?: (object: string) => Promise<boolean>;
+}
+
+type Asked = { plain: RefMatch; lists: ReadonlyArray<readonly Holder[]>; at: number };
+
+/**
+ * The lookups of one import by a number that is unique inside a company. A value
+ * is asked once for all rows, whatever company each is of. What a company was not
+ * found to hold is asked again once the import has written something
+ * ({@link noteWrite}): the record may be one of this very file.
+ */
+export class NumberLookup {
+  private readonly asked = new Map<string, Asked>();
+  private readonly alone = new Map<string, Promise<boolean>>();
+  private writes = 0;
+
+  constructor(private readonly host: NumberLookupHost) {}
+
+  /** The import writes: a number that nobody held may have a holder from now on. */
+  noteWrite(): void { this.writes++; }
+
+  async holdsNumbers(object: string): Promise<boolean> { return (await this.host.companyFieldsOf(object)).length > 0; }
+
+  /** The resolver for the cells of one row. */
+  resolverFor(row: RowCompany): RefResolver {
+    return async (object, display, meta, scope) => {
+      const wider = () => (scope ? this.host.resolveRef(object, display, meta, scope) : this.host.resolveRef(object, display, meta));
+      const fields = await this.host.companyFieldsOf(object);
+      if (fields.length === 0) return wider();
+      const key = JSON.stringify([object, display, Object.entries(scope ?? {}).sort(([a], [b]) => a.localeCompare(b))]);
+      let found = this.asked.get(key);
+      let answer = found && await this.answerIn(row, meta.name, found);
+      if (!found || (!answer && (await this.host.onMiss?.(object) || found.at !== this.writes))) {
+        const plain = asMatch(await wider());
+        // Found by a wider name: `resolveRef` keeps the answer.
+        if (plain.id !== undefined) return plain;
+        found = { plain, lists: await this.holders(object, display, fieldsToAsk(fields, plain), scope), at: this.writes };
+        this.asked.set(key, found);
+        answer = await this.answerIn(row, meta.name, found);
+      }
+      if (found.lists.length > 0) {
+        row.cells.set(meta.name, [...row.cells.get(meta.name) ?? [], ...found.lists]);
+        if (row.settled && !answer) row.refused.set(meta.name, display);
+      }
+      return answer ?? found.plain;
+    };
+  }
+
+  /** What the holders of a number say for a row; `undefined` where none is certain. While its company is not settled, any holder is enough to wait. */
+  private async answerIn(row: RowCompany, field: string, { plain, lists }: Asked): Promise<RefMatch | undefined> {
+    if (lists.length === 0) return undefined;
+    if (!row.settled) return plain;
+    const held = heldIn(lists, row.company);
+    if (held) return row.unsure.has(field) ? undefined : held.own.length === 1 ? { id: held.own[0]!.id } : { ambiguous: true };
+    const [only, second] = lists[0]!;
+    return !second && await this.nothingToTellApart(only!) ? { id: only!.id } : undefined;
+  }
+
+  /** The records the caller reads by each of `fields`, a list for each field that has any. */
+  private async holders(object: string, display: string, fields: readonly string[], scope: Scope): Promise<Array<readonly Holder[]>> {
+    const lists: Array<readonly Holder[]> = [];
+    for (const field of fields) {
+      if (scope && Object.prototype.hasOwnProperty.call(scope, field)) continue;
+      let rows: Row[];
+      try {
+        rows = await this.host.find(object, { where: { [field]: display, ...(scope ?? {}) }, limit: MAX_HOLDERS }, this.host.context);
+      } catch { continue; /* a field or a scope this caller cannot ask by names nothing, as for a wider name */ }
+      const held = rows.filter((r) => r?.id != null).map((r) => ({
+        id: String(r.id),
+        company: rows.length < MAX_HOLDERS ? companyOfRecord(r) : undefined,
+        organization: valueOf(r, ORGANIZATION_FIELD),
+      }));
+      if (held.length > 0) lists.push(held);
+    }
+    return lists;
+  }
+
+  /** Does the organization of this record keep fewer than two companies? A read that fails, or an unknown organization, is a "no". */
+  private nothingToTellApart({ organization }: Holder): Promise<boolean> {
+    const own = this.host.context?.tenantId;
+    const named = typeof own === 'string' && own !== '' ? own : undefined;
+    if (named !== undefined && typeof organization === 'string' && organization !== named) return Promise.resolve(false);
+    const organizationId = named ?? organization;
+    if (organizationId === undefined) return Promise.resolve(false);
+    const key = JSON.stringify(organizationId);
+    let answer = this.alone.get(key);
+    if (!answer) {
+      // The one rule of who has companies to tell apart, asked for somebody with no reach of their own.
+      answer = resolveNameableCompanies(
+        { find: (object, { context, ...query }) => this.host.find(object, query, context) },
+        { userId: undefined, organizationId, depth: { scope: 'own' } },
+      ).then(({ every }) => every, () => false);
+      this.alone.set(key, answer);
+    }
+    return answer;
+  }
+}
+
+/** A wider name that found two records may itself be such a number; one that was refused or found its record asks for none. */
+function fieldsToAsk(fields: readonly string[], plain: RefMatch): readonly string[] {
+  if (plain.scopeDenied || plain.scopeUnqueryable || plain.scopeUnanswered) return [];
+  return plain.ambiguous ? fields.filter((f) => f === plain.matchedField) : fields;
+}
+
+const asMatch = (answer: Awaited<ReturnType<RefResolver>>): RefMatch =>
+  (typeof answer === 'string' ? (answer ? { id: answer } : {}) : answer ?? {});
+
+/** One row between its first reading, which tells the company, and its second, which resolves the numbers in it. */
+export interface OpenRow {
+  readonly cells: Readonly<Row>;
+  readonly source: Readonly<Row>;
+  readonly read: CoercedRow;
+  /** The cells whose number has holders. Without one the first reading is the row. */
+  readonly waiting: ReadonlyMap<string, ReadonlyArray<readonly Holder[]>>;
+  company?: RowCompany;
+}
+
+/** The rows of one object in an import, read with their numbers. The module header is the rule. */
+export class CompanyReferences {
+  constructor(
+    private readonly opts: Pick<RunImportOptions, 'p' | 'objectName' | 'environmentId'>,
+    private readonly cells: CoerceContext,
+    private readonly numbers: NumberLookup,
+    private readonly metaMap: Map<string, ExportFieldMeta>,
+    /** The context the import writes with. */
+    private readonly writeContext: any,
+  ) {}
+
+  /** Does any of these rows fill a cell whose target has such a number? */
+  async isAskedBy(rows: ReadonlyArray<Readonly<Row>>): Promise<boolean> {
+    for (const [field, { reference }] of this.metaMap) {
+      if (reference === undefined || !rows.some((row) => Object.prototype.hasOwnProperty.call(row, field) && !isBlank(row[field], this.cells.nullValues))) continue;
+      if (await this.numbers.holdsNumbers(reference)) return true;
+    }
+    return false;
+  }
+
+  /** The cells of a row whose company is settled. */
+  contextOf(company: RowCompany): CoerceContext {
+    return { ...this.cells, resolveRef: this.numbers.resolverFor(company) };
+  }
+
+  /** The first reading of a row: every cell but the numbers. */
+  async open(cells: Readonly<Row>, source: Readonly<Row> = cells): Promise<OpenRow> {
+    const first = rowCompany(undefined, false);
+    const read = await coerceRow(cells, this.metaMap, this.contextOf(first), source);
+    return { cells, source, read, waiting: first.cells };
+  }
+
+  /** The second reading, in the row's company. */
+  async close(row: OpenRow, cells: Readonly<Row> = row.cells): Promise<CoercedRow> {
+    if (row.waiting.size === 0) return row.read;
+    const { company, unsure } = row.company ?? rowCompany(undefined, true);
+    return this.readIn(rowCompany(company, true, unsure), cells, row.source);
+  }
+
+  /** `cells` read in a company that is settled. A number that found no record for certain says that each company may have it. */
+  async readIn(company: RowCompany, cells: Readonly<Row>, source: Readonly<Row> = cells): Promise<CoercedRow> {
+    const settled = rowCompany(company.company, true, company.unsure);
+    const read = await coerceRow(cells, this.metaMap, this.contextOf(settled), source);
+    for (const error of read.errors) {
+      const value = error.code === 'reference_not_found' ? settled.refused.get(error.field) : undefined;
+      if (value === undefined) continue;
+      error.message = renderValidationMessage(
+        { messageKey: 'import_reference_per_company', label: this.metaMap.get(error.field)?.label?.trim() || error.field, field: error.field, params: { value } },
+        { locale: this.cells.locale, translate: this.cells.translate },
+      );
+    }
+    return read;
+  }
+
+  /** A row whose company is told by the record it updates. */
+  settleAs(row: OpenRow, company: string | null | undefined): void { row.company = rowCompany(company, true); }
+
+  /**
+   * Settle rows that would each create a record. `more` is what the row gets
+   * beside its cells. Many rows are asked for in one call.
+   */
+  async settle(rows: readonly OpenRow[], more: Readonly<Row> = {}): Promise<void> {
+    // A reference that failed may be the one that says the company: then nothing does.
+    const tells = (row: OpenRow) => !row.read.errors.some((e) =>
+      !row.waiting.has(e.field) && (e.field === COMPANY_FIELD || this.metaMap.get(e.field)?.reference !== undefined));
+    const asked = rows.filter((row) => row.waiting.size > 0 && tells(row));
+    const companies = await this.ask(asked.map((row) => ({ ...row.read.data, ...more })));
+    for (const row of rows) row.company = rowCompany(undefined, true);
+    // Would the number, taken for another record the caller reads, put the row into another company?
+    const doubts: Array<{ at: number; field: string; data: Row }> = [];
+    asked.forEach((row, at) => {
+      for (const [field, lists] of row.waiting) {
+        if (isMultiValueField(this.metaMap.get(field) as Parameters<typeof isMultiValueField>[0])) continue; // no source is one
+        const held = heldIn(lists, companies[at]);
+        for (const other of held?.list ?? []) {
+          if (other.company !== null && other.company !== companies[at]) doubts.push({ at, field, data: { ...row.read.data, ...more, [field]: other.id } });
+        }
+      }
+    });
+    const others = await this.ask(doubts.map(({ data }) => data));
+    const unsure = asked.map(() => new Set<string>());
+    doubts.forEach(({ at, field }, n) => { if (others[n] !== companies[at]) unsure[at]!.add(field); });
+    asked.forEach((row, at) => { row.company = rowCompany(companies[at], true, unsure[at]); });
+  }
+
+  /**
+   * Settle the lines of one document. Of a stored one the insert's derivation
+   * answers. One that is still to be created is in no table yet, so its company
+   * (`document.company`) stands for its lines, as it will when they are written:
+   * a line that names a company is of that one, and the line of an object that
+   * declares sources of its own never asks its document, so it is settled only
+   * where both answers are the same.
+   */
+  async settleLines(rows: readonly OpenRow[], document: { field: string; id?: string; company: () => Promise<string | null | undefined> }): Promise<void> {
+    const waiting = rows.filter((row) => row.waiting.size > 0);
+    if (waiting.length === 0) return;
+    if (document.id !== undefined) return this.settle(waiting, { [document.field]: document.id });
+    const names = (row: OpenRow) => !isBlank(row.read.data[COMPANY_FIELD]);
+    const [ownSources, company] = [await this.declaresSources(), await document.company()];
+    await this.settle(waiting.filter((row) => ownSources || company === null || names(row)));
+    for (const row of waiting) {
+      if (names(row)) continue;
+      if (ownSources ? row.company?.company !== company : company !== null) this.settleAs(row, ownSources ? undefined : company);
+    }
+  }
+
+  /**
+   * The stored record a row updates, where its key finds it without the numbers
+   * ({@link CompanyReferences} line 1): what the lookup answered, or `undefined`
+   * where it was not asked.
+   */
+  async matchBeforeNumbers<Found extends { match: MatchVerdict }>(
+    row: OpenRow,
+    key: { sets: readonly string[][]; blankKeyFields: readonly string[]; isCompanyKey: () => Promise<(keySet: readonly string[]) => boolean> },
+    find: (data: Row) => Promise<Found>,
+  ): Promise<Found | undefined> {
+    if (row.read.errors.some((e) => !row.waiting.has(e.field))) return undefined;
+    const data = { ...row.read.data, ...Object.fromEntries([...row.waiting.keys()].map((f) => [f, NOT_READ_YET])) };
+    const keySet = keySetOf(key.sets, data, key.blankKeyFields);
+    if (!keySet || keySet.some((f) => row.waiting.has(f)) || (await key.isCompanyKey())(keySet)) return undefined;
+    const found = await find(data);
+    if (typeof found.match === 'object') this.settleAs(row, companyOfRecord(found.match));
+    return found;
+  }
+
+  private async ask(records: Row[]): Promise<Array<string | null | undefined>> {
+    const answers: Array<string | null | undefined> = [];
+    for (let at = 0; at < records.length; at += ASK_AT_ONCE) {
+      answers.push(...await companiesAsFarAsKnown(this.opts, records.slice(at, at + ASK_AT_ONCE), this.writeContext));
+    }
+    return answers;
+  }
+
+  /** Does the object say itself which of its lookups give a record its company? One that cannot be read may. */
+  private async declaresSources(): Promise<boolean> {
+    try {
+      const found = (await this.opts.p.getMetaItem?.({ type: 'object', name: this.opts.objectName })) as { item?: { owningCompany?: { inheritFrom?: unknown } } } | undefined;
+      return !found?.item || Array.isArray(found.item.owningCompany?.inheritFrom);
+    } catch {
+      return true;
+    }
+  }
+}
