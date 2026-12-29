@@ -2640,6 +2640,11 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // gzipped bytes, headroom 61 -> 1,609. The eager closure read
   // 1,627,704 -> 1,626,250 (-1,454), with no chunk added. ⛔ Not moved: this
   // ceiling and its baseline, for the reason above.
+  //
+  // READ, ⛔ not moved, by objectstack#46319 (2026-12-29): the words of the watermarked copy put this
+  // chunk 9 bytes over the line. One more group with one reader, `aiModelStatus`, left the eleven packs
+  // for the same `settings-pages` namespace. ⛔ Not moved: this ceiling and its baseline, for the reason
+  // above.
   'i18n-locale-en': 80_600,
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it

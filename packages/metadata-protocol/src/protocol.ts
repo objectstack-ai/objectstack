@@ -2099,7 +2099,7 @@ export class ObjectStackProtocolImplementation implements
      */
     private resolveWritePackageScope(
         packageId: string | null | undefined,
-    ): { packageId: string; dependencies: string[] } | undefined {
+    ): { packageId: string; dependencies: string[]; dependenciesFixed?: true } | undefined {
         // [#25467 cut 19] The body moved to `protocol-write-package-scope.ts` (see `WritePackageScopeHost`).
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof resolveWritePackageScope> = {

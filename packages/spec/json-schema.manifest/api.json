@@ -489,6 +489,7 @@
     "api/RecordPageExplainVerdict",
     "api/RecordPagePartError",
     "api/RecordPagePartRefusal",
+    "api/RecordPageReadBasis",
     "api/RecordPageRelatedAnswer",
     "api/RecordPageRelatedRefusal",
     "api/RecordPageRelatedRequest",

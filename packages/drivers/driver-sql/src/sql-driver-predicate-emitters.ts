@@ -601,8 +601,11 @@ export function emptyJsonListPredicate(
           'ELSE 0 END)',
         bindings: [field, field, field],
       };
-    case 'postgres':
-      return { sql: `(${postgresStoredJsonbSql('??')} = CAST('[]' AS jsonb))`, bindings: [field] };
+    case 'postgres': {
+      const bindings: string[] = [];
+      const column = () => { bindings.push(field); return '??'; };
+      return { sql: `(${postgresStoredJsonbSql(column)} = CAST('[]' AS jsonb))`, bindings };
+    }
     case 'mysql':
       return { sql: "(JSON_TYPE(??) = 'ARRAY' AND JSON_LENGTH(??) = 0)", bindings: [field, field] };
     default:

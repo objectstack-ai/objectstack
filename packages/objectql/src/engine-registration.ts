@@ -43,7 +43,7 @@ import type { DatasourceUnavailableInfo, DatasourceUnavailableKind } from './dri
 import { ExternalWriteForbiddenError, pluralToSingular } from '@objectstack/spec/shared';
 import type { ArtifactInstallScope } from './registry.js';
 import { StorageFacet } from './registry-storage.js';
-import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
+import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, isAggregatedViewContainer } from '@objectstack/spec';
 import { createExternalDriverFloor, isExternalDriverFloor, needsExternalDriverFloor, unwrapExternalDriverFloor } from './external-driver-floor.js';
 import {
   METADATA_ARRAY_KEYS, assembledViewItemRefusal, noteRegistrationStamp, packageBodyCollectionRefusal,
@@ -51,6 +51,7 @@ import {
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
+import { expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import { warnSameObjectViewContainers } from './view-container-same-object.js';
 import { unboundViewContainer } from './view-container-unbound.js';
 import type { ObjectQL } from './engine.js';
@@ -539,7 +540,7 @@ export class RegistrationFacet {
               if (plugin && typeof plugin === 'object') {
                   const pluginName = plugin.name || plugin.id || 'unnamed-plugin';
                   this.logger.debug('Registering nested plugin', { pluginName, parentId: id });
-                  this.registerPlugin(plugin, id, namespace, version);
+                  this.registerPlugin(plugin, id, namespace, version, manifest);
               }
           }
       }
@@ -586,9 +587,14 @@ export class RegistrationFacet {
    * @param source   The manifest or nested-plugin config to read collections from.
    * @param ownerId  The owning package id — stamped as ADR-0010 provenance.
    * @param sourceLabel Human-readable source name for the `debug` line.
+   * @param packageBody The whole package body, when `source` is a nested plugin of it.
    */
-  static registerMetadataCollections(this: Pick<RegistrationHost, '_registry' | 'logger'>, source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
+  static registerMetadataCollections(this: Pick<RegistrationHost, '_registry' | 'logger'>, source: any, ownerId: string, sourceLabel: string, ownerVersion?: string, packageBody: unknown = source) {
       // `ownerVersion` is the owning package's version, stamped like `ownerId`.
+      // The package's own object is one its whole body declares, read from the
+      // body and not from what has registered so far: the answer is the same in
+      // whatever order the packages, or the plugins of one, load.
+      const ownsObject = (object: string): boolean => packageBodyDeclaresObject(packageBody, object);
       for (const key of METADATA_ARRAY_KEYS) {
           const items = (source as any)?.[key];
           if (!Array.isArray(items) || items.length === 0) continue;
@@ -602,7 +608,7 @@ export class RegistrationFacet {
           }
           // Two containers of one object: the later one takes the earlier one's
           // slots below. Said once per object; the registration is unchanged.
-          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries());
+          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries(), ownsObject);
           for (const [index, item] of items.entries()) {
               const itemName = resolveMetadataItemName(key, item);
               if (!itemName) {
@@ -635,7 +641,7 @@ export class RegistrationFacet {
               // `getViewsByObject()` / `GET /meta/view?object=` surface the
               // per-view `package` layer the switcher + Studio consume.
               if (key === 'views' && isAggregatedViewContainer(toRegister)) {
-                  for (const vi of expandViewContainer(itemName, toRegister)) {
+                  for (const vi of expandPackagedViewContainer(itemName, toRegister, ownsObject(itemName))) {
                       for (const w of vi._diagnostics?.warnings ?? []) {
                           this.logger.warn(`View expansion warning for '${vi.name}': ${w.message}`, { from: ownerId });
                       }

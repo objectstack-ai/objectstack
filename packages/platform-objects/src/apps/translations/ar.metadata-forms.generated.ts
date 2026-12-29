@@ -3499,6 +3499,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "تنازلي"
         }
       },
+      hideSubtotals: {
+        label: "إخفاء المجاميع الفرعية",
+        helpText: "في تقرير الملخص الذي يضم تجميعين أو أكثر، يُعرض صف واحد لكل مجموعة والإجمالي، من دون عنوان ومجموع فرعي لكل تجميع خارجي. يفيد هذا عندما لا تفعل التجميعات اللاحقة سوى وصف التجميع الأول."
+      },
       hideZeroRows: {
         label: "إخفاء الصفوف الصفرية",
         helpText: "لا تُعرض الصفوف التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
@@ -3549,6 +3553,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.hideSubtotals": {
+        label: "إخفاء المجاميع الفرعية",
+        helpText: "في كتلة الملخص التي تضم تجميعين أو أكثر، يُعرض صف واحد لكل مجموعة والإجمالي، من دون عنوان ومجموع فرعي لكل تجميع خارجي."
       },
       "blocks.hideZeroRows": {
         label: "إخفاء الصفوف الصفرية",

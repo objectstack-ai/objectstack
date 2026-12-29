@@ -171,6 +171,35 @@ const permissionDenied = () => Object.assign(new Error('[Security] Access denied
     code: 'PERMISSION_DENIED', status: 403,
 });
 
+describe('[#46763] the readBasis part: what lets the caller read the record', () => {
+    it('is the security service\'s answer for the caller, asked once and only when the body asks', async () => {
+        for (const basis of ['own', 'approval_step'] as const) {
+            const getRecordReadBasis = vi.fn().mockResolvedValue(basis);
+            const { call } = boot({ security: { getRecordReadBasis } });
+            expect((await call({})).body.data).not.toHaveProperty('readBasis');
+            expect((await call({ readBasis: false })).body.data).not.toHaveProperty('readBasis');
+            expect(getRecordReadBasis).not.toHaveBeenCalled();
+            const answer = await call({ readBasis: true });
+            expect(RecordPageResponseSchema.parse(answer.body.data).readBasis).toBe(basis);
+            expect(getRecordReadBasis.mock.calls).toEqual([['account', 'a1', CTX]]);
+        }
+    });
+
+    it('is a refusal, never a guess, where the service has no answer or fails, and the record is still answered', async () => {
+        for (const [security, code, status] of [
+            [undefined, 'NOT_IMPLEMENTED', 501],
+            [{}, 'NOT_IMPLEMENTED', 501],
+            [{ getRecordReadBasis: vi.fn().mockRejectedValue(permissionDenied()) }, 'PERMISSION_DENIED', 403],
+        ] as const) {
+            const answer = await boot({ security }).call({ readBasis: true });
+            expect(answer.status).toBe(200);
+            const data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(data.record).toEqual(RECORD);
+            expect(data.readBasis).toMatchObject({ error: { code, status } });
+        }
+    });
+});
+
 describe('[#27627] POST /data/:object/:id/page', () => {
     it('asks the object-exposure gate as GET /data/:object/:id does, with the caller\'s context (#27692)', async () => {
         const { call, apiGate } = boot();
@@ -1343,7 +1372,7 @@ describe('[#42434] each part asked is timed as its own `Server-Timing` member', 
             expect(named(part)[0].desc).toBe(RECORD_PAGE_TIMING[part].desc);
         }
         // A part the body does not name records nothing: no member reads as a zero-cost part.
-        for (const part of ['dataLock', 'discussion', 'attachments', 'timeline'] as const) {
+        for (const part of ['dataLock', 'readBasis', 'discussion', 'attachments', 'timeline'] as const) {
             expect(named(part), part).toHaveLength(0);
         }
     });

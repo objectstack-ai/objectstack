@@ -837,13 +837,11 @@ export const NOT_DRIVER_MANAGED = Object.freeze([
   {
     path: 'docs/audits/**',
     why:
-      'hand-written audit ledgers — Class verdicts, evidence, findings logs. Two files here are '
-      + 'generated whole instead. The strictness ledger\'s `.counts/` shards are the ROUTED one, '
-      + 'declared above: #5107 split the ledger\'s numbers out precisely so the prose could keep '
-      + 'text-merging (it always merged cleanly) while the numbers stopped (they merged clean and '
-      + 'WRONG). The tenant-audit census ledger — its index `2026-08-tenant-audit-write-call-sites.counts.md` '
+      'hand-written audit ledgers — Class verdicts, evidence, findings logs. The strictness ledger is '
+      + 'prose alone: its gate computes and prints the counts, and none is committed. The tenant-audit '
+      + 'census ledger is generated whole — its index `2026-08-tenant-audit-write-call-sites.counts.md` '
       + 'and, since #33942, its per-package shards under `2026-08-tenant-audit-write-call-sites.counts/` '
-      + '(`node scripts/tenant-audit-census.mjs --write`) — is NOT routed: a row needs a `gen:`/`check:` pair '
+      + '(`node scripts/tenant-audit-census.mjs --write`) — and is NOT routed: a row needs a `gen:`/`check:` pair '
       + 'in the manifest it names as owner, and no manifest declares one for that census, which runs '
       + 'straight from the lint workflow; the driver runs only in a local merge anyway, and '
       + '`check-tenant-audit-census.mjs` holds the index and every shard to their `--write` output on '

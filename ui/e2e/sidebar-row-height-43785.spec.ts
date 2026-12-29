@@ -21,6 +21,10 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * their sources' class strings. FIXTURE: the rows themselves (a 20px tile, a
  * line of text), and the phone's rows, whose `min-h-[44px]` is the class
  * `NavigationRenderer` gives them. The running console is read by hand.
+ *
+ * The same rows hold where an entry's count stands: at the row's end, moving
+ * over only while the row's hover-only action shows. Its classes are read from
+ * `NavigationRenderer`'s source.
  */
 
 const ROOT = uiRoot();
@@ -54,6 +58,14 @@ const BOOT_ROW = pick(
   "the boot frame's sidebar row",
 );
 
+/** `ENTRY_BADGE_CLASS`: the string literals of its `cn(…)`. */
+const COUNT = [
+  ...pick('packages/layout/src/NavigationRenderer.tsx', /const ENTRY_BADGE_CLASS = cn\(\n([^]*?)\n\);/, "the entry's count").matchAll(/'([^']+)'/g),
+]
+  .map((m) => m[1])
+  .join(' ');
+const COUNTED_LABEL = pick('packages/layout/src/NavigationRenderer.tsx', /const BADGED_LABEL_CLASS = '([^']+)';/, 'the label beside a count');
+
 function fixtures(): Plugin {
   const code = `
 import * as React from 'react';
@@ -72,6 +84,15 @@ export function render({ collapsible, open, phone }) {
       row('action', { className: phoneClass }, h(S.SidebarMenuAction, { 'data-on': 'action' })),
       row('badge', { className: phoneClass }, h(S.SidebarMenuBadge, { 'data-on': 'badge' }, '4')),
       row('large', { size: 'lg' }),
+      ...[
+        ['count', 'Approvals waiting for my decision this week', '3'],
+        ['countAlone', 'Approvals waiting for my decision this week', '3'],
+        ['countLong', 'Genehmigungsanfragenverwaltung', '99+'],
+      ].map(([id, label, count]) =>
+        h(S.SidebarMenuItem, { key: id },
+          h(S.SidebarMenuButton, { 'data-row': id, className: phoneClass }, tile, h('span', { 'data-label': id, className: ${JSON.stringify(COUNTED_LABEL)} }, label),
+            h('div', { 'data-count': id, className: ${JSON.stringify(COUNT)} }, count)),
+          id !== 'countAlone' && h(S.SidebarMenuAction, { showOnHover: true, 'data-count-action': id, 'data-state': 'closed' }))),
       h('li', { key: 'p' }, h('div', { 'data-row': 'placeholder', className: ${JSON.stringify(PLACEHOLDER)} }, 'Choose')),
       h('li', { key: 'b' }, h('div', { 'data-row': 'boot', className: ${JSON.stringify(BOOT_ROW)} }))));
   // A phone draws no docked sidebar: its rows sit in a drawer or in the page.
@@ -196,5 +217,88 @@ test.describe('sidebar row height (objectstack#43785)', () => {
   test('phone rows stay 44px', async ({ page }) => {
     const r = await readings(page, 'phone', 375);
     expect(r.heights).toMatchObject({ label: 44, plain: 44, action: 44, badge: 44, placeholder: 32 });
+  });
+});
+
+test.describe("an entry's count in the menu", () => {
+  /** How far the count's end sits from its row's, and from the start of the row's action. */
+  const gaps = (page: Page) =>
+    page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const count = box('[data-count="count"]');
+      return {
+        toRow: box('[data-row="count"]').right - count.right,
+        toAction: box('[data-count-action="count"]').left - count.right,
+        aloneToRow: box('[data-row="countAlone"]').right - box('[data-count="countAlone"]').right,
+      };
+    });
+  const settle = (page: Page) => page.addStyleTag({ content: '* { transition: none !important }' });
+
+  test('stands at the row\'s end at rest, as on a row with no action', async ({ page }) => {
+    await readings(page, 'open', 1440);
+    const { toRow, aloneToRow } = await gaps(page);
+    expect(aloneToRow).toBe(8);
+    expect(toRow).toBe(aloneToRow);
+  });
+
+  test('mirrors in a right-to-left page', async ({ page }) => {
+    await readings(page, 'open', 1440);
+    await settle(page);
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    const toEnd = await page.evaluate(() => {
+      const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
+      return left('[data-count="count"]') - left('[data-row="count"]');
+    });
+    expect(toEnd).toBe(8);
+  });
+
+  test('moves clear of the action while it shows: hover, focus, menu open', async ({ page }) => {
+    await readings(page, 'open', 1440);
+    await settle(page);
+    const label = () => page.locator('[data-label="count"]').boundingBox();
+    const atRest = await label();
+    await page.locator('[data-row="count"]').hover();
+    expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
+    expect(await label(), 'the label does not move').toEqual(atRest);
+    await page.mouse.move(1000, 700);
+    expect((await gaps(page)).toRow).toBe(8);
+    await page.locator('[data-row="count"]').focus();
+    expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
+    await page.locator('[data-row="count"]').blur();
+    await page.locator('[data-count-action="count"]').evaluate((el) => el.setAttribute('data-state', 'open'));
+    expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
+  });
+
+  for (const form of ['open', 'openIcon'] as const) {
+    for (const width of ['200px', '16rem']) {
+      test(`${form}, ${width} wide: a label of one long word leaves the count whole`, async ({ page }) => {
+        await readings(page, form, 1440);
+        await settle(page);
+        await page.evaluate((w) => {
+          document.querySelector<HTMLElement>('[style*="--sidebar-width"]')!.style.setProperty('--sidebar-width', w);
+        }, width);
+        const read = () =>
+          page.evaluate(() => {
+            const row = document.querySelector('[data-row="countLong"]')!.getBoundingClientRect();
+            const label = document.querySelector('[data-label="countLong"]')!.getBoundingClientRect();
+            const count = document.querySelector<HTMLElement>('[data-count="countLong"]')!;
+            const box = count.getBoundingClientRect();
+            return { row: row.width, toEnd: row.right - box.right, afterLabel: box.left - label.right, cut: count.scrollWidth - count.clientWidth };
+          });
+        const atRest = await read();
+        expect(atRest.row).toBeLessThan(width === '200px' ? 200 : 256);
+        expect(atRest).toMatchObject({ toEnd: 8, cut: 0 });
+        expect(atRest.afterLabel).toBeGreaterThanOrEqual(0);
+        await page.locator('[data-row="countLong"]').hover();
+        const hovered = await read();
+        expect(hovered.toEnd).toBeGreaterThanOrEqual(8);
+        expect(hovered.afterLabel).toBeGreaterThanOrEqual(0);
+      });
+    }
+  }
+
+  test('keeps clear of the action where it is always drawn', async ({ page }) => {
+    await readings(page, 'phone', 375);
+    expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
   });
 });
