@@ -173,6 +173,15 @@ describe('the shapes that answer only while the result counts as a whole number'
     expect(answer('int(1 + record.h) + size([daysFromNow(1 + record.x)])')).toBe(4);
   });
 
+  it('a formula that keeps its old text under a condition (#46951) still keeps it, with its answer', () => {
+    // As written it is a remainder of two decimals, which has no answer. The first
+    // reading learns that from the row only, so it is not asked which text runs.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(answer('record.a > 1 ? (2.5 - 1) % (1e-10 + 5) : null')).toBe(1.5);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('a row that faults behind the right comparison keeps the answer it had', () => {
     const source = '100 - record.n == 93 ? record.bonus + 1 : 0';
     expect([2, null].map((bonus) => answer(source, { n: 7, bonus }))).toEqual([3, 0]);
