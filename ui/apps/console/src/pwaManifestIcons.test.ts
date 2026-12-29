@@ -36,7 +36,7 @@ describe('Console PWA manifest icons', () => {
   it('no branding: the default SVG, scalable, nothing measured', async () => {
     const measure = measuring(null);
     expect(await manifestIcons(undefined, measure)).toEqual([
-      { src: `${BASE}favicon.svg`, sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: `${BASE}app-icon.svg`, sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
     ]);
     expect(measure).not.toHaveBeenCalled();
   });

@@ -24,6 +24,12 @@
  * unit has no access through it at the next operation. ⛔ Never share a reader
  * between operations, for the same reason.
  *
+ * [#46525] The ROWS behind an answer are another matter: inside one inbound
+ * request an identical read is answered from the first one, until anything a
+ * unit or a membership is read from is written (`held-request-reads.ts`). A
+ * request ends with its answer, a job and a flow run without one read as
+ * before, and whether a membership is in force is judged each time.
+ *
  * ## A read that fails admits nobody
  *
  * If any of the reads fails, the person has no unit at all for the operation,
@@ -36,6 +42,7 @@
 
 import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
+import { heldReads } from './held-request-reads.js';
 import type { SharingEngine } from './sharing-service.js';
 import { readMembershipToCompletion } from './team-graph.js';
 
@@ -90,10 +97,11 @@ export class CallerUnits {
   }
 
   private async read(userId: string): Promise<readonly UnitsInOrganization[]> {
-    const organizations = this.organizationsComposed() ? await this.organizationsOf(userId) : [null];
+    const engine = heldReads(this.engine, 'membership');
+    const organizations = this.organizationsComposed() ? await this.organizationsOf(engine, userId) : [null];
     const units = await Promise.all(organizations.map(async (organization) => ({
       organization,
-      ...await new BusinessUnitGraphService({ engine: this.engine, organizationId: organization }).unitsOfUser(userId),
+      ...await new BusinessUnitGraphService({ engine, organizationId: organization }).unitsOfUser(userId),
     })));
     return units.filter(({ direct }) => direct.length > 0);
   }
@@ -115,8 +123,8 @@ export class CallerUnits {
    * of `BusinessUnitGraphService` has it. ⛔ It must not become an empty id here:
    * the graph reads that as "no screen".
    */
-  private async organizationsOf(userId: string): Promise<string[]> {
-    const rows = await readMembershipToCompletion(this.engine, {
+  private async organizationsOf(engine: SharingEngine, userId: string): Promise<string[]> {
+    const rows = await readMembershipToCompletion(engine, {
       object: 'sys_business_unit_member',
       where: { user_id: userId },
       fields: ['organization_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],

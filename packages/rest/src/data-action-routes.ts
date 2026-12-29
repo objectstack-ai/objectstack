@@ -86,7 +86,7 @@ import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, ma
 // [#24348] The shared ADR-0112 nested envelope for the import doors' control
 // opt-out refusal — the flat sibling-`code` dialect the doors' older answers
 // use is ratcheted down by `check:route-envelope`.
-import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveQueryReadLimits, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, noActiveOrganizationRefusal, resolveQueryReadLimits, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
 // [#26594] The read path's ONE no-row answer, for a row that left the caller's
 // sight between the record read and the projection.
 import { recordNotFoundError } from '@objectstack/core';
@@ -932,6 +932,13 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     const jobCreateRequest: ServerScopedDataRequest<CreateDataRequest> = { object: IMPORT_JOB_OBJECT, data: jobRow, context: { ...(context as any), isSystem: true }, ...(environmentId ? { environmentId } : {}) };
                     await p.createData(jobCreateRequest);
                 } catch (err: any) {
+                    // [#46591] The session has no organization for the job to land in:
+                    // the record door's answer, not a fault. Anything else stays a 500.
+                    const refusal = noActiveOrganizationRefusal(err);
+                    if (refusal) {
+                        handleRouteError(res, refusal, IMPORT_JOB_OBJECT);
+                        return;
+                    }
                     logError('[REST] Failed to persist import job:', err);
                     res.status(500).json({ code: 'IMPORT_JOB_CREATE_FAILED', error: 'Could not create import job' });
                     return;

@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { runRuntimeAuthoringRules } from '@objectstack/lint';
+import { SysUser } from '../identity/sys-user.object.js';
 import * as audit from './index.js';
 import { SysEmail } from './sys-email.object.js';
 
@@ -49,11 +50,15 @@ import { SysEmail } from './sys-email.object.js';
  * accepted it", never "nothing looked".
  */
 describe('sys_email — highlightFields resolves at the object write door', () => {
-  /** The audit module's other shipped objects, as the live resolution context. */
-  const siblings: unknown[] = Object.values(audit as Record<string, unknown>).filter((o) => {
+  /**
+   * The audit module's other shipped objects, as the live resolution context,
+   * and `sys_user`, which `sys_email.sent_by` points at: the door refuses a
+   * field whose target the deployment does not hold (#46730).
+   */
+  const siblings: unknown[] = [SysUser, ...Object.values(audit as Record<string, unknown>).filter((o) => {
     const name = (o as { name?: unknown } | null)?.name;
     return typeof name === 'string' && name !== 'sys_email';
-  });
+  })];
 
   const gate = (item: unknown) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects: siblings } });
