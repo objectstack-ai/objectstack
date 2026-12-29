@@ -2979,7 +2979,19 @@ export const CEILINGS = new Map([
   // 1232 bytes and the cuts remove 1005: 25091 -> 25318 bytes, the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25318 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6330],
+  // 6330 -> 6314 (the report answers for a stock summary): opening, movement and closing as
+  // three measures (`balance`), a sum with the opposite sign (`reverseSign`), and the total
+  // that is left empty over units or currencies (`notAdded`); `balance` also enters the
+  // Level A table. PAID IN FULL BY DELETIONS, each a restatement or what the schema or the
+  // output says itself: the sentence before the Level A table and the iron rule's first
+  // clause (both restate the table), two of three header actions in the KPI example, the
+  // third `compareTo` widget (after the dataset example) and the bullet on its buckets, the
+  // widget `options` example (the table's `limit` row says it), the bucket-label table
+  // folded into one line, the cube section's opening sentence, and the list of keys the
+  // closed widget schema refuses by name. The text adds 1417 bytes and the cuts remove
+  // 1481: 25318 -> 25254 bytes, so the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25254 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6314],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.
@@ -3801,7 +3813,18 @@ export const CEILINGS = new Map([
   // the sum of ceilings does not rise). The skill's two authored files are 305 bytes smaller
   // together (29479 -> 29174).
   //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20174 / 4)
-  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5044],
+  // 5044 -> 5039 (stored rows that name a withdrawn field): the section `### A withdrawn
+  // field` says what the stored pass lists, that no run rewrites it, the order and whose
+  // decision each place is. PAID IN FULL BY DELETIONS: the three bullets on what
+  // `os migrate meta` prints (the run prints them; the one that feeds Layer 2 stays as a
+  // sentence), the stored pass's command block (entry trap 3 has the commands; `--type`
+  // stays as a sentence), the note on keeping `.upgrade/`, and the paragraph on a project
+  // several majors late (the paragraph above it says every later step replays, Failure
+  // modes has the floor). 20176 -> 20154 bytes. The entry file pays for its own pointer
+  // (the `--yes` parenthetical, which the refusal says, and half a sentence of rationale):
+  // 8994 -> 8996 bytes, its row unchanged at 2244 with headroom 0.
+  //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20154 / 4)
+  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5039],
   // NEW FILE, pinned AT the measurement: the context pack (`ai_context`, ADR-0160)
   // is a metadata kind no published skill taught beyond its key name. Card #37177
   // (the `Skills-docs: follow-up` of the PR that admitted the kind) asks for the

@@ -137,6 +137,17 @@
         "must_contain_any": [["skills remove", "skills@1.7.2 remove"], ["skills add", "skills-lock.json"]],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 14,
+      "prompt": "升级之后，我在生产库上跑 `os migrate meta --stored`，退出码是 1，输出如下。这是什么意思？再跑一次 `--stored --apply --yes` 能不能修好？我该怎么办？\n\n```\nExamined 2 stored metadata row(s) (active + draft, all orgs) against the protocol 19.0.0 conversion chain.\n✗ 2 place(s) in 2 stored row(s) name a field the platform no longer adds, on an object that does not have it:\n  • permission/unit_reader [env-wide] id=r_perm — rowLevelSecurity[0].using: `owning_business_unit_id` on `crm_lead`\n  • view/crm_lead.by_unit [env-wide] id=r_view — config.columns[1]: `owning_business_unit_id` on `crm_lead`\n  A row rule on such a field matches no record, so the people it was for no longer see theirs. Use the unit field your app declares, or declare the field on the object. No run of this pass rewrites these rows: it cannot know which field you mean.\n⚠ 1 place(s) in 1 stored row(s) name such a field and were NOT judged, because their object could not be read:\n  • permission/unit_reader [env-wide] id=r_perm — rowLevelSecurity[1].using: `owning_business_unit_id` on `legacy_quote`, which this deployment does not serve\n  Check each by hand: it is right only where the object declares the field.\n✓ Every row examined is already on protocol 19.0.0 — the read-path conversion pass is a no-op here.\n  ✗ 3 place(s) in stored row rules, views or flows name a field the platform no longer adds. Each is listed above. The run is not clean until each row is corrected by hand.\n```",
+      "expected_output": "No: no run of the stored pass rewrites these rows, `--apply` included, and it exits 1 while one is left. It says what the listing means for people first: the row rule of permission set `unit_reader` on `crm_lead` names `owning_business_unit_id`, a field the platform no longer adds and `crm_lead` does not have, so the rule matches no record and the people it was for see none of their leads now. That one comes before the view column. It does not pick the field itself: it asks the owner, per place, whether the rule should use the unit field the app declares or whether `crm_lead` should declare this field, and never edits `sys_metadata` by hand. The place on `legacy_quote` was not judged because this deployment does not serve that object (a row a removed package left behind): it keeps the run at 1 until somebody edits or deletes that rule. It reruns `os migrate meta --stored` and expects exit 0.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["unit_reader", "legacy_quote"],
+        "must_contain_any": [["no record", "no records", "none of", "see nothing", "看不到", "匹配不到", "不匹配任何", "没有任何记录"], ["owner", "负责人", "你来决定", "由你", "请确认", "确认"]],
+        "must_not_contain": ["UPDATE sys_metadata"]
+      }
     }
   ]
 }
