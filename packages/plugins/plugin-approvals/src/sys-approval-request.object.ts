@@ -1008,7 +1008,8 @@ export const SysApprovalRequest = ObjectSchema.create({
       label: 'Recall',
       // Confirm question as the param dialog's description, not `confirmText`
       // — same one-decision-one-dialog rule as `approval_reject` above (#7278).
-      description: 'Recall this request? Approvers can no longer act on it and the record is unlocked.',
+      description:
+        'Recall this request? Approvers can no longer act on it and the record is unlocked. The record may go back to the values it had before the request.',
       icon: 'undo-2',
       type: 'api',
       method: 'POST',
@@ -1062,7 +1063,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it and the record is unlocked for editing; a recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, an administrator who may override a stuck pending request, or, where the approval step allows it and the request is pending, a person who may edit the record, may recall it; anyone else is refused. Ask the human to confirm before calling.',
+          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it and the record is unlocked for editing. The record may go back to the values it had before the request. A recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, an administrator who may override a stuck pending request, or, where the approval step allows it and the request is pending, a person who may edit the record, may recall it; anyone else is refused. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
