@@ -228,6 +228,8 @@ function fieldsToAsk(fields: readonly string[], plain: RefMatch): readonly strin
 const asMatch = (answer: Awaited<ReturnType<RefResolver>>): RefMatch =>
   (typeof answer === 'string' ? (answer ? { id: answer } : {}) : answer ?? {});
 
+const giverKey = (field: string, { company }: Holder): string => JSON.stringify([field, company]);
+
 /** One row between its first reading, which tells the company, and its second, which resolves the numbers in it. */
 export interface OpenRow {
   readonly cells: Readonly<Row>;
@@ -240,6 +242,9 @@ export interface OpenRow {
 
 /** The rows of one object in an import, read with their numbers. The module header is the rule. */
 export class CompanyReferences {
+  /** Per cell and company: `false` where no record can get that company through that cell. */
+  private readonly gives = new Map<string, boolean>();
+
   constructor(
     private readonly opts: Pick<RunImportOptions, 'p' | 'objectName' | 'environmentId'>,
     private readonly cells: CoerceContext,
@@ -307,20 +312,40 @@ export class CompanyReferences {
     const companies = await this.ask(asked.map((row) => ({ ...row.read.data, ...more })));
     for (const row of rows) row.company = rowCompany(undefined, true);
     // Would the number, taken for another record the caller reads, put the row into another company?
-    const doubts: Array<{ at: number; field: string; data: Row }> = [];
+    const doubts: Array<{ at: number; field: string; others: readonly Holder[] }> = [];
     asked.forEach((row, at) => {
       for (const [field, lists] of row.waiting) {
         if (isMultiValueField(this.metaMap.get(field) as Parameters<typeof isMultiValueField>[0])) continue; // no source is one
-        const held = heldIn(lists, companies[at]);
-        for (const other of held?.list ?? []) {
-          if (other.company !== null && other.company !== companies[at]) doubts.push({ at, field, data: { ...row.read.data, ...more, [field]: other.id } });
-        }
+        const others = heldIn(lists, companies[at])?.list.filter((h) => h.company !== null && h.company !== companies[at]) ?? [];
+        if (others.length > 0) doubts.push({ at, field, others });
       }
     });
-    const others = await this.ask(doubts.map(({ data }) => data));
+    await this.learnGivers(doubts);
+    // One of them answers for all: a cell that decides takes the company of any.
+    const probes = doubts.flatMap(({ at, field, others }) => {
+      const other = others.find((h) => this.gives.get(giverKey(field, h)) !== false);
+      return other ? [{ at, field, data: { ...asked[at]!.read.data, ...more, [field]: other.id } }] : [];
+    });
+    const elsewhere = await this.ask(probes.map(({ data }) => data));
     const unsure = asked.map(() => new Set<string>());
-    doubts.forEach(({ at, field }, n) => { if (others[n] !== companies[at]) unsure[at]!.add(field); });
+    probes.forEach(({ at, field }, n) => { if (elsewhere[n] !== companies[at]) unsure[at]!.add(field); });
     asked.forEach((row, at) => { row.company = rowCompany(companies[at], true, unsure[at]); });
+  }
+
+  /**
+   * Can a new record get this company through this cell? Asked once in an import
+   * for each cell and company, of a record that has nothing but the cell, so a
+   * file with many rows and companies does not ask for each pair of them. A cell
+   * that is no source, and a mark that is no company any more, give none.
+   */
+  private async learnGivers(doubts: ReadonlyArray<{ field: string; others: readonly Holder[] }>): Promise<void> {
+    const open = new Map<string, { data: Row; company: Holder['company'] }>();
+    for (const { field, others } of doubts) for (const other of others) {
+      const key = giverKey(field, other);
+      if (!this.gives.has(key)) open.set(key, { data: { [field]: other.id }, company: other.company });
+    }
+    const answers = await this.ask([...open.values()].map(({ data }) => data));
+    [...open].forEach(([key, { company }], n) => { this.gives.set(key, answers[n] === undefined || answers[n] === company); });
   }
 
   /**
