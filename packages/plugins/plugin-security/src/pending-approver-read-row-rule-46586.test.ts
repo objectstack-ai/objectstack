@@ -216,6 +216,9 @@ describe('[#46586] a row rule of another set does not take the record under revi
         expect(await read(OTHER_ORG), `${object}: ${sets}, in the other organization`).toEqual({ status: 200, value: ['there'] });
       }
     }
+    // A platform administrator, on an object that lets nobody cross the wall. Their override crosses it to decide, never to read.
+    const operator = holding(['admin_full_access', EAST.name], 'u_approver', { posture: 'PLATFORM_ADMIN' });
+    expect((await doors(h, objectOf('public_read'), operator)).list).toEqual({ status: 200, value: ['review'] });
   });
 
   it('reads only: no write lands, and one by id says "refused" where it said "not found"', async () => {

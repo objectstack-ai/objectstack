@@ -137,6 +137,7 @@ export interface RlsFilterHost {
   hasPlatformAdminPosture: SecurityPlugin['hasPlatformAdminPosture'];
   isVerifiedPlatformOwnerSession: SecurityPlugin['isVerifiedPlatformOwnerSession'];
   ownershipQueueMembership: SecurityPlugin['ownershipQueueMembership'];
+  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
   platformFloorYieldsToObjectWriteModel: SecurityPlugin['platformFloorYieldsToObjectWriteModel'];
   stageRlsMembership: SecurityPlugin['stageRlsMembership'];
 }
@@ -146,7 +147,7 @@ export interface RlsFilterHost {
  * `[C2 / ADR-0095 D1]` docblock there, which sits above `hasPlatformAdminPosture`'s.
  */
 export async function computeLayeredRlsFilter(
-  this: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'>,
+  this: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'>,
   permissionSets: PermissionSet[],
   object: string,
   operation: string,
@@ -170,6 +171,12 @@ export async function computeLayeredRlsFilter(
   crossedByPlatformAdmin: boolean;
   /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
   callerIsPlatformAdmin: boolean;
+  /**
+   * [#46586] Present where the records of a pending approval step joined
+   * `layer1` ({@link RlsFilterOptions.pendingApproverReads}): the row rules
+   * without them, for a reader that says what each part answers.
+   */
+  rowRulesBesidePendingStep?: Record<string, unknown>;
 }> {
   // [ADR-0095 D1] Effective filter = Layer0(tenant) AND Layer1(business RLS).
   // The two are computed independently and never share a compiler, a merge
@@ -548,6 +555,24 @@ export async function computeLayeredRlsFilter(
     }
   }
 
+  // [#46586 · ruling 8183297368] While a step waits on the caller they read the
+  // one record it is about, whatever other sets they hold: the vouched ids join
+  // the row rules' own OR. Layer 0 below is untouched and stays ANDed.
+  //
+  // A Layer 1 that failed closed is no exception. A sound rule over a value this
+  // person does not carry answers the deny sentinel too, and failing closed
+  // protects the rows whose answer depends on the rule that could not be judged:
+  // this record's does not depend on the row rules. Every other row stays shut.
+  let rowRulesBesidePendingStep: Record<string, unknown> | undefined;
+  if (layer1 !== null && opts?.pendingApproverReads) {
+    const admission = await this.pendingApproverReadAdmission(object, operation, context, null);
+    if (admission !== null) {
+      rowRulesBesidePendingStep = layer1;
+      layer1 = layer1 === RLS_DENY_FILTER ? admission.scope : { $or: [layer1, admission.scope] };
+    }
+  }
+  const pendingStep = rowRulesBesidePendingStep === undefined ? {} : { rowRulesBesidePendingStep };
+
   // ── Layer 0: tenant isolation — independent, always-first, AND-composed.
   // Decides "tenant object?" directly from the field set + tenancy posture (NOT
   // via extractTargetField's `=`-only shape match), so a `tenancy.enabled:false`
@@ -655,10 +680,10 @@ export async function computeLayeredRlsFilter(
     // [#15813] The recorded verdict follows the wall as APPLIED: lifted here,
     // so `none` — a reader must not learn an organization from a wall that
     // was not appended.
-    return { layer0: null, layer1, tenantLayer0Verdict: { kind: 'none' }, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture };
+    return { layer0: null, layer1, tenantLayer0Verdict: { kind: 'none' }, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture, ...pendingStep };
   }
 
-  return { layer0, layer1, tenantLayer0Verdict, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture };
+  return { layer0, layer1, tenantLayer0Verdict, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture, ...pendingStep };
 }
 
 /**

@@ -681,6 +681,13 @@ export function isPrincipalLessContext(context: any): boolean {
  */
 interface RlsFilterOptions {
   /**
+   * [#46586 · ruling 8183297368] Join to Layer 1 the records a pending approval
+   * step waits on the caller for: no row rule takes such a record from them.
+   * Set by the composers of a person's OWN read. ⛔ A caller that leaves it out
+   * reads less, never more.
+   */
+  pendingApproverReads?: boolean;
+  /**
    * Drop the PLATFORM's own row-level write ownership floor
    * (`owner_only_writes` / `owner_only_deletes` — see
    * `platform-ownership-policies.ts`) from Layer 1 where it is the OR's last term; beside an authored `using` term it stays one (#35917).
@@ -5152,6 +5159,8 @@ export class SecurityPlugin implements Plugin {
     crossedByPlatformAdmin: boolean;
     /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
     callerIsPlatformAdmin: boolean;
+    /** [#46586] The row rules without the records of a pending step that joined `layer1`; absent where none did. */
+    rowRulesBesidePendingStep?: Record<string, unknown>;
   }> {
     // [#25223 cut 7] The body moved to `security-plugin-rls-filter.ts` (see `RlsFilterHost`).
     const readLogger = () => this.logger;
@@ -5160,7 +5169,7 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readRlsCompiler = () => this.rlsCompiler;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
+    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       datetimeFieldNamesCache: this.datetimeFieldNamesCache,
       extractTargetField: (...a) => this.extractTargetField(...a),
@@ -5171,6 +5180,7 @@ export class SecurityPlugin implements Plugin {
       get logger() { return readLogger(); },
       get metadata() { return readMetadata(); },
       numberComparandFieldsCache: this.numberComparandFieldsCache,
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       platformFloorYieldsToObjectWriteModel: (...a) => this.platformFloorYieldsToObjectWriteModel(...a),
       get ql() { return readQl(); },
