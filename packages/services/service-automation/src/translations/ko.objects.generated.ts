@@ -526,6 +526,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "읽기 위치 보유",
         help: "조직과 매핑(제공 앱과 이름)마다 한 실행만 '예'입니다. 다음 동기화는 그 실행이 저장한 위치에서 시작합니다. 오래된 기록을 정리할 때도 이 기록은 삭제하지 않습니다."
       },
+      degraded_reason: {
+        label: "성능 저하 사유",
+        help: "동기화가 `degraded`로 끝난 이유입니다. 거부한 행의 수, 아직 기록되지 않은 거부된 행의 수, 또는 소스의 응답에 아무것도 없었던 `paging.nextPath`를 알려 줍니다. 다른 상태에서는 비어 있고, 이 필드가 추가되기 전에 기록된 실행에서도 비어 있습니다."
+      },
       failure_reason: {
         label: "실패 사유",
         help: "실패한 실행이 끝난 이유입니다. 동기화가 거부되었으면 거부 코드, 실행 중에 서버가 멈췄으면 `interrupted`, 그 밖에는 `failed`입니다."

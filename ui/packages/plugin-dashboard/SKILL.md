@@ -63,7 +63,7 @@ object, so an unknown key is rejected rather than ignored:
 | Key | Meaning |
 |---|---|
 | `kind: 'previousPeriod'` | The window just before the current one, by the one rule every surface reads (`previousWindow`, `@objectstack/spec`): a window of **whole calendar months** (a month, a quarter, a year, February to April) steps back by that many months, so March is compared with February; **any other window** (a week, the last 30 days, a hand-picked range) steps back by its number of days. |
-| `kind: 'previousYear'` | The same window shifted back one calendar year. Date macros are read one year back, and a hand-picked range moves its own dates: 3 to 20 December 2026 is compared with 3 to 20 December 2025. A window that starts or ends on 29 February starts or ends on 28 February the year before. In a chart by day, 29 February has no point to compare with, in either direction; a total still counts it. |
+| `kind: 'previousYear'` | The same window shifted back one calendar year. Date macros are read one year back, and a hand-picked range moves its own dates: 3 to 20 December 2026 is compared with 3 to 20 December 2025. A window that starts or ends on 29 February starts or ends on 28 February the year before. In a chart by day, 29 February has no point to compare with, in either direction, unless its days go n-th beside n-th (below); a total still counts it. |
 | `dimension` | Optional. Names the dataset time dimension whose window is shifted. **Omit it** unless the widget's window covers more than one date field — the executor resolves it, and says so loudly (listing the candidates) when there is not exactly one. |
 
 The earlier spellings are retired: the bare strings `"previousPeriod"` /
@@ -81,9 +81,11 @@ so the widget's `filter` must date the measure with both ends —
 dashboard's own date-range filter bound to that widget). The renderer lowers
 that window into the dataset query's time dimension for the executor to shift.
 
-A half-open `{ "$gte": … }`, an exclusive `$lt`, or no date condition at all
-leaves nothing to shift, and the widget surfaces the executor's error instead of
-rendering a comparison that silently isn't one. An `object-metric` tile and an
+A half-open `{ "$gte": … }` or an exclusive `$lt` leaves nothing to shift, and
+the widget surfaces the executor's error instead of rendering a comparison that
+silently isn't one. A filter that dates nothing at all is no error: the widget
+asks for no comparison and shows its numbers alone, because a reader brings that
+about by picking All time. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
 comparison (`previousYear` still moves a date macro that stands alone).
@@ -152,9 +154,13 @@ measure — its aggregate, field, format, and currency — is declared once on t
 ```
 
 Renders a line of monthly order counts for the current year with a dashed,
-50%-opacity overlay of last year's counts on the same axis. Comparison-period
-points are aligned to current-period buckets by groupBy value when possible,
-otherwise by sorted index (the common case for time series).
+50%-opacity overlay of last year's counts on the same axis. Each earlier
+date group is drawn beside its counterpart, in a dataset chart and in an
+`object-chart` alike: the n-th group of the earlier window beside the n-th of the
+current one, and with `previousYear` the group of the same date a year on. A
+group with no counterpart (29 to 31 January beside February) is not drawn. An
+`object-chart` reads date words one year back, where a window such as this week
+can start on another date; its days and weeks then go n-th beside n-th.
 
 ### Naming the dimension (only when the window is ambiguous)
 

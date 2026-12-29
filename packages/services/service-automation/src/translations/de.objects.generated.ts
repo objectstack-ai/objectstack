@@ -526,6 +526,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Hält die Leseposition",
         help: "Ja bei genau einem Lauf je Zuordnung (App und Name) und Organisation: Ab seiner gespeicherten Position beginnt die nächste Synchronisierung. Beim Aufräumen alter Einträge wird er nie gelöscht."
       },
+      degraded_reason: {
+        label: "Grund der Einschränkung",
+        help: "Warum die Synchronisierung mit `degraded` endete: wie viele Zeilen sie abgelehnt hat, wie viele abgelehnte Zeilen noch nicht geschrieben sind, oder der `paging.nextPath`, an dem die Antwort der Quelle nichts enthielt. Leer bei jedem anderen Status und bei Läufen, die vor diesem Feld aufgezeichnet wurden."
+      },
       failure_reason: {
         label: "Fehlerursache",
         help: "Warum ein fehlgeschlagener Lauf endete: der Code der Ablehnung, wenn die Synchronisierung abgelehnt wurde, `interrupted`, wenn der Server während des Laufs stoppte, sonst `failed`."

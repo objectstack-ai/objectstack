@@ -160,17 +160,14 @@ describe('GanttView names an end by the day the bar runs through (objectui#11141
 });
 
 describe('the inline editor edits the day the bar runs through (objectui#11141)', () => {
-  it('is seeded with the 15th, and Enter on the untouched row commits the end it had', () => {
+  it('is seeded with the 15th, and Enter on the untouched row writes nothing', () => {
     const onTaskUpdate = vi.fn();
     const { container } = renderView([THROUGH_15TH], { inlineEdit: true, onTaskUpdate });
     const inputs = openEditor(container, 'a');
     expect(inputs.start.value).toBe('2024-01-01');
     expect(inputs.end.value).toBe('2024-01-15');
     commit(container, 'a');
-    expect(onTaskUpdate).toHaveBeenCalledTimes(1);
-    const changes = onTaskUpdate.mock.calls[0][1];
-    expect(changes.start.getTime()).toBe(THROUGH_15TH.start.getTime());
-    expect(changes.end.getTime()).toBe(THROUGH_15TH.end.getTime());
+    expect(onTaskUpdate).not.toHaveBeenCalled();
   });
 
   it('typing the 20th commits a bar that runs through the 20th', () => {
@@ -184,13 +181,13 @@ describe('the inline editor edits the day the bar runs through (objectui#11141)'
     expect(onTaskUpdate.mock.calls[0][1].end.getTime()).toBe(new Date(2024, 0, 21).getTime());
   });
 
-  it('control: a zero-length span is seeded with its own day and commits it unchanged', () => {
+  it('control: a zero-length span is seeded with its own day and writes nothing untouched', () => {
     const onTaskUpdate = vi.fn();
     const point = task('m', new Date(2024, 0, 15), new Date(2024, 0, 15));
     const { container } = renderView([point], { inlineEdit: true, onTaskUpdate });
     const inputs = openEditor(container, 'm');
     expect(inputs.end.value).toBe('2024-01-15');
     commit(container, 'm');
-    expect(onTaskUpdate.mock.calls[0][1].end.getTime()).toBe(point.end.getTime());
+    expect(onTaskUpdate).not.toHaveBeenCalled();
   });
 });
