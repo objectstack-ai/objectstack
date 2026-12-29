@@ -32,8 +32,8 @@
  * `curateColumns`). Every child field, in the field map's own order, except:
  *
  *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS} (identity, audit, tenancy and
- *     ownership columns) or {@link INLINE_GRID_SORT_FIELDS} (a line's sort
- *     position: the grid stamps it on drag-reorder instead);
+ *     ownership columns), and a line-position field ({@link isLinePosition}:
+ *     the grid stamps it on drag-reorder instead);
  *   - the relationship field back to the parent, and any name in `exclude`;
  *   - a field flagged `system`, `readonly`, `uiReadonly` or `hidden` (a cell is
  *     an edit by hand, so the hand lock skips it as the server lock does);
@@ -227,7 +227,8 @@ function isComputed(def: unknown): boolean {
 /**
  * Whether a child field holds a line's position: a `number` field carrying one
  * of the {@link INLINE_GRID_SORT_FIELDS} names. The one test all three
- * derivations below ask, so the grid never stamps a field it draws.
+ * derivations below ask, so a derived grid never stamps a field it draws. A
+ * written column may name that field, and is stamped.
  */
 function isLinePosition(name: string, field: unknown): boolean {
   return INLINE_GRID_SORT_FIELDS.has(name) && prop(field, 'type') === 'number';

@@ -22,7 +22,8 @@ const emptyAmountField = (entry: Dict): boolean => entry.amountField === '' && !
 /**
  * `MasterDetailForm` keeps an entry exactly as authored when it names
  * `relationshipField` and at least one column and gives every column a `type`:
- * it loads no child schema, and its config is the entry itself.
+ * its config is the entry itself, and no `amountField` is taken from the child
+ * object or the placing group.
  */
 function keptAsAuthored(entry: Dict): boolean {
   const columns = entry.columns;
