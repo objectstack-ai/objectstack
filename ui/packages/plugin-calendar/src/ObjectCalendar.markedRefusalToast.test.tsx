@@ -186,10 +186,10 @@ describe('ObjectCalendar — a marked refusal reaches the reschedule toast (#590
     expect(await rescheduleAndReadToast(forbidden(MARKED))).toBe(MARKED);
   });
 
-  it('keeps the generic string for an UNMARKED 409', async () => {
+  it('says in its own words that somebody else changed the record on an UNMARKED 409', async () => {
     const said = await rescheduleAndReadToast(conflict());
     expect(said).not.toBe(MARKED);
-    expect(said).toBe('Record was modified by another user');
+    expect(said).toBe('This record was modified by someone else');
   });
 
   it('keeps the generic string for an UNMARKED 400', async () => {
