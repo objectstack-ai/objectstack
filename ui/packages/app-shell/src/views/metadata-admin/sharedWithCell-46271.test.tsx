@@ -9,6 +9,8 @@ import { registerBuiltinAnchors } from './anchors';
 import { resolveResourceConfig } from './registry';
 // What the cell loads lazily, paid at collection (check:test-source-alias).
 import './sharedWithCell';
+// The source's own dynamic import, paid at collection (check:test-source-alias).
+import '@object-ui/plugin-detail';
 
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
