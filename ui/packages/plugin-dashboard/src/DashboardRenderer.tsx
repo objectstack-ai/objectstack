@@ -1250,7 +1250,9 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         // spelled out for the flow layout, whose rows have none. A phone stacks
         // the tiles at their own height, so there `layout.h` is the most a long
         // table takes, and never more than most of the screen. Paper lifts the
-        // limit: every row prints.
+        // limit, and the tile takes ONE grid row there: Chromium does not grow a
+        // span of rows for the room page breaks take, so the last rows of a long
+        // table printed under the next card.
         const datasetTable = datasetBound && (entryType === 'table' || entryType === 'pivot');
         const tableHeight = datasetTable && effectiveLayout && effectiveLayout.h > 0
             ? `${effectiveLayout.h * 5 + (effectiveLayout.h - 1) * gap * 0.25}rem`
@@ -1259,7 +1261,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
             ? undefined
             : isMobile
               ? 'flex flex-col max-h-[min(var(--table-tile-height),70dvh)] print:block print:max-h-none'
-              : 'flex h-full min-h-[var(--table-tile-height)] flex-col [contain:size] print:block print:h-auto print:min-h-0 print:[contain:none]';
+              : 'flex h-full min-h-[var(--table-tile-height)] flex-col [contain:size] print:block print:h-auto print:row-auto! print:min-h-0 print:[contain:none]';
         const resolvedTitle = tWidgetTitle(widget);
         const resolvedDescription = tWidgetDescription(widget);
         const widgetKey = widget.id || resolvedTitle || `widget-${index}`;
