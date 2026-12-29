@@ -51,6 +51,13 @@ const app = defineStack({
     edges: [{ id: 'e1', source: 'start', target: 'write' }, { id: 'e2', source: 'write', target: 'end' }],
   }],
   hooks: [{
+    // Opens no unit of its own: its errors are only logged.
+    name: 'hloop_cancel_logged', label: 'Cancel, logged', object: 'hloop_doc', events: ['afterUpdate'], runAs: 'system', onError: 'log',
+    body: {
+      language: 'js', capabilities: ['api.read', 'api.write'],
+      source: "const lines = ctx.api.object(ctx.result.target); for (const line of await lines.find({ where: { parent: ctx.result.parent_id }, orderBy: [{ field: 'amount', order: 'asc' }] })) { await lines.update({ id: line.id, amount: 0 }); await ctx.api.object('hloop_log').insert({ total: line.amount }); }",
+    },
+  }, {
     name: 'hloop_cancel', label: 'Cancel', object: 'hloop_doc', events: ['afterInsert'], runAs: 'system',
     body: {
       language: 'js', capabilities: ['api.read', 'api.write'],
@@ -79,14 +86,20 @@ describe("[#46908] a hook's loop over the lines of an order, on a booted kernel"
   afterAll(async () => { await stack?.stop(); });
 
   /** Three lines of 10, 20 and 30, set to 0 by the hook of one save. Answers the stored total, how many events tell of an update of the order, and its new history entries. */
-  async function cancelAll(order: string, line: string) {
+  async function cancelAll(order: string, line: string, logged?: 'alone' | 'in a transaction') {
     const { id } = await ql.insert(order, { name: 'o' }, { context: SYS });
     for (const amount of [10, 20, 30]) await ql.insert(line, { parent: id, amount }, { context: SYS });
     await ql.delete('hloop_log', { where: {}, multi: true, context: SYS });
+    const waiting = logged ? (await ql.insert('hloop_doc', { target: line, parent_id: 'none' }, { context: SYS })).id : undefined;
     const known = new Set((await stack.rows('sys_audit_log', { object_name: order, record_id: id })).map((row: any) => row.id));
     events.length = 0;
-    const res = await stack.apiAs(token, 'POST', '/data/hloop_doc', { target: line, parent_id: id });
-    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    if (logged === 'in a transaction') await ql.transaction((context: any) => ql.update('hloop_doc', { id: waiting, parent_id: id }, { context }), SYS);
+    else {
+      const res = logged
+        ? await stack.apiAs(token, 'PATCH', `/data/hloop_doc/${waiting}`, { parent_id: id })
+        : await stack.apiAs(token, 'POST', '/data/hloop_doc', { target: line, parent_id: id });
+      expect(res.status, await res.clone().text()).toBeLessThan(300);
+    }
     const parsed = (value: unknown) => (typeof value === 'string' ? JSON.parse(value) : value) as any;
     const history = (await stack.rows('sys_audit_log', { object_name: order, record_id: id })).filter((row: any) => !known.has(row.id))
       .map((row: any) => [Number(parsed(row.old_value)?.due), Number(parsed(row.new_value)?.due)]);
@@ -97,6 +110,12 @@ describe("[#46908] a hook's loop over the lines of an order, on a booted kernel"
 
   it('an order without a hook of its own: one update and one event, and nothing in its history', async () => {
     expect(await cancelAll('hloop_order', 'hloop_line')).toEqual({ total: 0, told: 1, history: [] });
+  });
+
+  // Such a hook opens no transaction. Without one each line commits by itself, with its total.
+  it.each([['in a transaction', 1], ['alone', 3]] as const)('a hook whose errors are only logged, which also writes a record of another object for each line, %s: updates of the order: %i', async (how, told) => {
+    expect(await cancelAll('hloop_order', 'hloop_line', how)).toEqual({ total: 0, told, history: [] });
+    expect(await stack.rows('hloop_log', {})).toHaveLength(3);
   });
 
   it('the same order with a hook in code: one update for each line, and nothing in its history either', async () => {

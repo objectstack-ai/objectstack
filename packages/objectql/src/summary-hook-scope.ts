@@ -23,10 +23,16 @@
  *   pending total, whatever columns or answer it asks for;
  * - the object read or written has a computed field that comes from one, over any
  *   number of formulas;
- * - a write runs an `after*` hook registered in code, for that object by name or
- *   on every object, unless one on every object says `settledRollUps`. Its read of
- *   a total must not hold the row it runs for, which is stored by then. So a loop
- *   that inserts or deletes lines gains nothing beside such a hook.
+ * - a write runs an `after*` hook registered in code: for that object by name, or
+ *   on every object where the row is a line of some total, unless one on every
+ *   object says `settledRollUps`. Its read of a total must not hold the row it runs
+ *   for, which is stored by then. So a loop that inserts or deletes lines gains
+ *   nothing beside such a hook. A row the engine deletes or changes itself, for
+ *   another write, is asked about in the same way;
+ * - it is a restore from the recycle bin.
+ *
+ * Only inside a transaction: outside one, each write commits by itself, with its
+ * totals. A hook whose errors are only logged opens none of its own.
  *
  * Nor where such an object stores more than totals on that write
  * ({@link storesBesideTotals}): the history would keep one entry of the computed
@@ -113,8 +119,25 @@ function reachOf(held: ReadonlyMap<string, ReadonlySet<string>>, objects: readon
 }
 const REACH = new WeakMap<object, Map<string, ReturnType<typeof reachOf>>>();
 
+/**
+ * Does a hook in code run after `op`, a write, that could read a total without
+ * the row just stored? Asked of the rows the engine deletes or changes itself for
+ * another write too (a cascade, a reference it clears). One on every object counts
+ * only where the row is a line of some total: beside any other row, what is
+ * pending can as well run when the hook reads.
+ */
+function runsHookInCode(op: Pick<OperationContext, 'object' | 'operation'>, reads: RollUpReads): boolean {
+  // A restore stores the lines of a document too, before its `afterRestore` hooks run.
+  if (op.operation === 'restore') return true;
+  const after = AFTER_EVENT_OF[op.operation];
+  if (!after) return false;
+  const isLine = reads.descriptorsOf(op.object).length > 0;
+  return reads.hooksOn(after).some((entry) => !entry.meta && (byName(entry, op.object) || (isLine && entry.settledRollUps !== true && hookMatchesObject(entry, op.object))));
+}
+
 /** Beside {@link needsPendingRollUps}: could `op`, one step of a hook, tell the recorded writes from ones that recomputed at once? */
 export function hookCouldTell(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, children: readonly string[], reads: RollUpReads): boolean {
+  if (runsHookInCode(op, reads)) return true;
   if (inEngineWork()) return false;
   const held = pendingRollUps(children, reads);
   const known = host.summaryIndex ? REACH.get(host.summaryIndex) ?? new Map() : new Map();
@@ -126,8 +149,6 @@ export function hookCouldTell(host: Pick<SummariesAndExpansionHost, '_registry' 
   const { fields: _fields, object: _object, ...predicate } = (op.ast ?? {}) as unknown as Record<string, unknown>;
   if (namesOneOf(predicate, reach.names)) return true;
 
-  const after = AFTER_EVENT_OF[op.operation];
-  if (after && reads.hooksOn(after).some((entry) => !entry.meta && hookMatchesObject(entry, op.object) && (entry.settledRollUps !== true || byName(entry, op.object)))) return true;
   // One registered since: what is pending runs now, and nothing is recorded after it.
   return holderIsHooked(held.keys(), reads);
 }

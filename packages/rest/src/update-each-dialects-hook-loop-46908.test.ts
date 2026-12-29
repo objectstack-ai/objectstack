@@ -58,6 +58,8 @@ interface Case {
   outer?: 'transaction' | 'batch' | 'defer';
   /** The line has a formula that reads its customer's total. */
   lineFormula?: true;
+  /** The other lines are lines of the document d2, and this is done to them when it is deleted. */
+  below?: 'cascade' | 'set_null';
   /** The customer refuses an update while this holds of the row. */
   customerRule?: string;
   /** The customer needs a flag while this holds of the row. */
@@ -110,6 +112,20 @@ const CASES: Case[] = [
   { title: 'a hook in code on every object reads the total after a line is inserted', hooks: [onDoc(async (ctx) => { for (const i of [1, 2, 3]) await ctx.api.object(LINE).insert({ id: `n${i}`, doc: 'd1', customer: 'c1', amount: i, status: 'open' }); })], arrange: (engine, { say }) => engine.registerHook('afterInsert', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { packageId: 'code' }), writes: [6, 6] },
   { title: 'a hook in code on every object reads the total after a line is deleted', hooks: [onDoc(async (ctx) => { for (const id of IDS.slice(0, 3)) await ctx.api.object(LINE).delete({ where: { id } }); })], arrange: (engine, { say }) => engine.registerHook('afterDelete', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { packageId: 'code' }), writes: [6, 6] },
   { title: 'a hook in code on every object but those above reads the total after a line is updated', hooks: [onDoc(loop())], arrange: (engine, { say }) => engine.registerHook('afterUpdate', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { excludeObjects: [CUSTOMER, GRP], packageId: 'code' }), writes: [12, 12] },
+  // The document d2 has the lines x1 and x2 below it here, and the engine deletes or clears them itself.
+  { title: 'a hook in code on every object reads the total after a line deleted with its document', below: 'cascade', hooks: [onDoc(async (ctx) => { for (const id of ['l1', 'l2']) await cancel(ctx, id); await ctx.api.object(DOC).delete({ where: { id: 'd2' } }); })], arrange: (engine, { say }) => engine.registerHook('afterDelete', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { packageId: 'code' }) },
+  { title: 'a hook in code on the line reads the total after a line deleted with its document', below: 'cascade', hooks: [onDoc(async (ctx) => { for (const id of ['l1', 'l2']) await cancel(ctx, id); await ctx.api.object(DOC).delete({ where: { id: 'd2' } }); })], code: [{ event: 'afterDelete', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a hook in code on the line reads the total after a line loses its deleted document', below: 'set_null', hooks: [onDoc(async (ctx) => { for (const id of ['l1', 'l2']) await cancel(ctx, id); await ctx.api.object(DOC).delete({ where: { id: 'd2' } }); })], code: [{ event: 'afterUpdate', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a record of another object is inserted beside each line, under a hook in code on every object', hooks: [onDoc(loop(async (ctx, _io, i) => { await ctx.api.object(LOG).insert({ note: `line ${i}` }); }))], arrange: (engine, { say }) => engine.registerHook('afterInsert', async (ctx: Any) => { if (ctx.object === LOG) say('stored'); }, { packageId: 'code' }), writes: [12, 4] },
+  { title: 'such a hook reads the total after a record of another object', hooks: [onDoc(loop(async (ctx, _io, i) => { await ctx.api.object(LOG).insert({ note: `line ${i}` }); }))], arrange: (engine, { say }) => engine.registerHook('afterInsert', async (ctx: Any) => { if (ctx.object === LOG) say(await totals(ctx)); }, { packageId: 'code' }), writes: [12, 12] },
+  { title: 'an app\'s hook on the line reads the total after a line deleted with its document', below: 'cascade', hooks: [onDoc(async (ctx) => { for (const id of ['l1', 'l2']) await cancel(ctx, id); await ctx.api.object(DOC).delete({ where: { id: 'd2' } }); }), { object: LINE, events: ['afterDelete'], run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'an app\'s hook on the line reads the total after a line loses its deleted document', below: 'set_null', hooks: [onDoc(async (ctx) => { for (const id of ['l1', 'l2']) await cancel(ctx, id); await ctx.api.object(DOC).delete({ where: { id: 'd2' } }); }), { object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a hook in code before a line is saved reads the total', hooks: [onDoc(loop())], code: [{ event: 'beforeUpdate', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a hook in code on the line reads the total under an update by condition', hooks: [onDoc(async (ctx) => { await cancel(ctx, 'l1'); await ctx.api.object(LINE).update({ status: 'cancelled' }, { where: { id: { $in: ['l2', 'l3', 'l4'] } }, multi: true }); await cancel(ctx, 'l5'); })], code: [{ event: 'afterUpdate', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a hook in code on the line reads the total under `updateEach`', hooks: [onDoc(async (ctx) => { await cancel(ctx, 'l1'); await ctx.api.object(LINE).updateEach(['l2', 'l3', 'l4'].map((id, i) => ({ where: { id }, data: { amount: i } }))); await cancel(ctx, 'l5'); })], code: [{ event: 'afterUpdate', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a hook in code on the line reads the total under an insert of many', hooks: [onDoc(async (ctx) => { await cancel(ctx, 'l1'); await ctx.api.object(LINE).insert([1, 2, 3].map((i) => ({ id: `n${i}`, doc: 'd1', customer: 'c1', amount: i, status: 'open' }))); await cancel(ctx, 'l5'); })], code: [{ event: 'afterInsert', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
+  { title: 'a middleware of the line reads the total before and after each write', hooks: [onDoc(loop())], arrange: (engine, { say }) => engine.registerMiddleware(async (op: Any, next: () => Promise<void>) => { const read = async () => { if (op.operation === 'update') say((await engine.find(CUSTOMER, { ...byId, context: op.context })).map((c: Any) => Number(c.total))); }; await read(); await next(); await read(); }, { object: LINE }) },
+  { title: 'a hook in code on a read of the lines reads the total', hooks: [onDoc(loop(async (ctx) => { await ctx.api.object(LINE).findOne({ where: { id: 'l1' } }); }))], code: [{ event: 'afterFind', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
   { title: 'a raw command reads the total', hooks: [onDoc(loop(async (_ctx, { engine, say }) => { const rows = await engine.execute(`select total from ${CUSTOMER} order by id`, { transaction: engine['txStore'].getStore()?.transaction }); say((rows.rows ?? (Array.isArray(rows[0]) ? rows[0] : rows)).map((row: Any) => Number(row.total))); }))] },
   { title: 'lines that move to the other customer', hooks: [onDoc(async (ctx, { say }) => { for (const [i, id] of IDS.entries()) { await ctx.api.object(LINE).update({ id, customer: i < 3 ? 'c2' : 'c1', amount: 100 + i }); if (i === 3) say(await totals(ctx)); } })] },
   { title: 'inserts and deletes lines', hooks: [onDoc(async (ctx, { say }) => { for (const i of [1, 2, 3]) await ctx.api.object(LINE).insert({ id: `n${i}`, doc: 'd1', customer: 'c2', amount: i, status: 'open' }); await ctx.api.object(LINE).delete({ where: { id: 'l1' } }); await ctx.api.object(LINE).delete({ where: { id: 'l2' } }); say(await totals(ctx)); await ctx.api.object(LINE).delete({ where: { id: 'x1' } }); })] },
@@ -158,11 +174,11 @@ for (const cell of CELLS) {
     let driver: Any;
     let sent: string[] = [];
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^-?\d+(\.0+)?$/.test(value) ? Number(value) : value)));
-    const setUp = async ({ lineFormula, customerRule, flagRequiredWhen }: Partial<Case> = {}) => {
+    const setUp = async ({ lineFormula, below, customerRule, flagRequiredWhen }: Partial<Case> = {}) => {
       const engine: Any = new ObjectQL({ logger: QUIET } as Any);
       engine.registerDriver(driver, true);
       await engine.init();
-      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
+      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(below && object.name === LINE ? { fields: { ...object.fields, doc: { type: 'lookup', reference: DOC, deleteBehavior: below } } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
       return engine;
     };
 
@@ -185,6 +201,7 @@ for (const cell of CELLS) {
       await driver.knex(LINE).insert([...IDS.map((id, i) => ({ id, doc: 'd1', customer: i < 3 ? 'c1' : 'c2', amount: 10, status: 'open' })), { id: 'x1', customer: 'c1', amount: 20, status: 'open' }, { id: 'x2', customer: 'c2', amount: 5, status: 'open' }]);
       await driver.knex(NOTE).insert({ id: 'n1', customer: 'c1' });
       await driver.knex(MEMO).insert({ id: 'm1', note: 'n1' });
+      if (c.below) await driver.knex(LINE).whereIn('id', ['x1', 'x2', 'l6']).update({ doc: 'd2' });
       const engine = await setUp(c);
       const trace: unknown[] = [];
       const above: unknown[] = [];
