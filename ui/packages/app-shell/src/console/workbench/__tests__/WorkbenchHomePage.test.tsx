@@ -171,6 +171,8 @@ vi.mock('../../../runtime-config', () => ({
 }));
 vi.mock('../../../hooks/useInboxBell', () => ({ useInboxBell: () => ({ markRead: vi.fn() }) }));
 vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: () => null }));
+// Its entries are `HomeMenuBlock-46639`'s; here only where the home draws it.
+vi.mock('../HomeMenuBlock', () => ({ HomeMenuBlock: () => <nav data-testid="home-menu-stub" /> }));
 vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => null }));
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
 // The console layout mounts the palette above every app page; 「All apps」
@@ -219,6 +221,8 @@ const HR = { name: 'hr', label: 'Human Resources', _packageId: 'com.acme.hr' };
 /** `n` product apps, `p1` … `pN`, one package each. */
 const productApps = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ name: `p${i + 1}`, label: `P${i + 1}`, _packageId: `com.acme.p${i + 1}` }));
+/** The phone's menu block in a layout. */
+const MENU = { type: 'phone-home-menu', menu: true };
 const SALES_DASHBOARD = {
   id: 'dashboard:sales',
   type: 'dashboard',
@@ -420,8 +424,8 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
-      'workbench-app-dock',
       'workbench-ask-slot',
+      'workbench-app-dock',
       'workbench-today',
       'home-recent',
       'workbench-start-wizard',
@@ -501,8 +505,8 @@ describe('WorkbenchHomePage', () => {
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     expect(sectionOrder()).toEqual([
       'home-work-summary',
-      'workbench-app-dock',
       'workbench-ask-slot',
+      'workbench-app-dock',
       'workbench-today',
       'workbench-start-wizard',
     ]);
@@ -625,14 +629,14 @@ describe('WorkbenchHomePage: draws the served workbench_home page through its bl
     expect(sectionOrder()).toEqual([]);
   });
 
-  it('workbenchHomeLayout: on a phone the apps block moves right under the greeting; from 768 px up the page order stands', () => {
+  it('workbenchHomeLayout: on a phone the menu block follows the apps, under the greeting and the ask box; from 768 px up the page order stands (objectstack#46639)', () => {
     expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, false)[0]).toEqual({
       name: 'header',
       blocks: [{ type: 'workbench:greeting' }, { type: 'workbench:ask' }, { type: 'workbench:apps' }],
     });
     expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, true)[0]).toEqual({
       name: 'header',
-      blocks: [{ type: 'workbench:greeting' }, { type: 'workbench:apps' }, { type: 'workbench:ask' }],
+      blocks: [{ type: 'workbench:greeting' }, { type: 'workbench:ask' }, { type: 'workbench:apps' }, MENU],
     });
     // The main region is never rearranged.
     expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, true)[1]).toEqual(workbenchHomeLayout(WORKBENCH_HOME_PAGE, false)[1]);
@@ -742,14 +746,58 @@ describe('WorkbenchHomePage: an enterprise arranges its own home (objectstack#39
     ]);
   });
 
-  it('workbenchHomeLayout keeps each block\'s visibleWhen, through the phone rearrangement', () => {
+  it('a phone keeps each block\'s visibleWhen, and draws the apps without theirs: they are the only way into an app there (objectstack#46639)', () => {
     const gate = "'manager' in current_user.positions";
-    const page = overrideWith([block('workbench:greeting'), block('workbench:ask'), block('workbench:apps', gate)], []);
+    const page = overrideWith([block('workbench:greeting'), block('workbench:ask', gate), block('workbench:apps', gate)], []);
     expect(workbenchHomeLayout(page, true)[0].blocks).toEqual([
       { type: 'workbench:greeting' },
-      { type: 'workbench:apps', visibleWhen: gate },
-      { type: 'workbench:ask' },
+      { type: 'workbench:ask', visibleWhen: gate },
+      { type: 'workbench:apps' },
+      MENU,
     ]);
+    expect(workbenchHomeLayout(page, false)[0].blocks[2]).toEqual({ type: 'workbench:apps', visibleWhen: gate });
+  });
+
+  it('a phone draws the apps and the menu on a page that leaves the apps out, names them last, or holds nothing', () => {
+    const types = (page: unknown) => workbenchHomeLayout(page, true).map((region) => region.blocks.map((b) => b.type));
+    const lead = ['workbench:apps', MENU.type];
+    expect(types(overrideWith([block('workbench:greeting')], [block('workbench:today')]))).toEqual([
+      ['workbench:greeting', ...lead],
+      ['workbench:today'],
+    ]);
+    expect(types(overrideWith([block('workbench:greeting')], [block('workbench:today'), block('workbench:apps')]))).toEqual([
+      ['workbench:greeting', ...lead],
+      ['workbench:today'],
+    ]);
+    // No greeting: where the page has its apps.
+    expect(types(overrideWith([block('element:text')], [block('workbench:today'), block('workbench:apps')]))).toEqual([
+      ['element:text'],
+      ['workbench:today', ...lead],
+    ]);
+    expect(types(overrideWith([block('element:text')], [block('workbench:today')]))).toEqual([
+      [...lead, 'element:text'],
+      ['workbench:today'],
+    ]);
+    expect(types(undefined)).toEqual([lead]);
+  });
+
+  it('the menu block is drawn after the apps on a phone, and not from 768 px up (objectstack#46639)', () => {
+    setViewportWidth(390);
+    render(<WorkbenchHomePage />);
+    const menu = screen.getByTestId('home-menu-stub');
+    expect(screen.getByTestId('workbench-app-dock').compareDocumentPosition(menu)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    cleanup();
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-menu-stub')).not.toBeInTheDocument();
+  });
+
+  it('a phone whose home page is not served still draws the apps', () => {
+    setViewportWidth(390);
+    pagesFixture = [];
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-app-dock')).toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-home-page-missing')).not.toBeInTheDocument();
   });
 });
 
@@ -876,9 +924,9 @@ describe('WorkbenchAppDock on a phone: a four-by-two grid under the greeting (ob
 
   beforeEach(() => setViewportWidth(390));
 
-  it('sits between the greeting and the ask-AI slot, one Dock on the page, as a four-column grid', () => {
+  it('sits under the greeting and the ask-AI slot, one Dock on the page, as a four-column grid', () => {
     render(<WorkbenchHomePage />);
-    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-app-dock', 'workbench-ask-slot']);
+    expect(sectionOrder().slice(0, 3)).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock']);
     expect(screen.getAllByTestId('workbench-app-dock')).toHaveLength(1);
     const dock = screen.getByTestId('workbench-app-dock');
     expect(dock).toHaveAttribute('data-dock-layout', 'grid');

@@ -8,7 +8,23 @@
       - For stricter CSP, serve headers via your web server (see docs/deployment.md) and use
         nonces or hashes instead of 'unsafe-inline'.
     -->
-    <link rel="icon" type="image/png" href="" id="favicon" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" id="favicon" />
+    <!--
+      The deployment's own icon from the last load, kept under
+      `os:boot:favicon-url` by the branding script below: it stands on the tab
+      before `runtime/config` answers, and when that read fails.
+    -->
+    <script>
+      (function applyKeptFavicon() {
+        try {
+          var kept = localStorage.getItem('os:boot:favicon-url');
+          if (!kept) return;
+          var link = document.getElementById('favicon');
+          link.href = kept;
+          link.type = kept.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+        } catch (_) { /* storage blocked: the ObjectOS icon stands until the answer */ }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -102,7 +118,9 @@
 
       It also keeps `branding.logoUrl` under `os:boot:logo-url` for the boot
       frame below (objectstack#39928), so the next load's first frame draws the
-      deployment's logo instead of waiting for this request.
+      deployment's logo instead of waiting for this request, and
+      `branding.faviconUrl` under `os:boot:favicon-url` for the script beside the
+      icon link above (objectstack#46787).
     -->
     <script>
       (async function applyEarlyBranding() {
@@ -136,7 +154,10 @@
             const logoUrl = typeof body?.branding?.logoUrl === 'string' ? body.branding.logoUrl.trim() : '';
             if (logoUrl) localStorage.setItem('os:boot:logo-url', logoUrl);
             else localStorage.removeItem('os:boot:logo-url');
-          } catch (_) { /* storage blocked: the next first frame draws the ObjectOS mark */ }
+            const faviconUrl = typeof body?.branding?.faviconUrl === 'string' ? body.branding.faviconUrl.trim() : '';
+            if (faviconUrl) localStorage.setItem('os:boot:favicon-url', faviconUrl);
+            else localStorage.removeItem('os:boot:favicon-url');
+          } catch (_) { /* storage blocked: the next load starts with the ObjectOS mark and icon */ }
           if (body?.branding) {
             if (body.branding.productName) {
               document.title = body.branding.productName;
@@ -746,6 +767,10 @@
         width: 40px;
         height: 40px;
         object-fit: contain;
+        color: #1c1c22; /* the face of the ObjectOS mark */
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-mark {
+        color: #fff;
       }
       #boot-splash .bs-progress {
         margin-top: 18px;
@@ -1158,14 +1183,15 @@
               mark.setAttribute('alt', '');
               mark.src = logoUrl;
             } else {
-              // The ObjectOS mark (`public/favicon.svg`, the sign-in page's mark).
+              // The ObjectOS mark, as `ObjectOsMark` draws it in full.
               mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-              mark.setAttribute('viewBox', '0 0 44 44');
+              mark.setAttribute('viewBox', '0 0 100 100');
               mark.setAttribute('fill', 'none');
               mark.innerHTML =
-                '<rect width="44" height="44" rx="12" fill="#4F46E5"></rect>' +
-                '<g transform="translate(10 10)" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-                '<path d="M12 2 2 7l10 5 10-5-10-5Z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></g>';
+                '<path fill-rule="evenodd" fill="#FF6B4A" d="M10.28 57.4C13.91 71.96 16.5 83.5 11 88C7.5 91 9.5 94.4 14 94.4C25 94.6 27.04 85.09 41.6 88.72A43 43 0 1 0 10.28 57.4ZM22 47A30 30 0 1 0 82 47A30 30 0 1 0 22 47Z"></path>' +
+                '<path d="M41.50 31.50Q44.02 39.48 52.00 42.00Q44.02 44.52 41.50 52.50Q38.98 44.52 31.00 42.00Q38.98 39.48 41.50 31.50Z" fill="#FFB627" stroke="#FFB627" stroke-width="2" stroke-linejoin="round"></path>' +
+                '<path d="M57.8 45.4Q64 35.5 70.2 45.4" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"></path>' +
+                '<path d="M45.0 57.5Q53.5 66.0 62.0 57.5" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"></path>';
             }
             mark.setAttribute('class', 'bs-mark');
             var progress = el(null, [el(null, null, 'bs-fill')], 'bs-progress');

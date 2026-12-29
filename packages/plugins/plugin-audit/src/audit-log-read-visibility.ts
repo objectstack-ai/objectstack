@@ -32,7 +32,8 @@
  *
  *  - **Rows about a record** — they name `object_name` + `record_id`: the CRUD
  *    mirror's `create` / `update` / `delete` (`audit-writers.ts`), record-view
- *    `read` rows (`read-audit.ts`), plugin-auth's administrative `create` /
+ *    `read` rows (`read-audit.ts`), file `download` rows
+ *    (`file-download-audit.ts`), plugin-auth's administrative `create` /
  *    `update` on a `sys_user`, the auth-event sink's `login` / `logout`,
  *    which name the session, and its `login_failed` / `account_locked` and
  *    `identity_linked` / `identity_unlinked`, which name the account's
@@ -143,6 +144,7 @@ import type { CommentAccessLogger, CommentReadMiddlewareCtx } from './comment-ac
 import { LEDGER_RECORD_WRITE_ACTIONS } from './audit-log-field-redaction.js';
 import { READ_AUDIT_ACTION } from './read-audit.js';
 import { RESTORE_AUDIT_ACTION } from './restore-audit.js';
+import { FILE_DOWNLOAD_AUDIT_ACTION } from './file-download-audit.js';
 import {
   PARENT_GATE_READ_OPS,
   andIntoWhere,
@@ -156,10 +158,15 @@ const LEDGER_OBJECT = 'sys_audit_log';
 
 /**
  * The ledger actions that are about a record: the CRUD mirror's record writes,
- * the record-view `read` and a recycle-bin `restore` (`restore-audit.ts`). A row of one of these is always judged by the
- * record it names, and excluded when it names none.
+ * the record-view `read`, a recycle-bin `restore` (`restore-audit.ts`) and a file `download` (`file-download-audit.ts`).
+ * A row of one of these is always judged by the record it names, and excluded when it names none.
  */
-export const LEDGER_RECORD_ACTIONS = [...LEDGER_RECORD_WRITE_ACTIONS, READ_AUDIT_ACTION, RESTORE_AUDIT_ACTION] as const;
+export const LEDGER_RECORD_ACTIONS = [
+  ...LEDGER_RECORD_WRITE_ACTIONS,
+  READ_AUDIT_ACTION,
+  RESTORE_AUDIT_ACTION,
+  FILE_DOWNLOAD_AUDIT_ACTION,
+] as const;
 
 const RECORD_ACTIONS = new Set<string>(LEDGER_RECORD_ACTIONS);
 

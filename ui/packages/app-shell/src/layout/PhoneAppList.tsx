@@ -11,8 +11,9 @@
  * The apps are the launcher's (`useLauncherApps`: active, not hidden, and not
  * withheld by `/me/apps`), the same set the desktop switcher and the Home
  * tiles offer, in the switchers' one order (`appSwitcherOrder`, which the
- * desktop sidebar's app menu draws too): the workbench first when
- * the viewer is offered it, the other apps as served, and Setup last — the
+ * desktop sidebar's app menu draws too), less the workbench: it is the home,
+ * which the bottom bar opens, not an app to switch to (objectstack#46639). The
+ * apps stand as served, and Setup last — the
  * desktop draws Setup as its menu's 「Settings」 row below the apps, and a
  * phone has no such row, so Setup is the list's last row.
  *
@@ -32,7 +33,7 @@ import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { appIdentityKey, isSameApp } from '../utils/appRoute.js';
-import { appSwitcherOrder, isSwitchedOn } from '../console/workbenchApp.js';
+import { appSwitcherOrder, isSwitchedOn, isWorkbenchApp } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 import { AppAreaGrid, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
 import type { OpenAppAreas } from './appAreas.js';
@@ -105,7 +106,8 @@ function PhoneAppRows({
   const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
   const areaHits = (app: any) => (needle ? (areasOf(app)?.areas ?? []).filter((area) => matches(areaLabel(area))) : []);
   const rows = appSwitcherOrder(launcherApps).filter(
-    (app: any) => !needle || matches(String(appLabel(app) ?? '')) || areaHits(app).length > 0,
+    (app: any) =>
+      !isWorkbenchApp(app) && (!needle || matches(String(appLabel(app) ?? '')) || areaHits(app).length > 0),
   );
 
   const row = (app: any) => {
@@ -122,8 +124,7 @@ function PhoneAppRows({
             <button
               type="button"
               onClick={() => {
-                if (!isCurrent && areaNavigation?.openLastArea(view)) onAreaOpened?.();
-                else onPick(app);
+                onPick(app);
               }}
               aria-current={isCurrent ? 'true' : undefined}
               data-testid={`phone-app-row-${key}`}
@@ -157,7 +158,7 @@ function PhoneAppRows({
               areas={hits.length > 0 ? hits : view.areas}
               activeAreaId={isCurrent ? openAreas?.activeAreaId : null}
               onPick={(areaId) => {
-                areaNavigation?.openArea(view, areaId);
+                areaNavigation?.openAreaMenu(view, areaId);
                 onAreaOpened?.();
               }}
               testIdPrefix={`phone-app-${key}`}

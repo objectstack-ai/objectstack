@@ -1,6 +1,6 @@
 /**
  * ObjectUI – Copyright (c) 2024-present ObjectStack Inc.
- * Licensed under MIT.
+ * Licensed under the Apache-2.0 license.
  */
 
 /** The pure half of an import with a fixed value (objectstack#42538). */

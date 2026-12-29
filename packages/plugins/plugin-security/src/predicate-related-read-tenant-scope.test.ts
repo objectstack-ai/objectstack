@@ -188,7 +188,7 @@ async function boot(kind: 'secret' | 'public', posture?: 'single' | 'group' | 'i
   vi.spyOn(driver, 'find').mockImplementation(async (object, ast, options) => {
     const rows = await find(object, ast, options);
     const columns = (ast as { fields?: unknown[] }).fields;
-    const ruleRead = Array.isArray(columns) && columns.some((column) => column !== 'id');
+    const ruleRead = Array.isArray(columns) && columns.some((column) => column !== 'id' && column !== 'organization_id');
     if (object === 'qa_line' && ruleRead) readsOfLine.push(rows as unknown[]);
     if (object === 'sys_user') userColumnsRead.push(...((ast as { fields?: unknown[] }).fields ?? ['*']));
     return rows;

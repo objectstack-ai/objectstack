@@ -11,25 +11,84 @@
  * DOM-free, so both surfaces can share one validated implementation.
  */
 
-import { ObjectSchema, type ControlledByParentMasterShape } from '@objectstack/spec/data';
+import { CUSTOM_SHARING_MODELS, ObjectSchema, type ControlledByParentMasterShape, type CustomSharingModel } from '@objectstack/spec/data';
 import {
   CONTROLLED_BY_PARENT_MASTER_INVALID,
   controlledByParentMasterOf,
 } from '@objectstack/spec/browser-safe';
+import { mayEditBeside, visibilityPairOf, visibilityValueOf, type VisibilityAudience } from '../defaultVisibilityChoices.js';
 import { readFields, writeFields, type FieldEntry } from '../metadata-admin/previews/object-fields-io.js';
 
 /**
- * The four canonical OWD values (ADR-0090 D4). The legacy `read` / `read_write`
- * / `full` aliases are rejected at authoring time, so authoring surfaces only
- * ever offer these.
+ * The canonical OWD values (ADR-0090 D4, ADR-0168 D3.1). The legacy `read` /
+ * `read_write` / `full` aliases are rejected at authoring time, so authoring
+ * surfaces only ever offer these.
  */
-export const OWD_MODELS = [
-  'private',
-  'public_read',
-  'public_read_write',
-  'controlled_by_parent',
-] as const;
+export const OWD_MODELS = [...CUSTOM_SHARING_MODELS, 'controlled_by_parent'] as const;
 export type OwdModel = (typeof OWD_MODELS)[number];
+
+/** What a brand-new object can start from: {@link OWD_DEFAULT} says why the parent is not in it. */
+export type OwdCreateModel = CustomSharingModel;
+
+/** One row of a dial: the stored value a pick writes, and its words. */
+export interface OwdOption {
+  value: string;
+  label: string;
+}
+
+const AUDIENCE_KEYS: Record<VisibilityAudience, string> = {
+  owner: 'engine.studio.settings.whoOwner',
+  company: 'engine.studio.settings.whoCompany',
+  everyone: 'engine.studio.settings.whoEveryone',
+};
+
+/**
+ * The first dial, who can see. A row's value is the stored value the pick
+ * comes to: who can edit stays as it is, and comes down where it would pass
+ * who can see. `unset` and `parent` add the two values that are no answer to
+ * either question, "not set" and "follows its parent record".
+ */
+export function owdSeeOptions(
+  value: string,
+  audiences: readonly VisibilityAudience[],
+  say: (key: string) => string,
+  extra: { unset?: boolean; parent?: boolean } = {},
+): OwdOption[] {
+  const edit = visibilityPairOf(value)?.edit ?? 'owner';
+  return [
+    ...(extra.unset ? [{ value: '', label: say('engine.studio.settings.sharingUnset') }] : []),
+    ...audiences.map((see) => ({ value: visibilityValueOf({ see, edit }), label: say(AUDIENCE_KEYS[see]) })),
+    ...(extra.parent ? [{ value: 'controlled_by_parent', label: say('engine.studio.settings.sharingControlledByParent') }] : []),
+  ];
+}
+
+/**
+ * The second dial, who can edit: the answers no wider than who can see. Empty
+ * where `value` answers neither question, and the dial is then not drawn.
+ */
+export function owdEditOptions(value: string, audiences: readonly VisibilityAudience[], say: (key: string) => string): OwdOption[] {
+  const see = visibilityPairOf(value)?.see;
+  if (!see) return [];
+  return audiences
+    .filter((edit) => mayEditBeside(edit, see))
+    .map((edit) => ({ value: visibilityValueOf({ see, edit }), label: say(AUDIENCE_KEYS[edit]) }));
+}
+
+/** What a stored value means, in a sentence. */
+export const OWD_DESC_KEYS: Readonly<Record<OwdModel, string>> = {
+  private: 'engine.studio.settings.sharingDescPrivate',
+  company_read: 'engine.studio.settings.sharingDescCompanyRead',
+  company_read_write: 'engine.studio.settings.sharingDescCompanyReadWrite',
+  public_read: 'engine.studio.settings.sharingDescPublicRead',
+  public_read_company_write: 'engine.studio.settings.sharingDescPublicReadCompanyWrite',
+  public_read_write: 'engine.studio.settings.sharingDescPublicReadWrite',
+  controlled_by_parent: 'engine.studio.settings.sharingDescControlledByParent',
+};
+
+/** Whether `value` is one of {@link OWD_MODELS}. */
+export function isOwdModel(value: unknown): value is OwdModel {
+  return (OWD_MODELS as readonly unknown[]).includes(value);
+}
 
 /** The field type a `controlled_by_parent` object derives its master from. */
 const MASTER_DETAIL = 'master_detail';
@@ -261,8 +320,7 @@ export function cbpMasterRefusal(objectName: unknown, fields: unknown): CbpMaste
 }
 
 /**
- * The OWD baseline a BRAND-NEW object starts from, and the models it can
- * actually choose at creation.
+ * The OWD baseline a BRAND-NEW object starts from.
  *
  * `OWD_DEFAULT` is `'private'` because that is what the platform itself
  * treats as the recommended baseline, in two independent places:
@@ -278,23 +336,12 @@ export function cbpMasterRefusal(objectName: unknown, fields: unknown): CbpMaste
  * baseline be authored, and an author who sees the control, reads the gloss
  * and accepts the default has authored it.
  *
- * `OWD_CREATE_MODELS` deliberately OMITS `controlled_by_parent`: it derives
- * access from a master relation, and a just-created object has no
- * master-detail field yet, so offering it would trade the `security-owd-unset`
- * publish wall for the `security-controlled-by-parent-no-relation` one. The
- * lint's own hint draws the same line — "If the object has no master, its
- * baseline is its own decision — use sharingModel: 'private' (owner +
- * shares), 'public_read', or 'public_read_write'." The full four-value set
- * stays available in the object's Settings tab, where the object may since
- * have gained the master-detail field that makes the fourth value authorable.
- */
-export const OWD_CREATE_MODELS = ['private', 'public_read', 'public_read_write'] as const;
-export type OwdCreateModel = (typeof OWD_CREATE_MODELS)[number];
-
-/**
- * Typed as `OwdCreateModel`, not `OwdModel`: the default has to be a value the
- * create surface can actually offer. Widening it to the full four-value set
- * would let a future edit default new objects to `controlled_by_parent`, which
- * a just-created object has no master relation to derive from.
+ * The create form offers every pair of who can see and who can edit, and
+ * deliberately OMITS `controlled_by_parent`: it derives access from a master
+ * relation, and a just-created object has no master-detail field yet, so
+ * offering it would trade the `security-owd-unset` publish wall for the
+ * `security-controlled-by-parent-no-relation` one. It stays available in the
+ * object's Settings tab, where the object may since have gained the
+ * master-detail field that makes it authorable; hence the type.
  */
 export const OWD_DEFAULT: OwdCreateModel = 'private';

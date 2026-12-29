@@ -2,7 +2,7 @@
   "name": "@object-ui/react",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "React bindings and SchemaRenderer component for ObjectUI",
   "homepage": "https://objectstack.ai/docs/frontend/schema-rendering",
   "repository": {
@@ -71,6 +71,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

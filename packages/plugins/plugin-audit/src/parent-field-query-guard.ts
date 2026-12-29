@@ -19,7 +19,8 @@
  *  - `sys_activity` — `summary`, `record_label` and `metadata` (the field
  *    redaction's columns, `activity-field-redaction.ts`, #21081), and the two
  *    writer-stamped columns `changed_fields` and `milestone_key` (ADR-0139 E6);
- *  - `sys_audit_log` — `old_value` and `new_value`, the before/after snapshots.
+ *  - `sys_audit_log` — `old_value` and `new_value`, the before/after snapshots,
+ *    and `file_name`, the downloaded file a field of that record holds.
  *
  * A read-time redaction narrows those values on the rows a reader is SERVED,
  * after the driver has answered. It never sees the query's predicate: a filter
@@ -245,8 +246,9 @@ export const ACTIVITY_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
 /** The compliance ledger: the before/after snapshots the CRUD mirror writes. */
 export const AUDIT_LOG_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
   object: 'sys_audit_log',
-  columns: Object.freeze(['old_value', 'new_value']),
-  remedy: remedy('A ledger snapshot column'),
+  // `file_name` on a `download` row names a file a field of the parent holds.
+  columns: Object.freeze(['old_value', 'new_value', 'file_name']),
+  remedy: remedy('A ledger column that carries a value of the record'),
   // A snapshot holds a reference field's stored id, never the referenced title.
   titleColumns: Object.freeze([]),
   // The row before and after the write. The ledger's own `metadata` column

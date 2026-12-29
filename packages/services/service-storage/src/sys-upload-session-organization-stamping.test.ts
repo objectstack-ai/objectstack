@@ -31,6 +31,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+  SystemWriteOrganizationRequiredError,
   assertEngineDeleteDispatch,
   assertEngineFindOnePredicate,
   assertEngineUpdateDispatch,
@@ -80,6 +81,21 @@ function createRecordingEngine() {
       return [];
     },
     _inserts: inserts,
+  };
+  return engine;
+}
+
+/**
+ * What the real engine does with an insert that carries no organization under
+ * a walled posture: it throws and stores nothing (ADR-0131 D9).
+ */
+function refuseWithoutOrganization(engine: any) {
+  const insert = engine.insert;
+  engine.insert = async (object: string, data: any, options?: any) => {
+    if (!options?.context?.tenantId) {
+      throw new SystemWriteOrganizationRequiredError(object, 'isolated', 'walled-posture');
+    }
+    return insert(object, data, options);
   };
   return engine;
 }
@@ -241,12 +257,11 @@ function createMockRes(): IHttpResponse & { _status: number; _json: any } {
 const CHUNKED_PATH = '/api/v1/storage/upload/chunked';
 const CHUNKED_BODY = { filename: 'b.bin', mimeType: 'application/octet-stream', totalSize: 10 };
 
-async function driveChunkedDoor(session: { userId?: string; organizationId?: string } | null) {
+async function driveChunkedDoor(session: { userId?: string; organizationId?: string } | null, engine = createRecordingEngine()) {
   const rootDir = join(tmpdir(), `os-12928-${Math.random().toString(36).slice(2)}`);
   await fs.mkdir(rootDir, { recursive: true });
   try {
     const adapter = new LocalStorageAdapter({ rootDir, signingSecret: 'test-secret' });
-    const engine = createRecordingEngine();
     const store = new StorageMetadataStore(engine);
     const httpServer = createMockHttpServer();
     registerStorageRoutes(httpServer as any, adapter, store, {
@@ -285,16 +300,24 @@ describe('the chunked-upload door stamps its sys_upload_session row from the ses
     expect(session.options).toEqual(file.options);
   });
 
-  it('a session with no active organization stamps nothing — ⛔ no guess is substituted', async () => {
-    const { res, engine } = await driveChunkedDoor({ userId: 'u1' });
+  it('a session with no active organization is refused under a wall, and neither row is stored', async () => {
+    const { res, engine } = await driveChunkedDoor({ userId: 'u1' }, refuseWithoutOrganization(createRecordingEngine()));
 
-    expect(res._status).toBe(200);
-    const insert = engine._inserts.find((i: any) => i.object === 'sys_upload_session');
-    expect(insert).toBeTruthy();
-    // Ruled: NULL only where the caller genuinely has none. Such a row is what
-    // the TTL sweep reaps rather than what a backfill repairs.
-    // [#21908] The opt-in rides alone: no organization is substituted.
-    expect(insert.options).toEqual({ context: { isSystem: true } });
-    expect(insert.data).not.toHaveProperty('organization_id');
+    // [#46591] The record door's answer, from the refusal the engine throws.
+    expect(res._status).toBe(403);
+    expect(res._json.error.code).toBe('PERMISSION_DENIED');
+    expect(res._json.error.message).toContain('this session has no active organization');
+    expect(engine._inserts).toEqual([]);
+  });
+
+  it('an engine outage stays a 500', async () => {
+    const engine = createRecordingEngine();
+    engine.insert = async () => { throw new Error('ECONNREFUSED'); };
+    const faults = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { res } = await driveChunkedDoor({ userId: 'u1' }, engine);
+
+    expect(res._status).toBe(500);
+    expect(faults).toHaveBeenCalled();
+    faults.mockRestore();
   });
 });

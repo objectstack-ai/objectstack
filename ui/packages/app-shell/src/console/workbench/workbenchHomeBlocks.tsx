@@ -18,9 +18,9 @@
  *
  * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
  * the order written, each region's blocks in the order written. One narrow-
- * screen rearrangement is the console's, the same blocks reordered: on a phone
- * (below 768 px) the apps block moves right under the greeting and draws as a
- * grid (objectstack#39886).
+ * screen arrangement is the console's: on a phone (below 768 px) the apps block
+ * always draws, as a grid (objectstack#39886) under the greeting and the ask
+ * box, and the workbench's menu block follows it (objectstack#46639).
  *
  * @module
  */
@@ -226,6 +226,8 @@ export interface WorkbenchHomeBlockEntry {
    * block.
    */
   node?: Record<string, unknown>;
+  /** The phone home's menu block (`HomeMenuBlock`), which no page names. */
+  menu?: true;
 }
 
 /** One region of the served page, as the home draws it. */
@@ -236,32 +238,50 @@ export interface WorkbenchHomeRegion {
 }
 
 const GREETING = 'workbench:greeting';
+const ASK = 'workbench:ask';
 const APPS = 'workbench:apps';
+
+/** The menu block's entry: the phone home's own, never a type a page can name. */
+const MENU_ENTRY: WorkbenchHomeBlockEntry = Object.freeze({ type: 'phone-home-menu', menu: true });
 
 /**
  * The served page's regions and their blocks, in drawing order: the page's own
- * order, with the phone's one rearrangement (the apps block right under the
- * greeting, when one region holds both). Each block keeps the `visibleWhen`
- * the page writes for it.
+ * order, each block with the `visibleWhen` the page writes for it.
+ *
+ * A phone has no menu beside the page, so there the apps are the way into the
+ * console (objectstack#46639): one apps block is always drawn, whatever the
+ * page leaves out or gates, after the greeting and the ask box that open the
+ * page's lead, with the menu block right under it.
  */
 export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHomeRegion[] {
-  const regions = (page as { regions?: unknown } | null | undefined)?.regions;
-  if (!Array.isArray(regions)) return [];
-  return regions.map((region: any) => {
+  const served = (page as { regions?: unknown } | null | undefined)?.regions;
+  const regions = (Array.isArray(served) ? served : []).map((region: any): WorkbenchHomeRegion => {
     const blocks: WorkbenchHomeBlockEntry[] = (Array.isArray(region?.components) ? region.components : [])
       .filter((c: any) => typeof c?.type === 'string')
       .map((c: any): WorkbenchHomeBlockEntry => {
         if (!workbenchHomeBlock(c.type)) return { type: c.type, node: c };
         return c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen };
       });
-    const types = blocks.map((b) => b.type);
-    if (phone && types.includes(GREETING) && types.includes(APPS)) {
-      const apps = blocks.filter((b) => b.type === APPS);
-      const rest = blocks.filter((b) => b.type !== APPS);
-      rest.splice(rest.findIndex((b) => b.type === GREETING) + 1, 0, ...apps);
-      return { name: String(region?.name ?? ''), blocks: rest };
-    }
     return { name: String(region?.name ?? ''), blocks };
+  });
+  return phone ? withPhoneApps(regions) : regions;
+}
+
+function withPhoneApps(regions: WorkbenchHomeRegion[]): WorkbenchHomeRegion[] {
+  const holds = (type: string) => regions.findIndex((region) => region.blocks.some((b) => b.type === type));
+  // Beside the greeting; on a page without one, where the page has its apps, else first.
+  const at = Math.max([GREETING, APPS].map(holds).find((index) => index >= 0) ?? 0, 0);
+  const place = (blocks: readonly WorkbenchHomeBlockEntry[]) => {
+    const greeting = blocks.findIndex((b) => b.type === GREETING);
+    if (greeting < 0) return Math.max(blocks.findIndex((b) => b.type === APPS), 0);
+    const rest = blocks.filter((b) => b.type !== APPS);
+    const index = rest.findIndex((b) => b.type === GREETING) + 1;
+    return rest[index]?.type === ASK ? index + 1 : index;
+  };
+  return (regions.length > 0 ? regions : [{ name: 'main', blocks: [] }]).map((region, index) => {
+    const blocks = region.blocks.filter((b) => b.type !== APPS);
+    if (index === at) blocks.splice(place(region.blocks), 0, { type: APPS }, MENU_ENTRY);
+    return { ...region, blocks };
   });
 }
 

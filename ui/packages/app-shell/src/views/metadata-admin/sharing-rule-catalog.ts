@@ -83,6 +83,8 @@ export interface SharingRuleProjection {
   criteria?: unknown;
   recipient_type?: string;
   recipient_id?: string;
+  /** The rule shares each record only with the position's holders who cover its company. */
+  within_record_company?: boolean;
   access_level?: string;
 }
 
@@ -131,6 +133,10 @@ export function suggestCloneName(source: string, declaredNames: Iterable<string>
  * from the dialog and the declaration; the runtime half from the server's
  * projection. A field the projection lacks is left out, so the server's
  * required-field refusal names it rather than a guessed value standing in.
+ *
+ * `within_record_company` narrows whom the rule shares with, and no refusal
+ * names it when it is missing: a copy without it shares with more people than
+ * its original. So it is carried whenever the source has it, and only then.
  */
 export function cloneRecordOf(
   declaration: Record<string, unknown>,
@@ -144,11 +150,12 @@ export function cloneRecordOf(
   const objectName = projection?.object_name ?? declaration.object;
   if (typeof objectName === 'string' && objectName) record.object_name = objectName;
   if (projection?.criteria != null) record.criteria_json = JSON.stringify(projection.criteria);
-  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown } | undefined;
+  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown; withinRecordCompany?: unknown } | undefined;
   const recipientType = projection?.recipient_type ?? sharedWith?.type;
   const recipientId = projection?.recipient_id ?? sharedWith?.value;
   if (typeof recipientType === 'string' && recipientType) record.recipient_type = recipientType;
   if (typeof recipientId === 'string' && recipientId) record.recipient_id = recipientId;
+  if ((projection?.within_record_company ?? sharedWith?.withinRecordCompany) === true) record.within_record_company = true;
   const access = projection?.access_level ?? declaration.accessLevel;
   if (typeof access === 'string' && access) record.access_level = access;
   return record;

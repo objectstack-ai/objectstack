@@ -22,6 +22,9 @@
  * to or removed from a position) and the record baseline's `owd.adjusted` /
  * `owd.appDefault`. Risk R1: the dialog derives no provenance of its own;
  * where the report carries none, the sentence is the phase-1 one.
+ *
+ * (objectstack#44101) About one record, the report also names the record's
+ * company and the reason (`companies`), and one sentence says both.
  */
 
 import * as React from 'react';
@@ -30,6 +33,8 @@ import { useAuth } from '@object-ui/auth';
 import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { defaultVisibilityReach, isCompanySharingModel, isCustomSharingModel } from '@objectstack/spec/data';
+import { BUILTIN_IDENTITY_ORG_EXTERNAL } from '@objectstack/spec/identity';
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { membershipOrganization } from '../../metadata-admin/organization-members.js';
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
@@ -37,7 +42,7 @@ import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
+import { isWidening, sharingCopyKey } from './accessOverviewModel.js';
 
 /** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
 export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
@@ -145,7 +150,7 @@ function owdMark(owd: Owd | undefined, w: ExplainWording): string {
   if (!owd?.adjusted || !owd.appDefault) return '';
   const app = w.c(sharingCopyKey(owd.appDefault));
   const widened =
-    owd.model !== null && visibilityWidth(owd.appDefault) >= 0 && isWidening(owd.appDefault, owd.model);
+    owd.model !== null && isCustomSharingModel(owd.appDefault) && isWidening(owd.appDefault, owd.model);
   return w.c(widened ? 'explain.adj.owdWidenedMark' : 'explain.adj.owdMark', { app });
 }
 
@@ -193,6 +198,20 @@ function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
   return d.readFilter == null || isOrganizationWallOnly(d.readFilter) ? 'none' : 'limits';
 }
 
+/**
+ * Whether "own company" in the declared default opens records to this person for
+ * this operation. `effect` is only what is left without it. It opens reading and
+ * editing, never a delete, and nothing to an external member. The report says
+ * the `posture` only where a record is asked about, and the positions always.
+ */
+function opensToOwnCompany(d: ExplainDecision, owd: Owd): boolean {
+  if (!isCompanySharingModel(owd.model)) return false;
+  if (d.principal.posture === 'EXTERNAL' || d.principal.positions?.includes(BUILTIN_IDENTITY_ORG_EXTERNAL)) return false;
+  const { read, write } = defaultVisibilityReach(owd.model);
+  if (d.operation === 'read' || d.operation === 'export') return read === 1;
+  return d.operation === 'update' && write === 1;
+}
+
 /** "能编辑哪些记录：…": the records an allowed operation reaches, from the row rules, the bypass, the depth and the baseline. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
@@ -211,14 +230,16 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');
-  if (depth?.scope) {
+  const byCompany = owd !== undefined && opensToOwnCompany(d, owd);
+  // The depth `own` is there for every member; own company in the default opens more than it.
+  if (depth?.scope && !(byCompany && depth.scope === 'own')) {
     return w.c('explain.records', {
       op: verb,
       reach: w.c(`explain.reach.${depth.scope}` as AccessOverviewCopyKey),
     });
   }
   if (!owd) return null;
-  const owdKey = sharingCopyKey(
+  const owdKey = byCompany ? sharingCopyKey(owd.model!) : sharingCopyKey(
     owd.effect === 'private'
       ? 'private'
       : owd.effect === 'read'
@@ -293,6 +314,49 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
 }
 
 /**
+ * "The record belongs to East; its people may view it by default, Li among
+ * them." (objectstack#44101): the record's company and the one reason, from the
+ * report's `companies`. `null` where the report says nothing of companies (an
+ * organization with fewer than two, a person who asks about themselves), where
+ * another layer decided, or where a company it would name is one the reader may
+ * not read: the answer then reads as it did without companies.
+ */
+function companySentence(d: ExplainDecision, w: ExplainWording): string | null {
+  const { record, counted, reason } = d.companies ?? {};
+  if (record === undefined || !counted || !reason || record?.name === null) return null;
+  const quoted = (names: readonly string[]) => names.map((name) => w.c('list.quoted', { name })).join(w.c('list.sep'));
+  // What opens a record opens viewing it: the right to export is granted by itself.
+  const op = w.c(`explain.verb.${w.operation === 'export' ? 'read' : w.operation}` as AccessOverviewCopyKey);
+  const say = (key: string, more: Record<string, string> = {}) => w.c(`explain.co.${key}` as AccessOverviewCopyKey, {
+    person: w.person, op,
+    sets: quoted((reason.permissionSets ?? []).map(w.setLabel)), rule: quoted(reason.rule ? [reason.rule.label ?? reason.rule.name] : []), ...more,
+  });
+  const why = (): string | null => {
+    switch (reason.kind) {
+      case 'default_everyone': return say('everyone');
+      case 'default_own_company': return say('own');
+      case 'scope': return say(reason.oneOf ? 'scopeOne' : reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
+      case 'view_all': return say(w.operation === 'read' || w.operation === 'export' ? 'viewAll' : 'modifyAll');
+      case 'sharing_rule': return say(reason.rule?.withinRecordCompany ? 'ruleWithin' : 'rule');
+      case 'read_missing': return say('readMissing');
+      case 'none': {
+        // The person's own companies count only where the default goes by company for this operation.
+        const owd = layerOf(d, 'owd_baseline')?.owd;
+        const ways = counted.filter((way) => way.through === 'scope' || (owd !== undefined && opensToOwnCompany(d, owd)));
+        if (record === null || ways.length === 0 || ways.some((way) => way.coversRecord)) return say('nothing');
+        const names = new Map(ways.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
+        if (names.size === 0) return say('noCompany');
+        const readable = [...names.values()].filter((name): name is string => name !== null);
+        return readable.length === names.size ? say('others', { companies: quoted(readable) }) : null;
+      }
+      default: return say(reason.kind);
+    }
+  };
+  const because = why();
+  return because === null ? null : `${say(record ? 'of' : 'none', { company: record?.name ?? '' })}${w.c('list.clause')}${because}${w.c('list.end')}`;
+}
+
+/**
  * The answer to one decision, in the page's language. Reads only the
  * report's structured fields (module doc), so a decision the server answered
  * reads the same here as in the explain contract.
@@ -312,8 +376,10 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
           ? 'explain.why.tenant'
           : 'explain.why.recordOutside';
     // A row outside the reach of an adjusted baseline says the baseline first (S3).
-    const owd = why === 'explain.why.recordOutside' ? owdAdjustedSentence(d, w) : null;
-    return { allowed: false, headline: w.c('explain.noRecord', values), lines: owd ? [owd, w.c(why, values)] : [w.c(why, values)] };
+    const outside = why === 'explain.why.recordOutside';
+    const owd = outside ? owdAdjustedSentence(d, w) : null;
+    const said = (outside ? companySentence(d, w) : null) ?? w.c(why, values);
+    return { allowed: false, headline: w.c('explain.noRecord', values), lines: owd ? [owd, said] : [said] };
   }
   const lines: string[] = [];
   const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
@@ -322,6 +388,8 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
     lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
   }
+  const company = record ? companySentence(d, w) : null;
+  if (company) lines.push(company);
   if (!record) {
     const reach = reachSentence(d, w);
     if (reach) {

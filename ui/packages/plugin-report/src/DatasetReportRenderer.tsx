@@ -167,7 +167,14 @@ import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from '
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
-import { REPORT_PHONE_WIDTH, ReportPhoneFrame, ReportPhoneLines, ReportPhoneMatrix } from './reportPhoneLines';
+import {
+  REPORT_PHONE_WIDTH,
+  ReportPhoneFrame,
+  ReportPhoneLines,
+  ReportPhoneMatrix,
+  type ReportPhoneCell,
+  type ReportPhoneSnapshot,
+} from './reportPhoneLines';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -1220,13 +1227,27 @@ function ReportLoading() {
   );
 }
 
+type SafeTranslate = ReturnType<typeof useSafeTranslate>;
+
+/** Why a total has no number, in words. */
+function notAddedText(tt: SafeTranslate, reason: 'unit' | 'currency'): string {
+  return reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+}
+
+/** A total's cell as the export and the phone draw it: neither has a hint to hover, so the reason stands in it. */
+function exportTotalCell(tt: SafeTranslate, text: string, raw: unknown, reason: 'unit' | 'currency' | undefined): ReportPhoneCell {
+  if (!reason || typeof raw === 'number') return exportMeasureCell(text, raw);
+  const words = notAddedText(tt, reason);
+  return { text: `${text} (${words})`, notAdded: { text, reason: words } };
+}
+
 /** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
 function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
   const tt = useSafeTranslate();
   if (!reason) return <>{children}</>;
-  const text = reason === 'unit'
-    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
-    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  const text = notAddedText(tt, reason);
   return (
     <span title={text} className="cursor-help" data-testid="total-not-added">
       <span aria-hidden="true">{children}</span>
@@ -1455,7 +1476,7 @@ function DatasetReportTable({
   const detailDimension = (c: string, i: number) =>
     grouped && rows.indexOf(c) < rows.length - 1 ? '' : dimensionText(state.fields, c, displayRows[i][c], displayLocale);
   // The cells below, as the export writes them (`ReportExport.tsx`).
-  const snapshot: ReportTableSnapshot = {
+  const snapshot: ReportPhoneSnapshot = {
     object: state.object,
     header: columns.map((c) => headerLabel(c)),
     rows: [
@@ -1472,7 +1493,7 @@ function DatasetReportTable({
           const total = subtotalOf(line.level, i);
           return [
             ...rows.map((_, p) => ({ text: p === line.level ? subtotalText : '' })),
-            ...values.map((m) => exportMeasureCell(fmt(m, total?.[m]), total?.[m])),
+            ...values.map((m) => exportTotalCell(tt, fmt(m, total?.[m]), total?.[m], totalNotAdded(state.totals, subtotalPrefixes[line.level], m))),
           ];
         }
         return columns.map((c) =>
@@ -1482,7 +1503,7 @@ function DatasetReportTable({
         );
       }),
       ...(grandTotal
-        ? [[...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })), ...values.map((m) => exportMeasureCell(fmt(m, grandTotal[m]), grandTotal[m]))]]
+        ? [[...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })), ...values.map((m) => exportTotalCell(tt, fmt(m, grandTotal[m]), grandTotal[m], totalNotAdded(state.totals, [], m)))]]
         : []),
     ],
   };
@@ -2858,7 +2879,7 @@ function DatasetMatrixTable({
     formatMeasure(value, measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale);
   const totalHeader = (measure: string) => (values.length === 1 ? totalText : `${totalText} · ${headerLabel(measure)}`);
   // The cross-tab below, as the export writes it (`ReportExport.tsx`).
-  const snapshot: ReportTableSnapshot = {
+  const snapshot: ReportPhoneSnapshot = {
     object: state.object,
     header: [
       ...rows.map((d) => headerLabel(d)),
@@ -2873,16 +2894,21 @@ function DatasetMatrixTable({
           return exportMeasureCell(fmt(cc.measure, value), value);
         }),
         ...(showTotalCol
-          ? values.map((m) => exportMeasureCell(fmt(m, rowTotalById.get(rh.id)?.[m]), rowTotalById.get(rh.id)?.[m]))
+          ? values.map((m) => exportTotalCell(tt, fmt(m, rowTotalById.get(rh.id)?.[m]), rowTotalById.get(rh.id)?.[m], totalNotAdded(state.totals, rows, m)))
           : []),
       ]),
       ...(showTotalRow
         ? [[
             ...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })),
             ...cellCols.map((cc) =>
-              exportMeasureCell(fmt(cc.measure, colTotalById.get(cc.col.id)?.[cc.measure]), colTotalById.get(cc.col.id)?.[cc.measure]),
+              exportTotalCell(
+                tt,
+                fmt(cc.measure, colTotalById.get(cc.col.id)?.[cc.measure]),
+                colTotalById.get(cc.col.id)?.[cc.measure],
+                totalNotAdded(state.totals, columnsAcross, cc.measure),
+              ),
             ),
-            ...(showTotalCol ? values.map((m) => exportMeasureCell(fmt(m, grandTotal?.[m]), grandTotal?.[m])) : []),
+            ...(showTotalCol ? values.map((m) => exportTotalCell(tt, fmt(m, grandTotal?.[m]), grandTotal?.[m], totalNotAdded(state.totals, [], m))) : []),
           ]]
         : []),
     ],

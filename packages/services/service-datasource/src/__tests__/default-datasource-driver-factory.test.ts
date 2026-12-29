@@ -242,7 +242,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it('honours the datasource `pool` block instead of the hardcoded min0/max5', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
       pool: { min: 2, max: 20, idleTimeoutMillis: 45_000 },
     });
     const cfg = knexConfigOf(handle.driver ?? handle);
@@ -253,7 +253,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it('keeps the previous defaults when no pool is declared', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
     });
     expect(knexConfigOf(handle.driver ?? handle).pool).toMatchObject({ min: 0, max: 5 });
     try { await handle.disconnect?.(); } catch { /* pool never opened */ }
@@ -265,6 +265,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
       config: {
         host: 'db.internal',
         database: 'analytics',
+        username: 'app',
         schema: 'reporting',
         applicationName: 'objectstack',
         statementTimeout: 30_000,
@@ -282,7 +283,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it('carries the datasource `ssl` block onto the connection, certificates and all', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
       ssl: { enabled: true, rejectUnauthorized: false, ca: 'CA-PEM' },
     });
     expect(knexConfigOf(handle.driver ?? handle).connection).toMatchObject({
@@ -294,7 +295,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it('reads `ssl: false` on the block as TLS off, not as absent', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics', ssl: true },
+      config: { host: 'db.internal', database: 'analytics', username: 'app', ssl: true },
       ssl: { enabled: false },
     });
     expect(knexConfigOf(handle.driver ?? handle).connection).toMatchObject({ ssl: false });
@@ -304,7 +305,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it('falls back to the per-driver boolean shorthand when no block is declared', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics', ssl: true },
+      config: { host: 'db.internal', database: 'analytics', username: 'app', ssl: true },
     });
     expect(knexConfigOf(handle.driver ?? handle).connection).toMatchObject({ ssl: true });
     try { await handle.disconnect?.(); } catch { /* pool never opened */ }
@@ -313,7 +314,7 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
   it("applies the datasource's own schemaMode, which never reached the driver before", async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
       schemaMode: 'external',
     });
     const driver: any = handle.driver ?? handle;
@@ -344,14 +345,14 @@ describe('createDefaultDatasourceDriverFactory — legacy config spellings are n
       connectionString: 'postgresql://legacy@db.internal/analytics',
       host: 'db.internal',
       database: 'analytics',
+      username: 'svc',
     });
     expect(conn.connectionString).toBeUndefined();
     expect(conn).toMatchObject({ host: 'db.internal', database: 'analytics' });
   });
 
   it('pg: `user` no longer reaches the client — only the canonical `username` does', async () => {
-    const legacyOnly = await pgConnection({ host: 'h', database: 'd', user: 'legacy' });
-    expect(legacyOnly.user).toBeUndefined();
+    await expect(pgConnection({ host: 'h', database: 'd', user: 'legacy' })).rejects.toThrow(/names no user/);
     const both = await pgConnection({ host: 'h', database: 'd', user: 'legacy', username: 'svc' });
     expect(both.user).toBe('svc');
   });

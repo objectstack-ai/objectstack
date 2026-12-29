@@ -2335,8 +2335,8 @@ function AppRootLanding({
   // redirect to its first entry. Read synchronously, so the first frame does
   // not start a redirect a phone would then undo.
   const phone = usePhoneViewport();
-  // objectstack#46560 — on a desktop the workbench's root is the home itself:
-  // its fixed entry, which no override of the app's menu, no declared landing
+  // objectstack#46560, objectstack#46639 — on a desktop and on a phone the
+  // workbench's root is the home itself: its fixed entry, which no override of the app's menu, no declared landing
   // and no permission set takes away.
   const desktopHome = useDesktopHome();
   // objectstack#40661 — on the name alias, a root that opens no landing moves
@@ -2350,7 +2350,7 @@ function AppRootLanding({
     ) : (
       page
     );
-  if (desktopHome && isWorkbenchApp(app)) {
+  if ((desktopHome || phone) && isWorkbenchApp(app)) {
     const target = canonicalRoot ? `${canonicalRoot.replace(/\/+$/, '')}/${WORKBENCH_HOME_ROUTE}` : WORKBENCH_HOME_ROUTE;
     return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(target, location.search, location.hash)} replace recordsLanding />;
   }

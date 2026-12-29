@@ -961,7 +961,7 @@ function creditDerivedInlineGrid(
  * [#32256] Credit an inline grid's line-position field, on the child object.
  *
  * `deriveInlineGridSortField` (`@objectstack/spec/data`) is the renderer's
- * rule: the first child field, in field-map order, whose name is a
+ * rule: the first `number` child field, in field-map order, whose name is a
  * sort-position name. The grid writes each line's position into it on
  * drag-reorder and orders the child rows by it when it loads them, so the
  * field is read wherever the grid is drawn — a behaviour site, as a view's
@@ -1748,6 +1748,23 @@ function creditAnalyticsColumns(ledger: ConsumerLedger, stack: AnyRec): void {
 }
 
 /**
+ * [ADR-0172] The field a sharing rule names as its recipient (`sharedWith.type: 'field'`):
+ * the rule reads it on every record it matches, for the user it holds or, with `expandAs`,
+ * the business unit. It stands under `value`, which everywhere else is a literal
+ * ({@link LITERAL_KEYS}).
+ */
+function creditSharingRecipients(ledger: ConsumerLedger, stack: AnyRec): void {
+  for (const { rec: rule, path } of collectionEntries(stack.sharingRules, 'sharingRules')) {
+    const { object, sharedWith } = rule;
+    if (typeof object !== 'string' || !isRec(sharedWith) || sharedWith.type !== 'field') continue;
+    const field = strName(sharedWith.value);
+    if (field && ledger.declares(object, field)) {
+      ledger.record(object, field, { root: 'sharingRules', path: `${path}.sharedWith.value`, kind: 'behaviour' });
+    }
+  }
+}
+
+/**
  * [#22161] The carrier sites as the `fix:` line names them: the first, then a
  * count of the rest — the shape the verdict's `sharedClause` already uses for
  * the other objects. A field named in every translation, seed and grant used
@@ -1809,6 +1826,7 @@ export function validateFieldConsumers(stack: AnyRec): FieldConsumerFinding[] {
 
   // [#21439] Before the general walk, which skips the slots this reads.
   creditAnalyticsColumns(ledger, stack);
+  creditSharingRecipients(ledger, stack);
 
   for (const { rec: obj, path: objPath } of objectEntries) {
     const objectName = strName(obj.name);

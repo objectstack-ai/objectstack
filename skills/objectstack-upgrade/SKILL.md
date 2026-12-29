@@ -27,8 +27,7 @@ metadata:
 
 - **Never hand-write a rewrite the chain already applies.** The conversion table
   knows the rename; the chain attributes each rewrite to a hop and proves the
-  result schema-valid. A hand-edit does neither, and silently diverges the
-  moment the chain gains an entry.
+  result schema-valid. A hand-edit does neither.
 - **Never add a tolerant read to make old metadata load**: no `??` alias, no
   "accept both spellings" branch, no coercion in the project's own code. It
   brings the defect the retirement closed back inside the customer's repo, where
@@ -106,10 +105,11 @@ os migrate meta --stored  # then --stored --apply --yes
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
-   preview, then `--stored --apply --yes` (without `--yes` a non-TTY
-   exits 1; `--json`: `confirmation_required`) until `--stored --json`
+   preview, then `--stored --apply --yes` until `--stored --json`
    exits 0. A release that dropped the conversions answers 0 whatever the row
-   holds. Never hand-edit `sys_metadata`.
+   holds. Never hand-edit `sys_metadata`. It rewrites no row listed for a
+   withdrawn field (exit 1):
+   [the owner decides](./references/examples-upgrade.md#a-withdrawn-field).
 4. **Data migrations are not metadata migrations.** The run names each
    per-deployment gate, what leaving it un-run costs, and its only writing
    mode, `--apply`: read that output, do not re-derive it. Nothing in the

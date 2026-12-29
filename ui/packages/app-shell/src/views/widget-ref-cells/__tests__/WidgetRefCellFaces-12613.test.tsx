@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -297,6 +297,44 @@ describe('objectui#12613 — the `recipient-picker` face', () => {
     expect(cell(0)).toHaveTextContent('sales_manager');
     expect(unresolvedMark(0)).toBeNull();
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe("objectstack#46271 — a rule that shares only within the record's company says so beside its recipient", () => {
+  const RULE_OBJECT = { name: 'sys_sharing_rule', label: 'Sharing Rule', fields: { within_record_company: { type: 'boolean', label: "Only within the record's company" } } };
+  const OPTION = "Only within the record's company";
+
+  it('in the words of the option, on the rule that has it alone, with one read of the objects', async () => {
+    const store = metadataStore({ position: POSITIONS, object: [...OBJECTS, RULE_OBJECT] });
+    const position = { recipient_type: 'position', object_name: 'crm_account' };
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { ...position, within_record_company: true } },
+      { value: 'eu_sales_lead', dependentValues: { ...position, within_record_company: 1 } },
+      { value: 'sales_manager', dependentValues: { ...position, within_record_company: false } },
+      { value: 'sales_manager', dependentValues: position },
+      { value: 'usr_1', dependentValues: { recipient_type: 'user', within_record_company: true } },
+    ], { dataSource: directorySource(), store });
+    await waitFor(() => expect(cell(0)).toHaveTextContent(`Sales Manager${OPTION}`));
+    expect(cell(1)).toHaveTextContent(`EU Sales Lead${OPTION}`);
+    for (const i of [2, 3, 4]) expect(cell(i)).not.toHaveTextContent(OPTION);
+    expect(cell(3)).toHaveTextContent('Sales Manager');
+    expect(store.ensureType.mock.calls.filter(([type]) => type === 'object')).toHaveLength(1);
+  });
+
+  it('puts the note on its own line rather than cut the name', async () => {
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: [RULE_OBJECT] }) });
+    const note = await screen.findByText(OPTION);
+    expect(note.parentElement).toHaveClass('flex-wrap');
+  });
+
+  it('draws no note, and no column name, where the words of the option cannot be read', async () => {
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: OBJECTS }) });
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Sales Manager'));
+    expect(cell(0)).not.toHaveTextContent(/company/i);
   });
 });
 

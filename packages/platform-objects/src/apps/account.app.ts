@@ -95,8 +95,8 @@ export const ACCOUNT_APP: App = {
     // The person's notification settings and the orgs they belong to.
     // Notifications themselves and approvals waiting on them are NOT entries
     // here (objectstack#39886): each has one home, so no page is reachable
-    // from two menus. Notifications are the bell's, and its 「View all」 opens
-    // the inbox page inside whichever app the person is in; approvals are the
+    // from two menus. Notifications are the home menu's 通知 entry on a desktop
+    // and the bell's in a narrower window; approvals are the
     // workbench's 审批 entry (`nav_workbench_approvals`, `workbench.app.ts`),
     // and an approval opened with no source app lands in an app by the
     // approvals host order (objectstack#35505), not here.

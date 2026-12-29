@@ -784,6 +784,36 @@ where it matters. This expression names each one:
 list by position, so assign a computed list to a variable first and give both
 steps that variable.
 
+**Whoever starts the run is told too.** The run still answers `success: true`, and
+beside it `refusedWrites` says what was not stored, so a button or an API call
+does not read as done when nothing was created:
+
+```json
+{
+  "success": true,
+  "refusedWrites": [
+    {
+      "object": "campaign_member", "total": 3, "written": 1, "refused": 2,
+      "first": { "code": "UNIQUE_VIOLATION", "message": "Duplicate record refused …" }
+    }
+  ]
+}
+```
+
+- There is one entry per object, with the counts of all its steps: each pass of a
+  loop counts, and so do the flows a `subflow` or `map` step calls. `written` is
+  what the step calls `created`. `first` is the first refusal that carries a code,
+  with a `userMessage` where it has a text for the user.
+- The key is absent when nothing was refused, on a run that failed, and while the
+  run is paused. The answer that ends a paused run covers the steps before the
+  pause as well, so the person who resumes it can read why one of those records
+  was refused.
+- **An absent key does not prove that no write was refused.** Creating a single
+  record, updating and deleting fail their step on a refusal. Where the flow
+  handles that, with a `fault` edge, a `try_catch` or
+  [`continue_on_error`](#continue-on-error), the run succeeds and
+  `summary.failed` counts it. A called flow that failed reports nothing here.
+
 **The first refusal fails the step** in these two cases:
 
 - **The flow runs inside an open transaction on a store without savepoints**:
@@ -884,7 +914,7 @@ log. See
 [Environment variables](/docs/deployment/environment-variables#outbound-requests).
 
 <Callout type="warn" title="Do not put a secret in an http node's url or headers">
-A flow definition, including an `http` node's `url` and `headers`, is served to every member who can read flows. A token, API key or signed webhook url written there is readable by all of them. Route an outbound credential by where it sits, and call the connector with a `connector_action` node instead — see [Connectors](/docs/automation/connectors#authentication). A credential in a header goes to a declarative connector with `bearer`, `basic` or `api-key` auth, whose `auth.credentialRef` names the secret. A key in the query string goes to `api-key` auth with `paramName`. No `credentialRef` variant carries a secret in the url path, so an incoming-webhook url (whose path is the secret) cannot be routed that way: call the service through a token-authenticated connector instead, such as the `slack` connector, whose bot token is supplied to the plugin by host code rather than written in the flow (it is registered by that plugin, not declared as a `connectors:` instance). Otherwise such a url is served with the definition. Only `signingSecret` and a start node's `secret` are kept out of a flow saved through the metadata API: the metadata save door stores each in a write-only, encrypted flow credential store, a read never returns it, and the engine reads it only to verify an inbound post or sign an outbound request. A flow that ships in a package names its inbound hook secret instead of carrying it: the start node's `config.secretRef` holds the name the deployment fills (an environment variable of that name in the open tier, resolved through the same credential resolver as a connector's `auth.credentialRef`), and the engine reads it at every post, so no credential is published with the package. A post that arrives while the name has no value is answered `503`, never verified. The reference is a name, not a credential: it is served as written, it may not sit beside a literal `secret`, and it may not name a variable in the platform's `OS_` namespace. A packaged flow that carries a literal keeps it in its package source; the literal is withheld when the definition is served, and a credential store row for that flow, where one exists, wins when the engine verifies or signs. `url` and `headers` are stored and served as written.
+A flow definition, including an `http` node's `url` and `headers`, is served to every member who can read flows. A token, API key or signed webhook url written there is readable by all of them. Route an outbound credential by where it sits, and call the connector with a `connector_action` node instead — see [Connectors](/docs/automation/connectors#authentication). A credential in a header goes to a declarative connector with `bearer`, `basic` or `api-key` auth, whose `auth.credentialRef` names the secret. A key in the query string goes to `api-key` auth with `paramName`. No `credentialRef` variant carries a secret in the url path, so an incoming-webhook url (whose path is the secret) cannot be routed that way: call the service through a token-authenticated connector instead, such as the `slack` connector, whose bot token is supplied to the plugin by host code rather than written in the flow (it is registered by that plugin, not declared as a `connectors:` instance). Otherwise such a url is served with the definition. Only `signingSecret` and a start node's `secret` are kept out of a flow saved through the metadata API: the metadata save door stores each in a write-only, encrypted flow credential store, a read never returns it, and the engine reads it only to verify an inbound post or sign an outbound request. A flow that ships in a package names its inbound hook secret instead of carrying it: the start node's `config.secretRef` holds the name the deployment fills (an environment variable of that name in the open tier, resolved through the same credential resolver as a connector's `auth.credentialRef`), and the engine reads it at every post, so no credential is published with the package. A post that arrives while the name has no value is answered `503`, never verified. The reference is a name, not a credential: it is served as written, it may not sit beside a literal `secret`, and it may not name a setting of the platform: a name in its `OS_` or `OBJECTSTACK_` namespace, or one of the [names without a prefix](/docs/automation/connectors#what-credentialref-resolves-through) it keeps (rule `flow-secret-platform-name`). A packaged flow that carries a literal keeps it in its package source; the literal is withheld when the definition is served, and a credential store row for that flow, where one exists, wins when the engine verifies or signs. `url` and `headers` are stored and served as written.
 </Callout>
 
 #### An inbound hook that verifies its sender's own signature — `config.signature`

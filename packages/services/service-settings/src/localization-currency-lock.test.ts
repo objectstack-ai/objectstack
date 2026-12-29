@@ -21,6 +21,7 @@ import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { SETTINGS_LIVE_STATUS_BANNER_ID, SettingsValidationError } from './settings-service.types.js';
 import {
   CURRENCY_LOCK_COPY,
+  homeCurrencyUnsetSentence,
   EXCHANGE_RATE_OBJECT,
   RECYCLE_BIN_OBJECT,
   readCurrencyHold,
@@ -772,5 +773,47 @@ describe('the lock names its objects in the caller’s language', () => {
     objects.keep(INVOICE);
     const zh = (await call('GET', { 'accept-language': 'zh-CN' })).body.data.manifest.specifiers[0];
     expect(zh.bannerText).toContain('1 个对象（Invoice）');
+  });
+});
+
+describe('the refusal of an amount with no default currency, in the 11 languages of the lock copy (objectstack#46460)', () => {
+  const LOCALES = Object.keys(CURRENCY_LOCK_COPY) as Array<keyof typeof CURRENCY_LOCK_COPY>;
+
+  it('every language says it in its own words and names the path by its own labels', () => {
+    expect(LOCALES).toHaveLength(11);
+    const english = homeCurrencyUnsetSentence('en', undefined);
+    expect(english).toContain('Setup → Company Settings → Language & Region → Default currency');
+    expect(english).toContain('was not saved');
+    for (const locale of LOCALES) {
+      const sentence = homeCurrencyUnsetSentence(locale, undefined);
+      expect(sentence, locale).toContain(CURRENCY_LOCK_COPY[locale].settingPath);
+      expect(sentence, locale).not.toContain('${');
+      if (locale !== 'en') expect(sentence, locale).not.toBe(english);
+    }
+    expect(new Set(LOCALES.map((locale) => homeCurrencyUnsetSentence(locale, undefined))).size).toBe(11);
+  });
+
+  it('a setting that holds something other than a currency code is quoted, in every language', () => {
+    for (const locale of LOCALES) {
+      const sentence = homeCurrencyUnsetSentence(locale, 'dollars');
+      expect(sentence, locale).toContain('dollars');
+      expect(sentence, locale).toContain(CURRENCY_LOCK_COPY[locale].settingPath);
+      expect(sentence, locale).not.toBe(homeCurrencyUnsetSentence(locale, undefined));
+    }
+  });
+
+  it('a language is matched as the lock copy matches it, and an unknown or absent one reads English', () => {
+    const english = homeCurrencyUnsetSentence('en', undefined);
+    expect(homeCurrencyUnsetSentence('de-AT', undefined)).toBe(homeCurrencyUnsetSentence('de', undefined));
+    expect(homeCurrencyUnsetSentence('pt', undefined)).toBe(homeCurrencyUnsetSentence('pt-BR', undefined));
+    expect(homeCurrencyUnsetSentence('zh-TW', undefined)).toBe(homeCurrencyUnsetSentence('zh-Hant', undefined));
+    expect(homeCurrencyUnsetSentence('zh', undefined)).toBe(homeCurrencyUnsetSentence('zh-CN', undefined));
+    expect(homeCurrencyUnsetSentence('sw', undefined)).toBe(english);
+    expect(homeCurrencyUnsetSentence(undefined, undefined)).toBe(english);
+  });
+
+  it('the Arabic path is written right to left, with the arrow pointing left', () => {
+    expect(CURRENCY_LOCK_COPY.ar.settingPath.split(' ← ')).toHaveLength(4);
+    expect(CURRENCY_LOCK_COPY.ar.settingPath).not.toContain('→');
   });
 });

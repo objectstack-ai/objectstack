@@ -93,7 +93,7 @@ export default class Pull extends Command {
     for (const change of changes) console.log(`    ${change[0]!.toUpperCase()}${change.slice(1)}`);
   }
 
-  private close({ id, packageDir, projectRoot, server }: SyncSession, { changes, unpulled, notes, conflicts }: PullResult): boolean {
+  private close({ id, packageDir, projectRoot, server }: SyncSession, { changes, unpulled, notes, conflicts, unpushed }: PullResult): boolean {
     for (const note of notes) printWarning(`${note[0]!.toUpperCase()}${note.slice(1)}`);
     if (unpulled.length > 0) {
       printWarning('Not pulled, and still only on the server:');
@@ -103,15 +103,34 @@ export default class Pull extends Command {
       }
     }
     if (conflicts.length > 0) {
-      printWarning('Changed on both sides. Open each file, keep one side, and delete the marker lines:');
-      for (const file of conflicts) console.log(`    packages/${id}/${file}`);
-      return false;
+      printWarning('Changed on both sides. Between the marks each file holds both versions of a place. Put them together so that it says what both sides changed, then delete the marker lines:');
+      for (const { file, here, there } of conflicts) {
+        console.log(`    packages/${id}/${file}`);
+        lines('changed in these files:', here);
+        lines('changed on the server:', there);
+      }
     }
-    if (unpulled.length > 0) return false;
-    printSuccess(changes.length === 0 ? `packages/${id} already holds everything on ${server.url}` : `packages/${id} now holds the changes made on ${server.url}`);
+    if (unpushed.length > 0) {
+      printInfo(`Not on ${server.url}: here these files say something else, and a push sends it:`);
+      for (const { what, differences } of unpushed) lines(what, differences, '    ');
+      console.log('    If you did not change these here, the files are an older version, for example of another git branch: a push would undo what the server has. `os pull --replace` takes the server\'s side.');
+    }
+    if (conflicts.length > 0 || unpulled.length > 0) return false;
+    if (changes.length > 0) printSuccess(`packages/${id} now holds the changes made on ${server.url}`);
+    else if (unpushed.length > 0) printSuccess(`Nothing new on ${server.url} since the last sync`);
+    else printSuccess(`packages/${id} already holds everything on ${server.url}`);
     return true;
   }
 }
+
+/** A heading with some lines under it, a few at most. */
+function lines(heading: string, under: readonly string[], indent = '      '): void {
+  console.log(`${indent}${heading}`);
+  for (const line of under.slice(0, MOST_LINES)) console.log(`${indent}  ${line}`);
+  if (under.length > MOST_LINES) console.log(`${indent}  and ${under.length - MOST_LINES} more`);
+}
+
+const MOST_LINES = 12;
 
 function writeFolder({ packageDir, folder }: SyncSession, { files }: PullResult): void {
   for (const [rel, text] of files) {

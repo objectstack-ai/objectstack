@@ -50,7 +50,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           restore: "Wiederherstellen",
           identity_linked: "Identität verknüpft",
           identity_unlinked: "Identität getrennt",
-          purge: "Endgültige Löschung aus dem Papierkorb"
+          purge: "Endgültige Löschung aus dem Papierkorb",
+          download: "Herunterladen"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Datensatz",
         help: "ID des betroffenen Datensatzes"
+      },
+      file_name: {
+        label: "Datei",
+        help: "Name der heruntergeladenen Datei"
       },
       old_value: {
         label: "Alter Wert",
@@ -114,6 +119,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "Keine Datensatzaufrufe protokolliert",
           message: "Die Prüfung von Datensatzaufrufen wird pro Objekt aktiviert. Zeilen erscheinen hier, sobald ein Objekt in die Liste readAudit.objects des Audit-Plugins aufgenommen wird und jemand einen seiner Datensätze öffnet."
+        }
+      },
+      downloads: {
+        label: "Downloads",
+        emptyState: {
+          title: "Noch keine Downloads",
+          message: "Hier erscheint jedes Mal eine Zeile, wenn jemand eine Datei herunterlädt. Das Öffnen einer Datei zur Ansicht fügt keine hinzu."
         }
       },
       config_changes: {

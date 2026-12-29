@@ -26,8 +26,8 @@
  * `allowEdit` gets 403 `PERMISSION_DENIED` on every row unless an
  * app-authored row-level write policy admits it (sharing's
  * `admitsByIdWrite` retracts its refusal for such a row), and otherwise only
- * an administrator can write. `ownership: 'none'` (or `'org'` /
- * `'business_unit'`) is NOT a way out: it withholds `owner_id`, so record
+ * an administrator can write. `ownership: 'none'` (or `'org'`)
+ * is NOT a way out: it withholds `owner_id`, so record
  * sharing abstains, and the floor's `created_by` read refuses the same write
  * (measured: 403 on update and delete).
  *

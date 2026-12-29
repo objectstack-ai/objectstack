@@ -36,8 +36,9 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { AppSwitcher } from '../AppSwitcher';
+import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits';
 import { OpenAppAreasProvider, usePublishOpenAppAreas } from '../OpenAppAreasContext';
-import { rememberArea } from '../areaPages';
+import { readAreaMemory, rememberArea } from '../areaPages';
 import type { OpenAppAreas } from '../appAreas';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 
@@ -49,6 +50,7 @@ const area = (id: string, label: string, objectName: string) => ({
 const ERP = { name: 'erp', label: 'Northwind', active: true, areas: [area('sales', 'Sales', 'order'), area('stock', 'Stock', 'movement')] };
 const SERVICE = { name: 'service', label: 'Customers', active: true, areas: [area('leads', 'Leads', 'lead'), area('tickets', 'Tickets', 'ticket')] };
 
+const showArea = vi.fn();
 const OPEN: OpenAppAreas = {
   app: ERP,
   appKey: 'erp',
@@ -56,7 +58,7 @@ const OPEN: OpenAppAreas = {
   areas: ERP.areas,
   gates: { can: () => true, evaluateVisibility: () => true, hasActionHandler: true },
   activeAreaId: 'sales',
-  showArea: () => {},
+  showArea,
 };
 function Publish() {
   usePublishOpenAppAreas(OPEN);
@@ -71,9 +73,9 @@ function PathProbe() {
   return null;
 }
 const onAppChange = vi.fn();
-const draw = () =>
+const draw = (path = '/apps/erp') =>
   render(
-    <MemoryRouter initialEntries={['/apps/erp']}>
+    <MemoryRouter initialEntries={[path]}>
       <OpenAppAreasProvider>
         <Publish />
         <PathProbe />
@@ -89,6 +91,7 @@ beforeEach(() => {
   apps = [ERP, SERVICE];
   localStorage.clear();
   onAppChange.mockReset();
+  showArea.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -97,28 +100,59 @@ afterEach(() => {
 });
 
 describe("a phone's app switcher over apps with areas (objectstack#46242)", () => {
-  it('names the area, lists the open app areas, and closes on a pick', async () => {
+  it('shows the area name alone and keeps the app in the accessible name (objectstack#46639)', () => {
     draw();
-    expect(pill()).toHaveTextContent('Northwind/Sales');
+    expect(screen.getByTestId('app-switcher-phone-name')).toHaveTextContent(/^Sales$/);
+    expect(pill()).toHaveAccessibleName('Northwind / Sales');
+  });
+
+  it('on the menu page a pick shows the area there, and closes', async () => {
+    draw();
     fireEvent.click(pill());
     expect(inSheet('Sales')).toHaveAttribute('aria-current', 'true');
     expect(within(sheet()).queryByRole('button', { name: 'Tickets' })).not.toBeInTheDocument();
     await act(async () => void fireEvent.click(inSheet('Stock')));
-    expect(page.path).toBe('/apps/erp/movement');
+    expect(showArea).toHaveBeenCalledWith('stock');
+    expect(page.path).toBe('/apps/erp');
     expect(screen.queryByTestId('app-switcher-sheet')).not.toBeInTheDocument();
   });
 
-  it("opens another app's areas from its arrow, and the area last used from its row", async () => {
+  it('from another page a pick opens the app on its menu page, in that area', async () => {
+    draw('/apps/erp/inbox');
+    fireEvent.click(pill());
+    await act(async () => void fireEvent.click(inSheet('Stock')));
+    expect(page.path).toBe('/apps/erp');
+    expect(readAreaMemory({ userId: null, orgId: null }, 'erp').last).toBe('stock');
+  });
+
+  it('asks before a pick leaves unsaved edits, and stays when the answer is no (objectstack#46639)', async () => {
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    function Edits() {
+      useRegisterUnsavedEdits(true, 'Leave?');
+      return null;
+    }
+    render(<Edits />);
+    draw('/apps/erp/order/new');
+    fireEvent.click(pill());
+    await act(async () => void fireEvent.click(inSheet('Stock')));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(page.path).toBe('/apps/erp/order/new');
+    expect(readAreaMemory({ userId: null, orgId: null }, 'erp').last).not.toBe('stock');
+  });
+
+  it("opens another app's areas from its arrow, and the app's menu page from its row", async () => {
     draw();
     fireEvent.click(pill());
     expect(inSheet('Areas of Customers')).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(inSheet('Areas of Customers'));
     expect(inSheet('Areas of Customers')).toHaveAttribute('aria-expanded', 'true');
     expect(inSheet('Tickets')).toBeInTheDocument();
-    rememberArea({ userId: null, orgId: null }, 'service', 'tickets', null);
+    rememberArea({ userId: null, orgId: null }, 'service', 'tickets', '/ticket');
     await act(async () => void fireEvent.click(inSheet('Customers')));
-    expect(page.path).toBe('/apps/service/ticket');
-    expect(onAppChange).not.toHaveBeenCalled();
+    expect(onAppChange).toHaveBeenCalledWith('service');
+    // The menu page reads the area last used; the page last open in it stays remembered.
+    expect(readAreaMemory({ userId: null, orgId: null }, 'service')).toEqual({ last: 'tickets', pages: { tickets: '/ticket' } });
   });
 
   it('keeps the switcher for the only app when it has areas, though the host hides it', async () => {

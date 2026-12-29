@@ -2641,6 +2641,13 @@ const zhHant = {
       envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
       inUseLockBadge: '使用中，已鎖定',
       inUseLockNote: '此值被哪些內容使用、何時可以再修改，見本頁頂部的說明。',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} 是按你的語言給出的建議，還沒有儲存。預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyUnsetNote: '預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyChangeableNote: '在錄入匯率或帶換算金額的記錄之前，預設貨幣還可以改。錄入之後就不能再改。',
+      currencySuggestedConfirm: '確認使用 {{currency}}',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
@@ -2682,7 +2689,7 @@ const zhHant = {
     },
     firstRunChecklist: {
       title: '完成初始設定',
-      description: '同事開始使用之前，先設定好這幾項。每一項之後都可以在系統設定中修改。',
+      description: '同事開始使用之前，先設定好這幾項。除預設貨幣外，每一項之後都可以在系統設定中修改。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隱藏清單',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2705,7 +2712,7 @@ const zhHant = {
         nameRequired: '請填寫組織名稱。',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '現在用的是系統預設名“{{name}}”，請填你們自己的名字。',
-        prefilled: '尚未設定的項已按你的瀏覽器給出建議。點“儲存”之前不會儲存任何內容。',
+        prefilled: '尚未設定的項已按你的語言和瀏覽器給出建議。點“儲存”之前不會儲存任何內容。',
         save: '儲存',
         saved: '組織基本資訊已儲存',
       },
@@ -3227,7 +3234,7 @@ const zhHant = {
     },
     moveCompany: {
       title: '轉到其他公司',
-      access: '改的是記錄歸哪家公司。記錄範圍是「本公司」的人，之後按新的公司算；其他人不受影響。',
+      access: '改的是記錄歸哪家公司。凡是權限設為「本公司」的地方，之後按新的公司算；按公司判斷的共享規則和行級規則也一樣。其他訪問權限不變。',
       selected: '已選 {{count}} 條記錄。',
       selected_one: '已選 {{count}} 條記錄。',
       selected_other: '已選 {{count}} 條記錄。',

@@ -77,7 +77,7 @@ describe('[ADR-0117] the registry and the owning company', () => {
   });
 
   describe("[ADR-0120, note of 2026-12-27] unique: 'company'", () => {
-    const STOCK: Body = { name: 'stock', label: 'Stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' } } };
+    const STOCK: Body = { name: 'stock', label: 'Stock', ownership: 'org', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' } } };
     const number = (unique: unknown) => ({ erp_ref: { type: 'text', label: 'ERP number', unique } });
     let error: ReturnType<typeof vi.spyOn>;
     beforeEach(() => { error = vi.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -98,6 +98,11 @@ describe('[ADR-0117] the registry and the owning company', () => {
         name: 'ObjectCompanyUniqueRefusedError', code: 'INVALID_METADATA', status: 422, message: expect.stringContaining(named),
       }));
       expect(served('stock')).toBeUndefined();
+    });
+
+    it('counts a stored body that still says ownership \'business_unit\' as an object without one', () => {
+      expect(() => own({ ...STOCK, ownership: 'business_unit', fields: number('company') }))
+        .toThrow(expect.objectContaining({ name: 'ObjectCompanyUniqueRefusedError', message: expect.stringContaining('field `erp_ref`') }));
     });
 
     it('does not build an extension\'s on an object without one, and names it once at error, whichever registers first', () => {

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -687,7 +687,7 @@ ComponentRegistry.register('object-master-detail-form', MasterDetailFormRenderer
     { name: 'showSubmit', type: 'boolean' },
     { name: 'initialValues', type: 'object', description: 'Values to prefill on the PARENT record in `create` mode.' },
     { name: 'initialData', type: 'object', description: 'Alternate spelling of `initialValues` the renderer also reads: the `parentSchema` memo carries both keys onto the parent form, which merges them PER MEMBER with this one winning. Prefer `initialValues` in new schemas.' },
-    { name: 'taxRateField', type: 'string', description: 'Name of the field ON THE CHILD object that holds each line’s tax rate. Feeds the line-items totals row; leave unset when the detail rows carry no tax.' },
+    { name: 'taxRateField', type: 'string', description: 'Name of the field ON THE PARENT object that holds the tax rate, in percent. Defaults to `tax_rate`. Where the parent form has that field and a detail names an `amountField`, Subtotal, Tax and Total stand under the lines, once for each currency the lines hold.' },
   ],
 });
 

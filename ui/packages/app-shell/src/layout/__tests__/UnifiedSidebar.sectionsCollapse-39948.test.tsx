@@ -127,6 +127,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';

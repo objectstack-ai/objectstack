@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -267,7 +267,7 @@ describe('FilePreviewDialog — the refusal is the download\'s refusal (objectst
     renderDialog({ files: [{ name: 'a.png', mimeType: 'image/png', url: '/api/v1/storage/files/f1' }], fetchImpl });
     expect(await viewOf()).toBe('error');
     expect(screen.getByRole('alert')).toHaveTextContent('You do not have access to this file.');
-    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/storage/files/f1', expect.objectContaining({ redirect: 'manual' }));
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/storage/files/f1?purpose=view', expect.objectContaining({ redirect: 'manual' }));
     expect(screen.getByTestId('file-preview-dialog').querySelector('img')).toBeNull();
   });
 
@@ -275,7 +275,7 @@ describe('FilePreviewDialog — the refusal is the download\'s refusal (objectst
     const fetchImpl = vi.fn(async () => REDIRECT);
     renderDialog({ files: [{ name: 'a.png', mimeType: 'image/png', url: '/api/v1/storage/files/f1' }], fetchImpl });
     expect(await viewOf()).toBe('image');
-    expect((screen.getByRole('img', { name: 'a.png' }) as HTMLImageElement).getAttribute('src')).toBe('/api/v1/storage/files/f1');
+    expect((screen.getByRole('img', { name: 'a.png' }) as HTMLImageElement).getAttribute('src')).toBe('/api/v1/storage/files/f1?purpose=view');
   });
 
   it('a 403 on the text read is the same refusal', async () => {
@@ -379,7 +379,7 @@ describe('FileValueAffordance — a file field opens the preview (objectstack#36
     expect(link.getAttribute('href')).toBe('/api/v1/storage/files/f9');
     fireEvent.click(link);
     expect(await viewOf()).toBe('pdf');
-    expect(frameOf()?.getAttribute('src')).toBe('/api/v1/storage/files/f9');
+    expect(frameOf()?.getAttribute('src')).toBe('/api/v1/storage/files/f9?purpose=view');
     expect(rowClick).not.toHaveBeenCalled();
     // A click inside the dialog does not reach the row behind it either.
     fireEvent.click(screen.getAllByRole('button', { name: 'Download' })[0]!);

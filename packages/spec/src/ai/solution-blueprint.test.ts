@@ -243,7 +243,10 @@ describe('SolutionBlueprintSchema', () => {
     // so a propose-stage "this is personal data → private" was silently replaced
     // by the default (public_read_write) — the most expensive silence on the
     // privacy axis. Cloud's `objectBody` cast-read picks the key up from here.
-    const owds = ['private', 'public_read', 'public_read_write', 'controlled_by_parent'] as const;
+    const owds = [
+      'private', 'company_read', 'company_read_write', 'public_read', 'public_read_company_write', 'public_read_write',
+      'controlled_by_parent',
+    ] as const;
     for (const owd of owds) {
       const parsed = SolutionBlueprintSchema.parse({
         summary: 'hr',
@@ -281,7 +284,7 @@ describe('SolutionBlueprintSchema', () => {
   });
 
   it('rejects a non-canonical sharingModel value (legacy aliases are not part of the vocabulary)', () => {
-    // ADR-0090 D4: canonical four only. A legacy alias must fail loudly here,
+    // ADR-0090 D4: the canonical values only. A legacy alias must fail loudly here,
     // not be carried through to fail (or worse, pass) at publish time.
     const result = SolutionBlueprintSchema.safeParse({
       summary: 's',

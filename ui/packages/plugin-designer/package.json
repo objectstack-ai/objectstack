@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-designer",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Visual designer plugin for ObjectUI with page, data model, process, and report designers.",
   "main": "dist/index.umd.cjs",
   "module": "dist/index.js",
@@ -23,7 +23,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "vite build",

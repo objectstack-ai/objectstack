@@ -523,6 +523,35 @@ require, tightens them to `NOT NULL` when you run it.
    `⚠ Confirmation required. Re-run with --yes to apply …`; 18.0.0 still exits
    `0` there, and from 18.1.0 it exits `1`.
 
+**Going back to 17.x after a refused start.** Before 19.1, step 1
+run with `--apply`, `os migrate meta --stored --apply` and the refused start in
+step 2 could each add two unique indexes to `sys_metadata_history` that 17.x's
+own numbering breaks. Back on 17.x, saving some customizations then answers
+`409 UNIQUE_VIOLATION`: environment-wide items such as objects, and items of a
+second organization. From 19.1 none of these adds them. `os migrate apply` run
+before the ceremony still does, because its plan lists them. On a database that
+already has them, take a backup, stop the server and drop the two:
+
+```sql
+-- PostgreSQL
+ALTER TABLE sys_metadata_history
+  DROP CONSTRAINT IF EXISTS uniq_sys_metadata_history_event_seq,
+  DROP CONSTRAINT IF EXISTS uniq_sys_metadata_history_type_name_version;
+DROP INDEX IF EXISTS uniq_sys_metadata_history_event_seq, uniq_sys_metadata_history_type_name_version;
+
+-- MySQL
+DROP INDEX uniq_sys_metadata_history_event_seq ON sys_metadata_history;
+DROP INDEX uniq_sys_metadata_history_type_name_version ON sys_metadata_history;
+
+-- SQLite
+DROP INDEX IF EXISTS uniq_sys_metadata_history_event_seq;
+DROP INDEX IF EXISTS uniq_sys_metadata_history_type_name_version;
+```
+
+17.x does not use them, and no row changes. When you upgrade later, the first
+start after the ceremony builds both again. Do not drop them on a database that
+has finished the upgrade: the new release relies on them there.
+
 Each step's measured output, from a walk of a 17.7.0 app to 18.0.0, is in
 [the 18.0.0 upgrade checklist, step 2](/docs/releases/v18/18-0#2-upgrade-the-database).
 

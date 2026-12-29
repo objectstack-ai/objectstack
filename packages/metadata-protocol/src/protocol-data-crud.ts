@@ -22,7 +22,7 @@
  * not move.
  */
 
-import { recordNotFoundError, defineOwnColumn } from '@objectstack/core';
+import { askedByAWrite, recordNotFoundError, defineOwnColumn } from '@objectstack/core';
 import { staleSummaryRefusalOrThrow, withEarnedAnswer } from '@objectstack/types';
 import type { SummaryRecomputeRefusal } from '@objectstack/types';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
@@ -1094,10 +1094,13 @@ export class ProtocolDataCrudFacet {
         // insert below takes the stored form only — an expanded object is
         // refused by the media value-shape check — and a copied id then
         // follows the same field-reference rule an `overrides` id does.
-        const source = await host.engine.findOne(
+        //
+        // Asked on behalf of the copy (`askedByAWrite`): a read granted for
+        // reading alone gives no source.
+        const source = await askedByAWrite(() => host.engine.findOne(
             request.object,
             { where: { id: request.id }, context: { ...(ctx ?? {}), [RAW_FILE_VALUES_CONTEXT_KEY]: true } },
-        );
+        ));
         if (!source) throw recordNotFoundError(request.object, request.id, ctx);
 
         // Copy the source, then strip the columns the engine owns so the insert

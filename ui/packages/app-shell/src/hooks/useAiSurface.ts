@@ -2,7 +2,7 @@
  * useAiSurfaceEnabled
  *
  * Single source of truth for "should the in-UI AI surface be shown — for THIS
- * user, on this deployment?". The console ships under MIT and is edition- and
+ * user, on this deployment?". The console ships under Apache-2.0 and is edition- and
  * seat-agnostic at build time; it decides purely at runtime from what the
  * server reports — no `VITE_EDITION` flag, no tree-shake.
  *

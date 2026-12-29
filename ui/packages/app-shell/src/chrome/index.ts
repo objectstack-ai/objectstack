@@ -7,6 +7,7 @@ export { RouteFader } from './RouteFader.js';
 export { RedirectWithSplash, type RedirectWithSplashProps } from './RedirectWithSplash.js';
 export { ErrorBoundary } from './ErrorBoundary.js';
 export { LoadingScreen } from './LoadingScreen.js';
+export { ObjectOsMark, type ObjectOsMarkProps } from './ObjectOsMark.js';
 export { ThemeProvider, useTheme } from './ThemeProvider.js';
 export { toastWithUndo, type ToastWithUndoOptions } from './toast-helpers.js';
 export { presentNotificationToast } from './notificationToast.js';

@@ -2,7 +2,7 @@
   "name": "object-ui-monorepo",
   "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://objectstack.ai/docs/frontend",
   "packageManager": "pnpm@10.31.0",
   "engines": {

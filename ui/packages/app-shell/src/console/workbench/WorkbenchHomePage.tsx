@@ -11,8 +11,9 @@
  * the workbench's block registry (`workbenchHomeBlocks.tsx`). The default
  * page draws, top to bottom: the greeting and the line summing up what is
  * waiting; the ask-AI slot; the app Dock below the desktop-home width (one
- * untitled row of product apps, then 「All apps」; on a phone a four-by-two grid
- * right under the greeting, objectstack#39886; a desktop lists the apps in the
+ * untitled row of product apps, then 「All apps」; on a phone a four-by-two grid,
+ * objectstack#39886, with the workbench's menu entries under it,
+ * objectstack#46639; a desktop lists the apps in the
  * home's left menu, objectstack#46560); then one column, the full width of the page: 「Today」
  * (approvals, notifications), 「Recent」 on a phone
  * (objectstack#39948), the 「Add app」 start wizard (objectstack#39874), the
@@ -69,6 +70,7 @@ import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
 import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
 import { CustomizeHomeButton } from './CustomizeHomeButton.js';
+import { HomeMenuBlock } from './HomeMenuBlock.js';
 import {
   workbenchHomeBlock,
   workbenchHomeHasTasks,
@@ -152,7 +154,8 @@ export function WorkbenchHomePage() {
     return <RouteMetadataSkeleton kind="workbench-home" testId="workbench-home-loading" />;
   }
 
-  if (!page) {
+  // A phone's home draws the apps and the menu even so: there is no other way to them there.
+  if (!page && !phone) {
     return (
       <div className="h-full flex items-center justify-center p-8" data-testid="workbench-home-page-missing">
         <Empty>
@@ -260,6 +263,7 @@ export function WorkbenchHomePage() {
  * (fail closed, as `SchemaRenderer` gates a page component).
  */
 function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntry; data: WorkbenchHomeData }) {
+  if (entry.menu) return <HomeMenuBlock />;
   if (entry.node) return <WorkbenchHomePageComponent node={entry.node} />;
   return <WorkbenchBlock entry={entry} data={data} />;
 }

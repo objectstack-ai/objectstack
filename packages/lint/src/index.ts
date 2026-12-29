@@ -562,13 +562,15 @@ export type { OrgAxisFinding, OrgAxisSeverity } from './validate-org-axis-red-li
 // `condition` is read ONLY through `compileCelToFilter`, and the `object`
 // decides whether `assertNotInertGrant` would refuse the grant outright — so
 // the lint calls the same compiler and mirrors the same verdict function,
-// rather than modelling either consumer.
+// rather than modelling either consumer. The field a `sharedWith` with `expandAs`
+// names is judged by the verdict the sharing service itself asks (ADR-0172).
 export {
   validateSharingRuleEnforceability,
   SHARING_RULE_UNLOWERABLE_CONDITION,
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_UNIT_FIELD_INVALID,
   SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 export type {
@@ -1505,6 +1507,18 @@ export { isCredentialShapedLiteral } from './credential-literal.js';
 // The same predicate over a declarative connector's four header/env maps.
 export { lintConnectorCredentialLiterals, CONNECTOR_CREDENTIAL_LITERAL } from './lint-connector-credential-literals.js';
 export type { ConnectorCredentialLiteralFinding } from './lint-connector-credential-literals.js';
+// A connector's credential reference, or an api flow's secret reference, that is
+// the name of a platform setting.
+export {
+  validateConnectorCredentialNames,
+  validateFlowSecretNames,
+  connectorPlatformCredentialNameSites,
+  flowPlatformSecretNameSites,
+  CONNECTOR_CREDENTIAL_PLATFORM_NAME,
+  FLOW_SECRET_PLATFORM_NAME,
+  type PlatformCredentialNameFinding,
+  type PlatformCredentialNameSite,
+} from './validate-connector-credential-names.js';
 
 export { lintLivenessProperties } from './lint-liveness-properties.js';
 // #11624 — the ledger's warn set, as a decision procedure. `os lint` runs the

@@ -1,6 +1,6 @@
 /**
  * ObjectUI – Copyright (c) 2024-present ObjectStack Inc.
- * Licensed under MIT.
+ * Licensed under the Apache-2.0 license.
  */
 
 /** Rows put back together as documents, for what the wizard shows (objectstack#44963). */

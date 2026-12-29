@@ -1347,16 +1347,27 @@ function fetchBoundedBy(timeoutMs: number): typeof globalThis.fetch {
  * `Promise.race` keeps a handler on it, so a late rejection is observed rather
  * than unhandled.
  */
-async function boundedBy<T>(operation: Promise<T>, timeoutMs: number, what: string): Promise<T> {
+async function boundedBy<T>(operation: Promise<T>, timeoutMs: number, what: string, error = remoteOperationTimedOut(what, timeoutMs)): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(remoteOperationTimedOut(what, timeoutMs)), timeoutMs);
+    timer = setTimeout(() => reject(error), timeoutMs);
   });
   try {
     return await Promise.race([operation, deadline]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How long a remote `connect()` waits for its answer when `timeout` is not set: the SQL dialects' connect bound. */
+const REMOTE_CONNECT_TIMEOUT_MS = 10_000;
+
+function connectBound<T>(question: Promise<T>): Promise<T> {
+  const error = Object.assign(new Error(`The remote database did not answer within ${REMOTE_CONNECT_TIMEOUT_MS} ms.`), {
+    code: StandardErrorCode.enum.TIMEOUT,
+    status: 504,
+  });
+  return boundedBy(question, REMOTE_CONNECT_TIMEOUT_MS, 'remote connect', error);
 }
 
 /** The configured window, or `undefined` for "no bound" — `0` and unset alike. */
@@ -1448,6 +1459,19 @@ function refuseWebSocketTimeout(url: string, timeoutMs: number): never {
   err.code = StandardErrorCode.enum.VALIDATION_ERROR;
   err.status = 400;
   throw err;
+}
+
+/**
+ * [#46597] `fetch` answers every network failure "fetch failed" and keeps what
+ * happened on its `cause`. A refused `connect()` is read by an administrator
+ * through its message alone, so the cause is written there. Any other error
+ * is returned as it is.
+ */
+function withNetworkCause(error: unknown): unknown {
+  if (!(error instanceof Error) || error.message !== 'fetch failed') return error;
+  const cause = (error as { cause?: { message?: string; code?: string } }).cause;
+  const text = cause?.message || cause?.code;
+  return text ? Object.assign(new Error(`fetch failed: ${text}`), { cause: error, ...(cause?.code ? { code: cause.code } : {}) }) : error;
 }
 
 /**
@@ -2619,6 +2643,14 @@ export class TursoDriver extends SqlDriver {
     if (this.isRemote) {
       // Remote mode: initialize @libsql/client only
       this.remoteTransport!.setClient(await this.remoteClientForTransport());
+      // [#46597] Creating the client sends nothing, so the database is asked here.
+      try {
+        const question = this.remoteTransport!.execute('SELECT 1');
+        // A `timeout` bounds the request itself. With none, connecting is still bounded.
+        await (timeoutWindow(this.tursoConfig) === undefined ? connectBound(question) : question);
+      } catch (error) {
+        throw withNetworkCause(error);
+      }
       await this.lookForWriteReceipts();
       return;
     }

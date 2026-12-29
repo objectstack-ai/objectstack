@@ -1356,4 +1356,4 @@ props document of the `object-grid` element (objectui#4650).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

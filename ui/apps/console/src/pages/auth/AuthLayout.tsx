@@ -16,9 +16,9 @@
  * wordmark above the card (server-driven product name, default "ObjectOS",
  * so operators can rebrand), and the form itself rendered by each page.
  *
- * One accent (objectui#12600): the brand tile and the glow take the theme's
- * `--primary`, the same token the form's button and links use, so the page
- * never shows a second hue beside the console's own. Tailwind utilities and
+ * One accent (objectui#12600): the glow takes the theme's `--primary`, the same
+ * token the form's button and links use, so the page never shows a second hue
+ * beside the console's own but the product mark's (`ObjectOsMark`). Tailwind utilities and
  * theme tokens only — no palette colour is named here.
  *
  * A small host pill is still shown when the page renders on what looks like a
@@ -40,6 +40,7 @@ import {
   getLogoUrl,
   getServedBrandColor,
   isDefaultProductName,
+  ObjectOsMark,
 } from '@object-ui/app-shell';
 
 /**
@@ -84,14 +85,14 @@ function currentHost(): string | null {
 }
 
 /**
- * Restrained brand mark shown above the auth card — a layered "stack" glyph
- * on a 36 px `--primary` tile plus the product wordmark (18 px / 600).
+ * Restrained brand mark shown above the auth card — the product's own mark at
+ * 36 px plus the product wordmark (18 px / 600).
  *
- * An uploaded logo replaces the glyph tile and is drawn at the same 36 px
+ * An uploaded logo replaces the mark and is drawn at the same 36 px
  * height with its width following its own aspect ratio, up to 160 px: a square
  * logo stays a 36 px square, a 4:1 wordmark comes out 144 × 36 instead of a
- * thin strip squeezed into the square. The logo brings its own colours, so it
- * sits on no `--primary` chip and carries no padding.
+ * thin strip squeezed into the square. The logo brings its own colours and
+ * carries no padding.
  *
  * The product name is server-driven (runtime-config `branding.productName`,
  * default "ObjectOS") so downstream operators can rebrand the auth surface
@@ -112,25 +113,8 @@ function BrandMark() {
           />
         </span>
       ) : (
-        <span
-          data-testid="auth-brand-tile"
-          className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/30"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 2 2 7l10 5 10-5-10-5Z" />
-            <path d="m2 17 10 5 10-5" />
-            <path d="m2 12 10 5 10-5" />
-          </svg>
+        <span data-testid="auth-brand-tile" className="inline-flex size-9 shrink-0">
+          <ObjectOsMark variant="full" className="size-9" />
         </span>
       )}
       <span data-testid="auth-brand-name" className="text-lg font-semibold tracking-tight text-foreground">

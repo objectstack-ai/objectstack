@@ -679,7 +679,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // verdicts (framework#3827). Resolved lazily per call: the service exists
       // by the end of this init(), but the verdicts only appear once boot
       // auto-connect (AppPlugin.start) and any runtime pool writes have run.
-      connectionStates: () => this.connection?.listConnectionStates() ?? [],
+      connectionStates: () => this.connection?.listReportedStates() ?? [],
 
       logger,
     };
@@ -1018,6 +1018,10 @@ export class DatasourceAdminServicePlugin implements Plugin {
         config: input.config,
         secret: input.secret,
         external: input.external,
+        // [#46606] The server half of the rule above. Whatever the draft says,
+        // a probe is a guest: built as `managed`, the SQL driver creates a
+        // PostgreSQL or MySQL database that is not there and the test is green.
+        schemaMode: 'external',
         // [#28633] The draft's TLS block, as the saved datasource's connect
         // hands it over (`toSpec`): a probe without it tested a plain-text
         // connection to a server the save would reach over TLS.

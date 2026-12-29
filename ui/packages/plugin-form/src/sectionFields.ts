@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -47,6 +47,7 @@ import { withHomeAmountSource } from '@object-ui/i18n';
 import { isCreateFormMode, isRequiredInForm } from './schemaDefaults';
 import { findCustomFieldMember } from './customFieldsMerge';
 import { isInlineFieldDef } from './submitTarget';
+import { editKeepsId } from './requiredRecordId';
 
 export interface SectionFieldsContext {
   /** Resolved object schema (`{ fields: { [name]: fieldDef } }`) or null. */
@@ -342,7 +343,8 @@ export function fromObjectSchema(fieldName: string, ctx: SectionFieldsContext): 
     // this repository's packages, never an authoring key. It is drawn disabled
     // rather than `readonly`, which `filterSystemFields` drops before render.
     // `uiReadonly` is the hand lock: the dialog draws the field, never fills it.
-    disabled: ctx.readOnly || ctx.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true,
+    disabled: ctx.readOnly || ctx.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true
+      || editKeepsId(fieldName, ctx.mode, ctx.objectSchema),
     placeholder: field.placeholder,
     // The help line under the control: the spec's `inlineHelpText`, else
     // `description`, through the one read `ObjectForm`'s field builder shares

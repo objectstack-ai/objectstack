@@ -1,5 +1,6 @@
 /*!
- * Sourced from vercel/ai-elements (https://elements.ai-sdk.dev) — MIT.
+ * Sourced from vercel/ai-elements (https://elements.ai-sdk.dev) — Apache-2.0.
+ * Copyright 2023 Vercel, Inc. Modified by ObjectStack Inc.
  * Vendored via the shadcn-style copy-into-source model. Do NOT edit business
  * logic directly; create a wrapper next to the consumer instead. To re-sync,
  * fetch the latest from https://registry.ai-sdk.dev/<name>.json.
