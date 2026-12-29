@@ -7,10 +7,12 @@
  */
 
 import {
+  bucketKeyToCalendarRange,
   canonicalAstOperator,
   DATE_RANGE_PRESET_MACRO_WINDOWS,
   isDateRangePresetName,
   previousWindow,
+  type BucketGranularity,
 } from '@objectstack/spec/browser-safe';
 import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
 
@@ -265,6 +267,10 @@ function yearBefore(now: Date): Date {
 const dayYearBefore = (day: string): string =>
   `${String(Number(day.slice(0, 4)) - 1).padStart(4, '0')}${day.slice(4).replace('-02-29', '-02-28')}`;
 
+/** The same day one calendar year later; 29 February becomes 28. */
+const dayYearAfter = (day: string): string =>
+  `${String(Number(day.slice(0, 4)) + 1).padStart(4, '0')}${day.slice(4).replace('-02-29', '-02-28')}`;
+
 const windowYearBefore = ({ start, end }: DayWindow): DayWindow =>
   ({ start: dayYearBefore(start), end: dayYearBefore(end) });
 
@@ -340,6 +346,72 @@ export function shiftRepeatedPeriod<T = any>(
   return compareTo.kind === 'previousYear'
     ? stepBackYear(filter, repeated, compared, now)
     : stepBack(filter, repeated, now);
+}
+
+/** The calendar position of the bucket a day falls in: one more for each next bucket, whether or not it holds records. */
+function bucketOrdinal(day: string, granularity: BucketGranularity): number {
+  const days = Date.parse(day) / DAY_MS;
+  if (granularity === 'day') return days;
+  // 1970-01-01 was a Thursday, and an ISO week starts on Monday.
+  if (granularity === 'week') return Math.floor((days + 3) / 7);
+  const months = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
+  return Math.floor(months / MONTHS_PER_BUCKET[granularity]);
+}
+
+const MONTHS_PER_BUCKET = { month: 1, quarter: 3, year: 12 } as const;
+
+/** The key of the bucket at a position, as the server spells it: the inverse of {@link bucketOrdinal}. */
+function bucketKeyAtOrdinal(ordinal: number, granularity: BucketGranularity): string {
+  if (granularity === 'day') return dayOf(ordinal * DAY_MS);
+  // Thursday noon UTC is inside that ISO week on every zone's calendar.
+  if (granularity === 'week') return resolvePeriodKeyTokens('{current_iso_week}', new Date((ordinal * 7 + 0.5) * DAY_MS));
+  const months = ordinal * MONTHS_PER_BUCKET[granularity];
+  const year = String(Math.floor(months / 12)).padStart(4, '0');
+  if (granularity === 'year') return year;
+  return granularity === 'quarter' ? `${year}-Q${Math.floor((months % 12) / 3) + 1}`
+    : `${year}-${String((months % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Which date group of the current period each group of the earlier one is drawn
+ * beside, for a chart grouped by the date it compares by. Its groups are keyed by
+ * their own days (`2026-02`), so one matched by its key would stand after the
+ * current ones, as further months on the axis (objectstack#46033).
+ *
+ * The rule is the one the dataset executor lines a dataset chart up by
+ * (`alignedCompareBucketKey` in `dataset-executor.ts`): the n-th bucket of the
+ * earlier window goes with the n-th of the current one, counted on the calendar,
+ * and a year before with the same bucket a year on.
+ *
+ * The answer reads one earlier key: the key it goes with; `undefined` when the
+ * current window has no such bucket (29 January beside February), and the group is
+ * not drawn; `null` for a value that is no date bucket (the group without a date),
+ * which keeps its own. The whole answer is `undefined` when `filter` closes no
+ * compared window on `field`: its groups are the same in both periods.
+ */
+export function comparedBucketPairing(
+  filter: unknown,
+  compareTo: CompareToConfig,
+  field: string,
+  granularity: BucketGranularity,
+  now: Date = new Date(),
+): ((earlierKey: unknown) => string | null | undefined) | undefined {
+  const window = comparedPeriods(filter, now).get(field);
+  const earlier = window && (compareTo.kind === 'previousYear' ? windowYearBefore(window) : previousWindow(window.start, window.end));
+  if (!window || !earlier) return undefined;
+  const first = bucketOrdinal(window.start, granularity);
+  const last = bucketOrdinal(window.end, granularity);
+  const steps = first - bucketOrdinal(earlier.start, granularity);
+  return (earlierKey) => {
+    const day = typeof earlierKey === 'string' ? bucketKeyToCalendarRange(earlierKey, granularity)?.start : undefined;
+    if (day === undefined) return null;
+    // The year after a leap year has no 29 February.
+    if (compareTo.kind === 'previousYear' && granularity === 'day' && day.endsWith('-02-29')) return undefined;
+    const ordinal = compareTo.kind === 'previousYear'
+      ? bucketOrdinal(dayYearAfter(day), granularity)
+      : bucketOrdinal(day, granularity) + steps;
+    return ordinal < first || ordinal > last ? undefined : bucketKeyAtOrdinal(ordinal, granularity);
+  };
 }
 
 /**

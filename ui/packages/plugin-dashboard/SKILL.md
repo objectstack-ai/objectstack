@@ -81,9 +81,11 @@ so the widget's `filter` must date the measure with both ends —
 dashboard's own date-range filter bound to that widget). The renderer lowers
 that window into the dataset query's time dimension for the executor to shift.
 
-A half-open `{ "$gte": … }`, an exclusive `$lt`, or no date condition at all
-leaves nothing to shift, and the widget surfaces the executor's error instead of
-rendering a comparison that silently isn't one. An `object-metric` tile and an
+A half-open `{ "$gte": … }` or an exclusive `$lt` leaves nothing to shift, and
+the widget surfaces the executor's error instead of rendering a comparison that
+silently isn't one. A filter that dates nothing at all is no error: the widget
+asks for no comparison and shows its numbers alone, because a reader brings that
+about by picking All time. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
 comparison (`previousYear` still moves a date macro that stands alone).

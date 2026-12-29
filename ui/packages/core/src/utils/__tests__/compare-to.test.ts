@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   shiftFilterByCompareTo,
   shiftRepeatedPeriod,
+  comparedBucketPairing,
   compareToTrendLabelKey,
   comparePeriodLabelKey,
 } from '../compare-to';
@@ -507,5 +508,51 @@ describe('compare-to on the {current_iso_week} period key', () => {
 
   it('labels the previousPeriod delta as vs previous period', () => {
     expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, filter)).toBe('vsPreviousPeriod');
+  });
+});
+
+// objectstack#46033: the rule the dataset executor lines a dataset chart up by.
+describe('comparedBucketPairing', () => {
+  const now = new Date(2026, 2, 15, 12);
+  const pairs = (window: [string, string], kind: 'previousPeriod' | 'previousYear', granularity: 'day' | 'week' | 'month' | 'quarter' | 'year', keys: unknown[]) => {
+    const pair = comparedBucketPairing({ d: { $gte: window[0], $lte: window[1] } }, { kind }, 'd', granularity, now)!;
+    return keys.map(pair);
+  };
+
+  it.each([
+    ['month', ['2026-03-01', '2026-03-31'], ['2026-02'], ['2026-03']],
+    ['month', ['2026-01-01', '2026-03-31'], ['2025-10', '2025-11', '2025-12'], ['2026-01', '2026-02', '2026-03']],
+    ['quarter', ['2026-01-01', '2026-06-30'], ['2025-Q3', '2025-Q4'], ['2026-Q1', '2026-Q2']],
+    ['year', ['2026-01-01', '2026-12-31'], ['2025'], ['2026']],
+    ['day', ['2026-03-01', '2026-03-31'], ['2026-02-01', '2026-02-28'], ['2026-03-01', '2026-03-28']],
+    // April has no 31st to stand beside.
+    ['day', ['2026-04-01', '2026-04-30'], ['2026-03-30', '2026-03-31'], ['2026-04-30', undefined]],
+    ['day', ['2026-03-03', '2026-03-20'], ['2026-02-13', '2026-03-02'], ['2026-03-03', '2026-03-20']],
+    // March 2026 starts on a Sunday, the last day of W09; February 2026 on a Sunday too, in W05.
+    ['week', ['2026-03-01', '2026-03-31'], ['2026-W05', '2026-W09'], ['2026-W09', '2026-W13']],
+    ['week', ['2026-01-05', '2026-01-11'], ['2026-W01'], ['2026-W02']],
+  ] as const)('previousPeriod by %s, %j: the n-th group goes with the n-th', (granularity, window, earlier, current) => {
+    expect(pairs([...window] as [string, string], 'previousPeriod', granularity, [...earlier])).toEqual([...current]);
+  });
+
+  it.each([
+    ['month', ['2026-01-01', '2026-12-31'], ['2025-01', '2025-12'], ['2026-01', '2026-12']],
+    ['quarter', ['2026-01-01', '2026-12-31'], ['2025-Q4'], ['2026-Q4']],
+    ['week', ['2026-01-01', '2026-12-31'], ['2025-W03'], ['2026-W03']],
+    ['day', ['2025-02-01', '2025-03-31'], ['2024-02-28', '2024-02-29', '2024-03-01'], ['2025-02-28', undefined, '2025-03-01']],
+  ] as const)('previousYear by %s, %j: the same group a year on', (granularity, window, earlier, current) => {
+    expect(pairs([...window] as [string, string], 'previousYear', granularity, [...earlier])).toEqual([...current]);
+  });
+
+  it('answers null for a value that is no date group, which keeps its own key', () => {
+    expect(pairs(['2026-03-01', '2026-03-31'], 'previousPeriod', 'month', [null, '', 'won', '2026-02-01'])).toEqual([null, null, null, null]);
+  });
+
+  it('has no answer for a field the filter closes no compared window on', () => {
+    const filter = { d: { $gte: '{month_start}', $lte: '{month_end}' }, signed_on: { $gte: '2020-01-01' } };
+    const on = (field: string) => comparedBucketPairing(filter, { kind: 'previousPeriod' }, field, 'month', now);
+    expect(on('signed_on')).toBeUndefined();
+    expect(on('created')).toBeUndefined();
+    expect(on('d')!('2026-02')).toBe('2026-03');
   });
 });
