@@ -168,6 +168,15 @@ the object before the change still compares the column as a UUID, in lower case 
 36 characters, so it can miss records without an error. And the answer to a write that the
 database refused can name a field whose value the changed column would store.
 
+**A key that MySQL would change is refused.** Without strict mode, MySQL stores a number out of a
+column's range as the nearest one it holds, and `null` in a `NOT NULL` column as 0. A new row that
+leaves out such a column, where it has no default, holds 0 as well. For a record's own id and for
+a `lookup`, that is another record. Such a write is refused with `400 VALIDATION_FAILED` and the
+field, and nothing is written. Other number fields store what MySQL stores. If a `BEFORE` trigger of
+the remote table fills in the `lookup`, it still does in strict mode. Without strict mode the write
+is refused before the trigger runs: send the value, give the column a default, or make it nullable. A changed column counts without a reconnect: before such a refusal, the
+driver reads the catalog again when its reading is ten seconds old or older.
+
 **A value you write that the remote table refuses is a client error on every database.** A
 duplicate key answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one
 too long for its column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and

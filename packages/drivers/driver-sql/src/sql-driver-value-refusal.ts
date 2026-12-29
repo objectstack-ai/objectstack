@@ -53,6 +53,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { indexedKeyColumns } from './schema-drift.js';
 import { federatedMisfits, type FederatedMisfit } from './sql-driver-federated-value-refusal.js';
 import { rowsByFieldWithoutRemoteColumnRefusal } from './sql-driver-field-mapping.js';
+import { needsWrittenValue } from './sql-driver-federated-key-text.js';
 import { heldColumnTypes } from './sql-driver-instant-order-federated.js';
 import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
@@ -123,6 +124,9 @@ const WHOLE_NUMBER_REASON: Reason = {
 };
 const BOOLEAN_REASON: Reason = { code: 'invalid_boolean', says: 'is not a boolean. Send true, false or null.' };
 const TYPE_REASON: Reason = { code: 'invalid_type', says: 'is not a value its database column can store.' };
+
+const REQUIRED_REASON: Reason = { code: 'required', says: 'is required: its database column takes no null.' };
+const OMITTED_REASON: Reason = { code: 'required', says: 'is required: its database column takes no null and has no default value.' };
 
 /** [#46598] By what {@link federatedMisfits} says of a column's value; a length and a range are worded with their own. */
 const MISFIT_REASONS: Readonly<Record<Exclude<FederatedMisfit, 'length' | 'range'>, Reason>> = {
@@ -362,6 +366,25 @@ export function writeValueRefusal(
         // A boolean on Oracle is a `NUMBER(1)`, so the declared type speaks first there.
         : /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON : MISFIT_REASONS[why],
     ]));
+  }
+
+  // [#45981] The engine reads the column of a refused null, but it cannot tell which
+  // field has a remote name of its own. One that has none keeps the engine's words.
+  if (code === 'ER_BAD_NULL_ERROR') {
+    const column = /Column '([^']+)' cannot be null\s*$/.exec(message)?.[1];
+    if (column === undefined || !written.has(column)) return undefined;
+    const field = fieldOf(column);
+    return field === undefined || field === column ? undefined : refuse([column], REQUIRED_REASON);
+  }
+
+  // [#45981] A column the write left out, which has no value of its own. The sentence is the same
+  // for a trigger's own insert, so it is held against what the catalog said of this table.
+  if (code === 'ER_NO_DEFAULT_FOR_FIELD') {
+    const missing = /Field '([^']+)' doesn't have a default value\s*$/.exec(message)?.[1]?.toLowerCase();
+    const column = Object.keys(shapes).filter((field) => field !== 'id').map((field) => host.remoteColumn(object, field, field))
+      .find((name) => name.toLowerCase() === missing);
+    if (column === undefined || rows.every((row) => row?.[column] !== undefined)) return undefined;
+    return needsWrittenValue((host.getBuilder(object) as Knex.QueryBuilder).client, object, column) ? refuse([column], OMITTED_REASON) : undefined;
   }
 
   // MySQL names the column in every one of its value refusals.

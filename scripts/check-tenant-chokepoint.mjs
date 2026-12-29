@@ -290,6 +290,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-oracle-introspection.ts',
   'packages/drivers/driver-sql/src/sql-driver-mssql-coarse-instant.ts',
   'packages/drivers/driver-sql/src/sql-driver-mssql-introspection.ts',
+  'packages/drivers/driver-sql/src/sql-driver-mysql-stored-key.ts',
   'packages/drivers/driver-sql/src/sql-driver-predicate-emitters.ts',
   'packages/drivers/driver-sql/src/sql-driver-presumed-timestamp.ts',
   'packages/drivers/driver-sql/src/sql-driver-query-plan.ts',

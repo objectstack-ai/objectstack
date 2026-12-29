@@ -182,12 +182,12 @@ export class BulkOperationsFacet {
     });
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, rows, options);
-    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, rows, options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);
     for (const row of rows) {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);
     }
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, rows, options, true);
 
     // #6943. A stale counter costs this path more than it costs `create()`.
     // Each row reserves its own number in its own committed transaction, and
