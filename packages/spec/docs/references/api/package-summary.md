@@ -9,7 +9,8 @@ whole manifest: 605 KB on a hosted tenant, over 4 MB on one with a large
 app. The console's app → Studio entries, the Studio surface, its lists and
 item pages, and the Setup pages that name a package read the package id, its
 name, scope, namespace and version, the server's `writable` verdict, and the
-types a package that restricts them takes (`admittedTypes`). Setup → Installed
+types a package that restricts them takes (`admittedTypes`) or a synced one
+syncs (`syncedTypes`). Setup → Installed
 Apps (#44850) draws its list from the row's `source`, `status`, `enabled`,
 `disableable` and `uninstallable` too, and folds a module under its app by
 the manifest's `type` and `dependencies`. This read answers exactly those, so
@@ -75,7 +76,7 @@ Answer of `GET /api/v1/packages/summary`: the installed-package list slimmed to 
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **packages** | `{ manifest: object; source: Enum<'code' \| 'marketplace' \| 'authored'>; status: Enum<'installed' \| 'disabled' \| 'installing' \| 'upgrading' \| 'uninstalling' \| 'error'>; enabled: boolean; … }[]` | ✅ | Every installed package the full list `GET /api/v1/packages` carries, in its order, each projected onto its id, name, scope, namespace, version, type and dependencies, its source and lifecycle state, the server's writable, disableable and uninstallable verdicts, and the types it takes where it restricts them. Kernel packages included. |
+| **packages** | `{ manifest: object; source: Enum<'code' \| 'marketplace' \| 'authored'>; status: Enum<'installed' \| 'disabled' \| 'installing' \| 'upgrading' \| 'uninstalling' \| 'error'>; enabled: boolean; … }[]` | ✅ | Every installed package the full list `GET /api/v1/packages` carries, in its order, each projected onto its id, name, scope, namespace, version, type and dependencies, its source and lifecycle state, the server's writable, disableable and uninstallable verdicts, the types it takes where it restricts them, and the types it syncs where it is synced with files. Kernel packages included. |
 
 ### Nested Shape: `ListPackageSummariesResponse.packages[number]`
 
@@ -91,6 +92,7 @@ One installed package, projected onto the members the summary read keeps.
 | **disableable** | `boolean` | ✅ | The disable door's verdict for the package: the value the full list serves on the same row, from the predicate `PATCH /packages/:id/disable` enforces. |
 | **uninstallable** | `boolean` | ✅ | The uninstall door's verdict for the package: the value the full list serves on the same row, from the predicate `DELETE /packages/:id` enforces. |
 | **admittedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| …>[]` | optional | The metadata types this package takes, the value the full list serves on the same row: present only on a package that restricts them (the organization customization package). Absent, the package restricts no type. |
+| **syncedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| …>[]` | optional | The metadata types `os pull` and `os push` carry between this package and its files, the value the full list serves on the same row: present only on a syncable package. |
 
 
 ---
@@ -111,6 +113,7 @@ One installed package, projected onto the members the summary read keeps.
 | **disableable** | `boolean` | ✅ | The disable door's verdict for the package: the value the full list serves on the same row, from the predicate `PATCH /packages/:id/disable` enforces. |
 | **uninstallable** | `boolean` | ✅ | The uninstall door's verdict for the package: the value the full list serves on the same row, from the predicate `DELETE /packages/:id` enforces. |
 | **admittedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| 'action' \| 'report' \| 'dataset' \| 'flow' \| 'job' \| 'datasource' \| 'external_catalog' \| 'translation' \| 'api' \| 'email_template' \| 'doc' \| 'book' \| 'permission' \| 'position' \| 'position_extension' \| 'permission_extension' \| 'capability' \| 'sharing_rule' \| 'queue' \| 'assignment_rule' \| 'agent' \| 'tool' \| 'skill' \| 'ai_context' \| 'knowledge_source'>[]` | optional | The metadata types this package takes, the value the full list serves on the same row: present only on a package that restricts them (the organization customization package). Absent, the package restricts no type. |
+| **syncedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| 'action' \| 'report' \| 'dataset' \| 'flow' \| 'job' \| 'datasource' \| 'external_catalog' \| 'translation' \| 'api' \| 'email_template' \| 'doc' \| 'book' \| 'permission' \| 'position' \| 'position_extension' \| 'permission_extension' \| 'capability' \| 'sharing_rule' \| 'queue' \| 'assignment_rule' \| 'agent' \| 'tool' \| 'skill' \| 'ai_context' \| 'knowledge_source'>[]` | optional | The metadata types `os pull` and `os push` carry between this package and its files, the value the full list serves on the same row: present only on a syncable package. |
 
 ### Nested Shape: `PackageSummary.manifest`
 

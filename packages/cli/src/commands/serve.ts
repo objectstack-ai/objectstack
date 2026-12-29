@@ -18,7 +18,7 @@ import { registerInstalledPlugins } from '../utils/installed-plugins-boot.js';
 import { readInternalArtifactPath, readInternalConfigOutputPath } from '../utils/internal-artifact-channel.js';
 import { readAuthSecretFileChannel } from '../utils/internal-auth-secret-channel.js';
 import { readCeremonyConnectionChannel, readCeremonyDatabaseChannel } from '../utils/internal-ceremony-database-channel.js';
-import { readDefaultDatasourceChannel, readProjectDatabaseChannel } from '../utils/internal-default-datasource-channel.js';
+import { readDefaultDatasourceChannel, readDefaultDatasourceDeclared, readProjectDatabaseChannel } from '../utils/internal-default-datasource-channel.js';
 import { compileForDevBoot, devCompilesAtBoot } from '../utils/dev-compile-at-boot.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
 // The precedence's last rung — whether the cwd config takes part — decided by
@@ -3041,6 +3041,7 @@ export default class Serve extends Command {
             databaseUrlDatasource: readDefaultDatasourceChannel(process.env),
             // [#46604] …and one the project resolved is no operator's choice.
             databaseUrlFromProject: readProjectDatabaseChannel(process.env),
+            databaseUrlDeclared: readDefaultDatasourceDeclared(process.env),
             // #8368: the already-fetched, already-verified LOCAL copy. Passing
             // it explicitly (rather than re-deriving from the environment) is
             // what stops the loader from fetching the URL a second time — a pin
@@ -3091,6 +3092,7 @@ export default class Serve extends Command {
               ? undefined
               : readDefaultDatasourceChannel(process.env),
             databaseUrlFromProject: !config.standalone?.databaseUrl && readProjectDatabaseChannel(process.env),
+            databaseUrlDeclared: config.standalone?.databaseUrl ? undefined : readDefaultDatasourceDeclared(process.env),
           };
           const bootResult = await createStandaloneStack(standaloneInput);
           // #21733 — the `default` database the stack just declared, resolved
@@ -3717,6 +3719,7 @@ export default class Serve extends Command {
                  ...(credentialDatasource ? { credentialDatasource } : {}),
                  // [#46604] An operator's URL wins over the stack's declared default.
                  ...(databaseUrl && !readProjectDatabaseChannel(process.env) ? { operatorNamedUrl: databaseUrl } : {}),
+                 declared: readDefaultDatasourceDeclared(process.env),
                },
              ));
              trackPlugin(resolution.trackName);

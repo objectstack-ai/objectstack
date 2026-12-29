@@ -1145,6 +1145,8 @@ export async function bootSchemaStack(
     databaseUrlDatasource?: string;
     /** [#46604] `databaseUrl` was resolved from the project (`StandaloneStackConfig.databaseUrlFromProject`); same one caller. */
     databaseUrlFromProject?: boolean;
+    /** `StandaloneStackConfig.databaseUrlDeclared`, passed by the same one boot. */
+    databaseUrlDeclared?: string;
     /**
      * Service plugins to register after the data stack (driver/metadata/
      * objectql/app) and before start — e.g. `os migrate files-to-references`
@@ -1414,6 +1416,7 @@ export async function bootSchemaStack(
     ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
     ...(opts.databaseUrlDatasource ? { databaseUrlDatasource: opts.databaseUrlDatasource } : {}),
     ...(opts.databaseUrlFromProject ? { databaseUrlFromProject: true } : {}),
+    ...(opts.databaseUrlDeclared ? { databaseUrlDeclared: opts.databaseUrlDeclared } : {}),
   };
   const resolvedDatabase = resolveStandaloneDatabase(databaseInput);
 
