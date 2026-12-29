@@ -129,3 +129,147 @@ describe('the share-link field shape', () => {
     expect(shareLinkOwnerOf({ created_by: null })).toBeNull();
   });
 });
+
+// A stored home amount (`currencyConfig.homeAmount.field`, ADR-0144 D5) and a
+// stored base quantity (`unitConfig.baseQuantity.field`, ADR-0158 U7) follow
+// the amount or quantity that declares them, in the shape read off the
+// declarations alone as in the one a security service answers.
+describe('the share-link field shape from the declarations: a home amount and a base quantity follow their source', () => {
+  type Def = Record<string, unknown>;
+  const amount = (over: Def = {}, config: Def = {}): Def => ({
+    type: 'currency',
+    currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'amount_home', rateDate: 'day', rateField: 'amount_rate' }, ...config },
+    ...over,
+  });
+  const quantity = (over: Def = {}, config: Def = {}): Def => ({
+    type: 'number',
+    unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'weight_kg', factorUsedField: 'weight_factor' }, ...config },
+    ...over,
+  });
+  const BESIDE: Record<string, Def> = {
+    id: { type: 'text' }, note: { type: 'text' }, cost: { type: 'number' },
+    code: { type: 'text' }, day: { type: 'date' }, unit: { type: 'text' },
+    amount_home: { type: 'currency', readonly: true }, amount_rate: { type: 'number', readonly: true },
+    weight_kg: { type: 'number', readonly: true }, weight_factor: { type: 'number', readonly: true },
+  };
+  const schemaOf = (fields: Record<string, Def>) => ({ name: 'line', fields: { ...BESIDE, ...fields } });
+  const LINE = {
+    id: 'l1', note: 'SYNTH-NOTE', cost: 7, code: 'EUR', day: '2026-01-01', unit: 'GRM',
+    amount: 100, amount_home: 125, amount_rate: 0.8, weight: 1500, weight_kg: 1.5, weight_factor: 0.001,
+  };
+  const MASK = { keepHead: 1, keepTail: 0 };
+  const GATE = { requiredPermissions: ['see_amounts'] };
+  const NO_OWNER = async () => null;
+
+  /**
+   * The keys of the line each reading of the declarations serves: the shape
+   * itself, the reader with no security service, and the reader whose service
+   * has no answer for the object. The three are one shape.
+   */
+  async function servedKeys(schema: { name: string; fields: Record<string, Def> }, row: Record<string, unknown> = LINE): Promise<string[]> {
+    const unanswering: ShareLinkShapeSecurity = { getReadableFields: async () => undefined };
+    const shapes = [
+      declaredShareLinkFieldShape(schema),
+      await readShareLinkFieldShape({ object: schema.name, schema, security: undefined, owner: NO_OWNER }),
+      await readShareLinkFieldShape({ object: schema.name, schema, security: unanswering, owner: NO_OWNER }),
+    ];
+    const [first, ...rest] = shapes.map((shape) => Object.keys(shapeSharedRecord(row, shape) as object).sort());
+    for (const other of rest) expect(other).toEqual(first);
+    return first;
+  }
+  const without = (...names: string[]) => Object.keys(LINE).filter((key) => !names.includes(key)).sort();
+
+  it('a source served masked takes its converted value with it; the rate, the factor, the codes and the date stay', async () => {
+    expect(await servedKeys(schemaOf({ amount: amount({ maskingRule: MASK }), weight: quantity() }))).toEqual(without('amount_home'));
+    expect(await servedKeys(schemaOf({ amount: amount(), weight: quantity({ maskingRule: MASK }) }))).toEqual(without('weight_kg'));
+    // The source itself is served, masked.
+    const shape = declaredShareLinkFieldShape(schemaOf({ amount: amount({ maskingRule: MASK }), weight: quantity({ maskingRule: MASK }) }));
+    expect(shape.masked).toEqual({ amount: MASK, weight: MASK });
+    expect([...shape.withheld].sort()).toEqual(['amount_home', 'weight_kg']);
+  });
+
+  it('a source withheld by a capability takes its converted value with it', async () => {
+    expect(await servedKeys(schemaOf({ amount: amount(GATE), weight: quantity() }))).toEqual(without('amount', 'amount_home'));
+    expect(await servedKeys(schemaOf({ amount: amount(), weight: quantity(GATE) }))).toEqual(without('weight', 'weight_kg'));
+  });
+
+  it('a source that is itself withheld as a computed field takes its converted value with it', async () => {
+    const computed = {
+      amount: amount({ expression: 'record.cost * 2.0' }),
+      weight: quantity({ expression: 'record.cost * 10.0' }),
+    };
+    // Some field is not served whole, so every `expression` field is withheld, and each converted value after it.
+    expect(await servedKeys(schemaOf({ ...computed, note: { type: 'text', maskingRule: 'phone' } })))
+      .toEqual(without('amount', 'amount_home', 'weight', 'weight_kg'));
+    // CONTROL: with every field served whole, nothing is withheld.
+    expect(await servedKeys(schemaOf(computed))).toEqual(without());
+  });
+
+  it('follows a chain of conversions, whatever the order of the fields', async () => {
+    const chain: Array<[string, Def]> = [
+      ['weight', quantity({ maskingRule: MASK })],
+      ['weight_kg', quantity({ readonly: true }, { baseQuantity: { field: 'weight_std', factorUsedField: 'weight_std_factor' } })],
+      ['weight_std', { type: 'number', readonly: true }],
+      ['weight_std_factor', { type: 'number', readonly: true }],
+    ];
+    const row = { ...LINE, weight_std: 0.0015, weight_std_factor: 0.001 };
+    const expected = Object.keys(row).filter((key) => key !== 'weight_kg' && key !== 'weight_std').sort();
+    for (const order of [chain, [...chain].reverse()]) {
+      const schema = { name: 'line', fields: { ...Object.fromEntries(order), ...BESIDE, ...Object.fromEntries(order), amount: amount() } };
+      expect(await servedKeys(schema, row), Object.keys(schema.fields).join(',')).toEqual(expected);
+    }
+  });
+
+  it('a result named by two sources is withheld when either is', async () => {
+    const two = { amount: amount(), list_amount: amount(GATE), weight: quantity() };
+    expect(await servedKeys(schemaOf(two), { ...LINE, list_amount: 90 })).toEqual(without('amount_home'));
+  });
+
+  it('CONTROL: an unrelated field that is masked or withheld takes no converted value away', async () => {
+    const plain = { amount: amount(), weight: quantity() };
+    expect(await servedKeys(schemaOf({ ...plain, note: { type: 'text', maskingRule: 'phone' } }))).toEqual(without());
+    expect(await servedKeys(schemaOf({ ...plain, note: { type: 'text', ...GATE } }))).toEqual(without('note'));
+    // Nor does the rate, the factor, a code or the date.
+    expect(await servedKeys(schemaOf({
+      ...plain, amount_rate: { type: 'number', ...GATE }, weight_factor: { type: 'number', ...GATE }, code: { type: 'text', ...GATE },
+    }))).toEqual(without('amount_rate', 'weight_factor', 'code'));
+  });
+
+  it('CONTROL: a converted value restricted on its own leaves its source served', async () => {
+    const restricted = {
+      amount: amount(), weight: quantity(),
+      amount_home: { type: 'currency', readonly: true, ...GATE },
+      weight_kg: { type: 'number', readonly: true, ...GATE },
+    };
+    expect(await servedKeys(schemaOf(restricted))).toEqual(without('amount_home', 'weight_kg'));
+  });
+
+  it('CONTROL: a declaration outside `record` mode, on another field type, or naming no field of the object converts nothing', async () => {
+    expect(await servedKeys(schemaOf({
+      amount: amount({ maskingRule: MASK }, { currencyMode: 'dynamic' }),
+      weight: quantity({ maskingRule: MASK }, { unitMode: 'fixed', unit: 'KGM' }),
+    }))).toEqual(without());
+    expect(await servedKeys(schemaOf({
+      amount: { ...amount(GATE), type: 'text' },
+      weight: quantity(GATE, { baseQuantity: { field: 'no_such_field', factorUsedField: 'weight_factor' } }),
+    }))).toEqual(without('amount', 'weight'));
+    // A name every object inherits is a field only where the object declares it; the declaring field is not its own result.
+    const inherited = { toString: 'SYNTH', constructor: 'SYNTH' };
+    expect(await servedKeys(schemaOf({
+      amount: amount(GATE, { homeAmount: { field: 'toString', rateDate: 'day', rateField: 'amount_rate' } }),
+      weight: quantity(GATE, { baseQuantity: { field: 'weight', factorUsedField: 'weight_factor' } }),
+    }), { ...LINE, ...inherited })).toEqual([...without('amount', 'weight'), 'constructor', 'toString'].sort());
+  });
+
+  it('CONTROL: where a security service answers, its answer decides and nothing is added to it', async () => {
+    const schema = schemaOf({ amount: amount({ maskingRule: MASK }), weight: quantity(GATE) });
+    const all = Object.keys(schema.fields);
+    const security: ShareLinkShapeSecurity = {
+      getReadableFields: async () => all,
+      getQueryableFields: async () => all.filter((name) => name !== 'amount'),
+    };
+    const shape = await readShareLinkFieldShape({ object: 'line', schema, security, owner: NO_OWNER });
+    expect(Object.keys(shapeSharedRecord(LINE, shape) as object).sort()).toEqual(without('weight'));
+    expect([...shape.withheld]).toEqual(['weight']);
+  });
+});
