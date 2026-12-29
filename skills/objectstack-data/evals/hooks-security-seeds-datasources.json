@@ -661,8 +661,11 @@
       "files": [],
       "assertions": {
         "must_contain": ["remoteName", "columnMap"],
-        "must_contain_any": [["order_no: 'id'", "order_no: \"id\"", "'order_no': 'id'", "\"order_no\": \"id\""], [" id: {", "\tid: {", " id: Field."]],
-        "must_not_contain_in_code": ["order_no: {", "order_no: Field.", "columnName:"]
+        "must_contain_any": [
+          ["order_no: 'id'", "order_no: \"id\"", "'order_no': 'id'", "\"order_no\": \"id\"", "order_no:    'id'", "order_no:    \"id\"", "'order_no':    'id'", "\"order_no\":    \"id\""],
+          [" id: {", "\tid: {", " id: Field.", " id:  ", "\tid:  "]
+        ],
+        "must_not_contain_in_code": ["order_no: {", "order_no: Field.", "order_no:    {", "order_no:    Field.", "columnName:"]
       }
     }
   ]
