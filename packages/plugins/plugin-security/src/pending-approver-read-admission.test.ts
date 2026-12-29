@@ -375,7 +375,7 @@ describe('[#44501] the record under review is read through a master the approver
     }
   });
 
-  it('the organization wall and the object\'s own row rules still bound the vouched record', async () => {
+  it('the organization wall still bounds the vouched record', async () => {
     const OTHER_ORG = 'org_other';
     const walled = await bootReview(true, {
       posture: 'isolated',
@@ -391,9 +391,14 @@ describe('[#44501] the record under review is read through a master the approver
       expect(await rowsByDoor(walled, REQUEST, holding(set)), set).toEqual(reads('r_review'));
       expect(await rowsByDoor(walled, REQUEST, { ...holding(set), tenantId: OTHER_ORG }), `${set}, in the other organization`).toEqual(reads('r_there'));
     }
-    const ruled = { ...HOLDER, name: 'qa_pa_ruled', rowLevelSecurity: [{ name: 'own_rows', object: REQUEST, operation: 'select', using: "name == 'r_own'" }] };
+  });
+
+  it('[#46586] a row rule that leaves the vouched record out does not take it away, and still bounds every other row', async () => {
+    const ruled = { ...HOLDER, name: 'qa_pa_ruled', rowLevelSecurity: [{ name: 'no_row', object: REQUEST, operation: 'select', using: "name == 'r_none'" }] };
     const h = await bootReview(true, { permissions: [...REVIEW_FIXTURE.permissions!, ruled] });
-    expect(await rowsByDoor(h, REQUEST, holding(ruled.name)), 'a row rule that leaves the record out').toEqual(reads('r_own'));
+    expect(await rowsByDoor(h, REQUEST, holding(ruled.name)), 'their own request, which the rule leaves out, stays out').toEqual(reads('r_review'));
+    h.vouched[REQUEST] = new Map();
+    expect(await rowsByDoor(h, REQUEST, holding(ruled.name))).toEqual(reads());
   });
 
   it('the step ends, or the approvals service fails, and the read goes with it', async () => {
@@ -725,7 +730,7 @@ describe('[#44501] the details directly under the record under review, with no g
     ]) await refusedByEveryDoor(h, LINE, context, JSON.stringify(context));
   });
 
-  it('the organization wall and the row rules of the record under review still bound its details', async () => {
+  it('the organization wall still bounds the details of the record under review', async () => {
     const OTHER_ORG = 'org_other';
     const walled = await bootReview(true, {
       posture: 'isolated',
@@ -740,10 +745,22 @@ describe('[#44501] the details directly under the record under review, with no g
     walled.vouched[REQUEST] = grantsOf([['r_review', ['req_review']], ['r_there', ['req_there']]]);
     expect(await rowsByDoor(walled, LINE, NONE)).toEqual(reads('l_r_review'));
     expect(await rowsByDoor(walled, LINE, { ...NONE, tenantId: OTHER_ORG }), 'in the other organization').toEqual(reads('l_r_there'));
-    const ruled = { ...NO_ORDER, name: 'qa_pa_ruled_none', rowLevelSecurity: [{ name: 'own_rows', object: REQUEST, operation: 'select', using: "name == 'r_own'" }] };
-    const h = await bootReview(true, { permissions: [...REVIEW_FIXTURE.permissions!, ruled] });
-    expect(await rowsByDoor(h, REQUEST, holding(ruled.name)), 'the record a row rule leaves out').toEqual(reads());
-    expect(await rowsByDoor(h, LINE, holding(ruled.name)), 'and its lines').toEqual(reads());
+  });
+
+  it('[#46586] beside a row rule on the record under review its details open as far as without that rule', async () => {
+    const rowLevelSecurity = [{ name: 'own_rows', object: REQUEST, operation: 'select', using: "name == 'r_own'" }];
+    const ruled = [NO_ORDER, HOLDER].map((set) => ({ ...set, name: `${set.name}_ruled`, rowLevelSecurity }));
+    const h = await bootReview(true, { permissions: [...REVIEW_FIXTURE.permissions!, ...ruled] });
+    // No set grants the lines: those of the record, one level.
+    expect(await rowsByDoor(h, REQUEST, holding(ruled[0]!.name))).toEqual(reads('r_review'));
+    expect(await rowsByDoor(h, LINE, holding(ruled[0]!.name))).toEqual(reads('l_r_review'));
+    await refusedByEveryDoor(h, NOTE, holding(ruled[0]!.name), 'two levels under it');
+    // A set grants every level: each follows the one above.
+    expect(await rowsByDoor(h, LINE, holding(ruled[1]!.name))).toEqual(reads('l_r_own', 'l_r_review'));
+    expect(await rowsByDoor(h, NOTE, holding(ruled[1]!.name)), 'two levels under it').toEqual(reads('n_r_own', 'n_r_review'));
+    for (const object of [LINE, NOTE]) {
+      expect(await rowsByDoor(h, object, holding(ruled[1]!.name)), object).toEqual(await rowsByDoor(h, object, holding(HOLDER.name)));
+    }
   });
 
   it('the step ends, moves to someone else, or the approvals service fails, and the read goes with it', async () => {
