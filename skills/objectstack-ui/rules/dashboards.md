@@ -75,7 +75,7 @@ const widget: DashboardWidget = {
 | measures `count/sum/avg/min/max/count_distinct`, `duration` | list aggregation (collect-into-array / concatenate — retired in protocol 17, no spelling exists) |
 | **derived measures** — `ratio/sum/difference/product` of other measures | scalar math on raw fields (`amount*0.8`), aggregate-of-aggregate |
 | WHERE (`$and/$or/$not` on the base object) + measure-scoped filters | **HAVING** (filtering the aggregate result) |
-| `compareTo` (previous period/year), `totals` (matrix subtotals), `balance` (a period's opening and closing) | **window** (rank, running total or balance per bucket, lag/lead, %-of-total); **union**; reshaping params |
+| `compareTo` (previous period/year), `totals` (matrix subtotals), `balance` (opening, closing) | **window** (rank, running total or balance per bucket, lag/lead, %-of-total); **union**; reshaping params |
 
 > **The iron rule:** if the need is in the right column, a dataset **cannot** express
 > it — escalate to a **stored field** on the object (a `summary` rollup, or a field
@@ -113,7 +113,7 @@ Standardized answers to the recurring ambiguous cases:
   start, `at: 'start'` is `0`. Refused (`DATASET_INVALID`): grouping by that
   date (no balance per month), a condition on it that is no plain bound
   (`$or`, `$not`, one day).
-- **An outflow shown above zero** (*Sold*, stored as negative quantities) →
+- **An outflow shown above zero** (*Sold* from negative quantities) →
   `reverseSign: true` on a `sum` (no other aggregate, `derived` or
   `duration`). Totals, order, `compareTo` and derived measures go by the
   number shown; a click lists the stored values.
@@ -183,7 +183,7 @@ export const SalesDashboard: Dashboard = {
   header: {
     showTitle: true,
     actions: [
-      { label: 'New Opportunity', icon: 'Plus', actionType: 'modal', actionUrl: 'crm_create_opportunity' },
+      { label: 'New Opportunity', icon: 'Plus', actionType: 'modal', actionUrl: 'crm_create_opportunity' }, // or `url`, `script`
     ],
   },
 

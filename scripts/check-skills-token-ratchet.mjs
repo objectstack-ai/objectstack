@@ -2984,13 +2984,14 @@ export const CEILINGS = new Map([
   // that is left empty over units or currencies (`notAdded`); `balance` also enters the
   // Level A table. PAID IN FULL BY DELETIONS, each a restatement or what the schema or the
   // output says itself: the sentence before the Level A table and the iron rule's first
-  // clause (both restate the table), two of three header actions in the KPI example, the
+  // clause (both restate the table), two of three header actions in the KPI example (their
+  // `actionType` spellings stay as a comment), the
   // third `compareTo` widget (after the dataset example) and the bullet on its buckets, the
   // widget `options` example (the table's `limit` row says it), the bucket-label table
   // folded into one line, the cube section's opening sentence, and the list of keys the
-  // closed widget schema refuses by name. The text adds 1417 bytes and the cuts remove
-  // 1481: 25318 -> 25254 bytes, so the row follows the measurement down.
-  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25254 / 4)
+  // closed widget schema refuses by name. The text adds 1419 bytes and the cuts remove
+  // 1481: 25318 -> 25256 bytes, so the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25256 / 4)
   ['skills/objectstack-ui/rules/dashboards.md', 6314],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
