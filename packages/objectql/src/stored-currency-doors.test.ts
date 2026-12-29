@@ -32,6 +32,8 @@ function boot() {
   const storeFor = (o: string) => stores.get(o) ?? stores.set(o, new Map()).get(o)!;
   const matches = (row: any, where: any): boolean => Object.entries(where ?? {}).every(([k, v]: [string, any]) => {
     if (k === '$and') return v.every((w: any) => matches(row, w));
+    if (k === '$or') return v.some((w: any) => matches(row, w));
+    if (k.startsWith('$')) throw new Error(`the test's driver does not implement ${k}`);
     if (v !== null && typeof v === 'object' && '$in' in v) return v.$in.includes(row[k]);
     return row[k] === (v !== null && typeof v === 'object' && '$eq' in v ? v.$eq : v);
   });
