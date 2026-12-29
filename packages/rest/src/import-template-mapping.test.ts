@@ -6,11 +6,16 @@
  * reads is `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`.
  */
 
-import { describe, expect, it } from 'vitest';
-import '@objectstack/objectql'; // paid at collection, not in the first case that reaches it
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { SysMetadataObject } from '@objectstack/metadata-core';
 import { applyMappingToRows } from '@objectstack/core';
 import { buildImportTemplateWorkbook, describeTemplateColumns, readTemplateMode } from './import-template.js';
 import { describeMappingTemplate, mappingTemplateColumns, resolveTemplateMapping, type TemplateObject } from './import-template-mapping.js';
+import { RestServer } from './rest-server';
+import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const customer = {
   name: 'customer', label: 'Customer',
@@ -32,7 +37,7 @@ const orders: any = {
 };
 
 const columnsOf = (fieldMapping: any[], without: string[] = []) => mappingTemplateColumns(
-  fieldMapping, describeTemplateColumns(customer, Object.keys(customer.fields).filter((f) => !without.includes(f))),
+  fieldMapping, describeTemplateColumns(customer, Object.keys(customer.fields).filter((f) => !without.includes(f))), { schema: customer },
 );
 const describeObject = async (name: string, choose: (schema: any) => string[]): Promise<TemplateObject> => {
   const schema = [customer, order, line].find((o) => o.name === name) as any;
@@ -102,5 +107,120 @@ describe('[#44963] the columns of a mapping\'s template', () => {
     expect(readTemplateMode({ mappingName: 'orders' })).toMatchObject({ kind: 'refused', message: expect.stringContaining('template=true') });
     expect(readTemplateMode({ template: 'false', mappingName: 'orders' })).toMatchObject({ kind: 'refused' });
     expect(readTemplateMode({ template: 'true', mappingName: 'orders', fields: 'no' })).toMatchObject({ kind: 'refused', message: expect.stringContaining('"fields"') });
+  });
+});
+
+/**
+ * An address filled part by part: a column has its mark exactly when the import
+ * refuses the row that leaves it blank, whatever the other columns hold. Each
+ * mapping here is asked twice, by the template and through the real import door
+ * (real route, real engine, sqlite in memory).
+ */
+describe('the mark of a column that fills a part of an address', () => {
+  const OBJECT = 'shipment';
+  const PARTS = ['street', 'city'];
+  const ADDRESSES: Record<string, Record<string, unknown>> = {
+    must: { required: true, requiredParts: PARTS },
+    may: { requiredParts: PARTS },
+    plain: { required: true },
+    full: { required: true, requiredParts: PARTS, defaultValue: { street: '1 Main St', city: 'Oslo' } },
+    short: { requiredParts: PARTS, defaultValue: { street: '1 Main St' } },
+  };
+  const to = (source: string, target: string) => ({ source, target });
+  const CASES: Array<{ label: string; fieldMapping: any[]; marked: string[] }> = [
+    {
+      label: 'a required address: the parts it must carry, and no other',
+      fieldMapping: [to('Street', 'must.street'), to('City', 'must.city'), to('State', 'must.state')], marked: ['Street', 'City'],
+    },
+    {
+      label: 'an address that may stay empty: none, though half of it is refused',
+      fieldMapping: [to('Street', 'may.street'), to('City', 'may.city')], marked: [],
+    },
+    {
+      label: 'one that may stay empty, and never is: a constant fills a part of it',
+      fieldMapping: [to('Street', 'may.street'), to('City', 'may.city'), { source: 'none', target: 'may.country', transform: 'constant', params: { value: 'NO' } }],
+      marked: ['Street', 'City'],
+    },
+    {
+      label: 'a required part a constant fills: the other one alone',
+      fieldMapping: [to('City', 'must.city'), { source: 'none', target: 'must.street', transform: 'constant', params: { value: '1 Main St' } }], marked: ['City'],
+    },
+    { label: 'a required address with no parts named, filled by one column: that column', fieldMapping: [to('City', 'plain.city')], marked: ['City'] },
+    { label: 'the same, filled by two: neither, for the other one is enough', fieldMapping: [to('City', 'plain.city'), to('State', 'plain.state')], marked: [] },
+    { label: 'a default that fills an empty address: none', fieldMapping: [to('Street', 'full.street'), to('City', 'full.city')], marked: [] },
+    { label: 'a default that leaves a part out: both', fieldMapping: [to('Street', 'short.street'), to('City', 'short.city')], marked: ['Street', 'City'] },
+    {
+      label: 'one column split over both parts: it',
+      fieldMapping: [{ source: 'Place', target: ['must.street', 'must.city'], transform: 'split', params: { separator: ';' } }], marked: ['Place'],
+    },
+    {
+      label: 'columns joined into a part: neither, for one of them is enough',
+      fieldMapping: [to('Street', 'must.street'), { source: ['Town', 'District'], target: 'must.city', transform: 'join' }], marked: ['Street'],
+    },
+    {
+      label: 'one column that fills a part of two addresses, and only one of them needs it',
+      fieldMapping: [to('City', 'plain.city'), to('State', 'plain.state'), to('Street', 'must.street'), to('City', 'must.city')], marked: ['City', 'Street'],
+    },
+  ];
+  /** Each mapping has an object of its own, with the addresses it fills and no other. */
+  const objectOf = (n: number) => {
+    const filled = new Set(CASES[n]!.fieldMapping.flatMap((e) => [e.target].flat()).map((target: string) => target.split('.')[0]!));
+    return {
+      name: `${OBJECT}_${n}`, label: 'Shipment', systemFields: false,
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true },
+        ...Object.fromEntries([...filled].map((name) => [name, { name, label: name, type: 'address', ...ADDRESSES[name] }])),
+      },
+    };
+  };
+
+  let engine: any;
+  let importRoute: any;
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+    await engine.init();
+    if (!engine.registry.getObject(SysMetadataObject.name)) engine.registry.registerObject(SysMetadataObject as any);
+    CASES.forEach((_, n) => engine.registry.registerObject(objectOf(n) as any));
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    CASES.forEach(({ fieldMapping }, n) => engine.registry.registerItem('mapping', {
+      name: `${OBJECT}_${n}_in`, label: 'In', sourceFormat: 'csv', targetObject: `${OBJECT}_${n}`, mode: 'insert',
+      fieldMapping: [{ source: 'ID', target: 'id', transform: 'none' }, ...fieldMapping.map((e) => ({ transform: 'none', ...e }))],
+    } as any, 'name'));
+    const noop = () => {};
+    const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+    const rest: any = new RestServer(server as any, new ObjectStackProtocolImplementation(engine) as any, { api: { requireAuth: false } } as any);
+    rest.resolveExecCtx = async () => ({ userId: 'test-user' });
+    rest.registerRoutes();
+    importRoute = rest.getRoutes().find((r: any) => r.method === 'POST' && r.path === '/api/v1/data/:object/import');
+  });
+  afterAll(async () => { await engine?.destroy(); });
+
+  it.each(CASES.map((c, n) => [c.label, n] as const))('%s', async (_label, n) => {
+    const { fieldMapping, marked } = CASES[n]!;
+    const schema = objectOf(n);
+    const described = await describeMappingTemplate(
+      { name: 'in', targetObject: schema.name, fieldMapping } as any,
+      async (_name, choose) => ({ schema, label: schema.label, projection: 'writable', columns: describeTemplateColumns(schema, choose(schema)) }), 'en',
+    );
+    if (!described.ok) throw new Error(described.error);
+    const headers = described.columns.map((c) => c.header);
+    expect(headers.filter((h) => h.endsWith(' *'))).toEqual(marked.map((source) => `${source} *`));
+    expect(described.columns.filter((c) => c.required).map((c) => c.header)).toEqual(marked.map((source) => `${source} *`));
+
+    // Every row the file can hold, filled in or left blank column by column.
+    const sources = headers.map((h) => h.replace(/ \*$/, ''));
+    const filled = (source: string) => (source === 'Place' ? '1 Main St;Oslo' : 'Oslo');
+    const rows = Array.from({ length: 2 ** sources.length }, (_, bits) => sources.map((source, i) => (bits & (2 ** i) ? filled(source) : '')));
+    const res: any = { write: () => true, end: () => {}, header: () => res, status: (s: number) => { res._status = s; return res; }, json: (b: any) => { res._json = b; return res; } };
+    const csv = [['ID', ...headers], ...rows.map((row, i) => [`r${i}`, ...row])].map((line) => line.join(',')).join('\n');
+    await importRoute.handler({ params: { object: schema.name }, body: { format: 'csv', csv, mappingName: `${schema.name}_in` } } as any, res);
+    expect(res._json).toMatchObject({ total: rows.length });
+    const stored = new Set(res._json.results.filter((r: any) => r.ok).map((r: any) => r.row - 1));
+    expect(stored.size).toBeGreaterThan(0);
+    expect(res._json.results.filter((r: any) => !r.ok).map((r: any) => r.code)).toEqual(Array.from({ length: rows.length - stored.size }, () => 'required'));
+    const refusedWhenBlank = sources.filter((_, i) => rows.every((row, k) => row[i] !== '' || !stored.has(k)));
+    expect(refusedWhenBlank).toEqual(marked);
   });
 });
