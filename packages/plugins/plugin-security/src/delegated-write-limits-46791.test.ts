@@ -215,6 +215,21 @@ describe('one assistant, one record at a time', () => {
     }
   });
 
+  it('a bulk write over a line only the person sees: refused whole to the person, the line left out by the assistant', async () => {
+    for (const verb of ['bulk update', 'bulk delete'] as const) {
+      const both = async (assistant: boolean) => {
+        const batch = rig.nextBatch();
+        const ids = ['viewer', NEARBY].map((owner) => `loose_${owner}_${batch}`);
+        for (const [i, owner] of ['viewer', NEARBY].entries()) {
+          await rig.driver.create(LOOSE_PART, { id: ids[i], name: 'before', batch, stage: 'closed', order: null, owner_id: owner, created_by: owner, organization_id: ORG, owning_company_id: 'east' } as never);
+        }
+        return rig.write(LOOSE_PART, verb, ids, batch, await rig.contextOf('viewer', assistant));
+      };
+      expect(await both(false), `${verb}, the person`).toEqual([REFUSED, REFUSED]);
+      expect(await both(true), `${verb}, the assistant`).toEqual(['yes', 'skipped']);
+    }
+  });
+
   it('a bulk write that sets the owner keeps the default visibility', async () => {
     const own = await rig.contextOf('giver', false);
     // A caller who may give records away and created the row, acting for the person: an assistant is never given that right.
@@ -233,6 +248,9 @@ describe('one assistant, one record at a time', () => {
         expect(await send({ owner_id: 'giver' }, true), `${who}, ${object}, by condition`).toBe(' nobody before');
         expect(await send({ owner_id: 'giver' }, false), `${who}, ${object}, by id`).toMatch(/\/403 nobody before$/);
         expect(await send({ name: 'after' }, true), `${who}, ${object}, no change of owner`).toBe(' nobody after');
+        const id = await rig.seed(object, 'giver', { owner: null, creator: 'modify_all' }, rig.nextBatch());
+        const decision = await rig.security.explain({ object, operation: 'transfer', recordId: id }, { ...context } as never);
+        expect(decision.record?.visible, `${who}, ${object}, the access explanation`).toBe(false);
       }
     }
   });

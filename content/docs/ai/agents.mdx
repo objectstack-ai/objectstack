@@ -266,11 +266,15 @@ It still may not:
   scope and your shares;
 - change a record that has no owner, where only `modifyAllRecords` opens it to
   you;
+- see or change a detail line that stands under no parent and is not your own,
+  where only `viewAllRecords` or `modifyAllRecords` opens it to you;
 - change a detail line you own under a parent you may only read
   (`ownerMayEdit`).
 
 A record you may not change is refused to the assistant as it is refused to
-you. An edit share lets it change the record and never delete it.
+you. In one write over many records it can leave such a record out and change the
+rest, where your own write can be refused as a whole. An edit share lets it
+change the record and never delete it.
 
 ## You extend the platform with **skills**, and with agents of your own
 

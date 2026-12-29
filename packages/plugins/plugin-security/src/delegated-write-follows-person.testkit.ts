@@ -74,6 +74,7 @@ export const right = (name: string, bits: Row) => PermissionSetSchema.parse({
 export const RIGHTS = [
   ...SCOPES.map((scope) => right(`dwp_${scope}`, { readScope: scope, writeScope: scope })),
   right('dwp_modify_all', { viewAllRecords: true, modifyAllRecords: true }),
+  right('dwp_viewer', { viewAllRecords: true }),
   right('dwp_giver', { readScope: 'org', writeScope: 'org', allowTransfer: true }),
 ];
 /** A ceiling with a rule of its own, which no OAuth scope carries: for a context built by hand. */
@@ -82,8 +83,8 @@ const CHECKING_CEILING = PermissionSetSchema.parse({
   rowLevelSecurity: [{ name: 'dwp_never_sealed', object: DEAL, operation: 'update', using: "stage != 'sealed'", check: "stage != 'sealed'" }],
 });
 
-/** Who asks, by the right each holds. All of them stand at one unit; `portal` is an external member with the scope `own`, `giver` holds `allowTransfer`. */
-export const PEOPLE = [...SCOPES, 'modify_all', 'portal', 'giver'] as const;
+/** Who asks, by the right each holds. All of them stand at one unit; `portal` is an external member with the scope `own`, `giver` holds `allowTransfer`, `viewer` View All and no write scope. */
+export const PEOPLE = [...SCOPES, 'modify_all', 'portal', 'giver', 'viewer'] as const;
 export type Person = (typeof PEOPLE)[number];
 export const rightOf = (person: Person) => `dwp_${person === 'portal' ? 'own' : person}`;
 export const REPORT = 'p_report', COLLEAGUE = 'p_colleague', BELOW = 'p_below', NEARBY = 'p_nearby', FAR = 'p_far';
