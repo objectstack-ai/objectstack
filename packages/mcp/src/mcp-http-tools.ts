@@ -880,6 +880,7 @@ export interface McpActionBridge {
    * and a `screen`, submitting that screen's field values as `values`.
    * `screenNodeId` names the screen they answer (`screen.nodeId`): the host
    * refuses them, and moves nothing, when the run is on another one.
+   * `screenVisitId` names the one showing of it (`screen.visitId`), the same way.
    *
    * The host admits the call only where `runAction` would admit starting the
    * same flow on the same record for this caller. That means the run was
@@ -900,7 +901,7 @@ export interface McpActionBridge {
    */
   resumeRun?(
     runId: string,
-    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string; screenVisitId?: string } & AIActionConfirmation,
     door?: McpActionCallDoor,
     facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
@@ -5852,7 +5853,7 @@ export function registerActionTools(
       {
         description:
           'Continue a flow run that run_action (or an earlier resume_run) answered with result.status ' +
-          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId. The result ' +
+          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId and screenVisitId. The result ' +
           'has run_action\'s shape: the run completes, or pauses on its next screen. Only the user whose call ' +
           'started the run can resume it, gated as run_action is: for an action declared ' +
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
@@ -5880,6 +5881,7 @@ export function registerActionTools(
               screen: 'screenNodeId',
               screenId: 'screenNodeId',
               nodeId: 'screenNodeId',
+              visitId: 'screenVisitId',
             },
           },
           {
@@ -5902,6 +5904,11 @@ export function registerActionTools(
                 + 'screen the call is refused and nothing is submitted. Without it the values go to whichever '
                 + 'screen the run is on.',
               ),
+            screenVisitId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe('The screen.visitId of that screen, when it has one. Always send it too: two screens can share a nodeId.'),
             // [#34209] No confirmation member, as on `run_action`: a call
             // carrying it is refused with the same prescription.
           },
@@ -5911,14 +5918,18 @@ export function registerActionTools(
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async (args, extra) => {
-        const { runId, values, screenNodeId } = args;
+        const { runId, values, screenNodeId, screenVisitId } = args;
         if (!runId || typeof runId !== 'string') {
           return errorResult('runId is required');
         }
         try {
           // [#34209] `values` and the screen they answer: the retired confirmation member is refused
           // at the closed input, as on `run_action`.
-          const request = { values, ...(screenNodeId !== undefined ? { screenNodeId } : {}) };
+          const request = {
+            values,
+            ...(screenNodeId !== undefined ? { screenNodeId } : {}),
+            ...(screenVisitId !== undefined ? { screenVisitId } : {}),
+          };
           // [#33712] As `run_action`: asked in place where the client can be.
           // [#34325] And the same door facts for a no-service refusal.
           const { door, facts } = actionCallDoorFor(server, extra);

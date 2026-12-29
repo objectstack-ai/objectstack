@@ -7224,12 +7224,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
-       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * **Name the screen you answer:**
+       * `{ inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }`.
        * An answer sent twice (a repeated click, a retry after a lost response)
        * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
        * Without it the second one is taken as the answer to the next screen.
-       * This client keeps no screen between calls, so it cannot add the id
-       * itself. A server older than this member refuses it as an unknown key
+       * `visitId` tells one showing of a screen from the next where both have the
+       * same node id. This client keeps no screen between calls, so it cannot add
+       * the ids itself. A server older than a member refuses it as an unknown key
        * (**400** `VALIDATION_FAILED`) and leaves the run paused.
        *
        * **Not the door for an approval (#3801).** A run parked on an
@@ -7248,7 +7250,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7303,6 +7305,8 @@ export class ObjectStackClient {
               branchLabel?: string;
               /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
               screenNodeId?: string;
+              /** The one showing of that screen (`screen.visitId`, `undefined` where it has none): refused the same way. */
+              screenVisitId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -10404,6 +10408,8 @@ export class ScopedEnvironmentClient {
         branchLabel?: string;
         /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
         screenNodeId?: string;
+        /** The one showing of it (`screen.visitId`), as on the unscoped method. */
+        screenVisitId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

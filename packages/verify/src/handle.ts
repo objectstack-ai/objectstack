@@ -438,9 +438,10 @@ export interface VerifyHandle {
      *
      * `screenNodeId` names the screen the input answers (`run.screen?.nodeId`):
      * the engine then refuses it, 409 `RESUME_IN_PROGRESS`, where the run shows
-     * another one. Left out, the input goes to whichever screen the run is on.
+     * another one. `screenVisitId` (`run.screen?.visitId`) names the one showing
+     * of it, refused the same way. Left out, the input goes to whichever screen the run is on.
      */
-    resume(run: FlowRunRef, input: EngineRow | undefined, opts: AsUser & { screenNodeId?: string }): Promise<FlowRun>;
+    resume(run: FlowRunRef, input: EngineRow | undefined, opts: AsUser & { screenNodeId?: string; screenVisitId?: string }): Promise<FlowRun>;
   };
 
   actions: {
@@ -892,7 +893,11 @@ export async function createHandle(kernel: ObjectKernel, origin: string): Promis
           opts.as,
           'POST',
           `/automation/${encodeURIComponent(run.flowName)}/runs/${encodeURIComponent(run.runId)}/resume`,
-          { inputs: input ?? {}, ...(opts.screenNodeId !== undefined ? { screenNodeId: opts.screenNodeId } : {}) },
+          {
+            inputs: input ?? {},
+            ...(opts.screenNodeId !== undefined ? { screenNodeId: opts.screenNodeId } : {}),
+            ...(opts.screenVisitId !== undefined ? { screenVisitId: opts.screenVisitId } : {}),
+          },
         )) as AutomationResult;
         return { ...data, flowName: run.flowName };
       },

@@ -33,6 +33,7 @@ import {
     withholdStepOutput,
     type StepBindings,
 } from './continue-on-error.js';
+import { screenAsShown } from './resume-named-screen.js';
 import { gradeAfterTenantCurrencyReadFault } from './builtin/template.js';
 import { attachCarriedRefusal, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -726,7 +727,7 @@ export async function executeNode(
         // up to execute()/resume(), which persists a continuation. Traversal
         // of this node's out-edges happens on resume, not now.
         if (result.suspend) {
-            const signal = new FlowSuspendSignal(node.id, result.correlation, result.screen, node.type);
+            const signal = new FlowSuspendSignal(node.id, result.correlation, screenAsShown(result.screen, result.correlation), node.type);
             // [#39465] The run this pause belongs to, noted on the signal: a
             // refusal that drops it unstored releases it through that note
             // (`parked-child-cancel.ts`). `$flowName`, not `flow.name`: a

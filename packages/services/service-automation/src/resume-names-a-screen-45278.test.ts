@@ -57,6 +57,17 @@ const FLOWS = [
     flow('wizard', [form('first', 'one'), form('second', 'two')]),
     flow('caller', [form('intro', 'topic'), node('call', 'subflow', { flowName: 'wizard' }), node('after', 'mark')]),
     flow('outer', [node('call_caller', 'subflow', { flowName: 'caller' }), node('after', 'mark')]),
+    // As Studio names nodes: every flow has a `node_1`.
+    flow('called_alike', [form('node_1', 'reason'), node('called_done', 'mark')]),
+    flow('caller_alike', [form('node_1', 'reason'), node('node_2', 'subflow', { flowName: 'called_alike' })]),
+    flow('two_calls', [
+        node('node_1', 'subflow', { flowName: 'called_alike' }),
+        node('node_2', 'subflow', { flowName: 'called_alike' }),
+    ]),
+    (() => {
+        const loop = flow('comes_back', [form('node_1', 'reason'), node('again', 'mark')]);
+        return { ...loop, edges: [...loop.edges.slice(0, 2), { id: 'back', source: 'again', target: 'node_1', type: 'back' }] };
+    })(),
     flow('batch', [
         node('each', 'map', { collection: { dialect: 'cel', source: '[1, 2]' }, flowName: 'wizard' }),
         node('after', 'mark'),
@@ -385,5 +396,103 @@ describe('an answer that names its form, in two processes over one database', ()
             expect(await shown(a, runId)).toBe('confirm');
         }
         expect(ran).toEqual([]);
+    });
+});
+
+/** The answer to the form `runId` shows, as a client that names all it was served sends it. */
+const answerTo = async (engine: AutomationEngine, runId: string, reason: string) => {
+    const screen = (await engine.getSuspendedScreen(runId))!;
+    return { variables: { reason }, screenNodeId: screen.nodeId, screenVisitId: screen.visitId };
+};
+
+/** Every form below has the node id `node_1`: only the one showing of it tells them apart. */
+describe.each(['memory', 'database'] as const)('an answer that names one showing of a form, on an engine that keeps runs in the %s', (kind) => {
+    let engine: AutomationEngine;
+    beforeEach(async () => { engine = kind === 'memory' ? engineOver() : await database()(); });
+
+    it.each([
+        ['the flow a flow calls', 'caller_alike', ['approved']],
+        ['the same flow called a second time', 'two_calls', ['taxi', 'approved']],
+        ['the same form in a loop', 'comes_back', ['taxi', 'approved']],
+    ])('sent twice, is not taken by %s', async (_what, name, reasons) => {
+        const runId = await start(engine, name);
+        const answer = await answerTo(engine, runId, 'taxi');
+        expect(await engine.resume(runId, answer)).toMatchObject({ success: true, status: 'paused', screen: { nodeId: 'node_1' } });
+        const [before, soFar] = [await held(engine, runId), [...ran]];
+
+        // With the node id, and by the showing alone.
+        for (const late of [answer, { variables: answer.variables, screenVisitId: answer.screenVisitId }]) {
+            const refused = await engine.resume(runId, late);
+            expect(refused).toMatchObject(MOVED_ON);
+            expect(refused.error).toContain(`Run '${runId}'`);
+            expect(refused.error).not.toContain(answer.screenVisitId);
+        }
+        expect(await held(engine, runId)).toEqual(before);
+        expect(ran).toEqual(soFar);
+
+        expect(await engine.resume(runId, await answerTo(engine, runId, 'approved'))).toMatchObject({ success: true });
+        expect(ran.map(([, reason]) => reason)).toEqual(reasons);
+    });
+
+    it('is served one id for one showing, by the result, by a later read and by the called run', async () => {
+        const started = await engine.execute('two_calls', {});
+        const runId = started.runId!;
+        const first = started.screen!.visitId!;
+        expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        const called = (await held(engine, runId))!.correlation!.slice('subflow:'.length);
+        for (const id of [runId, runId, called]) expect((await engine.getSuspendedScreen(id))?.visitId).toBe(first);
+        // A refused value leaves the form up, and it is the same showing.
+        expect(await engine.resume(runId, { screenVisitId: first })).toMatchObject({ code: 'INVALID_SCREEN_INPUT' });
+        expect((await engine.getSuspendedScreen(called))?.visitId).toBe(first);
+
+        const next = await engine.resume(runId, await answerTo(engine, runId, 'taxi'));
+        expect(next.screen!.visitId).not.toBe(first);
+        expect((await engine.getSuspendedScreen(runId))?.visitId).toBe(next.screen!.visitId);
+    });
+
+    it('is refused at a step that shows no form, and beside the node id of another form', async () => {
+        const approval = await start(engine, 'then_approval');
+        const { screenVisitId } = await answerTo(engine, approval, 'taxi');
+        expect(await engine.resume(approval, { variables: { reason: 'taxi' }, screenNodeId: 'manager', screenVisitId })).toMatchObject(MOVED_ON);
+        expect(await engine.resume(approval, { variables: { reason: 'taxi' }, screenVisitId })).toMatchObject({ success: true });
+        const refused = await engine.resume(approval, { screenVisitId });
+        expect(refused).toMatchObject(MOVED_ON);
+        expect(refused.error).toContain("at step 'approve', which shows no screen");
+    });
+
+    it('that names the node id alone is taken by the next form with it, as before', async () => {
+        const runId = await start(engine, 'caller_alike');
+        const answer = { variables: { reason: 'taxi' }, screenNodeId: 'node_1' };
+        await engine.resume(runId, answer);
+        expect(await engine.resume(runId, answer)).toMatchObject({ success: true });
+        expect(ran).toEqual([['called_done', 'taxi']]);
+    });
+});
+
+describe('an answer that names one showing of a form, in two processes over one database', () => {
+    it('sent again to the other process, is refused there', async () => {
+        const boot = database();
+        const [a, b] = [await boot(), await boot()];
+        const runId = await start(a, 'caller_alike');
+        const answer = await answerTo(b, runId, 'taxi');
+        expect(await a.resume(runId, answer)).toMatchObject({ success: true, status: 'paused' });
+        expect(await b.resume(runId, answer)).toMatchObject(MOVED_ON);
+        expect(await b.resume(runId, await answerTo(b, runId, 'approved'))).toMatchObject({ success: true });
+        expect(ran).toEqual([['called_done', 'approved']]);
+    });
+});
+
+describe('the id of one showing of a form', () => {
+    it('is the engine\'s own, whatever the node that shows the form answers', async () => {
+        const engine = engineOver();
+        engine.registerNodeExecutor({
+            type: 'event_step',
+            descriptor: defineActionDescriptor({ type: 'event_step', version: '1.0.0', name: 'event_step', supportsPause: true, resumeAuthority: 'any' }),
+            async execute() { return { success: true, suspend: true, screen: { nodeId: 'event', fields: [], visitId: 'mine' } }; },
+        });
+        const runId = await start(engine, 'then_event');
+        const next = await engine.resume(runId, { variables: { reason: 'taxi' } });
+        expect(next.screen).toMatchObject({ nodeId: 'event' });
+        expect(next.screen!.visitId).not.toBe('mine');
     });
 });

@@ -848,8 +848,9 @@ function refusePauseAuthority(
  * - A signal that names the pause it answers (`ResumeSignal.correlation`)
  *   takes only that one, whoever built it; the empty one names a pause that has
  *   none.
- * - A caller's signal that names the screen it answers
- *   (`ResumeSignal.screenNodeId`) takes only a pause that shows that screen.
+ * - A caller's signal that names the screen it answers, or one showing of it
+ *   (`ResumeSignal.screenNodeId`, `screenVisitId`), takes only a pause that
+ *   shows that.
  * - A signal the engine built tells the end of one run, and takes only the
  *   pause that waits for that run.
  * - A caller's signal at a run waiting for a run it called (`subflow:`) is not

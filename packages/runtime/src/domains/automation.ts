@@ -5099,8 +5099,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // POST /:name/runs/:runId/resume → resume a paused run (screen-flow
         // runtime / ADR-0019). Body `{ inputs }` = a screen node's collected
         // values, applied as bare flow variables; `output`/`branchLabel` also
-        // forwarded for approval-style resumes, and `screenNodeId` names the
-        // screen the answer is for. The outer envelope is a CLOSED
+        // forwarded for approval-style resumes, and `screenNodeId` and
+        // `screenVisitId` name the screen, and the one showing of it, the
+        // answer is for. The outer envelope is a CLOSED
         // set — exactly the keys below — and an unknown top-level key is
         // refused (commit a4331227b); since #9416 so is an accepted key carrying a value
         // of the wrong TYPE, and a body that is not a JSON object at all.
@@ -5146,7 +5147,8 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         //                        to work once it recovers (#4420)
         //   RESUME_IN_PROGRESS → 409, a concurrent resume already has this run,
         //                        or the run shows another screen than the one
-        //                        `screenNodeId` names
+        //                        `screenNodeId` names, or shows it another
+        //                        time than `screenVisitId` names
         //   RESUME_CHILD_PENDING → 409, the run waits on a `map` item whose
         //                        child run is still suspended; the engine's
         //                        message names that child run id to resume
@@ -5174,7 +5176,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // are all optional), which is why the normalisation survives
                 // for exactly those two.
                 const rawBody = body ?? {};
-                const RESUME_BODY_KEYS = ['inputs', 'variables', 'output', 'branchLabel', 'screenNodeId'];
+                const RESUME_BODY_KEYS = ['inputs', 'variables', 'output', 'branchLabel', 'screenNodeId', 'screenVisitId'];
                 const accepted = RESUME_BODY_KEYS.map((k) => `\`${k}\``).join(', ');
                 /**
                  * How the offending value is NAMED back to the caller. Local to
@@ -5289,19 +5291,14 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // An id that names no screen is refused, never read as "none
                 // named": that would take the answer at whichever screen the
                 // run shows, which is what the caller sent it to prevent.
-                const expectedScreen = 'expected the id of the screen this answers (the `nodeId` of the `screen` the run was '
-                    + 'answered with), received';
-                if (b.screenNodeId === '') {
+                for (const [field, member] of [['screenNodeId', 'nodeId'], ['screenVisitId', 'visitId']] as const) {
+                    const value = b[field];
+                    if (value === undefined || (typeof value === 'string' && value !== '')) continue;
                     valueFailures.push({
-                        field: 'screenNodeId',
-                        code: 'invalid_value',
-                        message: `${expectedScreen} an empty string`,
-                    });
-                } else if (b.screenNodeId !== undefined && typeof b.screenNodeId !== 'string') {
-                    valueFailures.push({
-                        field: 'screenNodeId',
-                        code: 'invalid_type',
-                        message: `${expectedScreen} ${jsonTypeOf(b.screenNodeId)}`,
+                        field,
+                        code: value === '' ? 'invalid_value' : 'invalid_type',
+                        message: `expected the id of the screen this answers (the \`${member}\` of the \`screen\` the run was `
+                            + `answered with), received ${value === '' ? 'an empty string' : jsonTypeOf(value)}`,
                     });
                 }
                 if (valueFailures.length > 0) {
@@ -5364,6 +5361,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 if (b.output !== undefined) signal.output = b.output;
                 if (b.branchLabel !== undefined) signal.branchLabel = b.branchLabel;
                 if (b.screenNodeId !== undefined) signal.screenNodeId = b.screenNodeId;
+                if (b.screenVisitId !== undefined) signal.screenVisitId = b.screenVisitId;
                 // [#19987] WHO is resuming: the run's own starter, or the
                 // `sys_automation_run` read grant as the operator override —
                 // the screen read's question, asked through the same
@@ -5388,12 +5386,13 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // stays parked. A service that serves no screen declares none;
                 // a store that cannot answer which screen it is refuses `503`,
                 // as the gate above does when the store is down already.
-                // An answer that names another screen than the run shows is not
+                // An answer that names another screen, or showing, than the run's is not
                 // read against that one: the engine refuses it as moved on.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
                     try {
                         const screen = await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true });
-                        if (signal.screenNodeId === undefined || signal.screenNodeId === screen?.nodeId) {
+                        if ((signal.screenNodeId === undefined || signal.screenNodeId === screen?.nodeId)
+                            && (signal.screenVisitId === undefined || signal.screenVisitId === screen?.visitId)) {
                             await refuseUnreadableScreenInput(
                                 screen,
                                 signal.variables,

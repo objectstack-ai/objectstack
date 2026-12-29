@@ -531,6 +531,17 @@ export interface ScreenSpec {
     /** The screen node's id (correlates the resume back to this pause point). */
     nodeId: string;
     /**
+     * This one showing of the screen: a random text the engine makes each time
+     * a run pauses to show a screen, and which says nothing else. Two screens
+     * with the same {@link nodeId} (a flow and the flow it calls, a flow that
+     * comes back to its form) differ in it, and every read of one showing
+     * answers the same one. Send it back as {@link ResumeSignal.screenVisitId}.
+     *
+     * Absent on a run that was paused before the engine made one, and from a
+     * server that predates this member.
+     */
+    visitId?: string;
+    /**
      * The heading, rendered: `config.title`, or the node label when the screen
      * declares none, with its `{{ }}` holes filled — in the run's language. The
      * engine picks the translated template (`flowScreenCopyKey`, #22507) in
@@ -721,7 +732,8 @@ export interface AutomationResult {
      *       does not help and an operator cancels this run.
      *    3. The run is at another pause than the one this resume answers: the
      *       one its signal names (`ResumeSignal.correlation`), the one that
-     *       shows the screen it names (`ResumeSignal.screenNodeId`), or the one
+     *       shows the screen it names (`ResumeSignal.screenNodeId`,
+     *       `ResumeSignal.screenVisitId`), or the one
      *       it was at when the resume was asked for. The caller reads the run
      *       again before resuming it.
      *  - `'RESUME_CHILD_PENDING'` — the run is parked on a `map` node (directly,
@@ -1187,7 +1199,7 @@ export interface ResumeSignal {
      * stays suspended. The empty string names a pause that has no
      * `correlation`. A signal without this member is judged as every other
      * member says. A `screen` step's pause has none: an answer to a screen
-     * names it by {@link screenNodeId}.
+     * names it by {@link screenVisitId} and {@link screenNodeId}.
      */
     correlation?: string;
     /**
@@ -1207,18 +1219,26 @@ export interface ResumeSignal {
      * with no fields is confirmed by an answer that carries no values.
      *
      * It names a screen by its node id alone, not one showing of it. A flow that
-     * comes back to the same screen, or whose next screen has the same node id,
-     * takes the late answer there: a second call of one flow, two called flows,
-     * or a flow and the flow it calls. The screens of a flow and of the flows it
-     * calls therefore need node ids that differ. Studio names the nodes of every
-     * flow `node_1`, `node_2` and so on, so flows drawn there share ids until
-     * the author changes one.
+     * comes back to the same screen, or whose next screen has the same node id
+     * (a flow and the flow it calls, both drawn in Studio), takes the late
+     * answer there. {@link screenVisitId} names the showing: send both.
      *
      * Not judged where a restored pause holds the result which the called run
      * handed over: the run goes on with that result and takes nothing from the
      * signal.
      */
     screenNodeId?: string;
+    /**
+     * The one showing of a screen this signal answers, by the
+     * `ScreenSpec.visitId` it was shown with. Judged where and as
+     * {@link screenNodeId} is, and refused with the same codes, also where the
+     * run now shows a screen with the same node id: the called flow's, or the
+     * same one again in a loop. Beside {@link screenNodeId} both must hold.
+     *
+     * Send it whenever the screen carried one. A signal without it is judged as
+     * every other member says.
+     */
+    screenVisitId?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
