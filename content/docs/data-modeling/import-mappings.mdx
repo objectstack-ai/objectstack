@@ -462,6 +462,8 @@ Each line of this table is a case of its own, not a row of one file:
   find them: an upsert creates the number a second time, in the company. Run
   [`os migrate owning-companies`](/docs/deployment/cli#os-migrate-owning-companies) first.
 - **An update never moves a record to another company.**
+- **A row that names a company its importer does not reach is refused**, and the other rows go on
+  ([which company a person may name](/docs/data-modeling/objects#which-company-a-person-may-name)).
 - **A record the person cannot read is not found.** The row is then a new record, as with any other
   key, and it is refused where the company already holds the number.
 - **A row that cannot say its company fails**, for example one that names a company nobody finds.
