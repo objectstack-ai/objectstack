@@ -31,8 +31,8 @@
 # depends on it), keeps `ui/` out of the typeless build's closure; see the
 # closure check above that build.
 #
-# Only this repository's own tree goes in (Apache-2.0 outside `ui/`, MIT inside
-# it, LICENSING.md). The image is public, so: no `.git` (it carries the
+# Only this repository's own tree goes in (Apache-2.0,
+# LICENSING.md). The image is public, so: no `.git` (it carries the
 # checkout's credentials header; Dockerfile.dockerignore excludes it and the
 # workflow checks out with persist-credentials: false), no build secret, no
 # token in any layer.
@@ -177,5 +177,5 @@ WORKDIR /repo
 LABEL org.opencontainers.image.source="https://github.com/objectstack-ai/objectstack" \
       org.opencontainers.image.title="ObjectStack framework build base" \
       org.opencontainers.image.description="Framework source at one commit, dependencies installed, every package and the Console built: a builder stage for images that link the framework by path" \
-      org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${FRAMEWORK_SHA}"

@@ -1,6 +1,6 @@
 /**
  * ObjectUI
- * Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
+ * Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
  *
  * A holder's "via position" chip names the position by its label
  * (objectui#13477).
