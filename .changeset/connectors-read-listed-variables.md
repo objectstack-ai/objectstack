@@ -11,7 +11,7 @@
 feat(service-automation,cli)!: a connector reads only the server variables the operator lists
 
 Clause-②: yes (narrowing)
-Metadata-protocol: unchanged
+Metadata-protocol: semantic
 Skills-docs: updated here — content/docs/automation/connectors.mdx, content/docs/deployment/environment-variables.mdx, skills/objectstack-automation/references/integration-recipes.md
 
 <!-- adr-0087: registered connector-credential-server-variable-not-listed -->
