@@ -10,6 +10,9 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { AppPlugin } from './app-plugin.js';
 import { scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+// The source under test reaches `@objectstack/metadata` by dynamic import
+// (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
+import '@objectstack/metadata';
 
 const APP_ID = 'com.acme.seeded';
 const ENV = [SCHEDULED_WORK_ENV, 'OS_TENANCY_POSTURE', 'OS_INLINE_SEED_BUDGET_MS'] as const;

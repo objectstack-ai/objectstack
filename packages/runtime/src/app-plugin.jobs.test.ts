@@ -7,6 +7,9 @@ import { InMemoryMetricsRegistry, OBSERVABILITY_METRICS_SERVICE, SEMCONV } from 
 import { CronJobAdapter } from '@objectstack/service-job';
 import { AppPlugin } from './app-plugin.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+// The source under test reaches this by dynamic import; paid here, at collection, not
+// inside a case's clock.
+import '@objectstack/metadata';
 
 /**
  * #4567 — declarative cron jobs must actually reach the scheduler.

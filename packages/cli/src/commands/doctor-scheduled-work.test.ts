@@ -5,6 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { scheduledWorkCheck, type DotenvReading } from './doctor.js';
+// The source under test reaches this by dynamic import; paid here, at collection, not
+// inside a case's clock.
+import '@objectstack/spec/migrations';
 
 const NO_FILES: DotenvReading = { nodeEnv: 'production', cwd: '/srv/app', files: [], fileValues: new Map(), fileOrigin: new Map() };
 

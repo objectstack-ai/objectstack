@@ -27,6 +27,10 @@ import '@objectstack/driver-turso';
 import '@objectstack/driver-sql';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
+// The source under test reaches these by dynamic import; paid here, at collection, not
+// inside a case's clock.
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 
 /**
  * #22073 — one boot line per warning class, and each warning printed once.
