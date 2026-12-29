@@ -3,7 +3,17 @@
 '@objectstack/types': patch
 ---
 
-The same mistake on an external table answers the same client error on PostgreSQL, MySQL, SQL Server and Oracle
+fix(driver-sql)!: the same mistake on an external table answers the same client error on PostgreSQL, MySQL, SQL Server and Oracle
+
+Clause-②: no (narrowing)
+Metadata-protocol: none
+Skills-docs: none — no published skill says what an external table refuses; `content/docs/data-modeling/external-datasources.mdx` does and is updated here
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a uniqueidentifier key of an external SQL Server table with a uuid followed by other characters, and the caller sends the uuid as the record answers it instead -->
+
+**BREAKING** for a caller that names a `uniqueidentifier` key of an external SQL Server table with a UUID followed by other characters.
+
+- FROM a UUID followed by other characters reaching the row of the UUID alone, in a find, an update and a delete, because SQL Server reads the first 36 characters and drops the rest, TO `400`, with nothing read or written. The fix is to send the UUID as the record answers it. Braces around it and blanks after it are still taken.
 
 An id or a filter value that is no UUID, over a UUID column of an external
 PostgreSQL or SQL Server table, answered `500 DATABASE_ERROR`. It answers
@@ -17,9 +27,4 @@ its column answer `400 VALIDATION_FAILED` with the field. All of them were a
 
 On SQL Server the column types of an external table are read once per table and
 connection pool, before its first write and before the first comparison with a
-text or a number that is no UUID. A UUID followed by other characters, which SQL
-Server cut to the UUID, is refused.
-
-Clause-②: no
-
-Metadata-protocol: none
+text or a number that is no UUID.

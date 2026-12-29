@@ -147,8 +147,9 @@ UUID too. `VARBINARY(16)` is left as it is.
 
 **A SQL Server `uniqueidentifier` column takes UUIDs only.** The driver reads which columns
 have that type from the catalog, once per table. A filter value, a record id or a stored key
-that is not a UUID is refused with a `400` before the statement is sent, as over a PostgreSQL
-`uuid`, a MySQL `BINARY(16)` and an Oracle `RAW(16)` column. A UUID with other characters after
+that is not a UUID is refused with a `400` before the statement is sent. A PostgreSQL `uuid`, a
+MySQL `BINARY(16)` and an Oracle `RAW(16)` column answer the same `400`; on PostgreSQL the
+statement is sent, and the refusal is read from the server's error. A UUID with other characters after
 it is refused too: SQL Server drops them, so it would reach the record of the shorter one.
 
 **A value the remote table refuses is a client error on every database.** A duplicate key
