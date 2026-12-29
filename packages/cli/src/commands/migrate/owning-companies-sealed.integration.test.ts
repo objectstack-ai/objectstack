@@ -123,6 +123,9 @@ function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   };
 }
 
+/** An installed app names its file inside the data directory, relative to the project. */
+const STORE = join('.objectstack', 'data', 'store.db');
+
 /**
  * Two apps installed on the deployment, under a home of their own. The first keeps
  * its notes (by `defaultDatasource`) and its logs (by name) in a datasource only it
@@ -130,7 +133,8 @@ function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
  */
 function installApps(primary: string): string {
   const home = join(dir, 'home-installed');
-  const store = join(dir, 'store.db');
+  const store = join(dir, STORE);
+  mkdirSync(dirname(store), { recursive: true });
   mkdirSync(join(home, 'installed-packages'), { recursive: true });
   const install = (id: string, namespace: string, more: object): void =>
     writeFileSync(join(home, 'installed-packages', `${id}.json`), JSON.stringify({
@@ -140,7 +144,7 @@ function installApps(primary: string): string {
     }));
   install('com.example.inst', 'inst', {
     defaultDatasource: 'inst_store',
-    datasources: [{ name: 'inst_store', driver: 'sqlite', schemaMode: 'managed', config: { filename: store }, autoConnect: true }],
+    datasources: [{ name: 'inst_store', driver: 'sqlite', schemaMode: 'managed', config: { filename: STORE }, autoConnect: true }],
     objects: [
       { name: 'inst_note', label: 'Note', fields: { title: text() } },
       { name: 'inst_log', label: 'Log', datasource: 'inst_store', fields: { title: text() } },
@@ -324,7 +328,7 @@ describe('os migrate owning-companies on a sealed object', () => {
     const { inst_note: note, inst_log: log, memo_item: memo } = tallies(runs.added);
     expect({ note, log, memo }).toEqual({ note: [1, 1, 1, 0], log: [1, 1, 1, 0], memo: [1, 1, 1, 0] });
     // Its owner is of another company than the note it was made from.
-    expect([rowOf(join(dir, 'store.db'), 'inst_note', 'n1'), rowOf(join(dir, 'late.db'), 'memo_item', 'm1')].map((row) => row.owning_company_id)).toEqual(['east', 'east']);
+    expect([rowOf(join(dir, STORE), 'inst_note', 'n1'), rowOf(join(dir, 'late.db'), 'memo_item', 'm1')].map((row) => row.owning_company_id)).toEqual(['east', 'east']);
   });
 
   it('with no sealed row to write, the run needs no flag and its report says nothing of seals, exit 0', () => {
