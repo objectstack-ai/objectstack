@@ -178,7 +178,9 @@ import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
-import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
+import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, lockWaitBoundMs, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
+import { IndexBuildClock, watchIndexBuild } from './pg-index-build-watch.js';
+import { ManagedDriftFacet } from './sql-driver-managed-drift.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
 import { declaresPgNowTextDefault } from './pg-now-text-default.js';
 import { isJsonColumnType, mediaColumnMoveDialect, mediaColumnMovePlan, type MediaColumnMovePlan, type MediaColumnMoveRefusal, type MediaColumnMoveScan } from './media-column-move.js';
@@ -1349,44 +1351,49 @@ function plainUniqueViolatedLine(tableName: string, name: string, columns: reado
  *      so one long read would otherwise hold the boot for the full bound once
  *      per missing index. Under `os migrate apply` (the deferred-DDL flush)
  *      the refusal is thrown instead.
- *   2. A UNIQUE index: the duplicate probe runs BEFORE the DDL. A concurrent
+ *   2. On one autocommit session with `lock_timeout` armed (`lockWaitBoundMs`:
+ *      a boot waits 30 seconds, an operator's run the driver's DDL lock-wait
+ *      bound), whose work is read and logged while it lasts
+ *      (`watchIndexBuild`, #46946).
+ *   3. A UNIQUE index: the duplicate probe runs BEFORE the DDL. A concurrent
  *      build over duplicates fails only after the whole build and leaves an
  *      INVALID index, so on dirty data no DDL is sent at all, and the line the
  *      plain path writes after its failed DDL is written instead.
- *   3. On one autocommit session with `lock_timeout` armed at the driver's
- *      DDL lock-wait bound: an INVALID index under this name that the driver
- *      manages is dropped CONCURRENTLY (with a warn line), then the index is
- *      built with `IF NOT EXISTS`. A plain UNIQUE is then attached as the
- *      constraint the plain path makes.
- *   4. A lock timeout: boot logs at `error` and carries on, and the deferral
+ *   4. An INVALID index under this name that the driver manages is dropped
+ *      CONCURRENTLY (with a warn line), then the index is built with `IF NOT
+ *      EXISTS`. A plain UNIQUE is then attached as the constraint the plain
+ *      path makes.
+ *   5. A lock timeout: boot logs at `error` and carries on, and the deferral
  *      in step 1 starts. `os migrate apply` refuses with the lock-wait
  *      refusal (`LOCK_WAIT_REFUSAL`, `DATABASE_ERROR` / 500). The INVALID index
- *      the timeout left is cleaned up by step 3 of the next sync.
+ *      the timeout left is cleaned up by step 4 of the next sync.
  *
  * Any other failure is thrown to {@link syncDeclaredIndexes}'s catch, whose
  * arms already answer a unique violation (a duplicate written between the
  * probe and the build) and an "already exists" race.
  */
 async function buildIndexConcurrently(
-  this: Pick<SchemaSyncHost, 'concurrentIndexState' | 'flushingDeferredDdl' | 'knex' | 'logDurabilityFailure' | 'logger' | 'probeNullSafeUniqueDuplicates'>,
+  this: Pick<SchemaSyncHost, 'concurrentIndexState' | 'flushingDeferredDdl' | 'knex' | 'logDurabilityFailure' | 'logger'>,
   spec: ConcurrentIndexSpec,
 ): Promise<'built' | 'not-built'> {
   const state = this.concurrentIndexState;
-  const seconds = state.lockWaitMs / 1000;
+  const waitMs = lockWaitBoundMs(state, this.flushingDeferredDdl || state.operatorRun === true);
+  const seconds = waitMs / 1000;
+  const windowSeconds = state.lockWaitMs / 1000;
   const what = `${spec.unique ? 'UNIQUE ' : ''}index '${spec.name}' on "${spec.table}"`;
   const unenforced = spec.unique ? ' The uniqueness it declares is NOT enforced until then.' : '';
 
-  // The one-wait window (`ConcurrentIndexDeferral`): for one lock-wait bound
-  // after a build timed out, every other concurrent build defers without
-  // waiting, so a process waits at most once per bound however many indexes
-  // are missing. The window closes itself when the bound has passed, and an
-  // operator's explicit run closes it at entry.
+  // The one-wait window (`ConcurrentIndexDeferral`): for `lockWaitMs` after a
+  // build timed out, every other concurrent build defers without waiting, so a
+  // process waits at most once per window however many indexes are missing. The
+  // window closes itself when its time has passed, and an operator's explicit
+  // run closes it at entry.
   const deferredBy = activeConcurrentIndexDeferral(state);
   if (deferredBy !== null) {
     if (this.flushingDeferredDdl) throw deferredDdlLockWaitError(spec.table, seconds, undefined, 'postgres');
     this.logDurabilityFailure(
       `[sql-driver] ${what} was NOT built in this sync: the concurrent index build on ${deferredBy} ` +
-        `timed out less than ${seconds}s ago waiting for an older transaction, so the concurrent builds in that ` +
+        `timed out less than ${windowSeconds}s ago waiting for an older transaction, so the concurrent builds in that ` +
         `window are deferred to the next sync without waiting again.${unenforced} To build it now, end the ` +
         `long-running transaction (pg_stat_activity, the oldest xact_start) and run "os migrate apply".`,
       { tableName: spec.table, index: spec.name, unique: spec.unique, deferredBy },
@@ -1394,59 +1401,24 @@ async function buildIndexConcurrently(
     return 'not-built';
   }
 
-  if (spec.unique) {
-    let duplicates: Array<{ key: string; rows: number }>;
-    try {
-      duplicates = await this.probeNullSafeUniqueDuplicates(spec.table, [...spec.columns], [...spec.nullSafe]);
-    } catch (e: any) {
-      // Fail safe, as the plan's pre-flight does: without evidence the data is
-      // clean, no build is started that could end in an INVALID index.
-      this.logDurabilityFailure(
-        `[sql-driver] ${what} was NOT built: the duplicate probe that runs before a concurrent UNIQUE build ` +
-          `failed, so the build was not started. The uniqueness it declares is NOT enforced until a later sync ` +
-          `builds it; "os migrate plan" reports it meanwhile.`,
-        String(e?.message ?? e),
-      );
-      return 'not-built';
-    }
-    if (duplicates.length > 0) {
-      this.logDurabilityFailure(
-        spec.nullSafe.size > 0
-          ? nullSafeUniqueViolatedLine(spec.table, spec.name, spec.columns)
-          : plainUniqueViolatedLine(spec.table, spec.name, spec.columns, ` Conflicting group(s): ${formatDuplicateGroups(duplicates)}.`),
-        { tableName: spec.table, index: spec.name, duplicateGroups: duplicates.length },
-      );
-      return 'not-built';
-    }
-  }
-
+  const clock = (state.clock ??= new IndexBuildClock());
+  state.heldOutMs = clock.heldOutMs;
+  let waitedFor: string | null = null;
   try {
-    await withAutocommitSession(this.knex, (run) =>
-      withLockTimeout(run, state.lockWaitMs, async () => {
-        if ((await invalidIndexNames(run, spec.table)).has(spec.name)) {
-          if (!isManagedIndexName(spec.table, { name: spec.name, columns: [...spec.columns], unique: spec.unique })) {
-            // Not a name this driver gives, so not this driver's to drop.
-            // `IF NOT EXISTS` below then skips it, and it stays INVALID.
-            this.logger.warn(
-              `[sql-driver] index '${spec.name}' on "${spec.table}" exists but is INVALID, and its name is not one ` +
-                `this driver manages, so it is left in place. Drop it ("DROP INDEX CONCURRENTLY") for the next sync ` +
-                `to build it.`,
-            );
-          } else {
-            this.logger.warn(
-              `[sql-driver] dropping INVALID index '${spec.name}' on "${spec.table}", left by a concurrent build that ` +
-                `did not finish, and building it again.`,
-            );
-            await run(dropInvalidIndexSql(this.knex, spec.name));
+    return await withAutocommitSession(this.knex, (run) =>
+      withLockTimeout(run, waitMs, async () => {
+        const session: any = await run('select pg_backend_pid() as pid');
+        const watch = watchIndexBuild(this.knex, Number(session?.rows?.[0]?.pid), what, clock, this.logger);
+        let outcome: 'built' | 'not-built' = 'not-built';
+        try {
+          if (!spec.unique || (await holdsNoDuplicates.call(this, spec, what, run))) {
+            await buildOnSession.call(this, spec, run);
+            outcome = 'built';
           }
-        }
-        await run(concurrentIndexSql(this.knex, spec));
-        if (spec.unique && spec.nullSafe.size === 0) {
-          const res: any = await run(
-            `select 1 from pg_constraint where conname = ? and conrelid = ?::regclass`,
-            [spec.name, spec.table],
-          );
-          if (!res?.rows?.length) await run(attachUniqueConstraintSql(this.knex, spec.table, spec.name));
+          return outcome;
+        } finally {
+          waitedFor = watch.waitsFor();
+          watch.stop(outcome === 'built');
         }
       }),
     );
@@ -1456,8 +1428,8 @@ async function buildIndexConcurrently(
     if (this.flushingDeferredDdl) throw deferredDdlLockWaitError(spec.table, seconds, e, 'postgres');
     this.logDurabilityFailure(
       `[sql-driver] ${what} was NOT built: the concurrent build timed out after ${seconds}s waiting for an older ` +
-        `transaction. CREATE INDEX CONCURRENTLY waits for every transaction older than it, on any table of the ` +
-        `database. The boot carries on, and for the next ${seconds}s every other concurrent index build is deferred ` +
+        `transaction${waitedFor ? `: ${waitedFor}` : ''}. CREATE INDEX CONCURRENTLY waits for every transaction ` +
+        `older than it, on any table of the database. The boot carries on, and for the next ${windowSeconds}s every other concurrent index build is deferred ` +
         `to the next sync without waiting.${unenforced} The next sync drops the INVALID index this left and builds ` +
         `it again. To build it now, end the long-running transaction (pg_stat_activity, the oldest xact_start) and ` +
         `run "os migrate apply".`,
@@ -1465,7 +1437,76 @@ async function buildIndexConcurrently(
     );
     return 'not-built';
   }
-  return 'built';
+}
+
+/**
+ * Whether the rows already satisfy the UNIQUE index `spec` declares, asked on
+ * the session that will build it, so the question is bounded and followed as
+ * the build is: over a large table it reads every row too. A `false` is logged.
+ */
+async function holdsNoDuplicates(
+  this: Pick<SchemaSyncHost, 'knex' | 'logDurabilityFailure'>,
+  spec: ConcurrentIndexSpec,
+  what: string,
+  run: (sql: string, bindings?: readonly unknown[]) => Promise<unknown>,
+): Promise<boolean> {
+  let duplicates: Array<{ key: string; rows: number }>;
+  try {
+    const onSession = { ref: (id: string) => this.knex.ref(id), raw: run } as unknown as Knex;
+    duplicates = await ManagedDriftFacet.probeNullSafeUniqueDuplicates.call({ knex: onSession }, spec.table, [...spec.columns], [...spec.nullSafe]);
+  } catch (e: any) {
+    if (isPostgresLockTimeout(e)) throw e;
+    // Fail safe, as the plan's pre-flight does: without evidence the data is
+    // clean, no build is started that could end in an INVALID index.
+    this.logDurabilityFailure(
+      `[sql-driver] ${what} was NOT built: the duplicate probe that runs before a concurrent UNIQUE build ` +
+        `failed, so the build was not started. The uniqueness it declares is NOT enforced until a later sync ` +
+        `builds it; "os migrate plan" reports it meanwhile.`,
+      String(e?.message ?? e),
+    );
+    return false;
+  }
+  if (duplicates.length === 0) return true;
+  this.logDurabilityFailure(
+    spec.nullSafe.size > 0
+      ? nullSafeUniqueViolatedLine(spec.table, spec.name, spec.columns)
+      : plainUniqueViolatedLine(spec.table, spec.name, spec.columns, ` Conflicting group(s): ${formatDuplicateGroups(duplicates)}.`),
+    { tableName: spec.table, index: spec.name, duplicateGroups: duplicates.length },
+  );
+  return false;
+}
+
+/** Drop what a failed build left under the name, build the index, and attach a plain UNIQUE as the constraint. */
+async function buildOnSession(
+  this: Pick<SchemaSyncHost, 'knex' | 'logger'>,
+  spec: ConcurrentIndexSpec,
+  run: (sql: string, bindings?: readonly unknown[]) => Promise<unknown>,
+): Promise<void> {
+  if ((await invalidIndexNames(run, spec.table)).has(spec.name)) {
+    if (!isManagedIndexName(spec.table, { name: spec.name, columns: [...spec.columns], unique: spec.unique })) {
+      // Not a name this driver gives, so not this driver's to drop.
+      // `IF NOT EXISTS` below then skips it, and it stays INVALID.
+      this.logger.warn(
+        `[sql-driver] index '${spec.name}' on "${spec.table}" exists but is INVALID, and its name is not one ` +
+          `this driver manages, so it is left in place. Drop it ("DROP INDEX CONCURRENTLY") for the next sync ` +
+          `to build it.`,
+      );
+    } else {
+      this.logger.warn(
+        `[sql-driver] dropping INVALID index '${spec.name}' on "${spec.table}", left by a concurrent build that ` +
+          `did not finish, and building it again.`,
+      );
+      await run(dropInvalidIndexSql(this.knex, spec.name));
+    }
+  }
+  await run(concurrentIndexSql(this.knex, spec));
+  if (spec.unique && spec.nullSafe.size === 0) {
+    const res: any = await run(
+      `select 1 from pg_constraint where conname = ? and conrelid = ?::regclass`,
+      [spec.name, spec.table],
+    );
+    if (!res?.rows?.length) await run(attachUniqueConstraintSql(this.knex, spec.table, spec.name));
+  }
 }
 
 /** The body of `SqlDriver#createNullSafeUniqueIndex`; the method's docblock there is its contract. */
@@ -1899,11 +1940,20 @@ export async function relaxDeclaredNotNull(this: Pick<SchemaSyncHost, 'applyMigr
  *
  * #31901: an operator's run waits for itself. It closes the concurrent index
  * builds' deferral window an earlier sync opened (`ConcurrentIndexDeferral`)
- * at entry, unconditionally, then applies the entries.
+ * at entry, unconditionally, then applies the entries. Its own builds wait an
+ * operator's bound, not a boot's (`lockWaitBoundMs`). A boot that calls this
+ * door says so (`bootRun`, #46946) and is treated as the boot's own reconcile.
  */
 export async function applyMigrationEntries(this: Pick<SchemaSyncHost, 'applyDriftOpInPlace' | 'applyIndexDriftOp' | 'assertSchemaMutable' | 'concurrentIndexState' | 'dialectName' | 'isSqlite' | 'logger' | 'rebuildSqliteTablePatched'>, entries: ManagedDriftEntry[], opts: { allowDestructive?: boolean } = {}): Promise<{ applied: ManagedDriftEntry[]; skipped: ManagedDriftEntry[] }> {
-  clearConcurrentIndexDeferral(this.concurrentIndexState);
-  return applyMigrationEntriesKeepingDeferral.call(this, entries, opts);
+  const state = this.concurrentIndexState;
+  if (state.bootRun) return applyMigrationEntriesKeepingDeferral.call(this, entries, opts);
+  clearConcurrentIndexDeferral(state);
+  state.operatorRun = true;
+  try {
+    return await applyMigrationEntriesKeepingDeferral.call(this, entries, opts);
+  } finally {
+    state.operatorRun = false;
+  }
 }
 
 /**
