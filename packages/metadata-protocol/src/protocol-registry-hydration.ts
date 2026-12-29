@@ -1422,7 +1422,8 @@ export class ProtocolRegistryHydrationFacet {
      * object's name, whichever package owns the object: every member is
      * `<object>.<key>`, registered for the shipping package
      * (`objectql`'s boot loop and `metadata`'s artifact loader, both through
-     * the spec's `expandViewContainer`). Those names are that package's,
+     * `expandPackagedViewContainer`, which is the spec's `expandViewContainer`
+     * less a default list the container did not declare). Those names are that package's,
      * already published, and an overlay is keyed by its own name (ADR-0005),
      * so the package's stored copy of that container overlays them: it
      * expands as the loaders expand the container, and each name lands in
