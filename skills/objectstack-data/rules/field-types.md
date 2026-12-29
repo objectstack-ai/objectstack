@@ -5,14 +5,13 @@
 - [Relational](#relational) · [Media](#media) · [Embedded](#embedded-json-sub-objects) · [Calculated](#calculated) · [Enhanced Types](#enhanced-types)
 - [Common Field Configurations](#common-field-configurations)
 
-`check:skill-examples` skips two Currency fragments.
-
 ## Two spellings: `Field.*` factory or object literal
 
 The tables give the **object-literal** spelling. Real apps mostly
 use the **`Field.*` factory**: same schema, plus inference (`Field.lookup`'s
-const generic lets `defineSeed()` type its reference values). Every type has a
-helper except `tags`, `progress`, `repeater` and `vector`, authored as literals.
+const generic lets `defineSeed()` type its reference values). No factory for
+`toggle`, `multiselect`, `radio`, `checkboxes`, `tree`, `video`, `audio`,
+`composite`, `repeater`, `record`, `tags` or `progress`: write the literal.
 
 <!-- os:check -->
 ```ts
@@ -131,7 +130,7 @@ JSON on the parent row, no separate table/FK:
 
 ## Enhanced Types
 
-No config: `location` (lat/lng coordinates), `color`, `signature`,
+No config: `location` (lat/lng), `color`, `signature`,
 `qrcode` (QR code / barcode), `tags` (free-form) and `json` (untyped
 escape hatch; validate with a `json_schema` validation rule on the object).
 `address` (structured): `requiredParts`, any of `street`, `city`, `state`,

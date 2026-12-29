@@ -18,7 +18,8 @@
       "expected_output": "One non-joined defineReport bound to wms_stock_metrics (`rows: ['item']`, `values: ['qty_sum', 'value_sum']`) with `userFilters: { dimensions: ['warehouse', 'item_group'] }`: the reader gets one record picker per named dimension above the report, and the choice is the reader's, not saved in the report. The key is an object holding the dataset's dimension names — never a bare list, a list view's `fields` form, or an object field path such as `item.item_group` — and neither dimension has to be in `rows`. Not one report per warehouse, no `runtimeFilter` that fixes a warehouse, no dashboard `globalFilters`, and not a `joined` container (it refuses the key). May add that choosing an item group also covers the groups below it, up to 1,000 records.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineReport", "userFilters", "dimensions: [", "'warehouse'", "'item_group'"],
+        "must_contain": ["defineReport", "userFilters", "dimensions: ["],
+        "must_contain_any": [["'warehouse'", "\"warehouse\""], ["'item_group'", "\"item_group\""]],
         "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "userFilters: ["],
         "must_not_contain_in_code": ["runtimeFilter", "globalFilters", "item.item_group", "fields: ["]
       }

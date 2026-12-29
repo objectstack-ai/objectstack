@@ -279,7 +279,7 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
   renders read-only and recomputes live in the grid. Keep it
-  stored (NOT a `formula` field) so the parent `summary` can roll it up; the
+  stored (NOT a `formula`) so the parent `summary` can roll it up; the
   engine computes it from the row the write stores, so a client-sent value
   never stands. It reads only that row: a related record's value
   (`record.product.unit_price`) keeps what it held at this row's last write
@@ -296,8 +296,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   untouched default or an earlier pick's fill. Typed values stay, as do a
   saved line's. Clearing the lookup empties no cell; the next pick still replaces
   fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
-- **Sort field** — a `position` / `sort_order` / `sequence` field is hidden from
-  the grid and stamped on drag-reorder only if it is a `number`.
+- **Sort field** — the grid hides a `number` field named `position` / `sort_order` /
+  `sequence` and renumbers it 0, 1, 2 … on add, remove and drag.
 
 ### Detail-page related lists (the read-side mirror)
 

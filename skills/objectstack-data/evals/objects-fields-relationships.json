@@ -860,11 +860,11 @@
     {
       "id": 44,
       "prompt": "A stock transfer (`wms_transfer`) is entered with its lines (`wms_transfer_line`, a `master_detail` child through `transfer`) in one form: the object declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_transfer_line', formColumns: [{ name: 'item' }, { name: 'quantity' }, { name: 'shelf' }] }]`. Only some warehouses keep stock on shelves, and the transfer carries that as its own checkbox `has_shelves`. The Shelf column of the lines table must be there for a transfer whose warehouse has shelves and gone for every other transfer. Change the group.",
-      "expected_output": "Puts the condition on the `shelf` entry of the group's `formColumns`, as a predicate over the header read as `parent`: `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` (the `P` template is fine). The other two columns stay as they are. It does not read `record` there (the question is asked once for the whole table and that read is refused), does not write `defaultHidden` (which only starts a column in the column chooser), and does not put the condition on the child object's `shelf` field (the grid does not read that one). May add that this is presentation only, that a line holding a shelf keeps the column in view, and that a `shelf` field that is always `required` should take `requiredWhen` with the same predicate instead.",
+      "expected_output": "Puts the condition on the `shelf` entry of the group's `formColumns`, as a predicate over the header read as `parent`: `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` (the `P` template is fine). The other two columns stay as they are. It does not read `record` there (the question is asked once for the whole table and that read is refused), does not write `defaultHidden` (which only starts a column in the column chooser), and does not put the condition on the child object's `shelf` field (the grid does not read that one): the request changes the group alone, so the answer writes no code for that field. May add that this is presentation only and that a line holding a shelf keeps the column in view. May say in words that a `shelf` field that is always `required` would take `requiredWhen` instead.",
       "files": [],
       "assertions": {
         "must_contain": ["formColumns", "visibleWhen", "parent.has_shelves"],
-        "must_not_contain_in_code": ["defaultHidden", "record.has_shelves", "record.transfer."]
+        "must_not_contain_in_code": ["defaultHidden", "record.has_shelves", "record.transfer.", "shelf: {", "shelf: Field.", "\"shelf\": {"]
       }
     },
     {
