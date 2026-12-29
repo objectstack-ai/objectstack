@@ -163,7 +163,7 @@ describe('sys_approval_request declared actions', () => {
     expect(recall.confirmText).toBeUndefined();
     const recallText = templateSlotSource(recall.description);
     expect(recallText).toBe(
-      'Recall this request? Approvers can no longer act on it and the record is unlocked.',
+      'Recall this request? Approvers can no longer act on it and the record is unlocked. The record may go back to the values it had before the request.',
     );
     expect(recallText).toContain('can no longer act on it');
   });

@@ -230,7 +230,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "Retirar",
-        description: "¿Retirar esta solicitud? Los aprobadores ya no podrán actuar sobre ella y el registro se desbloqueará.",
+        description: "¿Retirar esta solicitud? Los aprobadores ya no podrán actuar sobre ella y el registro se desbloqueará. El registro puede volver a los valores que tenía antes de la solicitud.",
         successMessage: "\"{{ result.request.record_title }}\" retirada",
         params: {
           comment: {

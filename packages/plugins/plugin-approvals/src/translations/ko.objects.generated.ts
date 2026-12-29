@@ -230,7 +230,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "회수",
-        description: "이 요청을 회수할까요? 승인자가 더 이상 처리할 수 없으며, 레코드 잠금이 풀립니다.",
+        description: "이 요청을 회수할까요? 승인자가 더 이상 처리할 수 없으며, 레코드 잠금이 풀립니다. 레코드의 값이 요청 전의 값으로 되돌아갈 수 있습니다.",
         successMessage: "\"{{ result.request.record_title }}\" 회수됨",
         params: {
           comment: {
