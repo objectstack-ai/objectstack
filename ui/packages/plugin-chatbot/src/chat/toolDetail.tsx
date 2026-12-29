@@ -338,7 +338,8 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
             ) : decision.state === 'expired' ? (
               <Clock className="size-3.5" aria-hidden="true" />
             ) : (
-              <span aria-hidden="true">
+              // Beside the first line of a sentence that wraps.
+              <span className="self-start" aria-hidden="true">
                 {decision.state === 'pending'
                   ? '...'
                   : decided === 'written'

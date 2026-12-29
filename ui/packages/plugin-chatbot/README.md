@@ -476,6 +476,11 @@ names the action, the title is the tool name in words. The card adds the label
 of the object the action is on ("Close · Case"), so two actions of one name
 differ; the step line adds it only where two of its steps have one label.
 
+After an approved action has run, the card and the AI Approvals inbox say what
+the action itself says it did: the `successMessage` of its result, plain text
+the server wrote in the language of the person who approved. Without one they
+keep their own words ("Approved — action executed.").
+
 In every mode, an answer whose data tools returned a `source` block ends with
 one collapsed "How this was computed" block: per tool, the object, the filter,
 the grouping, the aggregations, how many records the figures cover, and whether

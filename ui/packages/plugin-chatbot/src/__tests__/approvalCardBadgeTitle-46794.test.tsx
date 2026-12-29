@@ -18,6 +18,8 @@
  * - The title of a tool made from an action is the action's own label, the one
  *   the AI Approvals inbox shows, and the label of the object it is on, so two
  *   "Close" cards differ; with no label known it stays as it was.
+ * - After an approved run, the card and the inbox say the action's own success
+ *   sentence where the server sends one, and else their own words.
  *
  * The hook, the card and the inbox run through their real doors in Chinese.
  */
@@ -524,5 +526,194 @@ describe('the title of a tool made from an action is the action’s own label', 
     // The drawer leads with it as well.
     fireEvent.click(screen.getByTestId('ai-inbox-card-view-p1'));
     expect(await screen.findByRole('heading', { name: '重命名组织' })).toBeInTheDocument();
+  });
+});
+
+describe('what an approved action says it did', () => {
+  const SENTENCE = '组织已改名为「华东分公司」。';
+  /** The result's other text, written for the model: no place may say it. */
+  const FOR_THE_MODEL = 'Organization renamed. Acknowledge it.';
+  const answerOf = (extra: Record<string, unknown> = {}) => ({
+    ok: true, action: 'rename_organization', message: FOR_THE_MODEL, result: { id: 'org_1' }, ...extra,
+  });
+  const WITH_SENTENCE = answerOf({ successMessage: SENTENCE });
+
+  /** The line on the chat card, without the mark in front of it. */
+  const cardLine = () => screen.getByTestId('tool-decision').lastElementChild?.textContent;
+  const cardSettled = () => waitFor(() => expect(badge()).not.toMatch(/待确认|处理中/));
+
+  /** The inbox with one row; a press gets `decision`. */
+  function openInbox(row: Record<string, unknown>, decision?: Response) {
+    const item = {
+      id: 'pa_1', object_name: 'sys_organization', action_name: 'rename_organization', tool_name: RENAME,
+      tool_input: '{}', proposed_at: new Date().toISOString(), ...row,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === 'POST' && decision ? decision : reply(200, { items: [item], total: 1 }),
+      ),
+    );
+    renderZh(<AiPendingActionsInbox pollInterval={0} />);
+  }
+
+  interface Answer {
+    status: string;
+    result?: unknown;
+    /** The HTTP answer to a press, where it is no 2xx. */
+    refusal?: Response;
+  }
+  const pressAnswer = ({ status, result, refusal }: Answer) => refusal ?? reply(200, { status, result });
+  const storedRow = ({ status, result }: Answer) => ({
+    status, decided_by: 'u2', ...(result === undefined ? {} : { result: JSON.stringify(result) }),
+  });
+
+  /** The four places, each read through its own door: what it says for an answer. */
+  const PLACES: Record<string, (answer: Answer) => Promise<string | null | undefined>> = {
+    'the card after a press': async (answer) => {
+      stubServer({ decision: () => pressAnswer(answer) });
+      renderZh(<Chat messages={waitingCall()} />);
+      fireEvent.click(screen.getByText('APPROVE'));
+      await cardSettled();
+      return cardLine();
+    },
+    'the card of a saved conversation': async (answer) => {
+      stubServer({ row: storedRow(answer) });
+      renderZh(<Chat messages={waitingCall()} />);
+      await cardSettled();
+      return cardLine();
+    },
+    'the inbox after a press': async (answer) => {
+      openInbox({ status: 'pending' }, pressAnswer(answer));
+      fireEvent.click(await screen.findByTestId('ai-inbox-card-approve-pa_1'));
+      // The live region the outcome was always announced in.
+      return (await screen.findByRole('alert')).textContent;
+    },
+    'the drawer of the inbox': async (answer) => {
+      openInbox(storedRow(answer));
+      fireEvent.click(await screen.findByTestId('ai-inbox-card-view-pa_1'));
+      const drawer = await screen.findByRole('dialog');
+      // The stored JSON stays under the sentence, for whoever checks the run.
+      if (answer.result !== undefined) expect(drawer.querySelectorAll('pre')).toHaveLength(2);
+      return screen.queryByTestId('ai-inbox-outcome')?.textContent ?? null;
+    },
+  };
+  const places = Object.keys(PLACES);
+
+  /** Every text on the page outside the drawer's raw JSON blocks. */
+  const saidText = () => {
+    const page = document.body.cloneNode(true) as HTMLElement;
+    page.querySelectorAll('pre').forEach((node) => node.remove());
+    return page.textContent;
+  };
+
+  it.each(places)('%s says the action’s own sentence', async (place) => {
+    const said = await PLACES[place]({ status: 'executed', result: WITH_SENTENCE });
+    expect(said).toBe(place === 'the inbox after a press' ? `对 pa_1… 的通过操作：${SENTENCE}` : SENTENCE);
+    expect(saidText()).not.toContain(FOR_THE_MODEL);
+  });
+
+  /** What each place says without a sentence, by what became of the action. */
+  const OWN_WORDS: Record<string, Record<string, string | null>> = {
+    executed: {
+      'the card after a press': '已通过，操作已执行。',
+      'the card of a saved conversation': '已通过，操作已执行。',
+      'the inbox after a press': '对 pa_1… 的通过操作：已执行',
+      'the drawer of the inbox': null,
+    },
+    held: {
+      'the card after a press': '审批中',
+      'the card of a saved conversation': '审批中',
+      'the inbox after a press': '对 pa_1… 的通过操作：审批中',
+      'the drawer of the inbox': null,
+    },
+    failed: {
+      'the card after a press': '名称已被占用。',
+      'the card of a saved conversation': '操作已通过，但执行失败。',
+      'the inbox after a press': '操作执行失败: 名称已被占用。',
+      'the drawer of the inbox': null,
+    },
+  };
+
+  const WITHOUT: Array<[string, Answer]> = [
+    ['the key is absent', { status: 'executed', result: answerOf() }],
+    ['the key is blank', { status: 'executed', result: answerOf({ successMessage: ' \n ' }) }],
+    ['the key is no string', { status: 'executed', result: answerOf({ successMessage: { 'zh-CN': SENTENCE } }) }],
+    ['the result is a plain string', { status: 'executed', result: SENTENCE }],
+    ['there is no result', { status: 'executed' }],
+    ['the result says it failed', { status: 'executed', result: answerOf({ ok: false, successMessage: SENTENCE }) }],
+    ['the action is held', { status: 'held', result: WITH_SENTENCE }],
+    ['the run failed', { status: 'failed', result: WITH_SENTENCE, refusal: reply(422, { ...SPENT, result: WITH_SENTENCE }) }],
+  ];
+
+  it.each(WITHOUT.flatMap(([name, answer]) => places.map((place) => [place, name, answer] as const)))(
+    '%s keeps its own words where %s',
+    async (place, _name, answer) => {
+      expect(await PLACES[place](answer)).toBe(OWN_WORDS[answer.status][place]);
+      expect(saidText()).not.toContain(FOR_THE_MODEL);
+    },
+  );
+
+  it('an older row whose result is no JSON keeps the card’s words', async () => {
+    stubServer({ row: { status: 'executed', result: SENTENCE } });
+    renderZh(<Chat messages={waitingCall()} />);
+    await cardSettled();
+    expect(cardLine()).toBe('已通过，操作已执行。');
+  });
+
+  it.each(places)('%s draws it as plain text, holes and all', async (place) => {
+    const odd = '**A** <b>B</b> $t(common.ok) {{id}} $&';
+    expect(await PLACES[place]({ status: 'executed', result: answerOf({ successMessage: odd }) })).toContain(odd);
+    expect(document.body.querySelector('b')).toBeNull();
+  });
+
+  it('breaks one long word in every place', async () => {
+    const long = `订单${'SO20260001'.repeat(12)}已关闭`;
+    const answer = { status: 'executed', result: answerOf({ successMessage: long }) };
+    for (const place of places) {
+      await PLACES[place](answer);
+      const node = screen.getByText((_text, element) => element?.children.length === 0 && Boolean(element.textContent?.includes(long)) && element.tagName !== 'PRE');
+      expect(node).toHaveClass('[overflow-wrap:anywhere]');
+      cleanup();
+    }
+  });
+
+  it('tells the assistant what it was told before, with the key in the raw result', async () => {
+    stubServer({ decision: () => reply(200, { status: 'executed', result: WITH_SENTENCE }) });
+    const told = vi.fn();
+    function Continuing() {
+      const messages = React.useMemo(() => waitingCall(), []);
+      const hitl = useHitlInChat({ messages, continueConversation: told });
+      return <button onClick={() => void hitl.decide('c1', true)}>PRESS</button>;
+    }
+    renderZh(<Continuing />);
+    fireEvent.click(screen.getByText('PRESS'));
+    await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect(told.mock.calls[0][0]).toContain(`It executed successfully with result: ${JSON.stringify(WITH_SENTENCE)}.`);
+  });
+
+  // The two tools that are no action answer in shapes of their own, with no such key.
+  it.each([
+    ['the sample-data cleanup', { status: 'cleared', removed: 3 }],
+    ['the package removal', { status: 'removed', packageId: 'com.acme.crm' }],
+  ])('%s keeps the card’s words', async (name, result) => {
+    stubServer({ row: { status: 'executed', result: JSON.stringify(result) } });
+    renderZh(<Chat messages={CARDS.find(([card]) => card === name)![1]()} />);
+    await cardSettled();
+    expect(cardLine()).toBe('已通过，操作已执行。');
+  });
+
+  it('a record write keeps its own card', async () => {
+    const card = () =>
+      waitingCall('update_record', {
+        recordWrite: { operation: 'update', objectName: 'crm_lead', objectLabel: '线索', recordId: 'r1', fields: [{ name: 'phone', value: '1' }], dropped: [] },
+      });
+    // Even with the key it says "written" and links the record; it has no line of the shared strip.
+    const result = { status: 'written', objectName: 'crm_lead', recordId: 'r1', successMessage: SENTENCE };
+    stubServer({ row: { status: 'executed', result: JSON.stringify(result) } });
+    renderZh(<Chat messages={card()} />);
+    await cardSettled();
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent(/^Written$/);
+    expect(screen.queryByTestId('tool-decision')).not.toBeInTheDocument();
   });
 });
