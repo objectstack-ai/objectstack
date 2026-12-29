@@ -108,6 +108,10 @@
  * `approvalReassignRefusedUserExcluded*` are its refusal of somebody the step's
  * `excludeUsersInFields` keeps from approving, with the same three forms.
  *
+ * [#46537] `approvalDecisionValueUnchecked` is the decision door's refusal of a
+ * picked value it could not check because a read failed, as the approver reads
+ * it (the thrown error's `userMessage`). No holes.
+ *
  * `approvalRemindThrottled` is the remind door's refusal inside the reminder
  * cool-down, as the submitter reads it (the thrown error's `userMessage`,
  * `remindThrottledUserMessage` in `no-approver-note.ts`). Its `{{wait}}` is how
@@ -311,6 +315,7 @@ const enSentences = {
   approvalReassignRefusedAlreadyPending: '{{person}} is already a pending approver on this step. Choose someone else.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'The person you chose is already a pending approver on this step. Choose someone else.',
   approvalReassignRefusedAlreadyPendingPosition: "Position '{{position}}' is already a pending approver on this step. Choose someone else.",
+  approvalDecisionValueUnchecked: 'A value you chose could not be checked just now, so your decision was not recorded. Try again in a moment.',
   approvalRemindThrottled: 'A reminder for this request was already sent recently. You can send the next one in {{wait}}.',
   approvalSendBackUnsupported: 'This approval step cannot be sent back for revision. Approve or reject it instead.',
   approvalActionNoNextStep: 'This approval step has no next step for this action, so nothing was recorded. Choose another action or contact an administrator.',
@@ -529,6 +534,7 @@ export const zhCNMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}}已是该步骤的待审批人，请选择其他人。',
   approvalReassignRefusedAlreadyPendingUnnamed: '您选择的人已是该步骤的待审批人，请选择其他人。',
   approvalReassignRefusedAlreadyPendingPosition: '岗位「{{position}}」已是该步骤的待审批人，请选择其他人。',
+  approvalDecisionValueUnchecked: '您选择的内容暂时无法核对，因此您的决定没有记录。请稍后重试。',
   approvalRemindThrottled: '此请求刚刚已发送过催办。{{wait}}后可再次催办。',
   approvalSendBackUnsupported: '此审批步骤不支持退回修改。请批准或驳回。',
   approvalActionNoNextStep: '此审批步骤没有为该操作设置后续步骤，因此未记录任何内容。请选择其他操作，或联系管理员。',
@@ -684,6 +690,7 @@ export const jaJPMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}}さんは、すでにこのステップの承認待ちの承認者です。他の人を選んでください。',
   approvalReassignRefusedAlreadyPendingUnnamed: '選択した人は、すでにこのステップの承認待ちの承認者です。他の人を選んでください。',
   approvalReassignRefusedAlreadyPendingPosition: '役職「{{position}}」は、すでにこのステップの承認待ちの承認者です。他の人を選んでください。',
+  approvalDecisionValueUnchecked: '選択した内容を現在確認できないため、決定は記録されていません。しばらくしてから、もう一度お試しください。',
   approvalRemindThrottled: 'このリクエストのリマインダーは最近送信済みです。次のリマインダーは{{wait}}後に送信できます。',
   approvalSendBackUnsupported: 'この承認ステップは差し戻しに対応していません。承認または却下してください。',
   approvalActionNoNextStep: 'この承認ステップには、この操作に続くステップがないため、何も記録されませんでした。別の操作を選ぶか、管理者に連絡してください。',
@@ -839,6 +846,7 @@ export const esESMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} ya figura entre los aprobadores pendientes de este paso. Elija a otra persona.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'La persona que eligió ya figura entre los aprobadores pendientes de este paso. Elija a otra persona.',
   approvalReassignRefusedAlreadyPendingPosition: "El puesto '{{position}}' ya figura entre los aprobadores pendientes de este paso. Elija a otra persona.",
+  approvalDecisionValueUnchecked: 'En este momento no se pudo comprobar un valor que eligió, por lo que su decisión no se registró. Inténtelo de nuevo en unos instantes.',
   approvalRemindThrottled: 'Ya se envió un recordatorio de esta solicitud hace poco. Podrá enviar el siguiente dentro de {{wait}}.',
   approvalSendBackUnsupported: 'Este paso de aprobación no admite devolver la solicitud para su revisión. Apruébela o recházela.',
   approvalActionNoNextStep: 'Este paso de aprobación no tiene un paso siguiente para esta acción, por lo que no se registró nada. Elija otra acción o contacte con un administrador.',
@@ -994,6 +1002,7 @@ export const zhHantMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}}已是該步驟的待核准人，請選擇其他人。',
   approvalReassignRefusedAlreadyPendingUnnamed: '你選擇的人已是該步驟的待核准人，請選擇其他人。',
   approvalReassignRefusedAlreadyPendingPosition: '職位「{{position}}」已是該步驟的待核准人，請選擇其他人。',
+  approvalDecisionValueUnchecked: '你選擇的內容暫時無法核對，因此你的決定沒有記錄。請稍後重試。',
   approvalRemindThrottled: '此請求剛剛已傳送過催辦。{{wait}}後可再次催辦。',
   approvalSendBackUnsupported: '此核准步驟不支援退回修改。請核准或駁回。',
   approvalActionNoNextStep: '此核准步驟沒有為該操作設定後續步驟，因此未記錄任何內容。請選擇其他操作，或聯絡管理員。',
@@ -1149,6 +1158,7 @@ export const arMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} من الموافقين المعلّقين في هذه الخطوة بالفعل. اختر شخصًا آخر.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'الشخص الذي اخترته من الموافقين المعلّقين في هذه الخطوة بالفعل. اختر شخصًا آخر.',
   approvalReassignRefusedAlreadyPendingPosition: 'المنصب «{{position}}» من الموافقين المعلّقين في هذه الخطوة بالفعل. اختر شخصًا آخر.',
+  approvalDecisionValueUnchecked: 'تعذّر الآن التحقق من إحدى القيم التي اخترتها، لذلك لم يُسجَّل قرارك. حاول مرة أخرى بعد قليل.',
   approvalRemindThrottled: 'أُرسل تذكير بهذا الطلب مؤخرًا. يمكنك إرسال التذكير التالي بعد {{wait}}.',
   approvalSendBackUnsupported: 'لا تدعم خطوة الموافقة هذه إعادة الطلب للمراجعة. وافق عليه أو ارفضه بدلًا من ذلك.',
   approvalActionNoNextStep: 'لا تتضمن خطوة الموافقة هذه خطوة تالية لهذا الإجراء، لذلك لم يُسجَّل أي شيء. اختر إجراءً آخر أو تواصل مع أحد المسؤولين.',
@@ -1304,6 +1314,7 @@ export const frMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} fait déjà partie des approbateurs en attente de cette étape. Choisissez quelqu’un d’autre.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'La personne choisie fait déjà partie des approbateurs en attente de cette étape. Choisissez quelqu’un d’autre.',
   approvalReassignRefusedAlreadyPendingPosition: 'Le poste « {{position}} » fait déjà partie des approbateurs en attente de cette étape. Choisissez quelqu’un d’autre.',
+  approvalDecisionValueUnchecked: 'Une valeur que vous avez choisie n’a pas pu être vérifiée pour le moment, votre décision n’a donc pas été enregistrée. Réessayez dans un instant.',
   approvalRemindThrottled: 'Un rappel a déjà été envoyé récemment pour cette demande. Vous pourrez envoyer le suivant dans {{wait}}.',
   approvalSendBackUnsupported: 'Cette étape d’approbation ne permet pas de renvoyer la demande pour révision. Approuvez-la ou rejetez-la.',
   approvalActionNoNextStep: 'Cette étape d’approbation n’a pas d’étape suivante pour cette action ; rien n’a donc été enregistré. Choisissez une autre action ou contactez un administrateur.',
@@ -1459,6 +1470,7 @@ export const ptBRMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} já está entre os aprovadores pendentes desta etapa. Escolha outra pessoa.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'A pessoa que você escolheu já está entre os aprovadores pendentes desta etapa. Escolha outra pessoa.',
   approvalReassignRefusedAlreadyPendingPosition: 'O cargo "{{position}}" já está entre os aprovadores pendentes desta etapa. Escolha outra pessoa.',
+  approvalDecisionValueUnchecked: 'Um valor que você escolheu não pôde ser verificado agora, por isso sua decisão não foi registrada. Tente novamente em instantes.',
   approvalRemindThrottled: 'Um lembrete desta solicitação já foi enviado recentemente. Você poderá enviar o próximo em {{wait}}.',
   approvalSendBackUnsupported: 'Esta etapa de aprovação não permite devolver a solicitação para revisão. Aprove-a ou rejeite-a.',
   approvalActionNoNextStep: 'Esta etapa de aprovação não tem uma próxima etapa para esta ação, por isso nada foi registrado. Escolha outra ação ou fale com um administrador.',
@@ -1614,6 +1626,7 @@ export const ruMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} уже входит в число ожидающих согласующих на этом шаге. Выберите другого человека.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'Выбранный вами человек уже входит в число ожидающих согласующих на этом шаге. Выберите другого человека.',
   approvalReassignRefusedAlreadyPendingPosition: 'Должность «{{position}}» уже входит в число ожидающих согласующих на этом шаге. Выберите другого человека.',
+  approvalDecisionValueUnchecked: 'Сейчас не удалось проверить выбранное вами значение, поэтому ваше решение не записано. Повторите попытку чуть позже.',
   approvalRemindThrottled: 'Напоминание по этому запросу уже недавно отправлено. Следующее можно будет отправить через {{wait}}.',
   approvalSendBackUnsupported: 'Этот шаг согласования не позволяет вернуть запрос на доработку. Одобрите или отклоните его.',
   approvalActionNoNextStep: 'На этом шаге согласования для этого действия нет следующего шага, поэтому ничего не записано. Выберите другое действие или обратитесь к администратору.',
@@ -1769,6 +1782,7 @@ export const deMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}} gehört bereits zu den ausstehenden Genehmigenden dieses Schritts. Wählen Sie jemand anderen.',
   approvalReassignRefusedAlreadyPendingUnnamed: 'Die gewählte Person gehört bereits zu den ausstehenden Genehmigenden dieses Schritts. Wählen Sie jemand anderen.',
   approvalReassignRefusedAlreadyPendingPosition: 'Die Position „{{position}}“ gehört bereits zu den ausstehenden Genehmigenden dieses Schritts. Wählen Sie jemand anderen.',
+  approvalDecisionValueUnchecked: 'Ein von Ihnen gewählter Wert konnte gerade nicht geprüft werden, daher wurde Ihre Entscheidung nicht erfasst. Versuchen Sie es in Kürze erneut.',
   approvalRemindThrottled: 'Für diese Anfrage wurde kürzlich bereits eine Erinnerung gesendet. Die nächste können Sie in {{wait}} senden.',
   approvalSendBackUnsupported: 'Dieser Genehmigungsschritt erlaubt kein Zurücksenden zur Überarbeitung. Genehmigen oder lehnen Sie die Anfrage ab.',
   approvalActionNoNextStep: 'Dieser Genehmigungsschritt hat keinen nächsten Schritt für diese Aktion, daher wurde nichts gespeichert. Wählen Sie eine andere Aktion oder wenden Sie sich an einen Administrator.',
@@ -1924,6 +1938,7 @@ export const koMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPending: '{{person}}님은 이미 이 단계의 대기 중인 승인자입니다. 다른 사람을 선택하세요.',
   approvalReassignRefusedAlreadyPendingUnnamed: '선택한 사람은 이미 이 단계의 대기 중인 승인자입니다. 다른 사람을 선택하세요.',
   approvalReassignRefusedAlreadyPendingPosition: "직위 '{{position}}'은(는) 이미 이 단계의 대기 중인 승인자입니다. 다른 사람을 선택하세요.",
+  approvalDecisionValueUnchecked: '선택한 값을 지금 확인할 수 없어 결정이 기록되지 않았습니다. 잠시 후 다시 시도하세요.',
   approvalRemindThrottled: '이 요청의 알림은 최근에 이미 전송되었습니다. 다음 알림은 {{wait}} 후에 보낼 수 있습니다.',
   approvalSendBackUnsupported: '이 승인 단계는 수정 요청을 지원하지 않습니다. 승인하거나 반려하세요.',
   approvalActionNoNextStep: '이 승인 단계에는 이 작업에 대한 다음 단계가 없어 아무것도 기록되지 않았습니다. 다른 작업을 선택하거나 관리자에게 문의하세요.',
