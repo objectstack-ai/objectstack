@@ -71,7 +71,7 @@ export default class Push extends Command {
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
-    const adopted = await adoptDrafts(id, server, plan, served?.drafts ?? []);
+    const { adopted, left } = await adoptDrafts(id, server, plan, served?.drafts ?? []);
     const objects = plan.remove.filter((item) => item.type === 'object' && !flags.allow.has(`object/${item.name}`));
     if (objects.length > 0) {
       throw new PushStop('These objects are not in the files any more. Deleting one takes it out of the app and leaves its table and records in the database:',
@@ -80,6 +80,7 @@ export default class Push extends Command {
 
     console.log(`  On ${server.url} this will:`);
     for (const line of plan.lines) console.log(`    ${line}`);
+    for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -106,6 +107,10 @@ export default class Push extends Command {
         for (const line of outcome.refused.undiscarded) console.log(`    ${line}`);
       }
       return false;
+    }
+    if (outcome.alsoPublished.length > 0) {
+      printWarning(`${server.url} is older than this command and published these drafts too, though nobody asked for it:`);
+      for (const what of outcome.alsoPublished) console.log(`    ${what}`);
     }
     for (const what of outcome.unregistered) printWarning(`${what} is published, and the server could not take it into use. Restart the server.`);
     if (plan.save.length > 0 && !outcome.commitId) printWarning('The server recorded no commit for this push, so it cannot be reverted in one step.');
