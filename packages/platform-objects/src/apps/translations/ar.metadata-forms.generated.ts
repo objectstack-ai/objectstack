@@ -572,7 +572,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "رؤية السجلات الافتراضية على مستوى المؤسسة للمستخدمين الداخليين. الكائن المخصّص الذي يُغفله يُحَلّ إلى private وقت التشغيل (ADR-0090 D1).",
         options: {
           private: "خاص — المالك فقط",
+          company_read: "قراءة لشركة السجل — شركة السجل تقرأ، المالك يكتب",
+          company_read_write: "قراءة وكتابة لشركة السجل — شركة السجل تقرأ وتكتب",
           public_read: "قراءة عامة — الجميع يقرأ، المالك يكتب",
+          public_read_company_write: "قراءة عامة وكتابة لشركة السجل — الجميع يقرأ، شركة السجل تكتب",
           public_read_write: "قراءة/كتابة عامة — الجميع يقرأ ويكتب",
           controlled_by_parent: "يتحكم به الأصل — مشتق من السجل الرئيسي"
         }

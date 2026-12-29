@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-markdown",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Markdown rendering plugin for ObjectUI, powered by react-markdown",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-markdown",
   "repository": {
@@ -84,6 +84,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

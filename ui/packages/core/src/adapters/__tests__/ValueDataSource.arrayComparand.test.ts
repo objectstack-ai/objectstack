@@ -2,7 +2,7 @@
  * ObjectUI — ValueDataSource, ARRAY comparand (objectui#8514)
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * `{ tags: ['a', 'b'] }` took the simple-equality branch — the operator loop is

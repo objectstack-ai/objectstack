@@ -3,16 +3,17 @@
 /**
  * objectstack#35882 — the phone's bottom bar is three fixed cells, Home,
  * Notifications and Approvals, and a round search button. They do not follow
- * the app and are not configured: Home opens the app's home (its menu,
- * objectstack#35881), Notifications the full-page inbox the bell's 「View all」
+ * the app and are not configured: Home opens the platform home from every app
+ * (objectstack#46639), Notifications the full-page inbox the bell's 「View all」
  * opens, Approvals the approvals inbox, both under the app the bell hosts them
  * under, and search the command palette. The badges are the bell's two
- * addends. `phoneTabOf` names the three pages, the only ones that draw the bar
+ * addends. `phoneTabOf` names the three pages and an app's menu
+ * page, the only ones that draw the bar
  * (`ConsoleLayout.phoneRecordOneBar-28483` pins the mount).
  */
 
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -40,14 +41,18 @@ const APPS = [
   { name: 'sales', _packageId: 'com.acme.sales', active: true },
   { name: 'service', _packageId: 'com.acme.service', active: true },
 ];
-vi.mock('../../providers/MetadataProvider', () => ({ useMetadata: () => ({ apps: APPS }) }));
+const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench', active: true };
+const HOME = '/apps/com.objectstack.workbench/component/workbench/home';
+let apps: unknown[] = [];
+vi.mock('../../providers/MetadataProvider', () => ({ useMetadata: () => ({ apps }) }));
 
 const openCommandPalette = vi.fn();
 vi.mock('../../context/CommandPaletteProvider', () => ({
   useCommandPalette: () => ({ openCommandPalette }),
 }));
 
-import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from '../PhoneAppNavBar';
+import { PhoneAppNavBar } from '../PhoneAppNavBar';
+import { isPhoneTabRoute, phoneTabOf } from '../phoneTabs';
 // The source's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 
@@ -63,6 +68,9 @@ function cells() {
   return within(screen.getByTestId('phone-app-nav-bar')).getAllByTestId('phone-app-nav-cell');
 }
 
+beforeEach(() => {
+  apps = [...APPS, WORKBENCH];
+});
 afterEach(() => {
   cleanup();
   feeds.notifications = [];
@@ -70,10 +78,11 @@ afterEach(() => {
   openCommandPalette.mockReset();
 });
 
-describe('phoneTabOf names the three pages the bar opens, and nothing else', () => {
-  it('the app root, the inbox page and the approvals inbox', () => {
-    expect(phoneTabOf('/apps/com.acme.sales')).toBe('home');
-    expect(phoneTabOf('/apps/com.acme.sales/')).toBe('home');
+describe('phoneTabOf names the pages that draw the bar, and nothing else', () => {
+  it('the home, an app\'s menu page, the inbox page and the approvals inbox', () => {
+    expect(phoneTabOf(HOME)).toBe('home');
+    expect(phoneTabOf('/apps/com.acme.sales')).toBe('menu');
+    expect(phoneTabOf('/apps/com.acme.sales/')).toBe('menu');
     expect(phoneTabOf('/apps/com.acme.sales/inbox')).toBe('notifications');
     expect(phoneTabOf('/apps/com.acme.sales/inbox/approvals')).toBe('notifications');
     expect(phoneTabOf('/apps/com.acme.sales/inbox/activity')).toBe('notifications');
@@ -91,6 +100,8 @@ describe('phoneTabOf names the three pages the bar opens, and nothing else', () 
       '/apps/com.acme.sales/sys_inbox_message/record/m1m2m3m4',
       '/apps/com.acme.sales/dashboard/pipeline',
       '/apps/com.acme.sales/page/home',
+      '/apps/com.objectstack.workbench/component/workbench/people',
+      '/apps/com.objectstack.workbench/sys_task',
       '/apps/com.acme.sales/system/settings',
       '/home',
       '/apps',
@@ -106,7 +117,7 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
     renderBar('/apps/com.acme.sales');
     expect(cells().map((cell) => cell.textContent)).toEqual(['Home', 'Notifications', 'Approvals']);
     expect(cells().map((cell) => cell.getAttribute('href'))).toEqual([
-      '/apps/com.acme.sales',
+      HOME,
       '/apps/com.acme.sales/inbox',
       '/apps/com.acme.sales/system/approvals',
     ]);
@@ -115,7 +126,7 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
 
   it('the cell for the page in view is lit, and only it', () => {
     for (const [path, tab] of [
-      ['/apps/com.acme.sales', 'home'],
+      [HOME, 'home'],
       ['/apps/com.acme.sales/inbox', 'notifications'],
       ['/apps/com.acme.sales/sys_inbox_message', 'notifications'],
       ['/apps/com.acme.sales/system/approvals', 'approvals'],
@@ -127,10 +138,22 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
     }
   });
 
-  it('another app keeps the same three cells; only Home follows it', () => {
+  it('an app\'s menu page lights no cell (objectstack#46639)', () => {
+    renderBar('/apps/com.acme.sales');
+    expect(cells().filter((cell) => cell.hasAttribute('aria-current'))).toEqual([]);
+  });
+
+  it('a server that ships no workbench keeps Home on the app\'s menu, lit there', () => {
+    apps = APPS;
+    renderBar('/apps/com.acme.sales');
+    expect(cells()[0]).toHaveAttribute('href', '/apps/com.acme.sales');
+    expect(cells()[0]).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('another app keeps the same three cells, and Home opens the same home', () => {
     renderBar('/apps/com.acme.service', '/apps/com.acme.service', 'service');
     expect(cells().map((cell) => cell.textContent)).toEqual(['Home', 'Notifications', 'Approvals']);
-    expect(cells()[0]).toHaveAttribute('href', '/apps/com.acme.service');
+    expect(cells()[0]).toHaveAttribute('href', HOME);
     expect(cells()[2]).toHaveAttribute('href', '/apps/com.acme.service/system/approvals');
   });
 

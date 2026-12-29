@@ -11,9 +11,7 @@
  * `set_null`: deleting a unit answered 200 and nulled both references. The
  * assignment became unanchored, which the delegated-admin gate then refuses to
  * let the unit's delegated administrator modify or revoke, and a pending
- * invitation lost its placement, so its invitee joined with none of the
- * positions the issuer chose (`readPlacementIntent` answers `null` for a row
- * with no unit).
+ * invitation lost the unit its issuer chose, so its invitee did not join it.
  *
  *   - `sys_user_position.business_unit_id` now declares `restrict`.
  *   - `sys_invitation.business_unit_id` keeps `set_null`: only a PENDING,

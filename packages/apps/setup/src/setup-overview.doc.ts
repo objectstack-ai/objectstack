@@ -50,7 +50,7 @@ are the rules behind them that the screens do not show.
 - **"Can't see a record" is usually about which records, not which objects.**
   Object permissions decide which kinds of records a user works with. Which
   records of that kind they reach starts from the object's
-  **Who can see which records** setting and is widened by sharing rules and
+  **Who can see its records** setting and is widened by sharing rules and
   record shares.
 
 More in this manual:
@@ -76,7 +76,7 @@ More in this manual:
 - **岗位是扁平的，层级是业务单元树。** 岗位是发放权限集的职能。它没有上级，也没有汇报关系。
   公司结构位于**系统设置 → 用户与组织 → 业务单元**。
 - **「看不到记录」通常是哪些记录的问题，而不是哪些对象的问题。**
-  对象权限决定用户处理哪些种类的记录。他能触及该种类的哪些记录，从该对象的**谁能看到哪些记录**设置开始，并由共享规则和共享明细放宽。
+  对象权限决定用户处理哪些种类的记录。他能触及该种类的哪些记录，从该对象的**谁能看它的记录**设置开始，并由共享规则和共享明细放宽。
 
 本手册中的更多内容：
 

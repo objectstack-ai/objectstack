@@ -39,6 +39,9 @@ const EXCEPTION = PermissionSetSchema.parse({
   name: 'deal_desk',
   objects: { [OBJECT]: { allowRead: true, allowEdit: true } },
 });
+/** The default lets the record's own company see and change. */
+const COMPANY_SCHEMA = { ...SCHEMA, sharingModel: 'company_read_write', fields: { ...SCHEMA.fields, owning_company_id: { type: 'lookup' } } };
+const EXTERNAL_BASELINE = PermissionSetSchema.parse({ name: 'external_default', objects: { [OBJECT]: { allowRead: true, allowEdit: true } } });
 const BASELINE = PermissionSetSchema.parse({ name: 'member_default', objects: { [OBJECT]: { allowRead: true } } });
 
 function deps(schema: Record<string, unknown>, sets: unknown[]): ExplainEngineDeps {
@@ -79,6 +82,16 @@ const CASES = {
     deps: () => deps(SCHEMA, [BASELINE]),
     context: { userId: 'u3', posture: 'MEMBER', positions: [], permissions: ['member_default'], directPermissions: [] },
   },
+  /** Own company in the default, to a member: the depth is still `own`. */
+  company: {
+    deps: () => deps(COMPANY_SCHEMA, [EXCEPTION, BASELINE]),
+    context: { userId: 'u4', posture: 'MEMBER', positions: ['org_member'], permissions: ['deal_desk', 'member_default'], directPermissions: ['deal_desk'] },
+  },
+  /** The same default, to an external member, whom it opens nothing. */
+  companyExternal: {
+    deps: () => ({ ...deps(COMPANY_SCHEMA, [EXTERNAL_BASELINE]), externalGrantSpeaks: () => false }),
+    context: { userId: 'u5', posture: 'EXTERNAL', audience: 'external', positions: ['org_external'], permissions: ['external_default'], directPermissions: [] },
+  },
 } as const;
 
 async function decide(key: keyof typeof CASES, operation: 'read' | 'update' = 'update') {
@@ -107,7 +120,7 @@ function withoutSplit(context: Record<string, unknown>): Record<string, unknown>
 const layer = (d: { layers: Array<{ layer: string }> }, id: string) => d.layers.find((l) => l.layer === id) as any;
 
 /**
- * The three seed cases as the engine answers them, fields and all. Setup's
+ * The seed cases as the engine answers them, fields and all. Setup's
  * dialog test draws a byte-identical copy
  * (`ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json`),
  * so its 能 / 不能 and source are read from what the engine answers for these

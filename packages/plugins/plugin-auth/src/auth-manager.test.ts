@@ -1151,13 +1151,15 @@ describe('AuthManager', () => {
       expect(String(err?.body?.message)).toMatch(/requires the delegated-administration runtime/);
     });
 
-    it('a unit with no position is judged at issuance and applied on acceptance', async () => {
+    it.each([
+      ['a unit with no position', 'positions', { businessUnitId: 'bu_plant_a', positions: [] }],
+      ['positions with no unit', 'businessUnitId', { businessUnitId: null, positions: ['qc_inspector'] }],
+    ] as const)('%s: judged at issuance and applied on acceptance', async (_case, absent, intent) => {
       const assertIssuable = vi.fn(async () => {});
       const apply = vi.fn(async () => ({ created: 0, skipped: 0 }));
       const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply });
       warnSpy.mockRestore();
-      const { positions: _positions, ...invitation } = PLACEMENT_INVITE;
-      const intent = { businessUnitId: 'bu_plant_a', positions: [] };
+      const { [absent]: _absent, ...invitation } = PLACEMENT_INVITE;
 
       await hooks.beforeCreateInvitation({ invitation, inviter: { id: 'u_issuer' }, organization: { id: 'org-42' } });
       expect(assertIssuable).toHaveBeenCalledWith(expect.objectContaining({ intent, actorUserId: 'u_issuer' }));
@@ -1237,7 +1239,7 @@ describe('AuthManager', () => {
       expect(reported).toEqual([
         [
           expect.stringMatching(/joined the organization.*nothing retries it.*Fix: see `reason`.*add by hand what is missing.*refused, do not write it/),
-          { invitationId: 'inv-1', userId: 'u-3', businessUnitId: 'bu_plant_a', reason },
+          { invitationId: 'inv-1', userId: 'u-3', businessUnitId: 'bu_plant_a', positions: ['qc_inspector'], reason },
         ],
       ]);
       errorSpy.mockRestore();
