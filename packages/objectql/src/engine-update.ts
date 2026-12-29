@@ -66,6 +66,8 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
+import { withRowRuns } from './unit-row-runs.js';
+import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
@@ -2901,12 +2903,13 @@ export class UpdateFacet {
              // `onError: 'log'` still swallows it per row. `onError` needed no
              // new per-row meaning: it governs a HANDLER on a record-scoped
              // context, and that is now what it always gets.
-             for (const rowCtx of this.buildPerRowAfterContexts(
+             const rowContexts = this.buildPerRowAfterContexts(
                object, 'afterUpdate', bulkPerRowRows, hookContext,
                hookContext.input.data as Record<string, unknown>,
-             )) {
-               await this.triggerHooks('afterUpdate', rowCtx);
-             }
+             );
+             await withRowRuns(rowContexts, openTransactionKind(this, opCtx.context?.transaction) !== 'none', async () => {
+               for (const rowCtx of rowContexts) await this.triggerHooks('afterUpdate', rowCtx);
+             });
            } else {
              await this.triggerHooks('afterUpdate', hookContext);
            }

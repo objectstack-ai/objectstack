@@ -27,7 +27,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsup",
@@ -52,7 +53,7 @@
     "devtools"
   ],
   "author": "ObjectStack Team",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "dependencies": {
     "@object-ui/components": "workspace:*",
     "@object-ui/react": "workspace:*",
