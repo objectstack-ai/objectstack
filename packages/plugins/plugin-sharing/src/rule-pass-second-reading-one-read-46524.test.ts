@@ -97,6 +97,9 @@ describe.each([['sqlite', true], ['postgres', !!PG], ['mysql', !!MYSQL]] as cons
       await insert(DEAL, { id: 'd2', stage: 'open' }, ORG_B);
       const rules = await server!.rules.listEveryRule({ object: DEAL }, { isSystem: true } as never);
       expect(rules.map((one) => `${one.id}:${one.organization_id}`).sort()).toEqual(['d_one:org_b', 'd_two:org_a', 'own:org_b']);
+      // A caller in one organization is answered that organization's alone.
+      const own = await server!.rules.listEveryRule({ object: DEAL }, { isSystem: true, tenantId: ORG } as never);
+      expect(own.map((one) => `${one.id}:${one.organization_id}`)).toEqual(['d_two:org_a']);
       expect(await grants('d1')).toEqual(['d_two:dan']);
       expect(await grants('d2')).toEqual(['d_one:dora', 'own:olga']);
     });

@@ -474,6 +474,21 @@ describe('[ADR-0117] the company of a new record', () => {
       };
       const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; };
 
+      it('where the write names it in its options alone, too', async () => {
+        apart();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const scoped = (engine as any).createContext(SYSTEM);
+          const unit = await other(() => scoped.beginTransaction()) as any;
+          await other(() => engine.update('sys_business_unit', { id: 'east_sales', parent_business_unit_id: 'south' } as any, { context: SYSTEM, transaction: unit.handle } as any));
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          await other(() => scoped.commitTransaction(unit.handle));
+          expect(await mark()).toBe('south');
+        });
+      });
+
       it.each([['commit', 'south'], ['rollback', 'east']])('reads for itself while it is open, and again after its %s', async (end, after) => {
         apart();
         const wrote = gate();
