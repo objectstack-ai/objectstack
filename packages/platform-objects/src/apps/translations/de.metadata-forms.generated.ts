@@ -3499,6 +3499,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Absteigend"
         }
       },
+      hideSubtotals: {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsbericht mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung. Nützlich, wenn die weiteren Gruppierungen die erste nur beschreiben."
+      },
       hideZeroRows: {
         label: "Nullzeilen ausblenden",
         helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
@@ -3549,6 +3553,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideSubtotals": {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsblock mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung."
       },
       "blocks.hideZeroRows": {
         label: "Nullzeilen ausblenden",

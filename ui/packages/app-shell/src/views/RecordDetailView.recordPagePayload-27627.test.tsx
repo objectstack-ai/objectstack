@@ -304,7 +304,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
     // objectstack#41788 — the first request asks the record with its
     // `$expand`, its field projection and its data lock, and nothing else.
     const [first, page] = data;
-    expect(first.body).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true });
+    expect(first.body).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true, readBasis: true });
 
     // The follow-up names what else the page draws: its four related lists,
     // the header's verdicts (the contact carries an owner, so Change Owner's
@@ -313,6 +313,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
     expect(page.body).not.toHaveProperty('expand');
     expect(page.body).not.toHaveProperty('fieldAccess');
     expect(page.body).not.toHaveProperty('dataLock');
+    expect(page.body).not.toHaveProperty('readBasis');
     expect(page.body.related.map((r: any) => [r.object, r.field])).toEqual(
       expect.arrayContaining(CHILDREN.map((c) => [c, 'contact'])),
     );
@@ -639,7 +640,7 @@ describe('objectstack#41788 — the page joins the first request the record rout
   it('one first request on the wire: the route asked it before the page mounted, and the page took it', async () => {
     const { held, state, open, ds } = await boot();
     const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms: NO_PERMISSION_ANSWER, dataSource: ds });
-    expect(request).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true });
+    expect(request).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true, readBasis: true });
     ds.prefetchRecordPage(OBJECT, 'c1', request!);
     await idle();
     expect(pagesOf(held)).toEqual(['c1 first']);
@@ -670,6 +671,6 @@ describe('objectstack#41788 — the page joins the first request the record rout
   it('a field the caller may not read leaves the route’s expand as it leaves the page’s', async () => {
     const { ds } = await boot();
     const perms = { isLoaded: true, checkField: (_o: string, f: string) => f !== 'account' };
-    expect(recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms, dataSource: ds })).toEqual({ related: [], fieldAccess: true, dataLock: true });
+    expect(recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms, dataSource: ds })).toEqual({ related: [], fieldAccess: true, dataLock: true, readBasis: true });
   });
 });

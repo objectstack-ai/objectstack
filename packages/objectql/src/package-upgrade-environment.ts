@@ -97,7 +97,8 @@ import {
   type PackageUpgradeSide,
 } from '@objectstack/metadata-core';
 import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
-import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
+import { ASSEMBLED_VIEW_ITEMS_KEY, isAggregatedViewContainer } from '@objectstack/spec';
+import { expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { METADATA_ARRAY_KEYS, registersManifestAsApp, resolveMetadataItemName } from './engine-top-level.js';
 import { asAuthoredKey, readSeedKeyReferences, storedKeyValues } from './package-upgrade-seed-keys.js';
@@ -647,7 +648,7 @@ function packageItemTexts(body: Bag): Map<string, string> {
       if (typeof name !== 'string' || name === '') continue;
       put(type, name, item);
       if (key === 'views' && isAggregatedViewContainer(item)) {
-        for (const view of expandViewContainer(name, item)) {
+        for (const view of expandPackagedViewContainer(name, item, packageBodyDeclaresObject(body, name))) {
           if (isBag(view) && typeof view.name === 'string' && view.name !== '') put('view', view.name, view);
         }
       }

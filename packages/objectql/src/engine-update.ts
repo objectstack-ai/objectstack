@@ -1878,11 +1878,11 @@ export class UpdateFacet {
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
                  || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
-               // Both strips are done: wrap and judge what is left. [#46080] A field
-               // that reads a home amount or a base quantity holds its value over
-               // the last save here, so it is judged once it is computed (below).
-               const computedLater = new Set(steps.rounds.flatMap((round) => round.expressions.map((entry) => entry.name)));
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedLater.size > 0 ? (name) => !computedLater.has(name) : undefined);
+               // Both strips are done: wrap and judge what is left. [#46080][#46864]
+               // Not a stored computed field: it holds the value from before the
+               // hooks, the strips and the conversions, so the one stored is judged (below).
+               const computedNames = new Set(storedExpressionPlan.map((entry) => entry.name));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedNames.size > 0 ? (name) => !computedNames.has(name) : undefined);
                // [#44638] From here to the statement, one step over `priorRecord`
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
@@ -1967,8 +1967,14 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
-               // [#46080] The judgement put off above, on the value stored and still ahead of the strict verdict.
-               if (computedLater.size > 0) judgeValues(hookContext.input.data as Record<string, unknown>, (name) => computedLater.has(name));
+               // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
+               // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
+               // holds the value already, unless the caller sent one.
+               if (computedNames.size > 0) {
+                 const stored = hookContext.input.data as Record<string, unknown>;
+                 judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+               }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
@@ -2548,7 +2554,7 @@ export class UpdateFacet {
                // computed field is on the payload only when this update moves it on a
                // matched row (`settleBulkStoredExpressions`), so a row that already
                // breaks a limit stays open to an update that leaves the field alone.
-               // On a copy in the stored list form: by id the wrap runs on it too.
+               // On a copy in the stored list form, as on the by-id branch.
                if (computedNames.size > 0) judgeValues(inStoredMultiValueShape(hookContext.input.data as Record<string, unknown>), (name) => computedNames.has(name));
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();

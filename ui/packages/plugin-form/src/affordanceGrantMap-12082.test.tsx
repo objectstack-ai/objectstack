@@ -637,6 +637,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   saveWithOcc: 'update',
   saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
+  updateAsSeen: 'update',
 };
 
 type WriteSite =
@@ -933,6 +934,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/app-shell/src/views/recordEditState.tsx :: RecordEditStateController > save :: batch':
     mapped(['recordEdit', 'relatedNew', 'relatedRowDelete', 'editFormFields'], RECORD_PAGE, 'packages/plugin-form/src/RecordBodyTableEditor.tsx', FIELD_WRITE_GATE),
   // ── plugin-detail ──
+  'packages/plugin-detail/src/updateAsSeen.ts :: writeAsSeen :: update': helper('updateAsSeen'),
   'packages/plugin-detail/src/InlineEditSaveBar.tsx :: updateVia :: update': {
     ...mapped(['recordEdit'], RECORD_PAGE, RECORD_DETAILS, DETAIL_SECTION, HEADER_HIGHLIGHT),
     note: 'the page and the record body read the object verdict; the details body and the highlights strip ask each field the row\'s field question (objectui#12103)',

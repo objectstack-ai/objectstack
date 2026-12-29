@@ -370,8 +370,9 @@ interface MergedObjectLike {
    */
   list?: { sort?: Array<{ field?: string; order?: 'asc' | 'desc' }> };
   /**
-   * The object's named list views: its own inline `listViews`, merged after
-   * any served view items (`MetadataProvider.mergeViewsIntoObjects`, which
+   * The object's named list views: its own inline `listViews` and any served
+   * view items, the inline ones first when no served item is the default and
+   * after them otherwise (`MetadataProvider.mergeViewsIntoObjects`, which
    * stamps `isDefault: true | false` on every served item and on no inline
    * entry: an inline list view cannot carry the key). Read only when no
    * default `list` is merged: the object's OWN first declared inline entry is

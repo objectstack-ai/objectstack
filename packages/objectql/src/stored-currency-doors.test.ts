@@ -118,6 +118,26 @@ describe('a stored computed amount and what a write may read (#46822)', () => {
     expect([await preview(1.1025), await preview(1.106)]).toEqual([true, false]);
   });
 
+  it('`max` judges the rounded amount on every write, a value a hook moved included', async () => {
+    t.engine.registry.registerObject({ ...PLAIN, name: 'sd_capped', fields: { ...PLAIN.fields, note: { type: 'text' }, amount: { ...PLAIN.fields.amount, max: 1.1 } } } as any);
+    const said = (write: Promise<any>) => write.then(() => 'ok', (e: any) => e?.fields?.map((f: any) => [f.field, f.code]));
+    const over = [['amount', 'max_value']];
+    const amount = () => t.storeFor('sd_capped').get('c1').amount;
+    expect(await said(t.engine.insert('sd_capped', { id: 'c0', raw: 1.106 }, SYSTEM as any))).toEqual(over);
+    expect(await said(t.engine.insert('sd_capped', { id: 'c1', raw: 1 }, SYSTEM as any))).toBe('ok');
+    // 1.1025 is over 1.1, and 1.1 is what is stored.
+    expect([await said(t.engine.update('sd_capped', { id: 'c1', raw: 1.1025 }, SYSTEM as any)), amount()]).toEqual(['ok', 1.1]);
+    expect([await said(t.engine.update('sd_capped', { id: 'c1', raw: 1.106 }, SYSTEM as any)), amount()]).toEqual([over, 1.1]);
+    const byCondition = (raw: number) => said(t.engine.update('sd_capped', { raw }, { where: { note: null }, multi: true, ...SYSTEM } as any));
+    t.storeFor('sd_capped').get('c1').note = null;
+    expect([await byCondition(1.1025), await byCondition(1.104), await byCondition(1.106)]).toEqual(['ok', 'ok', over]);
+    let hooked = 1.104;
+    t.engine.registerHook('beforeUpdate', async (ctx: any) => { ctx.input.data.raw = hooked; }, { object: 'sd_capped' } as any);
+    expect([await said(t.engine.update('sd_capped', { id: 'c1', note: 'x' }, SYSTEM as any)), amount()]).toEqual(['ok', 1.1]);
+    hooked = 1.106;
+    expect([await said(t.engine.update('sd_capped', { id: 'c1', note: 'y' }, SYSTEM as any)), amount()]).toEqual([over, 1.1]);
+  });
+
   it('a published change of the currency fills the stored rows', async () => {
     const quiet = { info() {}, warn() {}, error() {}, debug() {} } as never;
     const { id } = await t.engine.insert('sd_plain', { raw: 1.2345 }, SYSTEM as any);

@@ -49,6 +49,7 @@ import type {
   IntrospectedSchema,
   IntrospectedTable,
 } from './sql-driver.js';
+import { newKeyMaker } from './sql-driver-federated-key.js';
 import { dottedOwnName } from './sql-driver-introspection-table.js';
 
 /** The current-schema expression every read below is scoped to. */
@@ -221,6 +222,12 @@ export async function introspectOracleSchema(knex: Knex, dialect: string): Promi
     };
     if (row.IS_LOCAL !== 'Y') fk.referencedSchema = row.REF_OWNER;
     table.foreignKeys.push(fk);
+  }
+
+  for (const table of Object.values(tables)) {
+    if (table.primaryKeys.length !== 1) continue;
+    const maker = await newKeyMaker(knex, [...(table.ownSchema ? [table.ownSchema] : []), table.name], table.primaryKeys[0]!);
+    if (maker) table.newKeyMaker = maker;
   }
 
   return { tables, dialect, introspectedAt };
