@@ -392,6 +392,39 @@ describe('[#41280] an own set is edited in place', () => {
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
   });
 
+  // objectstack#46651: a server serves the Console under `/_console`; a link's address has that prefix, the router's path does not.
+  it.each(['', '/_console'])('served at "%s/", its tabs ask nothing and keep the edit; leaving it asks', (prefix) => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const at = `${prefix}${BASE}/south_export/objects`;
+    const before = window.location.pathname;
+    window.history.replaceState(null, '', at);
+    try {
+      render(
+        <MemoryRouter initialEntries={[at]} basename={prefix || undefined}>
+          <Where />
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+
+      fireEvent.click(screen.getByTestId('permission-set-tab-link-system'));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(where()).toBe(`${BASE}/south_export/system`);
+      expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('permission-set-page-crumb'));
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(ZH['save.leave']);
+      expect(where()).toBe(`${BASE}/south_export/system`);
+      expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, '', before);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('the draft survives a move between tabs, and a save writes the facets over the stored definition, pinned', async () => {
     const pin = { ifMatch: 'v1' };
     writes.readSetForWrite.mockResolvedValue({
