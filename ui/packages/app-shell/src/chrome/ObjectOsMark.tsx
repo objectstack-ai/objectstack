@@ -12,6 +12,11 @@ const RING = {
 export interface ObjectOsMarkProps {
   /** `full`, with the star eye, from 30 px up; `small`, with a plain eye, below. */
   variant: 'full' | 'small';
+  /**
+   * `brand` (the default) in its own colors; `mono` in the one text color
+   * around it, for a quiet key beside an app's own logo.
+   */
+  tone?: 'brand' | 'mono';
   /** The size it is drawn at. */
   className?: string;
 }
@@ -20,29 +25,31 @@ export interface ObjectOsMarkProps {
  * The product's own mark, for a deployment that set no logo: the winking speech
  * bubble of `apps/console/public/favicon.svg`. A brand asset, so its colors are
  * its own in both themes, not the theme's or the deployment's accent: only the
- * face turns white on dark. Decorative: the product's name stands beside it, or
- * its link carries it.
+ * face turns white on dark. `mono` gives those colors up. Decorative: the
+ * product's name stands beside it, or its link carries it.
  *
  * The console's boot frame spells the full drawing again in
  * `apps/console/index.html`, which can import nothing;
  * `bootFrame-39928.test.tsx` holds the two equal.
  */
-export function ObjectOsMark({ variant, className }: ObjectOsMarkProps) {
+export function ObjectOsMark({ variant, tone = 'brand', className }: ObjectOsMarkProps) {
+  const mono = tone === 'mono';
+  const star = mono ? 'currentColor' : '#FFB627';
   return (
     <svg
       viewBox="0 0 100 100"
       fill="none"
       aria-hidden="true"
       data-objectos-mark={variant}
-      className={cn('shrink-0 text-[#1C1C22] dark:text-white', className)}
+      className={cn('shrink-0', !mono && 'text-[#1C1C22] dark:text-white', className)}
     >
-      <path fillRule="evenodd" fill="#FF6B4A" d={RING[variant]} />
+      <path fillRule="evenodd" fill={mono ? 'currentColor' : '#FF6B4A'} d={RING[variant]} />
       {variant === 'full' ? (
         <>
           <path
             d="M41.50 31.50Q44.02 39.48 52.00 42.00Q44.02 44.52 41.50 52.50Q38.98 44.52 31.00 42.00Q38.98 39.48 41.50 31.50Z"
-            fill="#FFB627"
-            stroke="#FFB627"
+            fill={star}
+            stroke={star}
             strokeWidth="2"
             strokeLinejoin="round"
           />

@@ -313,6 +313,7 @@ interface MePermissionsGrants {
     hasSeveralCompanies: boolean;
     /** [#46121] See {@link organizationRestrictsFileDownloads}; `false` is no key on the wire. */
     fileDownloadsRestricted: boolean;
+    watermarkedCopiesOffered: boolean;
 }
 
 /**
@@ -330,6 +331,7 @@ function closedMePermissionsGrants(): MePermissionsGrants {
         positions: [], permissionSets: [], objects: {}, fields: {}, systemPermissions: [], tabPermissions: {},
         hasAnyQueue: false, objectsUsingQueues: [], hasSeveralCompanies: false,
         fileDownloadsRestricted: false,
+        watermarkedCopiesOffered: false,
     };
 }
 
@@ -586,6 +588,26 @@ async function organizationRestrictsFileDownloads(
 }
 
 /**
+ * [#46319] Whether the caller's organization offers the watermarked copy of a
+ * file. `false` where no service makes one, and on a failed read: the storage
+ * door offers none then either. Never throws.
+ */
+async function organizationOffersWatermarkedCopies(
+    ctx: CurrentUserEndpointsContext,
+    organizationId: string | null,
+): Promise<boolean> {
+    try {
+        const control = ctx.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE);
+        return (await control?.watermarkedCopy?.isOffered(organizationId ? { organizationId } : {})) === true;
+    } catch (err: any) {
+        ctx.logger?.debug?.('[hono] /auth/me/permissions: watermarkedCopiesOffered could not be resolved — answering false', {
+            err: err?.message,
+        });
+        return false;
+    }
+}
+
+/**
  * [#44083] The disclosure bound of `hasSeveralCompanies` on a security-wired
  * body: a caller who may not read units, as an external member may not, is not
  * told that a second company exists. Showing them the column would name no
@@ -628,6 +650,7 @@ function mePermissionsBody(
         objectsUsingQueues: grants.objectsUsingQueues,
         hasSeveralCompanies: grants.hasSeveralCompanies,
         ...(grants.fileDownloadsRestricted ? { fileDownloadsRestricted: true } : {}),
+        ...(grants.watermarkedCopiesOffered ? { watermarkedCopiesOffered: true } : {}),
     };
 }
 
@@ -1407,6 +1430,7 @@ export function registerCurrentUserEndpoints(
                 objectsUsingQueues: readableObjectsUsingQueues(objectsUsingQueues, objects as Record<string, { allowRead?: unknown } | undefined>),
                 hasSeveralCompanies: severalCompaniesForReader(hasSeveralCompanies, objects as Record<string, { allowRead?: unknown } | undefined>),
                 fileDownloadsRestricted: await organizationRestrictsFileDownloads(ctx, identity.tenantId),
+                watermarkedCopiesOffered: await organizationOffersWatermarkedCopies(ctx, identity.tenantId),
             }) });
         } catch (err: any) {
             ctx.logger?.warn?.('[hono] /auth/me/permissions failed', { err: err?.message });

@@ -146,7 +146,7 @@ describe('[#42428] a press on a record link starts its page before the click', (
     const [object, id, request] = dataSource.prefetchRecordPage.mock.calls[0] as unknown as [string, string, unknown];
     expect([object, id]).toEqual([OBJECT, 'A1']);
     expect(request).toEqual(
-      recordPageFirstPaintRequestOf({ expand: ['owner'], related: [], explain: [], fieldAccess: false, approvals: false, dataLock: true }),
+      recordPageFirstPaintRequestOf({ expand: ['owner'], related: [], explain: [], fieldAccess: false, approvals: false, dataLock: true, readBasis: true }),
     );
   });
 

@@ -34,10 +34,21 @@
  * platform object is the one test `effectiveSharingModel` already asks
  * (`isPlatformObjectSchema`): the registry marks it `isSystem`, or its name
  * carries the platform's `sys_` prefix.
+ *
+ * ## The business unit on the record
+ *
+ * Each object also says which of its fields a rule may take the business unit
+ * from, or why it has none, and the answer says once whether this deployment
+ * serves such rules at all. Both are the save doors' verdict
+ * (`record-unit-object.ts`), so the form writes no second copy of either, and
+ * both reasons arrive as sentences in the request's language
+ * (`record-unit-form-text.ts`).
  */
 
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 import { sharedObjectLabel, type ShareLinkAnswerLocale } from '@objectstack/types';
+import { recordUnitFormText, type RecordUnitFormSentence } from './record-unit-form-text.js';
+import type { RecordUnitObstacle } from './record-unit-object.js';
 import { isPlatformObjectSchema } from './sharing-service.js';
 
 /** One object a sharing rule can take effect on. */
@@ -48,6 +59,27 @@ export interface ShareableObject {
   label: string;
   /** `true` for a platform object (`isSystem`, or a `sys_` name); business objects are `false`. */
   system: boolean;
+  /**
+   * The fields a rule on this object may take the business unit from, in
+   * declaration order. Empty wherever {@link unitFieldsMissing} is set, and
+   * absent on a deployment that serves no such rule ({@link ShareableObjects.recordUnits}).
+   */
+  unitFields?: readonly string[];
+  /** Why there is no such field, in the request's language. */
+  unitFieldsMissing?: RecordUnitFormSentence;
+}
+
+/** The answer of the door. */
+export interface ShareableObjects {
+  objects: ShareableObject[];
+  /** Does this deployment serve a rule that takes the business unit from the record? Where not, why, in the request's language. */
+  recordUnits: { served: true } | { served: false; because: string };
+}
+
+/** What a rule that takes the business unit from the record may name, by the save doors' verdict. */
+export interface RecordUnitVerdict {
+  readonly served: boolean;
+  choice(object: string): { readonly fields: readonly string[]; readonly obstacle?: RecordUnitObstacle };
 }
 
 /** The slice of the data engine this list reads: the registry's object configs. */
@@ -107,6 +139,16 @@ function orderLanguageOf(request: ShareLinkAnswerLocale | undefined): string {
   }
 }
 
+function unitFieldsOf(
+  name: string,
+  units: RecordUnitVerdict,
+  request: ShareLinkAnswerLocale | undefined,
+): Pick<ShareableObject, 'unitFields' | 'unitFieldsMissing'> {
+  if (!units.served) return {};
+  const { fields, obstacle } = units.choice(name);
+  return obstacle ? { unitFields: [], unitFieldsMissing: recordUnitFormText(obstacle, request) } : { unitFields: fields };
+}
+
 function isPlatformObject(name: string, config: ObjectConfigShape): boolean {
   return isPlatformObjectSchema(config) || name.startsWith('sys_');
 }
@@ -125,14 +167,17 @@ function byGroupThenLabel(language: string): (a: ShareableObject, b: ShareableOb
  * Every registered object a sharing rule can take effect on, ordered business
  * first. `refusal` is the save doors' own verdict
  * (`SharingService.sharingRuleObjectRefusal`): an object is listed when it
- * answers `null`. `request` is what the labels are read and ordered in (see
- * "The label"); with none, the declared labels are listed.
+ * answers `null`. `units` is their verdict on a rule that takes the business
+ * unit from the record. `request` is what the labels and the sentences are read
+ * in, and the labels ordered in (see "The label"); with none, the declared
+ * labels are listed and the sentences are English.
  */
 export function listShareableObjects(
   engine: ShareableObjectsEngine,
   refusal: (object: string) => string | null,
+  units: RecordUnitVerdict,
   request?: ShareLinkAnswerLocale,
-): ShareableObject[] {
+): ShareableObjects {
   if (typeof engine.getConfigs !== 'function') throw new ShareableObjectsUnavailableError();
   const configs = engine.getConfigs();
   if (!configs || typeof configs !== 'object') throw new ShareableObjectsUnavailableError();
@@ -141,7 +186,17 @@ export function listShareableObjects(
     const config: ObjectConfigShape = raw && typeof raw === 'object' ? (raw as ObjectConfigShape) : {};
     const name = typeof config.name === 'string' && config.name.length > 0 ? config.name : key;
     if (refusal(name) !== null) continue;
-    listed.push({ name, label: labelOf(name, config, request), system: isPlatformObject(name, config) });
+    listed.push({
+      name,
+      label: labelOf(name, config, request),
+      system: isPlatformObject(name, config),
+      ...unitFieldsOf(name, units, request),
+    });
   }
-  return listed.sort(byGroupThenLabel(orderLanguageOf(request)));
+  return {
+    objects: listed.sort(byGroupThenLabel(orderLanguageOf(request))),
+    recordUnits: units.served
+      ? { served: true }
+      : { served: false, because: recordUnitFormText('not-served', request).message },
+  };
 }
