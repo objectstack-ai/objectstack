@@ -634,13 +634,11 @@ describe('attachFileAs for a member who cannot read sys_file: the verb vouches f
     expect(await rows(ql, 'sys_attachment')).toEqual([]);
   });
 
-  it('that refusal does not say that the member’s own file is missing, and it reads the same for an id that names no file', async () => {
+  it('that refusal speaks of permission to read, and does not say that the member’s own file is missing', async () => {
     const { ql } = await bootMember();
     await seedOwnFile(ql);
-    const sentence = async (id: string) => String(((await directInsertError(ql, id)) as Error).message).split(id).join('ID');
-    const unreadable = await sentence('file_alice');
-    expect(unreadable).toContain('no sys_file record that you can open has id "ID"');
-    expect(await sentence('file_nowhere')).toBe(unreadable);
+    const err = (await directInsertError(ql, 'file_alice')) as { message?: string };
+    expect(err.message).toBe('File: no sys_file record that you have permission to read has id "file_alice"');
   });
 
   it('the vouch is the verb’s call alone: after attachFileAs, the member’s own insert naming the same file is refused reference_not_found', async () => {

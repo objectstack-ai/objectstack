@@ -169,7 +169,7 @@ describe("a runAs:'system' flow's record writes keep the reference check (#28881
 
     expect(res.success).toBe(false);
     expect(res.innerRefusal).toEqual({ code: 'VALIDATION_FAILED', message: userPath.message });
-    expect(res.innerRefusal.message).toBe(`Assignee: no sys_user record that you can open has id "${DELETED}"`);
+    expect(res.innerRefusal.message).toBe(`Assignee: no sys_user record that you have permission to read has id "${DELETED}"`);
     expect(await tasks()).toEqual([]);
   });
 

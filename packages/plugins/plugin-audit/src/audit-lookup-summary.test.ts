@@ -362,8 +362,8 @@ describe('[#7230] value half — a tracked reference renders a title, not a raw 
     // A DANGLING reference cannot be authored: the engine's
     // `assertReferencesResolve` refuses `account_id: 'acc_missing'` on write
     // (measured — the first draft of this case tried it and got
-    // `ValidationError: Account: no crm_account record that you can open has id
-    // "acc_missing"`).
+    // `ValidationError: Account: no crm_account record that you have permission to
+    // read has id "acc_missing"`).
     // So the real unresolvable case is a reference that WAS valid when it was
     // written and whose target has since gone away — reproduced here by
     // removing the row out-of-band, which is also what a hard delete, a
