@@ -40,8 +40,11 @@ const EXIT_TIMEOUT_MS = 60_000;
 const SMALL_MB = 150;
 const O_NONBLOCK = 0o4000;
 
-/** Runs `os start`, then reports its exit code and the flags of the pipe they shared. */
-const SHELL = '"$@"; echo "after: $? $(grep flags: /proc/self/fdinfo/1)"';
+/**
+ * Runs `os start`, then reports its exit code and the flags of the pipe they
+ * shared. Read through fd 3: inside the substitution, fd 1 is another pipe.
+ */
+const SHELL = 'exec 3>&1; "$@" 3>&-; echo "after: $? $(grep flags: /proc/self/fdinfo/3)"';
 
 const residentMb = (pid: number): number =>
   Number(/^VmRSS:\s+(\d+) kB$/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1]) / 1024;
