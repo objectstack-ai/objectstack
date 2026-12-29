@@ -250,6 +250,33 @@ describe('report export control (exportOptions, #25873)', () => {
     expect(csv.map((row) => row[0])).toEqual(['owner', 'Amy Chen', '', '', 'Subtotal', 'Zoe Admin', '', 'Subtotal', 'Total']);
   });
 
+  it('CSV of a two-level summary with `hideSubtotals` is one line for each combination, and the total', async () => {
+    // objectstack-ai/objectstack#46774.
+    renderReport(
+      { ...SUMMARY, rows: ['owner', 'stage'], values: ['amount'], hideSubtotals: true },
+      {
+        result: {
+          rows: [
+            { owner: 'Amy Chen', stage: 'Prospecting', amount: 1200 },
+            { owner: 'Amy Chen', stage: 'Proposal', amount: 300 },
+          ],
+          object: OBJECT,
+          totals: [{ dimensions: [], rows: [{ amount: 1500 }] }],
+        },
+      },
+    );
+    await screen.findByTestId('dataset-report-total-row');
+    await openMenu();
+    fireEvent.click(await screen.findByTestId('report-export-csv'));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+
+    const csv = parseCsv(await blobText(downloads[0].blob));
+    expect(csv).toEqual(drawnTable());
+    expect(csv.map((row) => row.slice(0, 2))).toEqual([
+      ['owner', 'stage'], ['Amy Chen', 'Prospecting'], ['Amy Chen', 'Proposal'], ['Total', ''],
+    ]);
+  });
+
   it('absent formats offers both CSV and XLSX', async () => {
     renderReport(SUMMARY);
     await openMenu();

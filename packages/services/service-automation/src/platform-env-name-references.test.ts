@@ -138,7 +138,7 @@ describe('a reference in metadata names a credential of the app, never a setting
 
     it.each([...PLATFORM_ENV_OLDER_NAMES, APP_NAME].flatMap((name) => [`${name}\0`, `${name}\0_REST`, `${name}\n`, `${name}=`]))(
         'a reference that is no variable name is not read from the environment: %j', (ref) => {
-            // A value that begins with `=`, so a lookup of `NAME=` would find it.
+            // A value this row must not return.
             vi.stubEnv(ref.replace(/[\0\n=].*$/s, ''), `=${DUMMY}`);
             expect(defaultEnvCredentialResolver(ref)).toBeUndefined();
         });
@@ -156,6 +156,7 @@ describe('a reference in metadata names a credential of the app, never a setting
     });
 
     it.each(['PIN_APP_TOKEN=', 'PIN_APP_TOKEN\ud800'])('an instance whose reference is no variable name says so, and the next one comes up: %j', async (ref) => {
+        vi.stubEnv('OS_CONNECTOR_ENV_CREDENTIALS', APP_NAME);
         vi.stubEnv(APP_NAME, DUMMY);
         const { engine, materialized } = await boot([bearer(ref), { ...bearer(APP_NAME), name: 'second' }]);
         expect(engine.getConnectorDegradedReason('billing')).toContain(unreadEnvReferenceReason(ref));
@@ -169,6 +170,7 @@ describe('a reference in metadata names a credential of the app, never a setting
     });
 
     it.each(AUTH_KINDS)('%s: the instance is degraded, and never materialized', async (_kind, auth, value = DUMMY) => {
+        vi.stubEnv('OS_CONNECTOR_ENV_CREDENTIALS', `PIN_ALIPAY_PRIVATE_KEY,PIN_ALIPAY_PUBLIC_KEY,${PLATFORM_NAME},${APP_NAME}`);
         vi.stubEnv('PIN_ALIPAY_PRIVATE_KEY', PRIVATE_KEY);
         vi.stubEnv('PIN_ALIPAY_PUBLIC_KEY', PUBLIC_KEY);
         vi.stubEnv(PLATFORM_NAME, value);
@@ -178,6 +180,7 @@ describe('a reference in metadata names a credential of the app, never a setting
     });
 
     it.each(AUTH_KINDS)('CONTROL: %s materializes on a name of the app', async (_kind, auth, value = DUMMY) => {
+        vi.stubEnv('OS_CONNECTOR_ENV_CREDENTIALS', `PIN_ALIPAY_PRIVATE_KEY,PIN_ALIPAY_PUBLIC_KEY,${PLATFORM_NAME},${APP_NAME}`);
         vi.stubEnv('PIN_ALIPAY_PRIVATE_KEY', PRIVATE_KEY);
         vi.stubEnv('PIN_ALIPAY_PUBLIC_KEY', PUBLIC_KEY);
         vi.stubEnv(APP_NAME, value);

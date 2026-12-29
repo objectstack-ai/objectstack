@@ -32,9 +32,10 @@
  * `setupAccess.*` (Setup's access pages) an eighth
  * (`../namespaces/setup-access/`), `chartNotes.*` (what a chart says when it
  * cannot draw all it was given) a ninth (`../namespaces/chart-notes/`),
- * `chatWords.*`, `appPages.*`, `embeddableForm.*` and `attachmentVersions.*`
- * (the assistant, the app pages, the embeddable form and the attachments
- * panel's version dialogs) a tenth (`../namespaces/block-words/`), and
+ * `chatWords.*`, `appPages.*`, `embeddableForm.*`, `attachmentVersions.*` and
+ * `recordReadBasis.*` (the assistant, the app pages, the embeddable form, the
+ * attachments panel's version dialogs and the record page's line for a pending
+ * approver) a tenth (`../namespaces/block-words/`), and
  * `grid.range.*` (what a pasted or cleared range says) an eleventh
  * (`../namespaces/grid-range/`), and `list.newField.*` (creating a field on a
  * list) a twelfth (`../namespaces/list-fields/`), so the

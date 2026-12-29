@@ -87,6 +87,7 @@ import {
   usePredicateRecordContext,
   useActionEngine,
   useRecordActionHold,
+  useRecordActionWithheld,
 } from '@object-ui/react';
 import {
   Alert,
@@ -286,13 +287,16 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
   // runtime. Refusing a misspelled `actionName` belongs to authoring time —
   // objectstack's `action-name-undefined` lint (objectstack#20105) — not to a
   // console line the author never reads.
+  // An action the page leaves out leaves its button out (objectstack#46763).
+  const actionWithheld = useRecordActionWithheld();
   const ctaAction: ActionDef | undefined = React.useMemo(() => {
     const declared = resolveDeclaredActionIds<ActionDef>(
       ctaName ? [ctaName] : [],
       Array.isArray(objectMeta?.actions) ? (objectMeta.actions as ActionDef[]) : undefined,
     );
-    return declared.kind === 'ids' ? declared.actions[0] : undefined;
-  }, [ctaName, objectMeta]);
+    const action = declared.kind === 'ids' ? declared.actions[0] : undefined;
+    return actionWithheld(action) ? undefined : action;
+  }, [ctaName, objectMeta, actionWithheld]);
 
   // Route execution through the shared ActionEngine so confirm /
   // param-dialog / result-dialog / toast handlers from the surrounding
