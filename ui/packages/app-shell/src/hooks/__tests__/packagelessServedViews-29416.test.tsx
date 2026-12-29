@@ -26,6 +26,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 import { ExpressionProvider } from '../../providers/ExpressionProvider';
 import { readAppObjectScope } from '../../console/appObjectScope';
@@ -200,5 +201,54 @@ describe('a package-less app’s object route keeps its views served (objectstac
     await waitFor(() => expect(metadata().readObjectScope!({ names: ['note'] }).settled).toBe(true));
 
     expect(calls).not.toContain('view');
+  });
+});
+
+describe('an object the person may not read is not asked by name (objectstack#46632)', () => {
+  /** The notes app with an entry on another app's object, which the bundle does not hold. */
+  const LINKED_APP = {
+    ...NOTES_APP,
+    navigation: [...NOTES_APP.navigation, { id: 'nav_acc', type: 'object', label: 'Accounts', objectName: 'crm_account' }],
+  };
+  const reads = (...objects: string[]): MePermissionsAuthenticatedResponse => ({
+    authenticated: true,
+    userId: 'u1',
+    tenantId: 'org_1',
+    positions: [],
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    permissionSets: [],
+    systemPermissions: [],
+    objects: Object.fromEntries(objects.map((name) => [name, { allowRead: true }])),
+    fields: {},
+  });
+
+  async function openedList(permissions: MePermissionsAuthenticatedResponse): Promise<string[]> {
+    sessionStorage.clear();
+    const calls: string[] = [];
+    let served: ReturnType<typeof useServedViewItems> | null = null;
+    function List() {
+      served = useServedViewItems();
+      return null;
+    }
+    render(
+      <MePermissionsProvider initialPermissions={permissions}>
+        <MetadataProvider adapter={makeAdapter(calls)}>
+          <MemoryRouter initialEntries={['/apps/notes/note']}>
+            <ExpressionProvider app={LINKED_APP}>
+              <List />
+            </ExpressionProvider>
+          </MemoryRouter>
+        </MetadataProvider>
+      </MePermissionsProvider>,
+    );
+    await waitFor(() => expect(isServedView(served!, 'note', 'note.all')).toBe(true));
+    return calls;
+  }
+
+  it('the entry’s object is asked for a person who may read it, and only for them', async () => {
+    expect(await openedList(reads('note', 'crm_account'))).toContain('object/crm_account');
+    cleanup();
+    expect(await openedList(reads('note'))).not.toContain('object/crm_account');
   });
 });
