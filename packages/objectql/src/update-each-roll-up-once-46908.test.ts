@@ -32,6 +32,7 @@ const QUIET = { debug() {}, info() {}, warn() {}, error() {} };
 const CELLS = [
   { id: 'sqlite', run: true, config: { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } },
   { id: 'live postgres', run: !!process.env.OS_TEST_POSTGRES_URL, config: { client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL } },
+  { id: 'live mysql', run: !!process.env.OS_TEST_MYSQL_URL, config: { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } },
 ];
 const ids = Array.from({ length: 6 }, (_, i) => `l${i + 1}`);
 type Entry = { where: Any; data: Any };
