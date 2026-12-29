@@ -172,13 +172,14 @@ describe('the master-detail totals stack shows the amounts’ own currency (obje
     expect(stack).toEqual({ subtotal: '€1,234.50', tax: '€123.45', total: '€1,357.95' });
   });
 
-  // objectstack#45940 — each line is in its own currency, which the one stack
-  // cannot name: ⛔ never the tenant's sign over lines that show their own.
+  // objectstack#45940 — the line states its own currency and here it holds no
+  // code: ⛔ never the tenant's sign. Lines that hold one are in
+  // `MasterDetailForm.totalsByCurrency-46010`.
   it.each([
     ['fully configured', FULL],
     ['hydrated columns', HYDRATED],
     ['derived', DERIVED],
-  ])('an amount in each LINE’s own currency gives the stack no sign — %s entry', async (_shape, detail) => {
+  ])('an amount whose LINE names no currency has no sign — %s entry', async (_shape, detail) => {
     const stack = await renderStack({
       details: [detail],
       children: { po_line: lineSchema('po_line', { currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } }) },
@@ -225,7 +226,7 @@ describe('the master-detail totals stack shows the amounts’ own currency (obje
     expect(stack).toEqual({ subtotal: '1,234.50', tax: '123.45', total: '1,357.95' });
   });
 
-  it('entries whose amounts resolve to DIFFERENT currencies share no sign: the subtotal adds both', async () => {
+  it('of two entries in DIFFERENT currencies, only the one that has an amount counts', async () => {
     const fees = { childObject: 'po_fee', title: 'Fees' };
     const stack = await renderStack({
       details: [DERIVED, fees],
@@ -235,6 +236,6 @@ describe('the master-detail totals stack shows the amounts’ own currency (obje
       },
       tenantCurrency: 'USD',
     });
-    expect(stack).toEqual({ subtotal: '1,234.50', tax: '123.45', total: '1,357.95' });
+    expect(stack).toEqual({ subtotal: '$1,234.50', tax: '$123.45', total: '$1,357.95' });
   });
 });
