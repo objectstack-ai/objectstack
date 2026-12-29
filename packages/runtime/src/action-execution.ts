@@ -3871,7 +3871,10 @@ export function summarizeActionParams(
         const help = paramHelpText(p?.helpText) ?? field?.description;
         const told = typeof hint?.description === 'string' && hint.description ? [hint.description] : [label, help];
         const description = [...told, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
-        const optionSource = hint?.enum ?? p?.options ?? judged?.options;
+        // The row lists text values alone, so a hint of numbers says nothing here
+        // and the options stay.
+        const hinted = Array.isArray(hint?.enum) && hint.enum.some((v: unknown) => typeof v === 'string');
+        const optionSource = hinted ? hint.enum : p?.options ?? judged?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))

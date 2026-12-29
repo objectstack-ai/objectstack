@@ -778,6 +778,15 @@ export interface McpActionSummary {
    * every system-object action hidden and refused, exactly as before.
    */
   aiExposed?: boolean;
+  /**
+   * True when a package of the platform's own declares the action, whatever
+   * object it is on: an app may declare one on a `sys_*` object, and that one
+   * is the app's. `list_actions` puts the app's actions first and may shorten
+   * the description of a platform one on its short row; it reads this and does
+   * not answer it. A bridge that cannot tell leaves it off, and the action is
+   * listed as the app's: whole, among the first.
+   */
+  platformOwned?: true;
   /** Declared input parameters. */
   params?: McpActionParamSummary[];
   /**
@@ -885,7 +894,8 @@ export interface McpActionBridge {
    * [#46717] Throws what {@link runAction} would throw for this address
    * whatever the call carries, and resolves where that depends on the call.
    * Runs nothing. `list_actions` asks it about an action it is asked for by
-   * name and does not list for the caller, so the two tools answer alike.
+   * name and does not list at that address for the caller, so the two tools
+   * answer alike.
    *
    * OPTIONAL: without it such a request is answered `404`, naming only what
    * the caller sent.
@@ -1177,10 +1187,10 @@ async function unlistedSystemActionRefusal(bridge: McpActionBridge, actionName: 
 
 /**
  * [#46717] `list_actions` asked for an action, an object's or a namespace's:
- * the full rows of the visible actions it names. Where none is, an action
- * asked by name is answered exactly as `run_action` answers it, so asking here
- * tells a caller nothing running it would not; an object or a namespace alone
- * gets one `404` whether or not it exists.
+ * the full rows of the visible actions it names. An action asked by name is
+ * answered as `run_action` answers the same address: refused where that
+ * refuses it, so asking here tells a caller nothing running it would not. An
+ * object or a namespace alone gets one `404` whether or not it exists.
  */
 async function actionDetails(
   bridge: McpActionBridge,
@@ -1198,13 +1208,13 @@ async function actionDetails(
   } else {
     indexes = rowsNamed(visible, ask);
   }
-  if (indexes.length > 0) {
-    const faced = faceListOfActions(visible);
-    const actions = indexes.map((i) => faced.actions[i]);
-    const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
-    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
-  }
-  if (name !== undefined) {
+  // A row on another object than the one asked for is the namespace's
+  // object-less action (`rowsNamed`), which `run_action` runs only where the
+  // object has none of that name. The caller may be listed none and the object
+  // still have one, so the same refusals are asked before the row is shown.
+  const answersTheAddress = indexes.length > 0
+    && (objectName === undefined || indexes.every((i) => visible[i].objectName === objectName));
+  if (name !== undefined && !answersTheAddress) {
     if (objectName !== undefined && !allowSystem && isSystemObject(objectName)) {
       return unlistedSystemActionRefusal(bridge, name, objectName);
     }
@@ -1216,6 +1226,15 @@ async function actionDetails(
     } catch (err) {
       return errorResultFromThrown(err, `list_actions ${name}`, objectName, logger);
     }
+  }
+  if (indexes.length > 0) {
+    const faced = faceListOfActions(visible);
+    const actions = indexes.map((i) => {
+      const { platformOwned: _platformOwned, ...row } = faced.actions[i];
+      return row;
+    });
+    const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
+    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
   }
   const where = (objectName !== undefined ? ` on object "${objectName}"` : '')
     + (namespace !== undefined ? ` in namespace "${namespace}"` : '');
@@ -5800,11 +5819,12 @@ export function registerActionTools(
     async (args) => {
       try {
         const visible = appActionsFirst(visibleActions(await bridge.listActions(), allowSystem));
-        // An empty string names nothing, as on `run_action`.
+        // Read as `run_action` reads them: an empty name or object names
+        // nothing, an empty namespace is a namespace no package has.
         const ask: ActionRowRequest = {
           name: args.actionName || undefined,
           objectName: args.objectName || undefined,
-          namespace: args.namespace || undefined,
+          namespace: args.namespace,
         };
         if (ask.name !== undefined || ask.objectName !== undefined || ask.namespace !== undefined) {
           return await actionDetails(bridge, allowSystem, visible, ask, faultLogger);

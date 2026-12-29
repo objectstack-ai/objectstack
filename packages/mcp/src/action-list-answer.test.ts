@@ -26,10 +26,10 @@ const PLATFORM_TEXT =
 /** The full rows, platform first, so the order the tool answers is the tool's own. */
 const INVITE_USER: McpActionSummary = {
   name: 'invite_user', objectName: 'sys_user', namespace: 'sys', face: 'sys-user-invite-user', type: 'api', aiExposed: true,
-  description: PLATFORM_TEXT, requiresRecord: false, requiresConfirmation: true,
+  description: PLATFORM_TEXT, requiresRecord: false, requiresConfirmation: true, platformOwned: true,
 };
 const INVITE_MEMBER: McpActionSummary = { ...INVITE_USER, objectName: 'sys_member', face: 'sys-member-invite-user' };
-const HIDDEN: McpActionSummary = { name: 'rotate_key', objectName: 'sys_api_key', namespace: 'sys', type: 'script' };
+const HIDDEN: McpActionSummary = { name: 'rotate_key', objectName: 'sys_api_key', namespace: 'sys', type: 'script', platformOwned: true };
 const PLACE_ORDER: McpActionSummary = {
   name: 'place_order', objectName: 'shop_order', namespace: 'shop', face: 'shop-order-place-order', type: 'script',
   label: 'Place order', description: APP_TEXT, aiExposed: true, requiresRecord: true, requiresConfirmation: false,
@@ -45,6 +45,9 @@ const EXPORT: McpActionSummary = {
   unavailable: { code: 'ACTION_DISABLED', reason: 'An administrator has disabled this action.' },
 };
 const ROWS = [INVITE_USER, INVITE_MEMBER, HIDDEN, PLACE_ORDER, GREET, EXPORT];
+
+/** A full row as the tool answers it: every member the bridge hands over but the one it only sorts and cuts by. */
+const served = ({ platformOwned: _platformOwned, ...row }: McpActionSummary) => row;
 
 type Bridge = { listActions(): Promise<McpActionSummary[]> } & Record<string, unknown>;
 
@@ -125,18 +128,42 @@ describe('[#46717] list_actions with no arguments: one short row per action', ()
     expect(inviteUser.description.endsWith(`.${CUT_MARK}`)).toBe(true);
     const kept = inviteUser.description.slice(0, -CUT_MARK.length);
     expect(PLATFORM_TEXT.startsWith(kept)).toBe(true);
-    expect(kept.length).toBeGreaterThan(100);
-    expect(kept.length).toBeLessThanOrEqual(200);
+    expect(kept.length).toBeGreaterThan(260);
+    expect(kept.length).toBeLessThanOrEqual(300);
   });
 
-  it('a short platform description is whole and unmarked, and one with no sentence end stops at a word', async () => {
-    const platform = (description: string): McpActionSummary => ({ ...INVITE_USER, description });
-    const words = 'wort '.repeat(60).trim();
-    const { answer } = await listActions({}, bridgeOf([platform('Bans a person.'), platform(words), platform('字'.repeat(150) + '。' + '字'.repeat(150))]));
-    const [whole, cut, cjk] = answer.actions.map((a: any) => a.description);
-    expect(whole).toBe('Bans a person.');
-    expect(cut).toBe('wort '.repeat(40).trim() + CUT_MARK);
-    expect(cjk).toBe('字'.repeat(150) + '。' + CUT_MARK);
+  /** The short descriptions of platform actions with these texts. */
+  const shortTexts = async (...texts: string[]) =>
+    (await listActions({}, bridgeOf(texts.map((description) => ({ ...INVITE_USER, description }))))).answer.actions.map((a: any) => a.description);
+  /** One sentence of `length` characters. */
+  const sentence = (length: number, word = 'wort') => `${`S${word} `.repeat(length).slice(0, length - 1)}.`;
+
+  it('300 characters are whole and unmarked; one more, and what fits in whole sentences is kept', async () => {
+    const [a, b] = [sentence(99), sentence(200)];
+    expect(await shortTexts('Bans a person.', `${a} ${b}`, `${a} ${b} C.`)).toEqual(['Bans a person.', `${a} ${b}`, `${a} ${b}${CUT_MARK}`]);
+    expect(await shortTexts(`${a} ${sentence(201)}`)).toEqual([`${a}${CUT_MARK}`]);
+  });
+
+  it('never stops inside a sentence: the first one is kept whole however long it is, and a text of one is not cut', async () => {
+    const long = sentence(400, 'erd');
+    expect(await shortTexts(`${long} Next one.`, long, 'wort '.repeat(90).trim())).toEqual([`${long}${CUT_MARK}`, long, 'wort '.repeat(90).trim()]);
+  });
+
+  it('a full stop is a sentence\'s end only before a capital and after no abbreviation; a CJK one always is', async () => {
+    const rest = sentence(299);
+    expect(await shortTexts(`Locks it, e.g. Meyer's. then waits. ${rest}`)).toEqual([`Locks it, e.g. Meyer's. then waits.${CUT_MARK}`]);
+    expect(await shortTexts(`Locks it at 3.5 V. ending it, i.e. Off. ${rest}`)).toEqual([`Locks it at 3.5 V. ending it, i.e. Off.${CUT_MARK}`]);
+    const cjk = '字'.repeat(150);
+    expect(await shortTexts(`${cjk}。${cjk}`, `${cjk}。${cjk}。`, `${cjk}${cjk}。`)).toEqual([`${cjk}。${CUT_MARK}`, `${cjk}。${CUT_MARK}`, `${cjk}${cjk}。`]);
+  });
+
+  it('whose an action is, is what the bridge says, not the object: an app\'s action on a system object is the app\'s', async () => {
+    const hire: McpActionSummary = { ...INVITE_USER, name: 'hire', face: 'sys-user-hire', namespace: 'crm', description: `${PLATFORM_TEXT} It cannot be undone.`, platformOwned: undefined };
+    const send: McpActionSummary = { ...INVITE_USER, name: 'send', face: 'send', namespace: undefined, objectName: 'global' };
+    const { answer } = await listActions({}, bridgeOf([INVITE_USER, send, hire, PLACE_ORDER]));
+    expect(answer.actions.map((a: any) => a.name)).toEqual(['hire', 'place_order', 'invite_user', 'send']);
+    expect(answer.actions[0].description).toBe(hire.description);
+    expect(answer.actions[3].description).toBe(answer.actions[2].description);
   });
 
   it('is compact JSON, and an empty list is one plain answer with no note', async () => {
@@ -162,9 +189,9 @@ describe('[#46717] list_actions asked for an action, an object\'s or a namespace
   });
 
   it('a name on several objects gives every row of it; the object or the face gives one', async () => {
-    expect((await listActions({ actionName: 'invite_user' })).answer.actions).toEqual([INVITE_USER, INVITE_MEMBER]);
-    expect((await listActions({ actionName: 'invite_user', objectName: 'sys_member' })).answer.actions).toEqual([INVITE_MEMBER]);
-    expect((await listActions({ actionName: 'sys-member-invite-user' })).answer.actions).toEqual([INVITE_MEMBER]);
+    expect((await listActions({ actionName: 'invite_user' })).answer.actions).toEqual([INVITE_USER, INVITE_MEMBER].map(served));
+    expect((await listActions({ actionName: 'invite_user', objectName: 'sys_member' })).answer.actions).toEqual([served(INVITE_MEMBER)]);
+    expect((await listActions({ actionName: 'sys-member-invite-user' })).answer.actions).toEqual([served(INVITE_MEMBER)]);
   });
 
   it('an object or a namespace alone gives all of its rows', async () => {
@@ -175,6 +202,18 @@ describe('[#46717] list_actions asked for an action, an object\'s or a namespace
   it('inside a namespace an object with no such action falls back to the object-less one, which run_action runs', async () => {
     expect((await listActions({ actionName: 'greet', objectName: 'shop_order', namespace: 'shop' })).answer.actions).toEqual([GREET]);
     expect((await listActions({ actionName: 'greet', objectName: 'shop_order' })).isError).toBe(true);
+  });
+
+  it('but not where the bridge refuses that address: the object has one of that name the caller is not listed', async () => {
+    const refusal = Object.assign(new Error('not exposed'), { code: 'PERMISSION_DENIED', status: 403 });
+    const asked: unknown[] = [];
+    const bridge = bridgeOf(ROWS, { async refuseUnlistedAction(...args: unknown[]) { asked.push(args); throw refusal; } });
+    const { isError, answer } = await listActions({ actionName: 'greet', objectName: 'shop_order', namespace: 'shop' }, bridge);
+    expect(isError).toBe(true);
+    expect(answer.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(asked).toEqual([['greet', { objectName: 'shop_order', namespace: 'shop' }]]);
+    // A row at the address asked for needs no second question.
+    expect((await listActions({ actionName: 'greet', namespace: 'shop' }, bridge)).answer.actions).toEqual([GREET]);
   });
 
   it('unavailable.reason is on the full row', async () => {
@@ -190,8 +229,14 @@ describe('[#46717] list_actions asked for an action, an object\'s or a namespace
     expect((await listActions({ actionName: 'invite_user' }, bridge)).answer).not.toHaveProperty('refusedFaces');
   });
 
-  it('an empty string names nothing, as on run_action, and a near-miss key is told the right one', async () => {
-    expect((await listActions({ actionName: '', objectName: '', namespace: '' })).answer.note).toBe(SHORT_LIST_NOTE);
+  it('an empty name or object names nothing and an empty namespace holds nothing, as on run_action; a near-miss key is told the right one', async () => {
+    expect((await listActions({ actionName: '', objectName: '' })).answer.note).toBe(SHORT_LIST_NOTE);
+    for (const ask of [{ namespace: '' }, { objectName: 'shop_order', namespace: '' }]) {
+      expect((await listActions(ask)).answer.error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    }
+    const seen = bridgeOf(ROWS);
+    await listActions({ actionName: 'place_order', namespace: '' }, seen);
+    expect(seen.asked).toEqual([['place_order', { namespace: '' }]]);
     const refused = await listActions({ action: 'place_order' });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('actionName');

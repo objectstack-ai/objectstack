@@ -104,6 +104,16 @@ describe('[#46717] the listed type is the type the value contract accepts, for e
         ]);
     });
 
+    it('a hint\'s enum of numbers says nothing on the row, so the options stay; one that holds text takes their place', () => {
+        const options = [{ value: 'a' }, { value: 'b' }];
+        const enumUnder = (hint: unknown) => summarizeActionParams(
+            { params: [{ name: 'level', type: 'select', options }], ai: { exposed: true, paramHints: { level: { enum: hint } } } }, undefined,
+        )[0].enum;
+        expect(enumUnder([1, 2])).toEqual(['a', 'b']);
+        expect(enumUnder([])).toEqual(['a', 'b']);
+        expect(enumUnder([1, 'a'])).toEqual(['a']);
+    });
+
     it('a type that is no field type, or no type at all, stays a string', () => {
         expect(listedRow('no_such_type')).toEqual({ name: 'p', type: 'string', required: false });
         expect(summarizeActionParams({ params: [{ name: 'p' }] }, undefined)).toEqual([{ name: 'p', type: 'string', required: false }]);

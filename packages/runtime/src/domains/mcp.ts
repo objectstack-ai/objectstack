@@ -41,6 +41,7 @@ import {
 // [ADR-0131 D3 · D12 items 7–8 · D11] The walled refusal every door that writes
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import { isPlatformPackage } from '../platform-package.js';
 import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
@@ -1790,6 +1791,7 @@ export function buildMcpBridge(
                         (name) => (name === objectName ? served.obj : objectsByName.get(name)),
                     ),
                     ...(namespace !== undefined ? { namespace } : {}),
+                    ...(isPlatformPackage(listingEngine, packageId) ? { platformOwned: true } : {}),
                     face,
                     ...(unavailable ? { unavailable: { code: unavailable.code, reason: unavailable.message } } : {}),
                 });

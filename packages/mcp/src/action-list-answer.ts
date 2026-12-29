@@ -23,7 +23,7 @@ export interface McpActionShortRow {
   namespace?: string;
   /** Only on a row whose name another row has too: what to pass as `actionName` then. */
   face?: string;
-  /** The author's text; on a platform (`sys_*`) row a long one is cut and ends in {@link CUT_MARK}. */
+  /** The author's text; a long one of the platform's own is cut after a sentence and ends in {@link CUT_MARK}. */
   description?: string;
   /** Present only when true. */
   requiresRecord?: true;
@@ -39,12 +39,23 @@ export interface McpActionShortRow {
 export const CUT_MARK = ' …';
 
 /**
- * The most characters a platform action's description keeps on a short row. An
- * app author's description is never cut. The platform's are in every app's
- * list, most of its bytes, and what they say past the first sentences is what
- * to know before calling, which is read on the full row.
+ * The most characters a platform action's description keeps on a short row,
+ * unless its first sentence alone is longer: that one is always whole. An app
+ * author's description is never cut. The platform's are in every app's list,
+ * and most of its bytes.
+ *
+ * What an action ends for good belongs in the first sentences of its
+ * description, so the short row still says it. The platform's own are held to
+ * that in `packages/qa/dogfood/test/mcp-list-actions-size-46717.dogfood.test.ts`.
  */
-const PLATFORM_DESCRIPTION_CHARS = 200;
+const PLATFORM_DESCRIPTION_CHARS = 300;
+
+/**
+ * The end of a sentence that another one follows: a stop before a capital, or a
+ * CJK stop. A stop after a single letter that follows another stop (`e.g.`) is
+ * an abbreviation's. An end this does not see only keeps more of the text.
+ */
+const SENTENCE_END = /(?<!\.\p{L})[.!?](?=\s+\p{Lu})|[。！？](?=\s*\S)/gu;
 
 /** Said on every short list: how to read it, and how to get the rest. */
 export const SHORT_LIST_NOTE =
@@ -52,22 +63,25 @@ export const SHORT_LIST_NOTE =
   + 'list_actions with the row\'s name as actionName (and its objectName) for the full row: param types, '
   + 'displayOnlyConditions, unavailable.reason, and the rest of a description that ends in …';
 
-function isPlatformRow(row: McpActionSummary): boolean {
-  return row.objectName !== undefined && /^sys_/i.test(row.objectName);
-}
-
-/** The app's own actions first, then the platform's, each in the order they came. */
+/**
+ * The app's own actions first, then the platform's, each in the order they
+ * came. Whose an action is, is the bridge's word ({@link McpActionSummary.platformOwned}),
+ * never the object's name: an app may declare an action on a `sys_*` object.
+ */
 export function appActionsFirst(rows: readonly McpActionSummary[]): McpActionSummary[] {
-  return [...rows.filter((r) => !isPlatformRow(r)), ...rows.filter(isPlatformRow)];
+  return [...rows.filter((r) => !r.platformOwned), ...rows.filter((r) => r.platformOwned)];
 }
 
-/** `text` whole when it is short enough, else up to its last whole sentence (or word) within the limit, marked. */
+/**
+ * `text` whole when it is short enough, else its first whole sentence and as
+ * many of the next as fit within the limit, marked. Never a part of a sentence.
+ */
 function cutDescription(text: string): string {
-  const chars = [...text];
-  if (chars.length <= PLATFORM_DESCRIPTION_CHARS) return text;
-  const head = chars.slice(0, PLATFORM_DESCRIPTION_CHARS).join('');
-  const kept = /^.*(?:[.!?](?=\s+\p{Lu})|[。！？])/su.exec(head)?.[0] ?? /^.*(?=\s)/su.exec(head)?.[0] ?? head;
-  return kept.trimEnd() + CUT_MARK;
+  const length = (part: string) => [...part].length;
+  if (length(text) <= PLATFORM_DESCRIPTION_CHARS) return text;
+  const sentences = [...text.matchAll(SENTENCE_END)].map((end) => text.slice(0, end.index + 1));
+  const kept = sentences.filter((s) => length(s) <= PLATFORM_DESCRIPTION_CHARS).at(-1) ?? sentences[0];
+  return kept === undefined ? text : kept + CUT_MARK;
 }
 
 /** One short row per full row, in order. `rows` carry no face that two of them derive. */
@@ -80,7 +94,7 @@ export function shortActionRows(rows: readonly McpActionSummary[]): McpActionSho
     ...(row.namespace !== undefined ? { namespace: row.namespace } : {}),
     ...(row.face !== undefined && holders.get(row.name)! > 1 ? { face: row.face } : {}),
     ...(row.description !== undefined || row.label !== undefined
-      ? { description: isPlatformRow(row) ? cutDescription(row.description ?? row.label!) : row.description ?? row.label }
+      ? { description: row.platformOwned ? cutDescription(row.description ?? row.label!) : row.description ?? row.label }
       : {}),
     ...(row.requiresRecord ? { requiresRecord: true as const } : {}),
     ...(row.requiresConfirmation ? { requiresConfirmation: true as const } : {}),
@@ -104,7 +118,10 @@ function isObjectLess(row: McpActionSummary): boolean {
 /**
  * The indexes of the rows a request names. Inside a namespace an `objectName`
  * no row of it carries falls back to the namespace's object-less action of that
- * name, because `run_action` runs that one for the same address.
+ * name, because `run_action` runs that one for the same address, provided the
+ * object has no action of that name. That these rows cannot tell: an action the
+ * caller is not listed has none, so the caller of this asks it before it
+ * answers with such a row.
  */
 export function rowsNamed(rows: readonly McpActionSummary[], ask: ActionRowRequest): number[] {
   const all = rows.map((_, i) => i).filter((i) =>
