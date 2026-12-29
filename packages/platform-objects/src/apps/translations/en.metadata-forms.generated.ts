@@ -572,7 +572,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).",
         options: {
           private: "Private — owner only",
+          company_read: "Own company read — own company reads, owner writes",
+          company_read_write: "Own company read/write — own company reads and writes",
           public_read: "Public read — everyone reads, owner writes",
+          public_read_company_write: "Public read, own company write — everyone reads, own company writes",
           public_read_write: "Public read/write — everyone reads and writes",
           controlled_by_parent: "Controlled by parent — derived from the master record"
         }

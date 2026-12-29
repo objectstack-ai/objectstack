@@ -15,6 +15,9 @@ import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
 /** The component the workbench's Home menu entry mounts (`type: 'component'`). */
 export const WORKBENCH_HOME_COMPONENT_REF = 'workbench:home';
 
+/** The home's route inside the app (`component/<namespace>/<name>`, as the menu renderer writes a component entry's). */
+export const WORKBENCH_HOME_ROUTE = `component/${WORKBENCH_HOME_COMPONENT_REF.replace(':', '/')}`;
+
 /** The component the workbench's People menu entry mounts: the people directory. */
 export const WORKBENCH_PEOPLE_COMPONENT_REF = 'workbench:people';
 

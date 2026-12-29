@@ -33,7 +33,7 @@ afterEach(cleanup);
 const ZH = await loadStudioCatalogue('zh');
 
 const CBP_LABEL = t('engine.studio.settings.sharingControlledByParent', 'en-US');
-const PRIVATE_LABEL = t('engine.studio.settings.sharingPrivate', 'en-US');
+const PRIVATE_LABEL = t('engine.studio.settings.whoOwner', 'en-US');
 
 function renderPanel(draft: Record<string, unknown>) {
   const onPatch = vi.fn();

@@ -248,6 +248,7 @@
     "OVERRIDE_DECLARATION_FIELD_KEYS (const)",
     "OVERRIDE_TYPE_CLASSIFICATION (const)",
     "OWNER_STAMP_JUDGED_COLLECTIONS (const)",
+    "OWN_READ_NAME_OBJECTS (const)",
     "ObjectNameHolder (interface)",
     "ObjectStackManifest (type)",
     "ObjectStackManifestParsed (type)",

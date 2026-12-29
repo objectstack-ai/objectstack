@@ -72,6 +72,7 @@ import {
     DATABASE_DRIVER_SELECTION_ALIASES,
     DATABASE_DRIVER_SELECTION_IDS,
     driverHasLocalDefault,
+    CREDENTIAL_URL_QUERY_PARAM_NAMES,
     redactUrlCredentials,
     resolveDatabaseDriverId,
 } from '@objectstack/spec/data';
@@ -204,6 +205,18 @@ export const StandaloneStackConfigSchema = z.object({
      * is. Ignored when this boot resolves the declaration itself.
      */
     databaseUrlDatasource: z.string().optional(),
+    /**
+     * `true` when the URL named here (`databaseUrl`, or `OS_DATABASE_URL`) is
+     * one the host resolved from the project itself, its declared default
+     * datasource or its default database file, and only hands on. `os start`
+     * and `os dev` set it for their `serve` child.
+     *
+     * Without it the URL is an operator's choice, which wins over the default
+     * datasource the project declares: every object a `{ default: true }`
+     * `datasourceMapping` rule covers is kept in the named database. Ignored
+     * when this boot resolves the project's database itself.
+     */
+    databaseUrlFromProject: z.boolean().optional(),
     /**
      * libSQL/Turso JWT, read ONLY by the `turso` kind — every other kind carries
      * its credentials inside the URL. Falls back to `OS_DATABASE_AUTH_TOKEN`,
@@ -947,7 +960,7 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
         ? cfg.databaseUrlDatasource?.trim()
         : undefined;
     const credentialDatasource = resolution.credentialDatasource
-        ?? (handedOn && !isSqlite && redactUrlCredentials(url) === url ? handedOn : undefined);
+        ?? (handedOn && !isSqlite && redactUrlCredentials(url, CREDENTIAL_URL_QUERY_PARAM_NAMES) === url ? handedOn : undefined);
     return {
         url,
         driver,
@@ -1000,7 +1013,9 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
     // consumed by the `turso` kind below (#5820). They used to be declared here
     // and read by nobody — the same "reads it in, cannot dispatch it out" split
     // `TURSO_DATABASE_URL` had.
-    const { url: dbUrl, driver: dbDriver, notice: dbNotice, credentialDatasource } = resolveStandaloneDatabase(cfg);
+    const { url: dbUrl, driver: dbDriver, notice: dbNotice, source: dbSource, credentialDatasource } = resolveStandaloneDatabase(cfg);
+    // [#46604] An operator's URL wins over the project's declared default.
+    const operatorNamed = (dbSource === 'explicit' || dbSource === 'env') && cfg.databaseUrlFromProject !== true;
     if (dbNotice) {
         // Legacy-file compat-read (#6469): loud, once per boot, on stderr so a
         // `--json` command's reserved stdout stays a single parseable document.
@@ -1129,6 +1144,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
             // environment (`resolveDatabaseAuthToken`) is already in the
             // definition and keeps precedence.
             ...(credentialDatasource && driverConfig.authToken === undefined ? { credentialDatasource } : {}),
+            ...(operatorNamed ? { operatorNamedUrl: dbUrl } : {}),
         },
     );
 

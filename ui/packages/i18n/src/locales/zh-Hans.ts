@@ -2641,6 +2641,13 @@ const zh = {
       envLockBadgeTitle: '此值已由平台管理员固定，无法在这里修改。',
       inUseLockBadge: '使用中，已锁定',
       inUseLockNote: '此值被哪些内容使用、何时可以再修改，见本页顶部的说明。',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} 是按你的语言给出的建议，还没有保存。默认货币保存后，只要录入过汇率或带换算金额的记录，就不能再改。如果已经录入过，保存后马上不能改。',
+      currencyUnsetNote: '默认货币保存后，只要录入过汇率或带换算金额的记录，就不能再改。如果已经录入过，保存后马上不能改。',
+      currencyChangeableNote: '在录入汇率或带换算金额的记录之前，默认货币还可以改。录入之后就不能再改。',
+      currencySuggestedConfirm: '确认使用 {{currency}}',
       savedBeneathPin: '此处还保存着一个值。环境变量的值仍然生效；移除该变量后，保存的值会重新生效。',
       clearSaved: '清除保存的值',
       clearSavedConfirm: '此处保存的值将被清除，移除环境变量后不会再恢复。环境变量的值仍然生效。',
@@ -2682,7 +2689,7 @@ const zh = {
     },
     firstRunChecklist: {
       title: '完成初始设置',
-      description: '同事开始使用之前，先设置好这几项。每一项之后都可以在系统设置中修改。',
+      description: '同事开始使用之前，先设置好这几项。除默认货币外，每一项之后都可以在系统设置中修改。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隐藏清单',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2705,7 +2712,7 @@ const zh = {
         nameRequired: '请填写组织名称。',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '现在用的是系统默认名“{{name}}”，请填你们自己的名字。',
-        prefilled: '尚未设置的项已按你的浏览器给出建议。点“保存”之前不会保存任何内容。',
+        prefilled: '尚未设置的项已按你的语言和浏览器给出建议。点“保存”之前不会保存任何内容。',
         save: '保存',
         saved: '组织基本信息已保存',
       },
@@ -4462,6 +4469,8 @@ const zh = {
       allApps: '全部应用',
       empty: '管理员还没有为你开通应用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '定制首页',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用来做什么？',

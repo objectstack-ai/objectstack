@@ -425,6 +425,8 @@ export {
   APPROVAL_DECISION_OUTPUTS_RESERVED,
   APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
   APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
+  APPROVAL_EXCLUDE_FIELD_UNKNOWN,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
 } from './validate-approval-approvers.js';
 export type { ApprovalApproverFinding, ApprovalApproverSeverity, ValidateApprovalApproversOptions } from './validate-approval-approvers.js';
 
@@ -1503,6 +1505,18 @@ export { isCredentialShapedLiteral } from './credential-literal.js';
 // The same predicate over a declarative connector's four header/env maps.
 export { lintConnectorCredentialLiterals, CONNECTOR_CREDENTIAL_LITERAL } from './lint-connector-credential-literals.js';
 export type { ConnectorCredentialLiteralFinding } from './lint-connector-credential-literals.js';
+// A connector's credential reference, or an api flow's secret reference, that is
+// the name of a platform setting.
+export {
+  validateConnectorCredentialNames,
+  validateFlowSecretNames,
+  connectorPlatformCredentialNameSites,
+  flowPlatformSecretNameSites,
+  CONNECTOR_CREDENTIAL_PLATFORM_NAME,
+  FLOW_SECRET_PLATFORM_NAME,
+  type PlatformCredentialNameFinding,
+  type PlatformCredentialNameSite,
+} from './validate-connector-credential-names.js';
 
 export { lintLivenessProperties } from './lint-liveness-properties.js';
 // #11624 — the ledger's warn set, as a decision procedure. `os lint` runs the

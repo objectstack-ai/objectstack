@@ -13,9 +13,12 @@
 
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import {
+  defaultVisibilityReach,
   detailMasterOf,
+  isCompanySharingModel,
   isCustomSharingModel,
-  type CustomSharingModel,
+  narrowsDefaultVisibility,
+  widensDefaultVisibility,
   type ObjectDefaultVisibilityUnavailability,
 } from '@objectstack/spec/data';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
@@ -69,16 +72,8 @@ export function isSystemObject(name: string): boolean {
 
 /** The key that says an object's record-sharing default: the served access word, or the page's own for a detail. */
 export function sharingCopyKey(sharingModel: string): AccessOverviewCopyKey | AccessWordKey {
-  switch (sharingModel) {
-    case 'public_read':
-      return 'value.public_read';
-    case 'public_read_write':
-      return 'value.public_read_write';
-    case 'controlled_by_parent':
-      return 'owd.controlled_by_parent';
-    default:
-      return 'value.private';
-  }
+  if (sharingModel === 'controlled_by_parent') return 'owd.controlled_by_parent';
+  return isCustomSharingModel(sharingModel) ? `value.${sharingModel}` : 'value.private';
 }
 
 /**
@@ -233,7 +228,7 @@ export function explainPickerGroups(
  */
 export interface DefaultVisibilityEntry {
   object: string;
-  /** The value served: one of the three, or `controlled_by_parent`. */
+  /** The value served: one an object can take, or `controlled_by_parent`. */
   effective: string;
   /** The app's current value. */
   appDefault: string;
@@ -244,12 +239,6 @@ export interface DefaultVisibilityEntry {
 
 /** The door's path under the API base. */
 export const DEFAULT_VISIBILITY_PATH = '/security/object-default-visibility';
-
-/**
- * The values this page offers, narrowest first. The server also takes the three
- * with "own company"; they have no order of width, so they are not one more row here.
- */
-export const DEFAULT_VISIBILITY_CHOICES: readonly CustomSharingModel[] = ['private', 'public_read', 'public_read_write'];
 
 const REASONS: readonly ObjectDefaultVisibilityUnavailability[] = ['platform_object', 'controlled_by_parent', 'no_owner_field'];
 
@@ -294,24 +283,24 @@ export function defaultVisibilityEntryOf(json: unknown): DefaultVisibilityEntry 
   return entryOf(dataOf(json));
 }
 
-/** How wide a value is, narrowest first; `-1` for a value this page does not offer. */
-export function visibilityWidth(model: string): number {
-  return (DEFAULT_VISIBILITY_CHOICES as readonly string[]).indexOf(model);
+/** Whether going from `from` to `to` lets more members see records, or more members edit them: the door's own comparison. */
+export function isWidening(from: string, to: string): boolean {
+  return isCustomSharingModel(to) && widensDefaultVisibility(from, to);
 }
 
-/** Whether going from `from` to `to` lets more members see records. */
-export function isWidening(from: string, to: string): boolean {
-  return isCustomSharingModel(to) && visibilityWidth(to) > visibilityWidth(from);
+/** Whether going from `from` to `to` takes seeing or editing from members. A change can widen one and tighten the other. */
+export function isTightening(from: string, to: string): boolean {
+  return isCustomSharingModel(to) && narrowsDefaultVisibility(from, to);
 }
 
 /**
  * What a widening from `from` to `to` gives members, for the words that name
- * it: `'edit'` only from `public_read` to `public_read_write`, where every
- * member already sees every record and the widening is to editing; `'see'`
- * for every other pair.
+ * it: `'edit'` where only editing widens, `'see'` for every other pair.
  */
 export function wideningCopyKind(from: string, to: string): 'see' | 'edit' {
-  return from === 'public_read' && to === 'public_read_write' ? 'edit' : 'see';
+  const before = defaultVisibilityReach(from);
+  const after = defaultVisibilityReach(to);
+  return after.read <= before.read && after.write > before.write ? 'edit' : 'see';
 }
 
 /**
@@ -353,15 +342,24 @@ export function detailsOf(objects: readonly ServedObject[], master: string): Ser
 /**
  * The consequence sentences the change dialog says (ADR-0168 S3 (c), S5 (c)),
  * as copy keys, for a change from `from` to `to`. A widening also says that
- * external members and the guest are not affected (R11).
+ * external members and the guest are not affected (R11). With "own company" on
+ * either side, who sees and who edits are said apart, each where it changes.
  */
 export function changeSentenceKeys(from: string, to: string): AccessOverviewCopyKey[] {
   if (from === to || !isCustomSharingModel(to)) return [];
-  if (!isWidening(from, to)) {
-    return [to === 'private' ? 'owd.change.toPrivate' : 'owd.change.toPublicRead'];
+  const before = defaultVisibilityReach(from);
+  const after = defaultVisibilityReach(to);
+  if (after.read === 0) return ['owd.change.toPrivate'];
+  if (before.read === 2 && after.read === 2 && after.write === 0) return ['owd.change.toPublicRead'];
+  if (isCompanySharingModel(from) || isCompanySharingModel(to)) {
+    return [
+      ...(after.read !== before.read ? [after.read === 1 ? 'owd.change.seeCompany' as const : 'owd.change.seeEveryone' as const] : []),
+      ...(after.write !== before.write ? [(['owd.change.editOwner', 'owd.change.editCompany', 'owd.change.editEveryone'] as const)[after.write]] : []),
+      ...(isWidening(from, to) ? ['owd.change.external' as const] : []),
+    ];
   }
-  const said: AccessOverviewCopyKey = to === 'public_read'
+  const said: AccessOverviewCopyKey = after.write === 0
     ? 'owd.change.widenRead'
-    : from === 'public_read' ? 'owd.change.widenEditFromRead' : 'owd.change.widenEdit';
+    : before.read === 2 ? 'owd.change.widenEditFromRead' : 'owd.change.widenEdit';
   return [said, 'owd.change.external'];
 }

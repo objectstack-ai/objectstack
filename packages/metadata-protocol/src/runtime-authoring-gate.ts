@@ -55,6 +55,7 @@ import {
     type StoredObjectExtension,
 } from '@objectstack/lint/runtime';
 import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
+import { withHeldCredentialNames } from './credential-names-held.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -1728,6 +1729,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     heldFlowVariableNames?: ReadonlySet<string>;
     /**
+     * On a `connector` or `flow` write: the credential references the live item
+     * it replaces already holds that name a platform setting, as the impure
+     * caller read them. `connector-credential-platform-name` and
+     * `flow-secret-platform-name` are an advisory here for those names, not a
+     * refusal. Absent, every such name refuses.
+     */
+    heldCredentialNames?: ReadonlySet<string>;
+    /**
      * [#43823] On a `webhook` write: the live webhook it replaces is itself
      * active and without a trigger, as the impure caller read it. Then
      * `webhook/without-triggers` is an advisory here, not a refusal. Ignored on
@@ -1923,7 +1932,9 @@ export function evaluateRuntimeAuthoringGate(args: {
         advisories: [...ruled.advisories, ...heldWebhookFindings.map((finding) => ({ ...finding, severity: 'warning' as const }))],
     };
     // [#43647] The same for a flow variable name the live flow already binds.
-    const result = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
+    const heldFlowNamesApplied = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
+    // And for a credential reference the live connector or flow already holds.
+    const result = withHeldCredentialNames(heldFlowNamesApplied, args.type, args.body, args.heldCredentialNames);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a

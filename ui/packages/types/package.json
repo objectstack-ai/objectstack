@@ -61,7 +61,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc && vite build && node ../../scripts/check-dist-completeness.mjs",
@@ -86,7 +87,7 @@
     "objectstack"
   ],
   "author": "Object UI Team",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/objectstack-ai/objectstack.git",

@@ -41,7 +41,7 @@ import { noteRequestOfActionRow } from '../approval-activity-feed.js';
 import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
 import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
-import { noApproverNoteOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
+import { noApproverNotesOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
 import {
   HELD_READING_KEYS,
   UNNARROWED,
@@ -1161,8 +1161,7 @@ export class ApprovalDisplay {
       }
       const exclusion = submitterExclusionNoteOf(snapshot);
       if (exclusion) notes.set(exclusion.action_id, () => submitterExclusionNoteText(exclusion, labels.sentence));
-      const noApprover = noApproverNoteOf(snapshot);
-      if (noApprover) {
+      for (const noApprover of noApproverNotesOf(snapshot)) {
         for (const name of noApproverPositions(noApprover)) positions.add(name);
         notes.set(noApprover.action_id, (label) => noApproverNoteText(noApprover, labels.sentence, label));
       }

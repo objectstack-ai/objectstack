@@ -14,6 +14,7 @@
  * returns the promise the moved function makes.
  */
 
+import { forkTurn, keepTurn, withTimeLimit } from '@objectstack/core';
 import type { FlowParsed, FlowNodeParsed, FlowEdgeParsed, FlowRegionParsed } from '@objectstack/spec/automation';
 import { findRegionEntry } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
@@ -435,17 +436,17 @@ export async function executeNode(
         // Execute node with optional timeout
         let result: NodeExecutionResult;
         const before = continuesOnError(flow) ? readStepBindings(node, variables) : undefined;
-        const execute = () => runWithStrategy(
+        const step = () => runWithStrategy(
             flow, variables, this.inOpenTransaction, () => executor.execute(node, variables, context),
         );
+        // [#46621] Inside a transaction the run holds a connection that the next
+        // run of its bulk write may need, so it does not let that one go on.
+        const execute = () => this.inOpenTransaction() ? keepTurn(step) : step();
         try {
             if (before) assertTextNotWithheld(node, variables);
             if (node.timeoutMs && node.timeoutMs > 0) {
-                result = await this.executeWithTimeout(
-                    execute(),
-                    node.timeoutMs,
-                    node.id,
-                );
+                const { timeoutMs } = node;
+                result = await this.executeWithTimeout(execute, timeoutMs, node.id);
             } else {
                 result = await execute();
             }
@@ -1005,9 +1006,9 @@ export async function traverseNext(
         const parallelTasks = unconditionalEdges
             .map(edge => flow.nodes.find(n => n.id === edge.target))
             .filter((n): n is FlowNodeParsed => n != null)
-            .map(nextNode => this.executeNode(nextNode, flow, variables, context, steps));
+            .map(nextNode => () => this.executeNode(nextNode, flow, variables, context, steps));
 
-        await runConcurrentBranches(this, node, flow, parallelTasks);
+        await forkTurn(parallelTasks, (going) => runConcurrentBranches(this, node, flow, going));
     }
 }
 
@@ -1193,25 +1194,13 @@ export async function runRegion(
     return regionSteps;
 }
 
-/** The body of `RunModule#executeWithTimeout`, moved unedited; that method's docblock is its contract. */
-export async function executeWithTimeout(
-    promise: Promise<NodeExecutionResult>,
+/** The body of `RunModule#executeWithTimeout`; that method's docblock is its contract. */
+export function executeWithTimeout(
+    execute: () => Promise<NodeExecutionResult>,
     timeoutMs: number,
     nodeId: string,
 ): Promise<NodeExecutionResult> {
-    let guard: ReturnType<typeof setTimeout> | undefined;
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        guard = setTimeout(() => {
-            reject(new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-    });
-
-    try {
-        return await Promise.race([promise, timeoutPromise]);
-    } finally {
-        clearTimeout(guard);
-    }
+    return withTimeLimit(timeoutMs, execute, () => new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
 }
 
 /** The body of {@link FlowEvaluation.celScope}, moved unedited; that method's docblock is its contract. */

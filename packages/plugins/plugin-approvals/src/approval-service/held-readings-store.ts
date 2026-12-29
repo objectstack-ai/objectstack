@@ -32,6 +32,7 @@
 
 import { COMPUTED_VALUE_TYPES, isCredentialFieldType } from '@objectstack/spec/data';
 import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
+import type { ExcludedUsers } from './excluded-users.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
 import { parseJson } from './parse-json.js';
 
@@ -63,6 +64,12 @@ export interface HeldReadings {
    * names no field and no value.
    */
   prior_values_unrecorded?: PriorValuesUnrecordedReason;
+  /**
+   * [#46497] The people the step keeps from approving, by the field that named
+   * them as the request opened (`excluded-users.ts`, which reads it back).
+   * Present exactly where the step sets `excludeUsersInFields`.
+   */
+  excluded_users?: ExcludedUsers;
 }
 
 /** Why a request records no set ({@link HeldReadings.prior_values_unrecorded}). */
@@ -344,10 +351,12 @@ export async function heldReadingsAtOpening(
     statusField?: string | null;
     /** The approval has no earlier request, as the opening found: there is nothing to carry, and none is asked for. */
     first?: boolean;
+    /** [#46497] Who the step keeps from approving, where it names anybody's field. */
+    excludedUsers?: ExcludedUsers;
   },
   logger?: Logger,
 ): Promise<string | null> {
-  const held: HeldReadings = {};
+  const held: HeldReadings = input.excludedUsers ? { excluded_users: input.excludedUsers } : {};
   let fields: string[] | undefined;
   try {
     fields = heldFieldKindOf(engine, input.object, input.statusField);
