@@ -78,6 +78,14 @@ missing namespace prefix. An unknown name that starts with a platform prefix, su
 `sys_`, is a warning (`object-reference-unregistered-platform`), because a package the
 stack does not know can provide it.
 
+### Which list opens first
+
+The container's `list` is the object's default list. On an object of the same package, a
+container with no `list` makes its first `listViews` entry the default. On an object of
+another package, such as the platform's `sys_approval_request`, a container with only
+`listViews` adds its lists to the view switcher and names no default: the object still opens
+on its own first list. To make your list the default there, write it as `list`.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
