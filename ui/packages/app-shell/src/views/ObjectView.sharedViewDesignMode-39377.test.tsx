@@ -432,6 +432,23 @@ describe('objectstack#39377 — inside the design mode, an ad-hoc filter does no
     expect(barSave()).toBeDisabled();
     expect(meta.client.save).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])('a view with a pending draft, design mode %s: the save menu says why only where the mode refuses it (objectstack#42846)', async (designMode) => {
+    meta.client.getDraft.mockResolvedValue({ item: { ...SHARED, columns: ['amount'] } });
+    mount(SHARED_NAME, { designMode });
+    await settle();
+    await hideAmount();
+    const menu = await openSaveMenu();
+    expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="list-draft-save-as"]')).not.toBeNull();
+    if (designMode) {
+      await waitFor(() => expect(menu.querySelector('[data-testid="list-draft-save-refusal"]')).toHaveTextContent('designMode.viewPendingDraft'));
+      expect(menu).toHaveAccessibleDescription(/designMode\.viewPendingDraft/);
+    } else {
+      // Outside the mode no shared view is changed from the list, a draft of it or none.
+      expect(menu.querySelector('[data-testid="list-draft-save-refusal"]')).toBeNull();
+    }
+  });
 });
 
 describe('objectstack#39377 — the reader\'s own views behave as before, under the design mode or not', () => {
