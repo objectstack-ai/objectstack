@@ -473,6 +473,11 @@ function ruleGrantScope(rule: SharingRuleRow): Record<string, unknown> {
   return where;
 }
 
+/** Is `row`, a rule-made grant with its `source_id` and `organization_id`, one of `rule`'s: {@link ruleGrantScope}, asked of a row. */
+function isGrantOfRule(rule: SharingRuleRow, row: Record<string, unknown>): boolean {
+  return Object.entries(ruleGrantScope(rule)).every(([field, value]) => String(row[field]) === String(value));
+}
+
 /** Every value a criteria compares with, nested ones included. A yes or no is left out: it is nobody's data. */
 function comparedValues(criteria: unknown): string[] {
   if (Array.isArray(criteria)) return criteria.flatMap(comparedValues);
@@ -1550,6 +1555,10 @@ export class SharingRuleService implements ISharingRuleService {
    * rules: a rule they do not see keeps grants it should lose. A recompute that
    * knows whom a write moved selects by recipient in the query
    * (`recipientType`, and one of `recipientIds` when given).
+   *
+   * [#46524] The rules of one object, asked by the platform, are what the hooks
+   * of every write to that object ask for. There one read answers the stored
+   * rules and the holders of the declared names ({@link declaredRules}) both.
    */
   async listEveryRule(filter: RuleSelection, context: ExecutionContext): Promise<SharingRuleRow[]> {
     this.assertCanManageRules(context); // [ADR-0111 D6]
@@ -1559,6 +1568,9 @@ export class SharingRuleService implements ISharingRuleService {
     if (filter.recipientType) where.recipient_type = filter.recipientType;
     const ids = filter.recipientIds ? [...filter.recipientIds] : null;
     if (ids?.length === 0) return [];
+    if (filter.object && !filter.activeOnly && !filter.recipientType && !ids && !this.callerOrgId(context)) {
+      return this.everyRuleOfObject(filter.object, context);
+    }
     const stored = async (): Promise<SharingRuleRow[]> => {
       const out: SharingRuleRow[] = [];
       const CHUNK = 200;
@@ -1570,6 +1582,22 @@ export class SharingRuleService implements ISharingRuleService {
       return out;
     };
     return (await Promise.all([stored(), this.declaredRules(context, filter)])).flat().sort(byName);
+  }
+
+  /**
+   * {@link listEveryRule} for one object in every organization, in one read. A row can be
+   * both a rule of the object and the holder of a declared name, so each side takes its own
+   * rows from the answer.
+   */
+  private async everyRuleOfObject(object: string, context: ExecutionContext): Promise<SharingRuleRow[]> {
+    let rows: Record<string, unknown>[] | undefined;
+    const declared = await this.declaredRules(context, { object }, undefined, async (names) => {
+      rows = await this.readEveryRow('sys_sharing_rule', { $or: [{ object_name: object }, { name: { $in: names } }] }, RULE_ROW_FIELDS);
+      return rows;
+    });
+    // No declaration names the object, or none is served anywhere: nobody asked for holders.
+    rows ??= await this.readEveryRow('sys_sharing_rule', { object_name: object }, RULE_ROW_FIELDS);
+    return [...rows.filter((row) => row.object_name === object).map(rowFromRule), ...declared].sort(byName);
   }
 
   /**
@@ -1601,6 +1629,7 @@ export class SharingRuleService implements ISharingRuleService {
     context: ExecutionContext,
     filter: RuleSelection & { name?: string; names?: ReadonlySet<string> },
     onFailedLedgerRead?: FailedLedgerReadAnswer,
+    readHolders = (names: string[]) => this.readEveryRow('sys_sharing_rule', { name: { $in: names } }, ['id', 'name', 'organization_id']),
   ): Promise<SharingRuleRow[]> {
     if (!this.declaredSource) return [];
     let rules = await this.declaredSource.list();
@@ -1619,7 +1648,7 @@ export class SharingRuleService implements ISharingRuleService {
     const names = rules.map((r) => r.name);
     const [off, holders] = await Promise.all([
       this.readSwitchedOffDeclaredRules(names, onFailedLedgerRead),
-      this.readEveryRow('sys_sharing_rule', { name: { $in: names } }, ['id', 'name', 'organization_id']),
+      readHolders(names),
     ]);
     if (off.size > 0) rules = rules.filter((r) => !off.has(r.name));
     if (rules.length === 0) return [];
@@ -2591,7 +2620,17 @@ export class SharingRuleService implements ISharingRuleService {
     // read — and the memo dies with this call, so the next pass re-reads and a
     // deactivation is honoured immediately.
     const pass: RuleEvaluationPass = {};
+    // [#46524] The grants all rules hold on the record, in one read. Taken again once a rule's
+    // pass has written, so each rule is compared with a reading made after the last write.
+    let standing: Promise<Record<string, unknown>[] | null> | undefined;
+    const standingOf = async (rule: SharingRuleRow): Promise<Record<string, unknown>[] | undefined> => {
+      if (rules.length === 1) return undefined;
+      // A failed read is one rule's to report, so each rule then reads its own.
+      standing ??= this.readStandingGrants(object, recordId).catch(() => null);
+      return (await standing)?.filter((row) => isGrantOfRule(rule, row));
+    };
     for (const rule of rules) {
+      let wrote = true;
       // [#29362] Best-effort per rule, as {@link evaluateAllRulesForObject} is:
       // a rule whose recipients, or whose record, cannot be read (a read that
       // failed refuses instead of answering nobody or no match) leaves ITS
@@ -2602,7 +2641,7 @@ export class SharingRuleService implements ISharingRuleService {
         // [#15072] The match read answers with the ROW, not a boolean: for a
         // `field` rule the recipients are on it, read by the per-record switch.
         const result = await runRulePass({ engine: this.engine, logger: this.logger }, rule, async (run) => {
-          if (run.first) return this.evaluateRuleForRecord(rule, recordId, pass, run, options.owed);
+          if (run.first) return this.evaluateRuleForRecord(rule, recordId, pass, run, options.owed, await standingOf(rule));
           const now = await this.ruleNow(rule);
           // A rule moved onto another object gives nothing on this one.
           return this.evaluateRuleForRecord(
@@ -2610,6 +2649,7 @@ export class SharingRuleService implements ISharingRuleService {
           );
         });
         results.push(result!);
+        wrote = result!.grantsCreated + result!.grantsUpdated + result!.grantsRevoked > 0;
       } catch (err: any) {
         if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
         this.logger?.warn?.('[sharing-rule] record reconcile failed for rule', {
@@ -2619,21 +2659,36 @@ export class SharingRuleService implements ISharingRuleService {
           code: err?.code,
           error: err?.message,
         });
+      } finally {
+        if (wrote) standing = undefined;
       }
     }
     return results;
   }
 
-  /** One run of one rule's pass over ONE record ({@link evaluateAllForRecord}). */
+  /** The grants the rules hold on ONE record, whichever rule made each. */
+  private readStandingGrants(object: string, recordId: string): Promise<Record<string, unknown>[]> {
+    return this.readEveryRow(
+      'sys_record_share',
+      { source: 'rule', object_name: object, record_id: recordId },
+      ['id', 'source', 'source_id', 'organization_id', 'record_id', 'recipient_id', 'access_level'],
+    );
+  }
+
+  /**
+   * One run of one rule's pass over ONE record ({@link evaluateAllForRecord}). `standing` is
+   * what the rule holds there where the caller has read it already.
+   */
   private async evaluateRuleForRecord(
     rule: SharingRuleRow,
     recordId: string,
     pass: RuleEvaluationPass,
     run: RulePassRun,
     owed?: Set<string>,
+    standing?: Record<string, unknown>[],
   ): Promise<SharingRuleReconcilePassResult> {
     // The grants first, as the whole-rule pass reads them.
-    const existing = await this.readEveryRow(
+    const existing = standing ?? await this.readEveryRow(
       'sys_record_share',
       { ...ruleGrantScope(rule), record_id: recordId },
       ['id', 'record_id', 'recipient_id', 'access_level'],

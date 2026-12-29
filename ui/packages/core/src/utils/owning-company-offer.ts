@@ -37,12 +37,16 @@ const COLUMN = 'owning_company_id';
 const UNIT_OBJECT = 'sys_business_unit';
 
 /**
- * A field of a platform object in which a person chooses one company, by its
- * object. Served `hidden` too, and shown by the same answer: with one company
- * there is nothing to choose. `sys_webhook.record_company_id` is the company a
- * webhook is limited to (objectstack#44090).
+ * A field of a platform object that limits something to a company, by its
+ * object. Served `hidden` too, and shown by the same answer: with one company it
+ * changes nothing. `sys_webhook.record_company_id` is the company a webhook is
+ * limited to (objectstack#44090). `sys_sharing_rule.within_record_company` limits
+ * a rule by position to the company of each record (objectstack#46271).
  */
-const COMPANY_CHOICES: Readonly<Record<string, string>> = { sys_webhook: 'record_company_id' };
+const COMPANY_CHOICES: Readonly<Record<string, string>> = {
+  sys_webhook: 'record_company_id',
+  sys_sharing_rule: 'within_record_company',
+};
 
 let several = false;
 const listeners = new Set<() => void>();

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { isPlatformEnvName, PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason, unreadEnvReferenceReason } from './platform-env-names';
+import { isPlatformEnvName, PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason, shownCredentialReference, unreadEnvReferenceReason } from './platform-env-names';
 
 describe('isPlatformEnvName', () => {
   it.each(['OS_AUTH_SECRET', 'os_auth_secret', 'Os_X', 'OBJECTSTACK_HOME', 'objectstack_home', 'auth_secret', ...PLATFORM_ENV_OLDER_NAMES])(
@@ -23,16 +23,35 @@ describe('isPlatformEnvName', () => {
   });
 });
 
+describe('shownCredentialReference', () => {
+  it.each([
+    ['BILLING_API_TOKEN', "'BILLING_API_TOKEN'"], ['3SCALE_KEY', "'3SCALE_KEY'"], ['A,B', "'A,B'"], ['*', "'*'"], ['', "''"],
+    ['JETON_\u00c9', "'JETON_\\u00c9'"], ['A\u202eB', "'A\\u202eB'"], ['A\u2028B', "'A\\u2028B'"], ["x' is", "'x\\u0027\\u0020is'"], ['a\\u0041', "'a\\u005cu0041'"],
+  ])('%j is shown as %s', (ref, shown) => { expect(shownCredentialReference(ref)).toBe(shown); });
+
+  it('a plain name is shown whole, any other long text is cut', () => {
+    expect(shownCredentialReference('A'.repeat(200))).toBe(`'${'A'.repeat(200)}'`);
+    expect(shownCredentialReference('A,'.repeat(200))).toBe(`'${'A,'.repeat(40)}…'`);
+  });
+});
+
 describe('unreadEnvReferenceReason', () => {
   it('a platform name has the platform sentence', () => {
     for (const name of ['OS_X', 'PGPASSWORD', 'OS_X=']) expect(unreadEnvReferenceReason(name)).toBe(platformEnvNameReason(name));
   });
 
-  it.each(['A=', '=', 'A\n', 'A\0', 'A\u007f', 'A\ud800'])('%j is no variable name, and is shown escaped', (ref) => {
+  it.each([
+    ['A=', "'A='"], ['=', "'='"], ['A\n', "'A\\u000a'"], ['A\0', "'A\\u0000'"], ['A\u007f', "'A\\u007f'"], ['A\ud800', "'A\\ud800'"],
+  ])('%j is no variable name, and is shown escaped as %s', (ref, shown) => {
     expect(unreadEnvReferenceReason(ref)).toBe(
-      `credential ${JSON.stringify(ref)} is not a name an environment variable can have. Give the credential a name of its own, `
-        + "such as 'BILLING_API_TOKEN', and set its value under that name",
+      `credential ${shown} is not a name an environment variable can have. Give the credential a name of its own, `
+        + "such as 'BILLING_API_TOKEN', and set its value under that name, or answer this one from a stored credential or the "
+        + "host's credential resolver, where the server has them",
     );
+  });
+
+  it('a platform name is shown escaped the same way', () => {
+    expect(platformEnvNameReason('OS_X\n')).toMatch(/^credential 'OS_X\\u000a' names a setting of the platform/);
   });
 
   it.each(['BILLING_API_TOKEN', 'billing-api.token', 'JETON_É', 'KEY_\u{1f511}'])('CONTROL: the environment is read for %s', (ref) => {

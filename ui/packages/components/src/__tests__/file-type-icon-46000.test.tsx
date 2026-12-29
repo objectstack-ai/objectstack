@@ -44,6 +44,9 @@ describe('fileTypeKind (objectstack#46000)', () => {
     ['application/vnd.ms-excel.sheet.macroEnabled.12', 'spreadsheet'],
     ['text/csv; charset=utf-8', 'spreadsheet'],
     ['application/vnd.ms-powerpoint', 'presentation'],
+    ['application/wps-office.wps', 'word'],
+    ['application/kset', 'spreadsheet'],
+    ['application/wps-office.dps', 'presentation'],
     ['application/x-zip-compressed', 'archive'],
     ['application/json', 'text'],
     ['application/ld+json', 'text'],
@@ -60,12 +63,19 @@ describe('fileTypeKind (objectstack#46000)', () => {
       for (const [name, , kind] of FILES) expect(fileTypeKind(type, name), `${type} ${name}`).toBe(kind);
       expect(fileTypeKind(type, 'Q3 REPORT.DOCX')).toBe('word');
       expect(fileTypeKind(type, 'backup.tar.gz')).toBe('archive');
+      expect(fileTypeKind(type, '公文.wps')).toBe('word');
+      expect(fileTypeKind(type, '台账.et')).toBe('spreadsheet');
+      expect(fileTypeKind(type, '汇报.dps')).toBe('presentation');
     }
   });
 
   it('the type wins over the name when it says something', () => {
     expect(fileTypeKind('application/pdf', 'contract.docx')).toBe('pdf');
     expect(fileTypeKind('application/x-unlisted', 'contract.docx')).toBe('other');
+  });
+
+  it('a .wps file recorded as Microsoft Works, as the common MIME tables do, is a Word file', () => {
+    expect(fileTypeKind('application/vnd.ms-works', '公文.wps')).toBe('word');
   });
 
   it('no type and no known extension is other', () => {

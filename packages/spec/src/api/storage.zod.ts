@@ -183,7 +183,7 @@ export const FileDownloadUrlResponseSchema = lazySchema(() => BaseResponseSchema
  *    request finds its result. A file that cannot be previewed is an error
  *    answer with a `PREVIEW_*` code, never a third status.
  *
- * objectstack#42573 — an `.xlsx` is converted from a copy holding only the
+ * objectstack#42573 — an `.xlsx`, `.xlsm` or `.xltx` is converted from a copy holding only the
  * first rows of each sheet (and of the workbook in all), because the
  * converter lays out a whole workbook before its first page. When rows were
  * left out, `truncation` names the limits, so a client can say the preview

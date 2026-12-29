@@ -5078,6 +5078,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': 'Organization rules',
   'engine.catalog.declaredOnly.switchReadOnly':
     'Read-only for your account: switching a declared item on or off requires the “Manage Metadata” permission.',
+  'engine.sharingRule.withinCompany': "only within the record's company",
   'engine.sharingRule.clone.action': 'Clone',
   'engine.sharingRule.clone.title': 'Clone sharing rule',
   'engine.sharingRule.clone.body':

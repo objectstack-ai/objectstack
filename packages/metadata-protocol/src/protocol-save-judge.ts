@@ -216,9 +216,9 @@ function readsWritten(engine: ProtocolHost['engine'], object: string, written: R
 }
 
 /**
- * The engine a row rule is judged on. It judges a filter against the LIVE
- * object, which lacks a field an earlier item adds, so what it refuses about
- * an object the request writes is not asked: the write asks it.
+ * The engine a row rule is judged on. An object the request writes is not
+ * asked about here: the write asks it, on the object as the earlier items left
+ * it.
  */
 function engineWithoutWritten(engine: ProtocolHost['engine'], written: ReadonlySet<string>): ProtocolHost['engine'] {
     return new Proxy(engine as object, {

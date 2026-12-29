@@ -646,10 +646,20 @@ function wireDependents(raw: unknown): Array<{ object: string; count?: number }>
 }
 
 /**
+ * [#46607] Is `err` the driver's refusal of a value it cannot compare, such as a
+ * token or a slug with a NUL character on PostgreSQL? It is answered in words of
+ * this adapter's own: a caller of these doors may not be signed in.
+ */
+function isUnreadableComparandRefusal(err: unknown): boolean {
+  const e = err as { code?: unknown; status?: unknown } | null | undefined;
+  return e?.code === 'INVALID_FILTER' && e.status === 400;
+}
+
+/**
  * Re-throw `err` as a better-auth `APIError` when it is an ObjectQL validation
- * failure (400), an engine policy refusal (403), a referential delete
- * restriction (409) or a declared engine read fault (503); otherwise re-throw
- * it verbatim. Always throws — the return type is `never`.
+ * failure (400), a value the database cannot compare (400), an engine policy
+ * refusal (403), a referential delete restriction (409) or a declared engine
+ * read fault (503); otherwise re-throw it verbatim. Always throws — the return type is `never`.
  */
 async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
   if (isObjectQLValidationError(err)) {
@@ -663,6 +673,10 @@ async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
       code: 'VALIDATION_FAILED',
       ...(Array.isArray(fields) ? { fields } : {}),
     });
+  }
+  if (isUnreadableComparandRefusal(err)) {
+    const { APIError } = await import('better-auth/api');
+    throw new APIError('BAD_REQUEST', { message: 'A value in this request cannot be looked up. Correct it and send the request again.', code: 'INVALID_FILTER' });
   }
   if (isEnginePolicyRefusal(err)) {
     const { APIError } = await import('better-auth/api');
@@ -706,8 +720,8 @@ async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
 
 /**
  * Wrap every function-valued method of a better-auth adapter so an ObjectQL
- * `ValidationError` (400), an engine policy refusal (403), a referential
- * delete restriction (409, #7724) or a declared engine read fault (503) thrown
+ * `ValidationError` (400), a value the database cannot compare (400), an engine
+ * policy refusal (403), a referential delete restriction (409, #7724) or a declared engine read fault (503) thrown
  * from the underlying engine surfaces as an `APIError` instead of an opaque 500. Non-function properties pass
  * through untouched, and every error that carries none of those signatures is
  * re-thrown verbatim.
