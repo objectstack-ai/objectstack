@@ -127,7 +127,7 @@ export interface RuntimeBranding {
   logoUrl?: string;
   /** Absolute or relative URL for the favicon. */
   faviconUrl?: string;
-  /** Primary brand hex color (e.g. '#4F46E5'). */
+  /** Primary brand hex color (e.g. '#2563EB'). */
   brandColor?: string;
   /** PWA manifest description. */
   pwaDescription?: string;
@@ -417,7 +417,7 @@ const defaults: AppShellRuntimeConfig = {
   features: { installLocal: false, marketplace: true, deploymentNotice: true, aiStudio: true, autoPublishAiBuilds: true, customDomain: false, sso: false, scim: false, storageUsage: false },
   // `stage: 'preview'` while the whole platform is pre-GA, so the badge shows
   // out of the box on any runtime that hasn't sent an explicit stage yet.
-  branding: { productName: 'ObjectOS', productShortName: 'ObjectOS', stage: 'preview', brandColor: '#4F46E5', pwaThemeColor: '#4f46e5' },
+  branding: { productName: 'ObjectOS', productShortName: 'ObjectOS', stage: 'preview', brandColor: '#2563EB', pwaThemeColor: '#2563eb' },
   // ⛔ No sink until a runtime serves one — including before
   // `initRuntimeConfig()` has ever run. This default IS the fail-closed
   // guarantee for the two states no payload can speak for: "the config has
@@ -682,7 +682,7 @@ export function getPlatformStage(): PlatformStage {
 }
 
 export function getBrandColor(): string {
-  return current.branding?.brandColor || '#4F46E5';
+  return current.branding?.brandColor || '#2563EB';
 }
 
 /**

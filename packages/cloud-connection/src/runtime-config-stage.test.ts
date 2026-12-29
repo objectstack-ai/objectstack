@@ -137,7 +137,7 @@ describe('RuntimeConfigPlugin — branding.stage (#9252)', () => {
             const { body } = await serve();
             expect(body.branding.productName).toBe('ObjectOS');
             expect(body.branding.productShortName).toBe('ObjectOS');
-            expect(body.branding.pwaThemeColor).toBe('#4f46e5');
+            expect(body.branding.pwaThemeColor).toBe('#2563eb');
         });
     });
 

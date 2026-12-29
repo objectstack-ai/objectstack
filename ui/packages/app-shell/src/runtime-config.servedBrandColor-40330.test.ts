@@ -39,7 +39,7 @@ describe('getServedBrandColor (objectstack#40330)', () => {
     serve(body);
     await initRuntimeConfig();
     expect(getServedBrandColor()).toBeUndefined();
-    expect(getBrandColor()).toBe('#4F46E5');
+    expect(getBrandColor()).toBe('#2563EB');
   });
 
   it('a failed request serves nothing', async () => {

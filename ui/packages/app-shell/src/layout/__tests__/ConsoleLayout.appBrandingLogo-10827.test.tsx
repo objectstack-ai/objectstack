@@ -41,6 +41,10 @@ import '@objectstack/lint';
 // The chat dock reaches `import('@object-ui/plugin-grid')` (the chat pane's
 // result tables): its first load is paid here too.
 import '@object-ui/plugin-grid';
+// So do the other modules the console loads on demand.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, cleanup, within } from '@testing-library/react';
@@ -305,5 +309,20 @@ describe('an app\'s automatic tile colour stays on its tile (objectstack#36157)'
     mountConsole(PLAIN);
     expect(within(appPill()).getByTestId('app-mark-tile')).toHaveAttribute('data-app-tile', 'declared');
     expect(document.documentElement.style.getPropertyValue('--brand-primary')).toBe('#2563eb');
+  });
+});
+
+describe('an app without a brand draws the theme\'s own primary (objectstack#46788)', () => {
+  const primary = () => document.documentElement.style.getPropertyValue('--primary');
+
+  it('declares no primary over the theme, and still names the browser tab', () => {
+    mountConsole({ name: 'home_app', label: 'Home App', active: true, navigation: NAV });
+    expect(primary()).toBe('');
+    expect(document.title).toMatch(/^Home App — /);
+  });
+
+  it('an app\'s own `branding.primaryColor` replaces the theme\'s', () => {
+    mountConsole({ ...PLAIN, branding: { primaryColor: '#ea580c' } });
+    expect(primary()).toBe('21 90% 48%');
   });
 });
