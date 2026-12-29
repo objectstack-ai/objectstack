@@ -172,7 +172,7 @@ guess which of its keys hold credentials. On read it withholds only what it
 withholds for every driver: a key named exactly `password` or `authToken`, or
 one of their former aliases (`FORMER_CREDENTIAL_ALIASES`), and, in a URL-shaped
 string value, the password in its userinfo and its credential query parameters
-(`CREDENTIAL_URL_QUERY_PARAM_NAMES`, such as `?password=`). Both apply at every
+(`HIDDEN_URL_QUERY_PARAM_NAMES`, such as `?password=`). Both apply at every
 depth of nested objects, but not inside arrays. Everything else in `config` is
 served to administrators as written (`redactDatasourceConfig` in
 `datasource-credential-redaction.ts`), and a withheld value still sits in the
@@ -224,6 +224,16 @@ just be naming a remedy the client already enforces — and under any other
 auth mechanism nothing reads it at all. Either way, a stored value is
 accepted, held in `sys_metadata` as plain text, and redacted on read exactly
 like the rest of this table.
+
+The same holds for the query string of `config.url`. The five names above, and
+`password2` / `password3` in a `mysql` URL (the second and third authentication
+factors), are accepted there, stored as plain text and stripped on read
+(`HIDDEN_URL_QUERY_PARAM_NAMES`), whichever driver the URL belongs to. An
+`authMechanismProperties` parameter is stripped only when it holds
+`AWS_SESSION_TOKEN`, and then whole. A save that returns the URL as it was
+served keeps the stripped parameters; when you edit the URL, write them again.
+A parameter the client reads the login password from is refused instead: bind
+that secret.
 
 <Callout type="warn">
 **This is a deliberate, documented trade-off, not an oversight.**
