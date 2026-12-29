@@ -87,10 +87,10 @@ const stackConfig = defineStack({
 
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } as const;
 const managerSet = PermissionSetSchema.parse({
-  name: 'darw_manager', label: 'Case manager', objects: { [CASE]: { ...CRUD, readScope: 'company', writeScope: 'company' } },
+  name: 'darw_manager', label: 'Case manager', objects: { [CASE]: { ...CRUD, readScope: 'company', writeScope: 'company' }, sys_comment: CRUD },
 });
 const workerSet = PermissionSetSchema.parse({
-  name: 'darw_worker', label: 'Case worker', objects: { [CASE]: { ...CRUD, readScope: 'org', writeScope: 'own' } },
+  name: 'darw_worker', label: 'Case worker', objects: { [CASE]: { ...CRUD, readScope: 'org', writeScope: 'own' }, sys_comment: CRUD },
 });
 
 /** A real OAuth access token for `who`, with the MCP resource; each call registers a client of its own. */
@@ -284,8 +284,8 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
     ['a share for reading', 'worker', { with: 'worker', level: 'read' }, false],
   ] as const)('%s: a file on a colleague\'s record, and a colleague\'s comment on it', async (_how, who, share, may) => {
     for (const by of ['person', 'assistant'] as const) {
-      expect(await attach(who, by, await colleaguesCase(share)), `${by}: a file`).toEqual({ done: may, code: may ? undefined : 'ATTACHMENT_PARENT_ACCESS' });
-      expect(await moderate(who, by, await colleaguesCase(share)), `${by}: a comment`).toEqual({ done: may });
+      expect.soft(await attach(who, by, await colleaguesCase(share)), `${by}: a file`).toEqual({ done: may, code: may ? undefined : 'ATTACHMENT_PARENT_ACCESS' });
+      expect.soft(await moderate(who, by, await colleaguesCase(share)), `${by}: a comment`).toEqual({ done: may });
     }
   });
 });

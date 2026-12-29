@@ -444,14 +444,18 @@ describe('one assistant, one record at a time', () => {
   });
 
   it('the access explanation calls taking a record nobody owns a claim only where both may take it', async () => {
-    const claimed = async (kind: Kind, assistant: boolean) => {
-      const id = await rig.seed(DEAL, 'own', kind, rig.nextBatch());
-      const decision = await rig.security.explain({ object: DEAL, operation: 'transfer', recordId: id }, await rig.contextOf('own', assistant) as never);
-      return decision.layers.flatMap((layer) => layer.record?.rules ?? []).filter((rule) => rule.kind === 'queue_claim').map((rule) => rule.effect);
-    };
-    for (const assistant of [false, true]) {
-      expect(await claimed({ owner: null, creator: FAR, share: 'edit' }, assistant), 'a claim under a share').toEqual(['admits']);
-      expect(await claimed({ owner: null, creator: FAR, share: 'read' }, assistant), 'a claim nothing opens').toEqual(['neutral']);
+    // Acting with an account of its own, which holds the edit share; the person it acts for reads the record and no more.
+    const own = await rig.contextOf('own', true);
+    const account = { ...own, userId: NEARBY };
+    for (const [person, answer] of [['read', 'neutral'], ['edit', 'admits']] as const) {
+      const id = await rig.seed(DEAL, 'own', { owner: null, creator: FAR, share: person }, rig.nextBatch());
+      await rig.driver.create('sys_record_share', {
+        id: `t${id}`, grant_key: `t${id}`, object_name: DEAL, record_id: id, access_level: 'edit', recipient_type: 'user', recipient_id: NEARBY, source: 'manual', organization_id: ORG,
+      } as never);
+      const decision = await rig.security.explain({ object: DEAL, operation: 'transfer', recordId: id }, account as never);
+      const claim = decision.layers.flatMap((layer) => layer.record?.rules ?? []).find((rule) => rule.kind === 'queue_claim');
+      expect(claim?.effect, `the person holds a share for ${person}`).toBe(answer);
+      expect(await rig.answerOf(() => rig.ql.update(DEAL, { id, owner_id: NEARBY }, { context: account } as never))).toBe(answer === 'admits' ? '' : REFUSED);
     }
   });
 
