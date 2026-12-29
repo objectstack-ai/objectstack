@@ -543,6 +543,26 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              */
             accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
             /**
+             * `true`: this hook needs no run for each recompute of a roll-up on
+             * the record it is registered for; one run, on the total that
+             * stands, does the same (#46908). It is about `beforeUpdate` and
+             * `afterUpdate`.
+             *
+             * An app's hook that changes ten lines of an order in a loop then
+             * stores the order's total once. An order with an update hook that
+             * does NOT say this keeps one recompute, and one run of that hook,
+             * for each line. So a hook that leaves it out is never skipped.
+             *
+             * Say it only when the hook does nothing on a write that stores
+             * roll-ups, or nothing that a later run would not do again. Do not
+             * say it for a hook that may refuse such a write, counts its runs,
+             * or acts on a total that stands for a moment only.
+             *
+             * NOT mirrored onto the authorable `HookSchema`: an app's hook
+             * always counts.
+             */
+            settledRollUps?: boolean;
+            /**
              * Run the write and this hook in one transaction (#44854, ADR-0170
              * D5). The row and what the hook writes through `ctx.api` are
              * committed together, another connection sees neither before that

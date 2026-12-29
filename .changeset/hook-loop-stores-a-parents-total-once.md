@@ -1,0 +1,26 @@
+---
+"@objectstack/objectql": patch
+"@objectstack/spec": patch
+"@objectstack/plugin-approvals": patch
+"@objectstack/plugin-audit": patch
+"@objectstack/plugin-auth": patch
+"@objectstack/plugin-pinyin-search": patch
+"@objectstack/service-storage": patch
+---
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+perf(objectql): a hook that changes the lines of a document one by one stores their parent's total once
+
+An app's hook that cancels the lines of a document in a loop had the total of the customer, and every total above it, added up and stored again after each line. Each is now stored once, when the hook ends, or earlier when something reads a total. The app does not change. On PostgreSQL such a save of 200 lines went from about 2.5 to 0.6 seconds.
+
+It applies only where no record above the lines has a hook on its update: an app's hook, a hook or a middleware that a plugin registers, or a flow that starts on the update, a sharing rule included. Where there is one, each line updates the parent as before. The same holds where a rule or a stored computed field reads the total. An app that needs the speed there uses `updateEach`.
+
+The hook reads the same totals as before, wherever in the loop it asks. Three things to know:
+
+- The parent is updated once for the whole loop, so one realtime event, and one webhook delivery, tells of it and not one for each line. The record's history does not change: it never held an update that stores roll-ups alone.
+- When a total cannot be stored, the error names the parent record and the field. It no longer carries the line (`written`), since the total belongs to all lines of the loop.
+- If the hook changes a line through a database driver it holds itself, and not through the engine, a total it reads later in the loop may not hold that line yet. It does when the hook ends, if the hook changes a line of the same parent through the engine too.
+
+For plugins: `registerHook` takes an optional `settledRollUps: true`. It says that the hook needs no run for each recompute of a roll-up, because one run on the final total does the same. Every update hook that does not say so counts as a hook of the record, so nothing changes for it. The platform's own hooks on every object say it.

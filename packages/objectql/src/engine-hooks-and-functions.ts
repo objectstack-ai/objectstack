@@ -261,6 +261,7 @@ export class HooksAndFunctionsFacet {
       packageId: options?.packageId,
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
       accessReads: options?.accessReads,
+      settledRollUps: options?.settledRollUps,
       requireTransaction: options?.requireTransaction,
       transactionFields: options?.transactionFields,
       meta: options?.meta,

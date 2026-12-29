@@ -2720,6 +2720,8 @@ export class ObjectQLPlugin implements Plugin {
           object: h.object,
           priority: h.priority,
           packageId: 'sys:audit',
+          // [#46908] A later stamp replaces an earlier one.
+          settledRollUps: true,
         });
       }
     }

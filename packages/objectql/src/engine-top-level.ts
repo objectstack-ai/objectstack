@@ -3893,6 +3893,8 @@ export interface HookEntry {
    * Read by `summary-batch-current-reads.ts` alone.
    */
   accessReads?: () => HookAccessReads | Promise<HookAccessReads>;
+  /** [#46908] This hook needs no run for each recompute of a roll-up; see `IObjectQLEngine.registerHook`. Read by `summary-hook-scope.ts` alone. */
+  settledRollUps?: boolean;
   /**
    * [#44854] Run the write and this hook in one transaction; see
    * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six

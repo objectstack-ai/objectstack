@@ -69,7 +69,7 @@ import { convertedFields } from './summary-computed-values.js';
 import { hookMatchesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 
 /** The `after*` event a write verb dispatches. */
-const AFTER_EVENT_OF: Partial<Record<OperationContext['operation'], string>> = {
+export const AFTER_EVENT_OF: Partial<Record<OperationContext['operation'], string>> = {
   insert: 'afterInsert',
   update: 'afterUpdate',
   delete: 'afterDelete',
@@ -107,6 +107,16 @@ export async function runAsHookBody(handler: () => unknown): Promise<void> {
 /** Run a `readsCurrent` scope's callback: a scope opened from inside a hook is not itself a hook's write. */
 export function runOutsideHookBody<T>(callback: () => Promise<T>): Promise<T> {
   return HOOK_BODY.run(false, callback);
+}
+
+/** [#46908] Run the work of one hook as a scope of its own: what it writes is recorded, and what it reads is not the engine's own read. */
+export function runAsHookScope<T>(callback: () => Promise<T>): Promise<T> {
+  return HOOK_BODY.run(false, () => ENGINE_WORK.run(false, callback));
+}
+
+/** Does a write its own work here, outside any hook? */
+export function inEngineWork(): boolean {
+  return ENGINE_WORK.getStore() === true;
 }
 
 /** Is this write made by a hook of an operation in the open `readsCurrent` scope? */
@@ -152,7 +162,7 @@ export function pendingRollUps(childObjects: Iterable<string>, reads: Pick<RollU
  * on, so a relation filter (`order.total`) counts. A comparand that happens to
  * spell a field name counts too, which costs a recompute and changes no value.
  */
-function namesOneOf(node: unknown, names: ReadonlySet<string>): boolean {
+export function namesOneOf(node: unknown, names: ReadonlySet<string>): boolean {
   if (typeof node === 'string') return names.has(node) || (node.includes('.') && node.split('.').some((part) => names.has(part)));
   if (Array.isArray(node)) return node.some((item) => namesOneOf(item, names));
   if (!node || typeof node !== 'object' || node instanceof Date) return false;
@@ -184,7 +194,7 @@ function hooksItsOwn(entry: HookEntry, object: string): boolean {
 }
 
 /** `fields`, roll-ups of an object declaring `declared`, with what is calculated from one: a computed field may be calculated from a roll-up of its own row, so each one counts. */
-function withComputed(fields: ReadonlySet<string>, declared: ReturnType<RollUpReads['fieldsOf']>): Set<string> {
+export function withComputed(fields: ReadonlySet<string>, declared: ReturnType<RollUpReads['fieldsOf']>): Set<string> {
   const names = new Set(fields);
   for (const [field, def] of Object.entries(declared ?? {})) if (def?.expression !== undefined) names.add(field);
   // [#44307] …and so do a home amount and its rate, converted from one.
