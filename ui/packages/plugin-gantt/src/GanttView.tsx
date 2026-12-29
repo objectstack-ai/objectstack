@@ -1360,11 +1360,74 @@ export function GanttView({
   const redoStackRef = React.useRef<HistoryItem[][]>([]);
   const [historyVersion, setHistoryVersion] = React.useState(0);
 
+  // Snap a rescheduled start onto the next shift-band boundary so
+  // a pushed task never starts mid-band — the reschedule twin of the drag
+  // snapping. Only meaningful when shift segments are configured.
+  const snapToBandStart = React.useCallback(
+    (ms: number): number => {
+      if (!shiftSegments) return ms;
+      const base = new Date(ms);
+      base.setHours(0, 0, 0, 0);
+      // Walk band boundaries from the previous calendar day (a cross-midnight
+      // band's shift-day starts the day before) until one lands at/after ms.
+      for (let dayOff = -1; dayOff <= 1; dayOff++) {
+        let t = base.getTime() + dayOff * MS_PER_DAY + shiftSegments.dayStartMin * 60000;
+        for (const b of shiftSegments.bands) {
+          if (t >= ms) return t;
+          t += b.durMs;
+        }
+      }
+      return ms;
+    },
+    [shiftSegments],
+  );
+  // Reschedule semantics shared by BOTH cascade paths (toolbar auto-schedule
+  // and the post-drag conflict dialog): self-dated summaries participate, and
+  // pushed starts snap to shift bands.
+  const reschedOpts = React.useMemo<RescheduleOptions>(
+    () => ({
+      summaryExtent,
+      snapStart: shiftSegments ? snapToBandStart : undefined,
+    }),
+    [summaryExtent, shiftSegments, snapToBandStart],
+  );
+
+  // What a drag's edits push to keep every link: each task as it stands in
+  // `base`, with the dates it would get.
+  const conflictsOf = React.useCallback(
+    (base: GanttTask[], applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>) => {
+      const overrides = new Map<string, { start: Date; end: Date }>();
+      for (const { task, changes } of applied) {
+        overrides.set(String(task.id), {
+          start: changes.start ?? task.start,
+          end: changes.end ?? task.end,
+        });
+      }
+      const candidate = base.map((t) => {
+        const o = overrides.get(String(t.id));
+        return o ? { ...t, start: o.start, end: o.end } : t;
+      });
+      const { changes } = computeProjectRescheduleDetailed(candidate, workingCalendar, reschedOpts);
+      // A change that merely restates the drag override is not a conflict.
+      const conflict = changes.filter((c) => {
+        const o = overrides.get(c.id);
+        return !o || c.start.getTime() !== o.start.getTime() || c.end.getTime() !== o.end.getTime();
+      });
+      return conflict.flatMap((c) => {
+        const task = base.find((tk) => String(tk.id) === c.id);
+        return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
+      });
+    },
+    [workingCalendar, reschedOpts],
+  );
+
   // The reschedule a drag asks to confirm: each task to push as it was when the
-  // dialog opened, and the edits that caused it.
+  // dialog opened, and the edits that caused it. `landed` is an edited task as
+  // it was drawn when its write was answered: what the person sees of it.
   const [pendingConflict, setPendingConflict] = React.useState<{
+    base: GanttTask[];
     updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
-    applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>;
+    applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date }; landed?: GanttTask }>;
   } | null>(null);
 
   // Hand one history step to the host. Answered `false`, it changed nothing:
@@ -1375,9 +1438,19 @@ export function GanttView({
     (item: HistoryItem, task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
       if (!onTaskUpdate) return;
       void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
+        const landed = tasksRef.current.find((tk) => String(tk.id) === String(task.id));
+        setPendingConflict((open) => {
+          if (!open?.applied.some((u) => u.task === task)) return open;
+          if (answer !== false) {
+            return { ...open, applied: open.applied.map((u) => (u.task === task ? { ...u, landed } : u)) };
+          }
+          // A bar that did not move pushes nothing: what is left to ask about
+          // is what the other bars of the same drag push.
+          const applied = open.applied.filter((u) => u.task !== task);
+          const updates = conflictsOf(open.base, applied);
+          return updates.length ? { ...open, updates, applied } : null;
+        });
         if (answer !== false) return;
-        // A bar that did not move leaves no conflict to resolve.
-        setPendingConflict((open) => (open?.applied.some((u) => u.task === task) ? null : open));
         const sameFields = (other: HistoryItem) =>
           other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
         const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
@@ -1390,7 +1463,7 @@ export function GanttView({
         setHistoryVersion((v) => v + 1);
       });
     },
-    [onTaskUpdate],
+    [onTaskUpdate, conflictsOf],
   );
 
   const commitTaskUpdates = React.useCallback(
@@ -1461,72 +1534,23 @@ export function GanttView({
   // after the dragged task starts, or a successor now overlaps the dragged
   // task), computeProjectReschedule returns a non-empty change set that differs
   // from what the drag itself applied — that delta is the conflict we surface.
-  // Snap a rescheduled start onto the next shift-band boundary so
-  // a pushed task never starts mid-band — the reschedule twin of the drag
-  // snapping. Only meaningful when shift segments are configured.
-  const snapToBandStart = React.useCallback(
-    (ms: number): number => {
-      if (!shiftSegments) return ms;
-      const base = new Date(ms);
-      base.setHours(0, 0, 0, 0);
-      // Walk band boundaries from the previous calendar day (a cross-midnight
-      // band's shift-day starts the day before) until one lands at/after ms.
-      for (let dayOff = -1; dayOff <= 1; dayOff++) {
-        let t = base.getTime() + dayOff * MS_PER_DAY + shiftSegments.dayStartMin * 60000;
-        for (const b of shiftSegments.bands) {
-          if (t >= ms) return t;
-          t += b.durMs;
-        }
-      }
-      return ms;
-    },
-    [shiftSegments],
-  );
-  // Reschedule semantics shared by BOTH cascade paths (toolbar auto-schedule
-  // and the post-drag conflict dialog): self-dated summaries participate, and
-  // pushed starts snap to shift bands.
-  const reschedOpts = React.useMemo<RescheduleOptions>(
-    () => ({
-      summaryExtent,
-      snapStart: shiftSegments ? snapToBandStart : undefined,
-    }),
-    [summaryExtent, shiftSegments, snapToBandStart],
-  );
-
   const maybeFlagConflict = React.useCallback(
     (applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>) => {
       if (!rescheduleOnConflict) return;
-      const overrides = new Map<string, { start: Date; end: Date }>();
-      for (const { task, changes } of applied) {
-        overrides.set(String(task.id), {
-          start: changes.start ?? task.start,
-          end: changes.end ?? task.end,
-        });
-      }
-      const candidate = tasksRef.current.map((t) => {
-        const o = overrides.get(String(t.id));
-        return o ? { ...t, start: o.start, end: o.end } : t;
-      });
-      const { changes } = computeProjectRescheduleDetailed(candidate, workingCalendar, reschedOpts);
-      // A change that merely restates the drag override is not a conflict.
-      const conflict = changes.filter((c) => {
-        const o = overrides.get(c.id);
-        return !o || c.start.getTime() !== o.start.getTime() || c.end.getTime() !== o.end.getTime();
-      });
-      const updates = conflict.flatMap((c) => {
-        const task = tasksRef.current.find((tk) => String(tk.id) === c.id);
-        return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
-      });
-      if (updates.length) setPendingConflict({ updates, applied });
+      const base = tasksRef.current;
+      const updates = conflictsOf(base, applied);
+      if (updates.length) setPendingConflict({ base, updates, applied });
     },
-    [rescheduleOnConflict, workingCalendar, reschedOpts],
+    [rescheduleOnConflict, conflictsOf],
   );
 
   const applyReschedule = React.useCallback(() => {
     if (!pendingConflict) return;
     // Written on what the person saw, also where the chart has read a newer
     // task behind the dialog. A bar the drag itself moved was seen where the
-    // drag put it: the task read since stands for that while it is still there.
+    // drag put it: the task read since stands for that while it is still there,
+    // else the one drawn when the drag was written. A `date` field keeps the day
+    // of a drag by hours, so that one need not be where the drag put it either.
     const updates = pendingConflict.updates.flatMap(({ task, changes }) => {
       const now = tasksRef.current.find((tk) => String(tk.id) === String(task.id));
       if (!now) return [];
@@ -1535,7 +1559,7 @@ export function GanttView({
       const stillThere =
         now.start.getTime() === (moved.changes.start ?? moved.task.start).getTime() &&
         now.end.getTime() === (moved.changes.end ?? moved.task.end).getTime();
-      return [{ task: stillThere ? now : moved.task, changes }];
+      return [{ task: stillThere ? now : moved.landed ?? moved.task, changes }];
     });
     if (updates.length) commitTaskUpdates(updates);
     setPendingConflict(null);

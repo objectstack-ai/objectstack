@@ -12,6 +12,7 @@ import '@testing-library/jest-dom';
 import { registerAllFields } from '@object-ui/fields';
 import { toast } from '@object-ui/components';
 import type { DataSource, ObjectKanbanSchema } from '@object-ui/types';
+import { notifyDataChanged } from '@object-ui/react';
 import { ObjectKanban } from './ObjectKanban';
 
 // Pay the board's lazy chunk at import time rather than racing it against a
@@ -181,6 +182,35 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     expect(s.stored().status).toBe('in_review');
     expect(toast.error).toHaveBeenCalledTimes(said);
     await waitFor(() => expect(cardsIn('In Review')).toEqual([CARD]));
+  });
+
+  it('draws the lane they moved a held card to when the write fails', async () => {
+    const s = makeStore();
+    await mount(s.dataSource);
+    act(() => { dnd.onDragStart!({ active: { id: 't1' } }); });
+    s.theirs({ status: 'in_review' });
+    act(() => { notifyDataChanged({ objectName: 'task' }); });
+    await waitFor(() => expect(cardsIn('In Review')).toEqual([CARD]));
+    s.update.mockRejectedValueOnce(Object.assign(new Error('no'), { status: 500 }));
+    s.find.mockImplementation(() => new Promise(() => {}));
+    await drop('in_progress');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(cardsIn('In Review')).toEqual([CARD]);
+  });
+
+  it('does not ask for a required field they filled in while the card was held', async () => {
+    const s = makeStore();
+    s.theirs({ asks: true });
+    const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
+    const view = render(board());
+    await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+    await act(async () => { await Promise.resolve(); });
+    act(() => { dnd.onDragStart!({ active: { id: 't1' } }); });
+    s.theirs({ reason: 'Theirs' });
+    view.rerender(board());
+    await drop('in_progress');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(s.stored()).toMatchObject({ status: 'in_progress', reason: 'Theirs' });
   });
 
   it('keeps a move they made while the required-fields dialog was open', async () => {

@@ -2565,10 +2565,16 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
       if (!objectName || !dataSource?.update) return MOVED;
       const patch: Record<string, unknown> = { [groupBy]: toColumnId, ...(extraValues ?? {}) };
+      // The lane the card goes back to: the one a read during the drag gave it,
+      // else the one it was dragged from.
+      const drawn = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
+      const priorLane = drawn && drawn !== prior
+        ? drawn[groupBy]
+        : priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId;
       const putBack = () => setFetchedData((prev) =>
         prev.map((r) =>
           String(r.id ?? r._id) === String(cardId)
-            ? { ...r, [groupBy]: priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId }
+            ? { ...r, [groupBy]: priorLane }
             : r,
         ),
       );
@@ -2793,17 +2799,20 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // record's own field values.
       const held = grabbed.current;
       grabbed.current = null;
-      const record = held?.cardId === cardId ? held.record : loadedRecord(cardId);
+      const current = loadedRecord(cardId);
+      const record = held?.cardId === cardId ? held.record : current;
+      // What the move needs is judged over the record as it is now; `record`
+      // stays what the person saw.
       // The lane field's conditional lock over THIS record (`readonlyWhen`, the
       // hand lock `uiReadonlyWhen`): no write, and the card goes back — a fresh
       // array identity re-buckets the board from the unchanged rows.
-      if (laneLockedOver(record)) {
+      if (laneLockedOver(current)) {
         setFetchedData((prev) => prev.map((r) => r));
         return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
       }
       const fields = collectRequiredWhenPromptFields(
         objectDef?.fields,
-        record,
+        current,
         { [groupBy]: toColumnId },
       );
       if (fields.length > 0) {

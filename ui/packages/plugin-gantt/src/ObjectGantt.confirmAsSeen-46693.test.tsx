@@ -45,11 +45,11 @@ function makeStore() {
   return { dataSource, theirs, dates: (id: string) => [rows[id].start, rows[id].end] };
 }
 
-async function mount(s: ReturnType<typeof makeStore>) {
+async function mount(s: ReturnType<typeof makeStore>, gantt: Row = {}) {
   const schema = {
     type: 'gantt', objectName: 'task', persistLayout: false,
     data: { provider: 'object', object: 'task' },
-    gantt: { titleField: 'name', startDateField: 'start', endDateField: 'end', dependenciesField: 'after' },
+    gantt: { titleField: 'name', startDateField: 'start', endDateField: 'end', dependenciesField: 'after', ...gantt },
   };
   render(
     <div style={{ width: 1280, height: 600 }}>
@@ -119,6 +119,34 @@ describe('ObjectGantt reschedule confirmed after a colleague moved a task', () =
     await confirm('gantt-conflict-confirm');
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
+  });
+
+  it('keeps the dragged task where they put it back to behind the dialog', async () => {
+    const s = makeStore();
+    await mount(s);
+    const read = s.dataSource.find.getMockImplementation()!;
+    s.dataSource.find.mockImplementationOnce(async () => {
+      s.theirs('b', { start: '2024-01-08', end: '2024-01-10' });
+      return read();
+    });
+    await dragDays('b', -5);
+    await confirm('gantt-conflict-confirm');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(s.dates('b')).toEqual(['2024-01-08', '2024-01-10']);
+  });
+
+  it('pushes back a task dragged by hours over date fields', async () => {
+    const s = makeStore();
+    s.theirs('a', { end: '2024-01-02' });
+    s.theirs('b', { start: '2024-01-04', end: '2024-01-05' });
+    const bands = [{ label: 'Day', start: '00:00', end: '12:00' }, { label: 'Night', start: '12:00', end: '00:00' }];
+    await mount(s, { timeSegments: { bands } });
+    // Half days: B lands at noon, and the field keeps only the day.
+    await dragDays('b', -1.5);
+    expect(s.dates('b')[0]).toBe('2024-01-02');
+    await confirm('gantt-conflict-confirm');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(s.dates('b')[0]).toBe('2024-01-03');
   });
 
   it('pushes the dragged task back when nobody else changed it', async () => {

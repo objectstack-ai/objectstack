@@ -96,6 +96,34 @@ describe('GanttView edits on what the person saw', () => {
     expect(update.mock.calls[0][0]).toBe(after);
   });
 
+  it.each([
+    ['one', ['c1'], ['d2']],
+    ['every', ['p', 'c1', 'c2'], null],
+  ])('a group drag asks only about what its moved bars push when %s bar was refused', async (_name, refused, pushed) => {
+    const day = (id: string, from: number, to: number, extra: Partial<GanttTask> = {}): GanttTask =>
+      ({ id, title: id, start: new Date(2024, 5, from), end: new Date(2024, 5, to), progress: 0, ...extra });
+    const update = vi.fn(async (task: GanttTask) => !refused.includes(String(task.id)));
+    const tasks = [
+      day('p', 5, 8), day('c1', 5, 8, { parent: 'p' }), day('c2', 5, 8, { parent: 'p' }),
+      day('d1', 9, 11, { dependencies: ['c1'] }), day('d2', 9, 11, { dependencies: ['c2'] }),
+    ];
+    render(
+      <div style={{ width: 1280, height: 600 }}>
+        <GanttView tasks={tasks} startDate={new Date(2024, 5, 1)} endDate={new Date(2024, 5, 30)} rescheduleOnConflict onTaskUpdate={update} />
+      </div>,
+    );
+    act(() => { screen.getByTestId('gantt-summary-bar-p').dispatchEvent(pointer('pointerdown', 500)); });
+    await letGo();
+    expect(update).toHaveBeenCalledTimes(3);
+    update.mockClear();
+    if (!pushed) {
+      expect(screen.queryByTestId('gantt-conflict-dialog')).toBeNull();
+      return;
+    }
+    await act(async () => { fireEvent.click(screen.getByTestId('gantt-conflict-confirm')); });
+    expect(update.mock.calls.map(([task]) => task.id)).toEqual(pushed);
+  });
+
   it('takes a host that answers its saved record', () => {
     const save = async (id: string | number) => ({ id });
     render(chart(seen, (task) => save(task.id)));
