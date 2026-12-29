@@ -17,7 +17,7 @@ The descriptions said a file path works, and it never did: nothing reads the fil
 
 - In `cert` or `key` the connection failed, with an error that named no setting. It still fails, and now says what to write.
 - In `ca` with `rejectUnauthorized: true` the server's certificate could not be verified. The same.
-- In `ca` with `rejectUnauthorized: false` the database client ignored the value and the connection **opened**. It now stops connecting until `ca` holds PEM text or is taken out. Taking it out gives exactly the connection there was before.
+- In `ca` with `rejectUnauthorized: false` the database client ignored the value and the connection **opened**. After the upgrade it is refused. Paste the certificate's content into `ca`, or delete `ca`: without it the connection opens as it did before.
 
 An object stored in `config.ssl`, which a save has long refused, is judged the same way when it connects. With `ssl.enabled: false` the three keys are not read and not judged. Saving a datasource is not refused.
 
