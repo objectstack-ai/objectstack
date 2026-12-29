@@ -31,8 +31,10 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'create, edit or delete its records) but not read the amount: its field entry says `readable: false`, ' +
       'or the field\'s `requiredPermissions` names a capability the set does not hold. A field the amount\'s ' +
       '`expression` reads counts too, through other computed fields and one hop through a reference, because ' +
-      'the server withholds a computed value from whoever may not read what it is computed from. When no set ' +
-      'in the stack may change the lines, `requiredPermissions` alone decides.',
+      'the server withholds a computed value from whoever may not read what it is computed from. A stored ' +
+      'home amount or base quantity is computed from the amount or quantity that declares it, so that field ' +
+      'counts for it in the same way. When no set in the stack may change the lines, `requiredPermissions` ' +
+      'alone decides.',
     'Each set is judged on its own: neither the read a holder gains from a second set, nor a second set that ' +
       'only hides the field, is counted with it. Not judged: a parent or child object this stack does not ' +
       'define, a total the server already computes (a `summary`, a `formula`, or a field with an ' +

@@ -8,6 +8,7 @@
  * |----------------------------------------------|----------|---------------------------------------|
  * | security-rollup-source-unreadable            | warning  | the set cannot read the child object, the aggregated child field, or a child field the roll-up's `filter` tests |
  * | security-rollup-source-unreadable            | warning  | [#46116] the set is not served one of those child fields because of what the field is COMPUTED from: a field of its own record, or of the record it reads through a reference |
+ * | security-rollup-source-unreadable            | warning  | the same, where the child field is a stored home amount or a stored base quantity: it is computed from the amount or quantity that declares it |
  * | security-rollup-source-unreadable            | info     | the same, acknowledged by the set's `rollupSourceUnreadableReason` on its entry for the summary column |
  * | security-rollup-source-row-scoped            | info     | the set reads all of those, but a row-level policy narrows WHICH child rows it reads |
  * | security-rollup-source-row-scoped            | info     | [#46116] the aggregated child field is computed from a linked object, and the set reads only some rows of that object |
@@ -114,6 +115,15 @@
  * reference to an object this stack defines. It grows from empty until
  * nothing is added, so a chain of computed fields is followed, and one that
  * returns to itself ends.
+ *
+ * A stored home amount (`currencyConfig.homeAmount.field`, ADR-0144 D5) and a
+ * stored base quantity (`unitConfig.baseQuantity.field`, ADR-0158 U7 R2) are
+ * computed fields in the same sense (maintainer ruling of 2026-12-29; the
+ * runtime's reader is `readComputedFieldInputs` in plugin-security): each is
+ * the engine's conversion of the amount or quantity that declares it, so it
+ * reads that field ({@link convertedSourcesOf}). A roll-up over line home
+ * amounts is the ordinary consolidated total, and a set that may not read the
+ * line amount reads that total and not the lines' home amounts.
  *
  * Not judged, so silent: an expression in another dialect or one that does not
  * parse; a use of the record no member names (`record[record.k]`), which the
@@ -431,18 +441,64 @@ function computedReadsOf(def: AnyRec): ComputedReads | undefined {
   return { own: [...own].sort(), hops };
 }
 
-/** Object name → computed field name → what its expression names. */
+/**
+ * [ADR-0144 D5, ADR-0158 U7 R2] The field a declaring field's converted value
+ * is stored in, or `undefined`: `currencyConfig.homeAmount.field` of a
+ * `record`-mode `currency` amount, `unitConfig.baseQuantity.field` of a
+ * `record`-mode `number` quantity. The same reading the runtime makes
+ * (`convertedResultFieldOf` in plugin-security's `field-masker.ts`): the
+ * engine converts under `record` mode alone.
+ */
+function convertedResultFieldOf(def: AnyRec): string | undefined {
+  const pointerOf = (config: unknown, mode: string, key: string): string | undefined => {
+    if (!isRec(config) || config[mode] !== 'record') return undefined;
+    const declared = config[key];
+    const field = isRec(declared) ? declared.field : undefined;
+    return typeof field === 'string' && field !== '' ? field : undefined;
+  };
+  if (def.type === 'currency') return pointerOf(def.currencyConfig, 'currencyMode', 'homeAmount');
+  if (def.type === 'number') return pointerOf(def.unitConfig, 'unitMode', 'baseQuantity');
+  return undefined;
+}
+
+/**
+ * The stored home amounts and base quantities of one object: result field →
+ * the amounts or quantities that declare it, in declaration order. A pointer
+ * that names no field of the object, or the declaring field itself, adds
+ * nothing.
+ */
+export function convertedSourcesOf(fields: ReadonlyMap<string, AnyRec>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [source, def] of fields) {
+    const result = convertedResultFieldOf(def);
+    if (result === undefined || result === source || !fields.has(result)) continue;
+    const sources = out.get(result);
+    if (sources) sources.push(source);
+    else out.set(result, [source]);
+  }
+  return out;
+}
+
+/** Object name → computed field name → what it is computed from. */
 type ComputedIndex = Map<string, Map<string, ComputedReads>>;
 
 function computedIndexOf(byName: Map<string, ObjectView>): ComputedIndex {
   const index: ComputedIndex = new Map();
   for (const obj of byName.values()) {
-    for (const [name, def] of obj.fields) {
-      const reads = computedReadsOf(def);
-      if (!reads) continue;
+    const put = (name: string, reads: ComputedReads): void => {
       let fields = index.get(obj.name);
       if (!fields) index.set(obj.name, (fields = new Map()));
       fields.set(name, reads);
+    };
+    for (const [name, def] of obj.fields) {
+      const reads = computedReadsOf(def);
+      if (reads) put(name, reads);
+    }
+    // A stored home amount or base quantity reads the field that declares it,
+    // beside whatever an `expression` of its own names.
+    for (const [result, sources] of convertedSourcesOf(obj.fields)) {
+      const own = index.get(obj.name)?.get(result);
+      put(result, { own: [...new Set([...(own?.own ?? []), ...sources])].sort(), hops: own?.hops ?? [] });
     }
   }
   return index;

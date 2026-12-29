@@ -40,6 +40,9 @@
  * `requiredPermissions` names a capability the set does not hold. The operands
  * count because the server withholds a computed field from whoever may not
  * read what it is computed from (`foldComputedFieldReads`, plugin-security).
+ * A stored home amount and a stored base quantity are computed from the amount
+ * or quantity that declares them (`convertedSourcesOf`), so that field counts
+ * as an operand of theirs.
  *
  * A stack where no set may change the lines (they are granted elsewhere, or
  * built in Studio) is judged on `requiredPermissions` alone: the field itself
@@ -63,6 +66,7 @@ import { objectsAsServed, recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { blockObjectBinding } from './validate-page-field-bindings.js';
 import {
+  convertedSourcesOf,
   fieldUnreadable,
   grantFor,
   missingCapabilities,
@@ -166,6 +170,11 @@ function withheldBy(
   seen.add(key);
   const gate = fieldUnreadable(set, obj, fieldName);
   if (gate) return { object: objectName, field: fieldName, gate };
+  // The amount or quantity a stored home amount or base quantity converts.
+  for (const field of convertedSourcesOf(obj.fields).get(fieldName) ?? []) {
+    const found = withheldBy(set, objects, objectName, field, seen);
+    if (found) return found;
+  }
   const source = expressionSource(def);
   const reads = source === undefined ? null : analyzeRelationshipTraversals(source, 'record');
   if (!reads) return undefined;

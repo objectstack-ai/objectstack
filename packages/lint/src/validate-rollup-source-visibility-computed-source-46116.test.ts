@@ -325,3 +325,99 @@ describe('security-rollup-source-row-scoped: the source copies a value of a link
     expect(both[0].message).not.toContain('"own_products"');
   });
 });
+
+// [ADR-0144 D5, ADR-0158 U7 R2; maintainer ruling of 2026-12-29] A stored home
+// amount and a stored base quantity follow the field permission of the amount
+// or quantity that declares them, as a computed field follows its inputs. The
+// runtime's half of this pair is
+// `packages/plugins/plugin-security/src/converted-value-field-permissions.integration.test.ts`
+// ("a roll-up over a converted value stays the parent field's"): there the set
+// reads the total and is not served the lines' converted values; here the
+// author is told so.
+describe('security-rollup-source-unreadable: the source is a stored home amount or base quantity', () => {
+  const W_HOME = 'permission set "shop_clerk" · summary field "shop_order.total_home"';
+  const W_KG = 'permission set "shop_clerk" · summary field "shop_order.total_kg"';
+  const sum = (field: string, label: string): Rec =>
+    ({ type: 'summary', label, summaryOperations: { object: 'shop_order_line', field, function: 'sum' } });
+  /** The line, with a record-currency amount and a record-unit weight, each stored converted beside it. */
+  const convertedLine = (amount: Rec = {}, weight: Rec = {}): Rec => line({
+    currency_code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+    doc_date: { type: 'date', label: 'Date' },
+    weight_unit: { type: 'text', label: 'Unit' },
+    price: {
+      type: 'currency', label: 'Price',
+      currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'price_home', rateDate: 'doc_date', rateField: 'price_rate' } },
+      ...amount,
+    },
+    price_home: { type: 'currency', label: 'Price (home)', readonly: true },
+    price_rate: { type: 'number', label: 'Rate', scale: 12, readonly: true },
+    weight: {
+      type: 'number', label: 'Weight', scale: 3,
+      unitConfig: { unitMode: 'record', unitField: 'weight_unit', baseQuantity: { field: 'weight_kg', factorUsedField: 'weight_factor' } },
+      ...weight,
+    },
+    weight_kg: { type: 'number', label: 'Weight (kg)', scale: 3, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+    weight_factor: { type: 'number', label: 'Factor', scale: 12, readonly: true },
+  }, 'record.quantity * 1.0');
+  const objectsWith = (lineObject: Rec): Rec[] =>
+    [product(), order({ total_home: sum('price_home', 'Total (home)'), total_kg: sum('weight_kg', 'Total weight') }), lineObject];
+  const objects = objectsWith(convertedLine());
+
+  it('warns where the set\'s own entry hides the amount or the quantity, and names it', () => {
+    const findings = viaRegistry(stackOf(clerk({ fields: { 'shop_order_line.price': HIDDEN, 'shop_order_line.weight': HIDDEN } }), objects));
+    expect(pairs(findings)).toEqual([[UNREADABLE, W_HOME], [UNREADABLE, W_KG]]);
+    const [home, kg] = findings;
+    expect(home.severity).toBe('warning');
+    expect(home.path).toBe('permissions[0].fields["shop_order.total_home"]');
+    expect(home.message).toContain('"shop_order_line.price_home"');
+    expect(home.message).toContain('"shop_order_line.price"');
+    expect(home.hint).toContain('fields["shop_order.total_home"]: { readable: false }');
+    expect(kg.message).toContain('"shop_order_line.weight_kg"');
+    expect(kg.message).toContain('"shop_order_line.weight"');
+  });
+
+  it('CONTROL: a set that reads the amount and the quantity is not reported', () => {
+    expect(viaRegistry(stackOf(clerk(), objects))).toEqual([]);
+    // The rate and the factor stored beside the result are not what it is computed from.
+    expect(viaRegistry(stackOf(clerk({ fields: { 'shop_order_line.price_rate': HIDDEN, 'shop_order_line.weight_factor': HIDDEN } }), objects)))
+      .toEqual([]);
+  });
+
+  it('warns where the amount or the quantity needs a capability the set lacks; CONTROL: a set holding it', () => {
+    const gated = objectsWith(convertedLine({ requiredPermissions: ['view_prices'] }, { requiredPermissions: ['view_prices'] }));
+    const findings = viaRegistry(stackOf(clerk(), gated));
+    expect(pairs(findings)).toEqual([[UNREADABLE, W_HOME], [UNREADABLE, W_KG]]);
+    for (const f of findings) expect(f.message).toContain('"view_prices"');
+    expect(viaRegistry(stackOf(clerk({ systemPermissions: ['view_prices'] }), gated))).toEqual([]);
+  });
+
+  it('follows a source that is itself computed from a field the set cannot read', () => {
+    const derived = objectsWith(convertedLine(
+      { readonly: true, expression: 'record.quantity * record.unit_price' },
+      { readonly: true, expression: 'record.quantity * 2.0' },
+    ));
+    const findings = viaRegistry(stackOf(clerk({ fields: { 'shop_order_line.unit_price': HIDDEN } }), derived));
+    expect(pairs(findings)).toEqual([[UNREADABLE, W_HOME]]);
+    expect(findings[0].message).toContain('"shop_order_line.price"');
+    expect(viaRegistry(stackOf(clerk(), derived))).toEqual([]);
+  });
+
+  it('a set that hides only the stored result is reported for its own entry, as for any hidden source', () => {
+    const findings = viaRegistry(stackOf(clerk({ fields: { 'shop_order_line.price_home': HIDDEN } }), objects));
+    expect(pairs(findings)).toEqual([[UNREADABLE, W_HOME]]);
+    expect(findings[0].message).not.toContain('computed from');
+  });
+
+  it('a declaration outside `record` mode converts nothing, so the field it names follows nothing', () => {
+    // Not spec-valid on purpose (the spec refuses `homeAmount` outside `record` mode): the rule reads what the engine reads.
+    const fields = { ...((convertedLine().fields ?? {}) as Rec) };
+    fields.price = { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'dynamic', homeAmount: { field: 'price_home', rateDate: 'doc_date', rateField: 'price_rate' } } };
+    fields.weight = { type: 'number', label: 'Weight', unitConfig: { unitMode: 'fixed', unit: 'KGM', baseQuantity: { field: 'weight_kg', factorUsedField: 'weight_factor' } } };
+    const stack = stackOf(
+      clerk({ fields: { 'shop_order_line.price': HIDDEN, 'shop_order_line.weight': HIDDEN } }),
+      objectsWith({ ...convertedLine(), fields }),
+    );
+    const findings = runAuthoringRules('lint', { normalized: stack }).filter((f) => f.rule === UNREADABLE || f.rule === ROW_SCOPED);
+    expect(findings).toEqual([]);
+  });
+});
