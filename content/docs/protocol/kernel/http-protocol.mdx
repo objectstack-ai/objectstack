@@ -857,7 +857,8 @@ entry, the restore answers `400 VALIDATION_FAILED` with one `reference_not_found
 the recycle bin, the message says so and `constraint.recycleBinEntryId` names its entry: restore
 that one first. `value`, the missing record's id, is left out for a caller who may not query the
 field. A multi-valued field is refused when none of its records is left. An optional lookup is not
-checked: the record comes back with the value it had.
+checked: the record comes back with the value it had. When the store that holds the missing record is
+not available, the restore answers that fault, as a create does, and can be sent again.
 
 A parent loop is a `400` too. When the object, or an object of the
 entry's rows, has a `tree` field and the restore would leave a record below itself, it answers

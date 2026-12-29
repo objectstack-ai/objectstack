@@ -127,6 +127,7 @@ import type { EffectiveObjectPermissionsResolver } from '../engine-security-reso
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-errors.js';
+import { isDeclaredReadFault } from '../engine-referential-integrity.js';
 import { displayLabels } from '../duplicate-record-error.js';
 import { ValidationError, resolveFieldLabel, type ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
@@ -810,7 +811,9 @@ const TARGET_PROBE_SIZE = 200;
  * it: a restored row keeps a reference its restorer cannot read, so the read is
  * the system's, over every organization. As on a write
  * (`assertReferencesResolve`), a target that cannot be checked refuses nothing:
- * its object is not registered, or the read of it fails.
+ * its object is not registered, or the read of it fails. A fault the store
+ * declares to be the server's ({@link isDeclaredReadFault}) is thrown on, as a
+ * create throws it: the restore can be sent again once the store answers.
  */
 async function missingLookupTargets(
   this: Pick<RecycleBinRestoreHost, '_registry' | 'find' | 'logger'>,
@@ -848,6 +851,7 @@ async function missingLookupTargets(
       }
       live.set(target, found);
     } catch (error) {
+      if (isDeclaredReadFault(error)) throw error;
       this.logger.warn('[recycle-bin] the records a restored row must name could not be read, so the restore did not check that they exist', {
         object: target, error: redactBoundStatement(error),
       });
