@@ -50,7 +50,9 @@ export function documentArgument(helper: string): number {
  * The object's name and the defaults of the top-level keys the author left out
  * are read from the helper itself, called with an empty dataset, so nothing of
  * the seed schema is repeated here. What the author wrote is handed on as
- * written. None of the added keys is in the source literal, so `--write` never
+ * written. The probe's own object name is never handed on: a dataset whose
+ * object has no name stays without one, and the stack schema refuses it.
+ * None of the added keys is in the source literal, so `--write` never
  * edits one there: the writer refuses such a key as `injected`.
  */
 export const REFUSED_SEED_PRELUDE: readonly string[] = [
@@ -60,8 +62,9 @@ export const REFUSED_SEED_PRELUDE: readonly string[] = [
   `  let empty = {};`,
   `  try { empty = defineSeed({ name: 'empty', fields: {} }, { records: [] }); } catch { /* no defaults to add */ }`,
   `  for (const [key, value] of Object.entries(empty)) {`,
-  `    if (key !== 'records' && seed[key] === undefined) seed[key] = value;`,
+  `    if (key !== 'records' && key !== 'object' && seed[key] === undefined) seed[key] = value;`,
   `  }`,
+  `  __recordRefused({ stack: { data: [seed] }, again: ({ data }) => defineSeed(object, data[0]) });`,
   `  return seed;`,
   `};`,
 ];

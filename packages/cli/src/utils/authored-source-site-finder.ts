@@ -111,8 +111,19 @@ export class SiteFinder<M extends FinderModule> {
     return hits.length === 1 ? hits[0] : undefined;
   }
 
+  /** The name an import of `sf` gives as `local`: `defineSeed` for `import { defineSeed as seed }`. */
+  private importedName(sf: TS.SourceFile, local: string): string {
+    const { ts } = this.opts;
+    for (const stmt of sf.statements) {
+      const named = ts.isImportDeclaration(stmt) ? stmt.importClause?.namedBindings : undefined;
+      const hit = named && ts.isNamedImports(named) ? named.elements.find((el) => el.name.text === local) : undefined;
+      if (hit) return (hit.propertyName ?? hit.name).text;
+    }
+    return local;
+  }
+
   /** The node reached by following `rest` down a literal's own keys and indexes, as far as they are written. */
-  private descend(from: TS.ObjectLiteralExpression, rest: readonly Segment[]): TS.Node {
+  private descend(sf: TS.SourceFile, from: TS.ObjectLiteralExpression, rest: readonly Segment[]): TS.Node {
     const { ts } = this.opts;
     let reached: TS.Node = from;
     let value: TS.Expression = from;
@@ -123,8 +134,10 @@ export class SiteFinder<M extends FinderModule> {
       // A `define*(…)` / `.create(…)` call around a literal hands it through:
       // its first argument, or the dataset of `defineSeed(object, dataset)`.
       if (ts.isCallExpression(e)) {
-        const callee = ts.isPropertyAccessExpression(e.expression) ? e.expression.name : e.expression;
-        const arg = e.arguments[ts.isIdentifier(callee) ? documentArgument(callee.text) : 0];
+        const callee = e.expression;
+        const helper = ts.isPropertyAccessExpression(callee) ? callee.name.text
+          : ts.isIdentifier(callee) ? this.importedName(sf, callee.text) : '';
+        const arg = e.arguments[documentArgument(helper)];
         if (arg && (ts.isObjectLiteralExpression(arg) || ts.isArrayLiteralExpression(arg))) e = arg;
       }
       if (typeof seg === 'string' && ts.isObjectLiteralExpression(e)) {
@@ -172,7 +185,7 @@ export class SiteFinder<M extends FinderModule> {
       if (!isPlainObject(element)) continue;
       const hit = this.anchor(element);
       if (!hit) continue;
-      const reached = this.descend(hit.node, segs.slice(depth));
+      const reached = this.descend(hit.file.sf, hit.node, segs.slice(depth));
       const line = hit.file.sf.getLineAndCharacterOfPosition(reached.getStart(hit.file.sf)).line + 1;
       return { file: this.opts.rel(hit.file), line };
     }

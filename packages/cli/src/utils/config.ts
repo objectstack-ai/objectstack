@@ -11,6 +11,7 @@ import { hasStackProvenance, stackConversionsOf, type ConversionNotice } from '@
 import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { REFUSED_SEED_PRELUDE, SEED_HELPER, documentArgument } from './authored-source-seed-helper.js';
+import { REFUSED_CALL_PRELUDE } from './authored-source-refused.js';
 import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
 
 export interface LoadedConfig {
@@ -493,7 +494,8 @@ async function authoredSourceHelpersOf(
  *
  * `__recordStack` is the hand-over hook the `defineStack` wrap alone passes:
  * it records the stack it hands through, with the options it was called
- * with, in the load's one hand-through record.
+ * with, in the load's one hand-through record, and notes the call for the
+ * command's verdict (`authored-source-refused.ts`).
  *
  * `__keepAuthored` is the other `defineStack`-only hook, for the call that
  * SUCCEEDS: it keeps the argument beside the stack the real call returned,
@@ -534,7 +536,9 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
   `  return built;`,
   `};`,
   `const __recordStack = (authored) => {`,
-  `  if (authored[0] !== null && typeof authored[0] === 'object') __handedThrough.set(authored[0], authored[1]);`,
+  `  if (authored[0] === null || typeof authored[0] !== 'object') return;`,
+  `  __handedThrough.set(authored[0], authored[1]);`,
+  `  __recordRefused({ stack: authored[0], again: (stack) => __specRoot.${STACK_PRODUCER}(stack, authored[1]) });`,
   `};`,
   `const __authoredKey = Symbol.for(${JSON.stringify(AUTHORED_ARGUMENT_KEY)});`,
   `const __keepAuthored = (built, authored) => {`,
@@ -737,6 +741,7 @@ function authoredSourcePlugin(configPath: string): Plugin {
           `export * from ${spec};`,
           ...AUTHORED_SOURCE_PRELUDE,
           ...REFUSED_SEED_PRELUDE,
+          REFUSED_CALL_PRELUDE,
         ];
         for (const name of defineHelpers) {
           const asAuthored = name === SEED_HELPER

@@ -61,6 +61,7 @@ import {
   type WritePair,
   type WriteVerification,
 } from '../../utils/authored-source-codemod.js';
+import { stillRefused, withRefusedCalls } from '../../utils/authored-source-refused.js';
 import { droppedComments, printDroppedComments, type DroppedCommentBlock } from '../../utils/migrate-meta-dropped-comments.js';
 import {
   accessMatrixDrift,
@@ -1207,6 +1208,8 @@ export interface MigrationReport {
   write?: WriteOutcome;
   /** What the run owes the declared protocol range, when anything (#22219). */
   range?: ProtocolRangePlan;
+  /** How many definitions a `define*` helper still refuses though the stack parses ({@link stillRefused}); absent when not asked. */
+  helperRefusals?: number;
   /** Printed beside a schema-valid verdict. */
   elapsed: string;
   /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
@@ -1229,10 +1232,20 @@ export interface MigrationReport {
  * here as everywhere else. They are not the loader's list: that one is printed
  * while the config is evaluated, of the stack as AUTHORED, and still names every
  * key the chain goes on to convert.
+ *
+ * A valid stack is not the whole answer when a `define*` helper holds a rule
+ * the stack schema does not and still refuses its definition: the line then
+ * says how many, and names the command that prints them.
  */
 function printSchemaVerdict(report: MigrationReport): void {
   if (report.schemaValid) {
-    printSuccess(`Migrated stack is schema-valid ${chalk.dim(`(${report.elapsed})`)}`);
+    const n = report.helperRefusals ?? 0;
+    const elapsed = chalk.dim(`(${report.elapsed})`);
+    if (n === 0) printSuccess(`Migrated stack is schema-valid ${elapsed}`);
+    else {
+      printWarning(`Migrated stack is schema-valid, but a \`define*\` helper still refuses ${n} definition${n === 1 ? '' : 's'}, `
+        + `so the app does not load yet. Run \`os validate\` to see what to correct ${elapsed}`);
+    }
     console.log('');
     return;
   }
@@ -1727,7 +1740,8 @@ export default class MigrateMeta extends Command {
       // has no validation step of its own to move: the load is tolerant, and
       // the schema verdict is taken below on the MIGRATED stack instead
       // (`schemaValid`), which is the stack the author is being asked to adopt.
-      const { config, absolutePath, namedExports } = await loadConfig(args.config, { authoredSource: true });
+      const { loaded: { config, absolutePath, namedExports }, refused } =
+        await withRefusedCalls(() => loadConfig(args.config, { authoredSource: true }));
 
       // Map→array normalization ONLY (convert:false): the chain must replay the
       // conversions itself against the raw authored source so each rewrite is
@@ -1886,6 +1900,10 @@ export default class MigrateMeta extends Command {
         normalized,
         schemaValid: parsed.success,
         refusals: parsed.success ? [] : parsed.error.issues,
+        helperRefusals: parsed.success
+          ? stillRefused(refused, (stack) => applyMetaMigrationsToPackages(
+              normalizeStackInput(stack, { convert: false }), chainFrom, toMajor).stack)
+          : 0,
         dataMigrations,
         installedAppsDataMigrations,
         step: flags.step,

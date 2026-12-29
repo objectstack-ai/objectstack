@@ -18,7 +18,10 @@
  *     it: the object's name and the defaults on it, the rest as written.
  *  3. A dataset `--write` cannot place an edit in is listed with its reason,
  *     and its file keeps its bytes.
- *  4. Every `define*` helper that takes more than one argument has its document
+ *  4. The verdict is not a plain "schema-valid" while `defineSeed` or
+ *     `defineStack` still refuses what the chain made, and is one when the
+ *     chain repaired the definition.
+ *  5. Every `define*` helper that takes more than one argument has its document
  *     argument on record, so a new one cannot bring the defect back unseen.
  *
  * In-process over the real command (`MigrateMeta.run`), against temp projects
@@ -347,11 +350,14 @@ describe('os migrate meta --write on the forms a defineSeed dataset is written i
     expect(snapshot(dir)).toEqual(project);
   }, RUN_TIMEOUT);
 
-  it('points at the dataset, not at the object, where it can only name the place', async () => {
+  it.each([
+    ['', 'defineSeed', 'defineSeed'],
+    [', under an import alias', 'defineSeed as seed', 'seed'],
+  ])('points at the dataset, not at the object, where it can only name the place%s', async (_form, named, call) => {
     // Two datasets with the same content, so neither is found by itself: the
     // package around them is, and its path is followed into the first call.
     const config = `import { defineStack } from '@objectstack/spec';
-import { defineSeed } from '@objectstack/spec/data';
+import { ${named} } from '@objectstack/spec/data';
 
 const listOf = (body: any) => [body];
 
@@ -360,11 +366,11 @@ export default defineStack({
     manifest: {
       id: 'com.example.kit', name: 'Kit', version: '1.0.0', type: 'app',
       data: [
-        defineSeed({ name: 'plan', fields: { name: { type: 'text' } } }, {
+        ${call}({ name: 'plan', fields: { name: { type: 'text' } } }, {
           locale: ['zh_CN'], // the first
           records: [{ name: 'Free' }],
         }),
-        defineSeed({ name: 'tier', fields: { name: { type: 'text' } } }, {
+        ${call}({ name: 'tier', fields: { name: { type: 'text' } } }, {
           locale: ['zh_CN'], // the second
           records: [{ name: 'Free' }],
         }),
@@ -379,6 +385,60 @@ export default defineStack({
     expect(run.stdout).toContain(`objectstack.config.ts:${lineOf(config, '// the first')} `);
     expect(run.stdout).toContain(`objectstack.config.ts:${lineOf(config, '// the second')} `);
     expect(snapshot(dir)).toEqual({ 'objectstack.config.ts': config });
+  }, RUN_TIMEOUT);
+});
+
+describe('the verdict over a definition a define* helper refused', () => {
+  /** The verdict: the first line of the report after its `Chain:` line. */
+  function verdict(run: Run): string {
+    const lines = run.stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+    return lines[lines.findIndex((l) => l.includes('Chain:')) + 1]!;
+  }
+
+  it('is clean when the chain repaired the dataset', async () => {
+    const run = await runMeta(writeProject(PROJECT), []);
+    expect(run.stderr).toContain('[authored-source] defineSeed()');
+    expect(run.stderr).toContain('[authored-source] defineStack()');
+    expect(verdict(run)).toMatch(/^✓ Migrated stack is schema-valid \(/);
+  }, RUN_TIMEOUT);
+
+  it.each([
+    // The stack schema holds none of these rules.
+    ['a dataset with a key the object has no field for', 1, "defineSeed(Plan, { records: [{ name: 'Free', colour: 'red' }] } as any)"],
+    ['a dataset that depends on itself', 1, "defineSeed(Plan, { dependsOn: ['plan'], records })"],
+    ['two of them, beside one the chain repaired', 2, `defineSeed(Plan, { locale: ['zh_CN'], records }),
+  defineSeed(Plan, { locale: ['zh_CN'], records: [{ colour: 'red' }] } as any),
+  defineSeed(Plan, { dependsOn: ['plan'], records })`],
+  ])('counts %s, and names os validate', async (_what, count, seeds) => {
+    const dir = writeProject({ ...PROJECT, 'src/data/index.ts': seedsModule(seeds) });
+    expect(json(await runMeta(dir, ['--json'])).schemaValid).toBe(true);
+    const line = verdict(await runMeta(dir, []));
+    expect(line).toMatch(/^⚠ /);
+    expect(line).toContain(` ${count} definition`);
+    expect(line).toContain('`os validate`');
+    // Writing what the chain repaired does not make the app load.
+    await runMeta(dir, ['--write']);
+    await expect(loadConfig(join(dir, 'objectstack.config.ts'))).rejects.toThrow();
+  }, RUN_TIMEOUT);
+
+  it('counts a stack defineStack still refuses for a rule of its own', async () => {
+    // Two objects under one name; the seed beside them the chain repairs.
+    const dir = writeProject({ ...PROJECT, 'objectstack.config.ts': edit(CONFIG, 'objects: [Plan]', 'objects: [Plan, Plan]') });
+    expect(json(await runMeta(dir, ['--json'])).schemaValid).toBe(true);
+    const line = verdict(await runMeta(dir, []));
+    expect(line).toMatch(/^⚠ /);
+    expect(line).toContain(' 1 definition');
+  }, RUN_TIMEOUT);
+
+  it.each([
+    ['its name in place of the object', "defineSeed('plan' as any, { locale: ['zh_CN'], records })"],
+    ['nothing, as a misspelt import gives', "defineSeed(objects.plan as any, { locale: ['zh_CN'], records })"],
+  ])('stays red for a seed handed %s', async (_what, seeds) => {
+    const dir = writeProject({ ...PROJECT, 'src/data/index.ts': seedsModule(seeds, 'const objects: any = {};\n') });
+    expect(json(await runMeta(dir, ['--json'])).schemaValid).toBe(false);
+    const run = await runMeta(dir, []);
+    expect(verdict(run)).toMatch(/^⚠ .*1 refusal left/);
+    expect(run.stdout).toContain('data.0.object');
   }, RUN_TIMEOUT);
 });
 
