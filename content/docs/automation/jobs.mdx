@@ -840,8 +840,8 @@ page 0 fails as well, or the operation does not take 0, put page 1 there. The te
 compares page 1 with itself, so check in the source's documentation that it counts its
 pages from 1. A pull sends its own page number in place of either.
 
-A source that allows fewer than three calls in a short time answers `startUnchecked` on every
-test, with a page in the fixed `query` or without. Check in its documentation that its first page is page 1, and
+A source that pages by `page` and allows two calls in a short time, and not three, answers
+`startUnchecked` on every test, with a page in the fixed `query` or without. Check in its documentation that its first page is page 1, and
 then save the `style`, `param` and `nextPath` of the answer. If its first page is page 0, a
 pull by them leaves that page out every time. In Studio the wizard offers both ways: **Test
 with page 0**, also when a service answers nothing until a page is named, and a box to tick when the documentation names page 1 as the first.
