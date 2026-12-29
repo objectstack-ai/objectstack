@@ -54,6 +54,8 @@ interface Case {
   outer?: 'transaction' | 'batch' | 'defer';
   /** The line has a formula that reads its customer's total. */
   lineFormula?: true;
+  /** The customer has a validation rule on its total. */
+  customerRule?: true;
   /** What the prototype changes for this case, where anything but the runs above the lines does. */
   moves?: string;
   /** Writes of the customers and the group, on main and with the prototype. */
@@ -119,6 +121,7 @@ const CASES: Case[] = [
   { title: 'ABOVE: a hook sets a flag of the customer from its total', hooks: [onDoc(loop()), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.input.data.total !== undefined) ctx.input.data.flag = Number(ctx.input.data.total) < 25 ? 'low' : 'high'; } }] },
   { title: 'ABOVE: a flag that is set when the total passes a value and stays', hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l1', amount: 10 }); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (Number(ctx.input.data.total) > 500) ctx.input.data.flag = 'was high'; } }], moves: 'a total between two lines is never seen by the customer\'s hook, so the flag stays unset' },
   { title: 'ABOVE: the customer refuses a total between two lines', hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l2', amount: -900 }); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (Number(ctx.input.data.total) > 500) throw new Error('over the limit'); } }], moves: 'the save goes through: only the last total is judged' },
+  { title: 'ABOVE: a validation rule of the customer refuses a total between two lines', customerRule: true, hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l2', amount: -900 }); })], writes: [0, 0] },
   { title: 'ABOVE: the customer refuses the last total', hooks: [onDoc(loop()), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }], moves: 'the same refusal and nothing stored, but the lines after the refused one ran first' },
   { title: 'ABOVE: the hook catches the refusal of one line and goes on', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch(() => say(`refused ${id}`)); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }], moves: 'the hook is refused at its end, where main lets it answer each line' },
   { title: 'ABOVE: the customer refuses, and the hook\'s error is only logged, in a transaction of the caller', outer: 'transaction', hooks: [onDoc(loop(), { onError: 'log' }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }], moves: 'all lines are written, where main stops at the refused one' },
@@ -131,11 +134,11 @@ for (const cell of CELLS) {
     let driver: Any;
     let sent: string[] = [];
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^-?\d+(\.0+)?$/.test(value) ? Number(value) : value)));
-    const setUp = async (lineFormula?: true) => {
+    const setUp = async ({ lineFormula, customerRule }: Partial<Case> = {}) => {
       const engine: Any = new ObjectQL({ logger: QUIET } as Any);
       engine.registerDriver(driver, true);
       await engine.init();
-      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}) }, 'com.objectstack.test.h46908');
+      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: 'record.total > 500' }] } : {}) }, 'com.objectstack.test.h46908');
       return engine;
     };
 
@@ -158,7 +161,7 @@ for (const cell of CELLS) {
       await driver.knex(LINE).insert([...IDS.map((id, i) => ({ id, doc: 'd1', customer: i < 3 ? 'c1' : 'c2', amount: 10, status: 'open' })), { id: 'x1', customer: 'c1', amount: 20, status: 'open' }, { id: 'x2', customer: 'c2', amount: 5, status: 'open' }]);
       await driver.knex(NOTE).insert({ id: 'n1', customer: 'c1' });
       await driver.knex(MEMO).insert({ id: 'm1', note: 'n1' });
-      const engine = await setUp(c.lineFormula);
+      const engine = await setUp(c);
       const trace: unknown[] = [];
       const above: unknown[] = [];
       const io: Io = { engine, say: (v) => trace.push(plain(['read', v])) };
