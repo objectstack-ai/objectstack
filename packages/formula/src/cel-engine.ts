@@ -88,7 +88,8 @@ export function buildEnv(
  * environment: the same options and the same registrations, with the stdlib
  * reading its `now`, timezone, permission binding and option labels through
  * `read`. `mixed` is what the type check says of a whole number with a decimal:
- * only {@link leftOperandReading} asks for another than the default.
+ * only {@link leftOperandReading} and {@link compileEnv} ask for another than
+ * the default.
  */
 function buildEnvReading(read: () => StdLibBinding, mixed?: MixedNumberReading): Environment {
   const env = new Environment(CEL_ENV_OPTIONS);
@@ -145,8 +146,8 @@ let evaluationReading: EvaluationReading | undefined;
 /**
  * The second reading (#46986): a whole number with a decimal is typed by its left
  * operand, as every formula was typed before. Built on first use, and asked only
- * where the first reading faults ({@link runLeftOperandReading}) or refuses
- * ({@link compileCel}).
+ * where the first reading faults ({@link runLeftOperandReading}) or the compile
+ * check refuses ({@link compileCel}).
  *
  * The first reading types that result by its value, so `(100 - record.n) * 2`
  * and `100 - record.n == 93` answer. But a few shapes answer only because
@@ -562,6 +563,22 @@ export type CelAstNode = ASTNode;
 let canonicalParseEnv: Environment | undefined;
 
 /**
+ * {@link canonicalParseEnv}, built on first use, with the typing `at-compile`.
+ *
+ * Why the compile check types `double OP int` as a decimal and the evaluation as
+ * `dyn` (#46986). The decimal is right, and `daysFromNow(1.5 - 1)` has no answer
+ * on any row: with `dyn` it would be published. But where a number arrives as
+ * text, the evaluation runs the formula again with `double(record.x)` in it
+ * ({@link rewriteFaultedOperands}), and `double(record.x) * 2 == 8` is refused
+ * once the left side counts as a decimal: the row would lose its answer. No
+ * verdict of this environment reaches {@link celEngine.evaluate}.
+ */
+function compileEnv(): Environment {
+  const pinned: StdLibBinding = { now: () => new Date(0), timezone: 'UTC', permissionBinding: undefined };
+  return (canonicalParseEnv ??= buildEnvReading(() => pinned, 'at-compile'));
+}
+
+/**
  * Parse a CEL source to its AST through the **canonical** front end — the one
  * answer in this repo to "what parses" (#4812).
  *
@@ -839,8 +856,7 @@ export function parseCelToAstWithReason(
   try {
     // A wall-clock-free `now()` — the stdlib is registered for parse-time shape
     // only and is never called on this path.
-    canonicalParseEnv ??= buildEnv(() => new Date(0));
-    return { ok: true, ast: canonicalParseEnv.parse(rewritten).ast };
+    return { ok: true, ast: compileEnv().parse(rewritten).ast };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (classifyCelFault(err) !== 'bounds') return { ok: false, kind: 'parse', message };
@@ -3419,7 +3435,7 @@ export function compileCel(source: string): CelCompileOutcome {
   try {
     // The canonical parse env (#24536): parsing and checking neither mutate
     // it nor call the stdlib, so one environment serves every compile.
-    const env = (canonicalParseEnv ??= buildEnv(() => new Date(0)));
+    const env = compileEnv();
     // #3306 — accept the null-guard idiom `cond ? <value> : null`, which cel-js's
     // ternary unifier otherwise rejects (`int`/`double`/`string` ≠ `null`). Same
     // rewrite the runtime uses, so build and eval agree on what is valid.
@@ -3436,7 +3452,7 @@ export function compileCel(source: string): CelCompileOutcome {
     // the flow at runtime (#1877). Reading the documented shape closes that.
     const checkResult = compiled.check?.();
     if (checkResult && checkResult.valid === false) {
-      // #46986 — either reading may accept; refused by both, the words are the first one's.
+      // #46986 — either typing may accept; refused by both, the words are this one's.
       const second = leftOperandReading().env.parse(parsed);
       if (second.check?.()?.valid) return { result: { ok: true, value: second.ast } };
       const fault: unknown = checkResult.error;
