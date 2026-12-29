@@ -16,7 +16,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import '@objectstack/driver-memory';
 import '@objectstack/driver-sqlite-wasm';
 import type { DatasourceAdminService } from '../datasource-admin-service.js';
 import type { ConnectResult, DatasourceConnectionService } from '../datasource-connection-service.js';

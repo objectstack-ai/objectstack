@@ -22,6 +22,7 @@ import { connectPackageDatasources } from './declared-datasources.js';
 import { LEGACY_DEFAULT_DB_FILENAMES, UNIFIED_DEFAULT_DB_FILENAME } from './resolve-project-database.js';
 
 import '@objectstack/driver-sql';
+import '@objectstack/metadata';
 import '@objectstack/objectql';
 import '@objectstack/service-datasource';
 
