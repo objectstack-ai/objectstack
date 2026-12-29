@@ -17,8 +17,8 @@
  *
  * ## The gap this closes
  *
- * `Temporal Conformance (live PG + MySQL)` never runs on `pull_request` (its
- * `if:`), and on a `merge_group` entry it runs only when the entry's diff
+ * The legs of `Temporal Conformance (live PG + MySQL)` never run on
+ * `pull_request` (their `if:`), and on a `merge_group` entry they run only when the entry's diff
  * matches the `temporal_live` paths of ci.yml's `filter` job. The list named
  * the live test files and the packages they live in, but not the sources those
  * tests LOAD from other packages. `capability-mount.live-postgres.test.ts`
@@ -34,8 +34,8 @@
  *   import closure is matched by some row of the lane's list.
  *
  * A lane (LIVE_LANES) is a job and the list that schedules it in the queue:
- * `temporal-conformance` by `temporal_live`, `dogfood-live-databases` by
- * `live_packages`.
+ * `temporal-conformance-drivers` and `temporal-conformance-packages` by
+ * `temporal_live`, `dogfood-live-databases` by `live_packages`.
  *
  * POPULATION, read out of the job rather than kept here: every step that hands a test run a live URL (`OS_TEST_POSTGRES_URL` /
  * `OS_TEST_MYSQL_URL` in its `env:`) and runs `pnpm --filter <pkg>...` either
@@ -147,7 +147,8 @@ export const CI_WORKFLOW = '.github/workflows/ci.yml';
  * substring, whichever step runs it.
  */
 export const LIVE_LANES = Object.freeze([
-  Object.freeze({ job: 'temporal-conformance', filter: 'temporal_live' }),
+  Object.freeze({ job: 'temporal-conformance-drivers', filter: 'temporal_live' }),
+  Object.freeze({ job: 'temporal-conformance-packages', filter: 'temporal_live' }),
   Object.freeze({ job: 'dogfood-live-databases', filter: 'live_packages' }),
 ]);
 /** The substrings the job's filtered `vitest run` steps select live files by. */
@@ -941,7 +942,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(3) edges: the parser, not a regex': 8,
   '(4) resolution: relative, alias, workspace dist -> src, third-party': 9,
   '(5) the verdict, end to end over a fixture tree': 10,
-  '(6) the real tree': 8,
+  '(6) the real tree': 9,
   '(7) WIRING: the gate and its self-test run in CI': 3,
   '(8) a live test no step runs, or runs without its server': 11,
   '(9) what a config names: setup files and per-project alias tables': 4,
@@ -997,7 +998,7 @@ async function selfTest() {
       '          filters: |',
       `            ${filterName}:`,
       ...rows.map((r) => `              ${r}`),
-      ...(job ? ['  temporal-conformance:', `    if: ${ifLine}`, '    steps:', '      - name: no url', '        run: pnpm --filter @objectstack/formula test', ...steps] : []),
+      ...(job ? [`  ${LIVE_LANES[0].job}:`, `    if: ${ifLine}`, '    steps:', '      - name: no url', '        run: pnpm --filter @objectstack/formula test', ...steps] : []),
       '',
     ].join('\n');
   const okRead = readLiveRows(ci());
@@ -1013,7 +1014,7 @@ async function selfTest() {
   assert(/YAML/.test(readLiveRows('jobs: [unclosed').refusal ?? ''), 'unparseable YAML ⇒ REFUSAL');
   assert(/paths-filter/.test(readLiveRows(ci({ uses: 'actions/checkout@v7' })).refusal ?? ''), 'no paths-filter step ⇒ REFUSAL');
   assert(/temporal_live/.test(readLiveRows(ci({ filterName: 'other' })).refusal ?? ''), 'no `temporal_live` list ⇒ REFUSAL');
-  assert(/no `temporal-conformance` job/.test(readLiveRows(ci({ job: false })).refusal ?? ''), 'the job gone ⇒ REFUSAL');
+  assert(/no `temporal-conformance-drivers` job/.test(readLiveRows(ci({ job: false })).refusal ?? ''), 'the job gone ⇒ REFUSAL');
   assert(/no longer reads/.test(readLiveRows(ci({ ifLine: "${{ needs.filter.outputs.core != 'false' }}" })).refusal ?? ''), 'the job no longer reading the output ⇒ REFUSAL');
   assert(/outside the literal/.test(readLiveRows(ci({ rows: ["- 'packages/{a,b}/**'"] })).refusal ?? ''), 'a row in unread syntax ⇒ REFUSAL naming it');
   assert(/declares no/.test(readLiveRows(ci({ rows: ['- 7'] })).refusal ?? ''), 'a non-string row ⇒ REFUSAL');
@@ -1154,7 +1155,7 @@ async function selfTest() {
   const realSource = readFileSync(join(REPO_ROOT, CI_WORKFLOW), 'utf8');
   const real = await judge(REPO_ROOT, realSource);
   assert(!real.refusal, `the checked-in ${CI_WORKFLOW} is read without refusal${real.refusal ? ` -- ${real.refusal}` : ''}`);
-  const [conformance, others] = real.lanes ?? [];
+  const [conformance, packagesLeg, others] = real.lanes ?? [];
   const tests = conformance?.tests ?? [];
   assert(tests.filter((t) => LIVE_SUBSTRINGS.some((s) => t.test.includes(s))).length >= 10, 'the population holds the live-postgres / live-mysql files (at least ten)');
   const mount = tests.find((t) => t.test.endsWith('knowledge-pgvector/src/__tests__/capability-mount.live-postgres.test.ts'));
@@ -1164,7 +1165,8 @@ async function selfTest() {
     'a change to packages/core/src/capability-composition.ts alone matches a `temporal_live` row',
   );
   assert(SHARED_HELPERS.every((f) => existsSync(join(REPO_ROOT, f)) && liveUrlsOf(REPO_ROOT, [f], new Map()).length > 0), 'every SHARED_HELPERS row is a file that still reads a live URL');
-  assert((others?.tests ?? []).length >= 60, 'the second lane is read too, and selects its live tests (at least sixty)');
+  assert((packagesLeg?.tests ?? []).length >= 40, 'the second lane is read too, and selects its live tests (at least forty)');
+  assert((others?.tests ?? []).length >= 60, 'and so is the third (at least sixty)');
   const oneLineLess = realSource.replace(/(- name: Run the REST live cells\n {8}env:\n.*\n) {10}OS_TEST_MYSQL_URL: .*\n/, '$1');
   const lost = oneLineLess === realSource ? {} : await judge(REPO_ROOT, oneLineLess);
   assert((lost.unset ?? []).length > 0 && lost.unset.every((u) => u.step === 'Run the REST live cells' && u.key === 'OS_TEST_MYSQL_URL'), "deleting the MySQL line of the REST step's `env:` ⇒ RED naming that step and variable");

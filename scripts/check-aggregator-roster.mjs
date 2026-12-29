@@ -10,12 +10,13 @@
  *
  * ## The gap this closes
  *
- * Five of this repo's required contexts are aggregator jobs standing in for a
+ * Six of this repo's required contexts are aggregator jobs standing in for a
  * set of real jobs, each deciding its verdict from what it lists in `needs:`:
  * `test-gate` / `Test Core` and `dogfood-gate` / `Dogfood Regression Gate` in
  * ci.yml, and `typecheck` / `TypeScript Type Check` and, since #22991,
  * `lint` / `Lint & Repo Gates` in lint.yml, and, since #26460, ci.yml's
- * `test-ui-gate` / `Test UI`.
+ * `test-ui-gate` / `Test UI` and, since #46814, its `temporal-conformance` /
+ * `Temporal Conformance (live PG + MySQL)`.
  *
  * Nothing held those rosters to anything. The failure mode is one forgotten
  * line:
@@ -69,7 +70,7 @@
  *
  * Discovery is by declaration, so a NEW aggregator that adds the two keys is
  * covered without editing this file. `REQUIRED_AGGREGATORS` is the floor
- * underneath that: the five jobs that carry a branch-protection-required
+ * underneath that: the six jobs that carry a branch-protection-required
  * context must each be found AND declared, so deleting the declaration to make
  * a red go away is itself red.
  *
@@ -113,6 +114,8 @@ export const REQUIRED_AGGREGATORS = [
   { workflow: 'lint.yml', job: 'lint', context: 'Lint & Repo Gates' },
   // #26460: the `Test UI` aggregate over the `test-ui` shards (16 slots, planned since #31914).
   { workflow: 'ci.yml', job: 'test-ui-gate', context: 'Test UI' },
+  // #46814: one job until it met its time limit, now an aggregate over two legs.
+  { workflow: 'ci.yml', job: 'temporal-conformance', context: 'Temporal Conformance (live PG + MySQL)' },
 ];
 
 /** A legal GitHub Actions job id. A comma or a stray quote fails here. */
@@ -511,6 +514,13 @@ async function selfTest() {
       to: '    needs: [dogfood, filter, queue-verdict]\n',
     },
     { label: 'test-ui-gate loses its matrix from needs:', file: 'ci.yml', member: 'test-ui', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [filter, test-ui-plan]\n' },
+    {
+      label: 'temporal-conformance loses a leg from needs:',
+      file: 'ci.yml',
+      member: 'temporal-conformance-packages',
+      from: '    needs: [temporal-conformance-drivers, temporal-conformance-packages, filter]\n',
+      to: '    needs: [temporal-conformance-drivers, filter]\n',
+    },
   ];
   for (const scenario of dropped) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));
@@ -541,6 +551,13 @@ async function selfTest() {
       ghost: 'dogfood-ghost',
     },
     { label: 'test-ui-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [test-ui, filter, test-ui-plan, test-ui-ghost]\n', ghost: 'test-ui-ghost' },
+    {
+      label: 'temporal-conformance needs a job that was deleted',
+      file: 'ci.yml',
+      from: '    needs: [temporal-conformance-drivers, temporal-conformance-packages, filter]\n',
+      to: '    needs: [temporal-conformance-drivers, temporal-conformance-packages, filter, temporal-ghost]\n',
+      ghost: 'temporal-ghost',
+    },
   ];
   for (const scenario of phantom) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));

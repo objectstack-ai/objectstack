@@ -157,10 +157,10 @@ concurrency:
 #
 #     github.event_name != 'pull_request' && github.event_name != 'merge_group'
 #
-# in their `if:` — `dogfood-verify` and `ui-published-artifacts` — and
-# `temporal-conformance`, which since ruling record 7146156389 (#37095)
-# also runs on a `merge_group` entry whose diff hits the filter's
-# `temporal_live` paths (never on `pull_request`). It is in the required set
+# in their `if:` — `dogfood-verify` and `ui-published-artifacts` — and the two
+# legs of `temporal-conformance`, which since ruling record 7146156389 (#37095)
+# also run on a `merge_group` entry whose diff hits the filter's
+# `temporal_live` paths (never on `pull_request`). That aggregate is in the required set
 # again (ruling record 7238262118), so a red on that queue run ejects the
 # entry instead of landing on `main`. `dogfood-live-databases` (#45972) runs
 # on the same events by the `live_packages` paths; no required context counts
@@ -423,18 +423,18 @@ jobs:
       docs: ${{ github.event_name != 'merge_group' && steps.changes.outputs.docs || 'true' }}
       # Read by `test-plan`, `test` (ORed with `crosspkg`) and `build-core`,
       # on merge_group / push / schedule by `dogfood`, and on push / schedule
-      # by `dogfood-verify` and `temporal-conformance` (which on merge_group
-      # reads `temporal_live` instead, #37095; `dogfood-live-databases` does the
+      # by `dogfood-verify` and the legs of `temporal-conformance` (which on merge_group
+      # read `temporal_live` instead, #37095; `dogfood-live-databases` does the
       # same with `live_packages`) — see the `core` filter below
       # and each job's `if:`.
       core: ${{ github.event_name != 'merge_group' && steps.changes.outputs.core || 'true' }}
       # Gates the `test` job ONLY, ORed with `core` — see the `crosspkg`
       # filter below and the `test` job's `if:` (#9829, #10015).
       crosspkg: ${{ github.event_name != 'merge_group' && steps.changes.outputs.crosspkg || 'true' }}
-      # [#37095] Read by `temporal-conformance` on merge_group ONLY: the queue
-      # build runs that job when the merged diff touches the paths in the
+      # [#37095] Read by the legs of `temporal-conformance`, and by that aggregate
+      # for whether they are owed, on merge_group ONLY: the queue build runs them when the merged diff touches the paths in the
       # `temporal_live` filter below (ruling record 7146156389, which revises
-      # #22998 for this one job). Every other event ignores it. Fail-open like
+      # #22998 for them). Every other event ignores it. Fail-open like
       # the ui outputs: a queue build whose step failed reads '' → 'true'.
       temporal_live: ${{ steps.changes.outputs.temporal_live || 'true' }}
       # [#45972] The same, for `dogfood-live-databases`.
@@ -980,9 +980,9 @@ jobs:
               - 'packages/lint/**'
               - 'packages/sdui-parser/**'
               - 'packages/types/**'
-            # [#37095] What makes the merge queue run `temporal-conformance`
+            # [#37095] What makes the merge queue run the legs of `temporal-conformance`
             # (ruling record 7146156389): the pgvector store, the driver whose
-            # whole suite that job runs against the live servers, the
+            # whole suite they run against the live servers, the
             # live-server files its filtered steps select, the service-analytics
             # files whose live-PostgreSQL cells key on OS_TEST_POSTGRES_URL
             # (#21564), and this file.
@@ -2872,25 +2872,29 @@ jobs:
   # silently returned the whole job to UTC coverage with everything still
   # green.
   #
-  # The job also carries the non-SQL half of that axis (core, formula,
+  # The first leg also carries the non-SQL half of that axis (core, formula,
   # driver-memory, driver-mongodb, service-analytics) — the other backends the
-  # temporal conformance matrix holds to one standard. Its NAME still says
+  # temporal conformance matrix holds to one standard. The NAME, on the aggregate
+  # `temporal-conformance` below the two legs, still says
   # "live PG + MySQL" on purpose: it was a required check until #22998 moved
   # the job to the full battery, and is one again since ruling record
   # 7238262118 (#38087), pinned by `check:required-contexts`; its readers (the
   # ruleset, the scheduled run's red card, merge-queue triage history, every
   # instruction that names it) find it by that literal — renaming it is a
   # contract change, not a tidy-up.
-  temporal-conformance:
-    name: Temporal Conformance (live PG + MySQL)
+  temporal-conformance-drivers:
+    name: Temporal Conformance (live PG + MySQL) (drivers)
     needs: filter
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). Full battery
     # (see THE TWO SPEEDS above `jobs:`, #22998), plus the merge queue when the
     # entry's diff hits the `temporal_live` paths ([#37095], ruling record
-    # 7146156389). Never on pull_request. A skip publishes the required
-    # context as `skipped`, which the ruleset counts as passing.
+    # 7146156389). Never on pull_request. `temporal-conformance` below spells
+    # the same three terms: change them together.
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false') }}
     runs-on: ubuntu-latest
+    # The slowest runners of 2026-12-29 take about 19 minutes for these steps.
+    # 30 is the floor `check:stall-guard-budget` holds for the two guarded ones.
+    # ⛔ When the leg comes near it, move a suite out; do not raise it.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -2976,12 +2980,12 @@ jobs:
             ${{ runner.os }}-turbo-build-core-${{ github.ref_name }}-
             ${{ runner.os }}-turbo-build-core-
 
-      # Turbo remote cache (#22077), on all five of this job's build steps: the
+      # Turbo remote cache (#22077), on the build steps of both legs: the
       # four TURBO_* lines are Build Core's, verbatim, and Build Core's "Turbo
       # remote cache (#21186)" comment holds the write rule, the signing and the
-      # PINS. Each of these plans is all `build` tasks with Build Core's hashes
-      # (8, 18, 14, 31 and 20 nodes, measured). The suites between them run vitest
-      # through `pnpm --filter`, not turbo, and carry no credentials.
+      # PINS. Each of these plans is all `build` tasks with Build Core's hashes.
+      # The suites between them run vitest through `pnpm --filter`, not turbo,
+      # and carry no credentials.
       - name: Build driver-sql and its dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
@@ -3093,6 +3097,73 @@ jobs:
               --filter @objectstack/service-analytics \
               test
 
+  # The second leg: the packages whose live cells need the same two servers.
+  temporal-conformance-packages:
+    name: Temporal Conformance (live PG + MySQL) (packages)
+    needs: filter
+    # The condition of `temporal-conformance-drivers`, term for term.
+    if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false') }}
+    runs-on: ubuntu-latest
+    # About 15 minutes on the slowest runners of 2026-12-29. No step here is under
+    # the stall guard, so nothing asks for the 30 of the other leg.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    # The two servers of `temporal-conformance-drivers`, image for image: its
+    # comments hold the reasons for the registry, the digest and the health
+    # checks. Each leg has its own pair, so no suite here meets one of the other's.
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: conformance
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Point both servers at a non-UTC timezone
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET timezone='Asia/Shanghai'"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "SELECT pg_reload_conf()"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW timezone"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "SET GLOBAL time_zone = '+08:00'"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -N -e "SELECT @@global.time_zone"
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # Restore-only, as in `temporal-conformance-drivers`.
+      - name: Restore Turbo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ github.job }}-
+            ${{ runner.os }}-turbo-build-core-${{ github.ref_name }}-
+            ${{ runner.os }}-turbo-build-core-
+
       # ── The migration statements, on the live MySQL (#9381) ───────────────
       #
       # `metadata-protocol` builds raw SQL by hand for the three dialects the
@@ -3103,7 +3174,7 @@ jobs:
       # migration must never fail a boot — every call site turns the failure
       # into a warning, so the symptom was a skipped repair in the log.
       #
-      # This rides this job rather than getting its own because this is where a
+      # This rides this leg rather than getting its own because this is where a
       # live MySQL already exists. Only the live files run: the rest of the
       # package's suite has no server axis and runs in Test Core.
       #
@@ -3325,12 +3396,70 @@ jobs:
         run: |
           pnpm --filter @objectstack/service-automation exec vitest run pull-live-dialects
 
+  temporal-conformance:
+    # The one required context over the two legs above, which were one job until
+    # it came to 29.7 of its 30 minutes and was cancelled there with no test red
+    # (#46814). In the form of `test-gate` and `dogfood-gate`, so a leg can be added
+    # or cut without touching the name branch protection reads.
+    #
+    # ⛔ `if: always()` stays: under `!cancelled()`, or no `if:`, a red leg skips
+    # this job, and a skipped required context counts as passed.
+    #
+    # It reads each leg's own `result`, where those two count credentials: a leg
+    # here is one job, so its result is its own verdict and hides no sibling's.
+    # Only `success` passes. `failure`, `cancelled` (a leg's own time limit reads
+    # so) and `skipped` are red, with one exception: on a run that owes the legs
+    # nothing, by the legs' own `if:`, `skipped` is the path filter's answer and
+    # passes, as the skip of the one job did. A `filter` job that did not succeed
+    # judged no path, so there the legs are owed (#4928).
+    #
+    # The legs' names open with this one plus ` (`, and the step is a
+    # `Verify … results`: merge-queue-triage.yml knows an aggregate's own family
+    # by those two spellings.
+    name: Temporal Conformance (live PG + MySQL)
+    needs: [temporal-conformance-drivers, temporal-conformance-packages, filter]
+    # ROSTER DECLARATION (#10490): `check:aggregator-roster` holds it equal to
+    # `needs:`, and the step below reads the members from it.
+    env:
+      OS_AGGREGATOR_MEMBERS: temporal-conformance-drivers temporal-conformance-packages
+      OS_AGGREGATOR_NON_MEMBERS: filter
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify temporal conformance leg results
+        env:
+          OS_NEEDS: ${{ toJSON(needs) }}
+          OS_LEGS_OWED: ${{ github.event_name != 'pull_request' && (needs.filter.result != 'success' || (needs.filter.outputs.core != 'false' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false'))) }}
+        run: |
+          set -euo pipefail
+          read -ra legs <<< "$OS_AGGREGATOR_MEMBERS"
+          if [ "${#legs[@]}" -eq 0 ]; then
+            echo "::error::this job declares no legs, so there is nothing to pass."
+            exit 1
+          fi
+          bad=0
+          for leg in "${legs[@]}"; do
+            result="$(jq -r --arg leg "$leg" '.[$leg].result // "missing"' <<< "$OS_NEEDS")"
+            if [ "$result" = success ]; then
+              echo "ok       $leg"
+            elif [ "$result" = skipped ] && [ "$OS_LEGS_OWED" = false ]; then
+              echo "skipped  $leg (this run does not owe it)"
+            else
+              echo "::error::leg $leg concluded '$result', expected 'success'."
+              bad=1
+            fi
+          done
+          exit "$bad"
+
   # ── THE OTHER LIVE-DATABASE TESTS (#45972) ─────────────────────────────────
   #
-  # The live PostgreSQL and MySQL cells of the packages `temporal-conformance`
-  # does not run. Without a server each is a named skip, so in Test Core they
-  # are green and prove nothing. A second job, not more steps of that one: they
-  # add about ten minutes to a job that takes up to 20 of its 30.
+  # The live PostgreSQL and MySQL cells of the packages the legs of
+  # `temporal-conformance` do not run. Without a server each is a named skip, so
+  # in Test Core they are green and prove nothing. A job of its own, not more
+  # steps of a leg: they take about ten minutes, and no required context counts them.
   #
   # No required context counts this job: a red shows on the queue build and is a
   # main-red on `main`, and ejects no queue entry. Counting it is a second step,
@@ -3340,14 +3469,14 @@ jobs:
     name: Live Database Tests (PostgreSQL + MySQL)
     needs: filter
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). The events of
-    # `temporal-conformance`, by its own path list.
+    # the `temporal-conformance` legs, by its own path list.
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.live_packages != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
 
-    # The two servers of `temporal-conformance`, image for image: its comments
+    # The two servers of `temporal-conformance-drivers`, image for image: its comments
     # hold the reasons for the registry, the digest and the health checks.
     services:
       postgres:
@@ -3389,7 +3518,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
-      # Restore-only, as in `temporal-conformance`.
+      # Restore-only, as in `temporal-conformance-drivers`.
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:

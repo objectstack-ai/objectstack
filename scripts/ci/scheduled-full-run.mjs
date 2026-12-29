@@ -1693,10 +1693,12 @@ const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
 // The jobs a push never borrows, because the queue does not run all of what they carry:
-// the main-only jobs, the two the queue runs by path, and Test Core's and Test UI's plan, shards and
+// the main-only jobs, those the queue runs by path, and Test Core's and Test UI's plan, shards and
 // aggregate (#43502). The aggregates do report on the queue, over one package or
 // a skip; that green is no verdict on the suite, so a push may not borrow it.
 export const MAIN_ONLY_JOBS = Object.freeze([
+  'temporal-conformance-drivers',
+  'temporal-conformance-packages',
   'temporal-conformance',
   'dogfood-live-databases',
   'dogfood-verify',
@@ -4218,9 +4220,15 @@ async function selfTest() {
     if (!borrowedVerdictWiring(cut).some((f) => f.includes("literal 'true'"))) throw new Error("wiring: a covered read against 'false' passed");
   });
   await check(() => {
-    const cut = ciYml.replace(/(\n {2}temporal-conformance:\n(?:.*\n)*? {4}needs: )filter\n/, '$1[filter, queue-verdict]\n');
-    if (cut === ciYml) throw new Error('wiring: the temporal-conformance needs: anchor did not match, so this case tests nothing');
-    if (!borrowedVerdictWiring(cut).some((f) => f.includes('main-only job `temporal-conformance`'))) throw new Error('wiring: a main-only job reading the probe passed');
+    for (const [id, needs, more] of [
+      ['temporal-conformance-drivers', 'filter', '[filter, queue-verdict]'],
+      ['temporal-conformance-packages', 'filter', '[filter, queue-verdict]'],
+      ['temporal-conformance', '[temporal-conformance-drivers, temporal-conformance-packages, filter]', '[temporal-conformance-drivers, temporal-conformance-packages, filter, queue-verdict]'],
+    ]) {
+      const cut = ciYml.replace(`\n  ${id}:\n`, '\n  CUT:\n').replace(/\n {2}CUT:\n[\s\S]*?\n {4}needs: .*\n/, (head) => head.replace(`    needs: ${needs}\n`, `    needs: ${more}\n`).replace('\n  CUT:\n', `\n  ${id}:\n`));
+      if (cut === ciYml) throw new Error(`wiring: the ${id} needs: anchor did not match, so this case tests nothing`);
+      if (!borrowedVerdictWiring(cut).some((f) => f.includes(`main-only job \`${id}\``))) throw new Error(`wiring: main-only job ${id} reading the probe passed`);
+    }
   });
   // #43502: each of the six test jobs, made to read the probe, and the shards
   // made to read its record job: a push would borrow a verdict nobody gave.
