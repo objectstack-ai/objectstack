@@ -5737,18 +5737,17 @@ export function registerActionTools(
       // row of an action that declares one. The object's validations and hooks,
       // or the action's own body, are what refuse a call on a record's state.
       description:
-        'List the business actions you may run, one short row each. Before run_action, name one for its full row ' +
-        '(param types, displayOnlyConditions, unavailable.reason). A name on several objects gets a row each: pass ' +
-        'its face as actionName. A row with unavailable is refused: tell the user its reason instead of calling it. ' +
-        'A visible / disabled condition only hides or greys its button: run_action does not check it, so if ' +
-        'displayOnlyConditions names one, read the record first.',
+        'List the actions you may run, briefly. Before run_action, ask by name or face for the full row: ' +
+        'param types, displayOnlyConditions, unavailable.reason. One marked unavailable is refused: tell the user ' +
+        'why. A visible / disabled condition only hides or greys its button; run_action does not check it: ' +
+        'read the record. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
       inputSchema: strictToolInput(
         {
           surface: 'this list_actions call',
           aliases: { ...OBJECT_NAME_ALIASES, action: 'actionName', name: 'actionName', action_name: 'actionName' },
         },
         {
-          actionName: z.string().optional().describe('A listed name or face'),
+          actionName: z.string().optional(),
           objectName: z.string().optional(),
           namespace: z.string().optional(),
         },
