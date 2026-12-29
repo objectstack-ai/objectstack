@@ -46,9 +46,8 @@ export const LeaveRequest = ObjectSchema.create({
 > `os compile`), so the baseline is always an authored decision.
 
 > **A private object needs an owner the platform can read.** `private` is
-> refused on an object whose records have none: `ownership: 'org'`, `'none'` or
-> `'business_unit'` (until the platform can read the owning unit of a record),
-> and an object that gets no `owner_id` from the platform (`managedBy:
+> refused on an object whose records have none: `ownership: 'org'` or
+> `'none'`, and an object that gets no `owner_id` from the platform (`managedBy:
 > 'synced'`, `systemFields: false`) and declares none itself. It is refused
 > where the object is saved live or published (Studio, the metadata API, MCP)
 > and by `os validate`, `os build` and `os lint`
@@ -241,7 +240,7 @@ the rows it owns and the rows granted to it:
 ### Records without an owner: open a catalogue to a portal
 
 Some objects keep records that belong to no person: a product catalogue, a
-price list, a synced copy (`ownership: 'org'`, `'none'` or `'business_unit'`, or
+price list, a synced copy (`ownership: 'org'` or `'none'`, or
 an object that gets no `owner_id`). **An external member reads and writes a
 record without an owner only by a row rule**, on every sharing model. Read on the
 object alone shows them an empty list, and shares do not apply there. Members of the
