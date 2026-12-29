@@ -112,15 +112,16 @@ const APP = {
     variables: [{ name: 'items', type: 'list', isInput: true }],
     nodes: [
       { id: 'start', type: 'start', label: 'Start' },
-      { id: 'each', type: 'map', label: 'Each', config: { collection: { dialect: 'cel', source: 'items' }, flowName: 'lcd_restore_key_item', itemObject: 'lcd_event' } },
+      { id: 'each', type: 'map', label: 'Each', config: { collection: { dialect: 'cel', source: 'items' }, iteratorVariable: 'item', flowName: 'lcd_restore_key_item', itemObject: 'lcd_event', input: { key_id: { dialect: 'cel', source: 'item.key_id' } } } },
       { id: 'end', type: 'end', label: 'End' },
     ],
     edges: [{ id: 'e1', source: 'start', target: 'each' }, { id: 'e2', source: 'each', target: 'end' }],
   }, {
     name: 'lcd_restore_key_item', label: 'Restore', type: 'autolaunched', status: 'active', runAs: 'system',
+    variables: [{ name: 'key_id', type: 'text', isInput: true }],
     nodes: [
       { id: 'start', type: 'start', label: 'Start' },
-      { id: 'restore', type: 'update_record', label: 'Restore', config: { objectName: 'sys_api_key', filter: { id: { dialect: 'cel', source: 'record.key_id' } }, fields: { revoked: false } } },
+      { id: 'restore', type: 'update_record', label: 'Restore', config: { objectName: 'sys_api_key', filter: { id: { dialect: 'cel', source: 'vars.key_id' } }, fields: { revoked: false } } },
       { id: 'pause', type: 'approval', label: 'Approve', config: { approvers: [{ type: 'user', value: ADMIN.email }] } },
       { id: 'end', type: 'end', label: 'End' },
     ],
