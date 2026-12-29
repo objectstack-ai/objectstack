@@ -3,7 +3,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * Live e2e for a new person's first minutes on the workbench (objectstack#39888,
  * epic #39871), the framework half: sign in for the first time → land on the
- * workbench home → add an app from 「Add app」 → land in that app → the app
+ * workbench home → add an app from 「All apps」 → land in that app → the app
  * switcher's first row brings them back to the workbench. Once in English and
  * once in Chinese, because the workbench's own labels come from its package's
  * zh-Hans translations (objectstack#39867) and the first impression is the
@@ -25,8 +25,9 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
  * (users are not deleted), which costs nothing on the throwaway backend the
  * lane boots and accumulates on a long-lived one.
  *
- * The door is 「Add app」 → 「New blank app」 in the switcher, by its test id
- * (`sidebar-app-menu-add-new-in-studio`), not by label: the add entries are
+ * The door is 「All apps」 → 「New blank app」 in the home's left menu
+ * (objectstack#46560), by its test id (`workbench-all-apps-add-new-in-studio`),
+ * not by label: the add entries are
  * being renamed (#39942). It is the one door every deployment that offers
  * authoring has; the marketplace doors are not mounted on this backend. The
  * main column's 「Add app」 block is drawn only on an environment with no
@@ -94,8 +95,8 @@ async function signIn(page: Page, email: string) {
 }
 
 const JOURNEYS = [
-  { locale: 'en-US', lang: 'en', workbench: 'Workbench', appName: 'Journey App' },
-  { locale: 'zh-CN', lang: 'zh-CN', workbench: '工作台', appName: 'Journey App' },
+  { locale: 'en-US', lang: 'en', workbench: 'Workbench', allApps: 'All apps', appName: 'Journey App' },
+  { locale: 'zh-CN', lang: 'zh-CN', workbench: '工作台', allApps: '全部应用', appName: 'Journey App' },
 ] as const;
 
 for (const journey of JOURNEYS) {
@@ -121,14 +122,13 @@ for (const journey of JOURNEYS) {
         await expect(page).toHaveURL(WORKBENCH_HOME, { timeout: LANDING_TIMEOUT });
         await expect(page.getByTestId('workbench-home')).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('lang', journey.lang);
-        await expect(page.getByTestId('sidebar-app-menu-trigger')).toHaveText(journey.workbench);
+        await expect(page.getByTestId('sidebar-home-all-apps')).toHaveText(journey.allApps);
 
-        // 「Add app」 → 「New blank app」 from the switcher opens the name-only
+        // 「All apps」 → 「New blank app」 from the home's left menu opens the name-only
         // dialog over the page (objectstack#39995): a name, Create, nothing else.
-        await page.getByTestId('sidebar-app-menu-trigger').click();
-        await expect(page.getByTestId('sidebar-app-menu')).toBeVisible();
-        await page.getByTestId('sidebar-app-menu-add').hover();
-        await page.getByTestId('sidebar-app-menu-add-new-in-studio').click();
+        await page.getByTestId('sidebar-home-all-apps').click();
+        await expect(page.getByTestId('workbench-all-apps-panel')).toBeVisible();
+        await page.getByTestId('workbench-all-apps-add-new-in-studio').click();
         const dialog = page.getByTestId('new-blank-app-dialog');
         await expect(dialog).toBeVisible();
         await expect(page).toHaveURL(WORKBENCH_HOME);
@@ -166,9 +166,9 @@ for (const journey of JOURNEYS) {
         await expect(page).toHaveURL(WORKBENCH_HOME);
         await expect(page.getByTestId('workbench-home')).toBeVisible();
 
-        // And the app just added is on the home's Dock.
+        // And the app just added is in the home's left menu.
         await expect(
-          page.getByTestId('workbench-app-dock').getByRole('link', { name: label, exact: true }),
+          page.getByTestId('sidebar-home-apps').getByRole('link', { name: label, exact: true }),
         ).toBeVisible();
       } finally {
         await context.close();

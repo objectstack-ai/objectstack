@@ -198,7 +198,8 @@ declareDialectCell(MYSQL_CELL, 'keyed text columns (#11374)', (cell) => {
       const types = await columnTypes(driver, BOUNDED_TABLE);
       expect(types.slug).toBe('varchar(64)');
       expect(types.locale).toBe('varchar(16)');
-      expect(types.body).toBe('text');
+      // 65000 characters of up to four bytes each are more than TEXT holds.
+      expect(types.body).toBe('longtext');
       expect(types.notes).toBe('text');
 
       // Presence is the only proof: the sync degrades some index failures into

@@ -873,7 +873,8 @@ and nothing behind it is read.
   Inside a product app nothing changes.
 - **Suggestions** (`workbenchAskSuggestions.ts`, React-free and unit-tested): at
   most four chips, in order — an overdue `sys_task` assigned to the person (the
-  task column's own reader, `useWorkbenchTasks`), a pending approval (the shared
+  task column's own reader, `useWorkbenchTasks`; only on a home page that holds
+  `workbench:tasks`, which the default page does not), a pending approval (the shared
   `useHomeInbox` feed, counted only once it is `ready`), the `suggestions` of each
   product app's `ai:chat` navigation entry (`readAiChatPageCopy`), and one building
   chip for an administrator who may author where the build agent is served, which
@@ -2061,4 +2062,4 @@ in its runtime config. The console then says so before the form is filled in:
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

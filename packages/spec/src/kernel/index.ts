@@ -54,6 +54,7 @@ export * from './customization-package';
 // [ADR-0146 D3, amended 2026-12-09] The deployment's one organization
 // customization package: its fixed id, namespace, name and the types it takes.
 export * from './organization-customization-package';
+export * from './syncable-package';
 // The read path's OWN annotations (`_diagnostics`, `_draft`) — the underscore
 // keys that, unlike the protection envelope above, must never survive back into
 // a persisted body or a strict re-parse (#4326, cloud#971).
@@ -62,6 +63,7 @@ export * from './metadata-type-schemas';
 // Per-type read-path redaction seam (#8300) — the registry #8154's metadata
 // read exits consume, beside the schema/actions registries it mirrors.
 export * from './metadata-type-redaction';
+export * from './own-read-name-objects';
 // The `package` redactor's served key lists, and the way back for a served
 // package that is saved.
 export {

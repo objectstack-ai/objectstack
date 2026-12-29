@@ -319,7 +319,7 @@ import type * as M213 from './security/company-coverage.zod.js';
 import type * as M214 from './data/related-list-record-link.zod.js';
 
 // ---------------------------------------------------------------------------
-// 939 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 940 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -1330,6 +1330,7 @@ export type Iso_security_rls__RLSUserContextSchema = Assert<Eq< z.input< typeof 
 // security/sharing.zod.ts
 export type Iso_security_sharing__OWDModel = Assert<Eq< z.input< typeof M180.OWDModel >, z.infer< typeof M180.OWDModel > >>;
 export type Iso_security_sharing__ShareRecipientType = Assert<Eq< z.input< typeof M180.ShareRecipientType >, z.infer< typeof M180.ShareRecipientType > >>;
+export type Iso_security_sharing__SharingRuleExpandAs = Assert<Eq< z.input< typeof M180.SharingRuleExpandAs >, z.infer< typeof M180.SharingRuleExpandAs > >>;
 export type Iso_security_sharing__SharingLevel = Assert<Eq< z.input< typeof M180.SharingLevel >, z.infer< typeof M180.SharingLevel > >>;
 export type Iso_security_sharing__SharingRuleType = Assert<Eq< z.input< typeof M180.SharingRuleType >, z.infer< typeof M180.SharingRuleType > >>;
 
@@ -1936,7 +1937,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 939 isomorphic pins', () => {
+  it('still declares all 940 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3171,7 +3172,9 @@ describe('ADR-0122 type-alias convention', () => {
     // `RelatedListRecordLinkSchema` (`data/related-list-record-link.zod.ts`), a
     // strict object of one string with no default or transform
     // (Iso_data_relatedListRecordLink__RelatedListRecordLinkSchema). +1 added.
-    expect(pins).toHaveLength(939);
+    // 939 -> 940 is #46294: what the field of a sharing rule's recipient names,
+    // `SharingRuleExpandAs`, an enum of two words. +1 added.
+    expect(pins).toHaveLength(940);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

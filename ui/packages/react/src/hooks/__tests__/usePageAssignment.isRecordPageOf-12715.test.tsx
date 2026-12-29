@@ -2,7 +2,7 @@
  * ObjectUI — `isRecordPageOf`: the one reading of "a record page of object O"
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * objectui#12715. The console's named record page route renders record R of

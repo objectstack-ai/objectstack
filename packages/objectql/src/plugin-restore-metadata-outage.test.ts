@@ -49,6 +49,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import { ObjectQLPlugin } from './plugin.js';
 import { ObjectQL } from './engine.js';
@@ -248,5 +249,58 @@ describe('ObjectQLPlugin.restoreMetadataFromDb — the pre-existing skip paths a
 
     expect(linesAt(ctx, 'error')).toEqual([]);
     expect(linesAt(ctx, 'debug').join('\n')).toMatch(/Protocol service unavailable/);
+  });
+});
+
+describe('ObjectQLPlugin — stored rows that name a field the platform no longer adds', () => {
+  const restored = { loaded: 3, errors: 0, invalid: 0, storeUnavailable: false };
+
+  /** Hydrate over `result`, then run what the plugin asks once the boot is complete. */
+  async function boot(result: AnyRecord) {
+    const ctx = makeCtx(protocolReturning(result));
+    const plugin = makePlugin() as any;
+    await plugin.restoreMetadataFromDb(ctx);
+    expect(linesAt(ctx, 'warn')).toEqual([]);
+    plugin.logRetiredFieldNotice(ctx);
+    plugin.logRetiredFieldNotice(ctx);
+    return linesAt(ctx, 'warn');
+  }
+
+  it('says the line once a boot', async () => {
+    expect(await boot({ ...restored, retiredFieldNotice: () => 'two places' })).toEqual(['two places']);
+  });
+
+  it('says nothing when there is nothing to say', async () => {
+    expect(await boot(restored)).toEqual([]);
+    expect(await boot({ ...restored, retiredFieldNotice: () => undefined })).toEqual([]);
+  });
+
+  it('never stops the boot', async () => {
+    const lines = await boot({ ...restored, retiredFieldNotice: () => { throw new Error('unreadable'); } });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('were not checked');
+  });
+
+  it('says it from the boot itself: the plugin asks in its own `kernel:bootstrapped` hook', async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    const warn = vi.spyOn((kernel as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn');
+    const notice = vi.fn(() => 'two places');
+    // The plugin assembles the protocol in its own `init`; only its hydration is answered here.
+    const hydration: Plugin = {
+      name: 'fx-hydration-plugin', version: '1.0.0',
+      init: async (ctx: PluginContext) => {
+        const protocol = ctx.getService<{ loadMetaFromDb(): Promise<AnyRecord> }>('protocol');
+        vi.spyOn(protocol, 'loadMetaFromDb').mockResolvedValue({ ...restored, retiredFieldNotice: notice });
+      },
+    };
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(hydration);
+    await kernel.bootstrap();
+    try {
+      expect(notice).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.filter(([line]) => line === 'two places')).toHaveLength(1);
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });

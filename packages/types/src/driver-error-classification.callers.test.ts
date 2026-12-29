@@ -447,7 +447,7 @@ const OPERATOR_TEXT_CALLERS: Readonly<Record<string, { readonly calls: number; r
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/runtime-index-preflight.ts': {
-    calls: 2,
+    calls: 3,
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/seed-tenancy-backfill.ts': {
@@ -455,7 +455,7 @@ const OPERATOR_TEXT_CALLERS: Readonly<Record<string, { readonly calls: number; r
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/runtime-indexes-at-schema-sync.ts': {
-    calls: 2,
+    calls: 3,
     sentinelPin: 'packages/metadata-protocol/src/migrations/runtime-indexes-at-schema-sync.test.ts',
   },
   'packages/metadata-protocol/src/migrations/user-permission-set-packageless-index.ts': {

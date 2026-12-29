@@ -35,7 +35,7 @@ export class Doors {
     const ok = (data: unknown) => ({ status: 200, body: data });
     const no = (status: number, code: string, issues?: unknown) => ({ status, body: { error: code.toLowerCase(), code, issues } });
     const [, root, type, name, tail] = path.split('/');
-    if (root === 'auth') return ok({ systemPermissions: ['manage_metadata'] });
+    if (root === 'security') return ok({ data: {} });
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
       if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');

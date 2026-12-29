@@ -44,6 +44,7 @@ import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } fr
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
+import { useAppOpenings } from '../../layout/useAppOpenings.js';
 import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { isWorkbenchApp } from '../workbenchApp.js';
@@ -142,6 +143,8 @@ export interface WorkbenchAllAppsPanelContentProps {
   routeApps: readonly any[];
   /** Called when the person opens an app or a door, so the host closes. */
   onNavigate?: () => void;
+  /** Open each app on the page last open in it (the popover); the sheet opens the app's home. */
+  toLastPage?: boolean;
   /** Focus the search field on mount (the popover; the sheet leaves it to a tap). */
   autoFocusSearch?: boolean;
 }
@@ -152,10 +155,12 @@ export function WorkbenchAllAppsPanelContent({
   routeApps,
   onNavigate,
   autoFocusSearch = true,
+  toLastPage = false,
 }: WorkbenchAllAppsPanelContentProps) {
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const mayAddApp = useMayAddApp();
+  const openingOf = useAppOpenings();
   const addEntries = useAddAppEntries();
   const doors: AddAppEntry[] = mayAddApp ? addEntries : [];
   const [query, setQuery] = React.useState('');
@@ -205,10 +210,12 @@ export function WorkbenchAllAppsPanelContent({
         const label = appLabel(app);
         const cell = `${firstRow + Math.floor(index / ALL_APPS_COLUMNS)}:${index % ALL_APPS_COLUMNS}`;
         const key = appIdentityKey(routeApps as any[], app);
+        const opening = toLastPage ? openingOf(app) : null;
         return (
           <li key={key} className="min-w-0">
             <Link
-              to={appHref(app)}
+              to={opening?.to ?? appHref(app)}
+              state={opening?.state}
               title={label}
               onClick={onNavigate}
               {...{ [CELL_ATTR]: cell }}
@@ -284,7 +291,7 @@ export function WorkbenchAllAppsPanelContent({
   );
 }
 
-export interface WorkbenchAllAppsPanelProps extends Omit<WorkbenchAllAppsPanelContentProps, 'onNavigate' | 'autoFocusSearch'> {
+export interface WorkbenchAllAppsPanelProps extends Omit<WorkbenchAllAppsPanelContentProps, 'onNavigate' | 'autoFocusSearch' | 'toLastPage'> {
   /** The element that opens the panel (the Dock's 「All apps」 tile). */
   children: React.ReactElement;
   /** `auto` (default): the sheet below 768 px, else the popover. */
@@ -340,7 +347,7 @@ export function WorkbenchAllAppsPanel({ children, variant = 'auto', ...content }
         data-testid="workbench-all-apps-popover"
         className="flex max-h-[min(70vh,32rem)] w-[26.5rem] max-w-[calc(100vw-2rem)] flex-col p-0"
       >
-        <WorkbenchAllAppsPanelContent {...content} onNavigate={close} autoFocusSearch />
+        <WorkbenchAllAppsPanelContent {...content} onNavigate={close} autoFocusSearch toLastPage />
       </PopoverContent>
     </Popover>
   );

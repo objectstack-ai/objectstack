@@ -18,6 +18,16 @@
  * ⛔ Neither rule is restated here. If the two disagree with the gate, the fix
  * is in `@objectstack/lint`, where both callers get it.
  *
+ * ## The target of a field, in a package that can declare nothing
+ *
+ * objectstack#46631 — a package the platform keeps fixed (the served verdicts,
+ * `isPlatformFixedPackage`) can never declare a dependency, and its fields are
+ * extension fields: the types it takes hold `object_extension` and no
+ * `object`. The gate does not judge the target of such a field
+ * (`EXTENSION_FIELD_TARGET_CLOSURE_JUDGED`, the lint module's own statement),
+ * so there a field may point at every object. Any other name in that package,
+ * a view's object say, is judged and stays narrowed.
+ *
  * ## When nothing is narrowed
  *
  * No package is being edited, the package list cannot be read, or the walk
@@ -30,6 +40,7 @@
  */
 
 import * as React from 'react';
+import { isPlatformFixedPackage } from '../packageActions.js';
 import {
   fetchListedPackageManifests,
   type ListedPackageManifest,
@@ -45,11 +56,28 @@ export interface PackageObjectClosure {
    * declare a dependency on (objectstack#44767).
    */
   listed: ReadonlyMap<string, ListedPackageManifest>;
-  /** Which of `objects` (served list entries) the closure admits, by name. */
-  admittedNames: (objects: ReadonlyArray<{ name: string; isSystem: boolean; packageId?: string }>) => ReadonlySet<string>;
+  /** Whether the platform keeps the edited package's manifest fixed, so that it can declare no dependency. */
+  fixed: boolean;
+  /**
+   * Which of `objects` (served list entries) the closure admits, by name.
+   * `fieldTarget`: the name is the target of a field (see the module doc).
+   */
+  admittedNames: (
+    objects: ReadonlyArray<{ name: string; isSystem: boolean; packageId?: string }>,
+    fieldTarget?: boolean,
+  ) => ReadonlySet<string>;
 }
 
-type LintClosureModule = Pick<typeof import('@objectstack/lint'), 'resolvePackageClosure' | 'narrowObjectsToPackageClosure'>;
+type LintClosureModule = Pick<
+  typeof import('@objectstack/lint'),
+  'resolvePackageClosure' | 'narrowObjectsToPackageClosure' | 'EXTENSION_FIELD_TARGET_CLOSURE_JUDGED'
+>;
+
+/** Whether every field written into `pkg` is one it adds to another package's object. */
+function fieldsAreExtensions(pkg: ListedPackageManifest): boolean {
+  const takes = pkg.admittedTypes;
+  return !!takes && takes.includes('object_extension') && !takes.includes('object');
+}
 
 /** Resolve the closure of `packageId`, or `null` where nothing is narrowed (see the module doc). */
 export async function loadPackageObjectClosure(
@@ -71,10 +99,14 @@ export async function loadPackageObjectClosure(
   const pkg = listed.get(packageId);
   const scope = lint.resolvePackageClosure(packageId, (id) => listed.get(id));
   if (!pkg || !scope) return null;
+  const fixed = isPlatformFixedPackage(pkg);
+  const everyFieldTarget = fixed && fieldsAreExtensions(pkg) && lint.EXTENSION_FIELD_TARGET_CLOSURE_JUDGED === false;
   return {
     pkg,
     listed,
-    admittedNames: (objects) => {
+    fixed,
+    admittedNames: (objects, fieldTarget = false) => {
+      if (fieldTarget && everyFieldTarget) return new Set(objects.map((o) => o.name));
       const kept = lint.narrowObjectsToPackageClosure(
         objects.map((o) => ({ name: o.name, isSystem: o.isSystem, ...(o.packageId ? { _packageId: o.packageId } : {}) })),
         scope,

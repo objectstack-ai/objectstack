@@ -21,6 +21,7 @@ import {
 const LIST_KEY = 'list-layout:u_alice:account';
 const GRID_KEY = 'grid-columns-account-account.all';
 const GRID_KEY_NO_VIEW = 'grid-columns-account';
+const LINES_KEY = 'grid-columns-invoice-lines:invoice_line.invoice';
 
 const LIST_LAYOUT = {
   viewOrder: ['account.all', 'account.mine'],
@@ -44,6 +45,7 @@ describe('purgeSignedOutUserClientState keeps the list layout (objectstack#36110
     put(LIST_KEY, LIST_LAYOUT);
     put(GRID_KEY, GRID_COLUMNS);
     put(GRID_KEY_NO_VIEW, { widths: { name: 90 } });
+    put(LINES_KEY, { shown: ['bin'] });
     put('list-filters:u_alice:account:all', { search: 'term' });
 
     purgeSignedOutUserClientState();
@@ -51,6 +53,7 @@ describe('purgeSignedOutUserClientState keeps the list layout (objectstack#36110
     expect(localStorage.getItem(LIST_KEY)).toBe(JSON.stringify(LIST_LAYOUT));
     expect(localStorage.getItem(GRID_KEY)).toBe(JSON.stringify(GRID_COLUMNS));
     expect(localStorage.getItem(GRID_KEY_NO_VIEW)).toBe(JSON.stringify({ widths: { name: 90 } }));
+    expect(localStorage.getItem(LINES_KEY)).toBe(JSON.stringify({ shown: ['bin'] }));
     expect(localStorage.getItem('list-filters:u_alice:account:all')).toBeNull();
   });
 
@@ -75,6 +78,8 @@ describe('purgeSignedOutUserClientState keeps the list layout (objectstack#36110
     ['a filter in the grid copy', GRID_KEY, { widths: { name: 1 }, filter: 'x' }],
     ['records in the grid copy', GRID_KEY, { order: ['name'], rows: [{ id: '1' }] }],
     ['a grid order holding objects', GRID_KEY, { order: [{ name: 'Acme' }] }],
+    ['objects among the columns switched on', LINES_KEY, { shown: [{ name: 'Acme' }] }],
+    ['a line beside the columns switched on', LINES_KEY, { shown: ['bin'], line: { bin: 'A-01' } }],
     ['an array', GRID_KEY, [1, 2]],
     ['a bare string', LIST_KEY, '"Acme"'],
     ['text that is not JSON', GRID_KEY, 'not json'],
@@ -109,6 +114,7 @@ describe('purgePreviousUserClientState keeps none of it (objectstack#36110)', ()
     SessionUserScope.adopt('u_alice');
     put(LIST_KEY, LIST_LAYOUT);
     put(GRID_KEY, GRID_COLUMNS);
+    put(LINES_KEY, { shown: ['bin'] });
 
     purgeSignedOutUserClientState();
     expect(localStorage.getItem(LIST_KEY)).not.toBeNull();
@@ -116,6 +122,7 @@ describe('purgePreviousUserClientState keeps none of it (objectstack#36110)', ()
     expect(SessionUserScope.adopt('u_bob')).toBe(true);
     expect(localStorage.getItem(LIST_KEY)).toBeNull();
     expect(localStorage.getItem(GRID_KEY)).toBeNull();
+    expect(localStorage.getItem(LINES_KEY)).toBeNull();
   });
 
   it('removes them when called directly', () => {

@@ -65,6 +65,8 @@ export interface AdminRescueNote {
    * else, which "no approver resolved to a person" would misstate.
    */
   readonly submitter_excluded?: true;
+  /** [#46497] Set, in place of {@link submitter_excluded}, when the node's `excludeUsersInFields` removed somebody. */
+  readonly users_excluded?: true;
   /**
    * [#39801] The administrators' slate the request opened on, as resolved:
    * what {@link waitsOnAdministratorsOnly} reads to tell a request still
@@ -101,14 +103,20 @@ export type ApprovalSentenceRender = (
   params: Readonly<Record<string, string>>,
 ) => string | undefined;
 
+/** Whom an exclusion of the step took off the slate: its submitter only, or people its record names. */
+export type AdminRescueExclusion = 'submitter' | 'users';
+
+const exclusionOf = (note: Pick<AdminRescueNote, 'submitter_excluded' | 'users_excluded'>): AdminRescueExclusion | undefined =>
+  (note.users_excluded ? 'users' : note.submitter_excluded ? 'submitter' : undefined);
+
 /**
  * The reason's clauses: one per abandoned `type:value` slot, then the
- * submitter's exclusion, then the fallback's.
+ * exclusion's, then the fallback's.
  */
 function reasonClauses(
   abandoned: readonly string[],
   fallback: AdminRescueFallback | undefined,
-  submitterExcluded?: boolean,
+  excluded?: AdminRescueExclusion,
 ): Clause[] {
   const clauses: Clause[] = abandoned
     .filter((slot) => !!slot && slot.includes(':'))
@@ -120,7 +128,8 @@ function reasonClauses(
         ? { id: 'approvalAdminRescuePositionUnheld', params: { value } }
         : { id: 'approvalAdminRescueSlotUnresolved', params: { type, value } };
     });
-  if (submitterExcluded) clauses.push({ id: 'approvalAdminRescueSubmitterExcluded', params: {} });
+  if (excluded === 'submitter') clauses.push({ id: 'approvalAdminRescueSubmitterExcluded', params: {} });
+  if (excluded === 'users') clauses.push({ id: 'approvalAdminRescueUsersExcluded', params: {} });
   if (!clauses.length) clauses.push({ id: 'approvalAdminRescueNoApprover', params: {} });
   if (fallback === 'resolved_to_no_one') clauses.push({ id: 'approvalAdminRescueFallbackUnresolved', params: {} });
   if (fallback === 'not_declared') clauses.push({ id: 'approvalAdminRescueFallbackUndeclared', params: {} });
@@ -136,9 +145,9 @@ const english = (clause: Clause): string => interpolate(enMessages[clause.id], c
 export function adminRescueReason(
   abandoned: readonly string[],
   fallback: AdminRescueFallback | undefined,
-  submitterExcluded?: boolean,
+  excluded?: AdminRescueExclusion,
 ): string {
-  return reasonClauses(abandoned, fallback, submitterExcluded)
+  return reasonClauses(abandoned, fallback, excluded)
     .map(english).join(enMessages.approvalAdminRescueReasonSeparator);
 }
 
@@ -172,7 +181,7 @@ export function adminRescueNoteText(
   render?: ApprovalSentenceRender,
   positionLabel?: PositionLabelOf,
 ): string | undefined {
-  const clauses = reasonClauses(note.abandoned, note.fallback, note.submitter_excluded);
+  const clauses = reasonClauses(note.abandoned, note.fallback, exclusionOf(note));
   if (!render) {
     const reason = clauses.map(english).join(enMessages.approvalAdminRescueReasonSeparator);
     return interpolate(enMessages.approvalAdminRescueNote, { reason });
@@ -229,11 +238,12 @@ export function adminRescueNoteOf(snapshot: unknown): AdminRescueNote | undefine
   if (!snapshot || typeof snapshot !== 'object') return undefined;
   const note = (snapshot as Record<string, unknown>)[ADMIN_RESCUE_NOTE_SNAPSHOT_KEY];
   if (!note || typeof note !== 'object') return undefined;
-  const { action_id, abandoned, fallback, submitter_excluded } = note as Record<string, unknown>;
+  const { action_id, abandoned, fallback, submitter_excluded, users_excluded } = note as Record<string, unknown>;
   if (typeof action_id !== 'string' || !action_id) return undefined;
   if (!Array.isArray(abandoned) || !abandoned.every((slot) => typeof slot === 'string')) return undefined;
   if (fallback !== undefined && fallback !== 'not_declared' && fallback !== 'resolved_to_no_one') return undefined;
   if (submitter_excluded !== undefined && submitter_excluded !== true) return undefined;
+  if (users_excluded !== undefined && users_excluded !== true) return undefined;
   // A malformed slate costs only the slate: the note itself still renders.
   const { opened_on } = note as Record<string, unknown>;
   const slate = Array.isArray(opened_on) && opened_on.every((slot) => typeof slot === 'string')
@@ -241,6 +251,7 @@ export function adminRescueNoteOf(snapshot: unknown): AdminRescueNote | undefine
     : undefined;
   return {
     action_id, abandoned, ...(fallback ? { fallback } : {}), ...(submitter_excluded ? { submitter_excluded } : {}),
+    ...(users_excluded ? { users_excluded } : {}),
     ...(slate ? { opened_on: slate } : {}),
   };
 }

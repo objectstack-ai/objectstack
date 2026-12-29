@@ -451,7 +451,7 @@ import { blank, maskComments, maskCommentsAndLiterals, scanSource } from '../js-
 import { invokedAs, isEntrypoint } from '../invoked-as.mjs';
 // The human-merge line threshold is declared ONCE, in the landing gate; this
 // tool prints the same reading at dispatch time and never carries a second copy.
-import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD, SELF_REPO_ID, parseNumstat, sizeVerdict } from './check-governed-merges.mjs';
+import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD, SELF_REPO_ID, generatedExceptionFor, governedPathsIn, parseNumstat, sizeVerdict } from './check-governed-merges.mjs';
 // The test-file predicate the clause-② suspect table EXCEPTS by, read from the
 // gate whose whole question is which files under a package's `src/` are
 // published source and which are its tests — never respelled here (#19936). See
@@ -759,7 +759,7 @@ const maskedHashCommentBody = memoiseMask((source) =>
 // remembered, not a property of this module. The line below makes it the module's own
 // declaration, read fresh on every run and held to a subset of what this file really spells
 // — see `declaredInheritedPopulation`.
-// dispatch-gates: inherited-population .github/workflows .github/actions -- the two trees this tool opens: the workflow directory it readdirs and the composite actions those workflows `uses:` (#19229); every other module-body literal here is a package-manifest join base or a tier glob, not a path this file opens (#11556)
+// dispatch-gates: inherited-population .github/workflows .github/actions -- the two trees this tool opens: the workflow directory it readdirs and the composite actions those workflows `uses:` (#19229); every other module-body literal here is a package-manifest join base, a tier glob or a text budget ledger's name, not a path this file opens (#11556)
 
 // ---------------------------------------------------------------------------
 // Extraction — pure functions over file contents, self-testable offline.
@@ -14179,6 +14179,80 @@ export function tierLines(result) {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// A MIXED surface — text that owns a card of its own, beside other files (#46610)
+// ---------------------------------------------------------------------------
+
+/**
+ * The two exceptions the dispatch rule knows (〈派发〉 in {@link TIER_SIZING_RULEBOOK}), by the name a claim gives one:
+ * `(exception: NAME)` after the code span of the path it covers. `post-stamped.mjs` reads the spelling; the names live
+ * here so that the refusal and `--tier` print one set.
+ */
+export const MIXED_SURFACE_EXCEPTIONS = Object.freeze(['enumeration row', 'two-way pin']);
+
+/**
+ * The budget ledgers of the text itself: a card that adds skill text raises its row here in the same change, because
+ * the ratchet refuses the text without it. Measured: in six of the last 463 claims the only other file was one of these.
+ */
+export const TEXT_BUDGET_LEDGERS = Object.freeze([
+  'scripts/check-skills-token-ratchet.mjs',
+  'scripts/pm/check-skill-line-ratchet.mjs',
+  'ui/scripts/check-skill-eval-tokens.mjs',
+]);
+
+/** The checkout's generated outputs: `*.generated.*`, and what `.gitattributes` routes to the regeneration driver. */
+let generatedOutputGlobsMemo = null;
+function generatedOutputGlobs() {
+  generatedOutputGlobsMemo ??= ['**/*.generated.*', ...osRegenRoutedPatterns(readTrackedSource(GITATTRIBUTES_PATH) ?? '')];
+  return generatedOutputGlobsMemo;
+}
+
+/**
+ * Does a path list name both text that owns a card of its own and other files?
+ *
+ *   text    a path the mandate table covers. That table and the dispatch rule name the same four surfaces, so the
+ *           rule's list is READ from it and never typed again. A wider directory (`docs/`) reads as in the verdict: `other`;
+ *   other   everything else, less what makes no surface mixed: a test file, a changeset, a generated output (on the
+ *           text side too: a generated reference page is nobody's drafting), a text budget ledger, and governed prose
+ *           outside the list (`AGENTS.md`, a skill's `references/*.md`), which is text and not implementation.
+ *
+ * A hand-written `content/docs/**` page is `other`. Pure over `paths` once the checkout's globs are read.
+ * @returns {{ mixed: boolean, text: string[], other: string[] }}
+ */
+export function surfaceMix(paths, { globs = MANDATORY_TIER_GLOBS, generated = generatedOutputGlobs() } = {}) {
+  const text = [];
+  const other = [];
+  for (const path of new Set(paths.map((p) => p.replace(/^\.\//, '')))) {
+    if (isTestPath(path) || path.startsWith('.changeset/')) continue;
+    if (generatedExceptionFor(path) !== null || triggerListMatches(generated, path) !== null) continue;
+    if (globs.some((g) => hintCovers(g.glob, path))) text.push(path);
+    else if (TEXT_BUDGET_LEDGERS.includes(path)) continue;
+    else if (path.endsWith('.md') && governedPathsIn([path], SELF_REPO_ID).length > 0) continue;
+    else other.push(path);
+  }
+  return { mixed: text.length > 0 && other.length > 0, text, other };
+}
+
+/** Both sides of a mixed surface and the way out — the one wording `--tier` and the claim door print. */
+export function surfaceMixFinding({ text, other }) {
+  const list = (paths) => paths.slice(0, 12).map((p) => `\`${p}\``).join(', ') + (paths.length > 12 ? ` and ${paths.length - 12} more` : '');
+  return {
+    sides: `text that owns a card of its own: ${list(text)}; other files: ${list(other)}`,
+    remedy:
+      'file a separate `domain:skills` card for the text and take its paths out of this one. The rule and its two exceptions:' +
+      ` 〈派发〉 in ${TIER_SIZING_RULEBOOK}. A card that takes one says so in its claim, after the code span of each such path:` +
+      ` ${MIXED_SURFACE_EXCEPTIONS.map((name) => `\`(exception: ${name})\``).join(' or ')}`,
+  };
+}
+
+/** The mixed-surface lines beside the tier verdict; none when the surface is not mixed. ⛔ Never changes the exit. */
+export function surfaceMixLines(paths) {
+  const mix = surfaceMix(paths);
+  if (!mix.mixed) return [];
+  const { sides, remedy } = surfaceMixFinding(mix);
+  return [`⛔ MIXED surface — ${sides}.`, `  A claim naming both is refused when it is written: ${remedy}.`];
+}
+
 /**
  * The dispatch-time reading of the human-merge line threshold (maintainer
  * ruling 2026-09-18; `HUMAN_MERGE_LINE_THRESHOLD`, declared once in
@@ -14465,6 +14539,7 @@ export function sisterRepoTierRun({ asserted, paths = [], identity = null, repos
     stderr,
     stdout: [
       ...tierLines(deriveTier(paths)),
+      ...surfaceMixLines(paths),
       `Changed lines — NOT MEASURED: no diff of '${sister.slug}' is readable from this checkout. The human-merge threshold` +
         ` (${HUMAN_MERGE_LINE_THRESHOLD}, additions + deletions, generated files INCLUDED) is read off that repo's PR at landing.`,
     ],
@@ -16921,6 +16996,7 @@ function derive(paths, { showResidue = false, mode = 'human', runRecord = [], si
   // build has no tier derivation" — and the claim comment is written from
   // whatever the run said.
   for (const line of tierLines(deriveTier(paths))) console.log(line);
+  for (const line of surfaceMixLines(paths)) console.log(line);
   // The changed-line reading beside it (2026-09-18 ruling), on every run for
   // the same reason the tier verdict is.
   for (const line of changedLineLines(size, base)) console.log(line);
@@ -18694,6 +18770,7 @@ if (invokedDirectly) {
       // cannot run — and a claim comment is written before any of that matters.
       if (process.argv.includes('--tier')) {
         for (const line of tierLines(deriveTier(paths))) console.log(line);
+        for (const line of surfaceMixLines(paths)) console.log(line);
         for (const line of changedLineLines(size, base)) console.log(line);
       } else {
         // The only mode with a VERDICT in it, so the only one whose exit code

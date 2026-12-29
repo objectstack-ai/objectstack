@@ -282,7 +282,7 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
       expect(extended.todos).toHaveLength(1);
     });
 
-    it('alone, on an entry kept as authored (FK + every column typed): deleted — no child schema is read there', () => {
+    it('alone, on an entry kept as authored (FK + every column typed): deleted — no `amountField` is taken from the child there', () => {
       const entry = { childObject: 'crm_invoice_line', relationshipField: 'invoice', columns: [{ name: 'qty', type: 'number' }] };
       const { out, notices, todos } = run({ objects, pages: form({ ...entry, amountField: '' }) });
       const details = (out as { pages: Array<ReturnType<typeof page>> }).pages[0]!.regions[0]!.components[0] as { properties: { details: unknown[] } };

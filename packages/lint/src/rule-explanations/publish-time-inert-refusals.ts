@@ -79,11 +79,11 @@ export const FLOW_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       'quoted label (`record.stage == \'Closed Lost\'` where the option is ' +
       '`{ value: \'closed_lost\', label: \'Closed Lost\' }`) never matches a record, or matches every record ' +
       'for `!=`, and the run still reports success.',
-    'The rule reads every place a flow compares the field: a record-change start condition, an edge ' +
-      '`condition`, a `decision` branch\'s `expression`, and the `filter` of a `get_record`, `update_record` or ' +
-      '`delete_record` step or of a time-relative sweep. A flow filter reaches the data engine as written and ' +
-      'is never translated from label to value, so the read finds nothing, the update or delete changes ' +
-      'nothing, and the branch is never taken.',
+    'The rule reads every place a flow compares the field: the start condition of a record-change or ' +
+      'time-relative flow, an edge `condition`, a `decision` branch\'s `expression`, and the `filter` of a ' +
+      '`get_record`, `update_record` or `delete_record` step or of a time-relative sweep. A flow filter ' +
+      'reaches the data engine as written and is never translated from label to value, so the read finds ' +
+      'nothing, the update or delete changes nothing, and the branch is never taken.',
     'In a condition, reported only when the label is the comparand of that field: `F == \'L\'`, ' +
       '`F != \'L\'`, `\'L\' == F`, or a member of `F in [...]`. `F` is the trigger record\'s field, read bare or ' +
       'as `record.F` / `previous.F`, or a field of the row a single-row `get_record` step bound to its ' +

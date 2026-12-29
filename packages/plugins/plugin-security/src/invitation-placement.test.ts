@@ -92,8 +92,13 @@ describe('readPlacementIntent', () => {
     });
   });
 
-  it('is null for an ordinary invitation — no BU', () => {
-    expect(readPlacementIntent({ positions: ['a'] })).toBeNull();
+  it('positions with no unit are an intent', () => {
+    expect(readPlacementIntent({ positions: ['a'] })).toEqual({ businessUnitId: null, positions: ['a'] });
+    expect(readPlacementIntent({ business_unit_id: null, positions: '["a"]' })).toEqual({ businessUnitId: null, positions: ['a'] });
+  });
+
+  it('is null for an ordinary invitation — no unit and no position', () => {
+    expect(readPlacementIntent({ business_unit_id: '', positions: ['', null] })).toBeNull();
     expect(readPlacementIntent({})).toBeNull();
     expect(readPlacementIntent(null)).toBeNull();
   });
@@ -430,7 +435,11 @@ describe("assertIssuable — an organization administrator's invitation stays in
       // The issuer holds the walled organization-administrator set for org_1.
       resolveSets: async (c: any) => (c?.userId === 'u_org_admin' && isAdministrator()
         ? [{ name: 'organization_admin', objects: { '*': { allowRead: true, modifyAllRecords: true } } } as any]
-        : []),
+        : c?.userId === 'u_delegate'
+          ? [{ name: 'plant_a_delegate', objects: {}, adminScope: {
+              businessUnit: 'plant_a', includeSubtree: true, manageAssignments: true, assignablePermissionSets: ['qc_set'],
+            } } as any]
+          : []),
     });
     return createInvitationPlacementService({ ql, gate, logger: { info: vi.fn() } });
   }
@@ -476,6 +485,70 @@ describe("assertIssuable — an organization administrator's invitation stays in
       expect(code).toBe(still ? null : 'PERMISSION_DENIED');
       expect(ql.tables.sys_business_unit_member ?? []).toHaveLength(still ? 1 : 0);
     }
+  });
+
+  const NO_UNIT = { businessUnitId: null, positions: ['qc_inspector'] };
+
+  it('positions with no unit: written without one, granted by the issuer, and once however often it is accepted', async () => {
+    const ql = organizationStore();
+    // The same position held in a unit stands beside the one without.
+    ql.tables.sys_user_position = [
+      { id: 'p0', user_id: 'u', position: 'qc_inspector', business_unit_id: 'bu_plant_a', organization_id: 'org_1' },
+    ];
+    // A driver answers a column that was not written as `null`.
+    const insert = ql.insert;
+    ql.insert = vi.fn(async (object: string, row: any, opts?: any) => insert(object, { business_unit_id: null, ...row }, opts));
+    const svc = makeOrganizationService(ql);
+    await svc.assertIssuable({ intent: NO_UNIT, actorUserId: 'u_org_admin', organizationId: 'org_1' });
+    const accept = () => svc.apply({ intent: NO_UNIT, userId: 'u', organizationId: 'org_1', grantedBy: 'u_org_admin' });
+
+    expect(await accept()).toEqual({ created: 1, skipped: 0 });
+    expect(await accept()).toEqual({ created: 0, skipped: 1 });
+    expect(ql.tables.sys_user_position.slice(1)).toEqual([expect.objectContaining({
+      user_id: 'u', position: 'qc_inspector', business_unit_id: null, organization_id: 'org_1', granted_by: 'u_org_admin',
+    })]);
+    expect(ql.tables.sys_business_unit_member ?? []).toEqual([]);
+  });
+
+  it('positions with no unit: one outside the boundary is refused when it is issued, and a stored one when it is accepted', async () => {
+    const ql = organizationStore();
+    const svc = makeOrganizationService(ql);
+    const intent = { businessUnitId: null, positions: ['qc_inspector', 'plant_superuser'] };
+    const answers = [
+      () => svc.assertIssuable({ intent, actorUserId: 'u_org_admin', organizationId: 'org_1' }),
+      // Issued before such an invitation was judged: acceptance is its first check.
+      () => svc.apply({ intent, userId: 'u', organizationId: 'org_1', grantedBy: 'u_org_admin' }),
+      () => svc.apply({ intent: NO_UNIT, userId: 'u', organizationId: 'org_1', grantedBy: null }),
+    ];
+    for (const answer of answers) {
+      const err: any = await answer().then(() => null, (e: any) => e);
+      expect([err?.code, err?.status]).toEqual(['PERMISSION_DENIED', 403]);
+    }
+    expect(ql.insert).not.toHaveBeenCalled();
+  });
+
+  it('positions with no unit are not written once the issuer is no longer an administrator', async () => {
+    const ql = organizationStore();
+    let administrator = true;
+    const svc = makeOrganizationService(ql, () => administrator);
+    await svc.assertIssuable({ intent: NO_UNIT, actorUserId: 'u_org_admin', organizationId: 'org_1' });
+    administrator = false;
+    await expect(svc.apply({ intent: NO_UNIT, userId: 'u', organizationId: 'org_1', grantedBy: 'u_org_admin' }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(ql.insert).not.toHaveBeenCalled();
+  });
+
+  it('a delegate may give a position in a unit of its scope and not without a unit, by hand or by invitation, issued or accepted', async () => {
+    const ql = organizationStore();
+    const svc = makeOrganizationService(ql);
+    const answer = (run: Promise<unknown>) => run.then(() => 'given', (e: any) => [e?.code, e?.status]);
+    const delegate = { actorUserId: 'u_delegate', organizationId: 'org_1' };
+
+    expect(await answer(svc.assertIssuable({ intent: { ...NO_UNIT, businessUnitId: 'bu_plant_a' }, ...delegate }))).toBe('given');
+    expect(await answer(svc.assertIssuable({ intent: NO_UNIT, ...delegate }))).toEqual(['PERMISSION_DENIED', 403]);
+    expect(await answer(svc.apply({ intent: NO_UNIT, userId: 'u', organizationId: 'org_1', grantedBy: 'u_delegate' })))
+      .toEqual(['PERMISSION_DENIED', 403]);
+    expect(ql.insert).not.toHaveBeenCalled();
   });
 
   it("a unit of another organization is refused", async () => {

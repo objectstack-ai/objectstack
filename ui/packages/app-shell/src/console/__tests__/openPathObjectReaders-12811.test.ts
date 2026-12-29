@@ -95,6 +95,7 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   },
   'packages/app-shell/src/layout/activityLineText.tsx': { kind: 'byName', why: "the activity rows with field changes (Home, the bell's sheet, the full-page inbox, ActivityFeed), each row's object by name for its field labels and types (objectstack#40112, objectstack#40137)" },
   'packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx': { kind: 'byName', why: "a marketplace install's sample-data note, each object it names by name for its label (objectstack#39802)" },
+  'packages/app-shell/src/console/home/HomeRail.tsx': { kind: 'byName', why: "the workbench home's activity rows beside the recent items, each row's object by name for its icon (objectstack#46560)" },
   'packages/app-shell/src/console/home/useHomeRecentRows.ts': { kind: 'byName', why: "Home's recent record rows (the retired home and the workbench home), each row's object by name (objectstack#29121)" },
   'packages/app-shell/src/console/workbench/WorkbenchPeoplePage.tsx': { kind: 'byName', why: "the workbench's People page, sys_task by name: whether the person may open the task form (objectstack#39880)" },
   'packages/app-shell/src/views/RecordAttachmentsPanel.tsx': { kind: 'byName', why: "the attachments list, its record's object by name: whether that object has a discussion (objectstack#46129)" },

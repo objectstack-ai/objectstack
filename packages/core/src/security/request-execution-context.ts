@@ -51,7 +51,7 @@
  * | `requestLocale` | the door's own parse: `Accept-Language` (the dispatcher), the header or `?locale` (REST), none (the `/auth/me` endpoints) |
  * | `accessToken` | `'carry'`: the dispatcher and the storage download door. `'withhold'`: REST and the `/auth/me` endpoints |
  * | `oauth` | the dispatcher's `/mcp` face, which alone speaks the OAuth scope vocabulary; `undefined` elsewhere |
- * | `onAdmission` | the dispatcher, whose gate needs the credential the envelope does not carry; `undefined` elsewhere |
+ * | `onAdmission` | the dispatcher, whose gate needs the credential the envelope does not carry, and the storage download door, whose audit row names it; `undefined` elsewhere |
  * | `transport` | [#31821 · #31898] the transport's peer address, for the `credential_use` row an admitted API key writes: `{ remoteAddress }` from every door that opens the API-key door; `undefined` from the `'session-only'` doors, which write no such row. Never read for any verdict |
  *
  * ## What stays at the door

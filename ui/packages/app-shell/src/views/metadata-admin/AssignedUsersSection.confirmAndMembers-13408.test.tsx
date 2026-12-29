@@ -1,4 +1,4 @@
-// Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
  * objectui#13408 — a permission set's Assigned Users: Remove asks first. The

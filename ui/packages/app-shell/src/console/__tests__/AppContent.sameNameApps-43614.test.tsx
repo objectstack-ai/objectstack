@@ -130,7 +130,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 
 import { AppContent } from '../AppContent';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The page last open in an app is remembered in the browser: each case starts without one.
+  localStorage.clear();
+});
 
 /** Where the router is, read back after a switch. */
 function Address() {

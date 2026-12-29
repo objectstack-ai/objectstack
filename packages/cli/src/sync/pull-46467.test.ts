@@ -169,7 +169,7 @@ describe('a pull into files that changed too', () => {
     const folder = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });
     const items = saved(state.items, 'app/leave_app', (b) => { b.label = 'Absence'; });
     const result = await pull({ folder, state, items });
-    expect(result.conflicts).toEqual(['apps/leave_app.app.ts']);
+    expect(result.conflicts).toEqual([{ file: 'apps/leave_app.app.ts', here: ['`label`: "Leave", now "Time off"'], there: ['`label`: "Leave", now "Absence"'] }]);
     expect(result.files.get('apps/leave_app.app.ts')).toContain("<<<<<<< these files\n  label: 'Time off',\n=======\n  label: 'Absence',\n>>>>>>> the server\n");
     expect(await clean(result.files)).toMatchObject([{ file: 'apps/leave_app.app.ts', line: 5, message: expect.stringContaining('conflict') }]);
     // Resolved to the files' side: the server's change is known, so the next pull brings nothing.
@@ -185,7 +185,7 @@ describe('a pull into files that changed too', () => {
     });
     const items = new Map(state.items).set('object/leave_holiday', stored({ type: 'object', name: 'leave_holiday', body: { name: 'leave_holiday', label: 'Holiday', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } } }));
     const result = await pull({ folder, state, items });
-    expect(result.conflicts).toEqual(['objects/leave_holiday.object.ts']);
+    expect(result.conflicts).toMatchObject([{ file: 'objects/leave_holiday.object.ts' }]);
     expect(result.files.get('objects/index.ts')).toBe(folder.get('objects/index.ts'));
   });
 
@@ -200,6 +200,92 @@ describe('a pull into files that changed too', () => {
     expect(result.files.get('objects/index.ts')).toContain('LeaveType');
     expect(result.files.get('translations/zh-Hans.translation.ts')).toContain('休假');
     expect(await clean(result.files)).toEqual([]);
+  });
+});
+
+describe('files that were only written another way', () => {
+  /** What a formatter with other settings makes of the fixture. */
+  const reformatted = (text: string): string => text.replaceAll("'", '"').replace(/^( +)/gm, '$1$1');
+  const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+  const all = (change: (text: string) => string, files: FolderFiles = folderWith()): FolderFiles => new Map([...files].map(([file, text]) => [file, change(text)]));
+  const request = 'objects/leave_request.object.ts';
+
+  it.each([['by a formatter', reformatted], ['with Windows line ends', crlf]])('%s: the server\'s change alone is written, and the file stays as it was written', async (_what, change) => {
+    const state = synced();
+    let items = saved(state.items, 'object/leave_request', (b) => { b.fields.days.label = 'Working days'; });
+    items = saved(items, 'app/leave_app', (b) => { b.label = 'Absence'; });
+    items.delete('translation/leave_zh_hans');
+    const result = await pull({ folder: all(change), state, items, manifest: { version: '1.1.0' } });
+    expect(result.conflicts).toEqual([]);
+    expect(result.notes).toEqual([]);
+    expect(result.unpushed).toEqual([]);
+    expect(result.files.get(request)).toBe(change(swap("label: 'Days'", "label: 'Working days'")(FILES[request]!)));
+    expect(result.files.get('apps/leave_app.app.ts')).toBe(change(swap("label: 'Leave'", "label: 'Absence'")(FILES['apps/leave_app.app.ts']!)));
+    expect(result.files.get('index.ts')).toBe(change(swap("'1.0.0'", "'1.1.0'")(FILES['index.ts']!)));
+    expect(result.files.has('translations/zh-Hans.translation.ts')).toBe(false);
+    // The record is what the files became, so the next pull has nothing to do.
+    expect((await pull({ folder: result.files, state: result.state, items, manifest: { version: '1.1.0' } })).files).toEqual(result.files);
+  });
+
+  it.each([['by a formatter', reformatted], ['with Windows line ends', crlf]])('%s and edited too: both changes meet, and one place changed twice is marked alone', async (_what, change) => {
+    const state = synced();
+    const edited = all(change, folderWith({ [request]: swap("label: 'Leave request'", "label: 'Request'") }));
+    const elsewhere = await pull({ folder: edited, state, items: saved(state.items, 'object/leave_request', (b) => { b.fields.status.label = 'State'; }) });
+    expect(elsewhere.conflicts).toEqual([]);
+    expect(docsOfFolder(elsewhere.files)['object/leave_request']).toMatchObject({ label: 'Request', fields: { status: { label: 'State' } } });
+    expect(elsewhere.unpushed).toEqual([{ what: "object 'leave_request'", differences: ['`label`: "Leave request", now "Request"'] }]);
+
+    const same = await pull({ folder: edited, state, items: saved(state.items, 'object/leave_request', (b) => { b.label = 'Absence'; }) });
+    expect(same.conflicts).toMatchObject([{ file: request }]);
+    const marked = same.files.get(request)!.split(/\r?\n/);
+    expect(marked.indexOf('>>>>>>> the server') - marked.indexOf('<<<<<<< these files')).toBe(4);
+  });
+
+  it('files that hold the server\'s change already are left as they are', async () => {
+    const state = synced();
+    const folder = all(reformatted, folderWith({ [request]: swap("label: 'Leave request'", "label: 'Request'") }));
+    const result = await pull({ folder, state, items: saved(state.items, 'object/leave_request', (b) => { b.label = 'Request'; }) });
+    expect(result.files).toEqual(folder);
+    expect(result).toMatchObject({ conflicts: [], changes: [], unpushed: [] });
+  });
+
+  it('a file whose definition is deleted on the server stays when a comment was written into it here', async () => {
+    const state = synced();
+    const items = new Map(state.items);
+    items.delete('translation/leave_zh_hans');
+    const file = 'translations/zh-Hans.translation.ts';
+    const result = await pull({ folder: all(reformatted, folderWith({ [file]: swap('// 菜单里的名字', '// 已确认') })), state, items });
+    expect(result.notes).toHaveLength(1);
+    expect(result.files.get(file)).toContain('已确认');
+  });
+
+  it('a comment written here stays, and one taken out does not come back', async () => {
+    const state = synced();
+    const folder = folderWith({ [request]: (t) => t.replace(/ *\/\/ Half days.*\n/, '').replace('// set by the manager', '// set by HR') });
+    const result = await pull({ folder, state, items: saved(state.items, 'object/leave_request', (b) => { b.fields.days.label = 'Working days'; b.fields.status.options[1].label = 'Granted'; }) });
+    expect(result.conflicts).toEqual([]);
+    expect(result.files.get(request)).toBe(folder.get(request)!.replace("'Days'", "'Working days'").replace("'Approved', value: 'approved' }", "'Granted', value: 'approved' }"));
+  });
+});
+
+describe('what a pull says is not on the server', () => {
+  it('names what the files say otherwise, hold alone, or do not hold', async () => {
+    const state = synced();
+    const folder = folderWith({
+      'index.ts': swap("name: 'Leave'", "name: 'Absence'"),
+      'objects/leave_request.object.ts': (t) => t.replace(/    name: .*\n/, '').replace("sharingModel: 'public_read_write',", "description: 'Time off',\n  sharingModel: 'public_read_write',").replace('  },\n});', "    name: Field.text({ label: 'Title', required: true }),\n  },\n});"),
+      'objects/leave_team.object.ts': FILES['objects/leave_type.object.ts']!.replaceAll('leave_type', 'leave_team').replaceAll('LeaveType', 'LeaveTeam'),
+      'objects/index.ts': (t) => `${t}export { LeaveTeam } from './leave_team.object.js';\n`,
+      'translations/zh-Hans.translation.ts': null, 'translations/index.ts': 'export {};\n',
+    });
+    const { unpushed, files } = await pull({ folder, state, items: state.items });
+    expect(files).toEqual(folder);
+    expect(unpushed).toEqual([
+      { what: "object 'leave_request'", differences: ['`fields`: now in the order days, leave_type, status, name', '`description`: added, "Time off"'] },
+      { what: "object 'leave_team': only in the files", differences: [] },
+      { what: "the 'zh-Hans' translations: only on the server", differences: [] },
+      { what: 'the manifest', differences: ['`name`: "Leave", now "Absence"'] },
+    ]);
   });
 });
 

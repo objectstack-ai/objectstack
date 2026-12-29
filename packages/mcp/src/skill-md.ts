@@ -217,7 +217,8 @@ const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })**
   lookup only when its target is already imported, so import targets first; the
   result's \`review\` names lossy columns, left-out navigations, columns whose
   digits a field cannot declare, and the digits an import over an existing
-  object narrows. Where the
+  object narrows. The table's key column is saved as the field \`id\`; the
+  \`review\` says so, or why no column could be and what to do. Where the
   deployment keeps its organizations apart, state \`organizationScope\`:
   \`"shared"\` when every organization reads the same rows, or \`{ column }\`,
   the remote column that holds each row's organization id. Ask which one is
@@ -453,7 +454,9 @@ create/update payload.
   does not declare or into a stored-metadata table, and at a \`validation\` site
   an unguarded nullable field or a read of \`parent\`; at a \`flow_condition\`
   of a record-triggered flow, an unguarded nullable \`record.\`/\`previous.\`
-  read) and advisory warnings
+  read; at a \`validation\` site or a \`flow_condition\` of a record-triggered or
+  time-relative flow, a choice field compared with an option's label, not its
+  stored value) and advisory warnings
   (text/boolean fields misused in arithmetic; date-equality pitfalls; an error
   at a \`validation\` site,
   worded for the rule's \`severity\`, and at a \`flow_condition\` of a
@@ -474,7 +477,9 @@ create/update payload.
   At a \`flow_condition\` the verdict is the runtime publish gate's, the one a
   flow saved through MCP meets: \`os validate\` also judges bare names and
   unbound roots over the whole flow, so write \`record.<field>\`, and pass the
-  flow's \`startCondition\` for an edge or \`decision\` condition after it, and
+  flow's \`startCondition\` for an edge or \`decision\` condition after it,
+  \`'true'\` where the flow has none (omitted, the condition is judged both as
+  the start condition and as one after it, and gets the findings of either), and
   its declared \`variables\`: the shadowed-read warning, and the binding of a
   bare name to the variable rather than the field, need them at a
   \`flow_condition\`. Pass \`field\` (formula) to be judged as that field: its type, and the formula

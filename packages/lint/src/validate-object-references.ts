@@ -46,6 +46,10 @@
  *     typed. Dead → the record picker asks the REST layer for an object that
  *     is not registered (404 `OBJECT_NOT_FOUND`), `$expand` on the field
  *     fails, and the form renders a control that can never resolve a value.
+ *   - [#46695] the object a lookup, a master-detail or a roll-up that an
+ *     `object_extension` adds points at (`fields.X.reference`,
+ *     `fields.X.summaryOperations.object`), at the publish door only: see
+ *     {@link ObjectReferenceExtensionWrite}.
  *   - a view container's own `object` (#20216) — `ViewSchema.object`, the
  *     binding a stack-level `views: [...]` entry uses to say which object its
  *     views belong to. `getViewsByObject()` indexes views by exactly this key,
@@ -171,6 +175,85 @@ export interface ObjectRefFinding {
 
 type AnyRec = Record<string, unknown>;
 
+/**
+ * [#46695, #46730] What the publish door states on the write of an item that
+ * carries fields: an `object_extension`, or a package's own `object`. The door
+ * sees every object the deployment holds, so it tells a wrong name from one of
+ * another package's. A build cannot: it judges an object's fields on its own
+ * ladder below, and an extension's not at all.
+ *
+ * Judged is whether the target EXISTS, for every package alike. Whether an
+ * existing one is inside the package's closure is not
+ * (`EXTENSION_FIELD_TARGET_CLOSURE_JUDGED`, `runtime-gate.ts`).
+ */
+export interface ObjectReferenceFieldWrite {
+  /**
+   * Every object the deployment holds, read before a closure narrowed
+   * `stack.objects`, the ones the same publish or install writes included.
+   * Absent, `stack.objects` is that collection.
+   */
+  readonly deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * What is live today in the place of the written item: the package's
+   * published extension of the same object, or the object as served. A field
+   * it already points at the same object is not judged: its target left after
+   * it was published (an app was uninstalled), and the other fields are saved
+   * in the same item.
+   */
+  readonly live?: { readonly fields?: unknown };
+}
+
+/** The object a relationship or roll-up field names, with the key that names it. */
+function writtenFieldTarget(field: AnyRec): { name: string; key: string; subject: string; effect: string } | undefined {
+  if (field.type === 'summary') {
+    const ops = field.summaryOperations;
+    const name = ops && typeof ops === 'object' ? strName((ops as AnyRec).object) : undefined;
+    return name === undefined
+      ? undefined
+      : { name, key: 'summaryOperations.object', subject: 'roll-up child object', effect: 'the roll-up would have no record to read' };
+  }
+  if (field.type !== 'lookup' && field.type !== 'master_detail') return undefined;
+  const name = strName(referenceTargetOf(field));
+  return name === undefined
+    ? undefined
+    : { name, key: 'reference', subject: `${field.type} target`, effect: 'the field would have no record to hold' };
+}
+
+/**
+ * [#46695, #46730] The written fields whose target is no published object. No
+ * ladder: `deployment` holds a platform object too, so a name it does not hold
+ * is no published object, whatever its prefix. It may still be a saved draft,
+ * which the sentence must not deny. An empty collection means the host
+ * supplied none, and nothing is judged.
+ */
+function missingFieldTargets(
+  fields: unknown,
+  write: ObjectReferenceFieldWrite,
+  deployment: ReadonlySet<string>,
+  at: { readonly where: string; readonly path: string },
+): ObjectRefFinding[] {
+  if (deployment.size === 0) return [];
+  const livePoints = new Map(
+    recordsOf(write.live?.fields).map((field) => [field.name, writtenFieldTarget(field)?.name]),
+  );
+  return recordsOf(fields).flatMap((field) => {
+    const target = writtenFieldTarget(field);
+    if (!target || deployment.has(target.name) || livePoints.get(field.name) === target.name) return [];
+    const fieldName = strName(field.name) ?? '?';
+    return [{
+      severity: 'error' as const,
+      rule: OBJECT_REFERENCE_UNKNOWN,
+      where: `${at.where} · field "${fieldName}"`,
+      path: `${at.path}.fields.${fieldName}.${target.key}`,
+      message:
+        `${target.subject} "${target.name}" is not a published object of this deployment (no installed package, ` +
+        `platform object or published object has that name; a draft does not count), so ${target.effect}.` +
+        suggestName(target.name, deployment),
+      hint: `Point it at an object that exists, or publish the object "${target.name}" before this field or together with it`,
+    }];
+  });
+}
+
 function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
@@ -261,12 +344,21 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
  *   flow node bound to a name this stack does not define is advised, not
  *   refused, because a dependency package may define it and a build cannot
  *   see that package (`flow-trigger-unknown-object`'s split, #24669).
+ * @param options.extensionWrite [#46695] Set on an `object_extension` write:
+ *   the fields of the written extension are judged too. See
+ *   {@link ObjectReferenceFieldWrite}.
+ * @param options.objectWrite [#46730] Set on an `object` write: ONLY the fields
+ *   of the object named are judged, and no other site of this rule. The ladder
+ *   below reads a stack narrowed to a closure, and an object may point outside
+ *   it (ADR-0141 D1: the save door does not judge a lookup against it).
  */
 export function validateObjectReferences(
   stack: AnyRec,
   options: {
     packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
     wholeCollection?: boolean;
+    extensionWrite?: ObjectReferenceFieldWrite;
+    objectWrite?: ObjectReferenceFieldWrite & { readonly name: string };
   } = {},
 ): ObjectRefFinding[] {
   const findings: ObjectRefFinding[] = [];
@@ -278,6 +370,19 @@ export function validateObjectReferences(
   for (const obj of objects) {
     const n = strName(obj.name);
     if (n) ownObjects.add(n);
+  }
+
+  // ── The written object's own fields → does the target exist? (#46730) ──
+  const objectWrite = options.objectWrite;
+  if (objectWrite) {
+    const oi = objects.findIndex((obj) => obj.name === objectWrite.name);
+    const held = objectWrite.deploymentObjectNames ?? ownObjects;
+    // The object may point at itself, also where it is new.
+    const deployment = oi < 0 || held.size === 0 ? held : new Set([...held, objectWrite.name]);
+    return oi < 0 ? [] : missingFieldTargets(objects[oi]!.fields, objectWrite, deployment, {
+      where: `object "${objectWrite.name}"`,
+      path: `objects[${oi}]`,
+    });
   }
 
   /**
@@ -407,7 +512,9 @@ export function validateObjectReferences(
   // the typo class and gates; a platform-shaped miss no package registers
   // advises.
   //
-  // `objectExtensions[].fields` is deliberately NOT walked. An extension exists
+  // `objectExtensions[].fields` is deliberately NOT walked here, on a build. The
+  // publish door, which sees every object the deployment holds, judges the
+  // written extension below (#46695). An extension exists
   // to add fields to an object ANOTHER package owns, and the package it owns it
   // from is routinely one this artifact does NOT carry — a platform object, an
   // official plugin's, another product's. `resolvable` covers the packages in
@@ -471,6 +578,17 @@ export function validateObjectReferences(
         hasPlatformObjectPrefix(strName(target) ?? '') ? '' : relationshipRemedy,
       );
     }
+  }
+
+  // ── The written extension's fields → does the target exist? (#46695) ──
+  const extensionWrite = options.extensionWrite;
+  if (extensionWrite) {
+    recordsOf(stack.objectExtensions).forEach((ext, ei) => {
+      findings.push(...missingFieldTargets(ext.fields, extensionWrite, extensionWrite.deploymentObjectNames ?? ownObjects, {
+        where: `object "${strName(ext.extend) ?? '?'}" · objectExtensions[${ei}]`,
+        path: `objectExtensions[${ei}]`,
+      }));
+    });
   }
 
   // ── View containers → the container's own `object` (#20216) ──

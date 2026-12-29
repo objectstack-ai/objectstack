@@ -108,6 +108,13 @@ describe('the column 19.0 summed', () => {
     expect(summed({ quantity: number, share: { type: 'percent' }, note: { type: 'text' } })).toEqual(['share']);
   });
 
+  it('a position name was no derived column of 19.0, whatever its type (#46726)', () => {
+    const currency = { type: 'currency' };
+    for (const name of ['position', 'sort_order', 'sequence', 'line_no', 'line_number', 'sort']) {
+      expect(summed({ price: currency, [name]: currency }), name).toEqual(['price']);
+    }
+  });
+
   it('an empty expression computes nothing', () => {
     expect(summed({ quantity: { type: 'number', expression: '' }, amount: { type: 'currency' } })).toEqual(['amount']);
   });

@@ -78,6 +78,7 @@ import {
   MANDATORY_TIER_GLOBS,
   MARKER_LOOKALIKES,
   MARKER_REASON_GRAMMARS,
+  MIXED_SURFACE_EXCEPTIONS,
   NO_DIFF_REFUSAL,
   POPULATION_DECLARATION_FIELDS,
   PROGRAM_TEXT_TARGET,
@@ -96,6 +97,7 @@ import {
   RUN_RECORD_UNMEASURED_MARKER,
   SELF_TEST_VERDICT,
   SUSPECT_TIER_GLOBS,
+  TEXT_BUDGET_LEDGERS,
   TIER_CEILING,
   TIER_SIZING_RULEBOOK,
   USAGE_LINE,
@@ -272,6 +274,8 @@ import {
   spellingSplit,
   splitArgv,
   stampsAnErrorCodeLiteral,
+  surfaceMix,
+  surfaceMixLines,
   tierLines,
   tierWordOf,
   trackedFiles,
@@ -12421,6 +12425,27 @@ export function selfTest({ tier = 'full' } = {}) {
     ambiguityRefused = true;
   }
   t('two globs mandating DIFFERENT tiers for one surface are REFUSED, not guessed between', ambiguityRefused);
+
+  // ── A mixed surface: text that owns a card of its own beside other files (#46610) ───────
+  //
+  // The rule is one line of 〈派发〉, and its list is the mandate table's: FRESHNESS holds the two together, because
+  // `surfaceMix` reads the table and the rule text is what a seat reads.
+  const mixOf = (...paths) => surfaceMix(paths, { generated: ['**/*.generated.*', 'content/docs/references/**', 'skills/*/references/_index.md'] });
+  const mixRule = readFileSync(nodePath.join(ROOT, TIER_SIZING_RULEBOOK), 'utf8').split('\n').find((line) => line.startsWith('- 实施卡文件面 ⛔ 不含')) ?? '';
+  const mixRuleNames = [...mixRule.split(':各立')[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  t('⭐ FRESHNESS: the dispatch rule names exactly the surfaces the mandate table covers, so the mix is read from the table and never from a second list', mixRuleNames.length === MANDATORY_TIER_GLOBS.length && MANDATORY_TIER_GLOBS.every((g) => mixRuleNames.some((name) => g.glob === name || g.glob.endsWith(`/${name}`))), JSON.stringify({ rule: mixRuleNames, table: MANDATORY_TIER_GLOBS.map((g) => g.glob) }));
+  t('⛔ the measured shape, packages and one ADR, is mixed, and each side is listed', (() => { const m = mixOf('packages/objectql/src/engine-top-level.ts', 'content/docs/data-modeling/fields.mdx', 'docs/adr/0079-record-display-name.md'); return m.mixed && m.text.join() === 'docs/adr/0079-record-display-name.md' && m.other.length === 2; })());
+  t('⛔ every surface of the table mixes with code', MANDATORY_TIER_GLOBS.every((g) => mixOf(g.glob, 'packages/lint/src/a.ts').mixed));
+  t('⭐ one side alone is not mixed: only listed text, only code, nothing', !mixOf('docs/adr/0001-a.md', 'skills/x/SKILL.md').mixed && !mixOf('packages/lint/src/a.ts', 'scripts/pm/x.mjs').mixed && !mixOf().mixed);
+  t('⭐ tests, changesets, generated outputs and the text budget ledgers mix nothing', !mixOf('skills/x/SKILL.md', 'packages/lint/src/a.test.ts', '.changeset/a.md', 'packages/x/src/en.objects.generated.ts', 'content/docs/references/data/object.mdx', ...TEXT_BUDGET_LEDGERS).mixed);
+  t('⭐ a generated page under the published skills is not drafted text, on either reading of what is generated', !mixOf('skills/objectstack-data/references/_index.md', 'packages/spec/src/a.zod.ts').mixed && !mixOf('skills/objectstack-project/references/platform-catalog.md', 'packages/spec/src/a.ts').mixed);
+  t('⭐ governed prose outside the list is text too, and a governed SCRIPT or workflow is not', !mixOf('.claude/skills/pm-dispatch/SKILL.md', '.claude/skills/pm-dispatch/references/execution-duties.md', 'AGENTS.md').mixed && mixOf('.claude/skills/pm-dispatch/SKILL.md', 'scripts/pm/dispatch-gates.mjs').mixed && mixOf('docs/adr/0125-x.md', '.github/workflows/release.yml').mixed);
+  t('⛔ a DIRECTORY that merely holds generated files is not a generated output', mixOf('docs/adr/0001-a.md', 'content/docs/').mixed && mixOf('docs/adr/0001-a.md', 'packages/spec/').mixed);
+  t('⛔ the budget ledgers are tracked files: a renamed one would quietly mix every skill card', TEXT_BUDGET_LEDGERS.length === 3 && TEXT_BUDGET_LEDGERS.every((path) => existsSync(nodePath.join(ROOT, path))));
+  t('⭐ left to itself the reader takes the checkout\'s own `.gitattributes`', !surfaceMix(['docs/adr/0001-a.md', 'packages/spec/api-surface/x.json']).mixed && surfaceMix(['docs/adr/0001-a.md', 'packages/spec/src/x.ts']).mixed);
+  t('the lines print on a mix alone, naming both sides, the remedy, the rule\'s file and both exceptions', (() => { const lines = surfaceMixLines(['docs/adr/0001-a.md', 'packages/lint/src/a.ts']); const text = lines.join('\n'); return surfaceMixLines(['packages/lint/src/a.ts']).length === 0 && lines.length === 2 && ['docs/adr/0001-a.md', 'packages/lint/src/a.ts', 'domain:skills', TIER_SIZING_RULEBOOK, ...MIXED_SURFACE_EXCEPTIONS.map((name) => `(exception: ${name})`)].every((word) => text.includes(word)); })());
+  t('a long side is cut at twelve and says how many it left out', surfaceMixLines(['docs/adr/0001-a.md', ...Array.from({ length: 15 }, (_, i) => `packages/lint/src/f${i}.ts`)]).join('\n').includes('and 3 more'));
+  t('⭐ a sister repo\'s verdict prints the same finding', (() => { const slug = GOVERNED_REPOS.find((r) => r.id !== SELF_REPO_ID).slug; const run = (paths) => sisterRepoTierRun({ asserted: slug, paths }).stdout.join('\n'); return run(['docs/adr/0001-a.md', 'src/a.ts']).includes('MIXED surface') && !run(['src/a.ts']).includes('MIXED surface'); })());
 
   // ── The claim's `Container & model:` line, read against the ladder ───────
   //

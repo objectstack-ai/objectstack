@@ -119,6 +119,8 @@ export const SysMetadataObject = ObjectSchema.create({
       label: 'Metadata',
       required: true,
       description: 'JSON-serialized metadata payload',
+      // More than MySQL's TEXT holds (64 KB), so the column is LONGTEXT there.
+      maxLength: 1_073_741_823,
     }),
 
     /**

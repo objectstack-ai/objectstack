@@ -104,6 +104,9 @@ function servedFields(bodies: readonly AnyRec[]): Map<string, Record<string, Any
 
 const AMOUNT_LIKE_FIELDS = ['amount', 'total', 'subtotal', 'line_total', 'line_amount', 'net_amount'];
 
+/** The fields 19.0 left out of a derived grid by their name alone; since #46726 the derivation leaves out a `number` one only. */
+const LEFT_OUT_BY_NAME = ['position', 'sort_order', 'sequence', 'line_no', 'line_number', 'sort'];
+
 /** The grid column type 19.0 gave a child field, as far as the guess reads it. */
 function numericColumnType(field: AnyRec | undefined): 'number' | 'currency' | undefined {
   if (!field) return undefined;
@@ -132,7 +135,7 @@ function guessedColumn(
 ): string | undefined {
   const columns: readonly AnyRec[] = authored.length > 0
     ? authored
-    : deriveInlineGridColumns({ fields }, { relationshipField: relationship }).map(({ name }) => ({ name }));
+    : deriveInlineGridColumns({ fields }, { relationshipField: relationship, exclude: LEFT_OUT_BY_NAME }).map(({ name }) => ({ name }));
   const numeric = columns.flatMap((column) => {
     const name = strName(column.name);
     if (name === undefined) return [];

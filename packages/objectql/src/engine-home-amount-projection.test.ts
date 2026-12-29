@@ -39,6 +39,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { EngineUpdateOptions } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
+import type { HomeCurrencyUnsetWording } from './home-amount-projection.js';
 import { applyDriverQueryInMemory } from './driver-query-in-memory.js';
 import {
   recomputeHomeAmounts,
@@ -237,6 +238,84 @@ describe('the home currency is the organization\'s setting, never a default', ()
     t.engine.setHomeLocalizationResolver(async (org) => { asked.push(org); return { currency: 'CNY' }; });
     await t.engine.insert('fx_invoice', { title: 'i1', currency_code: 'CNY', amount: 1 }, { context: { isSystem: true, tenantId: 'org_a' } } as any);
     expect(asked).toEqual(['org_a']);
+  });
+});
+
+describe('the unset refusal is worded by the host that owns the setting, and is the engine\'s own otherwise (objectstack#46460)', () => {
+  /** Registers the reading of an unset currency with `wording` beside it, as a host does; `undefined` registers the reading alone. */
+  const word = (engine: ObjectQL, wording: HomeCurrencyUnsetWording | undefined, held?: string) =>
+    engine.setHomeLocalizationResolver(Object.assign(async () => ({ currency: held }), wording ? { unsetCurrencyWording: wording } : {}));
+  const ROW = { title: 'i1', currency_code: 'USD', invoice_date: '2026-03-15', amount: 1 };
+  const english = async () => {
+    const t = await boot(invoice(), null);
+    return (await refusalOf(t.engine.insert('fx_invoice', ROW)))!.message;
+  };
+
+  it('a registered wording gives the sentence; the code, status and fields stay the engine\'s', async () => {
+    const t = await boot(invoice(), null);
+    const asked: unknown[] = [];
+    word(t.engine, (input) => { asked.push(input); return 'Kein Betrag ohne Standardwährung.'; });
+    const err = await refusalOf(t.engine.insert('fx_invoice', ROW, { context: { tenantId: 'org_a', locale: 'de-DE', workspaceLocale: 'fr' } } as any)) as any;
+    expect(err.message).toBe('Kein Betrag ohne Standardwährung.');
+    expect({ code: err.code, status: err.status, httpStatus: err.httpStatus, object: err.object, field: err.field, setting: err.setting })
+      .toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', status: 400, httpStatus: 400, object: 'fx_invoice', field: 'amount', setting: 'localization.currency' });
+    expect(asked).toEqual([{
+      organizationId: 'org_a', object: 'fx_invoice', operation: 'insert', field: 'amount', held: undefined, locale: 'de-DE', workspaceLocale: 'fr',
+    }]);
+    expect(t.storeFor('fx_invoice').size).toBe(0);
+  });
+
+  it('a write that carries no language asks with none, and a setting that holds no currency code is handed over', async () => {
+    const t = await boot(invoice(), 'dollars');
+    const asked: any[] = [];
+    word(t.engine, (input) => { asked.push(input); return 'worded'; }, 'dollars');
+    const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+    expect(err?.message).toBe('worded');
+    expect(asked).toEqual([{
+      organizationId: undefined, object: 'fx_invoice', operation: 'insert', field: 'amount', held: 'dollars', locale: undefined, workspaceLocale: undefined,
+    }]);
+  });
+
+  it('a wording that throws or rejects never becomes the failure: the English sentence, the same code', async () => {
+    const expected = await english();
+    for (const wording of [
+      () => { throw new Error('i18n is down'); },
+      async () => { throw new Error('settings read failed'); },
+    ]) {
+      const t = await boot(invoice(), null);
+      word(t.engine, wording);
+      const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+      expect({ code: err?.code, status: err?.status, message: err?.message }).toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', status: 400, message: expected });
+      expect(t.storeFor('fx_invoice').size).toBe(0);
+    }
+  });
+
+  it('a wording that answers nothing, blank text or no text leaves the English sentence', async () => {
+    const expected = await english();
+    for (const answer of [undefined, '', '   ', 42, null]) {
+      const t = await boot(invoice(), null);
+      word(t.engine, () => answer as never);
+      const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+      expect({ code: err?.code, message: err?.message }).toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', message: expected });
+    }
+  });
+
+  it('taking the wording away brings the English sentence back', async () => {
+    const expected = await english();
+    const t = await boot(invoice(), null);
+    word(t.engine, () => 'worded');
+    word(t.engine, undefined);
+    expect((await refusalOf(t.engine.insert('fx_invoice', ROW)))?.message).toBe(expected);
+  });
+
+  it('a record without an amount is stored while no currency is chosen, alone and in a batch, and the wording is never asked', async () => {
+    const t = await boot(invoice(), null);
+    let asked = 0;
+    word(t.engine, () => { asked += 1; return 'worded'; });
+    await t.engine.insert('fx_invoice', { title: 'plain' });
+    await t.engine.insert('fx_invoice', [{ title: 'b1' }, { title: 'b2', currency_code: 'USD', invoice_date: '2026-03-15' }, { title: 'b3', amount: null }]);
+    expect([...t.storeFor('fx_invoice').values()].map((r) => r.title).sort()).toEqual(['b1', 'b2', 'b3', 'plain']);
+    expect(asked).toBe(0);
   });
 });
 

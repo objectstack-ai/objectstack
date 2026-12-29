@@ -276,7 +276,7 @@ export const AUTH_INVITATION_SCHEMA = {
    *
    * These ARE client-suppliable (input stays on) because a placement intent
    * is a REQUEST, not an authority: the `beforeCreateInvitation` hook runs
-   * unconditionally and authorizes the unit, with any positions, against the ISSUER's `adminScope`
+   * unconditionally and authorizes the unit, the positions, or both against the ISSUER's `adminScope`
    * (ADR-0090 D12) via the `invitation-placement` service, rejecting the whole
    * invitation when the unit is outside their subtree or a position
    * distributes a set they may not hand out. Marking them `input: false`

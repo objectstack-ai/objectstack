@@ -38,6 +38,15 @@ export function isWorkbenchApp(app: { name?: unknown; _packageId?: unknown } | n
 }
 
 /**
+ * Whether an app is switched on. The workbench always is, by its package id
+ * alone, as the landing reads it (objectstack#46560): it is everybody's home,
+ * so an override that sets `active: false` does not take it away.
+ */
+export function isSwitchedOn(app: { active?: unknown; _packageId?: unknown } | null | undefined): boolean {
+  return app?.active !== false || app?._packageId === WORKBENCH_APP_PACKAGE_ID;
+}
+
+/**
  * The same apps with the workbench moved to the front; every other app keeps
  * its order. A list without the workbench comes back in its own order.
  */

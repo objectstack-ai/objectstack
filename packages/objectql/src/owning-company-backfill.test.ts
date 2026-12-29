@@ -16,6 +16,7 @@ import {
   OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE,
   OWNING_COMPANY_BACKFILL_NOTE,
   backfillOwningCompanies,
+  backfillOwningCompaniesInBatchesOf,
   formatOwningCompanyBackfillReport,
   owningCompanyFillOrder,
   type OwningCompanyBackfillEngine,
@@ -104,6 +105,8 @@ describe('[ADR-0117] the company of old records', () => {
   const markOf = (object: string, id: string) => d.storeFor(object).get(id)!.owning_company_id;
   const marksOf = (object: string) => Object.fromEntries([...d.storeFor(object).values()].map((r) => [r.id, r.owning_company_id]));
   const run = (apply: boolean, over: OwningCompanyBackfillEngine = engine) => backfillOwningCompanies(over, silent, { apply });
+  /** Five records at a time, not the run's own 500, so that a dozen cross a border and the time does not depend on the machine. */
+  const runInFives = (apply: boolean) => backfillOwningCompaniesInBatchesOf(5, engine, silent, { apply });
   /** Per organization and object: how many get which company, and how many none. */
   const counts = (report: Awaited<ReturnType<typeof run>>) => report.organizations.flatMap(({ organizationId, objects }) => objects
     .map((o) => [organizationId, o.object, Object.fromEntries(o.companies.map((c) => [c.companyId, c.records])), o.undecided]));
@@ -329,12 +332,11 @@ describe('[ADR-0117] the company of old records', () => {
 
     it('of two old records with one number the first is filled, across pages too', async () => {
       d.storeFor('bill').clear();
-      for (let i = 0; i < 700; i += 1) old('bill', `b${String(i).padStart(5, '0')}`, { owner_id: 'zhang', number: `N${i % 600}` });
-      const preview = await run(false);
-      const result = await run(true);
-      expect(preview.duplicates).toHaveLength(100);
-      expect(preview.duplicates[0]).toEqual({ ...DUPLICATE, recordId: 'b00600' });
-      expect([result.duplicates, result.written]).toEqual([preview.duplicates, 600]);
+      for (let i = 0; i < 14; i += 1) old('bill', `b${String(i).padStart(2, '0')}`, { owner_id: 'zhang', number: `N${i % 12}` });
+      const preview = await runInFives(false);
+      const result = await runInFives(true);
+      expect(preview.duplicates).toEqual([{ ...DUPLICATE, recordId: 'b12' }, { ...DUPLICATE, recordId: 'b13' }]);
+      expect([result.duplicates, result.written]).toEqual([preview.duplicates, 12]);
     });
 
     it('a number whose write failed is free for the next record that has it', async () => {
@@ -381,9 +383,12 @@ describe('[ADR-0117] the company of old records', () => {
   });
 
   it('fills more records than one batch holds', async () => {
-    for (let i = 0; i < 1201; i += 1) old('account', `a${String(i).padStart(5, '0')}`, { owner_id: i % 3 ? 'zhang' : 'chen' });
-    expect(counts(await run(true))).toEqual([['org_1', 'account', { east: 800, south: 401 }, 0]]);
+    for (let i = 0; i < 12; i += 1) old('account', `a${String(i).padStart(2, '0')}`, { owner_id: i % 3 ? 'zhang' : 'chen' });
+    expect(counts(await runInFives(true))).toEqual([['org_1', 'account', { east: 8, south: 4 }, 0]]);
     expect(Object.values(marksOf('account')).filter((mark) => mark === null)).toEqual([]);
+    // It did cross the border, twice: the second page starts after the fifth record, the third after the tenth.
+    const starts = d.reads.filter(({ object }) => object === 'account').map(({ where }) => /"\$gt":"(\w+)"/.exec(JSON.stringify(where))?.[1]);
+    expect(starts.filter((start) => start !== undefined)).toEqual(['a04', 'a09']);
   });
 
   describe('objects that name each other', () => {

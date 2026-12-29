@@ -131,6 +131,18 @@ function refuseUnreadKeysBody(deps: DomainHandlerDeps, body: unknown): HttpDispa
 }
 
 /**
+ * [#46607] The answer to a key name that holds a NUL character, which PostgreSQL
+ * cannot store: its refusal is the caller's to fix, and is told in this door's
+ * own words. `undefined` for any other failure of the insert.
+ */
+function refusedNulName(deps: DomainHandlerDeps, name: string, error: unknown): HttpDispatcherResult | undefined {
+    if (!name.includes('\u0000') || (error as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED') return undefined;
+    const message = 'name holds the NUL character (U+0000), which the database cannot store. Remove it.';
+    const refusal = validationFailure(`${message} Nothing was created.`, [{ field: 'name', code: 'invalid_format', message }]);
+    return { handled: true, response: deps.error(refusal.message, VALIDATION_FAILED_STATUS, validationFailureDetails(refusal)) };
+}
+
+/**
  * The refusal a principal not admitted by a signed-in session receives. It
  * names the remedy (sign in, then create the key) and nothing about the
  * credential presented.
@@ -426,9 +438,14 @@ export async function handleKeysRequest(
     if (activeOrganizationId) row.active_organization_id = activeOrganizationId;
 
     let inserted: any;
+    let refused: HttpDispatcherResult | undefined;
     try {
-        inserted = await ql.insert('sys_api_key', row, { context: { isSystem: true } });
+        inserted = await Promise.resolve(ql.insert('sys_api_key', row, { context: { isSystem: true } })).catch((error: unknown) => {
+            refused = refusedNulName(deps, name, error);
+            throw error;
+        });
     } catch {
+        if (refused) return refused;
         // Never surface the underlying error (could echo row contents).
         //
         // [#12981] This catch is silent BY DESIGN and it is NOT a durability

@@ -27,7 +27,9 @@ corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a
 sample data, storyboard and on-screen labels (`shorts.json`, `shorts-en.json`). `excel-import` uploads
 `trade-show-leads.xlsx` or `trade-show-leads-en.xlsx`, whose fourth line lacks its company on purpose.
 
-The films are not committed.
+The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs film <film.mp4>` prints
+a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from;
+`upload.mjs get <name> <dir>` brings that back.
 
 ## What the command does
 

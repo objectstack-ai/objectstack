@@ -623,6 +623,7 @@ pinBothDoors({
             name: 'qa_deal', label, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields },
         });
         const lines = { type: 'summary', label: 'Lines', summaryOperations: { object: 'qa_deal_line', function: 'count', relationshipField: 'deal' } };
+        h.engine.registry.registerItem('object', { name: 'qa_deal_line', fields: { deal: { type: 'lookup', reference: 'qa_deal' } } });
         await seedLoose(h, 'object', 'qa_deal', deal({}));
         await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({ lines }) });
         // v2 drops the field (a destructive change, so `force`).

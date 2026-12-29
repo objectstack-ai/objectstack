@@ -33,6 +33,7 @@
   "Dimensions": {"locales":["fr"],"reason":"French spells the word this way"},
   "Division": {"locales":["fr"],"reason":"French spells the word this way"},
   "Documentation": {"locales":["fr"],"reason":"French spells the word this way"},
+  "Downloads": {"locales":["de","pt-BR"],"reason":"German and Brazilian Portuguese spell the word this way"},
   "Drilldown": {"locales":["de"],"reason":"the loanword German uses"},
   "Element": {"locales":["de"],"reason":"German spells the word this way"},
   "Emoji": {"locales":["de","es-ES","fr","pt-BR"],"reason":"the loanword German uses; the loanword French uses; the loanword Spanish uses; the loanword Brazilian Portuguese uses"},

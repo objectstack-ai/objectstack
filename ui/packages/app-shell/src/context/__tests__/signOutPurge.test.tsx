@@ -6,13 +6,15 @@
  * (objectstack#36110, maintainer ruling on objectstack#35955 point 1). The keys
  * an earlier Console wrote list state under go at every sign-out.
  *
- * Both kept families are written here by their REAL writers and removed (or
+ * The kept families are written here by their REAL writers and removed (or
  * not) by the real `AuthProvider` (`@object-ui/auth`):
  *
  *  - `list-layout:USER:OBJECT` by `useObjectListLayout` (objectstack#35955):
  *    tab order, column widths, row height;
  *  - `grid-columns-OBJECT[-VIEW]` by `ObjectGrid` (`@object-ui/plugin-grid`):
- *    its own browser copy of column widths and order.
+ *    its own browser copy of column widths and order;
+ *  - `grid-columns-PARENT-lines:CHILD.FK` by the line grid's column chooser
+ *    (`@object-ui/fields`): the columns a person switched on.
  *
  * `@object-ui/auth` depends on neither package, so its purge spells both
  * prefixes out, and keeps an entry only while its value holds layout and
@@ -39,7 +41,7 @@ import {
   type AuthContextValue,
 } from '@object-ui/auth';
 import { ROW_HEIGHT_TO_DENSITY_MODE, type RowHeight } from '@object-ui/core';
-import { registerAllFields } from '@object-ui/fields';
+import { LineItemsField, preloadGridField, registerAllFields } from '@object-ui/fields';
 import { LOCALE_SEED_STORAGE_KEY, LOCALE_STORAGE_KEY } from '@object-ui/i18n';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { ActionProvider } from '@object-ui/react';
@@ -362,6 +364,42 @@ describe("sign-out keeps the grid's own column widths and order for the same per
     await signInAgainAs(BOB);
 
     await waitFor(() => expect(localStorage.getItem(GRID_KEY)).toBeNull());
+  });
+});
+
+describe("sign-out keeps the columns switched on in a document's lines for the same person (objectstack#46578)", () => {
+  const LINES_KEY = 'grid-columns-invoice-lines:invoice_line.invoice';
+
+  /** Switch a column on through the grid's real chooser. */
+  async function switchBinOn() {
+    await preloadGridField();
+    const grid = render(
+      <LineItemsField
+        value={[{ id: 'l1', item: 'Bolt' }]}
+        onChange={() => {}}
+        linesOf={{ parentObject: 'invoice', childObject: 'invoice_line', relationshipField: 'invoice' }}
+        field={{ name: 'lines', type: 'grid', columns: [{ name: 'item', label: 'Item' }, { name: 'bin', label: 'Bin', defaultHidden: true }] } as never}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('line-items-columns'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bin' }));
+    expect(localStorage.getItem(LINES_KEY)).toContain('bin');
+    grid.unmount();
+    return localStorage.getItem(LINES_KEY);
+  }
+
+  it('signOut() keeps the entry, and a different person signing in clears it', async () => {
+    const client = authClient();
+    await signIn(client);
+    const written = await switchBinOn();
+    await act(async () => {
+      await auth().signOut();
+    });
+    await committedFor(null);
+    expect(localStorage.getItem(LINES_KEY)).toBe(written);
+
+    await signInAgainAs(BOB);
+    await waitFor(() => expect(localStorage.getItem(LINES_KEY)).toBeNull());
   });
 });
 

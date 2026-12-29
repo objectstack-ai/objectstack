@@ -44,8 +44,8 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         [NOTIFICATION_PREFERENCE_TABLE]: `CREATE UNIQUE INDEX ${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME} ON sys_notification_preference (organization_id, user_id, topic, channel)`,
     };
     const createTables = () => {
-        db.exec('CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)');
-        db.exec('CREATE TABLE sys_notification_preference (id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, topic TEXT, channel TEXT)');
+        db.exec('CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)');
+        db.exec('CREATE TABLE sys_notification_preference (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT, topic TEXT, channel TEXT)');
         db.exec('CREATE TABLE sys_metadata_activation (id TEXT PRIMARY KEY, metadata_type TEXT, package_id TEXT, name TEXT)');
         db.exec('CREATE TABLE sys_user_position (id TEXT PRIMARY KEY, user_id TEXT, position TEXT, business_unit_id TEXT, organization_id TEXT)');
         for (const sql of Object.values(declared)) db.exec(sql);
@@ -250,6 +250,16 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(standing.verdict).toBe('unreadable');
         expect(standing.detail).toContain('no such column: v');
         expect(standing.detail).not.toContain(SENTINEL);
+
+        // Whether the organization column takes NULL, which MySQL is asked on its own.
+        const refusingForm = async (sql: string) => {
+            if (sql.includes('is_nullable')) throw fault;
+            return [{ present: 1, version: '8.0.46' }];
+        };
+        const setting = await readRuntimeIndexStanding(refusingForm, SYS_SETTING_TABLE, 'mysql2');
+        expect(setting.verdict).toBe('unreadable');
+        expect(setting.detail).toContain('no such column: v');
+        expect(setting.detail).not.toContain(SENTINEL);
     });
 
     it('readRuntimeIndexStanding: the declared index of the same name is `missing`, and an absent table costs no refused statement', async () => {

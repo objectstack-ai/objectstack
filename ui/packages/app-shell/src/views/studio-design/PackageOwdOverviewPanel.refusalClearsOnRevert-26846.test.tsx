@@ -9,6 +9,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { t } from '../metadata-admin/i18n';
 import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
@@ -18,8 +20,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const REFUSAL = 'object/crm_memo: a controlled_by_parent object needs exactly one required master_detail field';
 const CBP = t('engine.studio.settings.sharingControlledByParent', 'en-US');
-const PRIVATE = t('engine.studio.settings.sharingPrivate', 'en-US');
-const PUBLIC_READ = t('engine.studio.settings.sharingPublicRead', 'en-US');
+const PRIVATE = t('engine.studio.settings.whoOwner', 'en-US');
+const PUBLIC_READ = t('engine.studio.settings.whoEveryone', 'en-US');
 
 function makeClient() {
   const body = { name: 'crm_memo', label: 'Memo', sharingModel: 'private', fields: {} };

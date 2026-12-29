@@ -10,7 +10,8 @@ function silentLogger() {
 
 /**
  * Fake data engine answering `find('sys_notification_preference', { where })`
- * from an in-memory row list, filtered by the query's `topic` (and org).
+ * from an in-memory row list, filtered by the query's `topic`, alone or as
+ * `$or` alternatives (and org).
  */
 function fakeData(rows: any[] = [], opts: { throwOnFind?: boolean } = {}) {
     const queries: any[] = [];
@@ -21,9 +22,10 @@ function fakeData(rows: any[] = [], opts: { throwOnFind?: boolean } = {}) {
                 queries.push({ object, where: query?.where });
                 if (opts.throwOnFind) throw new Error('pref table locked');
                 const w = query?.where ?? {};
+                const topics = (w.$or ?? [w]).map((term: any) => term.topic);
                 return rows.filter(
                     (r) =>
-                        r.topic === w.topic &&
+                        topics.includes(r.topic) &&
                         (w.organization_id == null || r.organization_id === w.organization_id),
                 );
             },

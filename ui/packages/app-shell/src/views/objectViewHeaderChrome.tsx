@@ -14,6 +14,7 @@ import { ActionBarHostMenuContext, Button, Empty, EmptyTitle, EmptyDescription }
 import { Plus, Lock } from 'lucide-react';
 import type { ActionBarSchema, UIActionSchema } from '@object-ui/types';
 import type { useObjectTranslation } from '@object-ui/i18n';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import type { useObjectListFavorite } from '../layout/SidebarItemMenu.js';
 import { useObjectSettingsGate, useObjectSettingsPath } from '../layout/SidebarItemMenu.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
@@ -240,6 +241,7 @@ export function useObjectViewHeaderChrome({
     // objectui#12112 — the list area for a view the server refused: said as a
     // permission refusal, in the server's own sentence, which names the view.
     const refusedViewFace = viewAccess.refusal ? (
+        <RememberedPageFallback>
         <div className="flex h-full flex-col">
         {titleSwitcher && (
             <div className="flex h-10 shrink-0 items-center border-b px-4" data-testid="refused-view-bar">
@@ -256,6 +258,7 @@ export function useObjectViewHeaderChrome({
             </Empty>
         </div>
         </div>
+        </RememberedPageFallback>
     ) : null;
 
     return { showCreate, listFabClearance, createButton, importShown, foldedHeaderActions, phoneToolbar, refusedViewFace };

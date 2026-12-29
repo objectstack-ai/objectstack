@@ -74,6 +74,20 @@
  * migrate plan`'s drift contract untouched. Both overlay states are probed
  * there, because either can be blocked independently.
  *
+ * ## MySQL, which has no partial index (#46612)
+ *
+ * Handed the partial form, MySQL answered a parse error for every statement and
+ * kept the declared key, which does not know the row's state: a draft of an
+ * `email_template` in a second language collided with its published row, and
+ * publishing the whole package was refused with it. Rows of every other type
+ * escaped only because their NULL member makes that key NULL-distinct.
+ *
+ * MySQL 8.0.13 and later build the same key as one functional key part: the
+ * digest of the key parts for a row in the state, NULL for any other, which a
+ * UNIQUE index exempts ({@link buildMysqlDigestUniqueIndexSql}). A server with no
+ * functional key parts (MariaDB, MySQL before 8.0.13) is `unsupported`, from its
+ * version and with no refused statement, and keeps the index it has.
+ *
  * ## Why the fallback stays NON-unique
  *
  * On a dialect that cannot build the partial form the degradation target is a
@@ -138,12 +152,16 @@ import { operatorFacingErrorText } from '@objectstack/types';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 
 import {
+    buildMysqlDigestUniqueIndexSql,
     logProblem,
     probeThenReplaceIndex,
+    quoteMysqlIdentifier,
+    reportRetiredShadowColumn,
     type IndexExec,
     type IndexMigrationLogger,
     type PartialIndexStatus,
 } from './partial-index-probe.js';
+import { catalogFamilyOf, readIndexPresence } from './read-probe.js';
 
 /** The one table this migration touches. */
 export const OVERLAY_TABLE = 'sys_metadata';
@@ -212,14 +230,30 @@ export const OVERLAY_NULL_SENTINELS: Readonly<Record<string, string>> = {
  * ships, and the degradation messages can never describe different keys.
  */
 export function overlayIndexKeyParts(): string[] {
+    return keyPartsIn((column) => column);
+}
+
+function keyPartsIn(quote: (column: string) => string): string[] {
     return OVERLAY_INDEX_COLUMNS.map((column) => {
         const sentinel = OVERLAY_NULL_SENTINELS[column];
-        return sentinel === undefined ? column : `COALESCE(${column}, '${sentinel}')`;
+        return sentinel === undefined ? quote(column) : `COALESCE(${quote(column)}, '${sentinel}')`;
     });
 }
 
-/** `CREATE UNIQUE INDEX … WHERE state = '<state>'` under the given name. */
-export function buildOverlayIndexSql(indexName: string, state: OverlayIndexState): string {
+/**
+ * `CREATE UNIQUE INDEX … WHERE state = '<state>'` under the given name, or the
+ * same key and row scope in MySQL's spelling (module header) when `client`, the
+ * knex client name, is of the MySQL family.
+ */
+export function buildOverlayIndexSql(indexName: string, state: OverlayIndexState, client?: string): string {
+    if (catalogFamilyOf(client) === 'mysql') {
+        return buildMysqlDigestUniqueIndexSql(
+            indexName,
+            OVERLAY_TABLE,
+            keyPartsIn(quoteMysqlIdentifier),
+            `(${quoteMysqlIdentifier('state')} = '${state}')`,
+        );
+    }
     return (
         `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ` +
         `ON ${OVERLAY_TABLE} (${overlayIndexKeyParts().join(', ')}) ` +
@@ -232,11 +266,14 @@ export function buildOverlayIndexSql(indexName: string, state: OverlayIndexState
  *
  * Non-UNIQUE on purpose (see the module header) and created with
  * `IF NOT EXISTS` and no preceding drop, so on a name that already holds a
- * stronger index this statement is a no-op rather than a downgrade.
+ * stronger index this statement is a no-op rather than a downgrade. MySQL has no
+ * `IF NOT EXISTS` here, so there {@link ensureOverlayFallbackIndex} reads the
+ * catalog first.
  */
-export function buildOverlayFallbackIndexSql(indexName: string): string {
+export function buildOverlayFallbackIndexSql(indexName: string, client?: string): string {
+    const ifNotExists = catalogFamilyOf(client) === 'mysql' ? '' : 'IF NOT EXISTS ';
     return (
-        `CREATE INDEX IF NOT EXISTS ${indexName} ` +
+        `CREATE INDEX ${ifNotExists}${indexName} ` +
         `ON ${OVERLAY_TABLE} (${OVERLAY_INDEX_COLUMNS.join(', ')})`
     );
 }
@@ -333,6 +370,22 @@ export interface EnsureOverlayIndexResult {
     fallback: OverlayFallbackOutcome;
 }
 
+/** Ensure the lookup index of a dialect that cannot build the UNIQUE one, never over an index that stands. */
+async function ensureOverlayFallbackIndex(exec: IndexExec, indexName: string, client?: string): Promise<OverlayFallbackOutcome> {
+    if (catalogFamilyOf(client) === 'mysql') {
+        const presence = await readIndexPresence(exec, { table: OVERLAY_TABLE, index: indexName, client });
+        if (presence === 'present') return 'ensured';
+        if (presence === 'unknown') return 'refused';
+    }
+    try {
+        await exec(buildOverlayFallbackIndexSql(indexName, client));
+        return 'ensured';
+    } catch {
+        // Reported by the caller rather than swallowed.
+        return 'refused';
+    }
+}
+
 /**
  * Bring ONE overlay index (`active` or `draft`) to its partial-UNIQUE form
  * without ever leaving `sys_metadata` less protected than it was.
@@ -352,7 +405,7 @@ export async function ensureOverlayStateIndex(
     const outcome = await probeThenReplaceIndex(exec, {
         indexName,
         probeIndexName: OVERLAY_PROBE_INDEX_NAMES[state],
-        buildSql: (name) => buildOverlayIndexSql(name, state),
+        buildSql: (name, client) => buildOverlayIndexSql(name, state, client),
         // The table and the dialect select PostgreSQL's drop and read-back.
         // There the declared `…_active` name is held by a UNIQUE CONSTRAINT
         // (knex's `table.unique()`), which `DROP INDEX` cannot remove (2BP01);
@@ -364,7 +417,11 @@ export async function ensureOverlayStateIndex(
         client: opts.client,
     });
 
-    if (outcome.status === 'created') return { status: 'created', fallback: 'not-attempted' };
+    if (outcome.status === 'created') {
+        // An index 17.x built is keyed on a hash-shadow column, which goes with it.
+        reportRetiredShadowColumn(logger, OVERLAY_TABLE, outcome.retiredShadowColumn);
+        return { status: 'created', fallback: 'not-attempted' };
+    }
 
     const detail = outcome.detail ?? '';
 
@@ -385,17 +442,8 @@ export async function ensureOverlayStateIndex(
     // The probe failed, so nothing was dropped: whatever index held this name
     // is exactly as it was. On a dialect that cannot build the partial form,
     // still offer the composite LOOKUP index — additively, never replacing.
-    let fallback: OverlayFallbackOutcome = 'not-attempted';
-    if (outcome.status === 'unsupported') {
-        try {
-            await exec(buildOverlayFallbackIndexSql(indexName));
-            fallback = 'ensured';
-        } catch {
-            // Expected on MySQL proper, which has no `CREATE INDEX IF NOT
-            // EXISTS` either. Reported below rather than swallowed.
-            fallback = 'refused';
-        }
-    }
+    const fallback: OverlayFallbackOutcome =
+        outcome.status === 'unsupported' ? await ensureOverlayFallbackIndex(exec, indexName, opts.client) : 'not-attempted';
 
     reportDegradation(state, outcome.status, detail, fallback, logger);
     return { status: outcome.status, detail, fallback };
@@ -453,8 +501,7 @@ function reportDegradation(
                   `degradation target — deliberately NOT UNIQUE, because one ACTIVE and one DRAFT row ` +
                   `for the same key legitimately coexist on this table and an unrestricted UNIQUE would ` +
                   `reject legal data.`
-                : `The plain-composite degradation target could not be created either (this dialect has ` +
-                  `no "CREATE INDEX IF NOT EXISTS"), so no index was added.`;
+                : `The plain-composite degradation target could not be created either, so no index was added.`;
         logProblem(
             logger,
             `[metadata-protocol] this database cannot build the overlay-uniqueness index — ` +
@@ -465,9 +512,9 @@ function reportDegradation(
             `— getMetaItem then has no defined answer for which row wins — and any unrestricted UNIQUE ` +
             `that remains additionally rejects the legal ACTIVE+DRAFT pair. The system keeps looking ` +
             `healthy either way. Whatever index already carried this name is left exactly as it was, ` +
-            `never replaced by something weaker. ${fallbackNote} MySQL/MariaDB has no partial indexes, ` +
-            `so there is no in-dialect fix: run this platform on SQLite/PostgreSQL for the guarantee, ` +
-            `and meanwhile watch for duplicates with: ${duplicateQuery}`,
+            `never replaced by something weaker. ${fallbackNote} MySQL builds this index from 8.0.13 on, and ` +
+            `MariaDB does not at any version: run this platform on MySQL 8.0.13+, SQLite or PostgreSQL for ` +
+            `the guarantee, and meanwhile watch for duplicates with: ${duplicateQuery}`,
             detail,
         );
         return;

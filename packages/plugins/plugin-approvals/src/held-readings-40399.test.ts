@@ -205,6 +205,24 @@ describe('#45266 the names of the prior values read at a send-back', () => {
   });
 });
 
+// The people a step keeps from approving, by the field of the record that names them.
+describe('#46497 the people an approval step keeps out', () => {
+  const held = { prior_values: PRIOR, opening_reading: OPENING, excluded_users: { credit_limit: ['u_eng'], discount: ['u_eng2'] } };
+
+  it('are no member of a served request', () => {
+    expect(JSON.stringify(rowFromRequest(stored(held)))).not.toContain('u_eng');
+  });
+
+  it('leave the raw column with the field that names them, for a reader who may not read it', async () => {
+    const row: any = stored(held);
+    await redactRowsInPlace([row], visibility(READABLE), asUser('u1'));
+    expect(JSON.parse(row.prior_values_json).excluded_users).toEqual({ discount: ['u_eng2'] });
+    const whole: any = stored(held);
+    await redactRowsInPlace([whole], visibility(Object.keys(OPENING)), asUser('u1'));
+    expect(JSON.parse(whole.prior_values_json).excluded_users).toEqual(held.excluded_users);
+  });
+});
+
 describe('#40399 served as the snapshot is — the generic data door', () => {
   const column = () => ({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK });
 

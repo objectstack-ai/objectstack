@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-timeline",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Timeline component plugin for ObjectUI",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-timeline",
   "repository": {
@@ -87,6 +87,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

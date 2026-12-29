@@ -184,7 +184,7 @@ export const SystemFieldName = {
   UPDATED_AT: 'updated_at',
   /** User who last modified the record (lookup to user). INJECTED (audit provenance). */
   UPDATED_BY: 'updated_by',
-  /** Record owner (lookup to user). INJECTED unless `ownership: 'business_unit' | 'org' | 'none'`. */
+  /** Record owner (lookup to user). INJECTED unless `ownership: 'org' | 'none'`. */
   OWNER_ID: 'owner_id',
   /**
    * The business unit a record belongs to: a name kept for an APPLICATION's own
@@ -214,8 +214,8 @@ export const SystemFieldName = {
    * (`packages/objectql/src/owning-company-stamp.ts`); a caller may name it on
    * a create and never on an update, and it is on the public-form denylist with
    * the other anchors. The record scope `company`, a `sharingModel` that says
-   * "own company", and a row rule or a sharing rule whose condition names the
-   * column decide access by it.
+   * "own company", a sharing rule with `sharedWith.withinRecordCompany`, and a
+   * row rule or a sharing rule whose condition names the column decide access by it.
    */
   OWNING_COMPANY_ID: 'owning_company_id',
   /**

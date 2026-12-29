@@ -10,6 +10,10 @@
  * `/organization/invite-member` go through the manager's request handling; the
  * two administrator doors through the plugin's own mounts, where only the
  * platform-admin gate's session read is a stand-in.
+ *
+ * [#46658] A team whose name its organization already uses is refused here too:
+ * better-auth never looks for one, so a create sent alone and a rename meet
+ * the store's refusal as well.
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +28,7 @@ import type { PluginContext } from '@objectstack/core';
 import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
-import { duplicateVerdict, RESTATED_VENDOR_VERDICTS } from './create-recorded-first.js';
+import { duplicateVerdict, RESTATED_VENDOR_VERDICTS, TEAM_NAME_TAKEN, teamWriteUnlessNameTaken } from './create-recorded-first.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
 
 const BASE = 'http://localhost:3000';
@@ -244,6 +248,89 @@ describe('creates that arrive together: one is recorded, the others hear what th
   });
 });
 
+describe('a team name its organization already uses', () => {
+  const REFUSED = { status: 400, code: 'TEAM_ALREADY_EXISTS', body: { code: 'TEAM_ALREADY_EXISTS', message: TEAM_NAME_TAKEN.message } };
+  const twoTeams = async () => {
+    const deployed = await deployment();
+    const create = (name: string, organizationId = ORG) => deployed.asOwner('/organization/create-team', { name, organizationId });
+    const [sales, support] = [await create('Sales'), await create('Support')];
+    expect([sales.status, support.status]).toEqual([200, 200]);
+    const rename = (teamId: string, data: Record<string, unknown>) => deployed.asOwner('/organization/update-team', { teamId, data });
+    const names = async () => (await deployed.rows('sys_team', { organization_id: ORG })).map((team) => team.name).sort();
+    return { ...deployed, create, rename, names, sales: sales.body, support: support.body };
+  };
+
+  it('is refused on a create, and nothing is stored', async () => {
+    const { create, names } = await twoTeams();
+    const before = await names();
+    expect(await create('Sales')).toEqual(REFUSED);
+    expect(await names()).toEqual(before);
+  });
+
+  it('is refused on a rename, and the team keeps its name; its own name is no obstacle', async () => {
+    const { rename, names, support } = await twoTeams();
+    const before = await names();
+    expect(await rename(support.id, { name: 'Sales' })).toEqual(REFUSED);
+    expect(await names()).toEqual(before);
+    expect((await rename(support.id, { name: 'Support' })).status).toBe(200);
+    expect(await rename(support.id, { name: 'Service' })).toMatchObject({ status: 200, body: { name: 'Service' } });
+  });
+
+  it('is free in another organization', async () => {
+    const { asOwner, create } = await twoTeams();
+    const other = await asOwner('/organization/create', { name: 'Other', slug: 'other' });
+    expect(other.status).toBe(200);
+    expect((await create('Sales', other.body.id)).status).toBe(200);
+  });
+
+  it('is given to one of several creates sent together', async () => {
+    const { create, names } = await twoTeams();
+    await oneRecorded(() => create('Twin'), 'TEAM_ALREADY_EXISTS');
+    expect((await names()).filter((name) => name === 'Twin')).toHaveLength(1);
+  });
+
+  it('a duplicate a hook ran into on another table is not told as a taken name', async () => {
+    const { engine, create, rename, rows, support } = await twoTeams();
+    const again = async () => {
+      const [member] = await rows('sys_member', { organization_id: ORG });
+      await engine.insert('sys_member', { organization_id: ORG, user_id: member.user_id, role: 'member', created_at: new Date() }, SYSTEM);
+    };
+    engine.registerHook('afterInsert', again, { object: 'sys_team' });
+    engine.registerHook('afterUpdate', again, { object: 'sys_team' });
+    for (const answer of [await create('Fresh'), await rename(support.id, { name: 'Fresh too' })]) {
+      expect(answer.status).toBe(500);
+      expect(answer.code).not.toBe('TEAM_ALREADY_EXISTS');
+    }
+  });
+
+  describe('which refusals of a team row are this one', () => {
+    const row = { id: 't1', name: 'Sales', organization_id: ORG };
+    const duplicate = (object: string, field?: string) => Object.assign(new Error('Duplicate'), { code: 'DUPLICATE_RECORD', status: 409, object, field });
+    const taken = { body: { code: 'TEAM_ALREADY_EXISTS' } };
+    const refusedWith = (error: unknown, holders: Array<{ id: string }>, objectName = 'sys_team') =>
+      teamWriteUnlessNameTaken({ find: async () => holders }, objectName, row, async () => { throw error; });
+
+    it('the name, by column, or with no column named (MySQL) when another team holds it', async () => {
+      await expect(refusedWith(duplicate('sys_team', 'name'), [])).rejects.toMatchObject(taken);
+      await expect(refusedWith(duplicate('sys_team'), [{ id: 't2' }])).rejects.toMatchObject(taken);
+    });
+
+    it.each([
+      ['another column', duplicate('sys_team', 'id'), [{ id: 't2' }]],
+      ['no column named, and no other team holds the name', duplicate('sys_team'), [{ id: 't1' }]],
+      ['another table', duplicate('sys_member', 'name'), [{ id: 't2' }]],
+      ['another failure', new Error('the database went away'), [{ id: 't2' }]],
+    ])('not %s', async (_name, error, holders) => {
+      await expect(refusedWith(error, holders)).rejects.toBe(error);
+    });
+
+    it('not a row of another table', async () => {
+      const error = duplicate('sys_team', 'name');
+      await expect(refusedWith(error, [], 'sys_member')).rejects.toBe(error);
+    });
+  });
+});
+
 describe('which refused duplicates are a verdict', () => {
   const duplicate = (object: string, field?: string) => Object.assign(new Error('Duplicate'), { code: 'DUPLICATE_RECORD', status: 409, object, field });
 
@@ -266,5 +353,9 @@ describe('the restated verdicts are better-auth\'s own', () => {
     for (const { code, message } of RESTATED_VENDOR_VERDICTS) {
       expect({ code: vendor[code]?.code, message: vendor[code]?.message }, code).toEqual({ code, message });
     }
+  });
+
+  it('the refused team name carries the vendor\'s code, with a sentence of ours', () => {
+    expect(organization().$ERROR_CODES).toHaveProperty(TEAM_NAME_TAKEN.code);
   });
 });

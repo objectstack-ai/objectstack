@@ -3,7 +3,7 @@
   "version": "19.0.0",
   "description": "CLI tool to scaffold ObjectUI plugins",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "bin": {
     "create-plugin": "./dist/index.js"
   },
@@ -12,7 +12,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsup",

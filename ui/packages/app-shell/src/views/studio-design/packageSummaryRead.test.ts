@@ -85,6 +85,14 @@ describe('fetchPackageSummaries (objectstack#42688)', () => {
     expect(listed.get('app.acme.crm')?.admittedTypes).toBeUndefined();
   });
 
+  it('carries the types a syncable package syncs, in both shapes (objectstack#46783)', async () => {
+    const LEAVE = { manifest: { id: 'com.acme.leave' }, writable: true, syncedTypes: ['object', 'view'] };
+    fetchMock.mockImplementationOnce(async () => answer([CRM, LEAVE]));
+    const [entries, listed] = await Promise.all([fetchPackageSummaries(), fetchListedPackageSummaries()]);
+    expect(entries.map((p) => p.syncedTypes)).toEqual([undefined, ['object', 'view']]);
+    expect(listed.get('com.acme.leave')?.syncedTypes).toEqual(['object', 'view']);
+  });
+
   it('an entry carries what the row declares: its source, its enabled state and its dependencies (objectstack#44850)', async () => {
     fetchMock.mockImplementationOnce(async () =>
       answer([{

@@ -17,6 +17,7 @@
  * a set the package suggests that lets its holders read the object.
  */
 
+import { isOwdModel, type OwdModel } from '../owd-sharing.js';
 import { accessLabelOf, isSuggested, orderAccessItems } from './studioAccessModel.js';
 import type { StudioAccessItem } from './useStudioAccessSets.js';
 
@@ -25,9 +26,8 @@ export interface StudioAccessOverviewAnswer {
   objects: ReadonlyArray<{ object: string; positions: readonly string[] }>;
 }
 
-/** The record-sharing defaults the overview names, in the mockup's order. */
-export const STUDIO_OVERVIEW_SHARING_MODELS = ['private', 'public_read', 'public_read_write', 'controlled_by_parent'] as const;
-export type StudioOverviewSharingModel = (typeof STUDIO_OVERVIEW_SHARING_MODELS)[number];
+/** The record-sharing defaults the overview names. */
+export type StudioOverviewSharingModel = OwdModel;
 
 export interface StudioAccessOverviewRow {
   object: string;
@@ -45,7 +45,7 @@ export interface StudioAccessOverviewRow {
 /** An object's declared default sharing, as {@link StudioAccessOverviewRow.sharingModel}. */
 export function sharingModelOf(body: Record<string, unknown>): StudioOverviewSharingModel {
   const raw = body.sharingModel;
-  return (STUDIO_OVERVIEW_SHARING_MODELS as readonly unknown[]).includes(raw) ? (raw as StudioOverviewSharingModel) : 'private';
+  return isOwdModel(raw) ? raw : 'private';
 }
 
 /** Whether a set's definition lets its holders read `object`. */

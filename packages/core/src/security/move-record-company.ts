@@ -21,10 +21,13 @@
  * owner means nothing, while its company does.
  *
  * ⛔ The company is a fact about the record. The record scope `company`, a default
- * visibility that says "own company", and a row rule or a sharing rule whose
- * condition names the column decide access by it, so a move can change who reaches
- * the record. Nothing here allows or refuses by the company a record is in: the
- * write path's own judges do.
+ * visibility that says "own company", a sharing rule that shares within the
+ * record's company (`sharedWith.withinRecordCompany`, plugin-sharing), and a row
+ * rule or a sharing rule whose condition names the column decide access by it, so a
+ * move can change who reaches the record: the people of such a rule in the former
+ * company lose it, those in the new one get it. An approval addressed to a position
+ * goes by it as well (plugin-approvals). Nothing here allows or refuses by the
+ * company a record is in: the write path's own judges do.
  *
  * ## The target
  *

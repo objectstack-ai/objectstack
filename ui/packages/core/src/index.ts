@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -178,6 +178,7 @@ export {
   normalizeSortEntries,
   convertSortToQueryParams,
 } from './utils/sort-query.js';
+export * from './utils/line-order.js';
 export * from './utils/resolve-view-id.js';
 // The list view `gantt` block's flat spelling, one copy below both lowerings
 // (`plugin-list`'s `ListView`, `plugin-view`'s `ObjectView`), objectui#13458.

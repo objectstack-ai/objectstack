@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 80 — spawns the real producer once per single-cause fixture: three in-process boots of the real stack (the fixture app and the negative and attribution controls under parentWriteReachSecurity, and one without it), each running the family's proofs once; slowest CI reading 63.34 s (run 40200279306, refresh PR #25960's window (hourly runs 40200279306 to 40272142430)) x 1.25, rounded up; read before this file paid its first boot at module scope
+// test-budget: 80 — spawns the real producer once per single-cause fixture: four in-process boots of the real stack (the fixture app, the negative and attribution controls, and two of those behind an organization wall under parentWriteReachSecurity, and one without it), each running the family's proofs once; slowest CI reading 63.34 s (run 40200279306, refresh PR #25960's window (hourly runs 40200279306 to 40272142430)) x 1.25, rounded up; read before this file paid its first boot at module scope
 //
 // The parent-derived write reach family — what it reads from the metadata,
 // what it proves on a real stack, and the controls that keep its green honest:
@@ -838,6 +838,70 @@ describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () =
       }
     }
     expect(r.reaches.flatMap((x) => x.probes).some((p) => p.outcome === 'contradicted')).toBe(false);
+  });
+});
+
+describe('runParentWriteReachProofs — behind an organization wall with invite-only membership', () => {
+  const POLICY_ENV = 'OS_AUTH_MEMBERSHIP_POLICY';
+  const policyBefore = process.env[POLICY_ENV];
+  const SYS = { context: { isSystem: true } };
+  // Two details of the controls above, in one app: `pwc_signed` without its
+  // hooks is sound, and `pwc_frozen_line` is the planted contradiction (its
+  // master refuses every edit, and nothing stops a write of the line).
+  const kept = ['pwc_account', 'pwc_signed', 'pwc_frozen', 'pwc_frozen_line'];
+  const app = defineStack({
+    ...controlSource,
+    objects: controlSource.objects.filter((o) => kept.includes(o.name)),
+    hooks: controlSource.hooks.filter((h) => h.object === 'pwc_frozen'),
+  } as never) as unknown as typeof controlSource;
+  let stack: VerifyStack;
+  let organizationId: string;
+  let report: ParentWriteReachReport;
+  let fixtureOrganizations: unknown[];
+  let members: Array<Record<string, unknown>>;
+
+  beforeAll(async () => {
+    process.env[POLICY_ENV] = 'invite-only';
+    stack = await bootStack(app as never, { multiTenant: 'posture-only', security: parentWriteReachSecurity(app) });
+    // The stand-in wall bootstraps no organization: the admin makes one.
+    const created = await stack.apiAs(await stack.signIn(), 'POST', '/auth/organization/create', { name: 'Pwc', slug: 'pwc' });
+    expect(created.status, await created.clone().text()).toBeLessThan(300);
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    organizationId = String((await ql.find('sys_organization', { where: { slug: 'pwc' } }, SYS))[0].id);
+    report = await runParentWriteReachProofs(stack, app);
+    fixtureOrganizations = [
+      ...(await stack.rows('pwc_account')), ...(await stack.rows('pwc_frozen')), ...(await stack.rows('pwc_frozen_line')),
+    ].map((r) => r.organization_id);
+    const users = await ql.find('sys_user', { where: { email: { $contains: 'verify-parent-write' } } }, SYS);
+    members = await ql.find('sys_member', { where: { user_id: { $in: users.map((u: { id: string }) => u.id) } } }, SYS);
+  }, BOOT_TIMEOUT + RUN_TIMEOUT);
+
+  afterAll(async () => {
+    await stack?.stop();
+    if (policyBefore === undefined) delete process.env[POLICY_ENV];
+    else process.env[POLICY_ENV] = policyBefore;
+  });
+
+  it("runs every persona as a member of the admin's organization, over fixtures that organization owns", () => {
+    expect(stack.tenancy()).toMatchObject({ posture: 'isolated', degraded: false });
+    expect(report.personas.map((p) => `${p.name} ${p.status}`), formatParentWriteReachReport(report)).toEqual(VERIFIERS.map((v) => `${v} run`));
+    // The three verifier personas and the family's owner.
+    expect(members.map((m) => [m.organization_id, m.role])).toEqual(Array.from({ length: 4 }, () => [organizationId, 'member']));
+    expect(fixtureOrganizations.length).toBeGreaterThan(0);
+    expect(new Set(fixtureOrganizations)).toEqual(new Set([organizationId]));
+  });
+
+  it('proves a sound detail', () => {
+    expect(resultFor(report, 'pwc_signed').status, formatParentWriteReachReport(report)).toBe('proven');
+    for (const masters of ['other', 'own'] as const) {
+      expect(shape(report, 'pwc_signed', 'master-all-records', masters)).toEqual(ALL_ALLOWED);
+      expect(shape(report, 'pwc_signed', 'detail-only', masters)).toEqual(ALL_REFUSED);
+    }
+  });
+
+  it('NEGATIVE CONTROL: still reports a detail admitted under a master whose edit is refused, and counts it alone', () => {
+    expect(resultFor(report, 'pwc_frozen_line').status, formatParentWriteReachReport(report)).toBe('contradicted');
+    expect(report.summary).toMatchObject({ proven: 1, contradicted: 1, failed: 0, hardFailures: 1 });
   });
 });
 

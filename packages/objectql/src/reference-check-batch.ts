@@ -40,12 +40,8 @@
  *  - An id that is not a string, and a target only one id is named of: the
  *    single question is as cheap, and is remembered.
  *
- * ## A question asked on the write's behalf
- *
- * The check asks for the master that governs a row inside `askedByAWrite`
- * (`@objectstack/core`), which decides what the read door answers. A question
- * asked inside it and one asked outside it are two questions here: noted, read
- * and remembered apart, each read in the scope it was asked in.
+ * The caller's read door is asked on the write's behalf (`askedByAWrite`,
+ * `@objectstack/core`), as the single question asks it.
  *
  * The answers live as long as the insert's validation loop, which writes
  * nothing, and belong to one caller context.
@@ -53,7 +49,7 @@
 
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { askedByAWrite, isAskedByAWrite } from '@objectstack/core';
+import { askedByAWrite } from '@objectstack/core';
 import { assertReferencesResolve, type ReferentialIntegrityHost } from './engine-referential-integrity.js';
 import { isFederatedObject } from './federated-object.js';
 
@@ -72,8 +68,6 @@ interface Asked {
   readonly target: string;
   readonly extraFields: readonly string[];
   readonly ids: Set<string>;
-  /** Asked on the write's behalf (module header). */
-  readonly onAWritesBehalf: boolean;
 }
 
 /** The engine reads a batch is answered with. */
@@ -114,10 +108,7 @@ export class BatchReferenceAnswers {
     const answers = new BatchReferenceAnswers();
     for (let i = 0; i < rows; i++) await collect(i, answers);
     answers.collecting = false;
-    for (const asked of answers.asked.values()) {
-      const read = () => answers.readBatches(reads, context, asked);
-      await (asked.onAWritesBehalf ? askedByAWrite(read) : read());
-    }
+    for (const asked of answers.asked.values()) await answers.readBatches(reads, context, asked);
     return answers;
   }
 
@@ -162,10 +153,9 @@ export class BatchReferenceAnswers {
   /** Note a question of the collecting pass. `null` refuses nothing. */
   private note(question: Question, target: string, id: unknown, extraFields: readonly string[]): null {
     if (typeof id !== 'string') return null;
-    const onAWritesBehalf = isAskedByAWrite();
-    const key = `${question}\u0000${target}\u0000${onAWritesBehalf}`;
+    const key = `${question}\u0000${target}`;
     let asked = this.asked.get(key);
-    if (!asked) this.asked.set(key, asked = { question, target, extraFields, ids: new Set(), onAWritesBehalf });
+    if (!asked) this.asked.set(key, asked = { question, target, extraFields, ids: new Set() });
     asked.ids.add(id);
     return null;
   }
@@ -181,7 +171,7 @@ export class BatchReferenceAnswers {
       const ids = [...asked.ids];
       for (let start = 0; start < ids.length; start += REFERENCE_BATCH_IDS) {
         const batch = ids.slice(start, start + REFERENCE_BATCH_IDS);
-        const readable = isCallerQuestion(asked.question) ? await reads.callerReads(object, batch, context) : new Set(batch);
+        const readable = isCallerQuestion(asked.question) ? await askedByAWrite(() => reads.callerReads(object, batch, context)) : new Set(batch);
         const existing = batch.filter((id) => readable.has(id));
         if (existing.length === 0) continue;
         const rows = await reads.find(object, { where: { id: { $in: existing } }, fields, context: reads.elevated(context) } as EngineQueryOptions);
@@ -207,5 +197,5 @@ export function resolveReferencesAnswered(
 }
 
 function keyOf(question: Question, target: string, id: unknown): string {
-  return `${isAskedByAWrite()}\u0000${question}\u0000${target}\u0000${typeof id}\u0000${String(id)}`;
+  return `${question}\u0000${target}\u0000${typeof id}\u0000${String(id)}`;
 }

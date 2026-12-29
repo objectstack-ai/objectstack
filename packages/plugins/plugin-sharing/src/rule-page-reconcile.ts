@@ -64,6 +64,12 @@ export interface DesiredRecipients {
   everyone: ReadonlySet<string> | null;
   /** The recipients of one matched row. */
   ofRow(row: Record<string, unknown>): ReadonlySet<string>;
+  /**
+   * [ADR-0117 D6] The columns of a matched row that {@link ofRow} reads, for a
+   * rule whose people were read and differ from record to record. Absent: a
+   * rule-wide kind reads no column, a `field` rule reads its own.
+   */
+  rowFields?: readonly string[];
 }
 
 /** The service seams the pass runs through. */
@@ -130,7 +136,7 @@ export async function reconcileRuleInPages(
   };
   const criteria = (rule.criteria ?? {}) as Record<string, unknown>;
   let desired = await port.desiredGrants();
-  const recordFields = desired.everyone ? ['id'] : ['id', rule.recipient_id];
+  const recordFields = ['id', ...(desired.rowFields ?? (desired.everyone ? [] : [rule.recipient_id]))];
   let records = port.records;
 
   /** The rows of the rule's object `filter` matches, page by page. */
@@ -155,9 +161,14 @@ export async function reconcileRuleInPages(
           for (const row of rows) matched.set(String(row.id), row);
         }
       }
-      const { everyone } = desired;
-      if (everyone && page.some((row) => matched.has(String(row.record_id)) && !everyone.has(String(row.recipient_id)))) {
-        desired = await port.desiredGrants();
+      // A `field` rule's people are on the row, which was just read.
+      if (desired.everyone || desired.rowFields) {
+        const { ofRow } = desired;
+        const unnamed = page.some((row) => {
+          const record = matched.get(String(row.record_id));
+          return record !== undefined && !ofRow(record).has(String(row.recipient_id));
+        });
+        if (unnamed) desired = await port.desiredGrants();
       }
       const reached = new Map([...matched].map(([id, row]) => [id, desired.ofRow(row)]));
       const withdrawn = new Set<string>();

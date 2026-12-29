@@ -251,7 +251,9 @@ sign-in form after it refused an account
 layout this browser keeps for its reader, so the same person signing back in
 finds their lists as they left them: column widths, row height and tab order
 (`list-layout:…`, written by `@object-ui/app-shell`) and the grid's own column
-widths and order (`grid-columns-…`, written by `@object-ui/plugin-grid`). These
+widths and order (`grid-columns-…`, written by `@object-ui/plugin-grid`), with
+the columns switched on in a document's line grid (the same prefix, written by
+`@object-ui/fields`). These
 are kept by prefix, and only while an entry holds that layout and nothing else
 (view ids, field names, widths, a row height); an entry holding anything more
 is removed like any other key. A different person signing in on that browser
@@ -608,4 +610,4 @@ function MyComponent() {
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

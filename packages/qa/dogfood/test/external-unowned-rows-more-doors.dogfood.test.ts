@@ -257,10 +257,13 @@ describe('an external member and a record without an owner: the doors that reach
   });
 
   it('a relationship path: analytics groups, and a formula through the lookup', async () => {
-    await expectRegions(async (who) => {
+    // Each person reads both of their requests; one whose item they may not read counts in a group that names no region.
+    const groups: Row = {};
+    for (const who of WHO) {
       const { data } = await served(who, 'POST', '/analytics/query', { cube: REQUEST, measures: ['count'], dimensions: ['item.region'] });
-      return data.rows.map((r: Row) => r['item.region']).filter(Boolean);
-    });
+      groups[who] = Object.fromEntries(data.rows.map((r: Row) => [r['item.region'], Number(r.count)]));
+    }
+    expect(groups).toEqual({ external: { '(restricted)': 2 }, ruled: { '(restricted)': 1, open: 1 }, member: { closed: 1, open: 1 } });
     await expectRegions(async (who) =>
       (await served(who, 'GET', `/data/${REQUEST}`)).records.map((r: Row) => r.item_region).filter(Boolean));
   });

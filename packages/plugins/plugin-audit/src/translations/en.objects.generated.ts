@@ -50,7 +50,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restore",
           identity_linked: "Identity Linked",
           identity_unlinked: "Identity Unlinked",
-          purge: "Delete from Recycle Bin"
+          purge: "Delete from Recycle Bin",
+          download: "Download"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Record",
         help: "ID of the affected record"
+      },
+      file_name: {
+        label: "File",
+        help: "Name of the file that was downloaded"
       },
       old_value: {
         label: "Old Value",
@@ -114,6 +119,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No record views recorded",
           message: "Record-view auditing is opt-in per object. Rows appear here once an object is added to the audit plugin's readAudit.objects list and someone opens one of its records."
+        }
+      },
+      downloads: {
+        label: "Downloads",
+        emptyState: {
+          title: "No downloads yet",
+          message: "A row appears here each time someone downloads a file. Opening a file to view it adds none."
         }
       },
       config_changes: {

@@ -20,13 +20,14 @@ import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
 import type { CrudHost } from './sql-driver-crud.js';
 import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
-import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
+import { optionOrderDirectiveOf, orderByKey } from './sql-driver-option-order.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 import { lockOutsideTransactionRefusal } from './sql-driver-skip-locked.js';
 
@@ -105,7 +106,7 @@ export function rowHoldFor(this: RowHoldHost, driver: Pick<SqlDriver, 'find' | '
 }
 
 /** What {@link readStatement} reads of the driver. */
-export type ReadStatementHost = Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind'>;
+export type ReadStatementHost = Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'isJsonColumn' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind'>;
 
 /** A read, ready to run. */
 export interface ReadStatement {
@@ -153,7 +154,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
   const optionOrder = optionOrderDirectiveOf(query);
   const orderColumns: InstantOrderKey[] = orderKeys.map((key) => ({
     field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
-    codes: optionOrder?.get(key.field),
+    codes: optionOrder?.get(key.field), storedJson: this.isJsonColumn(object, key.field),
   }));
   const instantColumns = await presentedInstantColumns(this, object, orderColumns, options);
   // [latest per group] One row per group, when the engine handed the window
@@ -170,7 +171,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
 
     // WHERE
     if (query.where) {
-      this.applyFilters(b, query.where, options);
+      this.applyFilters(b, query.where, forRecords(options));
       // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
       hintFixedReadLeafPlan(b, query.where);
     }
@@ -188,10 +189,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
       return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options, forPlan);
     }
     if (withOrderBy) {
-      for (const { column, codes, direction } of orderColumns) {
-        if (codes !== undefined) orderByDeclaredOption(b, column, codes, direction);
-        else b.orderBy(column, direction);
-      }
+      for (const key of orderColumns) orderByKey(b, key);
     }
     // PAGINATION
     if (this.isMssql) {

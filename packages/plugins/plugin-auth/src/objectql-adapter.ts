@@ -35,7 +35,7 @@ import {
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
-import { insertUnlessRecorded, type PendingInvitationReader } from './create-recorded-first.js';
+import { insertUnlessRecorded, teamWriteUnlessNameTaken, type RecordedFirstReader } from './create-recorded-first.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
@@ -646,10 +646,20 @@ function wireDependents(raw: unknown): Array<{ object: string; count?: number }>
 }
 
 /**
+ * [#46607] Is `err` the driver's refusal of a value it cannot compare, such as a
+ * token or a slug with a NUL character on PostgreSQL? It is answered in words of
+ * this adapter's own: a caller of these doors may not be signed in.
+ */
+function isUnreadableComparandRefusal(err: unknown): boolean {
+  const e = err as { code?: unknown; status?: unknown } | null | undefined;
+  return e?.code === 'INVALID_FILTER' && e.status === 400;
+}
+
+/**
  * Re-throw `err` as a better-auth `APIError` when it is an ObjectQL validation
- * failure (400), an engine policy refusal (403), a referential delete
- * restriction (409) or a declared engine read fault (503); otherwise re-throw
- * it verbatim. Always throws — the return type is `never`.
+ * failure (400), a value the database cannot compare (400), an engine policy
+ * refusal (403), a referential delete restriction (409) or a declared engine
+ * read fault (503); otherwise re-throw it verbatim. Always throws — the return type is `never`.
  */
 async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
   if (isObjectQLValidationError(err)) {
@@ -663,6 +673,10 @@ async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
       code: 'VALIDATION_FAILED',
       ...(Array.isArray(fields) ? { fields } : {}),
     });
+  }
+  if (isUnreadableComparandRefusal(err)) {
+    const { APIError } = await import('better-auth/api');
+    throw new APIError('BAD_REQUEST', { message: 'A value in this request cannot be looked up. Correct it and send the request again.', code: 'INVALID_FILTER' });
   }
   if (isEnginePolicyRefusal(err)) {
     const { APIError } = await import('better-auth/api');
@@ -706,8 +720,8 @@ async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
 
 /**
  * Wrap every function-valued method of a better-auth adapter so an ObjectQL
- * `ValidationError` (400), an engine policy refusal (403), a referential
- * delete restriction (409, #7724) or a declared engine read fault (503) thrown
+ * `ValidationError` (400), a value the database cannot compare (400), an engine
+ * policy refusal (403), a referential delete restriction (409, #7724) or a declared engine read fault (503) thrown
  * from the underlying engine surfaces as an `APIError` instead of an opaque 500. Non-function properties pass
  * through untouched, and every error that carries none of those signatures is
  * re-thrown verbatim.
@@ -1131,9 +1145,10 @@ export function createObjectQLAdapterFactory(
         // A reset link's row refused as a duplicate is a veto, not a 500
         // (`reset-request-duplicate-refusal.ts`).
         // An organization or invitation recorded since the vendor looked for one
-        // is the vendor's own refusal (`create-recorded-first.ts`).
+        // is the vendor's own refusal, and so is a team whose name is taken
+        // (`create-recorded-first.ts`).
         const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () =>
-          insertUnlessRecorded(dataEngine as unknown as PendingInvitationReader, objectName, row, () => dataEngine.insert(objectName, row))));
+          insertUnlessRecorded(dataEngine as unknown as RecordedFirstReader, objectName, row, () => dataEngine.insert(objectName, row))));
         if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
@@ -1278,10 +1293,17 @@ export function createObjectQLAdapterFactory(
         await endResetTokens(objectName, patch, [record]);
         // [#42235] A cause never outlives the ban it was written with: a
         // write of the ban state that names no cause clears it (`user-ban-write.ts`).
-        const result = await dataEngine.update(objectName, {
-          ...withBanCauseCleared(objectName, patch, record),
-          id: record.id,
-        });
+        // A team renamed to a name its organization already uses is refused
+        // as on a create (`create-recorded-first.ts`).
+        const result = await teamWriteUnlessNameTaken(
+          dataEngine as unknown as RecordedFirstReader,
+          objectName,
+          { ...record, ...patch, id: record.id },
+          () => dataEngine.update(objectName, {
+            ...withBanCauseCleared(objectName, patch, record),
+            id: record.id,
+          }),
+        );
         // [#16231] The payload carries the resolved `id` and no `where`, so
         // the engine dispatches `by-id` and answers the record or `null`. The
         // `number` limb of the declared union is the predicate path's affected

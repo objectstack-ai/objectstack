@@ -126,6 +126,7 @@ event, and this package writes the row.
 | `config_change` | `@objectstack/service-settings` | every successful settings write |
 | `import` | `@objectstack/plugin-auth` admin user import | one run-level row, with `record_id: null` |
 | `export` | the `audit` slot, called by the export door in `@objectstack/rest` | a data export that began reading, completed or failed: one run-level row, with `record_id: null` |
+| `download` | the `audit` slot, called by `@objectstack/service-storage` | a file downloaded, by a person, an API key or an AI tool: one row per download, with the file's name and the record that holds it. Opening a file to view it writes none, and neither does a refused download |
 | `dataset_query` | the `audit` slot, called by the analytics dataset door in `@objectstack/rest` | a query of a saved dataset the deployment opted in (`datasetQueryAudit.datasets`); nothing is recorded by default |
 | `action_invocation` | the `audit` slot, called by the action doors in `@objectstack/runtime` | a business action run over REST or MCP that reached its branch, whether it then succeeded or failed |
 | `package_uninstall` | the `audit` slot, called by the uninstall verb in `@objectstack/metadata-protocol` | a stored package uninstalled |
@@ -397,6 +398,7 @@ the standard object API or `services.data`, and through the shipped list views:
 | `writes_only` | `create` / `update` / `delete` / `restore` / `purge` |
 | `auth_events` | `login` / `logout` / `login_failed` / `account_locked` / `identity_linked` / `identity_unlinked` |
 | `record_views` | `read` — who opened which record |
+| `downloads` | `download` — who downloaded which file |
 | `config_changes` | `config_change` / `import` / `export` |
 | `all_events` | Everything, larger page size |
 

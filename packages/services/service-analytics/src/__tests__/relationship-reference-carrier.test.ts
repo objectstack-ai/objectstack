@@ -72,6 +72,6 @@ describe('analytics relationship resolver — an unreadable `reference` carrier'
     resolver('shop_order', 'broken');
     const messages = warn.mock.calls.map(args => String(args[0]));
     expect(messages.some(m => m.includes('shop_order.broken'))).toBe(true);
-    expect(messages.some(m => m.includes('Analytics.relationshipResolver'))).toBe(true);
+    expect(messages.some(m => m.includes('Analytics') && m.includes('referenceTargetOf'))).toBe(true);
   });
 });

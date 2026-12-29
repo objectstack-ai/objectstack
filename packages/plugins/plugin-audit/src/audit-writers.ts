@@ -61,6 +61,7 @@ import {
   redactStoredMetadataBody,
   STORED_METADATA_BODY_COLUMN,
   STORED_METADATA_TYPE_COLUMN,
+  OWN_READ_NAME_OBJECTS,
 } from '@objectstack/spec/kernel';
 // [#21207] The same rows' stored content-hash columns — defined beside the
 // at-rest rewrite that withholds the copies already written.
@@ -2245,6 +2246,12 @@ export function installAuditWriters(
    * as no title. Each of those ids keeps its stored value, per id, so one read
    * can title the ids the writer may read and leave the rest as ids. A system
    * write reads as the system, which is the scope it wrote in.
+   *
+   * One kind of target is titled for no writer, the system included: a table
+   * whose name is served by the table's own read alone (`OWN_READ_NAME_OBJECTS`,
+   * `@objectstack/spec/kernel`). A title written here is stored in another
+   * object's activity row and read under that object's rules, not the
+   * target's.
    */
   const resolveLookupTitles = async (
     writerApi: any,
@@ -2254,6 +2261,9 @@ export function installAuditWriters(
     const out = new Map<string, Map<string, string>>();
     for (const [objectName, idSet] of plan) {
       if (!servesSummaryTitleTarget(objectName, (name) => (engine as any).getSchema?.(name), (engine as any).logger)) continue;
+      // A table whose name its own read alone serves is not read for a title,
+      // whoever writes: the row keeps the id.
+      if (OWN_READ_NAME_OBJECTS.has(objectName)) continue;
       const titleField = titleFieldOf(objectName);
       if (!titleField) continue;
       const ids = Array.from(idSet);

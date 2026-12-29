@@ -72,13 +72,14 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record, and no company is reached by it.
+ * it answers nothing for the next record, and no company is reached by it: a sharing
+ * rule within the record's company counts such a record as one without a company.
  *
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has
- * storage behind it ({@link carriesOwningCompany}). An object of the
- * `ownership: 'business_unit'` tier has no such column. ⛔ A
+ * storage behind it ({@link carriesOwningCompany}). An object with
+ * `ownership: 'org'` or `'none'` has no such column. ⛔ A
  * field of an app's own named `owning_business_unit_id` is another fact (it may
  * be a department) and is neither written nor judged here. A kernel with no
  * `sys_business_unit` derives nothing.
@@ -89,8 +90,9 @@
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
  * reference check, before anything is stored. The record scope `company`, a default
- * visibility that says "own company", and a row rule or a sharing rule whose
- * condition names the column decide access by the mark.
+ * visibility that says "own company", a sharing rule that shares within the record's
+ * company (`sharedWith.withinRecordCompany`, plugin-sharing), and a row rule or a
+ * sharing rule whose condition names the column decide access by the mark.
  */
 
 import {

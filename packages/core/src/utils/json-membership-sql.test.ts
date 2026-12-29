@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { jsonMembershipCandidates, jsonMembershipPredicate, type JsonMembershipEmitters } from './json-membership-sql';
+import { jsonMembershipCandidates, jsonMembershipPredicate, postgresStoredJsonbSql, type JsonMembershipEmitters } from './json-membership-sql';
 
 /** Emitters that render `C` for the column and `?` for a value, recording each call in order. */
 function recording(): { emit: JsonMembershipEmitters; calls: string[] } {
@@ -74,9 +74,16 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
     expect(calls).toEqual(['column', 'column', 'value "u1"']);
   });
 
+  it('postgres: a stored column is cast by a text that holds no `\\u0000` escape and nothing to bind (#46607)', () => {
+    expect(postgresStoredJsonbSql('C')).toBe(
+      "replace(replace(replace(CAST(C AS text), repeat(chr(92), 2), chr(1)), chr(92) || 'u0000', chr(92) || 'uffff'), chr(1), repeat(chr(92), 2))::jsonb",
+    );
+    expect(postgresStoredJsonbSql('C')).not.toContain('?');
+  });
+
   it('postgres: jsonb containment of the array-wrapped candidate', () => {
     const { emit, calls } = recording();
-    expect(jsonMembershipPredicate('postgres', emit, 'u1')).toBe('(C::jsonb @> ?::jsonb)');
+    expect(jsonMembershipPredicate('postgres', emit, 'u1')).toBe(`(${postgresStoredJsonbSql('C')} @> ?::jsonb)`);
     expect(calls).toEqual(['column', 'value ["u1"]']);
   });
 
@@ -88,7 +95,7 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
 
   it('two candidates are OR-ed inside one pair of parentheses, emitted left to right', () => {
     const { emit, calls } = recording();
-    expect(jsonMembershipPredicate('postgres', emit, '1.50')).toBe('(C::jsonb @> ?::jsonb OR C::jsonb @> ?::jsonb)');
+    expect(jsonMembershipPredicate('postgres', emit, '1.50')).toBe(`(${postgresStoredJsonbSql('C')} @> ?::jsonb OR ${postgresStoredJsonbSql('C')} @> ?::jsonb)`);
     expect(calls).toEqual(['column', 'value ["1.50"]', 'column', 'value [1.5]']);
   });
 
@@ -105,7 +112,7 @@ describe('[#20987] jsonMembershipPredicate — the construct per dialect, throug
       { column: () => '"t"."tags"', value: (v) => { params.push(v); return `$${params.length}`; } },
       'true',
     );
-    expect(sql).toBe('("t"."tags"::jsonb @> $1::jsonb OR "t"."tags"::jsonb @> $2::jsonb)');
+    expect(sql).toBe(`(${postgresStoredJsonbSql('"t"."tags"')} @> $1::jsonb OR ${postgresStoredJsonbSql('"t"."tags"')} @> $2::jsonb)`);
     expect(params).toEqual(['["true"]', '[true]']);
   });
 });

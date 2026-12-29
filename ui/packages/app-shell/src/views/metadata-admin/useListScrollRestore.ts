@@ -69,8 +69,11 @@ export function useListScrollRestore<T extends HTMLElement>(key: string, ready: 
   }, [ready, key]);
 
   // A layout effect, so its cleanup reads the position before the list's rows
-  // leave the DOM (which would clamp it).
+  // leave the DOM (which would clamp it). Keyed on `ready` too: a page that
+  // draws a skeleton first has no anchor, and so no scroller of its own, until
+  // it is drawn.
   React.useLayoutEffect(() => {
+    if (!ready) return;
     const scroller = scrollParentOf(anchorRef.current);
     if (!scroller) return;
     const isPage = typeof document !== 'undefined' && scroller === document.scrollingElement;
@@ -83,7 +86,7 @@ export function useListScrollRestore<T extends HTMLElement>(key: string, ready: 
       target.removeEventListener('scroll', record);
       record();
     };
-  }, [key]);
+  }, [key, ready]);
 
   return anchorRef;
 }

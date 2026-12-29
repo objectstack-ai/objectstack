@@ -481,6 +481,8 @@ interface I18nContextValue {
   language: string;
   /** Change the active language */
   changeLanguage: (lang: string) => Promise<void>;
+  /** {@link useReloadAppTranslations} */
+  reloadAppTranslations: (lang: string) => Promise<void>;
   /** Current text direction ('ltr' or 'rtl') */
   direction: 'ltr' | 'rtl';
   /** The underlying i18next instance */
@@ -901,6 +903,15 @@ export function I18nProvider({
         }
         await i18nInstance.changeLanguage(lang);
       },
+      reloadAppTranslations: async (lang: string) => {
+        // A language not read yet is read whole on the switch to it.
+        if (!loadLanguage || !loadedAppLangs.current.has(lang)) return;
+        try {
+          i18nInstance.addResourceBundle(lang, 'translation', await loadLanguage(lang), true, true);
+        } catch (err) {
+          console.warn(`[i18n] Failed to read the app translations for '${lang}' again:`, err);
+        }
+      },
       direction,
       i18n: i18nInstance,
       offerableLanguages,
@@ -1032,6 +1043,19 @@ export function useObjectTranslation(ns?: string) {
  */
 export function useAppContentLanguages(): readonly string[] | null {
   return useContext(AppContentLanguagesContext);
+}
+
+const nothingToReload = async (): Promise<void> => {};
+
+/**
+ * Read the app's translations of one language again and lay them over the ones
+ * held (objectstack#46634). They are read once per page load, so a page that
+ * changes one asks for this when it cannot tell what the server answers now.
+ * Other languages are not read. A text the new answer lacks stays as it is
+ * held. Outside a provider, or with no `loadLanguage`, it does nothing.
+ */
+export function useReloadAppTranslations(): (lang: string) => Promise<void> {
+  return useContext(ObjectI18nContext)?.reloadAppTranslations ?? nothingToReload;
 }
 
 /**

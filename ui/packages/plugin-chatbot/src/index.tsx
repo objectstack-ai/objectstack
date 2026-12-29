@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -363,7 +363,7 @@ export type {
  */
 export type { ChatbotEnhancedMessage } from './ChatbotEnhanced';
 
-// Re-export the vendored Vercel AI Elements (MIT, src/elements/) so app
+// Re-export the vendored Vercel AI Elements (Apache-2.0, src/elements/) so app
 // authors who want to compose their own chat surface don't have to reach
 // into deep paths. Wrappers (e.g. ConsoleFloatingChatbot) should consume
 // these instead of dropping back to the legacy primitives.

@@ -56,7 +56,10 @@
  * declares a `maskingRule` (whose mask the security layer computes, not the
  * engine), or it is a formula reading through a reference (that hop would be
  * read under the elevation), or it is not a title-typed column, or no field
- * answer can be had, the name is the ADR-0079 floor `Record #<id>`. A reader
+ * answer can be had, the name is the ADR-0079 floor `Record #<id>`. The same
+ * floor names every row of a table whose name is served by the table's own
+ * read alone (`OWN_READ_NAME_OBJECTS`, `@objectstack/spec/kernel`): there the
+ * key lifts nothing of the name, for any caller. A reader
  * who can read the target row but not its name field is served exactly what
  * it is served without the key.
  *
@@ -75,6 +78,7 @@ import { isTitleEligible, resolveDisplayField, resolveRecordDisplayName } from '
 // which owns the shape; the engine never declares its own copy.
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { OWN_READ_NAME_OBJECTS } from '@objectstack/spec/kernel';
 import { withoutOperationPrivateKeys } from '@objectstack/core';
 import type { ObjectQL } from './engine.js';
 import { isReadRefusal } from './engine-file-reference-hydration.js';
@@ -235,8 +239,9 @@ async function callerRefusedIds(
 /**
  * The column the name read may take: the target's ADR-0079 display field,
  * when field-level security lets this caller read it and the engine can read
- * it without computing anything the security layer owns. `undefined` serves
- * the floor `Record #<id>`.
+ * it without computing anything the security layer owns, and the target is
+ * not a table whose name its own read alone serves. `undefined` serves the
+ * floor `Record #<id>`.
  */
 async function servableNameField(
   this: ReferenceNameVisibleHost,
@@ -244,6 +249,9 @@ async function servableNameField(
   targetSchema: any,
   caller: ExecutionContext,
 ): Promise<string | undefined> {
+  // A table whose name is served by its own read alone is named by the floor,
+  // whatever the field declares and whatever this caller's field answer holds.
+  if (OWN_READ_NAME_OBJECTS.has(referenceObject)) return undefined;
   const field = resolveDisplayField(targetSchema);
   if (!field) return undefined;
   const fields = targetSchema?.fields ?? {};

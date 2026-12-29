@@ -199,9 +199,14 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             const crm = await boot(dialect, { config: { fields: { campaign: cel('campaign'), person: cel('person.name'), status: cel('person.status') } } });
             await crm.enrollFirst('p003');
             const list = people(60).map((p, i) => ({ ...p, status: i === 55 ? 'nope' : 'sent' }));
-            const { success, enrolled } = await crm.run(list);
+            const { success, enrolled, answer } = await crm.run(list);
             expect(success).toBe(true);
             expect(enrolled).toMatchObject({ total: 60, created: 58, refused: 2 });
+            // The run's own answer says it beside `success`, the code in its wire spelling.
+            expect(answer.refusedWrites).toEqual([{
+                object: 'crm_member', total: 60, written: 58, refused: 2,
+                first: { code: 'UNIQUE_VIOLATION', message: expect.any(String), userMessage: expect.any(String) },
+            }]);
             expect(enrolled.refusals.map((r: Rec) => [r.index, r.code])).toEqual([[3, 'DUPLICATE_RECORD'], [55, 'VALIDATION_FAILED']]);
             expect(enrolled.refusals.every((r: Rec) => typeof r.message === 'string' && r.message.length > 0)).toBe(true);
             expect(enrolled.ids).toHaveLength(58);
@@ -240,12 +245,15 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
 
         it('succeeds with a warning when every record is refused, and lists the first 200', async () => {
             const crm = await boot(dialect, { config: { fields: { campaign: cel('campaign'), person: cel('person.name'), status: 'nope' } } });
-            const { success, enrolled, step } = await crm.run(people(230));
+            const { success, enrolled, step, answer } = await crm.run(people(230));
             expect(success).toBe(true);
             expect(enrolled).toMatchObject({ total: 230, created: 0, refused: 230, ids: [], refusalsTruncated: true });
             expect(enrolled.refusals.map((r: Rec) => r.index)).toEqual(Array.from({ length: 200 }, (_, i) => i));
             expect(step?.warnings).toEqual([expect.stringContaining('none of the 230 records was created')]);
             expect(step?.metrics).toEqual({ acted: 0 });
+            expect(answer.refusedWrites).toEqual([{
+                object: 'crm_member', total: 230, written: 0, refused: 230, first: { code: 'VALIDATION_FAILED', message: expect.any(String) },
+            }]);
             expect(await crm.names()).toEqual([]);
         });
 

@@ -1,6 +1,6 @@
 /**
  * ObjectUI – Copyright (c) 2024-present ObjectStack Inc.
- * Licensed under MIT.
+ * Licensed under the Apache-2.0 license.
  *
  * Pure parsing & type-inference helpers for the Import Wizard. Kept free of
  * React so they can be unit-tested in isolation and so the (heavier) Excel

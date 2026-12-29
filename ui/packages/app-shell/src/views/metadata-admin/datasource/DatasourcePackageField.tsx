@@ -33,7 +33,7 @@ import {
 } from '@object-ui/components';
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { fetchPackages, type PkgEntry } from '../../studio-design/packages-io.js';
-import { packageAskOptions } from '../PackageCreateAsk.js';
+import { packageAskOptions, SyncedPackageAskNote } from '../PackageCreateAsk.js';
 import { useSetupAccessWords } from '../../setup/positions/setupAccessWords.js';
 
 /** The packages a new datasource can be saved in, or why they could not be read. */
@@ -110,6 +110,7 @@ export function DatasourcePackageField({
         </Button>
       </div>
       {options.length > 0 && <p className="text-xs text-muted-foreground">{note}</p>}
+      <SyncedPackageAskNote picked={options.find((p) => p.id === value)} type="datasource" />
     </div>
   );
 }

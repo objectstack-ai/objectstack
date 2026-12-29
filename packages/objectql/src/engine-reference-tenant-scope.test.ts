@@ -304,9 +304,12 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
       if (opCtx.operation === 'findOne' && opCtx.object === 'rts_account') probes.push(opCtx.context);
       await next();
     });
+    // [#46524] A row that carries no organization: the caller's read door does
+    // not show it in the caller's own, so the probe is asked.
+    storeFor('rts_account').set('acc_none', { id: 'acc_none', name: 'N', organization_id: null });
     observed.length = 0;
 
-    await write('insert', 'acc_x');
+    await write('insert', 'acc_none');
 
     // `isSystem` is what the security middleware's total bypass keys on — the
     // #4441 reason for elevating (a link to a row the caller cannot READ).
@@ -316,6 +319,23 @@ describe('[#19808] the lookup existence probe is scoped to the caller\'s organiz
     const driverProbe = observed.filter((c) => c.object === 'rts_account' && c.method === 'findOne');
     expect(driverProbe).toHaveLength(1);
     expect(driverProbe[0].options?.tenantId).toBe(ORG_X);
+  });
+
+  it('[#46524] a row the caller\'s read door shows in the caller\'s organization is not probed again: one tenant-scoped read under the caller\'s own context', async () => {
+    const reads: ExecutionContext[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'rts_account') reads.push(opCtx.context);
+      await next();
+    });
+    observed.length = 0;
+
+    await write('insert', 'acc_x');
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ tenantId: ORG_X, userId: 'u_x' });
+    expect(reads[0].isSystem).not.toBe(true);
+    const driverReads = observed.filter((c) => c.object === 'rts_account');
+    expect(driverReads.map((c) => [c.method, c.options?.tenantId])).toEqual([['find', ORG_X]]);
   });
 
   it('lit control: a reference to a tenancy-disabled (platform-global) object still resolves from an org-bound caller', async () => {
@@ -706,14 +726,16 @@ describe('[#19837] the master-detail parent binding is scoped to the caller\'s o
       if (opCtx.object === 'pb_header') reads.push({ operation: opCtx.operation, context: opCtx.context });
       await next();
     });
-    storeFor('pb_line').set('ln_x', { id: 'ln_x', header: 'hx_open', note: 'n', organization_id: ORG_X });
+    // [#46524] A header that carries no organization, so the reference probe is asked too.
+    storeFor('pb_header').set('h_none', { ...storeFor('pb_header').get('hx_open'), id: 'h_none', organization_id: null });
+    storeFor('pb_line').set('ln_x', { id: 'ln_x', header: 'h_none', note: 'n', organization_id: ORG_X });
 
     // [#22519] Every elevated header read is preceded by the caller's read
     // door, a `find` under the caller's own context.
     // Insert: `resolveMasterDetailParents` is the batch `find` pair; the
     // `find` + `findOne` behind it is #19808's reference probe (the payload
     // names the header).
-    await insertLine('hx_open');
+    await insertLine('h_none');
     // Update by id, header not in the payload: no reference probe, so the one
     // `findOne` is `resolveMasterDetailParent` reading the stored row's header.
     await engine.update('pb_line', { note: 'm' }, { where: { id: 'ln_x' }, context: MEMBER_X } as any);
@@ -731,5 +753,27 @@ describe('[#19837] the master-detail parent binding is scoped to the caller\'s o
     // …and the tenant reaches the driver on every one of them.
     const driverReads = observed.filter((c) => c.object === 'pb_header');
     expect(driverReads.map((c) => c.options?.tenantId)).toEqual([ORG_X, ORG_X, ORG_X, ORG_X, ORG_X, ORG_X]);
+  });
+  it('[#46524] a header the read door shows in the caller\'s organization is not probed a second time by the reference check; the header resolution still is', async () => {
+    const reads: Array<{ operation: string; context: ExecutionContext }> = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'pb_header') reads.push({ operation: opCtx.operation, context: opCtx.context });
+      await next();
+    });
+
+    await insertLine('hx_open');
+
+    const shape = (r: { operation: string; context: ExecutionContext }) =>
+      `${r.operation}:${r.context?.isSystem === true ? 'elevated' : 'door'}`;
+    expect(reads.map(shape)).toEqual([
+      'find:door', 'find:elevated',
+      'find:door',
+    ]);
+    for (const { context } of reads) {
+      expect(context).toMatchObject({ tenantId: ORG_X, userId: 'u_x' });
+    }
+    // …and the tenant reaches the driver on every one of them.
+    const driverReads = observed.filter((c) => c.object === 'pb_header');
+    expect(driverReads.map((c) => c.options?.tenantId)).toEqual([ORG_X, ORG_X, ORG_X]);
   });
 });
