@@ -264,7 +264,14 @@ export async function resolveWriteScopeForSharing(
     const permissionSets = resolvedSets ?? (await this.resolvePermissionSetsForContext(context));
     if (permissionSets.length === 0) return undefined;
     const meta = await this.getObjectSecurityMeta(object);
-    return await resolveRecordDepth(this, 'write', object, context, permissionSets, { isPrivate: meta.isPrivate });
+    // [ADR-0090 D10, ruling of record 5578140650] The half of a principal that
+    // acts for a person is its ceiling, and a ceiling that declares no depth
+    // takes none away: step 2.6 stamps the same answer on the write itself.
+    // Every caller that asks for this half asks the person's own beside it
+    // (the master gate's two passes, the ownership gate's claim), at the
+    // depth the person holds.
+    const depth = context?.onBehalfOf?.userId ? resolveCeilingDepth : resolveRecordDepth;
+    return await depth(this, 'write', object, context, permissionSets, { isPrivate: meta.isPrivate });
   } catch {
     return undefined;
   }

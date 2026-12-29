@@ -455,7 +455,7 @@ export async function checkControlledByParentWrite(
   if (!this.declaresControlledByParent(object)) return { outcome: 'not_applicable' };
   // A by-id update as step 2.8 sees it: one id, addressed by `where`, under the
   // caller's own context (the delegation link, when present, rides on it — the
-  // master's floor exclusion reads it there on both passes).
+  // owner leg's exclusion reads it there on both passes).
   const opCtx = { object, operation: 'update', options: { where: { id: recordId } }, context };
   try {
     await this.assertControlledByParentWrite(permissionSets, object, 'update', opCtx, context);
@@ -887,9 +887,11 @@ async function judgeControlledByParentWrite(
   //    update judges every master of the rows it selects and has no single
   //    row whose owner could be asked, so it returned above, unchanged;
   //  • NOT delegated — read off `opCtx.context`, the one envelope both passes
-  //    of a delegated write share (ADR-0090 D10, as the master-row leg reads
-  //    it): an on-behalf-of write keeps the master-edit rule on the agent's
-  //    pass AND the delegator's, exactly as it keeps both floors;
+  //    of a delegated write share: an on-behalf-of write keeps the
+  //    master-edit rule on the agent's pass AND the delegator's. The
+  //    2026-10-26 amendment names a delegated write among the widenings to be
+  //    ruled each on its own evidence; it is written down as a subtraction of
+  //    the OAuth ceilings (`objects/default-permission-sets.ts`);
   //  • the CALLER is the row's owner — the stored row's `owner_id` (the
   //    platform's injected per-record owner, the column the relation resolver
   //    confirmed the schema carries) is the caller's own `userId`. A row with
@@ -1192,12 +1194,12 @@ export async function controlledByParentPredicateWriteMasters(
 
 /** The body of `SecurityPlugin#assertMasterRowEditable`; the method's docblock there is its contract. */
 export async function assertMasterRowEditable(
-  this: Pick<CbpWriteGateHost, 'checkAuthoredRowWrite' | 'collectRLSPolicies' | 'computeRlsFilter' | 'declaresControlledByParent' | 'delegatorOwnWriteFloorOptions' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'resolveSharingCanEdit' | 'resolveSharingWriteVerdict'>,
+  this: Pick<CbpWriteGateHost, 'checkAuthoredRowWrite' | 'collectRLSPolicies' | 'computeRlsFilter' | 'declaresControlledByParent' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'resolveSharingCanEdit' | 'resolveSharingWriteVerdict'>,
   permissionSets: PermissionSet[],
   rel: CbpRelation,
   masterId: unknown,
   context: any,
-  opCtx: any,
+  _opCtx: any,
   denyMasterEdit: (leg: ControlledByParentWriteDenialLeg, reason: string, recordId?: unknown) => never,
 ): Promise<void> {
   // Master edit access = CRUD update on the master AND the master row reachable
@@ -1265,7 +1267,7 @@ export async function assertMasterRowEditable(
   //    below: this gate's question is EDIT access to the master, never the
   //    detail's own verb;
   //  • [#23093] `masterGateCoversThisWrite` IS set for a master that is itself
-  //    `controlled_by_parent`, on a non-delegated write. Maintainer ruling on
+  //    `controlled_by_parent`, on a pass that acts for nobody else. Maintainer ruling on
   //    #23093 (letter A, 2026-10-12) extends the 2026-08-15 ruling — commit
   //    6feac910b, which hands such an object's platform floor to its master
   //    gate on its own by-id write (step 2.7) — to this hop. Before it, one
@@ -1287,23 +1289,18 @@ export async function assertMasterRowEditable(
   //    broken chain). A master that governs its own rows never sets it.
   //    Pinned in `controlled-by-parent-chain-middle-master.test.ts`.
   //
-  // [ADR-0090 D10] The on-behalf-of path is EXCLUDED, mirroring step 2.7's
-  // `floorApplies` and its `masterGateCoversThisWrite = !delegatorSets` — from
-  // the sharing-verdict floor drop and from the vouch alike. The delegation
-  // fact is read off `opCtx.context` rather than off `context`, because THIS
-  // METHOD RUNS TWICE for a delegated write
-  // — once per principal, with the delegator's own context substituted — and
-  // only the shared `opCtx` carries the link on both passes. (At this point
-  // `!!opCtx.context?.onBehalfOf?.userId` is the middleware's `!!delegatorSets`:
-  // step 2.8's guard has already established `permissionSets.length > 0`, and
-  // a link naming a non-existent delegator throws before either call.) Reading
-  // `context` instead would drop the floor for the delegator's pass and keep
-  // it for the agent's — the half-state commit 6feac910b left as a residual rather
-  // than resolve by a guess. The delegated write keeps BOTH floors, exactly as
-  // before this change.
-  const delegatedWrite = !!opCtx?.context?.onBehalfOf?.userId;
+  // [ADR-0090 D10] THIS METHOD RUNS TWICE for an on-behalf-of write, once per
+  // principal, and `context` says which one is asked: the caller's carries the
+  // delegation link, the delegator's own does not. The caller's pass keeps the
+  // floor its own sets carry (an OAuth ceiling carries none), mirroring step
+  // 2.7's exclusion. [#46791, on ruling of record 5578140650] The delegator's
+  // pass asks what the delegator's OWN write of this detail is asked on this
+  // hop, floor decision and vouch included: it used to keep the floor, so an
+  // assistant was refused every detail of a master its person may edit and did
+  // not create.
+  const onBehalfOfPass = !!context?.onBehalfOf?.userId;
   const masterFloorApplies =
-    !delegatedWrite &&
+    !onBehalfOfPass &&
     this.collectRLSPolicies(
       permissionSets,
       rel.master,
@@ -1335,37 +1332,10 @@ export async function assertMasterRowEditable(
     : false;
   const masterWriteFilter = await this.computeRlsFilter(permissionSets, rel.master, 'update', context, {
     dropPlatformOwnershipFloor,
-    masterGateCoversThisWrite: !delegatedWrite && this.declaresControlledByParent(rel.master),
+    masterGateCoversThisWrite: !onBehalfOfPass && this.declaresControlledByParent(rel.master),
     modifyAllRecordAccess,
   });
-  // [ADR-0090 D10] On the DELEGATOR's pass of a delegated write — `context`
-  // is the delegator's own (no delegation link) while `opCtx` carries the
-  // link — the master must also be editable under the composition the
-  // delegator's OWN direct write of this detail gets on this hop: its own
-  // floor decision on the master row, and the vouch the direct hop makes
-  // ({@link delegatorOwnWriteFloorOptions}). ANDed beside the filter above,
-  // so it only narrows: an on-behalf-of detail write never passes a master
-  // the delegator's own detail write is refused on. The agent's pass is
-  // unchanged.
-  const delegatorPass = delegatedWrite && !context?.onBehalfOf?.userId;
-  const delegatorOwnMasterWriteFilter = delegatorPass
-    ? await this.computeRlsFilter(
-        permissionSets,
-        rel.master,
-        'update',
-        context,
-        await this.delegatorOwnWriteFloorOptions(
-          'update',
-          rel.master,
-          String(masterId),
-          context,
-          permissionSets,
-          this.declaresControlledByParent(rel.master),
-        ),
-      )
-    : null;
-  const masterWriteParts = [masterWriteFilter, delegatorOwnMasterWriteFilter].filter(Boolean) as Record<string, unknown>[];
-  if (masterWriteParts.length > 0) {
+  if (masterWriteFilter) {
     let visible: unknown = null;
     // [#7505] This catch STAYS, and the difference from the existence probe
     // above is the whole per-caller distinction the ruling asks for. That
@@ -1385,7 +1355,7 @@ export async function assertMasterRowEditable(
     // field the caller cannot read.
     try {
       visible = await this.ql.findOne(rel.master, {
-        where: { $and: [{ id: masterId }, markFilterSubtreeProvenance({ $and: masterWriteParts }, 'policy')] },
+        where: { $and: [{ id: masterId }, markFilterSubtreeProvenance({ $and: [masterWriteFilter] }, 'policy')] },
         context,
       });
     } catch {

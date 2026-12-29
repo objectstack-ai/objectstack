@@ -184,9 +184,9 @@ import {
   asksModifyAllRecordAccess,
   modifyAllRecordAccessIds,
   predicateWriteFloorDropIds,
-  resolveModifyAllRecordAccessBasis,
 } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
+import { composeByIdWrite, type ByIdWriteQuestion } from './by-id-write-composition.js';
 
 /**
  * The layered computation's options, as the class declares them: the
@@ -1242,28 +1242,37 @@ export function registerAuthzMiddleware(
     // composition admits anyway (the authored policy, the owner term) keeps
     // the answer it had.
     let modifyAllRecordAccessAlone = false;
+    // [ADR-0090 D10] The same answer for the person an on-behalf-of write is
+    // made for.
+    let delegatorRecordAccessAlone = false;
     // [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] The
     // COVERAGE VOUCH on the predicate path: the rows ADR-0055's master gate
     // (step 2.8) judged for this addressed predicate update or delete of a
-    // `controlled_by_parent` detail, on the caller's own pass, having refused
-    // none. Null until that pass returns, and on every other write: a by-id
-    // write (step 2.7 vouches there), a delegated one (both floors stay,
-    // ADR-0090 D10), a nested or referential one, an object that derives
-    // nothing from a master. Step 3 hands the platform ownership floor to the
+    // `controlled_by_parent` detail, having refused none: on the caller's pass,
+    // and on an on-behalf-of write on the delegator's pass too, where the
+    // vouch is for the delegator's half alone. Null until the gate returns,
+    // and on every other write: a by-id write (step 2.7 vouches there), a
+    // nested or referential one, an object that derives nothing from a
+    // master. Step 3 hands the platform ownership floor to the
     // gate for exactly these rows and scopes the write to them; step 3.6
     // holds a predicate update's rows to the check composed on the same
     // decision.
     let predicateMasterGateRowIds: readonly unknown[] | null = null;
-    // [ADR-0090 D10] Its twin for the DELEGATOR of an on-behalf-of write: the
-    // floor decision and coverage vouch the delegator's OWN direct by-id write
-    // of this row would get ({@link delegatorOwnWriteFloorOptions}). Null on
-    // the ordinary path and until step 2.7 runs; step 3.6 reads it so the
-    // post-image is held to the delegator's own check as well.
+    // [ADR-0090 D10] The twin of {@link preImageFloorOpts} for the DELEGATOR
+    // of an on-behalf-of write: what the delegator's OWN direct by-id write of
+    // this row composes with. Null on the ordinary path and until step 2.7
+    // runs; step 3.6 reads it so the post-image is held to the delegator's own
+    // check as well.
     let delegatorPreImageFloorOpts: RlsFilterOptions | null = null;
     // [ADR-0142 D4] The sharing write verdict step 2.7 obtained for the row it
     // judged, where it asked one (the floor in play, not delegated). Step 3.5's
     // claim admission reads it rather than asking a second time.
     let preImageSharingVerdict: { id: string; verdict: SharingWriteVerdict } | null = null;
+    // Whose platform ownership floor a predicate write's rows are decided on:
+    // the caller's, and on an on-behalf-of write the delegator's.
+    const floorHolder: FloorHolder = delegatorSets
+      ? { permissionSets: delegatorSets, context: delegatorContext }
+      : { permissionSets, context: opCtx.context };
 
     // [ADR-0066 D2/D3] Resolve the object's security posture (private flag,
     // platform-global flag, capability contract) once for the checks below.
@@ -1940,122 +1949,53 @@ export function registerAuthzMiddleware(
         // structurally rather than by comment, and pinned per-operation in
         // `controlled-by-parent-detail-write-authority.test.ts`.
         //
-        // [ADR-0090 D10] The on-behalf-of path is EXCLUDED, matching
-        // `floorApplies` above. Not because the master gate misses it — 2.8
-        // runs for the delegator too — but because the delegator's own filter
-        // is computed separately below and keeps its floor, so vouching here
-        // would drop one principal's floor and not the other's: a half-state
-        // no measurement on this card covers. The delegated by-id write keeps
-        // BOTH floors, exactly as before, and that residual is recorded on the
-        // card rather than resolved by a guess. What bounds it by the
-        // delegator is the delegator's own composition ANDed below, never a
-        // dropped floor here.
-        const masterGateCoversThisWrite = !delegatorSets;
-        // [#40216] A Modify All holder's update the bypass `allow` replaced
-        // the floor for: does record access alone admit it, as it admits a
-        // member without the bit? Asked only where the answer can move the
-        // composition (`modify-all-holder-record-access.ts`).
-        //
-        // [#40217, ruling of record 7879726543] A row the holder OWNS is
-        // admitted below by the owner term, as before, and only its post-image
-        // reads this answer: no stand-in check, as for a plain owner, so the
-        // holder may hand it to someone else under the transfer the bit implies.
-        const recordAccessBasis =
-          dropPlatformOwnershipFloor && !delegatorSets
-            ? await resolveModifyAllRecordAccessBasis.call(
-                this,
-                rlsOperation,
-                opCtx.object,
-                String(targetId),
-                opCtx.context,
-                permissionSets,
-                secMeta.isPrivate,
-              )
-            : null;
-        const modifyAllRecordAccess = recordAccessBasis === 'granted';
-        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: recordAccessBasis !== null };
-        const writeFilter = await this.computeRlsFilter(
-          permissionSets,
-          opCtx.object,
+        // [ADR-0090 D10] An on-behalf-of write does not vouch for the CALLER's
+        // half: the exclusion of {@link resolvePreImageFloorDrop}, so the
+        // caller's own sets keep the floor they carry. An OAuth ceiling
+        // carries none. The person's half is composed below, as their own
+        // direct write is.
+        const question: ByIdWriteQuestion = {
+          object: opCtx.object,
           rlsOperation,
-          opCtx.context,
-          { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
-        );
-        // [#40216] Admitted by an `edit` share or the queue alone? Asked only
-        // where the write asks for the transfer grant, which is where the answer is read.
-        if (modifyAllRecordAccess) {
-          if (asksForTransfer(opCtx)) {
-            const withoutRecordAccess = await this.computeRlsFilter(
-              permissionSets,
-              opCtx.object,
-              rlsOperation,
-              opCtx.context,
-              { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: false },
-            );
-            const otherwise = withoutRecordAccess
-              ? await readUnlessRefused(() => askedByAWrite(() =>
-                  this.ql.findOne(opCtx.object, {
-                    where: {
-                      $and: [{ id: targetId }, markFilterSubtreeProvenance({ $and: [withoutRecordAccess] }, 'policy')],
-                    },
-                    context: opCtx.context,
-                  }),
-                ))
-              : { refused: false, value: true };
-            modifyAllRecordAccessAlone = otherwise.refused || !otherwise.value;
-            // A row the composition admits anyway, written with the transfer
-            // the bit implies (no explicit `allowTransfer`): the holder's own
-            // composition decides it, post-image check included, exactly as
-            // before record access was asked. Record access does not also
-            // drop the check on a write that moves the row's owner or queue.
-            if (
-              !modifyAllRecordAccessAlone &&
-              preImageFloorOpts &&
-              !this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
-            ) {
-              preImageFloorOpts = { ...preImageFloorOpts, modifyAllRecordAccess: false };
-            }
-          }
-        }
+          recordId: targetId,
+          isPrivate: secMeta.isPrivate,
+          asksForTransfer: asksForTransfer(opCtx),
+          read: askedByAWrite,
+        };
+        const own = await composeByIdWrite(this, question, permissionSets, opCtx.context, {
+          dropPlatformOwnershipFloor,
+          masterGateCoversThisWrite: !delegatorSets,
+        });
+        preImageFloorOpts = own.options;
+        modifyAllRecordAccessAlone = own.recordAccessAlone;
         // [ADR-0090 D10] The target row must satisfy BOTH principals' write
-        // RLS — a by-id write on behalf of a user may only touch rows that
-        // user could also touch. Compute the delegator's write filter against
-        // the delegator's context (its userId/tenant substitutions) and AND
-        // it into the same pre-image re-read.
-        const delWriteFilter = delegatorSets
-          ? await this.computeRlsFilter(delegatorSets, opCtx.object, rlsOperation, delegatorContext)
-          : null;
-        // [ADR-0090 D10] ...and the delegator's OWN direct by-id write of this
-        // row must admit it as well. The filter above is composed with the
-        // delegated path's floor exclusion, which is not the composition the
-        // delegator's own write of this row gets, so it alone does not bound
-        // the on-behalf-of write by what the delegator may write. The
-        // delegator's own composition — its own floor decision and coverage
-        // vouch, {@link delegatorOwnWriteFloorOptions} — is ANDed beside it:
-        // the row must satisfy both, so this only ever narrows, and an
-        // on-behalf-of write never admits a row the delegator's own write
-        // refuses. The vouch holds on this path too: step 2.8 asks the master
-        // gate for the delegator below.
-        if (delegatorSets) {
-          delegatorPreImageFloorOpts = await this.delegatorOwnWriteFloorOptions(
-            rlsOperation,
-            opCtx.object,
-            String(targetId),
-            delegatorContext,
-            delegatorSets,
-            true,
-          );
-        }
-        const delOwnWriteFilter = delegatorSets && delegatorPreImageFloorOpts
-          ? await this.computeRlsFilter(
+        // RLS: a by-id write on behalf of a person may only touch rows that
+        // person could also touch. [#46791, on ruling of record 5578140650]
+        // Their half is what their OWN direct by-id write of this row is held
+        // to, no more and no less: the same function, their sets, their
+        // context and their own floor decision and coverage vouch
+        // ({@link delegatorOwnWriteFloorOptions}). The vouch holds on this path
+        // too: step 2.8 asks the master gate for the person below. It used to
+        // be ANDed with a second composition that kept their ownership floor
+        // whatever the declared write authority answered, which refused an
+        // assistant every record its person may change through a record scope,
+        // an `edit` share or Modify All and did not create.
+        const person = delegatorSets
+          ? await composeByIdWrite(
+              this,
+              question,
               delegatorSets,
-              opCtx.object,
-              rlsOperation,
               delegatorContext,
-              delegatorPreImageFloorOpts,
+              await this.delegatorOwnWriteFloorOptions(
+                rlsOperation, opCtx.object, String(targetId), delegatorContext, delegatorSets, true,
+              ),
             )
           : null;
-        const writeParts = [writeFilter, delWriteFilter, delOwnWriteFilter].filter(Boolean) as Record<string, unknown>[];
+        if (person) {
+          delegatorPreImageFloorOpts = person.options;
+          delegatorRecordAccessAlone = person.recordAccessAlone;
+        }
+        const writeParts = [own.filter, person?.filter].filter(Boolean) as Record<string, unknown>[];
         // [#21771] Ruling A on the write doors: a row the caller cannot READ
         // is a row that does not exist. For the by-id write the caller
         // addressed (see {@link addressedByIdWriteId}), "can you read it?" is
@@ -2175,16 +2115,16 @@ export function registerAuthzMiddleware(
         );
         // [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] The
         // gate has just judged this write for the caller and refused nothing.
-        // On an addressed predicate write that is not delegated, the rows it
-        // judged are the vouch that it covers this write, as step 2.7's
-        // position above this block is for a by-id write. Read here, before
-        // the delegator's pass, so the record is the caller's; a delegated
-        // write takes none and keeps both floors, as its by-id write does.
-        if (!delegatorSets && this.addressedPredicateWrite(opCtx, nestedInOperation, engineReferentialWrite)) {
-          predicateMasterGateRowIds = predicateWriteRowIdsJudgedByMasterGate(opCtx);
-        }
+        // On an addressed predicate write, the rows it judged are the vouch
+        // that it covers this write, as step 2.7's position above this block
+        // is for a by-id write. Read here, before the delegator's pass, so the
+        // record is this pass's own.
+        const addressed = this.addressedPredicateWrite(opCtx, nestedInOperation, engineReferentialWrite);
+        const judged = addressed ? predicateWriteRowIdsJudgedByMasterGate(opCtx) : null;
         // [ADR-0090 D10] The delegator must ALSO have edit access to the master
         // — a detail write on behalf of a user requires that user's master-edit.
+        // Its pass selects the rows under the same delegated context, and
+        // vouches for the rows both passes judged.
         if (delegatorSets) {
           await this.assertControlledByParentWrite(
             delegatorSets,
@@ -2193,6 +2133,10 @@ export function registerAuthzMiddleware(
             opCtx,
             delegatorContext,
           );
+          const forDelegator = new Set(judged ? predicateWriteRowIdsJudgedByMasterGate(opCtx) : []);
+          predicateMasterGateRowIds = judged && judged.filter((id) => forDelegator.has(id));
+        } else {
+          predicateMasterGateRowIds = judged;
         }
       } catch (e) {
         const copy = masterGateRefusalUserCopyOf(e);
@@ -2486,12 +2430,11 @@ export function registerAuthzMiddleware(
           // `edit` share, the queue, and nothing else) is the
           // write a member with that share makes: the transfer the bit
           // implies does not reach it, an explicit `allowTransfer` does.
-          const callerTransfer = modifyAllRecordAccessAlone
-            ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
-            : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
-          transferGrant =
-            callerTransfer &&
-            (!delegatorSets || this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, delegatorSets, { isPrivate: secMeta.isPrivate }));
+          const grants = (sets: PermissionSet[], recordAccessAlone: boolean): boolean => (recordAccessAlone
+            ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, sets, { isPrivate: secMeta.isPrivate })
+            : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, sets, { isPrivate: secMeta.isPrivate }));
+          transferGrant = grants(permissionSets, modifyAllRecordAccessAlone) &&
+            (!delegatorSets || grants(delegatorSets, delegatorRecordAccessAlone));
         }
         return transferGrant;
       };
@@ -2854,35 +2797,26 @@ export function registerAuthzMiddleware(
         // The engine's referential write is held to a declared `check` alone.
         engineReferentialWrite
           ? { declaredCheckOnly: true }
-          : preImageFloorOpts ?? (predicateMasterGateRowIds ? { masterGateCoversThisWrite: true } : undefined),
+          : preImageFloorOpts ?? (predicateMasterGateRowIds && !delegatorSets ? { masterGateCoversThisWrite: true } : undefined),
       );
       // [ADR-0090 D10] The post-image must satisfy the delegator's CHECK too —
       // an on-behalf-of write may not produce a row the delegator itself
-      // could not have written.
+      // could not have written. The check is the one the delegator's OWN
+      // direct write is held to, on the floor decision its own pre-image got
+      // (step 2.7, `delegatorPreImageFloorOpts`; the vouch on a predicate
+      // write of a detail).
       const delCheckFilter = delegatorSets
         ? await this.computeWriteCheckFilter(
             delegatorSets,
             opCtx.object,
             opCtx.operation,
             delegatorContext,
-            engineReferentialWrite ? { declaredCheckOnly: true } : undefined,
+            engineReferentialWrite
+              ? { declaredCheckOnly: true }
+              : delegatorPreImageFloorOpts ?? (predicateMasterGateRowIds ? { masterGateCoversThisWrite: true } : undefined),
           )
         : null;
-      // [ADR-0090 D10] ...and the check the delegator's OWN direct by-id write
-      // of this row is held to, on the floor decision its own pre-image got
-      // (step 2.7, `delegatorPreImageFloorOpts`). ANDed beside the check
-      // above, so it only narrows: an on-behalf-of write never stores a row
-      // the delegator's own write could not.
-      const delOwnCheckFilter = delegatorSets && delegatorPreImageFloorOpts
-        ? await this.computeWriteCheckFilter(
-            delegatorSets,
-            opCtx.object,
-            opCtx.operation,
-            delegatorContext,
-            delegatorPreImageFloorOpts,
-          )
-        : null;
-      const checkParts = [checkFilter, delCheckFilter, delOwnCheckFilter].filter(Boolean) as Record<string, unknown>[];
+      const checkParts = [checkFilter, delCheckFilter].filter(Boolean) as Record<string, unknown>[];
       if (checkParts.length > 0) {
         // The ONE refusal, shared by every shape — so a write judged inside
         // the engine (an insert, a predicate update) and a by-id update
@@ -3125,8 +3059,10 @@ export function registerAuthzMiddleware(
           // `using` does not refuse on the new row a write it admitted on the
           // old one; so is a row the floor already admitted whose by-id
           // `allow` replaces the floor beside an authored `using` (step 3 of
-          // `predicateWriteFloorRelief`). Every other row keeps `checkParts`. Not on a delegated
-          // write, whose floors step 3 keeps, nor where step 2.7 already
+          // `predicateWriteFloorRelief`). Every other row keeps `checkParts`. On an
+          // on-behalf-of write the floor replaced is the delegator's, by the
+          // delegator's own decision, and the caller's check stands beside it
+          // (`floorHolder`). Not where step 2.7 already
           // decided this write's floor (`preImageFloorOpts`), whose
           // `checkParts` already carry that decision; nor where the master
           // gate vouched for a predicate write (`predicateMasterGateRowIds`),
@@ -3136,18 +3072,18 @@ export function registerAuthzMiddleware(
           if (
             !preImageFloorOpts &&
             !predicateMasterGateRowIds &&
-            !delegatorSets &&
             this.addressedPredicateWrite(opCtx, nestedInOperation, engineReferentialWrite)
           ) {
+            const besideFloor = delegatorSets && checkFilter ? [checkFilter] : [];
             const floorDropCheck = await this.computeWriteCheckFilter(
-              permissionSets,
+              floorHolder.permissionSets,
               opCtx.object,
               opCtx.operation,
-              opCtx.context,
+              floorHolder.context,
               { dropPlatformOwnershipFloor: true },
             );
-            if (floorDropCheck) {
-              const floorDropParts = [floorDropCheck];
+            const floorDropParts = [...besideFloor, ...(floorDropCheck ? [floorDropCheck] : [])];
+            if (floorDropParts.length > 0) {
               const judgeFloorDrop = storedFormCheckJudge(floorDropParts, checkFieldOptions);
               floorDropJudge = (image) => satisfiesCheck(image, floorDropParts, judgeFloorDrop);
             } else {
@@ -3162,20 +3098,20 @@ export function registerAuthzMiddleware(
                 this,
                 rlsOperationForVerb(opCtx.operation),
                 opCtx.object,
-                opCtx.context,
-                permissionSets,
+                floorHolder.context,
+                floorHolder.permissionSets,
                 secMeta.isPrivate,
               )
             ) {
               const recordAccessCheck = await this.computeWriteCheckFilter(
-                permissionSets,
+                floorHolder.permissionSets,
                 opCtx.object,
                 opCtx.operation,
-                opCtx.context,
+                floorHolder.context,
                 { dropPlatformOwnershipFloor: true, modifyAllRecordAccess: true },
               );
-              if (recordAccessCheck) {
-                const recordAccessParts = [recordAccessCheck];
+              const recordAccessParts = [...besideFloor, ...(recordAccessCheck ? [recordAccessCheck] : [])];
+              if (recordAccessParts.length > 0) {
                 const judgeRecordAccess = storedFormCheckJudge(recordAccessParts, checkFieldOptions);
                 recordAccessJudge = (image) => satisfiesCheck(image, recordAccessParts, judgeRecordAccess);
               } else {
@@ -3483,12 +3419,14 @@ export function registerAuthzMiddleware(
         opCtx.object,
         opCtx.operation,
         opCtx.context,
-        predicateMasterGateRowIds ? { masterGateCoversThisWrite: true } : undefined,
+        predicateMasterGateRowIds && !delegatorSets ? { masterGateCoversThisWrite: true } : undefined,
       );
       const rlsFilter = andComposeLayers(layered.layer0, layered.layer1);
       // [#35802] Where the caller's scope sits in `extra`: a predicate write
       // re-composes its Layer 1 below, once the rows it matches are known.
-      const rlsFilterAt = extra.length;
+      // On an on-behalf-of write the floor that may be replaced is the
+      // delegator's (`floorHolder`), so its scope is the one re-composed.
+      let floored = { layered, at: extra.length };
       if (rlsFilter) extra.push(rlsFilter);
       // [ADR-0090 D12] The delegated unit read admitted at step 2 sees the
       // units its scopes cover, and only those.
@@ -3515,8 +3453,18 @@ export function registerAuthzMiddleware(
       // against the delegator's own context so its userId/tenant substitutions
       // are faithful.
       if (delegatorSets) {
-        const delLayered = await this.computeLayeredRlsFilter(delegatorSets, opCtx.object, opCtx.operation, delegatorContext);
+        // [#46791] On a write this is the delegator's OWN composition of it:
+        // the vouch of the master gate that judged the rows for the delegator,
+        // and the per-row floor decision below.
+        const delLayered = await this.computeLayeredRlsFilter(
+          delegatorSets,
+          opCtx.object,
+          opCtx.operation,
+          delegatorContext,
+          predicateMasterGateRowIds ? { masterGateCoversThisWrite: true } : undefined,
+        );
         const delRls = andComposeLayers(delLayered.layer0, delLayered.layer1);
+        floored = { layered: delLayered, at: extra.length };
         if (delRls) extra.push(delRls);
         // [#15813] Two Layer 0 walls are AND-ed onto this operation; the
         // recorded verdict is their intersection — what the composed wall
@@ -3568,21 +3516,21 @@ export function registerAuthzMiddleware(
         // replaced only where the by-id write of that row would replace it,
         // and only where no authored write-class policy remains once it is
         // (where one does, replacing the floor admits no row and no verdict is
-        // asked). Layer 0 is recomposed as it stood. Not for a delegated
-        // write, which keeps both floors on the by-id path too, nor for a
-        // write the master gate vouched for, whose Layer 1 carries no floor
-        // to replace.
-        if (rlsFilter && layered.layer1 && !delegatorSets && !predicateMasterGateRowIds) {
+        // asked). Layer 0 is recomposed as it stood. On an on-behalf-of write
+        // the decisions are the delegator's, for the delegator's scope, and
+        // the caller's scope stands beside it. Not for a write the master gate
+        // vouched for, whose Layer 1 carries no floor to replace.
+        if (floored.layered.layer1 && !predicateMasterGateRowIds) {
           const relief = await predicateWriteFloorRelief.call(
             this,
             opCtx,
-            permissionSets,
-            layered.layer1,
+            floorHolder,
+            floored.layered.layer1,
             idsOfReadableScope(readableScope),
             secMeta.isPrivate,
           );
           if (relief) {
-            if (relief.layer1) extra[rlsFilterAt] = andComposeLayers(layered.layer0, relief.layer1) as Record<string, unknown>;
+            if (relief.layer1) extra[floored.at] = andComposeLayers(floored.layered.layer0, relief.layer1) as Record<string, unknown>;
             predicateFloorDropIds = relief.dropIds;
             predicateRecordAccessIds = relief.recordAccessIds;
           }
@@ -3781,13 +3729,20 @@ function changedByTransfer(
   return movesOwningCompany(options, rows) && rows.some((row) => company in row && differs(row, company)) ? 'record_company_change_denied' : null;
 }
 
+/** The principal whose platform ownership floor {@link predicateWriteFloorRelief} decides on. */
+interface FloorHolder {
+  readonly permissionSets: PermissionSet[];
+  readonly context: any;
+}
+
 /**
  * [#35802] The predicate write's Layer 1 with the #5492 floor composition
  * applied per matched row, or `null` where nothing changes.
  *
  * `floored` is the Layer 1 step 3 composed for this write — the platform
  * ownership floor kept as an unconditional AND, every authored policy beside
- * it. `readableIds` are the rows the caller's predicate matches that the
+ * it, for the principal `holder` names (the caller, or on an on-behalf-of write
+ * the person it is made for). `readableIds` are the rows the caller's predicate matches that the
  * caller can read (step 3's read question, at most
  * `PREDICATE_WRITE_READABLE_ID_CAP`: above it the write was refused before
  * this ran, so the work below is bounded by the same cap and nothing is ever
@@ -3837,7 +3792,7 @@ function changedByTransfer(
 async function predicateWriteFloorRelief(
   this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   opCtx: any,
-  permissionSets: PermissionSet[],
+  { permissionSets, context }: FloorHolder,
   floored: Record<string, unknown>,
   readableIds: readonly (string | number | bigint)[],
   isPrivate?: boolean,
@@ -3848,12 +3803,12 @@ async function predicateWriteFloorRelief(
     permissionSets,
     opCtx.object,
     rlsOperation,
-    (opCtx.context?.positions ?? []) as string[],
-    opCtx.context,
+    (context?.positions ?? []) as string[],
+    context,
   );
   if (!floorCollection.some(isPlatformOwnershipFloorPolicy)) return null;
   const replaced = (
-    await this.computeLayeredRlsFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context, {
+    await this.computeLayeredRlsFilter(permissionSets, opCtx.object, opCtx.operation, context, {
       dropPlatformOwnershipFloor: true,
     })
   ).layer1;
@@ -3861,7 +3816,7 @@ async function predicateWriteFloorRelief(
   // own query reaches the tree the write runs with. Marked `'policy'` like the
   // by-id re-read's: the read's caller-predicate guard judges `{ id }`, not a
   // row-level predicate on a field the caller may not query.
-  const probe = (await this.computeLayeredRlsFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context)).layer1;
+  const probe = (await this.computeLayeredRlsFilter(permissionSets, opCtx.object, opCtx.operation, context)).layer1;
   if (!probe) return null;
   // Step 2: an authored term remains and the replacement changed nothing, so
   // no row's by-id write is held to anything but `floored`. Compared as the
@@ -3876,8 +3831,8 @@ async function predicateWriteFloorRelief(
   // where the two checks differ, compared as compiled trees like step 2.
   const checkMoves = rlsOperation === 'update' &&
     floorCollection.some((p) => !isPlatformOwnershipFloorPolicy(p) && policyDeclaresClause(p, 'using')) &&
-    JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context, { dropPlatformOwnershipFloor: true })) !==
-      JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context));
+    JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, context, { dropPlatformOwnershipFloor: true })) !==
+      JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, context));
   // [#40216] A Modify All holder's update beside an authored term: each matched
   // row is also asked whether record access alone admits it (step 5).
   // A change set that writes an ownership anchor (`owner_id`, `queue`), or moves
@@ -3888,7 +3843,7 @@ async function predicateWriteFloorRelief(
   // [#40217] A row the holder OWNS is not such a row: the implied transfer
   // reaches it (ruling of record 7879726543), so it is asked either way.
   const movesAnchor = asksForTransfer(opCtx);
-  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
+  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, context, permissionSets, isPrivate);
   const grantedRowsAnswer =
     !movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate });
   if (!layerMoves && !checkMoves && !holderAsks) return null;
@@ -3897,7 +3852,7 @@ async function predicateWriteFloorRelief(
       where: { $and: [{ id: { $in: [...readableIds] } }, markFilterSubtreeProvenance({ $and: [probe] }, 'policy')] },
       fields: ['id'],
       limit: readableIds.length + 1,
-      context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
+      context: withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>),
     }),
   );
   if (admitted.refused) return null;
@@ -3922,7 +3877,7 @@ async function predicateWriteFloorRelief(
         rlsOperation,
         opCtx.object,
         readableIds.filter((id) => !!id),
-        opCtx.context,
+        context,
         permissionSets,
         isPrivate,
       )
@@ -3938,7 +3893,7 @@ async function predicateWriteFloorRelief(
         where: { $and: [{ id: { $in: [...candidates] } }, markFilterSubtreeProvenance({ $and: [replaced] }, 'policy')] },
         fields: ['id'],
         limit: candidates.length + 1,
-        context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
+        context: withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>),
       }),
     );
     if (reach.refused) return null;
@@ -3959,7 +3914,7 @@ async function predicateWriteFloorRelief(
         rlsOperation,
         opCtx.object,
         [...candidates, ...setAside],
-        opCtx.context,
+        context,
         permissionSets,
         false,
       );
