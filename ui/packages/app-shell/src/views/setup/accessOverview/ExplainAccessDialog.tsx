@@ -325,20 +325,26 @@ function companySentence(d: ExplainDecision, w: ExplainWording): string | null {
   const { record, counted, reason } = d.companies ?? {};
   if (record === undefined || !counted || !reason || record?.name === null) return null;
   const quoted = (names: readonly string[]) => names.map((name) => w.c('list.quoted', { name })).join(w.c('list.sep'));
+  // What opens a record opens viewing it: the right to export is granted by itself.
+  const op = w.c(`explain.verb.${w.operation === 'export' ? 'read' : w.operation}` as AccessOverviewCopyKey);
   const say = (key: string, more: Record<string, string> = {}) => w.c(`explain.co.${key}` as AccessOverviewCopyKey, {
-    person: w.person, op: w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey),
+    person: w.person, op,
     sets: quoted((reason.permissionSets ?? []).map(w.setLabel)), rule: quoted(reason.rule ? [reason.rule.label ?? reason.rule.name] : []), ...more,
   });
   const why = (): string | null => {
     switch (reason.kind) {
       case 'default_everyone': return say('everyone');
       case 'default_own_company': return say('own');
-      case 'scope': return say(reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
+      case 'scope': return say(reason.oneOf ? 'scopeOne' : reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
       case 'view_all': return say(w.operation === 'read' || w.operation === 'export' ? 'viewAll' : 'modifyAll');
       case 'sharing_rule': return say(reason.rule?.withinRecordCompany ? 'ruleWithin' : 'rule');
+      case 'read_missing': return say('readMissing');
       case 'none': {
-        if (record === null || counted.some((way) => way.coversRecord)) return say('nothing');
-        const names = new Map(counted.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
+        // The person's own companies count only where the default goes by company for this operation.
+        const owd = layerOf(d, 'owd_baseline')?.owd;
+        const ways = counted.filter((way) => way.through === 'scope' || (owd !== undefined && opensToOwnCompany(d, owd)));
+        if (record === null || ways.length === 0 || ways.some((way) => way.coversRecord)) return say('nothing');
+        const names = new Map(ways.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
         if (names.size === 0) return say('noCompany');
         const readable = [...names.values()].filter((name): name is string => name !== null);
         return readable.length === names.size ? say('others', { companies: quoted(readable) }) : null;

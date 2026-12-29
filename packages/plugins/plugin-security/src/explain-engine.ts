@@ -4245,25 +4245,36 @@ async function explainRecordOnPass(
     !principalCannotRead &&
     writeQuestion !== undefined &&
     (await writeQuestion(object, recordId, context));
-  const out = await applyRecordAttribution({
-    deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
+  const attribution = {
     object, recordId, engineOp: dataOp, rlsOp, context, sets, layers, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, depthScope: scope,
     ...(delegatorSets && delegatorContextForRls ? { delegator: { sets: delegatorSets, context: delegatorContextForRls } } : {}),
     ...(delegatedUnitScope ? { delegatedUnitScope } : {}),
     ...(pendingApproverScope ? { pendingApproverScope } : {}),
+  };
+  const out = await applyRecordAttribution({
+    ...attribution,
+    deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
   });
   recordVerdict = out.record;
-  let companies = out.story && await deps.explainCompanies?.({
-    ...out.story, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate,
+  const companiesOf = async (story: RowStory | undefined, unread?: RecordStory['unread']) => story && await deps.explainCompanies?.({
+    ...story, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate, ...(unread ? { unread } : {}),
   });
+  let companies = await companiesOf(out.story);
   if (principalCannotRead || readsForItself) {
     const readPass = { object, operation: 'read', context, recordId } as const;
     const read = readsForItself
       ? await askedByAWrite(() => explainOnce({ ...deps, recordAbsentToCaller: writeQuestion }, readPass, asker))
       : await explainOnce(deps, readPass, asker);
     attributeThePrincipalsRead(layers, read, operation, readsForItself);
-    companies = read.companies;
+    // [ADR-0117 D7] Which ways to write cover the record is another question
+    // than the read the write stops at, so the write's own story is taken, on
+    // layers of its own: the report's keep the read's.
+    if (deps.explainCompanies) {
+      const { story } = await applyRecordAttribution({ ...attribution, deps, layers: layers.map((layer) => ({ ...layer })) });
+      const refusedByRow = principalCannotRead && read.companies?.reason?.kind === 'none';
+      companies = await companiesOf(story, refusedByRow ? 'row' : 'other');
+    }
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
     const readDecider = read.record && read.record.visible === false ? read.record.decidedBy : undefined;

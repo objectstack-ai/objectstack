@@ -584,22 +584,28 @@ const ExplainCompaniesSchema = lazySchema(() => z.object({
   reason: z.object({
     kind: z.enum([
       'owner', 'default_everyone', 'default_own_company', 'scope', 'view_all',
-      'share', 'sharing_rule', 'approval', 'queue', 'parent', 'none',
+      'share', 'sharing_rule', 'approval', 'queue', 'parent', 'read_missing', 'none',
     ]).describe(
-      "What the row rules came to. 'owner': the person owns the record. 'default_everyone' and 'default_own_company': the object's default visibility opens it, to everyone or to the people of the record's company. " +
+      "What the row rules came to, about the record alone: an export or a transfer also takes a right of its own, which the 'object_crud' layer reports. 'owner': the person owns the record. 'default_everyone' and 'default_own_company': the object's default visibility opens it, to everyone or to the people of the record's company. " +
       "'scope': the record scope of a permission set. 'view_all': View All, or Modify All for a write. 'share': a share made by hand or for a team. 'sharing_rule': a sharing rule. " +
-      "'approval': a pending approval step waits on the person. 'queue': the person is a member of the queue the record sits in. 'parent': the record follows another record, and that one decided. 'none': none of these lets the person do it.",
+      "'approval': a pending approval step waits on the person. 'queue': the person is a member of the queue the record sits in. 'parent': the record follows another record, and that one decides, whether it lets the person do it or refuses. " +
+      "'read_missing': refused, although one of these ways to write covers the record: the person cannot read it, and a write takes both. 'none': none of these lets the person do it.",
     ),
     permissionSets: z.array(z.string()).optional()
-      .describe("For 'scope' and 'view_all': the permission sets that give it."),
+      .describe("For 'scope' and 'view_all': the permission sets that give it. For 'read_missing': the sets whose record scope covers the record for the write. With 'oneOf', one of them does and the report does not tell which."),
+    oneOf: z.literal(true).optional()
+      .describe("Present where the person holds record scopes at several places (units, or the people who report to them), at least one of which reaches the record, and the report does not tell which: 'permissionSets' then lists every set in question. Absent: every set listed reaches it."),
     scope: z.enum(['company', 'own_and_reports', 'unit', 'unit_and_below', 'org']).optional()
-      .describe("For 'scope': which record scope. Absent where the sets bring several and the report does not tell which one reached the record."),
+      .describe("For 'scope' and 'read_missing': which record scope. Absent where the sets bring several and the report does not tell which one reached the record."),
     rule: z.object({
       name: z.string().describe('The name of the rule.'),
-      label: z.string().optional().describe('Its label, where it has one.'),
-      withinRecordCompany: z.literal(true).optional().describe("Present where the rule shares within the record's company only."),
+      label: z.string().optional().describe('Its label, where it has one and the person asking may read the rule.'),
+      withinRecordCompany: z.literal(true).optional().describe("Present where the rule shares within the record's company only and the person asking may read the rule."),
     }).optional().describe("For 'sharing_rule': the rule."),
-  }).optional().describe('Absent where another layer decided, which record.decidedBy names.'),
+  }).optional().describe(
+    "Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. " +
+    'Absent where something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed.',
+  ),
 }));
 
 /** The full decision report. */
@@ -684,10 +690,13 @@ export const ExplainDecisionSchema = lazySchema(() => z.object({
    * output, present only when all of this holds: the request carried a
    * `recordId`; it explains ANOTHER person; the organization keeps at least two
    * companies; and the person asking reads the record, its company included. A
-   * person who explains themselves gets the report without it.
+   * person who explains themselves gets the report without it. It is also left
+   * out for a record of another organization than the person's posts apply in,
+   * for an agent that acts for a person, and where the posts, units or
+   * memberships could not be read.
    */
   companies: ExplainCompaniesSchema.optional()
-    .describe("The companies behind the record's answer: the record's company, the companies that count for the person and why, and the reason. Set only for a singular record request that explains another person, in an organization with at least two companies, where the asker reads the record and its company. Never set when a person explains themselves."),
+    .describe("The companies behind the record's answer: the record's company, the companies that count for the person and why, and the reason. Set only for a singular record request that explains another person, in an organization with at least two companies, where the asker reads the record and its company. Never set when a person explains themselves, for a record of another organization than the person's posts apply in, for an agent that acts for a person, or where the posts, units or memberships could not be read."),
 }));
 export type ExplainDecision = z.input<typeof ExplainDecisionSchema>;
 /** Post-parse shape of {@link ExplainDecision} — defaults applied, transforms run (ADR-0122). */

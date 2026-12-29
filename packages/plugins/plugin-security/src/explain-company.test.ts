@@ -21,14 +21,14 @@ const ORG = 'org_a';
 const evaluator = new PermissionEvaluator();
 const set = (name: string, bits: Row): PermissionSet =>
   ({ name, label: name, objects: { [DEAL]: { allowRead: true, allowEdit: true, ...bits } } }) as unknown as PermissionSet;
-const depth = (scope: string) => set(scope, { readScope: scope, writeScope: scope });
+const depth = (scope: string, name = scope) => set(name, { readScope: scope, writeScope: scope });
 const unit = (id: string, kind: string, parent: string | null) =>
   ({ id, name: id.toUpperCase(), kind, parent_business_unit_id: parent, organization_id: ORG, active: true });
 const UNITS = [unit('group', 'division', null), unit('east', 'company', 'group'), unit('sales', 'department', 'east'), unit('south', 'company', 'group')];
 const EAST = { id: 'east', name: 'EAST' };
 const SOUTH = { id: 'south', name: 'SOUTH' };
 
-function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null, hidden = [] as string[], schema = { name: DEAL, fields: {} } as unknown } = {}) {
+function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null, ruleHidden = false, hidden = [] as string[], schema = { name: DEAL, fields: {} } as unknown } = {}) {
   const tables: Record<string, Row[]> = {
     sys_business_unit: units,
     sys_business_unit_member: memberOf.map((id) => ({ user_id: 'li', business_unit_id: id, organization_id: ORG })),
@@ -41,7 +41,7 @@ function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null,
     })));
   const findOne = vi.fn(async (object: string, query: Row) => {
     assertEngineFindOnePredicate(object, query);
-    return rule;
+    return ruleHidden && query.context?.asker ? null : rule;
   });
   const ql = { find, findOne, getSchema: () => schema };
   const companyDepth = new CompanyDepth({ ql, epoch: { current: 1 }, tenancyPosture: 'group', resolveKernelService: null });
@@ -86,11 +86,42 @@ describe('[ADR-0117 D7] the reason of one record', () => {
     const company = depth('company');
     expect(await reasonFor(reached, [[company, 'south'], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', scope: 'company', permissionSets: ['company'] });
     expect(await reasonFor(reached, [[company, 'sales'], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['unit'] });
-    expect(await reasonFor(reached, [[depth('own_and_reports'), null], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', permissionSets: ['own_and_reports', 'unit'] });
+    expect(await reasonFor(reached, [[depth('own_and_reports'), null], [depth('unit'), 'sales']]))
+      .toEqual({ kind: 'scope', permissionSets: ['own_and_reports', 'unit'], oneOf: true });
     // A write by company needs an owner.
     const unowned = { ...storyOf([]).record, owner_id: null };
     expect(await reasonFor({ ...reached, opClass: 'write', record: unowned }, [[company, 'south']])).toBeUndefined();
     expect(await reasonFor({ ...reached, opClass: 'write' }, [[company, 'south']])).toMatchObject({ kind: 'scope', scope: 'company' });
+  });
+
+  it('of depths by unit, only a set that is sure to reach the record is named without `oneOf`', async () => {
+    const why = (held: Array<[PermissionSet, string | null]>) => reasonFor({ depthReached: true }, held);
+    const [a, b, wide] = [depth('unit', 'a'), depth('unit', 'b'), depth('unit_and_below', 'wide')];
+    // At two units: the pass has not read which of them the owner is in.
+    expect(await why([[a, 'sales'], [b, 'south']])).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['a', 'b'], oneOf: true });
+    expect(await why([[wide, 'sales'], [b, 'south']])).toEqual({ kind: 'scope', permissionSets: ['wide', 'b'], oneOf: true });
+    // At one unit both reach it, and the wider one does where they differ, in one post as in two.
+    expect(await why([[a, 'sales'], [b, 'sales']])).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['a', 'b'] });
+    expect(await why([[a, 'sales'], [wide, 'sales']])).toEqual({ kind: 'scope', scope: 'unit_and_below', permissionSets: ['wide'] });
+    expect(await why([[depth('own_and_reports', 'down'), 'sales'], [a, 'sales']])).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['a'] });
+    // One set held at both units is the one, whichever unit it was.
+    const story = storyOf([[a, 'sales'], [b, 'sales']], { depthReached: true });
+    story.context.permissionSetAddresses[0].posts.push({ position: 'at_south', unit: 'south' });
+    expect((await ask(world(), story))!.reason).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['a'] });
+  });
+
+  it('a write that stops at the read says that the read is missing, where a way to write covers the record', async () => {
+    const wrote = { opClass: 'write', depthReached: true, unread: 'row' } as const;
+    const held: Array<[PermissionSet, string | null]> = [[depth('company'), 'south']];
+    expect(await reasonFor(wrote, held)).toEqual({ kind: 'read_missing', scope: 'company', permissionSets: ['company'] });
+    expect(await reasonFor(wrote, [[depth('unit', 'a'), 'sales'], [depth('unit', 'b'), 'south']]))
+      .toEqual({ kind: 'read_missing', scope: 'unit', permissionSets: ['a', 'b'], oneOf: true });
+    // No way to write: the refusal is the write's own. The record it follows still decides.
+    expect(await reasonFor({ ...wrote, depthReached: false, visible: false })).toEqual({ kind: 'none' });
+    expect(await reasonFor({ ...wrote, followsParent: true }, held)).toEqual({ kind: 'parent' });
+    // Something else withholds the read: this report does not say what.
+    expect(await reasonFor({ ...wrote, unread: 'other' }, held)).toBeUndefined();
+    expect(await reasonFor({ ...wrote, unread: 'other', depthReached: false, visible: false })).toEqual({ kind: 'none' });
   });
 
   it('a record that follows another one, a refusal, and what another layer decided', async () => {
@@ -113,6 +144,9 @@ describe('[ADR-0117 D7] the reason of one record', () => {
       expect((await ask(world({ rule: { label: 'Managers', ...other } }), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers' } });
     }
     expect((await ask(world(), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1' } });
+    // Read as the person asking may read it: the report carries the name all the same.
+    const unreadable = world({ rule: { label: 'Managers', recipient_type: 'position', within_record_company: true }, ruleHidden: true });
+    expect((await ask(unreadable, story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1' } });
   });
 
   it('a share counts where it opens the operation', () => {

@@ -25,8 +25,6 @@ export type ExplainCompanies = NonNullable<ExplainDecision['companies']>;
 type Reason = NonNullable<ExplainCompanies['reason']>;
 type Row = Readonly<Record<string, unknown>>;
 
-const SYSTEM_CTX = { isSystem: true } as const;
-
 const text = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : String(value));
 
 /** A share of the record that opens the operation for the person. */
@@ -58,6 +56,12 @@ export interface RecordStory {
   readonly bypassSets: readonly string[];
   /** The record depth reached the record. Read only where no other way did. */
   readonly depthReached: boolean;
+  /**
+   * A write that stops because the person cannot read the record: what refuses
+   * that read, the row rules (`row`) or something else (`other`). The rest of
+   * the story is the write's, as it would be if they could read it.
+   */
+  readonly unread?: 'row' | 'other';
 }
 
 /** The shares that open `operation` for the person: a write needs more than a read share, and no share opens a delete. */
@@ -79,7 +83,7 @@ export interface ExplainCompaniesHost {
   readonly ql: any;
   readonly permissionEvaluator: PermissionEvaluator;
   readonly companyDepth: Pick<CompanyDepth, 'coverageOf'>;
-  /** Who asks: the names of the companies are read as they may read them. */
+  /** Who asks: the names of the companies and the label of a rule are read as they may read them. */
   readonly askerContext: any;
   /** The record as the asker reads it; `undefined` where they cannot. */
   readonly askerRow: Row | null | undefined;
@@ -88,6 +92,43 @@ export interface ExplainCompaniesHost {
 /** The names of `sets` that satisfy `test`, each once, in the order they are held. */
 const namesWhere = (sets: readonly PermissionSet[], test: (set: PermissionSet) => boolean): string[] =>
   [...new Set(sets.filter(test).map((set) => set.name))];
+
+/** Where a depth beyond the person's own records applies: a unit, or the people below them on the manager chain. */
+interface DepthPlace {
+  readonly scope: 'own_and_reports' | 'unit' | 'unit_and_below';
+  readonly unit: string | null;
+  readonly sets: Set<string>;
+}
+
+/**
+ * What the depths by unit and by reports reached the record with. The pass reads
+ * who the posts reach all together, and not which unit the owner is in, so a set
+ * is named as the one only where that is certain: it is held at every place the
+ * depth applies in. Else the answer is one of the sets it names.
+ */
+function unitScopeReason(declared: (set: PermissionSet) => string | undefined, posts: readonly PostDepth[]): Reason | undefined {
+  const places: DepthPlace[] = [];
+  for (const { depth, unit, sets } of posts) {
+    if (depth === 'own' || depth === 'org') continue;
+    const at = depth === 'own_and_reports' ? null : unit;
+    let place = places.find((one) => one.scope === depth && one.unit === at);
+    if (!place) places.push(place = { scope: depth, unit: at, sets: new Set() });
+    // A post's depth is the widest its own sets declare: a narrower one brings nothing there.
+    for (const name of namesWhere(sets, (set) => declared(set) === depth)) place.sets.add(name);
+  }
+  // `unit_and_below` reaches all that `unit` reaches at the same unit.
+  const apart = places.filter(({ scope, unit }) => scope !== 'unit' || !places.some((other) => other.scope === 'unit_and_below' && other.unit === unit));
+  if (apart.length === 0) return undefined;
+  const all = [...new Set(apart.flatMap(({ sets }) => [...sets]))];
+  const certain = all.filter((name) => apart.every(({ sets }) => sets.has(name)));
+  const [scope, ...others] = new Set(apart.map((place) => place.scope));
+  return {
+    kind: 'scope',
+    ...(others.length === 0 ? { scope } : {}),
+    permissionSets: certain.length > 0 ? certain : all,
+    ...(certain.length > 0 ? {} : { oneOf: true }),
+  };
+}
 
 /** The depth that reached the record, where no other way did: what `org` gives, then `company`, then the depths by unit and reports. */
 function scopeReason(evaluator: PermissionEvaluator, story: RecordStory, posts: readonly PostDepth[], reaches: (post: PostDepth) => boolean): Reason | undefined {
@@ -102,15 +143,7 @@ function scopeReason(evaluator: PermissionEvaluator, story: RecordStory, posts: 
       return { kind: 'scope', scope: 'company', permissionSets: namesWhere(company, (set) => evaluator.declaresCompanyDepth(opClass, object, [set], { isPrivate })) };
     }
   }
-  const wider = posts.filter((post) => post.depth !== 'own' && post.depth !== 'org');
-  if (wider.length === 0) return undefined;
-  const depths = new Set(wider.map((post) => post.depth));
-  const [only] = depths;
-  return {
-    kind: 'scope',
-    ...(depths.size === 1 ? { scope: only as Reason['scope'] } : {}),
-    permissionSets: namesWhere(wider.flatMap((post) => post.sets), (set) => { const depth = declared(set); return depth !== undefined && depth !== 'own'; }),
-  };
+  return unitScopeReason(declared, posts);
 }
 
 /** The one reason, in the order the report credits them; `undefined` where another layer decided. */
@@ -127,6 +160,18 @@ function reasonOf(story: RecordStory, scope: () => Reason | undefined): Reason |
   return story.depthReached ? scope() : undefined;
 }
 
+/**
+ * The reason of a write that stops at the read before it. Where a way to write
+ * covers the record, what is missing is the read, and the reason says so with
+ * the sets of that way. Where none does, the write's own refusal stands.
+ */
+function unreadReason({ unread, visible }: RecordStory, write: Reason | undefined): Reason | undefined {
+  if (!visible || write?.kind === 'parent') return write;
+  if (unread !== 'row') return undefined;
+  const { permissionSets, scope, oneOf } = write ?? {};
+  return { kind: 'read_missing', ...(scope ? { scope } : {}), ...(permissionSets ? { permissionSets } : {}), ...(oneOf ? { oneOf } : {}) };
+}
+
 /** The names of `ids` as the asker may read them. A read that fails names none. */
 async function readableNames(host: ExplainCompaniesHost, ids: readonly string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
@@ -140,12 +185,12 @@ async function readableNames(host: ExplainCompaniesHost, ids: readonly string[])
 }
 
 /**
- * The rule behind a share, as its own row tells it. The report names the rule
- * already (`rules[].name` of the `sharing` layer), so its label is no more.
+ * The rule behind a share: the name the report carries already (`rules[].name`
+ * of the `sharing` layer), and what the rule's row adds, as the asker may read it.
  */
-async function ruleOf(ql: any, { rule = '', ruleId }: OpeningShare): Promise<NonNullable<Reason['rule']>> {
+async function ruleOf(host: ExplainCompaniesHost, { rule = '', ruleId }: OpeningShare): Promise<NonNullable<Reason['rule']>> {
   const row = ruleId === undefined ? null
-    : await Promise.resolve(ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: SYSTEM_CTX })).catch(() => null);
+    : await Promise.resolve(host.ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: host.askerContext })).catch(() => null);
   const label = text(row?.label);
   // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
   const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
@@ -181,8 +226,9 @@ export async function explainCompanies(host: ExplainCompaniesHost, story: Record
   const mark = text(record[COMPANY_REACH_FIELD]);
   const names = await readableNames(host, [...new Set([...(mark ? [mark] : []), ...ways.flatMap((way) => [...way.companies])])]);
   const named = (id: string) => ({ id, name: names.get(id) ?? null });
-  const reason = reasonOf(story, () => scopeReason(host.permissionEvaluator, story, held.posts, reaches));
-  if (reason?.kind === 'sharing_rule') reason.rule = await ruleOf(host.ql, story.shares[0]!);
+  const found = reasonOf(story, () => scopeReason(host.permissionEvaluator, story, held.posts, reaches));
+  const reason = story.unread ? unreadReason(story, found) : found;
+  if (reason?.kind === 'sharing_rule') reason.rule = await ruleOf(host, story.shares[0]!);
   return {
     record: mark ? named(mark) : null,
     counted: ways.map((way) => ({ ...way, companies: [...way.companies].map(named) })),

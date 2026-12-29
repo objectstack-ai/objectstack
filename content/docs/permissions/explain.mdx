@@ -129,21 +129,26 @@ position carries a permission set whose `writeScope` on quotes is `company`:
 | `record` | The company the record is marked with, or `null` when it names none. A mark that names a group is every company of that group. |
 | `counted[]` | One entry for the person's own companies (`membership`), then one for each post held with the record scope `company` (`scope`). An empty `companies` list means that way covers none. |
 | `counted[].coversRecord` | Whether the record's company is among what that way covers. It is a fact beside the verdict: a company covered does not by itself admit the record. |
-| `reason` | Why the row rules let the person do it, or that none does. It is absent when another layer decided; `record.decidedBy` names that layer. |
+| `reason` | Why the record's ownership, default visibility, scopes and shares, or the record it follows, let the person do it or refuse it. It is absent when something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed. `record.decidedBy` names the layer the answer stopped at, and that can be `rls` beside a reason, because the ownership floor of a write stands there. |
 
 `reason.kind` is one of:
 
-| Kind | The person can, because |
+| Kind | Why |
 |:---|:---|
 | `owner` | they own the record |
 | `default_everyone`, `default_own_company` | the object's default visibility opens it, to everyone or to the people of the record's company |
-| `scope` | the record scope of a permission set reaches it. `scope` says which one, and `permissionSets` names the sets |
+| `scope` | the record scope of a permission set reaches it. `scope` says which one, and `permissionSets` names the sets. With `oneOf: true` the person holds scopes in several units, one of the named sets reaches the record, and the report does not tell which |
 | `view_all` | a permission set gives View All, or Modify All for a write |
 | `share` | the record is shared with them |
-| `sharing_rule` | a sharing rule opens it. `rule` names the rule, and carries `withinRecordCompany` when the rule stays within the record's company |
+| `sharing_rule` | a sharing rule opens it. `rule` names the rule, and carries `withinRecordCompany` when the rule stays within the record's company. Its label and this need a person asking who may read the rule |
 | `approval`, `queue` | a pending approval waits on them, or they are a member of the queue the record sits in |
-| `parent` | the record follows another record, and that one decides. Also the reason when it refuses |
-| `none` | nothing does: the row rules refuse |
+| `parent` | the record follows another record, and that one decides, whether it lets the person do it or refuses |
+| `read_missing` | refused: a way to write covers the record, but the person cannot read it, and a write takes both. Give the right to read. `permissionSets` and `scope` name what covers it for the write |
+| `none` | refused: nothing lets the person do it |
+
+A reason speaks of the record alone. An export and a transfer also take a right
+of their own, which the `object_crud` layer reports: the default visibility that
+lets everyone see a record lets nobody export it.
 
 `companies` is left out when any of this is so:
 
@@ -151,7 +156,10 @@ position carries a permission set whose `writeScope` on quotes is `company`:
 - the question names no single record (`recordIds` included), or the object's records name no company;
 - a person asks about **themselves**. They could learn the company of a record,
   or the name of a company, that no list shows them;
-- the person asking may not read the record or its company field.
+- the person asking may not read the record or its company field;
+- the record belongs to another organization than the one the person's posts apply in;
+- the principal is an agent that acts for a person;
+- the person's posts, units or memberships could not be read.
 
 A company the person asking may not read has the name `null`. Setup's
 **Check if someone can access** says these facts in one sentence.

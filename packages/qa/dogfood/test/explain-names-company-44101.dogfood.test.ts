@@ -7,12 +7,16 @@
 //   Group (division, top)
 //   ├─ Finance (department)   Fiona, who reads the quotes of the whole organization
 //   ├─ East (company)         Zhang (owns the customer and a quote), Li
+//   │  └─ East sales          Sal
 //   └─ South (company)        Chen (owns a quote); Mei, the manager, who holds the
-//                             scope `company` on quotes through her post
-//   Ola belongs to no unit; Vera has View All on quotes.
+//      │                      scope `company` on quotes through her post; Wim, who
+//      │                      may write the notes of East and read none of them
+//      └─ South shop          Sho
+//   Ola belongs to no unit; Vera has View All on quotes; Otto may write every note
+//   and read none. Pat belongs to no unit and holds two posts by unit.
 //
 // Customer: everyone reads, own company changes. Contact: follows its customer.
-// Quote: own company reads, the owner changes.
+// Quote: own company reads, the owner changes. Note: private.
 //
 // The reports are recorded in `explain-names-company-44101.recorded.json`, held
 // equal to the answers here. The Console's `explainCompanies.fixture.json` is a
@@ -36,6 +40,7 @@ const SYS = { context: { isSystem: true } } as const;
 const CUSTOMER = 'enc_customer';
 const CONTACT = 'enc_contact';
 const QUOTE = 'enc_quote';
+const NOTE = 'enc_note';
 const name = Field.text({ label: 'Name', required: true });
 const objects = [
   ObjectSchema.create({ name: CUSTOMER, label: 'Customer', sharingModel: 'public_read_company_write', fields: { name } as never }),
@@ -44,22 +49,34 @@ const objects = [
     fields: { name, customer: Field.masterDetail(CUSTOMER, { label: 'Customer', required: true }) } as never,
   }),
   ObjectSchema.create({ name: QUOTE, label: 'Quote', sharingModel: 'company_read', fields: { name } as never }),
+  ObjectSchema.create({ name: NOTE, label: 'Note', sharingModel: 'private', fields: { name } as never }),
 ];
 const set = (id: string, on: Record<string, Record<string, unknown>>) => PermissionSetSchema.parse({ name: id, label: id, objects: on });
 const all = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
-const baseline = set('enc_baseline', { [CUSTOMER]: all, [CONTACT]: all, [QUOTE]: all });
+const baseline = set('enc_baseline', { [CUSTOMER]: { ...all, allowExport: true }, [CONTACT]: all, [QUOTE]: { ...all, allowExport: true }, [NOTE]: all });
 const manager = set('enc_sales_manager', { [QUOTE]: { ...all, readScope: 'company', writeScope: 'company' } });
 const finance = set('enc_finance', { [QUOTE]: { allowRead: true, readScope: 'org' } });
 const viewer = set('enc_viewer', { [QUOTE]: { allowRead: true, viewAllRecords: true } });
+const writer = set('enc_company_writer', { [NOTE]: { ...all, writeScope: 'company' } });
+const everyWriter = set('enc_org_writer', { [NOTE]: { ...all, writeScope: 'org' } });
+/** The two sets of Pat's posts, each at a unit alone and with the units below. */
+const byUnit = ['a', 'b'].flatMap((which) => (['unit', 'unit_and_below'] as const).map((scope) => set(`enc_${which}_${scope}`, { [NOTE]: { allowRead: true, readScope: scope } })));
 
 const app = defineStack({
   manifest: { id: 'com.dogfood.explain-names-company', namespace: 'enc', version: '0.0.0', type: 'app', name: 'Explain names the company' },
   objects,
-  permissions: [manager],
-  positions: [{ name: 'enc_manager_post', label: 'Sales manager', permissionSets: [manager.name] }],
+  permissions: [manager, writer, ...byUnit],
+  positions: [
+    { name: 'enc_manager_post', label: 'Sales manager', permissionSets: [manager.name] },
+    { name: 'enc_writer_post', label: 'Note writer', permissionSets: [writer.name] },
+    ...byUnit.map((one) => ({ name: `${one.name}_post`, label: one.name, permissionSets: [one.name] })),
+  ],
 } as never);
 
-const PEOPLE = { zhang: 'enc_east', li: 'enc_east', chen: 'enc_south', mei: 'enc_south', fiona: 'enc_hq', ola: null, vera: null } as const;
+const PEOPLE = {
+  zhang: 'enc_east', li: 'enc_east', chen: 'enc_south', mei: 'enc_south', fiona: 'enc_hq', ola: null, vera: null,
+  sal: 'enc_east_sales', sho: 'enc_south_shop', wim: 'enc_south', otto: null, pat: null,
+} as const;
 type Person = keyof typeof PEOPLE;
 const EAST = { id: 'enc_east', name: 'East' };
 const SOUTH = { id: 'enc_south', name: 'South' };
@@ -81,7 +98,7 @@ describe('[#44101] the explain report names the company', () => {
     const said = JSON.parse(text);
     return said.data ?? said;
   };
-  const object = (of: string) => (of.startsWith('quote') ? QUOTE : of === 'contact' ? CONTACT : CUSTOMER);
+  const object = (of: string) => (of.startsWith('note') ? NOTE : of.startsWith('quote') ? QUOTE : of === 'contact' ? CONTACT : CUSTOMER);
   const about = (who: Person, operation: string, of: string) => explain(admin, { object: object(of), operation, userId: id[who], recordId: record[of] });
   const create = async (who: Person, of: string, more: Record<string, unknown> = {}) => {
     const res = await stack.apiAs(token[who], 'POST', `/data/${object(of)}`, { name: of, ...more });
@@ -103,7 +120,7 @@ describe('[#44101] the explain report names the company', () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
       companies: 'any-number',
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance, viewer], fallbackPermissionSet: baseline.name,
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance, viewer, everyWriter], fallbackPermissionSet: baseline.name,
       }),
     });
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -123,16 +140,21 @@ describe('[#44101] the explain report names the company', () => {
     await ql.update('sys_business_unit', { id: 'enc_east', parent_business_unit_id: 'enc_group' }, SYS);
     await unit('enc_south', 'South', 'company', 'enc_group');
     await unit('enc_hq', 'Finance', 'department', 'enc_group');
+    await unit('enc_east_sales', 'East sales', 'department', 'enc_east');
+    await unit('enc_south_shop', 'South shop', 'department', 'enc_south');
     for (const [who, place] of Object.entries(PEOPLE)) {
       if (place) await ql.insert('sys_business_unit_member', { user_id: id[who as Person], business_unit_id: place, is_primary: true, organization_id: organization }, SYS);
     }
     await ql.insert('sys_user_position', { user_id: id.mei, position: 'enc_manager_post', business_unit_id: 'enc_south', organization_id: organization }, SYS);
+    await ql.insert('sys_user_position', { user_id: id.wim, position: 'enc_writer_post', business_unit_id: 'enc_east', organization_id: organization }, SYS);
+    await ql.insert('sys_user_permission_set', { user_id: id.otto, permission_set: everyWriter.name }, SYS);
     await ql.insert('sys_user_permission_set', { user_id: id.fiona, permission_set: finance.name }, SYS);
     await ql.insert('sys_user_permission_set', { user_id: id.vera, permission_set: viewer.name }, SYS);
     await create('zhang', 'customer');
     await create('zhang', 'contact', { customer: record.customer });
     await create('zhang', 'quote east');
     await create('chen', 'quote south');
+    for (const who of ['zhang', 'chen', 'sal', 'sho'] as const) await create(who, `note of ${who}`);
   }, 240_000);
 
   afterAll(async () => { await stack?.stop?.(); });
@@ -198,6 +220,67 @@ describe('[#44101] the explain report names the company', () => {
     expect((await about('fiona', 'read', 'quote east')).companies!.reason).toEqual({ kind: 'scope', scope: 'org', permissionSets: [finance.name] });
   });
 
+  it('⭐ a write scope over a record the person cannot read stays counted, and the reason is the missing read', async () => {
+    const EAST_WRITE = { through: 'scope', permissionSets: [writer.name], position: 'enc_writer_post', companies: [EAST], coversRecord: true };
+    for (const operation of ['update', 'delete'] as const) {
+      const wim = await about('wim', operation, 'note of zhang');
+      expect(wim.record).toMatchObject({ visible: false, decidedBy: 'sharing' });
+      expect(wim.companies).toEqual({
+        record: EAST,
+        counted: [{ through: 'membership', companies: [SOUTH], coversRecord: false }, EAST_WRITE],
+        reason: { kind: 'read_missing', scope: 'company', permissionSets: [writer.name] },
+      });
+      const otto = await about('otto', operation, 'note of zhang');
+      expect(otto.record?.visible).toBe(false);
+      expect(otto.companies!.reason).toEqual({ kind: 'read_missing', scope: 'org', permissionSets: [everyWriter.name] });
+      // Nobody who holds no write scope is told that a read is missing.
+      expect((await about('chen', operation, 'note of zhang')).companies).toMatchObject({ counted: [{ through: 'membership' }], reason: { kind: 'none' } });
+    }
+    // The scope does not cover a record of South, and a read is refused as a read.
+    expect((await about('wim', 'update', 'note of chen')).companies!.reason).toEqual({ kind: 'none' });
+    expect((await about('wim', 'read', 'note of zhang')).companies!.reason).toEqual({ kind: 'none' });
+    // As the door answers.
+    expect((await stack.apiAs(token.wim, 'PATCH', `/data/${NOTE}/${record['note of zhang']}`, { name: 'x' })).status).toBe(404);
+  }, 120_000);
+
+  it('⭐ of two posts by unit, no set is named that does not reach the record', async () => {
+    /** The units below each, and each note's owner's unit: `unit` reaches its people's records, `unit_and_below` also those of the units below. */
+    const BELOW: Record<string, string[]> = { enc_east: ['enc_east_sales'], enc_east_sales: [], enc_south_shop: [] };
+    const NOTES = { 'note of zhang': 'enc_east', 'note of sal': 'enc_east_sales', 'note of sho': 'enc_south_shop' };
+    const reaches = (scope: string, at: string, owner: string) => at === owner || (scope === 'unit_and_below' && BELOW[at]!.includes(owner));
+    const units = Object.keys(BELOW);
+    const PAIRS = units.flatMap((one, i) => units.slice(i).map((other) => [one, other] as const));
+    const SCOPES = ['unit', 'unit_and_below'] as const;
+    let told = 0;
+    let open = 0;
+    for (const [one, other] of PAIRS) for (const a of SCOPES) for (const b of SCOPES) {
+      const posts = [{ set: `enc_a_${a}`, scope: a, at: one }, { set: `enc_b_${b}`, scope: b, at: other }];
+      const rows = await Promise.all(posts.map((post) => ql.insert('sys_user_position', {
+        user_id: id.pat, position: `${post.set}_post`, business_unit_id: post.at, organization_id: organization,
+      }, SYS)));
+      for (const [note, owner] of Object.entries(NOTES)) {
+        const report = await about('pat', 'read', note);
+        const cell = `${a} at ${one}, ${b} at ${other}, ${note}`;
+        const reaching = posts.filter((post) => reaches(post.scope, post.at, owner)).map((post) => post.set);
+        const { kind, permissionSets = [], oneOf } = report.companies!.reason!;
+        expect([report.record!.visible, kind], cell).toEqual(reaching.length > 0 ? [true, 'scope'] : [false, 'none']);
+        if (reaching.length === 0) continue;
+        if (oneOf) {
+          open++;
+          expect(permissionSets, cell).toEqual(expect.arrayContaining(reaching));
+          // Never where the answer is known: both at one unit.
+          expect(one, cell).not.toBe(other);
+        } else {
+          told++;
+          expect(reaching, cell).toEqual(expect.arrayContaining(permissionSets));
+          expect(permissionSets, cell).not.toEqual([]);
+        }
+      }
+      for (const row of rows) await ql.delete('sys_user_position', { where: { id: row.id }, ...SYS });
+    }
+    expect([told, open].every((count) => count > 0)).toBe(true);
+  }, 240_000);
+
   it('⭐ names no company to a person who explains themselves, nor in a batch', async () => {
     for (const who of ['zhang', 'chen', 'mei'] as const) for (const of of ['customer', 'quote east', 'quote south']) {
       for (const named of [{}, { userId: id[who] }]) {
@@ -233,6 +316,16 @@ describe('[#44101] the explain report names the company', () => {
     await keep('fiona', 'read', 'quote east');
     await keep('vera', 'read', 'quote east');
     await keep('ola', 'read', 'quote east');
+    await keep('li', 'export', 'quote east');
+    await keep('chen', 'export', 'customer');
+    await keep('chen', 'export', 'quote east');
+    await keep('wim', 'update', 'note of zhang');
+    await keep('chen', 'update', 'note of zhang');
+    for (const [post, at] of [['enc_a_unit_post', 'enc_east_sales'], ['enc_b_unit_post', 'enc_south_shop']]) {
+      // An id of its own: the report lists the posts in the order of their rows.
+      await ql.insert('sys_user_position', { id: `enc_pat_${post}`, user_id: id.pat, position: post, business_unit_id: at, organization_id: organization }, SYS);
+    }
+    await keep('pat', 'read', 'note of sal');
     // A share made by hand, then a rule's.
     await share('chen', 'quote east', { source: 'manual' });
     await keep('chen', 'read', 'quote east', 'chen read quote east, shared');
