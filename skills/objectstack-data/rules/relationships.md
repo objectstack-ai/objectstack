@@ -166,17 +166,14 @@ Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`
 
 **Pick the function from the request's own words, and put every qualifier in
 `filter`.** "how many" / "number of" → `count`; "total" / "sum" → `sum`;
-"average" → `avg`. A qualified roll-up — "completed task count", "open ticket
-count", any "done / pending / overdue / STATE" count or sum — carries that
-condition in `filter` (a query `where` FilterCondition, ANDed with the
-parent-FK match). Dropped, the field counts EVERY child and shows a plausible
-wrong total that no check on the parent can see. This
-is also how one child feeds several totals: completed / in-progress / overdue
-task counts are three `summary` fields over the same child, differing only in
-`filter`. A select's value in `filter` is its option `value`, never its label;
-operator and compound forms work
-(`filter: { status: { $in: ['received', 'partial'] } }`). A **rate** (occupancy,
-completion rate = a child count ÷ a capacity) is a `formula` over a working
+"average" → `avg`. A qualified roll-up — "completed task count", any
+"done / overdue / STATE" count or sum — carries that condition in `filter` (a
+query `where` FilterCondition, ANDed with the parent-FK match). Dropped, the
+field counts EVERY child: a plausible wrong total no check on the parent sees.
+Several totals over one child are several `summary` fields. A select's value in
+`filter` is its option `value`, never its label; operator and compound forms work
+(`filter: { status: { $in: ['received', 'partial'] } }`). A **rate**
+(completion rate = child count ÷ capacity) is a `formula` over a
 `summary` — author the summary first; the rate computes only once it does.
 
 A `summary` declared **after its parent rows exist** reads `NULL` on every
@@ -280,17 +277,18 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 - **Computed column** — a `currency`/`number` field with an `expression`
   renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula`) so the parent `summary` can roll it up; the
-  engine computes it from the row the write stores, so a client-sent value
-  never stands. It reads only that row: a related record's value
-  (`record.product.unit_price`) keeps what it held at this row's last write
-  (warning `stored-expression-cross-record-input`), so it stays a `formula`
-  or a snapshot a flow on the related object
-  writes; repair a field left stored with `os migrate stored-expressions
-  --object OBJECT --field FIELD --changed --apply`. The clock (`now()`,
-  `today()`, `daysFromNow()`, `daysAgo()`), the acting user, `can()` and
-  `hasCapability()` are fixed at the write (warning
-  `stored-expression-volatile-input`): a `formula` keeps them current (the
-  clock: a scheduled flow too).
+  engine computes it on write with the platform's rights, whoever saves; a
+  client-sent value never stands. It reads only its own row: a related record's
+  value (`record.product.unit_price`) stays a `formula` or a snapshot a flow on
+  the related object writes; left stored, it goes stale (warning
+  `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
+  --object OBJECT --field FIELD --changed --apply`). A reader who may not read a
+  field it reads is not served it; a related record not shared with them does
+  not hide it: set `readable: false` on the stored field or snapshot in each set
+  that must not see it. The clock (`now()`, `today()`, `daysFromNow()`,
+  `daysAgo()`), the acting user, `can()` and `hasCapability()` are fixed at the
+  write (warning `stored-expression-volatile-input`): a `formula` keeps them
+  current (the clock: a scheduled flow too).
 - **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
   same-named fields into sibling cells that are empty, on a new line's
   untouched default or an earlier pick's fill. Typed values stay, as do a
