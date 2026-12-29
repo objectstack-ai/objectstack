@@ -50,7 +50,7 @@ function RecordUnitFieldList(props: FieldWidgetComponentProps<string>): React.Re
   if (object?.missing && !value) {
     return (
       <div {...triggerProps(props)} role="status" className={cn('space-y-1', className)} data-testid="record-unit-no-field">
-        <p className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+        <p className="flex items-start gap-2 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-subtle-foreground">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{object.missing.message}</span>
         </p>

@@ -132,6 +132,7 @@ export function RecipientPickerField(props: FieldWidgetComponentProps<string>) {
   // input, never the user fields, which such a rule cannot name.
   if (readsUnitFromRecord(props.dependentValues)) {
     const RecordUnitField = ComponentRegistry.get('field:record-unit-field');
+    // eslint-disable-next-line react-hooks/static-components -- the registry answers the one component registered under the key, not one created during render
     if (RecordUnitField) return <RecordUnitField {...props} />;
     return props.readonly && !props.value ? <EmptyValue /> : <RecipientText {...props} />;
   }

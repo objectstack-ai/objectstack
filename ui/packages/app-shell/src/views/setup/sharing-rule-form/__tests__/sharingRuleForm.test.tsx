@@ -197,7 +197,7 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
     const record = { id: 'r1', ...NEW, recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'owning_unit', access_level: 'edit' };
     const { dataSource } = open({ record });
     expect(await trigger()).toHaveTextContent('Business unit on the record');
-    expect(await screen.findByTestId('sharing-rule-effect')).toHaveTextContent('can read and edit the Contract records');
+    await waitFor(() => expect(screen.getByTestId('sharing-rule-effect')).toHaveTextContent('can read and edit the Contract records'));
     await pickKind('user');
     expect(screen.queryByTestId('sharing-rule-effect')).toBeNull();
     expect(screen.queryByText('Which field on the record')).toBeNull();
@@ -231,12 +231,12 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
   it('an object of the platform gets its own sentence', async () => {
     open({ values: { ...NEW, object_name: 'sys_team' } });
     await pickKind('record_unit_and_below');
-    expect(await screen.findByTestId('record-unit-no-field')).toHaveTextContent('This object belongs to the platform.');
+    await waitFor(() => expect(screen.getByTestId('record-unit-no-field')).toHaveTextContent('This object belongs to the platform.'));
   });
 
   it('where the environment serves no such rule, the two kinds are absent and the server says why', async () => {
     open({ door: NOT_SERVED, values: NEW });
-    expect(await screen.findByTestId('record-unit-not-served')).toHaveTextContent('This environment cannot share with a business unit on the record yet.');
+    await waitFor(() => expect(screen.getByTestId('record-unit-not-served')).toHaveTextContent('This environment cannot share with a business unit on the record yet.'));
     const list = await openKinds();
     expect(within(list).getAllByRole('option')).toHaveLength(7);
     expect(within(list).queryByText('Business unit on the record')).toBeNull();

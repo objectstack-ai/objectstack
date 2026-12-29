@@ -33,6 +33,9 @@ import { useShareableUnits } from './shareableObjects.js';
 /** The form's own minimum height for a control on a phone. */
 const PHONE_TOUCH_HEIGHT = 'min-h-[44px] sm:min-h-0';
 
+/** The closed list shows its whole choice, on two lines where it must: its last words tell the two record choices apart. */
+const WRAPPED_VALUE = 'h-auto min-h-[44px] text-start sm:min-h-10 [&>span]:line-clamp-none';
+
 interface Option {
   value: string;
   label: string;
@@ -106,7 +109,7 @@ function RecipientKindList({
       <Select name={name} value={chosen} onValueChange={pick} disabled={rest.disabled}>
         <SelectTrigger
           {...triggerDomProps}
-          className={cn(PHONE_TOUCH_HEIGHT, className)}
+          className={cn(WRAPPED_VALUE, className)}
           data-testid="select-trigger-recipient_type"
           aria-invalid={!!error}
         >
