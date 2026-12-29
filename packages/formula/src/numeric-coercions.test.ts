@@ -117,6 +117,27 @@ describe('a mixed result compares by its value', () => {
   });
 });
 
+describe('type() and string() of a mixed result go by its value', () => {
+  /** Behind this only the second reading has an answer, so it is the one that is asked. */
+  const inSecond = (source: string) => `size([daysFromNow(1 + record.x)]) == 1 ? ${source} : null`;
+
+  it.each<[string, unknown]>([
+    ['type(1 + record.h) == double', true],
+    ['type(1 + record.x) == double', true],
+    ['type(record.h + 1) == double', true],
+    ['type(1 + record.x) == int', false],
+    ['type(1 + 2) == int', true],
+    ['string(1 + record.h)', '3.5'],
+    ['string(1 + record.x)', '5'],
+    ['string(record.h * 2)', '5'],
+    ['string(1 / record.z)', '+Inf'],
+  ])('%s is %s', (source, value) => {
+    expect(answer(source)).toBe(value);
+    expect(firstReadingFault(inSecond(source))).not.toBeNull();
+    expect(answer(inSecond(source))).toBe(value);
+  });
+});
+
 describe('division and remainder of whole numbers keep their answers', () => {
   it.each<[string, number]>([
     ['7 / 2', 3], ['-7 / 2', -3], ['7 % 2', 1], ['100 / 8 / record.x', 3],
@@ -212,7 +233,7 @@ describe('the fault an author sees is the first reading\'s', () => {
   });
 
   it('compile accepts what either reading accepts, and refuses in the words of the first', () => {
-    for (const source of ['record.n > 1 ? 1.5 - 1 : 0', '1 + 1.5 == 2.5']) {
+    for (const source of ['record.n > 1 ? 1 + record.h : 0.5', '1 + 1.5 == 2.5']) {
       expect(celEngine.compile(source).ok, source).toBe(true);
     }
     const refused = "[1 + record.x, 'a']";
@@ -220,6 +241,32 @@ describe('the fault an author sees is the first reading\'s', () => {
     const r = celEngine.compile(refused);
     expect(r).toMatchObject({ ok: false, error: { kind: 'type' } });
     expect(!r.ok && r.error.message).toBe(checked.error?.message);
+  });
+});
+
+describe('a decimal written first is a decimal to compile, and to compile alone', () => {
+  it.each([
+    'daysFromNow(1.5)', 'daysFromNow(1.5 - 1)', 'daysAgo(abs(record.x) * 7)', 'timestamp(2.5 * 2)',
+  ])('%s is refused at compile, and no row answers it', (source) => {
+    expect(celEngine.compile(source)).toMatchObject({ ok: false, error: { kind: 'type' } });
+    expect(answer(source)).toBeInstanceOf(Error);
+  });
+
+  // With that type in the evaluation, `double(record.x) * 2`, the retry for a number stored as text, has no answer.
+  it.each<[string, unknown]>([
+    ['record.x * 2 == 8', true],
+    ['(record.x + 1) * 2 == 10', true],
+    ['record.n > 1 ? record.x * 2 : 0', 8],
+    ['record.x * 2 in [8, 9]', true],
+  ])('%s is %s where the numbers arrive as text', (source, value) => {
+    expect(celEngine.compile(source).ok).toBe(true);
+    expect(answer(source, { n: '7', x: '4.00' })).toBe(value);
+  });
+
+  it('a stored formula that compile refuses keeps the answer it has', () => {
+    const source = 'record.n > 1 ? 1.5 - 1 : 0';
+    expect(celEngine.compile(source).ok).toBe(false);
+    expect(answer(source)).toBe(0.5);
   });
 });
 
