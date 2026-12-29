@@ -139,6 +139,28 @@ describe('[#47053] the company a number is looked up in', () => {
     expect((await run(w, [{ order: 'X-1' }])).results).toEqual(refused(PER_COMPANY('X-1')));
   });
 
+  it('⛔ and so it is where the two records hold the number in two different fields', async () => {
+    const inTwo = (ref: string, code: string) => [order('r', ref, 'X-1'), order('k', code, 'other', { code: 'X-1' })];
+    for (const held of [inTwo('c1', 'c2'), inTwo('c2', 'c1')]) for (const cr_order of [held, [...held].reverse()]) for (const dryRun of [true, false]) {
+      const w = world({ sources: [['order', 'cr_order']], rows: { cr_order } });
+      expect((await run(w, [{ order: 'X-1' }], { dryRun })).results, JSON.stringify([cr_order, dryRun])).toEqual(refused(PER_COMPANY('X-1')));
+      expect(w.createData).not.toHaveBeenCalled();
+    }
+    // The company the row names settles it, and a cell that gives no company raises no doubt.
+    const named = world({ sources: [['order', 'cr_order']], rows: { cr_order: inTwo('c1', 'c2') } });
+    expect((await run(named, [{ order: 'X-1', [CO]: 'Unit c2' }])).ok).toBe(1);
+    const plain = world({ rows: { cr_order: inTwo('c2', 'c1') } });
+    expect((await run(plain, [{ order: 'X-1' }])).ok).toBe(1);
+    expect([linked(named), linked(plain)]).toEqual([['k'], ['k']]);
+  });
+
+  it('one record that holds the number in both fields is one record', async () => {
+    const w = world({ sources: [['order', 'cr_order']], rows: { cr_order: [order('o1', 'c1', 'X-1', { code: 'X-1' })] } });
+    expect((await run(w, [{ order: 'X-1' }], { dryRun: true })).ok).toBe(1);
+    expect((await run(w, [{ order: 'X-1' }])).ok).toBe(1);
+    expect(linked(w)).toEqual(['o1']);
+  });
+
   it('a cell of several numbers takes each from the row\'s company, and refuses one it does not hold', async () => {
     const w = world({ rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o2', 'c2', 'X-1'), order('p1', 'c1', 'X-2'), order('p2', 'c2', 'X-3')] } });
     const done = await run(w, [{ orders: 'X-1;X-2' }, { orders: 'X-1;X-3' }]);
@@ -276,6 +298,8 @@ describe('[#47053] what is not certain is refused, and nothing is written', () =
     const many = Array.from({ length: 500 }, (_, i) => order(`m${i}`, `c${i}`, 'X-1'));
     await nothing(world({ rows: { cr_order: many } }), { order: 'X-1' }, PER_COMPANY('X-1'));
     expect((await run(world({ rows: { cr_order: many.slice(0, 499) } }), [{ order: 'X-1' }])).ok).toBe(1);
+    // Nor does the one holder of a second field say which record the full read left out.
+    await nothing(world({ rows: { cr_order: [...many, order('k', 'c1', 'other', { code: 'X-1' })] } }), { order: 'X-1' }, PER_COMPANY('X-1'));
   });
 
   it('two holders in the one company are ambiguous, as for any name', async () => {
@@ -305,10 +329,12 @@ describe('[#47053] an organization with fewer than two companies', () => {
     expect(await link(world({ ...rows([], [order('o1', null, 'X-1')]), person: null }))).toBe('o1');
     expect(await link(world({ ...rows([unit('c1')], [order('o1', null, 'X-1')]) }))).toBe('o1');
     expect(await link(world({ ...rows([unit('c1')], [order('o1', 'c1', 'X-1')]), person: null }))).toBe('o1');
+    expect(await link(world({ ...rows([unit('c1')], [order('o1', 'c1', 'X-1', { code: 'X-1' })]), person: null }))).toBe('o1');
   });
 
   it('two records, two companies, another organization, or a list of units that cannot be read: refused', async () => {
     expect(await link(world({ ...rows([unit('c1')], [order('o1', 'c1', 'X-1'), order('o2', 'gone', 'X-1')]), person: null }))).toBe(PER_COMPANY('X-1'));
+    expect(await link(world({ ...rows([unit('c1')], [order('o1', 'c1', 'X-1'), order('k', 'gone', 'other', { code: 'X-1' })]), person: null }))).toBe(PER_COMPANY('X-1'));
     expect(await link(world({ ...rows([unit('c1'), unit('c2')], [order('o1', 'c1', 'X-1')]), person: null }))).toBe(PER_COMPANY('X-1'));
     expect(await link(world({ ...rows([], [order('o1', null, 'X-1', { organization_id: 'elsewhere' })]), person: 'c1' }))).toBe(PER_COMPANY('X-1'));
     const w = world({ ...rows([], [order('o1', null, 'X-1')]), person: 'c1' });

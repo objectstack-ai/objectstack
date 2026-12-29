@@ -41,6 +41,7 @@ const order = (name: string, sharingModel: string) => ObjectSchema.create({
   fields: {
     title: Field.text({ label: 'Title', required: true }),
     ref: Field.text({ label: 'External number', unique: 'company' }),
+    alt: Field.text({ label: 'Other number', unique: 'company' }),
     replaces: Field.lookup(name, { label: 'Replaces' }),
   },
 } as never);
@@ -241,6 +242,21 @@ describe('[#47053] a reference cell by a number that is unique inside a company'
         const [stored] = await ql.find(object, { where: { id: made.body.id }, ...SYS });
         expect(String(stored[CO] ?? 'none').replace('irc_', ''), `${what}: the create`).toBe(expected.company);
       }
+    });
+
+    it('two records that hold the number in two fields raise the same doubt as two that hold it in one', async () => {
+      await put(ORDER, [
+        { id: 'fe1', ref: 'F-1', [CO]: 'irc_east' }, { id: 'fs1', alt: 'F-1', [CO]: 'irc_south' },
+        { id: 'fs2', ref: 'F-2', [CO]: 'irc_south' }, { id: 'fe2', alt: 'F-2', [CO]: 'irc_east' },
+        { id: 'fe3', ref: 'F-3', alt: 'F-3', [CO]: 'irc_east' },
+      ]);
+      const before = await held(INVOICE, 'no', 'order');
+      for (const number of ['F-1', 'F-2']) {
+        expect(await one('zhang', INVOICE, { no: `W-${number}`, order: number }, 'order'), number)
+          .toEqual({ code: 'reference_not_found', error: expect.stringContaining(PER_COMPANY('Order', number)) }); // adr0112-ok: D6 field-level code, not the error catalog
+      }
+      expect(await held(INVOICE, 'no', 'order')).toEqual(before);
+      expect(await one('zhang', INVOICE, { no: 'W-3', order: 'F-3' }, 'order')).toEqual({ company: 'east', order: 'fe3' });
     });
 
     it('two such cells of a row are looked up in one company', async () => {

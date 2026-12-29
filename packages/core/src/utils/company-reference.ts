@@ -100,14 +100,14 @@ const valueOf = (record: Row, field: string): string | null | undefined => {
 /** The company a stored record is in, as the caller reads it: `null` for none, `undefined` where the read does not say. */
 const companyOfRecord = (record: Row): string | null | undefined => valueOf(record, COMPANY_FIELD);
 
-/** The first of `lists` with a holder in `company`, and that company's holders in it. */
-function heldIn(lists: ReadonlyArray<readonly Holder[]>, company: string | null | undefined): { list: readonly Holder[]; own: readonly Holder[] } | undefined {
-  if (company === undefined) return undefined;
-  for (const list of lists) {
-    const own = list.filter((h) => h.company === company);
-    if (own.length > 0) return { list, own };
-  }
-  return undefined;
+/**
+ * The holders in `company`, by the first field that has any there. A holder of
+ * an unknown company, whichever field found it, may be one of them or of
+ * another company: then none is certain.
+ */
+function heldIn(lists: ReadonlyArray<readonly Holder[]>, company: string | null | undefined): readonly Holder[] | undefined {
+  if (company === undefined || lists.flat().some((h) => h.company === undefined)) return undefined;
+  return lists.map((list) => list.filter((h) => h.company === company)).find((own) => own.length > 0);
 }
 
 /** How the lookups of one import reach the store. */
@@ -174,9 +174,10 @@ export class NumberLookup {
     if (lists.length === 0) return undefined;
     if (!row.settled) return plain;
     const held = heldIn(lists, row.company);
-    if (held) return row.unsure.has(field) ? undefined : held.own.length === 1 ? { id: held.own[0]!.id } : { ambiguous: true };
-    const [only, second] = lists[0]!;
-    return !second && await this.nothingToTellApart(only!) ? { id: only!.id } : undefined;
+    if (held) return row.unsure.has(field) ? undefined : held.length === 1 ? { id: held[0]!.id } : { ambiguous: true };
+    // The one record of all fields, not of the first: a second one is another record the number may mean.
+    const [only, ...more] = lists.flat();
+    return more.every((h) => h.id === only!.id) && await this.nothingToTellApart(only!) ? { id: only!.id } : undefined;
   }
 
   /** The records the caller reads by each of `fields`, a list for each field that has any. */
@@ -310,12 +311,13 @@ export class CompanyReferences {
     const asked = rows.filter((row) => row.waiting.size > 0 && tells(row));
     const companies = await this.ask(asked.map((row) => ({ ...row.read.data, ...more })));
     for (const row of rows) row.company = rowCompany(undefined, true);
-    // Would the number, taken for another record the caller reads, put the row into another company?
+    // Would the number, taken for another record the caller reads by any of the fields, put the row into another company?
     const doubts: Array<{ at: number; field: string; others: readonly Holder[] }> = [];
     asked.forEach((row, at) => {
       for (const [field, lists] of row.waiting) {
         if (isMultiValueField(this.metaMap.get(field) as Parameters<typeof isMultiValueField>[0])) continue; // no source is one
-        const others = heldIn(lists, companies[at])?.list.filter((h) => h.company !== null && h.company !== companies[at]) ?? [];
+        if (!heldIn(lists, companies[at])) continue; // refused already
+        const others = lists.flat().filter((h) => h.company !== null && h.company !== companies[at]);
         if (others.length > 0) doubts.push({ at, field, others });
       }
     });

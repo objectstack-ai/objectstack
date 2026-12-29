@@ -810,6 +810,9 @@ identifying fields found nothing. The first line that applies says which company
   names the source document, and nothing before it does), it is looked up in the company of the
   owner or the importing person. If another record with that number, one the person can read, would
   put the row into another company, the cell fails.
+- **The title or display field of the target is asked first**, also where it is such a number itself.
+  If the person can read exactly one record by it, that record is taken whatever its company, even
+  where the row names another one.
 - **What is not certain fails**, with `reference_not_found`, and nothing of the row is written: a
   company that cannot be told, or one that does not have the number. The sentence says that each
   company can have its own number. Name the right company in `owning_company_id`, or put the record
