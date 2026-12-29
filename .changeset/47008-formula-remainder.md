@@ -20,9 +20,9 @@ The sign follows the left side: -7 and 3 give -1.
 
 **A remainder by zero is not a number, as in `record.quantity % 0` before.** A `formula` field shows no number. A stored computed field **refuses the save** with "must be a number", as `record.quantity / record.pack_size` does; before, the save passed and stored empty. Where the right side can be 0, write `record.pack_size == 0 ? null : record.quantity % record.pack_size`.
 
-`os validate` and the save and publish doors also accept a remainder of two decimals written out, such as `7.5 % 2.0`, which they refused.
+`os validate` and the save and publish doors also accept a remainder of two decimals written out, such as `7.5 % 2.0` or `double(record.quantity) % double(record.pack_size)`, which they refused.
 
-**A condition can answer rightly on a record where it fell back to its old answer.** `100 - record.discount == 93 ? record.quantity % record.pack_size : 0` answered 0 for a discount of 7, and answers the remainder now.
+**A condition can answer rightly on a record where it fell back to its old answer.** `100 - record.discount == 93 ? record.quantity % record.pack_size : 0` answered 0 for a discount of 7, and answers the remainder now. So does a comparison of such a remainder where a number arrives as text: with discount `'4.00'` and pack size 3, `(10 - record.discount) % record.pack_size == 0` answered false, and answers true now.
 
 **What to do after the upgrade**
 

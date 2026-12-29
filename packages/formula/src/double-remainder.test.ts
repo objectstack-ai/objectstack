@@ -79,6 +79,23 @@ describe('the remainder of two decimals', () => {
   });
 });
 
+describe('compile and the evaluation type it alike', () => {
+  it.each<[string, unknown]>([
+    ['double(record.n) % double(record.a)', 1],
+    ['7.5 % 2.0 == 1.5', true],
+    // Typed by its value it would not fit beside a decimal.
+    ['[7.5 % 2.0, 5.0]', [1.5, 5]],
+  ])('compile accepts %s, and it answers', (source, value) => {
+    expect(celEngine.compile(source).ok).toBe(true);
+    expect(answer(source)).toEqual(value);
+  });
+
+  it.each(['daysFromNow(7.5 % 2.0)', '[7.5 % 2.0, 2]'])('compile refuses %s, and no row answers it', (source) => {
+    expect(celEngine.compile(source)).toMatchObject({ ok: false, error: { kind: 'type' } });
+    expect(answer(source)).toBeInstanceOf(Error);
+  });
+});
+
 describe('what answered before keeps its answer', () => {
   it.each<[string, unknown]>([
     ['(1 + record.n) % record.a', 2],
