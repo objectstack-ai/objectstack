@@ -89,8 +89,9 @@ export function declaredValueShapeResolver(
  *   failing the statement; `json_type` keeps a non-array JSON value (for which
  *   `json_array_length` answers 0) from counting as an empty list.
  * - Postgres: the column is `json`, which has no equality operator, so it is
- *   compared as `jsonb`, whose equality is structural, by the cast that a stored
- *   NUL character does not fail (`postgresStoredJsonbSql`).
+ *   compared as `jsonb`, whose equality is structural, by the cast that neither a
+ *   stored NUL character nor a stored half of an emoji fails
+ *   (`postgresStoredJsonbSql`).
  * - MySQL: the column is `JSON`; `JSON_LENGTH` answers 0 for an empty object
  *   too, so the type is asked beside it.
  */

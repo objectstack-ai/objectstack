@@ -12,6 +12,8 @@
  *   app's would get its owner's company for good.
  * - The host config exists and cannot be loaded, or no business units are
  *   composed: refused in both modes.
+ * - A plugin `os plugin install` installed is not composed: the answer names it
+ *   and calls itself incomplete, and `--apply` still writes.
  * - A database that the new release has not booted on yet has no column: the dry
  *   run reads its records as empty.
  * - A record whose number its company already has (`unique: 'company'`) stays
@@ -24,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { recordPluginInstallation, setInstalledPluginDisabled } from '@objectstack/runtime';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateOwningCompanies from './owning-companies.js';
@@ -313,6 +316,58 @@ describe('owning-companies over an installed app the release does not load', () 
     expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', message: expect.stringContaining(INST) });
     expect(refused.exitCode).toBe(1);
     expect(await stored()).toEqual(EMPTY);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('owning-companies beside plugins that `os plugin install` installed', () => {
+  const ENV = 'env_local';
+  const record = (id: string, status: 'installed' | 'uninstall-pending' = 'installed') => recordPluginInstallation(ENV, {
+    id, version: '1.0.0', versionId: `${id}@1.0.0`, runtime: 'node', status, grantedPermissions: null, dir: join(dir, id),
+    artifact: { file: 'x.osplugin', sha256: '0'.repeat(64) }, signatureFile: null, signature: null, trustUnsigned: true,
+    installedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const LEFT_OUT = 'com.example.ledger@1.0.0';
+  beforeEach(() => {
+    install({ loads: true });
+    record('com.example.ledger');
+    // The server loads neither of these two.
+    record('com.example.off');
+    setInstalledPluginDisabled(ENV, 'com.example.off', true);
+    record('com.example.going', 'uninstall-pending');
+  });
+  afterEach(() => rmSync(join(dir, 'home', 'plugin-installations'), { recursive: true, force: true }));
+
+  it('names the one the server loads and this run does not, and writes and exits as without it', async () => {
+    const dry = await run('--json');
+    expect(dry.payload).toMatchObject({
+      incomplete: 'installed_plugins_not_composed',
+      installedPlugins: { file: expect.stringContaining('plugin-installations'), leftOut: [{ id: 'com.example.ledger', version: '1.0.0' }], unread: null },
+    });
+    expect(counts(dry.payload)).toEqual(COUNTS);
+    expect(dry.exitCode).toBe(0);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain(LEFT_OUT);
+    expect(human.printed).toContain('INCOMPLETE');
+    expect(human.printed).not.toMatch(/com\.example\.(off|going)/);
+    expect(await stored()).toEqual(FILLED);
+  }, CASE_TIMEOUT_MS);
+
+  it('never answers "nothing to fill" while one is left out', async () => {
+    for (const table of ['ocbh_account', 'ocbh_order', 'ocbh_contract', 'ocbh_invoice', 'ocbi_visit']) await sql(db, `DELETE FROM ${table}`);
+    const human = await run();
+    expect(human.printed).toContain(LEFT_OUT);
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.exitCode).toBe(0);
+  }, CASE_TIMEOUT_MS);
+
+  it('says so when the installations file cannot be read', async () => {
+    const { payload } = await run('--json');
+    writeFileSync(payload.installedPlugins.file, 'not json');
+    const broken = await run('--json');
+    expect(broken.payload).toMatchObject({ incomplete: 'installed_plugins_not_composed', installedPlugins: { leftOut: [], unread: expect.any(String) } });
+    expect(broken.exitCode).toBe(0);
   }, CASE_TIMEOUT_MS);
 });
 

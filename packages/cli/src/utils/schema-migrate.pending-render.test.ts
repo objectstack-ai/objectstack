@@ -17,13 +17,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 import {
   renderPendingSchemaWork,
+  selfCreatedTables,
   splitRefusedSchemaWork,
   summarizePendingSchemaWork,
   type PendingSchemaWork,
@@ -108,6 +112,32 @@ describe('renderPendingSchemaWork (#3954)', () => {
     await renderPendingSchemaWork([{ table: 'evt', kind: 'normalize_datetime_storage', columns: ['at'] }]);
     expect(out()).toContain('? row update(s)');
     expect(out()).not.toContain('0 row update(s)');
+  });
+});
+
+describe('a table a running server creates by itself (#46405)', () => {
+  const NOTE = 'A running server creates the table of a new day by itself';
+  const ROTATED = { name: 'evt_log', lifecycle: { storage: { strategy: 'rotation', shards: 14, unit: 'day' } } };
+  const stack = (supportsRotation: boolean, managed: string[]) => ({
+    allObjects: () => [ROTATED, { name: 'widgets' }],
+    drivers: [{ supportsRotation, managedObjectFields: new Map(managed.map((table) => [table, {}])) }],
+  }) as unknown as Parameters<typeof selfCreatedTables>[0];
+
+  it('is one kept per period, on a driver that keeps it so and holds it', () => {
+    expect([...selfCreatedTables(stack(true, ['evt_log', 'widgets']))]).toEqual([['evt_log', 'day']]);
+    expect(selfCreatedTables(stack(false, ['evt_log', 'widgets'])).size).toBe(0);
+    expect(selfCreatedTables(stack(true, ['widgets'])).size).toBe(0);
+  });
+
+  it('is said on its own line, and on no other table', async () => {
+    await renderPendingSchemaWork([{ table: 'evt_log', kind: 'create_table', columns: ['at'] }, ...ADDITIVE], new Map([['evt_log', 'day']]));
+    expect(lines.filter((line) => line.includes(NOTE))).toHaveLength(1);
+    expect(lines[lines.findIndex((line) => line.includes('evt_log')) + 1]).toContain(NOTE);
+  });
+
+  it('is not said of a missing column', async () => {
+    await renderPendingSchemaWork([{ table: 'evt_log', kind: 'add_columns', columns: ['at'] }], new Map([['evt_log', 'day']]));
+    expect(out()).not.toContain(NOTE);
   });
 });
 
