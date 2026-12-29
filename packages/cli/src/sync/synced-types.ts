@@ -49,6 +49,20 @@ export const SYNCED_TYPES = [
     exportName: (name) => name,
   },
   {
+    type: 'hook', folder: 'hooks', ending: '.hook.ts', words: 'hooks',
+    describe: (name) => `hook '${name}'`,
+    written: { from: '@objectstack/spec/data', as: 'Data.Hook' },
+    exportName: endingIn('Hook'),
+    names: { object: 'object', 'object.*': 'object' },
+  },
+  {
+    type: 'action', folder: 'actions', ending: '.action.ts', words: 'actions',
+    describe: (name) => `action '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Action' },
+    exportName: endingIn('Action'),
+    names: { objectName: 'object' },
+  },
+  {
     type: 'view', folder: 'views', ending: '.view.ts', words: 'list views',
     describe: (name) => `the list views of '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.View' },
