@@ -17,7 +17,9 @@
  *   3. a row whose amendment cannot be written is refused, counted and named,
  *      exit 1; the rows of an object without a seal are rewritten as before;
  *   4. a refused file value keeps the file flag from being recorded, and none
- *      of its bytes are uploaded.
+ *      of its bytes are uploaded;
+ *   5. a row a validation rule refuses is found by `--apply` only: it stays,
+ *      exit 1, with its amendment stored, and a second run stores no second one.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -85,6 +87,10 @@ function app(now: boolean) {
       sealed('rw_file', ['title'], { title: text(), ...later({ doc: { type: 'file' } }) }),
       sealed('rw_clear', ['note'], { note: text(), level }),
       sealed('rw_was', ['note'], { note: text(), ...later({ body: text(), doc: { type: 'file' } }, { body: number(), doc: text() }) }),
+      {
+        ...sealed('rw_rule', ['twice'], { qty: number(), twice: computed('record.qty * 2') }),
+        validations: [{ type: 'script', name: 'qty_not_three', condition: 'record.qty == 3', message: 'Three is not a quantity here.' }],
+      },
       // Only a roll-up that is undefined on an empty set: `summary-nulls` has nothing to do here but name it.
       { name: 'rw_max', label: 'Max', fields: { top: { type: 'summary', summaryOperations: { object: 'rw_max_item', field: 'n', function: 'max' } } } },
       { name: 'rw_max_item', label: 'Max item', fields: { n: number(), parent: { type: 'master_detail', reference: 'rw_max' } } },
@@ -117,6 +123,7 @@ const H = 3600000;
 const at = new Date(Math.floor(Date.now() / H) * H - 3 * H + 60000).toISOString();
 const put = (object, row) => knexOf(object)(object).insert({ id: 'r1', organization_id: 'org_a', created_at: at, updated_at: at, ...row });
 await put('rw_expr', { qty: 3 });
+await put('rw_rule', { qty: 3 });
 await put('rw_opt', { level: '1.0', score: 0 });
 await put('rw_unit', { uom: 'kg', score: 0 });
 await put('rw_cur', { amount: 5, score: 0 });
@@ -145,6 +152,7 @@ let dir: string;
 let base: string;
 let db: string;
 let raced: string;
+let ruled: string;
 
 function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -204,6 +212,16 @@ function rowOf(file: string, object: string): any {
   }
 }
 
+/** The stored amendments of an object's rows. */
+function amendmentsOf(file: string, object: string): any[] {
+  const store = new Database(file, { readonly: true });
+  try {
+    return store.prepare('SELECT * FROM sys_audit_amendment WHERE sealed_object = ?').all(object);
+  } finally {
+    store.close();
+  }
+}
+
 /** Command, object, flags, what the row holds after, and how many rows are amended. */
 const CASES: Array<[command: string, object: string, args: string[], after: Record<string, unknown>, amended: number]> = [
   ['stored-expressions', 'rw_expr', [], { twice: 6, thrice: 9 }, 1],
@@ -220,7 +238,9 @@ const CASES: Array<[command: string, object: string, args: string[], after: Reco
 
 const dry = {} as Record<string, Run>;
 const applied = {} as Record<string, Run>;
-const runs = {} as Record<'unlocked' | 'options' | 'sumDry' | 'sum' | 'raced' | 'again' | 'text' | 'filesDry' | 'files' | 'verified', Run>;
+const runs = {} as Record<'unlocked' | 'options' | 'sumDry' | 'sum' | 'raced' | 'ruled' | 'ruledAgain' | 'again' | 'text' | 'filesDry' | 'files' | 'verified', Run>;
+
+const amendments = {} as Record<'ruled' | 'ruledAgain', any[]>;
 
 beforeAll(async () => {
   if (!existsSync(BUILT_COMMAND)) {
@@ -237,7 +257,7 @@ beforeAll(async () => {
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', SEAL_CHILD], {
     cwd: CLI_ROOT, env: childEnv({ FIXTURE_PROJECT: dir, FIXTURE_DB: base }), encoding: 'utf8', timeout: RUN_BUDGET_MS,
   });
-  expect(String(child.stderr).slice(-3000)).toContain('[fixture] sealed {"checkpoints":11}');
+  expect(String(child.stderr).slice(-3000)).toContain('[fixture] sealed {"checkpoints":12}');
   writeFileSync(artifact, JSON.stringify(app(true)));
   copyFileSync(base, db);
 
@@ -256,6 +276,12 @@ beforeAll(async () => {
   store.exec('CREATE TRIGGER theirs AFTER UPDATE OF twice ON rw_expr WHEN NEW.twice IS NOT NULL BEGIN UPDATE rw_expr SET qty = 4 WHERE id = NEW.id; END');
   store.close();
   runs.raced = await migrate(raced, 'stored-expressions', '--object', 'rw_expr', ...APPLY, '--json');
+  ruled = join(dir, 'ruled.db');
+  copyFileSync(base, ruled);
+  for (const name of ['ruled', 'ruledAgain'] as const) {
+    runs[name] = await migrate(ruled, 'stored-expressions', '--object', 'rw_rule', ...APPLY, '--json');
+    amendments[name] = amendmentsOf(ruled, 'rw_rule');
+  }
   runs.unlocked = await migrate(db, 'option-codes', '--object', 'rw_opt', '--apply', '--yes', '--json');
   // The whole deployment: a row to amend, one to refuse, and one of an object without a seal.
   runs.options = await migrate(db, 'option-codes', ...APPLY, '--json');
@@ -321,6 +347,20 @@ describe('os migrate commands that rewrite through the engine, on a sealed objec
     expect(doc(runs.raced).error).toContain('What this run wrote was put back. Changed by something else, and left so: qty.');
     expect(runs.raced.code).toBe(1);
     expect(rowOf(raced, 'rw_expr')).toEqual({ ...rowOf(base, 'rw_expr'), qty: 4 });
+  });
+
+  it('a row a validation rule refuses stays, exit 1, its amendment stored; a second run is refused the same way and stores no second one', () => {
+    for (const run of [runs.ruled, runs.ruledAgain]) {
+      expect(doc(run).report, run.stdout + run.stderr).toMatchObject({
+        writtenRows: 0,
+        failures: [{ object: 'rw_rule', recordId: 'r1', error: expect.stringContaining('Three is not a quantity here.') }],
+        sealed: { amended: 0 },
+      });
+      expect(run.code).toBe(1);
+    }
+    expect(rowOf(ruled, 'rw_rule')).toEqual(rowOf(base, 'rw_rule'));
+    expect(amendments.ruled).toMatchObject([{ row_id: 'r1', column_name: 'twice' }]);
+    expect(amendments.ruledAgain).toEqual(amendments.ruled);
   });
 
   it('a second run finds nothing to amend, and needs no --sealer-stopped, exit 0', () => {

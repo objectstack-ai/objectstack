@@ -369,14 +369,21 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
     ]);
   });
 
+  const WITHIN = "only within the record's company";
   // objectstack#46271: a copy without the option shares with more people than its original.
   it("keeps the option that shares a record only within its company, on both ways to the copy", async () => {
     projections = { [KEY]: { ...KEY_ACCOUNT_PROJECTION, within_record_company: true } };
     const dialog = await openClone(KEY);
     await waitFor(() => expect(within(dialog).getByTestId('sharing-rule-clone-criteria')).toHaveTextContent('Northwind'));
+    expect(dialog).toHaveTextContent(`position: manager (${WITHIN})`);
     fireEvent.click(within(dialog).getByRole('button', { name: t('engine.sharingRule.clone.confirm', ADMIN_LOCALE) }));
     await screen.findByTestId('sharing-rule-clone-created');
     expect(created[0]?.record).toMatchObject({ recipient_type: 'position', within_record_company: true });
+    cleanup();
+
+    // A rule without it: the summary says no word of it.
+    projections = { [KEY]: KEY_ACCOUNT_PROJECTION };
+    expect(await openClone(KEY)).not.toHaveTextContent(WITHIN);
     cleanup();
 
     // Switched off, no projection is served: the declaration has the option, the New form's address carries it.
@@ -387,6 +394,7 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
     try {
       const second = await openClone(KEY);
       await within(second).findByTestId('sharing-rule-clone-no-criteria');
+      expect(second).toHaveTextContent(`position: manager (${WITHIN})`);
       fireEvent.click(within(second).getByRole('button', { name: t('engine.sharingRule.clone.continueInForm', ADMIN_LOCALE) }));
       const where = await screen.findByTestId('where');
       expect(new URL(`http://x${where.textContent}`).searchParams.get('within_record_company')).toBe('true');

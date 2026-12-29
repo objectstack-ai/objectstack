@@ -212,4 +212,19 @@ describe('the rules hold whatever the connection settings say', () => {
     expect(new driver.Client(connectionSettings)).toBeInstanceOf(pg.Client);
     expect(driver.Client).not.toBe(pg.Client);
   });
+
+  it.each(['pg', 'cockroachdb', 'redshift'])('%s: a setting given as `null` is none, and one left out is read as before', (client) => {
+    const settings = { options: 'PGOPTIONS', application_name: 'PGAPPNAME', client_encoding: 'PGCLIENT_ENCODING', replication: 'PGREPLICATION', binary: 'PGBINARY' };
+    for (const variable of Object.values(settings)) vi.stubEnv(variable, 'from-env');
+    const parameters = (connection: Record<string, unknown>) => {
+      const { driver, connectionSettings } = (new SqlDriver({ client, connection } as never) as any).knex.client;
+      return new driver.Client(connectionSettings).connectionParameters;
+    };
+    const none = parameters({ ...AT, ...Object.fromEntries(Object.keys(settings).map((name) => [name, null])) });
+    const absent = parameters(AT);
+    for (const name of Object.keys(settings)) {
+      expect(none[name], name).toBe(pg.defaults[name]);
+      expect(absent[name], name).toBe('from-env');
+    }
+  });
 });
