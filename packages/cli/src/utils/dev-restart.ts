@@ -182,6 +182,9 @@ export interface ServeRestartCoordinatorOptions {
     recover?: (exitCode: number | null, signal: NodeJS.Signals | null) => Promise<boolean> | boolean;
 }
 
+/** How long after a child's exit by SIGINT / SIGTERM the parent's own signal still counts as its cause. */
+const ASKED_STOP_WINDOW_MS = 200;
+
 export type ServeRestartState = 'idle' | 'running' | 'stopping' | 'recovering' | 'shutdown';
 
 /**
@@ -353,8 +356,26 @@ export class ServeRestartCoordinator {
      * The pre-#5148 contract for a child that exited on its own — and say so
      * when the dead child was a restarted one, so a rebuild that boots into a
      * crash is loud instead of a silently vanished dev session.
+     *
+     * A Ctrl-C or a stop of the whole process group reaches parent and child at
+     * once. A child still booting has no handler and ends by that signal, and
+     * on a busy machine the parent can read its exit BEFORE its own signal. So
+     * an exit by one of those two signals waits a moment for ours: when it
+     * comes, the stop was asked for.
      */
     private followChildOut(code: number | null, signal: NodeJS.Signals | null): void {
+        if (signal === 'SIGINT' || signal === 'SIGTERM') {
+            this.state = 'recovering'; // a rebuild is absorbed, beginShutdown is seen
+            setTimeout(() => {
+                if (this.state === 'shutdown') this.opts.exitParent(0);
+                else this.endUnasked(code, signal);
+            }, ASKED_STOP_WINDOW_MS);
+            return;
+        }
+        this.endUnasked(code, signal);
+    }
+
+    private endUnasked(code: number | null, signal: NodeJS.Signals | null): void {
         this.state = 'shutdown';
         if (this.spawnCount > 1) {
             this.log(

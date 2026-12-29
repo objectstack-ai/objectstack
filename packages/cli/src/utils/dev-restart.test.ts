@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -234,7 +234,7 @@ describe('ServeRestartCoordinator', () => {
         expect(h.children).toHaveLength(1); // no respawn
     });
 
-    it.each([['SIGKILL', 137], ['SIGSEGV', 139], ['SIGTERM', 143]] as const)(
+    it.each([['SIGKILL', 137], ['SIGSEGV', 139]] as const)(
         'a child that %s ended, unasked, exits the parent with %i',
         (signal, code) => {
             const h = makeHarness();
@@ -243,6 +243,24 @@ describe('ServeRestartCoordinator', () => {
             expect(h.exits).toEqual([code]);
         },
     );
+
+    it('a child that SIGTERM ended counts as asked only when the parent gets the signal too', async () => {
+        // Nobody signals the parent: a kill of `serve` alone.
+        const alone = makeHarness();
+        alone.coordinator.start();
+        alone.children[0].emitExit(null, 'SIGTERM');
+        // A stop of the whole process group, where the child's exit is read first.
+        const group = makeHarness();
+        group.coordinator.start();
+        group.children[0].emitExit(null, 'SIGTERM');
+        group.coordinator.requestRestart('late');
+        group.coordinator.beginShutdown('SIGTERM');
+        await vi.waitFor(() => {
+            expect(alone.exits).toEqual([143]);
+            expect(group.exits).toEqual([0]);
+        });
+        expect(group.children).toHaveLength(1); // nothing boots meanwhile
+    });
 
     it('an asked stop exits the parent with 0 when a signal is what ended the child', () => {
         // Its own signal, during a boot that has no handler yet; or a SIGKILL after the grace time.
