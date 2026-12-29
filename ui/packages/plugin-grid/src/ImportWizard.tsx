@@ -2760,8 +2760,10 @@ const ImportHistoryPanel: React.FC<{
         </p>
       )}
       {jobs && jobs.length > 0 && (
-        <Table>
-          <TableHeader>
+        /* Below md the five columns do not fit: each import is a block of its own,
+           its action beside the status and its result on a full line. */
+        <Table className="max-md:block">
+          <TableHeader className="max-md:hidden">
             <TableRow>
               <TableHead>{t('grid.import.historyColStatus')}</TableHead>
               <TableHead className="text-right">{t('grid.import.historyColRows')}</TableHead>
@@ -2770,23 +2772,30 @@ const ImportHistoryPanel: React.FC<{
               <TableHead />
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="max-md:block">
             {jobs.map((job) => (
-              <TableRow key={job.jobId} data-testid={`import-history-row-${job.jobId}`}>
-                <TableCell>
+              <TableRow
+                key={job.jobId}
+                className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:py-3"
+                data-testid={`import-history-row-${job.jobId}`}
+              >
+                <TableCell className="max-md:p-0">
                   <Badge variant={IMPORT_JOB_STATUS_VARIANT[job.status]}>
                     {t(`grid.import.jobStatus.${job.status}`)}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{job.processed}/{job.total}</TableCell>
-                <TableCell className="text-right tabular-nums text-xs">
+                <TableCell className="text-right tabular-nums max-md:row-start-3 max-md:p-0 max-md:text-start max-md:text-xs max-md:text-muted-foreground">
+                  <span className="md:hidden">{t('grid.import.historyColRows')} </span>
+                  {job.processed}/{job.total}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-xs max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:text-start">
                   <span className="text-emerald-600">{t('grid.import.createdCount', { count: job.created })}</span>
                   {job.updated > 0 && <span className="text-muted-foreground"> · {t('grid.import.updatedCount', { count: job.updated })}</span>}
                   {job.skipped > 0 && <span className="text-muted-foreground"> · {t('grid.import.skippedCount', { count: job.skipped })}</span>}
                   {job.errors > 0 && <span className="text-destructive"> · {t('grid.import.errorCount', { count: job.errors })}</span>}
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">{formatImportJobTime(job.completedAt ?? job.createdAt, displayLocale)}</TableCell>
-                <TableCell className="text-end">
+                <TableCell className="text-xs text-muted-foreground max-md:row-start-3 max-md:p-0 max-md:text-end">{formatImportJobTime(job.completedAt ?? job.createdAt, displayLocale)}</TableCell>
+                <TableCell className="text-end max-md:col-start-2 max-md:row-start-1 max-md:p-0">
                   {isImportJobActive(job.status) && typeof ds?.cancelImportJob === 'function' && (
                     <Button
                       variant="ghost"
