@@ -43,8 +43,9 @@
  * because it writes totals alone could refuse it. Nor where a rule of such an
  * object can refuse that write ({@link rulesCanRefuse}): the refusal belongs to
  * the line that caused it, where the hook can catch it before it writes the next.
- * Nor, for the same reason, where the engine refuses to compute one of the totals
- * ({@link refusesToCompute}): such a total fails after every line.
+ * Nor, for the same reason, where one of the totals is not known to be computed
+ * whatever the rows hold ({@link mayRefuseToCompute}): one that is refused is
+ * refused after every line.
  *
  * What differs from a recompute after every line: the parent has one update, so
  * one event; a failure to store a total names the parent and
@@ -54,6 +55,10 @@
 
 import type { SummariesAndExpansionHost } from './engine-summaries-and-expansion.js';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
+import {
+  BOOLEAN_VALUE_TYPES, CALENDAR_DATE_TYPES, INSTANT_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES, SINGLE_OPTION_TYPES, STRING_VALUE_TYPES, isMultiValueField, numericColumnFor,
+} from '@objectstack/spec/data';
+import { isFederatedObject } from './federated-object.js';
 import { assertAggregationFieldTypesAccepted } from './aggregate-field-type-door.js';
 import { hookMatchesObject, lowerWhereFilterArray, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { assertRecordCurrencyAggregatesGrouped } from './record-currency-aggregate-door.js';
@@ -105,26 +110,75 @@ export function rulesCanRefuse(schema: { validations?: unknown; fields?: unknown
 }
 const NAMED_FIELD_RULES: ReadonlySet<unknown> = new Set(['state_machine', 'format', 'json_schema']);
 
+type Def = { type?: unknown; multiple?: unknown } | undefined;
+const TEXT_TYPES: ReadonlySet<unknown> = new Set([...STRING_VALUE_TYPES, ...SINGLE_OPTION_TYPES, ...REFERENCE_VALUE_TYPES, 'autonumber']);
+const DAY_TYPES: ReadonlySet<unknown> = new Set([...CALENDAR_DATE_TYPES, ...INSTANT_TYPES]);
+const isNumeric = (def: Def): boolean => NUMERIC_VALUE_TYPES.has(def?.type as string);
+const storesOne = (def: Def): boolean => typeof def?.type === 'string' && !isMultiValueField(def as Parameters<typeof isMultiValueField>[0]);
+
+/** Is `value` one that every driver compares with a column of `def`? */
+function comparesWith(def: Def, value: unknown): boolean {
+  if (typeof value === 'number') {
+    if (!isNumeric(def)) return false;
+    // A rating is an integer column: a server database refuses 2.5, or a number past its range, there.
+    return (Number.isInteger(value) && Math.abs(value) < 2 ** 31) || (numericColumnFor(def?.type as string)?.kind === 'exact' && Math.abs(value) < 1e12);
+  }
+  if (typeof value === 'boolean') return BOOLEAN_VALUE_TYPES.has(def?.type as string);
+  // A `{placeholder}`: only the read can tell whether it resolves.
+  if (typeof value !== 'string' || /[{\0]/.test(value)) return false;
+  if (!DAY_TYPES.has(def?.type)) return TEXT_TYPES.has(def?.type);
+  const day = value.slice(0, 10);
+  const at = /^\d{4}-\d\d-\d\d$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
+}
+
+/** Is `filter` made of nothing but `$and`, `$or` and plain comparisons of single-valued fields the object declares? */
+function isPlainFilter(filter: unknown, fields: Record<string, Def>): boolean {
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) return false;
+  return Object.entries(filter).every(([key, value]) => {
+    if (key === '$and' || key === '$or') return Array.isArray(value) && value.length > 0 && value.every((part) => isPlainFilter(part, fields));
+    const def = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : undefined;
+    if (!storesOne(def)) return false;
+    if (value === null || typeof value !== 'object') return value === null || comparesWith(def, value);
+    const operators = Object.entries(value);
+    return operators.length > 0 && operators.every(([operator, operand]) => {
+      if (operator === '$eq' || operator === '$ne') return operand === null || comparesWith(def, operand);
+      if (operator === '$in' || operator === '$nin') return Array.isArray(operand) && operand.length > 0 && operand.every((one) => comparesWith(def, one));
+      return ORDERING.has(operator) && (isNumeric(def) || DAY_TYPES.has(def?.type)) && comparesWith(def, operand);
+    });
+  });
+}
+const ORDERING: ReadonlySet<string> = new Set(['$gt', '$gte', '$lt', '$lte']);
+
 /**
- * Does the engine refuse the aggregate of one of `descriptors`, whatever the rows
- * hold: a sum of a text field, a filter whose value its field cannot have? Asked
- * of the doors `aggregate` itself asks before it reads. A filter with a
- * `{placeholder}` counts, because only the read can tell whether it resolves.
+ * Could the engine or the database refuse to compute or to store one of
+ * `descriptors`, whatever the rows hold? Then its refusal belongs to each line.
+ * What can be refused is judged in many places, down to the filter compiler of a
+ * driver, so this does not ask them. It names the roll-ups that are known to be
+ * computed, and every other one counts: a count, or an aggregate of a numeric
+ * field, over the rows of a single link, with a filter that
+ * {@link isPlainFilter plainly compares} values each field can hold. An object of
+ * an external database counts, because its columns are not the platform's. The
+ * doors of `aggregate` have the last word on what is left.
  */
-export function refusesToCompute(host: Pick<SummariesAndExpansionHost, '_registry'>, descriptors: readonly SummaryDescriptor[]): boolean {
+export function mayRefuseToCompute(host: Pick<SummariesAndExpansionHost, '_registry'>, descriptors: readonly SummaryDescriptor[]): boolean {
   const schemaOf = (name: string) => host._registry.getObject(name);
-  return descriptors.some(({ childObject, fkField, fn, sourceField, filter }) => {
-    if (filter && /"\{[^"]*\}"/.test(JSON.stringify(filter))) return true;
+  return !descriptors.every(({ parentObject, childObject, fkField, fn, sourceField, filter }) => {
     const schema = schemaOf(childObject);
+    const fields = (schema?.fields ?? {}) as Record<string, Def>;
+    if (!schema || isFederatedObject(schema) || isFederatedObject(schemaOf(parentObject))) return false;
+    if (!storesOne(fields[fkField]) || !TEXT_TYPES.has(fields[fkField]?.type)) return false;
+    if (fn !== 'count' && !(sourceField !== undefined && Object.prototype.hasOwnProperty.call(fields, sourceField) && isNumeric(fields[sourceField]))) return false;
+    if (filter && !isPlainFilter(filter, fields)) return false;
     const aggregations = [{ function: fn, ...(fn === 'count' ? {} : { field: sourceField }), alias: 'value' }];
     try {
       if (filter) lowerWhereFilterArray(childObject, 'aggregate', { where: filter }, schema, schemaOf);
       assertAggregationFieldTypesAccepted(childObject, schema, aggregations);
       assertRecordCurrencyAggregatesGrouped(childObject, schema, undefined, aggregations, fkField);
       assertRecordUnitAggregatesGrouped(childObject, schema, undefined, aggregations);
-      return false;
-    } catch {
       return true;
+    } catch {
+      return false;
     }
   });
 }

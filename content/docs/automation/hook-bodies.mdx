@@ -228,7 +228,7 @@ const { changed, unchanged } = await ctx.api.object('stock').updateEach([
 
 Use it in place of a loop of `update` calls. A loop sends several database statements for every record; in a transaction of the object's own datasource, on SQLite, PostgreSQL or MySQL, `updateEach` reads the records of a list together, and on PostgreSQL it writes them in one statement too.
 
-The roll-ups above the records (the total of a customer) are stored once for a list. They are stored once for a loop of `update` calls in one hook as well, but only while no object above the records has a hook, a sharing rule or a flow of its own on its update, a validation rule that can refuse it, a conditionally required field or a stored computed field. The hook must also run in a transaction, which one with `onError: 'log'` does not open itself. A roll-up that the body reads in the middle of the loop is up to date.
+The roll-ups above the records (the total of a customer) are stored once for a list. They are stored once for a loop of `update` calls in one hook as well, but only while no object above the records has a hook, a sharing rule or a flow of its own on its update, a validation rule that can refuse it, a conditionally required field or a stored computed field. Each roll-up must be a count or an aggregate of a number field, and its filter, if it has one, must compare fields of the record with plain values. The hook must also run in a transaction, which one with `onError: 'log'` does not open itself. A roll-up that the body reads in the middle of the loop is up to date.
 
 ### Write provenance — `ctx.provenance`
 

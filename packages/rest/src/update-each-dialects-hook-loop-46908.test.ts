@@ -67,8 +67,10 @@ interface Case {
   customerRule?: string;
   /** The customer needs a flag while this holds of the row. */
   flagRequiredWhen?: string;
-  /** The customer has a second total, which the engine refuses to compute: a sum of a text field, or a filter whose value is no number. */
-  refusedTotal?: 'type' | 'filter';
+  /** The customer has a second total, which the engine or the driver refuses to compute whatever the rows hold. */
+  refusedTotal?: keyof typeof REFUSED;
+  /** The customer's total has a longer filter with the same meaning. */
+  plainFilter?: true;
   /** Something above the lines counts as a hook: as many writes in both runs. */
   hooked?: true;
   /** Changes the engine once the hooks are bound. */
@@ -76,6 +78,15 @@ interface Case {
   /** Writes of the customers and the group, with the hook that keeps one for each line and without it. */
   writes?: [number, number];
 }
+/** Totals of the customer that are refused at every line, by a door of `aggregate`, by the filter compiler of the driver, or as a name. */
+const REFUSED = {
+  'sums a text field': sum(LINE, 'status', 'customer'),
+  'sums a field of a related record': sum(LINE, 'doc.id', 'customer'),
+  'compares a number with a word': sum(LINE, 'amount', 'customer', { amount: { $gt: 'abc' } }),
+  'filters by an operator there is not': sum(LINE, 'amount', 'customer', { status: { $bogus: 1 } }),
+  'filters by an operator that is retired': sum(LINE, 'amount', 'customer', { status: { $regex: 'a' } }),
+  'compares a number with a text field': sum(LINE, 'amount', 'customer', { amount: { $gt: { $field: 'status' } } }),
+};
 const cancel = (ctx: Any, id: string, more: Any = {}) => ctx.api.object(LINE).update({ id, status: 'cancelled', ...more });
 /** Cancels the document's lines one by one; `mid` runs after each. */
 const loop = (mid?: (ctx: Any, io: Io, i: number, id: string) => Promise<unknown>): Body => async (ctx, io) => {
@@ -161,9 +172,9 @@ const CASES: Case[] = [
   { title: 'ABOVE: such a rule, and the hook\'s error is only logged', customerRule: 'record.title == null', outer: 'transaction', hooks: [onDoc(loop(), { onError: 'log' })], writes: [0, 0] },
   { title: 'ABOVE: a rule of the customer that no row fails', customerRule: 'record.title == "closed"', hooks: [onDoc(loop())], writes: [12, 12] },
   { title: 'ABOVE: a field of the customer that is required on a condition no one can judge', flagRequiredWhen: 'record.title > 3', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [0, 0] },
-  { title: 'ABOVE: a total no one can compute, and the hook catches the refusal of each line', refusedTotal: 'type', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [12, 12] },
-  { title: 'ABOVE: such a total, and the hook throws an error of its own', refusedTotal: 'type', hooks: [onDoc(async (ctx) => { await cancel(ctx, 'l1').catch(() => { throw new Error('the line stays'); }); })], writes: [2, 2] },
-  { title: 'ABOVE: a total whose filter compares a number with a word', refusedTotal: 'filter', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [12, 12] },
+  ...(Object.keys(REFUSED) as Array<keyof typeof REFUSED>).map((refusedTotal): Case => ({ title: `ABOVE: a total that ${refusedTotal}, and the hook catches the refusal of each line`, refusedTotal, hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [12, 12] })),
+  { title: 'ABOVE: such a total, and the hook throws an error of its own', refusedTotal: 'sums a text field', hooks: [onDoc(async (ctx) => { await cancel(ctx, 'l1').catch(() => { throw new Error('the line stays'); }); })], writes: [2, 2] },
+  { title: 'a total with a filter of plain comparisons, written each way', plainFilter: true, hooks: [onDoc(loop())], writes: [12, 4] },
   { title: 'ABOVE: the customer refuses the last total', hooked: true, hooks: [onDoc(loop()), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
   { title: 'ABOVE: the hook catches the refusal of one line and goes on', hooked: true, hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch(() => say(`refused ${id}`)); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
   { title: 'ABOVE: the customer refuses, and the hook\'s error is only logged, in a transaction of the caller', hooked: true, outer: 'transaction', hooks: [onDoc(loop(), { onError: 'log' }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
@@ -183,11 +194,11 @@ for (const cell of CELLS) {
     let driver: Any;
     let sent: string[] = [];
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^-?\d+(\.0+)?$/.test(value) ? Number(value) : value)));
-    const setUp = async ({ lineFormula, amountInCustomersCurrency, below, customerRule, flagRequiredWhen, refusedTotal }: Partial<Case> = {}) => {
+    const setUp = async ({ lineFormula, amountInCustomersCurrency, below, customerRule, flagRequiredWhen, refusedTotal, plainFilter }: Partial<Case> = {}) => {
       const engine: Any = new ObjectQL({ logger: QUIET } as Any);
       engine.registerDriver(driver, true);
       await engine.init();
-      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(amountInCustomersCurrency && object.name === LINE ? { fields: { ...object.fields, customer: { type: 'master_detail', reference: CUSTOMER }, amount: { type: 'currency', expression: 'record.seen * 1.005 + 0.004', currencyConfig: { currencyMode: 'record', currencyField: 'customer.flag' } } } } : {}), ...(below && object.name === LINE ? { fields: { ...object.fields, doc: { type: 'lookup', reference: DOC, deleteBehavior: below } } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(refusedTotal && object.name === CUSTOMER ? { fields: { ...object.fields, flag: refusedTotal === 'type' ? sum(LINE, 'status', 'customer') : sum(LINE, 'amount', 'customer', { amount: { $gt: 'abc' } }) } } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
+      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(amountInCustomersCurrency && object.name === LINE ? { fields: { ...object.fields, customer: { type: 'master_detail', reference: CUSTOMER }, amount: { type: 'currency', expression: 'record.seen * 1.005 + 0.004', currencyConfig: { currencyMode: 'record', currencyField: 'customer.flag' } } } } : {}), ...(below && object.name === LINE ? { fields: { ...object.fields, doc: { type: 'lookup', reference: DOC, deleteBehavior: below } } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(plainFilter && object.name === CUSTOMER ? { fields: { ...object.fields, total: sum(LINE, 'amount', 'customer', { $and: [{ status: { $nin: ['cancelled', 'void'] } }, { $or: [{ amount: { $gte: 0.5, $lt: 1000 } }, { doc: null }] }, { customer: { $ne: null } }] }) } } : {}), ...(refusedTotal && object.name === CUSTOMER ? { fields: { ...object.fields, flag: REFUSED[refusedTotal] } } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
       return engine;
     };
 
