@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /** A syncable package's folder and an environment holding it, for the sync tests. */
-// The sync sources import these two dynamically; loaded here, at collection, and not inside a case's time limit.
+// The sync sources import these dynamically; loaded here, at collection, and not inside a case's time limit.
 import '@objectstack/spec';
 import '@objectstack/spec/kernel';
+import '@objectstack/spec/system';
 import { documentsOf, itemKey, itemsOf, type StoredItem, type StoredItems } from './documents.js';
 import { readPackageSource, type FolderFiles } from './package-source.js';
 import { sourceReader } from './source-file.js';

@@ -156,7 +156,8 @@ export function reportUnitRowStorageAtBoot(
     answer.storage === 'unit rows'
       ? 'SharingServicePlugin: a sharing rule for a business unit stores one grant for the unit (unit rows)'
       : 'SharingServicePlugin: a sharing rule for a business unit stores one grant for each person in it (person rows), '
-        + `because ${answer.unmet.map(({ reason }) => reason).join('; ')}`,
+        + `because ${answer.unmet.map(({ reason }) => reason).join('; ')}. A rule that takes the business unit from a field of `
+        + 'the record (`expandAs`) is refused and not served here',
     { storage: answer.storage, unmet: answer.unmet.map(({ condition }) => condition) },
   );
   return answer;
