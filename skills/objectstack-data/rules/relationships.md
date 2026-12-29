@@ -296,8 +296,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   untouched default or an earlier pick's fill. Typed values stay, as do a
   saved line's. Clearing the lookup empties no cell; the next pick still replaces
   fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
-- **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
-  auto-detected, hidden from the grid, and stamped on drag-reorder.
+- **Sort field** — a `position` / `sort_order` / `sequence` field is hidden from
+  the grid and stamped on drag-reorder only if it is a `number`.
 
 ### Detail-page related lists (the read-side mirror)
 
