@@ -6361,6 +6361,7 @@ const ja = {
       deleteFailed: "アプリの削除に失敗しました：{{reason}}",
       nothingToDelete: "{{name}} に削除するものはありません：{{reason}}",
       alreadyAtDefault: "すでにパッケージの既定の状態です",
+      fromPackage: "{{name}}はパッケージに含まれているため、ここでは変更できません",
       bulkEnabled: "{{n}} 件のアプリを有効化しました",
       bulkDisabled: "{{n}} 件のアプリを無効化しました",
       bulkFailed: "{{n}} 件失敗しました：{{details}}",

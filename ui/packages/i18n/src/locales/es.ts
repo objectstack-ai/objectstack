@@ -6543,6 +6543,7 @@ const es = {
       deleteFailed: "Error al eliminar la aplicación: {{reason}}",
       nothingToDelete: "Nada que eliminar para {{name}}: {{reason}}",
       alreadyAtDefault: "ya está en el valor predeterminado de su paquete",
+      fromPackage: "{{name}} viene con un paquete y no se puede cambiar aquí",
       bulkEnabled: "{{n}} aplicaciones habilitadas",
       bulkDisabled: "{{n}} aplicaciones deshabilitadas",
       bulkFailed: "Error en {{n}}: {{details}}",

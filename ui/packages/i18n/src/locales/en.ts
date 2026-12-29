@@ -7316,6 +7316,8 @@ const en = {
       nothingToDelete: 'Nothing to delete for {{name}}: {{reason}}',
       // `{{reason}}` above when that answer carried no sentence of its own.
       alreadyAtDefault: 'it is already at its package default',
+      // The reason for an app its package keeps closed (`NOT_OVERRIDABLE`).
+      fromPackage: '{{name}} comes with a package and can’t be changed here',
       // `{{n}}` is the count that actually LANDED, not the selection size — a
       // bulk toggle is N independent writes with no transaction behind them.
       bulkEnabled: '{{n}} apps enabled',

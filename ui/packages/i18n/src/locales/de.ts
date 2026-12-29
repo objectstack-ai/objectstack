@@ -6359,6 +6359,7 @@ const de = {
       deleteFailed: "Löschen der App fehlgeschlagen: {{reason}}",
       nothingToDelete: "Nichts zu löschen für {{name}}: {{reason}}",
       alreadyAtDefault: "sie entspricht bereits dem Standard ihres Pakets",
+      fromPackage: "{{name}} gehört zu einem Paket und kann hier nicht geändert werden",
       bulkEnabled: "{{n}} Apps aktiviert",
       bulkDisabled: "{{n}} Apps deaktiviert",
       bulkFailed: "Fehlgeschlagen für {{n}}: {{details}}",

@@ -6397,6 +6397,7 @@ const zhHant = {
       deleteFailed: '刪除應用失敗：{{reason}}',
       nothingToDelete: '{{name}}無可刪除：{{reason}}',
       alreadyAtDefault: '它已是其軟體包的預設狀態',
+      fromPackage: '{{name}} 來自軟體包，不能在這裡修改',
       bulkEnabled: '已啟用 {{n}} 個應用',
       bulkDisabled: '已停用 {{n}} 個應用',
       bulkFailed: '{{n}} 個失敗：{{details}}',
