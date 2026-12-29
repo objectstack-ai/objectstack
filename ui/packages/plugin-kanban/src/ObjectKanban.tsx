@@ -23,6 +23,7 @@ import {
   useResolvedFilter,
   usePredicateScope,
   classifyLoadError,
+  notifyDataChanged,
 } from '@object-ui/react';
 import {
   NavigationOverlay,
@@ -37,7 +38,10 @@ import { Lock } from 'lucide-react';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
+  currentValuesOf,
   deriveRecordPageHref,
+  isConcurrentUpdateError,
+  updateAsSeen,
   useRecordCounts,
 } from '@object-ui/plugin-detail';
 import {
@@ -2493,6 +2497,16 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       })
     : t('detail.recordDetail');
 
+  // The lane field's conditional lock (`readonlyWhen`, the hand lock
+  // `uiReadonlyWhen`) over one record.
+  const laneLockedOver = React.useCallback(
+    (record: Record<string, unknown> | undefined): boolean => {
+      const laneDef = (objectDef?.fields as Record<string, Record<string, unknown> | undefined> | undefined)?.[schema.groupBy as string];
+      return fieldReadOnlyByHand(laneDef, record, { object: objectDef, fieldContext: `field '${schema.groupBy}'`, scope: predicateScope });
+    },
+    [objectDef, schema.groupBy, predicateScope],
+  );
+
   // Persist cross-column drags by writing the new column id back to the
   // record's `groupBy` field. Local state is updated optimistically so the
   // card stays in the target column even after KanbanImpl's reset effect
@@ -2525,7 +2539,8 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // keeps the referenced record expanded, as a refetch would return it, so
       // the card goes on naming it (and the rollback restores what it held).
       const loaded: Array<Record<string, unknown>> = Array.isArray(boardData) ? boardData : [];
-      const priorValue = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId))?.[groupBy];
+      const prior = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
+      const priorValue = prior?.[groupBy];
       const movedValue = laneValueOf(loaded, groupBy, toColumnId);
 
       // Optimistic local update so the card visibly stays in the new column.
@@ -2546,11 +2561,32 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       }
 
       if (!objectName || !dataSource?.update) return MOVED;
+      const patch: Record<string, unknown> = { [groupBy]: toColumnId, ...(extraValues ?? {}) };
+      const putBack = () => setFetchedData((prev) =>
+        prev.map((r) =>
+          String(r.id ?? r._id) === String(cardId)
+            ? { ...r, [groupBy]: priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId }
+            : r,
+        ),
+      );
       try {
-        await dataSource.update(objectName, String(cardId), {
-          [groupBy]: toColumnId,
-          ...(extraValues ?? {}),
+        // The lane the card was dragged FROM is what the person saw. The
+        // record names it in the stored spelling, unless it is already behind
+        // (a move this board made and its list has not read back yet).
+        const seenInRecord = fromColumnId === KANBAN_UNCOLUMNED_ID
+          || laneKeyOf(priorValue).toLowerCase() === fromColumnId.toLowerCase();
+        const written = await updateAsSeen({
+          dataSource,
+          objectName,
+          recordId: String(cardId),
+          patch,
+          seen: { ...prior, [groupBy]: seenInRecord ? priorValue : fromColumnId },
+          lockedOver: laneLockedOver,
         });
+        if (written === 'locked') {
+          putBack();
+          return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
+        }
         // Land the prompt-collected values locally too, so a card that shows
         // one of them as a `cardFields` cell reflects what was just written
         // instead of waiting for a refetch. Only ever runs on the prompt path
@@ -2576,11 +2612,14 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // guessing what a body contains. Status-agnostic on purpose: 403 is
         // where this was reported (objectui#5210/#5902), not a fence the
         // contract draws — a marked 409 or 400 renders identically.
+        const overtaken = isConcurrentUpdateError(err);
         const refusal =
           declaredUserMessage(err) ??
-          // A write the object's external datasource does not admit is not a
-          // missing permission: say the table is read-only (ADR-0015).
-          (isExternalWriteRefusal(err)
+          (overtaken
+            ? tt('detail.concurrentUpdateTitle', 'This record was modified by someone else')
+            // A write the object's external datasource does not admit is not a
+            // missing permission: say the table is read-only (ADR-0015).
+            : isExternalWriteRefusal(err)
             ? tt('form.readOnlyExternalSource', 'This table is read-only. Its records come from an external data source that does not accept changes.')
             : isPermissionError(err)
             ? tt('errors.unauthorized', 'You are not authorized to perform this action.')
@@ -2610,17 +2649,19 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         //     never changed. That IS the revert: the card returns to
         //     `fromColumnId`, and an accepted move is left alone because this
         //     runs only on the failure branch.
-        setFetchedData((prev) =>
-          prev.map((r) =>
-            String(r.id ?? r._id) === String(cardId)
-              ? { ...r, [groupBy]: priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId }
-              : r,
-          ),
-        );
+        putBack();
+        if (overtaken) {
+          // Their change is what the card shows now; whoever owns the records
+          // (this board or its list) reads them again.
+          const now = currentValuesOf(err, patch);
+          if (groupBy in now) now[groupBy] = laneValueOf(loaded, groupBy, laneKeyOf(now[groupBy]));
+          setFetchedData((prev) => prev.map((r) => (String(r.id ?? r._id) === String(cardId) ? { ...r, ...now } : r)));
+          notifyDataChanged({ objectName, recordId: String(cardId) });
+        }
         return { kind: 'refused', message: refusal };
       }
     },
-    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, boardData],
+    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, boardData, laneLockedOver],
   );
 
   /**
@@ -2741,8 +2782,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // The lane field's conditional lock over THIS record (`readonlyWhen`, the
       // hand lock `uiReadonlyWhen`): no write, and the card goes back — a fresh
       // array identity re-buckets the board from the unchanged rows.
-      const laneDef = (objectDef?.fields as Record<string, Record<string, unknown> | undefined> | undefined)?.[groupBy];
-      if (fieldReadOnlyByHand(laneDef, record, { object: objectDef, fieldContext: `field '${groupBy}'`, scope: predicateScope })) {
+      if (laneLockedOver(record)) {
         setFetchedData((prev) => prev.map((r) => r));
         return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
       }
@@ -2763,7 +2803,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
       return persistCardMove(cardId, fromColumnId, toColumnId);
     },
-    [schema.groupBy, boardData, objectDef, persistCardMove, tt, predicateScope],
+    [schema.groupBy, boardData, objectDef, persistCardMove, tt, laneLockedOver],
   );
 
   // Label + localized options for each prompted field, resolved with the same

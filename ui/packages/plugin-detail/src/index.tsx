@@ -131,6 +131,9 @@ export type {
   ConcurrentUpdateFieldConflict,
   ConcurrentUpdateDialogProps,
 } from './ConcurrentUpdateDialog';
+// The write of a drag: refused only where somebody else changed the same field.
+export { updateAsSeen, currentValuesOf } from './updateAsSeen';
+export type { UpdateAsSeenArgs } from './updateAsSeen';
 // `__clearRecordEditableCache` is test-only and stays off the barrel
 // (objectui#13453); tests import it from `useRecordEditable` directly.
 export { useRecordEditable, useRecordVerdict, seedRecordVerdict } from './useRecordEditable';

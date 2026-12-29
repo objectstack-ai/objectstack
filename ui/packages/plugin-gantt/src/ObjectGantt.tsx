@@ -46,8 +46,10 @@ import { useLocalization, useDisplayLocale, resolveFieldCurrency, formatDisplayN
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
+  currentValuesOf,
   deriveRecordPageHref,
   isConcurrentUpdateError,
+  updateAsSeen,
 } from '@object-ui/plugin-detail';
 import { usePermissions } from '@object-ui/permissions';
 import { ganttHandLockedInteractions, ganttPatchByHand, type GanttLockDefs } from './ganttHandLock';
@@ -2219,6 +2221,10 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     toast.error(t('gantt.writeFailed'), { description: t('grid.readOnlyReason.readonly') });
   }, [t]);
 
+  const sayOvertaken = useCallback(() => {
+    toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
+  }, [t]);
+
   // Persist a drag-driven reschedule back to the data source. Mirrors
   // ObjectCalendar.handleEventDropDefault: optimistic local patch, then
   // dataSource.update; on failure we revert and log.
@@ -2267,7 +2273,20 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       );
 
       try {
-        await effectiveDataSource.update(resource, String(recordId), patch);
+        // `task.data` is the record the edited bar or row was drawn from.
+        const written = await updateAsSeen({
+          dataSource: effectiveDataSource,
+          objectName: resource,
+          recordId: String(recordId),
+          patch,
+          seen: stored,
+          lockedOver: (current) =>
+            ganttPatchByHand(patch, current, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused',
+        });
+        if (written === 'locked') {
+          setData(prevSnapshot);
+          refuseLockedWrite();
+        }
         // Read back so server-computed fields (parent rollups, alert
         // colors, recalculated durations) refresh — the optimistic patch
         // only knows what the client wrote (#2436 item 6).
@@ -2275,10 +2294,18 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       } catch (err) {
         console.error('[ObjectGantt] Failed to persist task update:', err);
         setData(prevSnapshot); // revert
-        notifyWriteError(err);
+        if (isConcurrentUpdateError(err)) {
+          // Their change is what the chart shows now.
+          const now = currentValuesOf(err, patch);
+          setData((prev) => prev.map((r) => (String(r.id ?? r._id) === String(recordId) ? { ...r, ...now } : r)));
+          sayOvertaken();
+          void reload({ silent: true });
+        } else {
+          notifyWriteError(err);
+        }
       }
     },
-    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
+    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // One edit of a target's links at a time (objectstack#46692): `tails` holds
@@ -2347,8 +2374,6 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         const answered = saved != null && typeof saved === 'object' && depField in saved && 'updated_at' in saved;
         writes.stored.set(edit.targetId, answered ? (saved as Record<string, unknown>) : { ...record, [depField]: value });
       };
-      const sayOvertaken = () =>
-        toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
       const run = async () => {
         try {
           if (linkTypeIn(known()[depField], sourceId) === wanted) return;
@@ -2407,7 +2432,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       writes.tails.set(edit.targetId, turn);
       await turn;
     },
-    [ganttConfig, effectiveDataSource, resource, data, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
+    [ganttConfig, effectiveDataSource, resource, data, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // Create + link type: re-invoking with a different type updates that link's type.

@@ -1,0 +1,161 @@
+/**
+ * A drag does not write over somebody else's move of the same card, and a
+ * change of any other field does not refuse it (objectstack#46693).
+ *
+ * The board is driven through its real `onDragEnd`, as in
+ * `ObjectKanban.rejectedMoveRollback.test.tsx`.
+ */
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within, act, cleanup, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { registerAllFields } from '@object-ui/fields';
+import { toast } from '@object-ui/components';
+import type { DataSource, ObjectKanbanSchema } from '@object-ui/types';
+import { ObjectKanban } from './ObjectKanban';
+
+// Pay the board's lazy chunk at import time rather than racing it against a
+// `findBy` budget (AGENTS.md §测试纪律); specifier byte-identical to `./index`'s
+// so the component's own `React.lazy` factory resolves from the ESM cache.
+import './KanbanImpl';
+
+// `vi.hoisted` so the mock factory — hoisted above every import — can reach this
+// box. A plain `const` would still be in its TDZ when `@dnd-kit/core` is first
+// requested by `KanbanImpl`.
+const dnd = vi.hoisted(() => ({
+  onDragEnd: undefined as undefined | ((event: unknown) => void),
+}));
+
+// Capture the board's real `onDragEnd` while still rendering the real provider,
+// so `@dnd-kit/sortable`'s hooks keep reading the same context instance.
+vi.mock('@dnd-kit/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@dnd-kit/core')>();
+  const ReactMod = await import('react');
+  const CapturingDndContext = (props: Record<string, unknown>) => {
+    dnd.onDragEnd = props.onDragEnd as (event: unknown) => void;
+    return ReactMod.createElement(actual.DndContext, props as never);
+  };
+  return { ...actual, DndContext: CapturingDndContext };
+});
+
+registerAllFields();
+
+const objectDef = {
+  name: 'task',
+  fields: {
+    title: { type: 'text', label: 'Title' },
+    status: {
+      type: 'picklist',
+      label: 'Status',
+      options: [
+        { value: 'backlog', label: 'Backlog' },
+        { value: 'in_progress', label: 'In Progress' },
+        { value: 'in_review', label: 'In Review' },
+      ],
+      uiReadonlyWhen: 'record.closed == true',
+    },
+    closed: { type: 'boolean', label: 'Closed' },
+  },
+};
+
+const CARD = 'Fix the widget';
+
+const schema = {
+  type: 'object-kanban',
+  objectName: 'task',
+  groupBy: 'status',
+  cardTitle: 'title',
+  columns: [
+    { id: 'backlog', title: 'Backlog' },
+    { id: 'in_progress', title: 'In Progress' },
+    { id: 'in_review', title: 'In Review' },
+  ],
+} satisfies ObjectKanbanSchema;
+
+/** One stored card; `theirs` is what a colleague saves after the board read it. */
+function makeStore(status = 'backlog') {
+  let row: Record<string, unknown> = { id: 't1', title: CARD, status, closed: false, updated_at: 'v1' };
+  let version = 1;
+  const save = (patch: Record<string, unknown>) => {
+    version += 1;
+    row = { ...row, ...patch, updated_at: `v${version}` };
+  };
+  const update = vi.fn(async (_o: string, _id: string, patch: Record<string, unknown>, opts?: { ifMatch?: string }) => {
+    if (opts?.ifMatch && opts.ifMatch !== row.updated_at) {
+      throw Object.assign(new Error('Record was modified by another user'), {
+        name: 'ConcurrentUpdateError', code: 'CONCURRENT_UPDATE', currentVersion: row.updated_at, currentRecord: { ...row },
+      });
+    }
+    save(patch);
+    return { ...row };
+  });
+  const find = vi.fn(async () => ({ value: [{ ...row }] }));
+  const dataSource = { getObjectSchema: vi.fn(async () => objectDef), find, update } as unknown as DataSource;
+  return { dataSource, update, find, theirs: save, stored: () => row };
+}
+
+const cardsIn = (title: string) =>
+  within(screen.getByRole('list', { name: `${title} cards` })).queryAllByRole('listitem').map((el) => el.getAttribute('aria-label') ?? '');
+
+async function mount(dataSource: DataSource, data?: Array<Record<string, unknown>>) {
+  render(<ObjectKanban schema={schema} dataSource={dataSource} {...(data ? { data } : {})} />);
+  await screen.findByText(CARD);
+  await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+}
+const drop = (lane: string) => act(async () => { dnd.onDragEnd!({ active: { id: 't1' }, over: { id: lane } }); });
+
+beforeEach(() => {
+  dnd.onDragEnd = undefined;
+  vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id' as never);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe('ObjectKanban drag of a card somebody else changed', () => {
+  it('keeps their move, draws it and says so', async () => {
+    const s = makeStore();
+    await mount(s.dataSource);
+    s.theirs({ status: 'in_review' });
+    await drop('in_progress');
+    expect(s.stored().status).toBe('in_review');
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('This record was modified by someone else');
+    await waitFor(() => expect(cardsIn('In Review')).toEqual([CARD]));
+    expect(cardsIn('In Progress')).toEqual([]);
+  });
+
+  it('moves the card when they changed another field', async () => {
+    const s = makeStore();
+    await mount(s.dataSource);
+    s.theirs({ title: 'Renamed' });
+    await drop('in_progress');
+    expect(s.stored()).toMatchObject({ status: 'in_progress', title: 'Renamed' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('moves the card twice in a row without reading in between', async () => {
+    const s = makeStore();
+    await mount(s.dataSource, [{ ...s.stored() }]);
+    await drop('in_progress');
+    await drop('in_review');
+    expect(s.stored().status).toBe('in_review');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse a lane named in another letter case than the stored value', async () => {
+    const s = makeStore('Backlog');
+    await mount(s.dataSource, [{ ...s.stored(), status: 'Backlog' }].map((r) => ({ ...r })));
+    s.theirs({ title: 'Renamed' });
+    await drop('in_progress');
+    expect(s.stored().status).toBe('in_progress');
+  });
+
+  it('puts the card back where their change locked the lane field', async () => {
+    const s = makeStore();
+    await mount(s.dataSource);
+    s.theirs({ closed: true });
+    await drop('in_progress');
+    expect(s.stored().status).toBe('backlog');
+    expect(s.update).toHaveBeenCalledTimes(1);
+    expect(cardsIn('Backlog')).toEqual([CARD]);
+  });
+});

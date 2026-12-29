@@ -4005,8 +4005,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * save sends each row's `updated_at` as `If-Match`, so the fetch projects it.
    * Every view of the list asks for it, not the grid alone, so a switch
    * between the grid and another view re-reads nothing (objectui#7394).
+   *
+   * A board or a calendar writes on a drag, inline edit or not, and that write
+   * names the version too: a list that has one asks for it as well.
    */
-  const rowsCarryConcurrencyToken = inlineEditOffered;
+  const rowsCarryConcurrencyToken =
+    inlineEditOffered || !!schema.kanban?.groupByField || !!schema.calendar?.startDateField;
 
   // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
   // An undeclared block is the default block, never "no export"
