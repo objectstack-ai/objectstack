@@ -519,8 +519,8 @@ the column; a draft save leaves a field nobody declares yet to the publish.
 returns the same way (`rollup/unreturned-column`), when the child object, and each
 object the `filter` reaches, is in the project. Saving or publishing an object, or
 an object extension, that makes such a column internal succeeds, and the answer's
-`advisories` name each summary it stops; a draft save names none until it is
-published. One that
+`advisories` name each summary it stops in its own package and the packages that one
+depends on; a draft save names none until it is published. One that
 is stored already, or that a package ships in code, is not computed: the server
 log names it once, a parent record keeps the value it holds, a new one gets
 none, and writes of the child object succeed.

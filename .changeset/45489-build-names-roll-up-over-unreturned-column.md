@@ -14,7 +14,7 @@ Metadata-protocol: narrowed
 
 A `summary` field that names a column the platform never returns (a field declared `internal: true`, or a `secret` or `password` field) is not computed: its total stays empty. The build now says so, where before only the server log did.
 
-**BREAKING** for `os validate`, `os build` and `os lint` on a project that holds such a field, its child object and each object its `filter` reaches: the command reports the error `rollup/unreturned-column` at `summaryOperations.relationshipField`, `summaryOperations.field` or `summaryOperations.filter`, names the column, and fails. The runtime computed none of these roll-ups before.
+**BREAKING** for `os validate`, `os build` and `os lint` on a project that holds such a field, its child object and each object its `filter` reaches: the command reports the error `rollup/unreturned-column` at `summaryOperations.relationshipField`, `summaryOperations.field` or `summaryOperations.filter`, names the column, and fails. A roll-up the engine cannot judge, such as one whose `filter` reaches through more than 8 related objects, is reported under the same id. The runtime computed none of these roll-ups before.
 
 Migration — FROM: `summaryOperations: { object: 'device', function: 'count', filter: { internal_note: 'x' } }`, where `internal_note` is `internal: true`. TO: `summaryOperations: { object: 'device', function: 'count', filter: { status: 'active' } }`. Fix: name a column that reads return, or remove the field.
 

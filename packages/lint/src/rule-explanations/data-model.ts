@@ -198,12 +198,14 @@ export const ROLLUP_UNRETURNED_COLUMN_EXPLANATION: RuleExplanation = {
       'and writes of the child object succeed.',
     'Accepted: a `filter` that asks only whether a `secret` or `password` field holds a value ' +
       '(`{ api_token: { $null: false } }`), and a `field` beside `count`, which reads none.',
-    'The verdict is the engine\'s own. Silent when the child object, or an object the `filter` reaches, is not in this stack, and on a ' +
+    'The verdict is the engine\'s own, and a roll-up the engine cannot judge, which it does not compute ' +
+      'either, is reported under the same id. Silent when the child object, or an object the `filter` reaches, is not in this stack, and on a ' +
       'column no object declares, which another package\'s extension may add.',
     'Reach: `os validate`, `os build` and `os lint` refuse it, and so does the metadata write door ' +
       'when the roll-up is saved. Saving or publishing an object, or an object extension, that makes ' +
       'such a column unreadable is accepted, and the answer carries this finding as a warning for ' +
-      'each roll-up it stops. A draft save carries none; the publish of the draft does.',
+      'each roll-up it stops in its own package and the packages that one depends on. A draft save ' +
+      'carries none; the publish of the draft does.',
   ],
 };
 
