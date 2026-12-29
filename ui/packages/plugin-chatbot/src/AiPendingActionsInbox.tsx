@@ -514,7 +514,9 @@ export function AiPendingActionsInbox({
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="font-mono text-xs">{row.tool_name}</TableCell>
-                    <TableCell className="text-sm">{actionNameOf(row)}</TableCell>
+                    {/* `min-w`: a Chinese label breaks after any character, so
+                        the column would shrink to two of them. */}
+                    <TableCell className="min-w-32 text-sm">{actionNameOf(row)}</TableCell>
                     <TableCell className="text-sm">{row.object_name}</TableCell>
                     <TableCell><StatusBadge row={row} t={t} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">

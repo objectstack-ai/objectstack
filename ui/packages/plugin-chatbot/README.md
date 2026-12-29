@@ -467,6 +467,13 @@ Use `processVisibility="hidden"` when a host wants to suppress non-interactive
 agent activity entirely. Human-in-the-loop approvals and draft review actions
 remain visible so users can still complete required decisions.
 
+An approval card's header badge reads the same decision as the line under it, so
+the two agree after a press and on a restored conversation; once the tool part
+has an answer of its own, the card shows that. A tool made from an app action is
+titled with the action's label in the reader's language, from the app's
+translations or the object definition the host's adapter serves. Where neither
+names the action, the title is the tool name in words.
+
 In every mode, an answer whose data tools returned a `source` block ends with
 one collapsed "How this was computed" block: per tool, the object, the filter,
 the grouping, the aggregations, how many records the figures cover, and whether

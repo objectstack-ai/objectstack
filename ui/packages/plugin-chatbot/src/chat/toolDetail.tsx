@@ -319,7 +319,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               'flex items-center gap-2 p-3 border-t text-xs ' +
               (decision.state === 'error'
                 ? 'bg-destructive/10 text-destructive'
-                : decision.state === 'success'
+                : decided === 'written'
                   ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                   : decision.state === 'held'
                     ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
@@ -336,7 +336,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               <span aria-hidden="true">
                 {decision.state === 'pending'
                   ? '...'
-                  : decision.state === 'success'
+                  : decided === 'written'
                     ? 'OK'
                     : 'X'}
               </span>

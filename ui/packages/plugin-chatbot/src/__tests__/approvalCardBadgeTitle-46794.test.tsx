@@ -246,6 +246,8 @@ describe('the badge of an approval card reads the decision its line reads (objec
 
     await waitFor(() => expect(screen.getByTestId('tool-decision')).toHaveTextContent(line));
     expect(badge()).toBe(expectedBadge);
+    // The line's own mark is part of what it says: OK is for a run that is done.
+    expect(screen.getByTestId('tool-decision').textContent?.startsWith('OK')).toBe(expectedBadge === '已执行');
   });
 
   it.each(CARDS)('%s follows the decision too', async (_name, card) => {
