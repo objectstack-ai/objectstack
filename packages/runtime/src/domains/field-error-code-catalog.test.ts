@@ -355,6 +355,8 @@ const CENSUS: CensusCase[] = [
     { site: 'automation.ts resume — `branchLabel` not a string', run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { branchLabel: 7 }, MEMBER), rows: [{ field: 'branchLabel', code: 'invalid_type' }] },
     { site: 'automation.ts resume — `screenNodeId` not a string', run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { screenNodeId: 7 }, MEMBER), rows: [{ field: 'screenNodeId', code: 'invalid_type' }] },
     { site: 'automation.ts resume — `screenNodeId` empty', run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { screenNodeId: '' }, MEMBER), rows: [{ field: 'screenNodeId', code: 'invalid_value' }] },
+    { site: 'automation.ts resume — `screenVisitId` not a string', run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { screenVisitId: 7 }, MEMBER), rows: [{ field: 'screenVisitId', code: 'invalid_type' }] },
+    { site: 'automation.ts resume — `screenVisitId` empty', run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { screenVisitId: '' }, MEMBER), rows: [{ field: 'screenVisitId', code: 'invalid_value' }] },
     {
         site: 'automation.ts resume — `inputs` and its alias `variables` both sent',
         run: automationDoor('/approval_flow/runs/run_7/resume', 'POST', { inputs: {}, variables: {} }, MEMBER),

@@ -830,6 +830,21 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
         expect(await screenOf(h, runId)).toBe(SCREEN_2.nodeId);
     });
 
+    it('an elicited person is held to the one showing they were asked about, where the next screen has the same node id', async () => {
+        const h = makeHarness({ service: makeConfirmationService(), screens: [{ ...SCREEN, visitId: 'v1' }, { ...SCREEN, visitId: 'v2' }] as any });
+        const runId = await pausedWizard(h);
+        const elicitConfirmation = vi.fn(async () => {
+            await h.automation.resume(runId, { variables: { reason: 'typed in the app' } });
+            return 'accept' as const;
+        });
+        h.automation.resume.mockClear();
+
+        // The call names no showing: the door binds the answer to the one it asked about.
+        expect(await refusalOf(h.bridgeAs(PERSON).resumeRun(runId, { values: { reason: 'agent' } }, { elicitConfirmation })))
+            .toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(h.automation.resume).toHaveBeenCalledTimes(1); // the app's, not the agent's
+    });
+
     it('a call whose own values are for a screen the run has left is refused 409 before anyone is asked', async () => {
         const service = makeConfirmationService();
         const h = makeHarness({ service, screens: WIZARD });

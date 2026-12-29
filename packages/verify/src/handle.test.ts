@@ -253,9 +253,12 @@ describe('flows.run / flows.resume — the automation service registered at boot
       .catch((err: unknown) => err);
     expect(isVerifyRefusal(refused)).toBe(true);
     expect(statusOf(refused)).toBe(409);
+    expect(statusOf(await stack.flows
+      .resume(run, { resolution: 'late' }, { as: admin, screenVisitId: 'an_earlier_showing' })
+      .catch((err: unknown) => err))).toBe(409);
     expect((await stack.rows('hnd_note', { id: note.id }))[0].status).toBe('open');
 
-    const resumed = await stack.flows.resume(run, { resolution: 'called back' }, { as: admin, screenNodeId: run.screen!.nodeId });
+    const resumed = await stack.flows.resume(run, { resolution: 'called back' }, { as: admin, screenNodeId: run.screen!.nodeId, screenVisitId: run.screen!.visitId });
     expect(resumed.success).toBe(true);
     expect((await stack.rows('hnd_note', { id: note.id }))[0].resolution).toBe('called back');
   });

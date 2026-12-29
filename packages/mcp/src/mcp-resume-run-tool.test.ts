@@ -109,15 +109,17 @@ describe('MCP resume_run — where it is registered', () => {
 });
 
 describe('MCP resume_run — its declared shape', () => {
-  it('declares runId (required), values and screenNodeId, closed against anything else (no confirm: #34209)', async () => {
+  it('declares runId (required), values, screenNodeId and screenVisitId, closed against anything else (no confirm: #34209)', async () => {
     const tool = (await listTools(makeBridge(vi.fn()))).resume_run;
     expect(tool.inputSchema.required).toEqual(['runId']);
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['runId', 'screenNodeId', 'values']);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['runId', 'screenNodeId', 'screenVisitId', 'values']);
     expect(tool.inputSchema.properties.values.type).toBe('object');
     // Optional, so a caller of before keeps working; both texts ask for it.
     expect(tool.inputSchema.properties.screenNodeId).toMatchObject({ type: 'string', minLength: 1 });
     expect(tool.inputSchema.properties.screenNodeId.description).toContain('Always send it');
-    expect(tool.description).toContain('screenNodeId');
+    expect(tool.inputSchema.properties.screenVisitId).toMatchObject({ type: 'string', minLength: 1 });
+    expect(tool.inputSchema.properties.screenVisitId.description).toContain('Always send it');
+    expect(tool.description).toContain('screenNodeId and screenVisitId');
     expect(tool.inputSchema.additionalProperties).toBe(false);
   });
 
@@ -147,12 +149,16 @@ describe('MCP resume_run — the call', () => {
 
     expect((await call({ screenNodeId: 'ask' })).result.isError).toBeFalsy();
     expect((resumeRun.mock.calls[0] as unknown[])[1]).toStrictEqual({ values: {}, screenNodeId: 'ask' });
+    expect((await call({ screenNodeId: 'ask', screenVisitId: 'v1' })).result.isError).toBeFalsy();
+    expect((resumeRun.mock.calls[1] as unknown[])[1]).toStrictEqual({ values: {}, screenNodeId: 'ask', screenVisitId: 'v1' });
 
     expect((await call({ screenNodeId: '' })).result.isError).toBe(true);
+    expect((await call({ screenVisitId: '' })).result.isError).toBe(true);
+    expect(JSON.stringify((await call({ visitId: 'v1' })).result.content)).toContain('screenVisitId');
     const misspelled = await call({ nodeId: 'ask' });
     expect(misspelled.result.isError).toBe(true);
     expect(JSON.stringify(misspelled.result.content)).toContain('screenNodeId');
-    expect(resumeRun).toHaveBeenCalledTimes(1);
+    expect(resumeRun).toHaveBeenCalledTimes(2);
   });
 
   it('[#34209] refuses a call carrying the retired confirm member before the bridge is reached', async () => {

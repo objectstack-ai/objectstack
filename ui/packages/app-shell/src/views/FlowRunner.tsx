@@ -386,7 +386,8 @@
  * `interpretFlowResponse` calls retryable — the dialog re-reads where the run
  * stands through the route's refresh-safe screen read
  * (`GET .../runs/RUN/screen`) and compares the screen it waits on with this
- * one by `nodeId`, the contract's own correlation of a resume to its pause:
+ * one by `nodeId` and `visitId`, the contract's own correlation of a resume to
+ * its pause:
  * - **Another screen:** the step went through. The dialog shows that screen,
  *   with a plain notice saying so (`flowRunner.alreadySubmitted`) and no error
  *   toast or banner.
@@ -397,14 +398,16 @@
  *   before. A genuine refusal of this screen's values keeps its sentence.
  *
  * The notices are the console's catalog words, so a stale submit never shows
- * the engine's sentence. A loop that pauses on the same screen node again is
- * indistinguishable from a retry by `nodeId`, and is answered as one.
+ * the engine's sentence. A loop that shows the same screen node again, or a
+ * called flow whose screen has the same node id, differs by `visitId`
+ * (objectstack#45783). A screen that has none is told apart by `nodeId` alone.
  *
  * The read above only helps a dialog whose request failed. A second tab still
  * on the old step has no failure to read, and its submit used to be taken by
  * whatever step the run showed: a field of the same name was filled, and an
  * empty answer confirmed a step with no fields unseen (objectstack#45278). So every resume names the step it answers
- * (`screenNodeId`). Once the run has left that step the server refuses it with
+ * (`screenNodeId`) and the one showing of it (`screenVisitId`, where the screen
+ * has a `visitId`). Once the run has left that step the server refuses it with
  * `409` and stores nothing, and the dialog re-reads the run as above: the tab
  * shows the current step, empty, with the same notice.
  *
@@ -700,6 +703,12 @@ interface ReconciledNotice {
   terminal: boolean;
 }
 
+/** Whether `now` is another step than `shown`: another node, or another showing of the same one. */
+function isAnotherStep(shown: ScreenSpec, now: ScreenSpec): boolean {
+  return now.nodeId !== shown.nodeId
+    || (shown.visitId !== undefined && now.visitId !== undefined && now.visitId !== shown.visitId);
+}
+
 /**
  * Where a run stands, read off `GET .../runs/RUN/screen` — the route's
  * refresh-safe re-fetch for this runner. `screen`: it waits on that screen.
@@ -845,7 +854,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // Submit is withdrawn. `false` leaves the failure to be shown as before.
   const reconcileWithRun = async (): Promise<boolean> => {
     const position = await readRunPosition(authFetch, baseUrl, flowName, runId);
-    if (position.kind === 'screen' && position.screen.nodeId !== screen.nodeId) {
+    if (position.kind === 'screen' && isAnotherStep(screen, position.screen)) {
       setScreen(position.screen);
       setValues(initialScreenValues(position.screen));
       setFieldErrors({});
@@ -904,7 +913,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     try {
       res = await authFetch(
         `${baseUrl}/api/v1/automation/${encodeURIComponent(flowName)}/runs/${encodeURIComponent(runId)}/resume`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, screenNodeId: screen.nodeId }) },
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, screenNodeId: screen.nodeId, screenVisitId: screen.visitId }) },
       );
     } catch (err) {
       // No answer at all: the server may have finished the resume anyway.
@@ -1195,6 +1204,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
 
   const screenView = (
     <ScreenView
+      // A new step starts from an empty body, also where its node id is the
+      // last step's: a mounted object form would keep what was typed in it.
+      key={screen.visitId}
       screen={shown}
       values={values}
       onValueChange={setVal}

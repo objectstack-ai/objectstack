@@ -1642,7 +1642,7 @@ describe('ObjectStackClient.automation', () => {
 
     it('should send the screen the inputs answer, and only when the caller names it', async () => {
         const { client, fetchMock } = createMockClient({ success: true, data: { success: true } });
-        const answer = { inputs: { note: 'ok' }, screenNodeId: 'ask' };
+        const answer = { inputs: { note: 'ok' }, screenNodeId: 'ask', screenVisitId: 'v1' };
         const bodyOf = (call: number) => JSON.parse(String((fetchMock.mock.calls[call] as any[])[1].body));
 
         await client.automation.resume('my_flow', 'run_1', answer);
