@@ -191,7 +191,8 @@ object or a field is checked, in the editor and by the push.
 
 This script goes one way, from the files to the server:
 
-- Studio shows it read-only and names the file it came from.
+- Studio shows it locked and names the file it came from, which the first line of
+  the script says. **Edit here anyway** unlocks it, for a script whose file is gone.
 - A setting beside it, such as `events`, a label or a condition, is still changed on
   either side and comes back with `os pull`.
 - When the script was changed on the server all the same, for example over the

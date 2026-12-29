@@ -184,6 +184,7 @@ describe('a function in `logic/`', () => {
     const first = await pull(FOLDER);
     expect(first.edited).toEqual([{ what: "hook 'check_days'", type: 'hook', name: 'check_days', from: '`checkDays` in `logic/rules.ts`', source: expect.stringMatching(/\n\/\/ by hand$/) }]);
     expect(first.files.get(HOOK)).toContain('priority: 5,');
+    for (const file of [RULES, 'logic/shared/limits.ts']) expect(first.files.get(file)).toBe(FOLDER.get(file));
     expect(first.unpushed).toEqual([]);
     const second = await pull(first.files);
     expect(second.edited).toEqual([]);
@@ -249,6 +250,8 @@ describe('what a `handler` may not be, at its line', () => {
     ['one with no `capabilities`', HOOK, '  capabilities: [],\n', '', '10 Add `capabilities` beside `handler`'],
     ['one beside a `body`', HOOK, '  capabilities: [],\n', "  capabilities: [],\n  body: { language: 'js', source: 'return;', capabilities: [] },\n", '10 It holds a `body` and a `handler`'],
     ['one of a missing file', HOOK, '../logic/rules.js', '../logic/rule.js', '10 It names `checkDays` in `logic/rule.ts`, and there is no such file.'],
+    ['a name that is no plain name', HOOK, 'import { checkDays }', "import { 'x\\nsteal();//' as checkDays }", '2 Export the function under a plain name'],
+    ['a file whose path is more than a path', HOOK, '../logic/rules.js', '../logic/x\\nsteal();.js', '2 A definition file imports from `@objectstack/spec`, and the function of its `handler` from `logic/`'],
     ['a name the file does not export', HOOK, 'import { checkDays }', 'import { check as checkDays }', '10 hook "check_days" (logic/rules.ts, check): '],
     ['one whose capability is not declared', ACTION, "['api.write']", '[]', '11 action "approve_leave" (logic/rules.ts, approve): logic/rules.ts:10: calls `ctx.api.object(…).update`, which needs `api.write`.'],
     ['one that imports a package', RULES, "import { LEAST } from './shared/limits.js';", "import { LEAST } from 'left-pad';", '10 hook "check_days" (logic/rules.ts, checkDays): logic/rules.ts:3 imports the package `left-pad`.'],

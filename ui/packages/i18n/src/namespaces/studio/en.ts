@@ -2244,7 +2244,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.readOnly': 'read-only',
   'engine.form.loadingEditor': 'Loading editor…',
   // objectstack#47039 — a script `os push` made from a function (ADR-0171). The command, the name and the path are verbatim in every language.
-  'engine.form.bundledScript': 'os push made this script from {name} in {file} of the package. Edit it in that file: a change made here would not go back to it.',
+  'engine.form.bundledScript': 'The first line of this script says that os push made it from {name} in {file} of the package. Edit it in that file: a change made here does not go back to it.',
+  'engine.form.bundledScript.unlock': 'Edit here anyway',
   'engine.packages.title': 'Installed Apps',
   'engine.packages.description': 'Author, publish, and manage the packages installed in this system.',
   'engine.packages.refresh': 'Refresh',

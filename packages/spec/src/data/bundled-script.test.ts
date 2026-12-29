@@ -13,6 +13,11 @@ describe('the first line of a script that `os push` made', () => {
     expect(bundledScriptOrigin(`${line}\nreturn 1;`)).toEqual(origin);
   });
 
+  it.each(['\n', '\r', '\r\n', '\u2028', '\u2029'])('stays one line for a name or a file that holds %j', (end) => {
+    const line = bundledScriptHeader({ file: `logic/a${end}steal();.ts`, name: `x${end}steal();` });
+    expect(line).toMatch(/^\/\/ [^\r\n\u2028\u2029]+$/);
+  });
+
   it('is read at the start of the script only, and off text only', () => {
     const line = bundledScriptHeader({ file: 'logic/rules.ts', name: 'checkDays' });
     for (const source of [`return 1;\n${line}`, '// Made by hand', '', undefined, null, { source: line }]) expect(bundledScriptOrigin(source)).toBeUndefined();

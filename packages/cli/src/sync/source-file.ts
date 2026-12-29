@@ -31,8 +31,13 @@ export const EXPORTS_OF_LINE = 'const exportsOf = <M extends object>(barrel: M):
 
 const SPEC_MODULE = /^@objectstack\/spec(\/|$)/;
 
-/** A file of the package's `logic/`, as a definition file imports it. */
-const LOGIC_MODULE = /^\.\.\/(logic\/(?:[^./][^/]*\/)*[^./][^/]*)\.js$/;
+/**
+ * A file of the package's `logic/`, as a definition file imports it, and the
+ * name of a function in it. Both go into the first line of the script and into
+ * `FILE#NAME`, so they hold letters, digits, `_`, `-`, `.` and `$` only.
+ */
+const LOGIC_MODULE = /^\.\.\/(logic\/(?:[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_.-]*)\.js$/u;
+const FUNCTION_NAME = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 /** What the reader needs of the installed spec and compiler. */
 export interface SourceReader {
@@ -116,7 +121,11 @@ export class SourceFileReader {
       const bindings = s.importClause?.namedBindings;
       const logic = takesHandler(type) ? LOGIC_MODULE.exec(from)?.[1] : undefined;
       if (logic && bindings && ts.isNamedImports(bindings) && !s.importClause!.name) {
-        for (const el of bindings.elements) handlers.set(el.name.text, handlerValue({ file: `${logic}.ts`, name: (el.propertyName ?? el.name).text }));
+        for (const el of bindings.elements) {
+          const name = (el.propertyName ?? el.name).text;
+          if (FUNCTION_NAME.test(name)) handlers.set(el.name.text, handlerValue({ file: `${logic}.ts`, name }));
+          else this.refuse(el, 'Export the function under a plain name: letters, digits, `_` and `$`.');
+        }
         continue;
       }
       if (!SPEC_MODULE.test(from)) {

@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#47039 (ADR-0171) — a script that `os push` made from a function
- * is shown read-only with the file that holds the function, in each editor of a
- * script; any other script is edited as before.
+ * objectstack#47039 (ADR-0171) — a script whose first line says that `os push`
+ * made it from a function is locked, under a note with the file, until the
+ * person unlocks it, in each editor of a script; any other script is edited as
+ * before.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -23,7 +24,7 @@ const state = vi.hoisted(() => {
 vi.mock('./useMetadata', () => ({ useMetadataClient: () => state.metadataClient }));
 vi.mock('./useMonacoFallback', () => ({ useMonacoFallback: () => ['unavailable', () => undefined] }));
 
-import { tFormat } from './i18n';
+import { t, tFormat } from './i18n';
 import { CodeWidget } from './widgets';
 import { ActionDefaultInspector } from './inspectors/ActionDefaultInspector';
 import { HookDefaultInspector } from './inspectors/HookDefaultInspector';
@@ -48,9 +49,24 @@ describe.each(EDITORS)('%s', (_name, editor) => {
     return screen.getAllByRole<HTMLTextAreaElement>('textbox').find((el) => el.value === source)!;
   };
 
-  it('shows a script made by a push read-only, with its file', () => {
-    expect(box(MADE).readOnly).toBe(true);
-    expect(screen.getByTestId('bundled-script-note').textContent).toBe(tFormat('engine.form.bundledScript', 'en-US', ORIGIN));
+  it('locks a script made by a push, names its file, and unlocks it for a person who asks', () => {
+    onPatch.mockClear();
+    const el = box(MADE);
+    expect(el.readOnly).toBe(true);
+    expect(screen.getByTestId('bundled-script-note').textContent).toContain(tFormat('engine.form.bundledScript', 'en-US', ORIGIN));
+    fireEvent.click(screen.getByRole('button', { name: t('engine.form.bundledScript.unlock', 'en-US') }));
+    expect(el.readOnly).toBe(false);
+    expect(screen.getByTestId('bundled-script-note')).toBeTruthy();
+    fireEvent.change(el, { target: { value: `${MADE}\nreturn 2;` } });
+    expect(onPatch).toHaveBeenCalled();
+  });
+
+  it('locks the next script again', () => {
+    const { rerender } = render(editor(MADE));
+    fireEvent.click(screen.getByRole('button', { name: t('engine.form.bundledScript.unlock', 'en-US') }));
+    const other = `${bundledScriptHeader({ file: 'logic/rules.ts', name: 'approve' })}\nreturn 1;`;
+    rerender(editor(other));
+    expect(screen.getAllByRole<HTMLTextAreaElement>('textbox').find((el) => el.value === other)!.readOnly).toBe(true);
   });
 
   it('control: edits a script written in the environment', () => {

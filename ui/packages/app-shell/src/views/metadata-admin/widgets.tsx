@@ -46,14 +46,14 @@ import {
   cn,
 } from '@object-ui/components';
 import { OBJECT_COLORS, REFERENCE_VALUE_TYPES, resolveFieldHistory } from '@objectstack/spec/browser-safe';
-import { bundledScriptOrigin, isRelatedListsRemainder, type ObjectColor } from '@objectstack/spec/data';
+import { isRelatedListsRemainder, type ObjectColor } from '@objectstack/spec/data';
 import type { RegistryComponentMeta } from '@object-ui/core';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plus, Search, Trash2 } from 'lucide-react';
 import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { BundledScriptNote } from './BundledScriptNote.js';
+import { useBundledScript } from './BundledScriptNote.js';
 import { ChoicePrompt } from './ChoicePrompt.js';
 import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
@@ -4338,8 +4338,8 @@ export function CodeWidget({
   ariaLabelledBy,
 }: WidgetProps) {
   const locale = useMetadataLocale();
-  const origin = bundledScriptOrigin(value);
-  const readOnly = readOnlyField || origin !== undefined;
+  const bundled = useBundledScript(value, { readOnly: readOnlyField, locale });
+  const readOnly = readOnlyField || bundled.locked;
   const language = inferCodeLanguage(fieldSpec, schema);
   const isExpression = language === EXPRESSION_LANGUAGE;
   // Expression slot: `expressionSource` never stringifies an envelope into
@@ -4371,7 +4371,7 @@ export function CodeWidget({
         <span>{language}</span>
         {readOnly && <span>{t('engine.form.readOnly', locale)}</span>}
       </div>
-      {origin && <BundledScriptNote origin={origin} locale={locale} />}
+      {bundled.note}
       <div ref={containerRef}>
         {monacoStatus === 'unavailable' ? (
           // The fallback is this widget's own element, so it takes the same
