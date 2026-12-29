@@ -20,7 +20,9 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveNavItemLabel, type NavTargetLabelResolver } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import { REMEMBERED_PAGE_STATE } from '../components/RememberedPageFallback.js';
+import { WORKBENCH_HOME_ROUTE } from '../console/workbench/workbenchApp.js';
 import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { useDesktopHome } from '../hooks/useDesktopHome.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
@@ -73,6 +75,7 @@ export function useAppOpenings(): (app: any) => AppOpening {
   const scope = useAreaPageScope();
   const { evaluateVisibility, checkPermission, checkCapability, can, readEntry } = useNavMemberGates(NO_READS);
   const targetLabel = useNavTargetLabel({ byName: true });
+  const desktopHome = useDesktopHome();
 
   const remembered = (app: any) => {
     // The workbench is the home: opening it is going home, not back to a page of it.
@@ -100,7 +103,12 @@ export function useAppOpenings(): (app: any) => AppOpening {
   return (listed) => {
     const app = apps.find((candidate) => isSameApp(candidate, listed)) ?? listed;
     const basePath = `/apps/${appAddressSegment(apps, app) ?? app?.name}`;
-    const landing: AppOpening = { to: basePath, lastPage: null };
+    // The desktop's home is one page: its own address, so going home crosses no
+    // redirect and draws nothing in between.
+    const landing: AppOpening = {
+      to: desktopHome && isWorkbenchApp(app) ? `${basePath}/${WORKBENCH_HOME_ROUTE}` : basePath,
+      lastPage: null,
+    };
     const memory = remembered(app);
     if (!memory) return landing;
     const view: AppAreasView = {

@@ -545,6 +545,7 @@ consumer must reject), the engine publishes a **separate** aggregate event:
     id: '<uuid>',                 // unique event id
     type: 'data.records.updated',
     object: 'account',
+    organizationId: 'org_1',      // when every affected record is known to be one organization's
     matched: 40,                  // how many records the predicate affected
     userId: 'usr_1',              // when the write names an actor
     timestamp: '<ISO 8601>',
@@ -567,8 +568,17 @@ webhooks: [{
 }]
 ```
 
-Two properties worth knowing:
+Three properties worth knowing:
 
+- **One organization, or none named.** With several organizations, the event
+  names the organization whose boundary the write ran inside. This covers a
+  person's own bulk write and one made by a system flow, whoever started it, a
+  scheduled flow that declares its `organization` included. On a `single`
+  deployment it names the deployment's organization when there is exactly one.
+  The key is absent when the write could reach the records of several
+  organizations, such as a platform administrator's write across them. A webhook
+  that belongs to an organization receives only the events that name its
+  organization.
 - **No event when nothing matched.** A predicate that affected zero rows
   changed no data, so it publishes nothing — an idle background sweep does not
   become an hourly "0 records" delivery.

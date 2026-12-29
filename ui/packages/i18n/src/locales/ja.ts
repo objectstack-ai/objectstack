@@ -4314,6 +4314,8 @@ const ja = {
       allApps: 'すべてのアプリ',
       empty: '利用できるアプリはまだ設定されていません',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'ホームをカスタマイズ',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'まず何から始めますか？',

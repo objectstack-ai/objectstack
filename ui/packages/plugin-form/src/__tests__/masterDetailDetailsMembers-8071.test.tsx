@@ -508,9 +508,11 @@ describe('`object-master-detail-form` — the member shape of `details`', () => 
     // Compared as a SET of distinct calls: the load re-runs once the entries
     // resolve, so each collection is read more than once, and the claim is
     // WHAT each read asks for, not how often it is asked.
+    // objectstack#46624 — neither child has a position field or a date of creation.
+    const BY_ID = [{ field: 'id', order: 'asc' }];
     const expected = [
-      ['po_line', { $filter: { po: 'po1' }, $top: 500 }],
-      ['po_note', { $filter: { po: 'po1' }, $top: 500 }],
+      ['po_line', { $filter: { po: 'po1' }, $orderby: BY_ID, $top: 500 }],
+      ['po_note', { $filter: { po: 'po1' }, $orderby: BY_ID, $top: 500 }],
     ].map((call) => JSON.stringify(call));
     const distinct = () => [...new Set(find.mock.calls.map((call) => JSON.stringify(call)))].sort();
     await waitFor(() => expect(distinct()).toEqual(expected));

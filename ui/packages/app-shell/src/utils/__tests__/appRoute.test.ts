@@ -249,6 +249,11 @@ describe('filterActiveApps', () => {
     ];
     expect(filterActiveApps(apps).map((a) => a.name)).toEqual(['crm']);
   });
+  it('keeps the workbench an override switched off: it is the home (objectstack#46560)', () => {
+    const workbench = { name: 'workbench', _packageId: 'com.objectstack.workbench', active: false };
+    expect(filterActiveApps([workbench, { ...workbench, _packageId: 'com.acme.bench' }])).toEqual([workbench]);
+    expect(filterActiveApps([{ ...workbench, hidden: true }])).toEqual([]);
+  });
   it('⛔ keeps an UNPUBLISHED app — `_unpublished` is a server-side gate, not a launcher filter', () => {
     // objectstack#6955 (#4829 A1). `_unpublished` is the ADR-0045 publish gate
     // and the REST metadata gate already withholds those apps from non-builders,

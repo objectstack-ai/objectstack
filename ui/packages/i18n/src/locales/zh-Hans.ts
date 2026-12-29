@@ -4462,6 +4462,8 @@ const zh = {
       allApps: '全部应用',
       empty: '管理员还没有为你开通应用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '定制首页',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用来做什么？',

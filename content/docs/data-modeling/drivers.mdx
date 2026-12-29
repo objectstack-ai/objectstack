@@ -510,11 +510,12 @@ cannot be expressed through the declaration surface. `sys_metadata`'s and
 key parts** (`COALESCE(…)`) to fold a nullable column's NULLs into one bucket that
 is unique among itself.
 
-MySQL/MariaDB has no partial indexes at any version, so the `sys_metadata`
-indexes are never built there. The other three are built in a spelling of their own:
+MySQL and MariaDB have no partial indexes, so there they are built in a spelling
+of their own:
 
 - MySQL 8.0.13 and later build each as a functional key part.
-- MariaDB has no functional key parts. MariaDB 10.3 and later keep the declared
+- MariaDB has no functional key parts, so the `sys_metadata` indexes are never
+  built there. For the other three, MariaDB 10.3 and later keep the declared
   index and get a second unique index beside it: `uniq_sys_setting_userless` and
   `uniq_sys_notification_preference_userless`, over the rows with no `user_id`,
   and `uniq_sys_metadata_activation_packageless`, over the rows with no
@@ -526,7 +527,7 @@ database:
 
 | Table | Not enforced on | The guarantee |
 | :--- | :--- | :--- |
-| `sys_metadata` | MySQL and MariaDB, every version | Overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. |
+| `sys_metadata` | MySQL before 8.0.13, and MariaDB, every version | Overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. The declared index does not know a row's state, so an email template in a language other than the default one cannot have a draft beside its published version. |
 | `sys_setting` | MySQL before 8.0.13, and MariaDB before 10.3 | NULL-safe row identity. `user_id` is NULL on every row that is not `scope='user'`, so two tenant-scope rows for one `(namespace, key)` in one organization — or two platform defaults on the global layer — can coexist, and `SettingsService` has no defined answer for which one wins. |
 | `sys_notification_preference` | MySQL before 8.0.13, and MariaDB before 10.3 | One default for all users per organization, topic and channel. `user_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
 | `sys_metadata_activation` | MySQL before 8.0.13, and MariaDB before 10.3 | One activation switch per metadata item among the rows that name no package. `package_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
@@ -544,10 +545,10 @@ The gap is then announced at `error` level on every boot, along with a query tha
 lists any rows already violating the guarantee.
 
 <Callout type="warn">
-**For `sys_metadata` there is no in-dialect fix**, and none is planned: MySQL and
-MariaDB have no partial indexes. If you need that guarantee enforced by the
-database, run the platform on SQLite or PostgreSQL. For the other three tables,
-MySQL 8.0.13 or later, or MariaDB 10.3 or later, is enough. Where an index cannot be
+**For `sys_metadata`, MariaDB has no index that works.** If you need that
+guarantee enforced by the database, run the platform on MySQL 8.0.13 or later,
+SQLite or PostgreSQL. For the other three tables, MySQL 8.0.13 or later, or
+MariaDB 10.3 or later, is enough. Where an index cannot be
 built, treat the boot's `[metadata-protocol] this database cannot build …` lines
 as expected rather than as a failure, and run the duplicate-listing query each
 one prints to find out whether the gap has actually been hit in your data.

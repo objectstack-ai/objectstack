@@ -4409,6 +4409,8 @@ const fr = {
       allApps: 'Toutes les applications',
       empty: 'Aucune application n’a encore été configurée pour vous',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personnaliser l’accueil',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Par quoi voulez-vous commencer ?',

@@ -70,6 +70,9 @@ function makeAdapter(rows: Row[] = TWO_LINES, listViews: Record<string, unknown>
 }
 type Adapter = ReturnType<typeof makeAdapter>;
 
+/** objectstack#46624 — the order of lines nobody declared one for, of a child object nothing is known about. */
+const UNDECLARED = { id: 'asc' };
+
 /** A `record:line_items` node in the spec's `{ type, properties }` form. */
 const node = (properties: Row, nodeLevel: Row = {}) => ({
   type: 'record:line_items',
@@ -147,7 +150,7 @@ describe('record:line_items: each of the ten declared keys moves the panel (obje
   it('parentId scopes the load to that parent; CONTROL: with no parent id nothing is loaded', async () => {
     const scoped = makeAdapter();
     mount(scoped, node({ parentId: 'p1' }));
-    expect(await firstQuery(scoped)).toEqual(['po_line', { $filter: { po: 'p1' }, $top: 500 }]);
+    expect(await firstQuery(scoped)).toEqual(['po_line', { $filter: { po: 'p1' }, $orderby: UNDECLARED, $top: 500 }]);
     cleanup();
 
     const unscoped = makeAdapter();
@@ -173,24 +176,24 @@ describe('record:line_items: each of the ten declared keys moves the panel (obje
   it('recordId scopes the load when parentId is unset, and outranks the record the page shows', async () => {
     const alone = makeAdapter();
     mount(alone, node({ recordId: 'r9' }));
-    expect((await firstQuery(alone))[1]).toEqual({ $filter: { po: 'r9' }, $top: 500 });
+    expect((await firstQuery(alone))[1]).toEqual({ $filter: { po: 'r9' }, $orderby: UNDECLARED, $top: 500 });
     cleanup();
 
     const overPage = makeAdapter();
     mount(overPage, node({ recordId: 'r9' }), { objectName: 'po', recordId: 'page-1' });
-    expect((await firstQuery(overPage))[1]).toEqual({ $filter: { po: 'r9' }, $top: 500 });
+    expect((await firstQuery(overPage))[1]).toEqual({ $filter: { po: 'r9' }, $orderby: UNDECLARED, $top: 500 });
     cleanup();
 
     // CONTROL: the record the page shows is the parent when neither key is set.
     const pageOnly = makeAdapter();
     mount(pageOnly, node({}), { objectName: 'po', recordId: 'page-1' });
-    expect((await firstQuery(pageOnly))[1]).toEqual({ $filter: { po: 'page-1' }, $top: 500 });
+    expect((await firstQuery(pageOnly))[1]).toEqual({ $filter: { po: 'page-1' }, $orderby: UNDECLARED, $top: 500 });
   });
 
   it('parentId outranks recordId', async () => {
     const adapter = makeAdapter();
     mount(adapter, node({ parentId: 'p1', recordId: 'r9' }));
-    expect((await firstQuery(adapter))[1]).toEqual({ $filter: { po: 'p1' }, $top: 500 });
+    expect((await firstQuery(adapter))[1]).toEqual({ $filter: { po: 'p1' }, $orderby: UNDECLARED, $top: 500 });
   });
 
   it('parentObject names the parent leg Save writes the line total to; CONTROL: without it there is no parent leg', async () => {
@@ -301,16 +304,17 @@ describe('record:line_items: each of the ten declared keys moves the panel (obje
     mount(filtered, node({ parentId: 'p1', filter: [{ field: 'billable', operator: 'equals', value: true }] }));
     expect((await firstQuery(filtered))[1]).toEqual({
       $filter: ['and', ['po', '=', 'p1'], [['billable', 'equals', true]]],
+      $orderby: UNDECLARED,
       $top: 500,
     });
     cleanup();
 
     const unfiltered = makeAdapter();
     mount(unfiltered, node({ parentId: 'p1' }));
-    expect((await firstQuery(unfiltered))[1]).toEqual({ $filter: { po: 'p1' }, $top: 500 });
+    expect((await firstQuery(unfiltered))[1]).toEqual({ $filter: { po: 'p1' }, $orderby: UNDECLARED, $top: 500 });
   });
 
-  it('sort orders the load; CONTROL: without it the query carries no ordering', async () => {
+  it('sort orders the load; CONTROL: without it the lines come in their own order', async () => {
     const sorted = makeAdapter();
     mount(sorted, node({ parentId: 'p1', sort: [{ field: 'amount', order: 'desc' }] }));
     expect((await firstQuery(sorted))[1]).toEqual({ $filter: { po: 'p1' }, $orderby: { amount: 'desc' }, $top: 500 });
@@ -318,18 +322,18 @@ describe('record:line_items: each of the ten declared keys moves the panel (obje
 
     const unsorted = makeAdapter();
     mount(unsorted, node({ parentId: 'p1' }));
-    expect((await firstQuery(unsorted))[1]).not.toHaveProperty('$orderby');
+    expect((await firstQuery(unsorted))[1].$orderby).toEqual(UNDECLARED);
   });
 
   it('limit caps the load; CONTROL: without it the cap is 500', async () => {
     const capped = makeAdapter();
     mount(capped, node({ parentId: 'p1', limit: 25 }));
-    expect((await firstQuery(capped))[1]).toEqual({ $filter: { po: 'p1' }, $top: 25 });
+    expect((await firstQuery(capped))[1]).toEqual({ $filter: { po: 'p1' }, $orderby: UNDECLARED, $top: 25 });
     cleanup();
 
     const uncapped = makeAdapter();
     mount(uncapped, node({ parentId: 'p1' }));
-    expect((await firstQuery(uncapped))[1]).toEqual({ $filter: { po: 'p1' }, $top: 500 });
+    expect((await firstQuery(uncapped))[1]).toEqual({ $filter: { po: 'p1' }, $orderby: UNDECLARED, $top: 500 });
   });
 });
 
@@ -442,10 +446,10 @@ describe('record:line_items.sort: the members the load reads (objectui#11536)', 
     expect((await firstQuery(adapter))[1].$orderby).toEqual({ label: 'asc' });
   });
 
-  it('a list with no usable member sends no ordering at all', async () => {
+  it('a list with no usable member orders nothing, so the lines come in their own order', async () => {
     const adapter = makeAdapter();
     mount(adapter, node({ parentId: 'p1', sort: [{ order: 'desc' }] }));
-    expect((await firstQuery(adapter))[1]).not.toHaveProperty('$orderby');
+    expect((await firstQuery(adapter))[1].$orderby).toEqual(UNDECLARED);
   });
 });
 

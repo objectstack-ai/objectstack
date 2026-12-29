@@ -257,8 +257,8 @@ function bucketEchoRefused(dimension: string, granularity: string, cause: Bucket
           `statement the database runs groups by those bucket keys. (A driver that declares zone-aware ` +
           `bucketing, such as PostgreSQL, does, for a zone the runtime resolves to an IANA area/location name, ` +
           `and this dry run then prints its expression.) Refusing rather than printing one that groups on ` +
-          `another calendar. Run the query itself (/analytics/query) to get its rows; with timezone "UTC" or ` +
-          `none, this dry run renders the expression the driver groups the bucket by, where the driver has one.`
+          `another calendar. Run the query itself (/analytics/query) to get its rows; with timezone "UTC", ` +
+          `this dry run renders the expression the driver groups the bucket by, where the driver has one.`
         : (cause.dialect === 'unknown'
             ? `: the driver behind this datasource names no SQL dialect and renders no expression for it. A ` +
               `driver that runs no SQL, such as the in-memory or MongoDB driver, buckets it without one: the ` +
