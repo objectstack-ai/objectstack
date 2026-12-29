@@ -8,7 +8,7 @@ import type { AutomationEngine } from '../engine.js';
 import { refuseNode } from '../guard-refusal.js';
 import { stepContinuesOnError } from '../continue-on-error.js';
 import { takeChildRunFailure } from '../child-run-failure.js';
-import { foldDropEvents } from '../run-dropped-fields.js';
+import { foldWriteReports, type WriteReports } from '../run-refused-writes.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
@@ -262,9 +262,10 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // from its steps) names a value an item's write did not store. Same
       // per-entry rule as the totals: a PAUSED item's drops are credited to
       // this step by the engine when its run bubbles back
-      // (`RunModule#creditChildRun`). A failed or refused item's answer
-      // carries none.
-      const itemDrops: unknown[] = [];
+      // (`RunModule#creditChildRun`). The records an item's steps were refused
+      // (`refusedWrites`) go the same way. A failed item's answer carries
+      // neither.
+      const itemReports: WriteReports[] = [];
       // [ADR-0162 Execution item 8] The item runs THIS entry started, in order,
       // on every exit: the engine copies them onto this entry's step
       // (`childRunIds`), where a reader of the parent's log finds each one.
@@ -272,10 +273,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // none.
       const startedRuns: string[] = [];
       const rolledRuns = (): { childRunIds?: string[] } => (startedRuns.length > 0 ? { childRunIds: [...startedRuns] } : {});
-      const rolledDrops = () => {
-        const droppedFields = foldDropEvents(itemDrops);
-        return droppedFields ? { droppedFields } : {};
-      };
+      const rolledReports = (): WriteReports => foldWriteReports(itemReports);
 
       // The child's `requiredPermissions`, asked of the acting user before this
       // entry starts an item (`child-flow-start-admission.ts`). Once per entry:
@@ -347,7 +345,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             // item's own totals to this same step when its child run bubbles
             // back (`RunModule#creditChildRun`).
             metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
-            ...rolledDrops(),
+            ...rolledReports(),
             ...rolledRuns(),
           };
         }
@@ -392,10 +390,10 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
               ...(unmeasured || child.summary?.unmeasured ? { unmeasuredEffect: true } : {}),
               ...rolledFailures(),
             },
-            // The items that completed before it keep their drops too: a
+            // The items that completed before it keep their reports too: a
             // `try_catch` or `fault` edge that contains this failure lets the
             // run complete, and its answer folds this step.
-            ...rolledDrops(),
+            ...rolledReports(),
             ...rolledRuns(),
           };
         }
@@ -428,6 +426,8 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
           // ⛔ The progress state is not advanced and not deleted: the run is
           // terminating, nothing resumes it, and `started` is the resume
           // program counter — moving it would claim this item completed.
+          // What the refusing item's own steps reported counts too: it did not fail.
+          itemReports.push(child);
           return {
             success: true,
             refuse: true,
@@ -440,7 +440,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
                 ? { failures: failures + child.summary.failed }
                 : rolledFailures()),
             },
-            ...rolledDrops(),
+            ...rolledReports(),
             ...rolledRuns(),
           };
         }
@@ -452,7 +452,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         // One uncountable effect anywhere in the batch makes the batch's
         // `acted` incomplete — the flag rides out with this entry's metrics.
         if (child.summary?.unmeasured) unmeasured = true;
-        itemDrops.push(child.droppedFields);
+        itemReports.push(child);
         // #15617 — this item went on and contained its failures, so they are
         // this run's to answer for. `undefined` is "the child tracked no
         // count", so it neither adds nor flips the presence bit.
@@ -492,7 +492,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         // item's marker holds its slot in `results` and is not counted (#27971).
         output: { results: state.results, count: state.results.filter(r => !isMapItemCancelledMarker(r) && !isMapItemFailedMarker(r)).length },
         metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
-        ...rolledDrops(),
+        ...rolledReports(),
         ...rolledRuns(),
       };
     },

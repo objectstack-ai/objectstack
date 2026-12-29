@@ -88,7 +88,7 @@ import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
-import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
+import { deriveInlineGridSortField, isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
 // `ComponentPropsMap['object-master-detail-form'].details[]`. Type-only.
 import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
@@ -416,6 +416,10 @@ type DetailResolution =
    */
   | 'underivable';
 
+/** A detail that names its relationship and gives every column a `type`: nothing of it is derived. */
+const isFullyConfigured = (d: MasterDetailDetailConfig): boolean =>
+  !!d.relationshipField && !!d.columns?.length && d.columns.every((c) => !!c.type);
+
 /**
  * One authored detail collection, plus the two pieces of per-entry metadata a
  * bare `MasterDetailDetailConfig[]` could not carry: WHICH entry this is, and
@@ -442,9 +446,9 @@ interface DetailEntry {
    * drag-reorder persists: `deriveDetail`'s pick (the child object's
    * `position` / `sort_order` / … field), handed to the grid as `sortField`.
    * Derived only, never authored (objectui#11070 round 9), so it lives here
-   * beside the other resolved state rather than on the authored config. Absent
-   * when the entry was not derived (a fully configured entry loads no child
-   * schema) or the child has no such field.
+   * beside the other resolved state rather than on the authored config. A fully
+   * configured entry takes it off the child too (objectstack#46750). Absent
+   * when the child could not be read or has no such field.
    */
   sortField?: string;
   /** objectstack#46624 — the order the lines are read in: `deriveDetail`'s, like `sortField`. */
@@ -453,7 +457,7 @@ interface DetailEntry {
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
    * amount's currency off the FIELD (objectui#11132). A fully configured entry
-   * skips that load and gets it where the lines are drawn (objectstack#45940).
+   * gets it where the lines are drawn (objectstack#45940).
    * Absent when no schema was loaded or the child declares no such field; the
    * stack then resolves to the tenant's currency. Internal state, never part of
    * the authored config.
@@ -531,36 +535,56 @@ function childFieldDef(
 }
 
 /**
- * The currency the document totals stack is denominated in (objectui#11132).
- *
- * Each entry that switches the stack on (one with an `amountField`) resolves its
- * amount's currency through `resolveFieldCurrency`, the one precedence every
- * currency face shares: the field's fixed currency, else the tenant default.
- * ⛔ No constant: the stack used to print a literal `¥` whatever either said.
- *
- * The stack adds every entry's amounts into ONE subtotal, so it has one
- * currency only when every entry resolves to the same code. When they differ,
- * or none is known, this answers `undefined` and the stack shows plain numbers,
- * the resolver's own answer for an amount with no known currency: never a
- * guessed sign.
+ * The currency of a collection's amounts, line by line (objectui#11132): the
+ * header's code for an amount that follows the header (ADR-0144 D2 as amended),
+ * else what `resolveFieldCurrency` answers for the amount field on that line,
+ * as the line grid reads it: the line's own code (objectstack#45940), the
+ * field's fixed currency, else the tenant default. `undefined` when none is
+ * known. ⛔ No constant: the totals used to print a literal `¥`.
  */
-function totalsCurrency(
-  entries: DetailEntry[],
+function amountCurrencyOf(
+  entry: DetailEntry,
   tenantCurrency: string | undefined,
-  header?: Readonly<Record<string, unknown>>,
-): string | undefined {
-  const codes = new Set(
-    entries
-      .filter((e) => !!e.config.amountField)
-      .map((e) =>
-        // An amount that follows the header's currency (ADR-0144 D2 as
-        // amended) is in the header's code; every other one keeps its own.
-        e.parentCurrencyFields && e.config.amountField && e.config.amountField in e.parentCurrencyFields
-          ? followedColumnCurrencies(e.parentCurrencyFields, header, tenantCurrency)?.[e.config.amountField]
-          : resolveFieldCurrency(e.amountFieldDef, tenantCurrency),
-      ),
-  );
-  return codes.size === 1 ? codes.values().next().value : undefined;
+  header: Readonly<Record<string, unknown>>,
+): (line?: Readonly<Record<string, unknown>>) => string | undefined {
+  const { amountField } = entry.config;
+  if (amountField && entry.parentCurrencyFields && amountField in entry.parentCurrencyFields) {
+    const followed = followedColumnCurrencies(entry.parentCurrencyFields, header, tenantCurrency)?.[amountField];
+    return () => followed;
+  }
+  return (line) => resolveFieldCurrency(entry.amountFieldDef, tenantCurrency, line);
+}
+
+/**
+ * The document's subtotal in each currency its lines hold, in the order the
+ * lines name them. Amounts in two currencies are never added
+ * (objectstack#46010); an amount with no known currency is in a sum of its own,
+ * as in the line grid's total row. Before any line has an amount there is one
+ * sum, 0, in the currency every collection's amount field states, if it is one.
+ *
+ * Counts what `sumRows` counts: a line the save skips adds nothing.
+ */
+function subtotalsByCurrency(
+  entries: DetailEntry[],
+  linesOf: (entry: DetailEntry) => Record<string, any>[],
+  tenantCurrency: string | undefined,
+  header: Readonly<Record<string, unknown>>,
+): [currency: string | undefined, subtotal: number][] {
+  const amounts = new Map<string | undefined, number[]>();
+  const stated = new Set<string | undefined>();
+  for (const entry of entries) {
+    const { amountField, relationshipField } = entry.config;
+    if (!amountField) continue;
+    const currencyOf = amountCurrencyOf(entry, tenantCurrency, header);
+    stated.add(currencyOf());
+    for (const line of linesOf(entry)) {
+      if (line[amountField] == null || line[amountField] === '' || isBlankRow(line, relationshipField)) continue;
+      const currency = currencyOf(line);
+      amounts.set(currency, [...(amounts.get(currency) ?? []), Number(line[amountField])]);
+    }
+  }
+  if (amounts.size === 0) amounts.set(stated.size === 1 ? [...stated][0] : undefined, []);
+  return [...amounts].map(([currency, counted]) => [currency, decimalSum(counted)]);
 }
 
 /**
@@ -1205,9 +1229,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       return {
         ...entry,
         config: { ...d, columns, amountField },
-        // An entry with every column typed skips the resolve effect's read, and
-        // its amounts, and the totals over them, are in the currency their
-        // fields say all the same (objectstack#45940).
+        // An entry with every column typed takes no field facts in the resolve
+        // effect, and its amounts, and the totals over them, are in the currency
+        // their fields say all the same (objectstack#45940).
         amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
         parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
         currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
@@ -1355,27 +1379,18 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // total: each entry summed a different collection's rows, under its own
   // `amountField` (objectui#6371).
   // Only a DECLARED amount column is added: the same entries that switch the
-  // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
-  // from, i.e. those with an `amountField`. An entry that declares none adds
-  // nothing, even when its child has a column named `amount`.
-  const subtotal = decimalSum(
-    entries.map((e) =>
-      e.config.amountField ? sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : 0,
-    ),
-  );
+  // stack on (`showTaxStack`), i.e. those with an `amountField`. An entry that
+  // declares none adds nothing, even when its child has a column named `amount`.
+  const subtotals = subtotalsByCurrency(entries, (e) => rowState[e.id]?.rows ?? [], tenantCurrency, parentRecord);
   // One collection whose amounts this reader is not served leaves the document
   // totals short, so there is no stack then (objectstack#44800).
   const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
   const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
-  const taxAmount = subtotal * (taxPct / 100);
-  const grandTotal = subtotal + taxAmount;
-  // The amounts' own currency, else the tenant's; never a constant sign
-  // (objectui#11132). See `totalsCurrency` and `formatTotalsAmount`.
-  const currency = totalsCurrency(entries, tenantCurrency, parentRecord);
-  // No amount is stated over lines that were not read (objectstack#44936).
+  // No amount is stated over lines that were not read (objectstack#44936): one
+  // block of dashes, whatever currencies the lines that were read hold.
   const amountsRead = entries.every((e) => !e.config.amountField || linesStatusOf(e) === 'read');
-  const money = (n: number) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
+  const money = (n: number, currency: string | undefined) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
 
   return (
     <>
@@ -1596,26 +1611,34 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       })}
 
       {/* Document totals stack (Subtotal / Tax / Total) — the right-aligned block
-          every invoicing tool shows. Live as lines and the header tax rate change. */}
+          every invoicing tool shows, once for each currency the lines hold.
+          Live as lines and the header tax rate change. */}
       {showTaxStack && (
         <div className="flex justify-end">
-          <dl className="w-64 space-y-1.5 text-sm" data-testid="md-totals">
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">{t('form.masterDetail.subtotal')}</dt>
-              <dd className="tabular-nums" data-testid="md-subtotal">{money(subtotal)}</dd>
-            </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">{t('form.masterDetail.tax', { rate: taxPct })}</dt>
-              <dd className="tabular-nums" data-testid="md-tax">{money(taxAmount)}</dd>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-1.5 text-base font-medium">
-              <dt>{t('form.masterDetail.total')}</dt>
-              <dd className="tabular-nums" data-testid="md-grand-total">{money(grandTotal)}</dd>
-            </div>
+          <div className="w-64 space-y-4 text-sm" data-testid="md-totals">
+            {(amountsRead ? subtotals : subtotals.slice(0, 1)).map(([currency, subtotal]) => {
+              const taxAmount = subtotal * (taxPct / 100);
+              return (
+                <dl key={currency ?? ''} className="space-y-1.5" data-testid="md-totals-currency">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">{t('form.masterDetail.subtotal')}</dt>
+                    <dd className="tabular-nums" data-testid="md-subtotal">{money(subtotal, currency)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">{t('form.masterDetail.tax', { rate: taxPct })}</dt>
+                    <dd className="tabular-nums" data-testid="md-tax">{money(taxAmount, currency)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border pt-1.5 text-base font-medium">
+                    <dt>{t('form.masterDetail.total')}</dt>
+                    <dd className="tabular-nums" data-testid="md-grand-total">{money(subtotal + taxAmount, currency)}</dd>
+                  </div>
+                </dl>
+              );
+            })}
             {entries.some((e) => !!e.config.amountField && totalAwaitsSave(rowState[e.id]?.rows ?? [], e.config.amountField)) && (
               <p className="text-xs text-muted-foreground" data-testid="md-totals-await-save">{t('fields.grid.totalAwaitsSave')}</p>
             )}
-          </dl>
+          </div>
         </div>
       )}
     </>
@@ -1683,9 +1706,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // (DataSource.getObjectSchema). We also resolve when columns are hand-authored
   // as bare `{ name, label }` (no `type`): those need their widget type
   // hydrated from the child schema, else every cell falls back to a text input.
-  const needsDerive = rawDetails.some(
-    (d) => !d.relationshipField || !d.columns?.length || d.columns.some((c) => !c.type),
-  );
+  // A detail configured in full keeps its columns as authored, and still reads
+  // the child for the lines' position field and order, which no key states
+  // (objectstack#46750). A data source with no `getObjectSchema` cannot answer
+  // that, and leaves such a detail as it is.
+  const needsDerive = rawDetails.some((d) => !isFullyConfigured(d));
+  const readsChildren = needsDerive
+    || (typeof (dataSource as any)?.getObjectSchema === 'function' && rawDetails.some((d) => !!d.childObject));
   /**
    * Per-entry identity, synthesized ONCE from the incoming config — the anchor
    * everything below is addressed by (objectui#6371). Recomputed only when the
@@ -1730,10 +1757,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       rawDetails.map((d, i) => ({
         id: detailIds[i],
         config: d,
-        status: needsDerive ? ('pending' as const) : ('ready' as const),
+        status: readsChildren ? ('pending' as const) : ('ready' as const),
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schema.details, detailIds, needsDerive],
+    [schema.details, detailIds, readsChildren],
   );
 
   const [resolvedEntries, setResolvedEntries] = useState<DetailEntry[] | null>(null);
@@ -1759,7 +1786,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   );
 
   useEffect(() => {
-    if (!needsDerive) { setResolvedEntries(baseEntries); return; }
+    if (!readsChildren) { setResolvedEntries(baseEntries); return; }
     if (!dataSource || typeof (dataSource as any).getObjectSchema !== 'function') return;
     let cancelled = false;
     (async () => {
@@ -1773,7 +1800,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       let parentFieldGroups: unknown;
       try {
         const asked = headerReadRef.current?.feed.objectSchemaAnswer;
-        const parent = (await (asked ?? dataSource.getObjectSchema(schema.objectName))) as { fieldGroups?: unknown } | null | undefined;
+        const parent = !needsDerive ? undefined : (await (asked ?? dataSource.getObjectSchema(schema.objectName))) as { fieldGroups?: unknown } | null | undefined;
         parentFieldGroups = parent?.fieldGroups;
       } catch {
         parentFieldGroups = undefined;
@@ -1781,9 +1808,17 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const out = await Promise.all(
         baseEntries.map(async (entry): Promise<DetailEntry> => {
           const d = entry.config;
-          const columnsTyped = d.columns?.length ? d.columns.every((c) => !!c.type) : false;
-          // Fully configured (FK + every column typed) — nothing to resolve.
-          if (d.relationshipField && columnsTyped) return { ...entry, status: 'ready' };
+          // Fully configured (FK + every column typed): the columns stay as
+          // authored. Only the position field and the order of the lines are
+          // read off the child (objectstack#46750); a child that cannot be read
+          // leaves the entry without them.
+          if (isFullyConfigured(d)) {
+            try {
+              const child = d.childObject ? await dataSource.getObjectSchema(d.childObject) : undefined;
+              if (child) return { ...entry, status: 'ready', sortField: deriveInlineGridSortField(child), lineOrder: documentLineOrder(child) };
+            } catch { /* The entry stands without them. */ }
+            return { ...entry, status: 'ready' };
+          }
           // Decline to fetch when the child object never resolved (objectui#5940).
           // `childObject` is REQUIRED on `MasterDetailDetailConfig`, but a detail
           // entry reaches this renderer straight off an authored schema, so a
@@ -1974,7 +2009,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * form's are its own from the start. An entry whose columns and relationship
    * are still being derived has nothing to read by yet: it is loading.
    */
-  const derivesEntries = needsDerive && typeof (dataSource as any)?.getObjectSchema === 'function';
+  const derivesEntries = readsChildren && typeof (dataSource as any)?.getObjectSchema === 'function';
   const linesStatusOf = useCallback(
     (entry: DetailEntry): LinesStatus => {
       if (!isEdit || !dataSource) return 'read';
@@ -3326,7 +3361,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               <Button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || (needsDerive && !resolvedEntries) || uploadGate.uploading}
+                disabled={saving || (readsChildren && !resolvedEntries) || uploadGate.uploading}
                 className="min-h-[44px] sm:min-h-0"
                 data-testid="md-form-submit"
               >

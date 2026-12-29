@@ -7,7 +7,7 @@
  * `manifest.{id,name,scope,namespace,version,type,dependencies}`, the row's
  * `source`, `status` and `enabled`, the server's `writable`, `disableable` and
  * `uninstallable` and, on a package that restricts its types,
- * `admittedTypes`, instead of the full list, which carries every manifest
+ * `admittedTypes`, or on a syncable one `syncedTypes`, instead of the full list, which carries every manifest
  * whole. Two shapes of one read:
  *
  *  - {@link fetchPackageSummaries}: the packages offered to an author, the

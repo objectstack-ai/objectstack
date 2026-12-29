@@ -51,6 +51,7 @@
     "automation/FlowNode",
     "automation/FlowNodeAction",
     "automation/FlowRecordFieldValue",
+    "automation/FlowRefusedWrites",
     "automation/FlowRegion",
     "automation/FlowRunGateSummary",
     "automation/FlowRunNodeSummary",

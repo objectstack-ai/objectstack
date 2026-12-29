@@ -138,12 +138,13 @@ export function SharingRuleCloneDialog({
     }
   }
 
-  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown } | undefined;
+  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown; withinRecordCompany?: unknown } | undefined;
+  const withinCompany = (served?.within_record_company ?? sharedWith?.withinRecordCompany) === true;
   const summary: Array<[string, string]> = [
     [t('engine.list.col.object'), String(served?.object_name ?? declaration.object ?? '—')],
     [
       t('engine.list.col.sharedWith'),
-      `${String(served?.recipient_type ?? sharedWith?.type ?? '—')}: ${String(served?.recipient_id ?? sharedWith?.value ?? '—')}`,
+      `${String(served?.recipient_type ?? sharedWith?.type ?? '—')}: ${String(served?.recipient_id ?? sharedWith?.value ?? '—')}${withinCompany ? ` (${t('engine.sharingRule.withinCompany')})` : ''}`,
     ],
     [t('engine.list.col.accessLevel'), String(served?.access_level ?? declaration.accessLevel ?? '—')],
   ];

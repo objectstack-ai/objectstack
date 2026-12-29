@@ -253,6 +253,8 @@ export {
   RedirectWithSplash,
   ErrorBoundary,
   LoadingScreen,
+  ObjectOsMark,
+  type ObjectOsMarkProps,
   ThemeProvider,
   useTheme,
 } from './chrome/index.js';

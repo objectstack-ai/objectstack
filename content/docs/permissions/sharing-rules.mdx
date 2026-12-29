@@ -406,7 +406,7 @@ that names the unit ([below](#a-business-unit-gets-one-grant)):
 |:--|:--|
 | `user` | A single user |
 | `team` | All members of a `sys_team` (flat collaboration grouping) |
-| `position` | Everyone assigned that position (flat expansion — positions have no tree) |
+| `position` | Everyone assigned that position (flat expansion — positions have no tree). With `withinRecordCompany`, only the holders whose post covers the record's company ([below](#share-each-record-only-within-its-company)) |
 | `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy) |
 | `business_unit` | Everyone in exactly that business unit (no subtree). For both, a membership counts [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
@@ -718,6 +718,57 @@ Going back to the earlier version needs no step: its start stores the rows for
 people again. Until it has run a rule, the people of the unit do not see what that
 rule shares.
 
+### Share each record only within its company
+
+In an organization with several companies, a rule by position gives a record to
+every holder of the position, whatever company they work in. `withinRecordCompany`
+gives each record only to the holders whose post covers the company the record
+[belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to):
+
+```typescript
+sharedWith: { type: 'position', value: 'finance_manager', withinRecordCompany: true }
+```
+
+A post covers a company when it is in that company, in one of its departments, or
+above it. A post in a company nested below it does not cover it. Take a group with
+the companies **East** and **South** below it, and a finance manager at each of the
+three:
+
+| The record's company | Manager at East | Manager at South | Manager of the group |
+|:--|:--|:--|:--|
+| East | gets it | no | gets it |
+| South | no | gets it | gets it |
+| none | no | no | gets it |
+
+- **Off by default.** Without it every holder gets every matched record.
+- **One company, or none.** The option changes nothing. It starts to count when the
+  organization has a second company, and stops when only one is left.
+- **A record without a company** goes to the holders at the top of the group: a unit
+  with nothing above it and a company below it. A record that is marked with the top
+  of a group goes to the holders at that unit alone.
+- **Companies that stand side by side, with no unit above them,** have no top. A
+  record without a company then goes to nobody by this rule.
+- **A post without a unit** counts at the units its holder is a member of. A post at
+  a unit that is switched off covers nothing.
+- **Access follows.** When a record moves to another company, when a post starts, ends
+  or changes unit, and when a unit moves, the holders who are no longer covered lose
+  the record and those who now are get it.
+
+The option belongs to `position` alone. Beside any other recipient type the rule is
+refused, with the reason. `os validate` warns when the rule's object keeps no company
+on its records, because then only the top of the group would get them.
+
+In Setup, the form of a sharing rule shows **Only within the record's company** beside
+a position once the organization has a second company, and the list of rules says it
+after the recipient. Choosing another recipient type takes the option off the rule.
+`POST {basePath}/sharing/rules` takes `withinRecordCompany` beside the recipient, and
+the record of the rule, `sys_sharing_rule`, holds it as `within_record_company`.
+
+<Callout type="warn">
+The option chooses whom **this one rule** shares with. It takes away no access that
+somebody has in another way, so it does not keep the companies of a group apart.
+</Callout>
+
 ### Declared rules are read-only: clone one, then switch it off
 
 A sharing rule comes from one of two sources. The application **declares** it
@@ -734,7 +785,8 @@ registry and has no row, so it is read-only from every API (regime C):
 
 **To customise a declared rule, clone it and switch the original off.**
 Create your own rule under a **new name**, with the criteria, recipient and
-access level you want. Then switch the declared rule off through the
+access level you want. **Clone** in the console copies them, and
+[`withinRecordCompany`](#share-each-record-only-within-its-company) with them. Then switch the declared rule off through the
 activation door:
 
 ```http

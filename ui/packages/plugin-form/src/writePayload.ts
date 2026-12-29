@@ -18,6 +18,7 @@ import {
   type LoadedRecordSnapshot,
 } from './sanitize';
 import { withClearedPointerObjects } from './recordPointerPair';
+import { withRequiredRecordId } from './requiredRecordId';
 import { isCreateFormMode, omitServerResolvedDefaults } from './schemaDefaults';
 import type { FieldWriteGate } from './fieldWriteGate';
 
@@ -145,6 +146,8 @@ export function formWritePayload(
   // over a runtime default is left to the producer like any other empty field.
   if (isCreateFormMode(form)) {
     payload = createWritePayload(payload, createBaseline, form.objectName, owner, definition);
+    // Inline members hand no definition on; the id is asked of the object's own.
+    if (hasInlineMembers) payload = withRequiredRecordId(payload, values, objectSchema, canEdit);
   }
   return {
     payload,
@@ -155,7 +158,8 @@ export function formWritePayload(
 /**
  * Step 2 of {@link formWritePayload}, a create's: `payload` (step 1's result)
  * plus the owner the user picked against `createBaseline`, plus the package of
- * the permission-set holder the user picked on a grant, less the empty fields
+ * the permission-set holder the user picked on a grant, plus the id an external
+ * object needs from the person (objectstack#46593), less the empty fields
  * whose runtime default the producer resolves, judged against `definition`
  * (the definition `payload` was sanitized against, as `owner.objectSchema`).
  *
@@ -185,5 +189,6 @@ export function createWritePayload(
   ) {
     next = { ...next, [OWNING_COMPANY_FIELD]: company };
   }
+  next = withRequiredRecordId(next, owner.values, definition, owner.canEdit);
   return omitServerResolvedDefaults(next, definition);
 }
