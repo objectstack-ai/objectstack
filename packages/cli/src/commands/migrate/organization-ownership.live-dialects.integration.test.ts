@@ -218,6 +218,11 @@ describe.each(CELLS)('os migrate organization-ownership over an 18.0 pre-release
         name: 'deal_edited_custom', managed_by: 'admin', customized: false,
         definition_json: JSON.stringify({ ...webhook('deal_edited'), name: 'deal_edited_custom' }),
       });
+      // Its checkpoint had no word on the order of its writes.
+      const [flag] = await knex('sys_migration').where({ id: ORGANIZATION_OWNERSHIP_MIGRATION_ID }).select('details');
+      const details = typeof flag.details === 'string' ? JSON.parse(flag.details) : flag.details;
+      delete details.checkpoint.renamesLast;
+      await knex('sys_migration').where({ id: ORGANIZATION_OWNERSHIP_MIGRATION_ID }).update({ details: JSON.stringify(details) });
     });
 
     const from = Date.now();

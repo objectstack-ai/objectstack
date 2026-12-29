@@ -149,4 +149,4 @@ import { ConfirmDialog, Minimap } from '@object-ui/plugin-designer';
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

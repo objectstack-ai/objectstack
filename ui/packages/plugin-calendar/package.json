@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-calendar",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Calendar view plugins for ObjectUI - includes both ObjectQL-integrated and standalone calendar components",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-calendar",
   "repository": {
@@ -85,6 +85,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

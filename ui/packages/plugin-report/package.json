@@ -21,7 +21,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "vite build",
@@ -70,7 +71,7 @@
     "pivot-table",
     "analytics"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "ObjectStack Team <team@objectstack.ai>",
   "repository": {
     "type": "git",

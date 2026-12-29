@@ -8,8 +8,8 @@
  * acceptance the invitee lands in that unit with the positions the issuer
  * chose (`invitation-placement.ts`). The lookup takes the default
  * `set_null`, so deleting the unit used to answer 200 and null the reference,
- * and `readPlacementIntent` then answers `null` for the row: the invitee joined
- * with none of the positions, and nothing said so.
+ * and the invitee joined without the unit, with nothing that said so. The
+ * positions the issuer chose for that unit would name none.
  *
  * Why a hook and not `deleteBehavior: 'restrict'` on the lookup: only a pending
  * invitation that has not expired carries live placement. An accepted,
