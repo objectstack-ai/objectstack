@@ -16,7 +16,9 @@
  * value unmasked.
  *
  * Asked on every insert and update that leaves the row active, of the row as it
- * will be stored, once per matched row. Not asked:
+ * will be stored, once per matched row. An update is asked again after the write
+ * where the row stored is not the row judged, because another save landed in
+ * between ({@link bindWebhookStoredRowCheck}). Not asked:
  *  - a save that leaves the webhook switched off, and a delete;
  *  - a system write (a seed, the boot sweep, a migration) and an in-process
  *    write that names no caller: nobody is saving it;
@@ -71,6 +73,9 @@ function undecided(): WebhookSavePermissionError {
 }
 
 interface GateEngine {
+  canRequireTransaction?(objectName: string): boolean;
+  findOne?(objectName: string, query: Record<string, unknown>): Promise<any>;
+  update?(objectName: string, data: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>;
   getSchema?(objectName: string): unknown;
   registry?: { getAllObjects?(): ReadonlyArray<{ name?: unknown }> };
   registerHook(event: string, handler: (ctx: any) => any, options?: Record<string, any>): void;
@@ -127,15 +132,21 @@ function willHold(ctx: any, column: string): unknown {
   return sent === undefined ? ctx.previous?.[column] : sent;
 }
 
+/** Whether a stored or sent `active` leaves the webhook sending: anything but an explicit off. */
+const isOn = (active: unknown): boolean => active !== false && active !== 0;
+
+/** The object a row sends, read the way the enqueuer indexes the stored column: empty is every object. */
+const targetOf = (objectName: unknown): string => (objectName ? String(objectName) : '*');
+
 /**
  * The caller of the write, whole: the operation's own context, which carries the
- * grants and the delegation link that the hook session does not.
+ * grants and the delegation link that the hook session does not. ⛔ Never
+ * composed from the session: it would leave the link out.
  */
 function callerOf(ctx: any): ExecutionContext {
   const context = ctx?.input?.options?.context;
-  if (context && typeof context === 'object') return withoutOperationPrivateKeys(context as Record<string, unknown>);
-  const session = ctx?.session ?? {};
-  return { userId: session.userId, tenantId: session.organizationId, positions: session.positions } as ExecutionContext;
+  if (!context || typeof context !== 'object') throw new Error('the write does not say who makes it');
+  return withoutOperationPrivateKeys(context as Record<string, unknown>);
 }
 
 export const WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE = 'plugin-webhooks:save-permission-gate';
@@ -145,6 +156,59 @@ export const WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE = 'plugin-webhooks:save-permis
  * is the row stored, whatever an app's own hook changed on it.
  */
 const GATE_PRIORITY = 1_000_000;
+
+/** Ask whether the caller of the write reads everything `target` sends, and throw the refusal where not. */
+async function judge(
+  engine: GateEngine,
+  getSecurity: () => WebhookSaveSecurity | undefined,
+  logger: GateLogger | undefined,
+  ctx: any,
+  target: string,
+): Promise<void> {
+  let refusal: WebhookSavePermissionError | undefined;
+  try {
+    const caller = callerOf(ctx);
+    const security = getSecurity();
+    if (typeof security?.canReadEveryRecord !== 'function' || typeof security.getQueryableFields !== 'function') {
+      throw new Error('no security service that answers canReadEveryRecord and getQueryableFields is registered');
+    }
+    const asked = security as Required<WebhookSaveSecurity>;
+    if (target !== '*') {
+      const short = await shortfallOn(engine, asked, target, caller);
+      if (short?.records && liveObjectSchema(engine, target) === undefined) {
+        refusal = new WebhookSavePermissionError(403, 'PERMISSION_DENIED',
+          `There is no object '${target}', so a webhook on it cannot be saved switched on. Check the object's name.`);
+      } else if (short?.records) {
+        refusal = mayNot(`A webhook on '${target}' sends all records of it, and you cannot read all records of it.`,
+          'someone who can read them all, such as a platform administrator,');
+      } else if (short) {
+        refusal = mayNot(`A webhook on '${target}' sends every field of its records, and you cannot read `
+          + `${short.fields} of them in full.`, 'someone who holds the permissions for every field');
+      }
+    } else {
+      let objects = 0;
+      for (const name of sentObjectNames(engine)) if (await shortfallOn(engine, asked, name, caller)) objects += 1;
+      if (objects > 0) {
+        refusal = mayNot('A webhook without an object sends all records of every app object, and you cannot read '
+          + `all records and fields of ${objects} of them. You can choose one object that you can read in full.`,
+          'someone who can read all of them');
+      }
+    }
+  } catch (err) {
+    throw undecidedBecause(err, logger, target);
+  }
+  if (refusal) throw refusal;
+}
+
+/** The `503`, with its cause in the log and not in the answer. */
+function undecidedBecause(err: unknown, logger: GateLogger | undefined, target: string | undefined): WebhookSavePermissionError {
+  const message =
+    '[webhook] a webhook was not saved: whether its author can read everything it sends could not be decided';
+  const cause = err instanceof Error ? err : new Error(String(err));
+  if (logger?.error) logger.error(message, cause, { target });
+  else logger?.warn(message, { target, cause: cause.message });
+  return undecided();
+}
 
 /**
  * Bind the gate to `sys_webhook` insert and update. `getSecurity` is read at
@@ -157,57 +221,14 @@ export function bindWebhookSavePermissionGate(
 ): void {
   if (typeof engine?.registerHook !== 'function') return;
 
-  const judge = async (ctx: any): Promise<void> => {
-    const caller = callerOf(ctx);
-    const named = willHold(ctx, WEBHOOK_TARGET_FIELD);
-    // Read the way the enqueuer indexes the stored column: empty is every object.
-    const target = named ? String(named) : '*';
-
-    let refusal: WebhookSavePermissionError | undefined;
-    try {
-      const security = getSecurity();
-      if (typeof security?.canReadEveryRecord !== 'function' || typeof security.getQueryableFields !== 'function') {
-        throw new Error('no security service that answers canReadEveryRecord and getQueryableFields is registered');
-      }
-      const asked = security as Required<WebhookSaveSecurity>;
-      if (target !== '*') {
-        const short = await shortfallOn(engine, asked, target, caller);
-        if (short?.records) {
-          refusal = mayNot(`A webhook on '${target}' sends all records of it, and you cannot read all records of it.`,
-            'someone who can read them all, such as a platform administrator,');
-        } else if (short) {
-          refusal = mayNot(`A webhook on '${target}' sends every field of its records, and you cannot read `
-            + `${short.fields} of them in full.`, 'someone who holds the permissions for every field');
-        }
-      } else {
-        let objects = 0;
-        for (const name of sentObjectNames(engine)) if (await shortfallOn(engine, asked, name, caller)) objects += 1;
-        if (objects > 0) {
-          refusal = mayNot('A webhook without an object sends all records of every app object, and you cannot read '
-            + `all records and fields of ${objects} of them. You can choose one object that you can read in full.`,
-            'someone who can read all of them');
-        }
-      }
-    } catch (err) {
-      const message =
-        '[webhook] a webhook was not saved: whether its author can read everything it sends could not be decided';
-      const cause = err instanceof Error ? err : new Error(String(err));
-      if (logger?.error) logger.error(message, cause, { target });
-      else logger?.warn(message, { target, cause: cause.message });
-      throw undecided();
-    }
-    if (refusal) throw refusal;
-  };
-
   const handler = (update: boolean) => async (ctx: any): Promise<void> => {
     if (!ctx?.session || ctx.session.isSystem) return;
     const data = ctx?.input?.data;
     if (!data || typeof data !== 'object') return;
     // An update that found no row stores nothing.
     if (update && !ctx.previous) return;
-    const active = willHold(ctx, 'active');
-    if (active === false || active === 0) return;
-    await judge(ctx);
+    if (!isOn(willHold(ctx, 'active'))) return;
+    await judge(engine, getSecurity, logger, ctx, targetOf(willHold(ctx, WEBHOOK_TARGET_FIELD)));
   };
 
   for (const event of ['beforeInsert', 'beforeUpdate'] as const) {
@@ -221,7 +242,65 @@ export function bindWebhookSavePermissionGate(
   logger?.info?.('[webhook] save permission gate bound (saving an active webhook asks that the person can read all it sends)');
 }
 
-/** Remove the gate, for the plugin's `destroy()`. */
+const SYSTEM = { isSystem: true } as const;
+
+/**
+ * Judge the row an update STORED, inside the update's own transaction.
+ *
+ * The gate above judges the row read before the write together with the change.
+ * Another save can land between that read and the write, and then the row stored
+ * is one nobody was asked about. After the write no other save can change the
+ * row until this one commits, so it is read again here, and the same question is
+ * asked wherever it is on and is not the row judged above. A refusal takes the
+ * update back.
+ *
+ * Bound once the datasources are connected, because the engine has to say
+ * whether it can give the transaction (`canRequireTransaction`). Where it
+ * cannot, or the caller of an open transaction keeps it after the refusal, the
+ * row is switched off before the refusal is thrown, so that it sends nothing.
+ */
+export function bindWebhookStoredRowCheck(
+  engine: GateEngine,
+  getSecurity: () => WebhookSaveSecurity | undefined,
+  logger?: GateLogger,
+): void {
+  if (typeof engine?.registerHook !== 'function' || typeof engine.findOne !== 'function') return;
+
+  engine.registerHook('afterUpdate', async (ctx: any): Promise<void> => {
+    if (!ctx?.session || ctx.session.isSystem) return;
+    const id = ctx.input?.id;
+    let target: string | undefined;
+    try {
+      let stored: any;
+      try {
+        stored = await engine.findOne!(WEBHOOK_OBJECT, { where: { id }, context: SYSTEM });
+      } catch (err) {
+        throw undecidedBecause(err, logger, undefined);
+      }
+      if (!stored || !isOn(stored.active)) return;
+      target = targetOf(stored[WEBHOOK_TARGET_FIELD]);
+      if (isOn(willHold(ctx, 'active')) && targetOf(willHold(ctx, WEBHOOK_TARGET_FIELD)) === target) return;
+      await judge(engine, getSecurity, logger, ctx, target);
+    } catch (refusal) {
+      try {
+        await engine.update?.(WEBHOOK_OBJECT, { id, active: false }, { context: SYSTEM });
+      } catch (err) {
+        logger?.warn('[webhook] a webhook whose save was refused could not be switched off; if the row is stored, it sends', {
+          id, target, cause: err instanceof Error ? err.message : String(err),
+        });
+      }
+      throw refusal;
+    }
+  }, {
+    object: WEBHOOK_OBJECT,
+    packageId: WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE,
+    // Before the handlers that act on the stored row.
+    priority: 0,
+    ...(engine.canRequireTransaction?.(WEBHOOK_OBJECT) === true ? { requireTransaction: true } : {}),
+  });
+}
+
+/** Remove both, for the plugin's `destroy()`. */
 export function unbindWebhookSavePermissionGate(engine: Pick<GateEngine, 'unregisterHooksByPackage'>): void {
   if (typeof engine?.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE);

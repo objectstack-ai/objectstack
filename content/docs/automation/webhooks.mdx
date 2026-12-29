@@ -296,15 +296,23 @@ the same as one without the limit.
 - **It is asked once, when you save.** That is when you create a webhook, change
   one that stays active, or switch one on. A delivery is not asked, so a webhook
   that is stored keeps sending, also when the person who saved it can no longer
-  read the object or has left.
+  read the object or has left. The same goes for what changes later: an object
+  added afterwards to a webhook without an object, or a sharing rule or
+  permission that is tightened, is not asked about again until the next save.
 - **Switching off and deleting are not asked.** Anyone who may edit or delete
   the row can do so. You can also save a webhook switched off and have somebody
-  else switch it on.
+  else switch it on. Any other change to a webhook that stays active is asked,
+  also on one stored before this rule, and also when only its secret changes.
 - **A field you see masked counts as one you cannot read**, because the webhook
   sends its real value. A field that asks for a permission of its own is read by
   the people who hold that permission. That goes for administrators too.
 - **A webhook declared in code is not asked.** Nobody saves it: the package that
-  declares it does.
+  declares it does. Declaring one through the metadata doors, and switching a
+  declared webhook on or off, ask for the right on metadata instead.
+- **The platform's own feeds are for a platform administrator.** Comments,
+  activity, approval requests, attachments and the audit log show each person
+  only what they may see, by a rule of their own. So a webhook on one of them is
+  saved by a platform administrator, or declared by an app.
 
 Who that is depends on the deployment:
 
@@ -321,6 +329,9 @@ A refusal is `403 PERMISSION_DENIED`. It names the object and says whether you
 are missing records or how many fields. `503 SERVICE_UNAVAILABLE` means that the
 server could not check, because its security service is missing or gave no
 answer. Nothing is saved then; try again, or save the webhook switched off.
+Upgrade `@objectstack/plugin-security` together with
+`@objectstack/plugin-webhooks`: with an older security service, webhooks can only
+be saved switched off.
 
 ### Objects a webhook cannot subscribe to
 

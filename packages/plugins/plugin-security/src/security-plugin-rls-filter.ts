@@ -168,6 +168,8 @@ export async function computeLayeredRlsFilter(
    * `none` — the wall stands for every other caller on this object.
    */
   crossedByPlatformAdmin: boolean;
+  /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
+  callerIsPlatformAdmin: boolean;
 }> {
   // [ADR-0095 D1] Effective filter = Layer0(tenant) AND Layer1(business RLS).
   // The two are computed independently and never share a compiler, a merge
@@ -653,10 +655,10 @@ export async function computeLayeredRlsFilter(
     // [#15813] The recorded verdict follows the wall as APPLIED: lifted here,
     // so `none` — a reader must not learn an organization from a wall that
     // was not appended.
-    return { layer0: null, layer1, tenantLayer0Verdict: { kind: 'none' }, crossedByPlatformAdmin };
+    return { layer0: null, layer1, tenantLayer0Verdict: { kind: 'none' }, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture };
   }
 
-  return { layer0, layer1, tenantLayer0Verdict, crossedByPlatformAdmin };
+  return { layer0, layer1, tenantLayer0Verdict, crossedByPlatformAdmin, callerIsPlatformAdmin: platformPosture };
 }
 
 /**

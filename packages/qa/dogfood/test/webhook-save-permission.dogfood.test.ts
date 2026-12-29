@@ -11,6 +11,8 @@
  *  - Without a wall, the administrator set without View All saves on an object
  *    everybody reads and is refused on one whose records are private. The
  *    platform administrator saves both.
+ *  - A platform feed with a read gate of its own, such as the comments, is saved
+ *    by the platform administrator.
  *  - Switching a webhook off is always possible, and one stored before keeps
  *    sending.
  *
@@ -21,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { definePermissionSet } from '@objectstack/spec/security';
+import { AuditPlugin } from '@objectstack/plugin-audit';
 import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -101,7 +104,7 @@ describe.each(['isolated', 'single'] as const)('saving a webhook under %s', (pos
     if (posture === 'isolated') process.env.OS_TENANCY_POSTURE = posture;
     stack = await bootStack(stackDefinition as never, {
       ...(posture === 'isolated' ? { multiTenant: 'posture-only' as const } : {}),
-      extraPlugins: [realtimePlugin(), new MessagingServicePlugin(), new WebhookOutboxPlugin()],
+      extraPlugins: [realtimePlugin(), new AuditPlugin(), new MessagingServicePlugin(), new WebhookOutboxPlugin()],
     });
     ql = await stack.kernel.getServiceAsync('objectql');
     const mail = (who: string) => `wsp-${who}-${posture}@verify.test`;
@@ -191,6 +194,25 @@ describe.each(['isolated', 'single'] as const)('saving a webhook under %s', (pos
       expect([answer.status, answer.code], JSON.stringify(answer.json)).toEqual([403, 'PERMISSION_DENIED']);
       expect(answer.message).toContain(`'${object}'`);
     }
+  });
+
+  it('a platform feed with a read gate of its own: refused to a member and to an administrator, saved by the platform administrator', async () => {
+    expect(ql.hasObjectMiddleware('sys_comment'), 'the comments have a gate of their own').toBe(true);
+    for (const token of [editor, admin]) {
+      const answer = await create(token, 'sys_comment');
+      expect([answer.status, answer.code, answer.message.includes("on 'sys_comment' sends all records")], JSON.stringify(answer.json))
+        .toEqual([403, 'PERMISSION_DENIED', true]);
+    }
+    const platform = await stack.signIn();
+    if (posture === 'isolated') {
+      const { json } = await send(platform, 'GET', '/auth/get-session');
+      await ql.insert('sys_member', { user_id: json.user.id, organization_id: organization, role: 'member' },
+        { context: { ...SYS, tenantId: organization } });
+      const active = await stack.apiAs(platform, 'POST', '/auth/organization/set-active', { organizationId: organization });
+      expect(active.status, await active.clone().text()).toBe(200);
+    }
+    const answer = await create(platform, 'sys_comment');
+    expect(answer.status, JSON.stringify(answer.json)).toBeLessThan(300);
   });
 
   if (posture === 'single') {

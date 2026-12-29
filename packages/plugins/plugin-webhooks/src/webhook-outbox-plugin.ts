@@ -39,7 +39,7 @@ import { censusWebhookEgressTargets, type WebhookEgressCensus } from './webhook-
 import { createWebhookRedeliverGuard } from './redeliver-guard.js';
 import { bindWebhookTargetGate, unbindWebhookTargetGate } from './webhook-target-gate.js';
 import { bindWebhookCompanyGate, unbindWebhookCompanyGate } from './webhook-owning-company.js';
-import { bindWebhookSavePermissionGate, unbindWebhookSavePermissionGate } from './webhook-save-permission-gate.js';
+import { bindWebhookSavePermissionGate, bindWebhookStoredRowCheck, unbindWebhookSavePermissionGate } from './webhook-save-permission-gate.js';
 import { bindWebhookProvenanceStamp, unbindWebhookProvenanceStamp } from './webhook-provenance.js';
 import {
     bindWebhookHeadersShapeGate,
@@ -507,6 +507,12 @@ export class WebhookOutboxPlugin implements Plugin {
         this.boundEngine = engine;
         // A host that registers its engine after init gets the target gate here.
         this.bindTargetGate(ctx);
+        // Here and not at init: it asks the engine about the connected datasource.
+        bindWebhookStoredRowCheck(
+            engine as any,
+            () => this.tryGetService<ISecurityService>(ctx, ['security']),
+            ctx.logger as any,
+        );
         bindWebhookProvenanceStamp(engine as any, ctx.logger as any);
         // [#8566] And the headers_secret shape gate, BEFORE the sweep below
         // runs its first write — a validation door that arms after the first

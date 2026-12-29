@@ -14,7 +14,12 @@ Skills-docs: updated here
 
 - **Stored webhooks keep sending**, whoever saved them, and what a webhook sends does not change. The question is asked at the save only.
 - **Switching a webhook off and deleting it** are not asked.
-- **A webhook declared in code** is not asked, because nobody saves it.
+- **An active webhook of before** can no longer be changed by a person who does not read all of its object, its secret included. They can still switch it off.
+- **A webhook declared in code** is not asked, because nobody saves it. Declaring one through the metadata doors, and the switch of a declared webhook, ask for the right on metadata instead.
+- **A webhook on one of the platform's own feeds** that narrow what each person reads, such as comments, activity, approvals or attachments, is saved by a platform administrator or declared by an app.
+- **Two saves that overlap** do not get around the question: it is asked of the row that is stored, in the update's own transaction.
 - In a deployment with a single organization, the organization administrator set does not read all records of an object whose records are private, so a platform administrator saves a webhook on such an object.
+
+Upgrade `@objectstack/plugin-security` and `@objectstack/plugin-webhooks` together. On a host whose security service does not serve `canReadEveryRecord`, a webhook can only be saved switched off.
 
 What to do: have someone who reads all of the object save the webhook, such as a platform administrator, or grant View All on that object to the people who manage webhooks. An app that saves `sys_webhook` rows as a signed-in user needs the same from that user. The [webhook guide](https://docs.objectstack.ai/docs/automation/webhooks#who-can-save-a-webhook) says how.

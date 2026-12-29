@@ -13,7 +13,11 @@
  *  1. the object-level read, by a grant (`canReadObject` with `byGrant`);
  *  2. the row rules: Layer 0 does not deny, and Layer 1 composes to nothing;
  *  3. the sharing scope is empty;
- *  4. a `controlled_by_parent` object is read through its master, so the same
+ *  4. no middleware is registered for the object by name. Such a gate narrows a
+ *     read by its own rule, which no layer above knows, so the answer is no,
+ *     also where the engine cannot say. A caller who is the platform
+ *     administrator the wall's exemption asks for is answered by 1 to 3 alone;
+ *  5. a `controlled_by_parent` object is read through its master, so the same
  *     answer is asked of the master, up the chain. The read door always writes a
  *     filter for such an object, whoever asks, so the filter's presence says
  *     nothing.
@@ -81,11 +85,13 @@ export async function canReadEveryRecord(
     }
     const legs = delegator ? [own, delegator] : [own];
 
-    // 2. The row rules, layer by layer.
+    // 2. The row rules, layer by layer; and 4. an object with a gate of its own.
+    const mayBeGated = this.ql?.hasObjectMiddleware?.(objectName) !== false;
     for (const leg of legs) {
       const layers = await this.computeLayeredRlsFilter(leg.sets, objectName, 'find', leg.context);
       if (layers.tenantLayer0Verdict.kind === 'deny' || layers.layer0 === RLS_DENY_FILTER) return false;
       if (layers.layer1 !== null) return false;
+      if (mayBeGated && !layers.callerIsPlatformAdmin) return false;
     }
 
     // 3. Record sharing, both of the read door's calls for an on-behalf-of read.
@@ -94,7 +100,7 @@ export async function canReadEveryRecord(
       : await this.resolveSharingReadFilter(objectName, context);
     if (sharing !== null) return false;
 
-    // 4. A detail object is read through its master.
+    // 5. A detail object is read through its master.
     if (!this.declaresControlledByParent(objectName)) return true;
     const relation = this.resolveCbpRelation(objectName);
     // No master, a chain that turns in a circle or one past the depth bound:

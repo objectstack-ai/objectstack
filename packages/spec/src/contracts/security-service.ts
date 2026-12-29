@@ -1775,13 +1775,20 @@ export interface ISecurityService {
    *   - no row rule narrows the read: no permission set's, and not the object's
    *     own default row scope;
    *   - record sharing narrows nothing;
+   *   - no middleware is registered for the object by name
+   *     (`IObjectQLEngine.hasObjectMiddleware`). Such an object narrows its
+   *     reads by a rule of its own, which this member cannot know, so it answers
+   *     `false`, also where the engine cannot say. The one exception is a
+   *     platform administrator, by the test that lets one cross the
+   *     organization wall;
    *   - for a `controlled_by_parent` object, the same answer for its master, up
    *     the chain. A chain that turns in a circle answers `false`.
    *
    * An on-behalf-of caller is asked for both principals. A system context
    * answers `true`. It is an answer about the rules in force, never about the
-   * records that exist today, and it says nothing about FIELDS: ask
-   * {@link getReadableFields} for those.
+   * records that exist today, and it says nothing about FIELDS. For the fields
+   * the caller reads in full, ask {@link getQueryableFields}:
+   * {@link getReadableFields} also names a field the caller sees masked.
    *
    * **Fails CLOSED and never throws**: every unknown is `false`.
    *

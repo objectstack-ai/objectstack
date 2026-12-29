@@ -39,7 +39,7 @@ function row(overrides: Record<string, unknown> = {}) {
 const open: Array<() => Promise<void>> = [];
 afterEach(async () => { while (open.length) await open.pop()?.(); });
 
-async function boot(opts: { security?: (engine: ObjectQL) => unknown } = {}) {
+async function boot(opts: { security?: (engine: ObjectQL) => unknown; unit?: boolean } = {}) {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     const engine = new ObjectQL();
     engine.registerDriver(driver, true);
@@ -47,6 +47,9 @@ async function boot(opts: { security?: (engine: ObjectQL) => unknown } = {}) {
     for (const object of [HttpDelivery, SysWebhook, ...OBJECTS]) engine.registry.registerObject(object as any, 'test');
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
+
+    // A datasource without transactions, as the plugin sees it.
+    if (opts.unit === false) engine.canRequireTransaction = () => false;
 
     const reads = new Map<string, Reads>();
     const asked: Array<{ object: string; context: any }> = [];
@@ -201,6 +204,72 @@ describe('which saves are asked', () => {
         expect(await stored()).toEqual([]);
         expect(asked).toEqual([]);
     });
+});
+
+/**
+ * Another save that lands after an update was judged and before it is written:
+ * a system write from a hook that runs after the gate.
+ */
+describe('two saves that overlap: the row judged is the row stored', () => {
+    const OFF_ON_INVOICE = { object_name: 'invoice', active: false };
+    async function overlapping(other: Record<string, unknown>, opts: { unit?: boolean } = {}) {
+        const booted = await boot(opts);
+        const { id } = await booted.engine.insert('sys_webhook', row(OFF_ON_INVOICE), SYSTEM) as any;
+        let landed = false;
+        booted.engine.registerHook('beforeUpdate', async (ctx: any) => {
+            if (landed || ctx.session?.isSystem) return;
+            landed = true;
+            await booted.engine.update('sys_webhook', { id, ...other }, SYSTEM);
+        }, { object: 'sys_webhook', packageId: 'other-save', priority: 2_000_000 } as any);
+        const now = async () => { const [r] = await booted.stored(); return { object_name: r.object_name, active: Boolean(r.active) }; };
+        return { ...booted, id, now };
+    }
+    const byId = (id: string) => ({ where: { id } });
+    const byPredicate = () => ({ where: { name: 'crm_hook' }, multi: true });
+
+    it.each([['by id', byId], ['over many rows', byPredicate]])('switched on while the object changes (%s)', async (_label, which) => {
+        const { engine, as, id, now } = await overlapping({ object_name: 'contact' });
+        await expect(engine.update('sys_webhook', { active: true }, { ...which(id), ...as('u_some', NO_RECORDS) } as any)).rejects.toMatchObject(refused);
+        // Taken back whole, with the other save, which ran in its transaction here.
+        expect(await now()).toEqual(OFF_ON_INVOICE);
+    });
+
+    it.each([['by id', byId], ['over many rows', byPredicate]])('the object changed while it is switched on (%s)', async (_label, which) => {
+        const { engine, as, id, now } = await overlapping({ active: true });
+        await expect(engine.update('sys_webhook', { object_name: 'contact' }, { ...which(id), ...as('u_some', NO_RECORDS) } as any)).rejects.toMatchObject(refused);
+        expect(await now()).toEqual(OFF_ON_INVOICE);
+    });
+
+    it('a person who reads all of the row stored saves it', async () => {
+        const { engine, as, id, now, asked } = await overlapping({ object_name: 'contact' });
+        await engine.update('sys_webhook', { active: true }, { ...byId(id), ...as('u_all') } as any);
+        expect(await now()).toEqual({ object_name: 'contact', active: true });
+        expect(asked.map((q) => q.object)).toEqual(['invoice', 'contact']);
+    });
+
+    it('with no transaction to take the update back, the webhook is left switched off', async () => {
+        const { engine, as, id, now } = await overlapping({ object_name: 'contact' }, { unit: false });
+        await expect(engine.update('sys_webhook', { active: true }, { ...byId(id), ...as('u_some', NO_RECORDS) } as any)).rejects.toMatchObject(refused);
+        expect(await now()).toEqual({ object_name: 'contact', active: false });
+    });
+
+    it('a caller that keeps its transaction after the refusal keeps the webhook switched off', async () => {
+        const { engine, as, id, now } = await overlapping({ object_name: 'contact' });
+        await engine.transaction(async (context: any) => {
+            const who = as('u_some', NO_RECORDS);
+            await expect(engine.update('sys_webhook', { active: true }, { ...byId(id), context: { ...context, ...who.context } } as any)).rejects.toMatchObject(refused);
+        });
+        expect((await now()).active).toBe(false);
+    });
+});
+
+it('an object that does not exist is named as such, and nobody is sent to an administrator', async () => {
+    const { engine, as, stored } = await boot();
+    const answer = await engine.insert('sys_webhook', row({ object_name: 'contcat' }), as('u_any', { records: { contcat: false } })).catch((e: unknown) => e);
+    expect(answer).toMatchObject(refused);
+    expect((answer as Error).message).toContain("no object 'contcat'");
+    expect((answer as Error).message).not.toContain('administrator');
+    expect(await stored()).toEqual([]);
 });
 
 describe('a question that cannot be answered refuses the save', () => {

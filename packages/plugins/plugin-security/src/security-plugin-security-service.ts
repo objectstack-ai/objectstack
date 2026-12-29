@@ -201,7 +201,8 @@ export function registerSecurityService(
       canReadObject: (object: string, context?: any, question?: { readonly byGrant?: boolean }) => this.canReadObject(object, context, question),
       // Whether the rows `getReadFilter` leaves are all of them, the organization
       // wall aside. The composed filter cannot say which layer narrowed it.
-      canReadEveryRecord: async (object: string, context?: any) => this.canReadEveryRecord(object, await zoned(context)),
+      // Not zoned: whether a rule keeps records back does not depend on the day it is where the caller sits.
+      canReadEveryRecord: (object: string, context?: any) => this.canReadEveryRecord(object, context),
       // [#3547] Readable-field projection for a context — the authoritative
       // column set for a read-derived export (`export ⊆ list`, #3391).
       // Same field mask as the read middleware (no drift). The REST export

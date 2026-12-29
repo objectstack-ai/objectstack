@@ -5132,6 +5132,8 @@ export class SecurityPlugin implements Plugin {
      * `none` — the wall stands for every other caller on this object.
      */
     crossedByPlatformAdmin: boolean;
+    /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
+    callerIsPlatformAdmin: boolean;
   }> {
     // [#25223 cut 7] The body moved to `security-plugin-rls-filter.ts` (see `RlsFilterHost`).
     const readLogger = () => this.logger;
