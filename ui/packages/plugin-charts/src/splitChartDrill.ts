@@ -146,8 +146,11 @@ export async function drillDatasetMark(
 
   // A balance reads past the start of the chart's period: its own range takes
   // the period's place here, and `ObjectChart` takes the period out of the
-  // chart's filter, which joins this list after this.
-  const balance = sharedBalanceRanges(answer?.balanceDrillRanges, index, [measure!]) ?? undefined;
+  // chart's filter, which joins this list after this. A balance this row states
+  // no range for has no list.
+  const shared = sharedBalanceRanges(answer?.balanceDrillRanges, index, [measure!]);
+  if (shared === undefined) return refuse(`no record list matches the clicked number of "${measure}".`);
+  const balance = shared ?? undefined;
 
   const ranges = Object.fromEntries(
     Object.entries(answer?.drillRanges?.[index] ?? {}).filter(([dim]) => dimensions.includes(dim)),

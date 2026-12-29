@@ -1,7 +1,9 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/service-analytics': minor
+'@object-ui/core': patch
 '@object-ui/data-objectstack': minor
+'@object-ui/plugin-charts': patch
 '@object-ui/plugin-report': minor
 ---
 
@@ -23,7 +25,8 @@ date without a bucket size, and the date in two columns at once are refused with
 A click on such a number opens the records up to the end of its own bucket:
 `balanceDrillRanges` has a range per row. The dataset answer states the ranges of
 the totals in a new key, `balanceDrillTotals`, aligned to `totals` as
-`drillRawTotals` is.
+`drillRawTotals` is. A subtotal of a report opens the records of the total it
+shows, and the line of undated records, which has no balance, opens nothing.
 
 Clause-②: yes (widening)
 Metadata-protocol: added

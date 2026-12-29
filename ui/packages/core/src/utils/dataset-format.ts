@@ -642,7 +642,9 @@ export type DatasetBalanceRanges = Record<string, DatasetBalanceRange>;
  * The balance ranges a click on `measures` of row `index` lists by. `null`:
  * none of them is a balance, so the row's own ranges hold. `undefined`: no one
  * list stands for them, because they read different periods (an opening beside a
- * closing, or beside a number of the period), so the click opens nothing.
+ * closing, or beside a number of the period), or because this row has no range
+ * for a balance other rows have one for (the line of undated records in a balance
+ * by month, objectstack#46472), so the click opens nothing.
  *
  * @param compared - The click is on the `<measure>__compare` numbers.
  */
@@ -652,10 +654,12 @@ export function sharedBalanceRanges(
   measures: readonly string[],
   compared = false,
 ): DatasetBalanceRanges | null | undefined {
-  const row = balanceDrillRanges?.[index];
-  if (!row || !measures.some((m) => Object.prototype.hasOwnProperty.call(row, m))) return null;
+  const states = (ranges: Record<string, DatasetBalanceRanges> | undefined, m: string) =>
+    !!ranges && Object.prototype.hasOwnProperty.call(ranges, m);
+  if (!balanceDrillRanges?.some((ranges) => measures.some((m) => states(ranges, m)))) return null;
+  const row = balanceDrillRanges[index];
   const [first, ...rest] = measures.map((m) => (
-    Object.prototype.hasOwnProperty.call(row, m) ? row[compared ? `${m}__compare` : m] : undefined
+    states(row, m) ? row[compared ? `${m}__compare` : m] : undefined
   ));
   if (!first) return undefined;
   const key = JSON.stringify(first);
