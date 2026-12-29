@@ -24,7 +24,7 @@ describe('§1 — the text of the refusal', () => {
     const said = explainMysqlKeyRetrievalRefusal(refusal) as Error & { code: string; cause: unknown };
     expect([said.code, said.cause]).toEqual([CODE, refusal]);
     const at = ['`sha256_password`', '`?ssl={"rejectUnauthorized":true}`', '`ssl: true`', '`?allowPublicKeyRetrieval=true`',
-      '`allowPublicKeyRetrieval: true`', 'read the password'].map((part) => said.message.indexOf(part));
+      '`allowPublicKeyRetrieval: true`', 'read the password', '`&` instead of `?`'].map((part) => said.message.indexOf(part));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
@@ -62,8 +62,10 @@ function measure(cell: DialectCell): void {
       await root.execute(`create user '${USER}'@'%' identified with caching_sha2_password by 'pw'`);
       await root.execute(`grant all on *.* to '${USER}'@'%'`);
     });
-    // The server remembers a full sign-in, and asks for no key after one.
-    beforeEach(() => root.execute('flush privileges'));
+    // The server remembers a full sign-in, and asks for no key after one. Setting the
+    // password forgets this one user; `flush privileges` would forget every user, the
+    // one the other files sign in with included.
+    beforeEach(() => root.execute(`alter user '${USER}'@'%' identified with caching_sha2_password by 'pw'`));
     afterAll(async () => {
       await root.execute(`drop user if exists '${USER}'@'%'`);
       await root.disconnect();

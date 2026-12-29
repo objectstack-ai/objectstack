@@ -11,12 +11,13 @@
  * sets `allowPublicKeyRetrieval` by itself.
  */
 
-/** The `code` of `mysql2`'s refusal. It stays on the error that replaces it. */
+/** The `code` of `mysql2`'s refusal, only compared with here. */
 const KEY_RETRIEVAL_REFUSED = 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED';
 
 /** `error` itself, or, for that refusal, an error of the same `code` that says what to write and where. */
 export function explainMysqlKeyRetrievalRefusal(error: unknown): unknown {
-  if ((error as { code?: unknown } | null | undefined)?.code !== KEY_RETRIEVAL_REFUSED) return error;
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  if (code !== KEY_RETRIEVAL_REFUSED) return error;
   const plugin = /using (\w+)/.exec(String((error as Error).message))?.[1] ?? 'caching_sha2_password';
   return Object.assign(
     new Error(
@@ -24,8 +25,10 @@ export function explainMysqlKeyRetrievalRefusal(error: unknown): unknown {
         'Turn on TLS: add `?ssl={"rejectUnauthorized":true}` to the connection URL, or set `ssl: true` in the ' +
         "datasource's `config`. Only on a network you trust, you can do without TLS: add " +
         '`?allowPublicKeyRetrieval=true` to the connection URL, or set `allowPublicKeyRetrieval: true` in the ' +
-        "datasource's `config`. Anyone on the network path can then offer a key of their own and read the password.",
+        "datasource's `config`. Anyone on the network path can then offer a key of their own and read the password. " +
+        'In a URL that already has a parameter, write `&` instead of `?`.',
     ),
-    { code: KEY_RETRIEVAL_REFUSED, cause: error },
+    // The client's own code, handed on: it is not one of the platform's.
+    { code, cause: error },
   );
 }
