@@ -134,6 +134,22 @@ describe('#46195 the check and the engine, one table', () => {
     }
   });
 
+  it('asks each branch of a `? :` inside an operand too, at any depth', () => {
+    const mixed = [TEXT_ROW, DATE_ROW].flatMap((row) => [true, false].flatMap((done) => ['due', 'start_at', 'end_at'].map((field) =>
+      ({ ...row, done, [field]: row === TEXT_ROW ? DATE_ROW[field as 'due'] : TEXT_ROW[field as 'due'] }))));
+    const rows = [...ROWS, ...ROWS.map((row) => ({ ...row, done: false })), ...mixed];
+    for (const source of [
+      'record.due + (now() - (record.done ? record.start_at : (record.start_at + record.end_at)))',
+      "[record.done ? (record.start_at + record.end_at) : record.start_at][0] + duration('1h')",
+    ]) {
+      expect(rows.some((row) => evaluate(source, row).ok), source).toBe(true);
+      expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+    }
+    const never = 'record.due + (now() - (record.done ? (record.start_at + record.end_at) : (record.start_at + record.due)))';
+    expect(rows.filter((row) => evaluate(never, row).ok), never).toEqual([]);
+    expect(codes(never, RECORD, 'value'), never).toEqual(['date-operand-mismatch']);
+  });
+
   it('answers with one finding', () => {
     expect(CELLS.filter((c) => mismatched(c) && c.found.length !== 1).map((c) => c.source)).toEqual([]);
   });

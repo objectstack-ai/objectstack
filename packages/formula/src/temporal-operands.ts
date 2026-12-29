@@ -159,25 +159,40 @@ function operandTypeGuessed(node: CelAstNode, ast: unknown): boolean {
   return holdsUntypedArithmetic(inMacro(ast, false) ? ast : node.args);
 }
 
+/** `node` with its first `? :` replaced by each of the branches, or `null` where it holds none. */
+function branchesOf(node: unknown): [unknown, unknown] | null {
+  if (node === null || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const pair = branchesOf(node[i]);
+      if (pair) return pair.map((one) => node.map((v, at) => (at === i ? one : v))) as [unknown, unknown];
+    }
+    return null;
+  }
+  const { op, args } = node as CelAstNode;
+  if (op === '?:' && Array.isArray(args)) return [args[1], args[2]];
+  const pair = branchesOf(args);
+  return pair && (pair.map((one) => ({ ...(node as CelAstNode), args: one })) as [unknown, unknown]);
+}
+
 /**
  * Whether `node` faults on a moment or a length of time with its date fields
  * typed as Timestamps too: checked alone, or as the first fault of the whole
- * `parsed` source, which is where a macro's variable has a type. An operand
- * that is a `? :` must fault in both its branches: a row takes one of them, and
- * a sum of dates in the other says nothing about it.
+ * `parsed` source, which is where a macro's variable has a type. A `? :` in an
+ * operand, at any depth, must fault in both its branches: a row takes one of
+ * them, and a sum of dates in the other says nothing about it. `budget` bounds
+ * the splits; an operator that needs more is accepted.
  *
  * `timestamp()` faults over a `Date`, but its field can hold text on a row
  * where another holds a `Date` (a server-side write of one field), and there
  * `(timestamp(record.a) - now()) + record.b` evaluates. So it is typed as a
  * moment here, on a clone: a built env is shared and takes no declaration.
  */
-function faultsOnMoments(sharedEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string): boolean {
-  const args = (node as CelAstNode).args;
-  const branching = Array.isArray(args) ? args.findIndex((arg) => (arg as CelAstNode | null)?.op === '?:') : -1;
-  if (Array.isArray(args) && branching >= 0) {
-    const branches = ((args[branching] as CelAstNode).args as unknown[]).slice(1);
-    return branches.every((branch) =>
-      faultsOnMoments(sharedEnv, { ...(node as CelAstNode), args: args.map((arg, i) => (i === branching ? branch : arg)) }, parsed));
+function faultsOnMoments(sharedEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string, budget = { left: 64 }): boolean {
+  const branches = branchesOf(node);
+  if (branches) {
+    budget.left -= 1;
+    return budget.left > 0 && branches.every((branch) => faultsOnMoments(sharedEnv, branch, parsed, budget));
   }
   const timestampEnv = sharedEnv.clone()
     .registerFunction('timestamp(google.protobuf.Timestamp): google.protobuf.Timestamp', (moment: unknown) => moment);
