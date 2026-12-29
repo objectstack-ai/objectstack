@@ -661,9 +661,10 @@ describe('the table', () => {
     expect([...PROVEN].sort()).toEqual(rows.filter(({ proof }) => 'here' in proof).map(({ key }) => key).sort());
   });
   it.each(rows.flatMap(({ key, proof }) => ('there' in proof ? proof.there.map((at) => ({ key, ...at })) : [])))('$key is proven in $file: $title', ({ file, title }) => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\(\s+/g, '(');
-    const literal = (quote: string) => quote + title.replaceAll(quote, `\\${quote}`) + quote;
-    const calls = ['it(', 'describe(', ')('].flatMap((call) => ['\'', '"', '`'].map((quote) => call + literal(quote)));
-    expect(calls.some((call) => source.includes(call)), `${file} has no case "${title}"`).toBe(true);
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), 'utf8');
+    const plainly = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const written = ['\'', '"', '`'].map((quote) => plainly(quote + title.replaceAll(quote, `\\${quote}`) + quote)).join('|');
+    // A line that opens a case, plain or by a table: `it('…'`, `])('…'`. A line that is commented out does not.
+    expect(source, `${file} has no case "${title}"`).toMatch(new RegExp(`^(?!\\s*//)(?:\\s*(?:it|describe)|.*\\))\\(\\s*(?:${written})`, 'm'));
   });
 });
