@@ -6,9 +6,10 @@ import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
+import type { BucketGranularity } from '@objectstack/spec/browser-safe';
 import { asDrilled } from './drilledFilter';
 import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, comparedBucketPairing, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -144,6 +145,13 @@ export function resolveChartCategoryField(schema: {
 
 /** Suffix the previous-window value carries under a compareTo overlay. */
 export const COMPARISON_SUFFIX = '__comparison';
+
+/**
+ * On a row of a date-grouped chart: the key of the EARLIER group its comparison
+ * value was counted in, where the row stands for the current one. A click on the
+ * comparison lists that group's records.
+ */
+const COMPARED_GROUP_KEY = '__compared_group';
 
 /**
  * The COLUMN an inline `aggregate` projects its group under — the string every
@@ -1003,16 +1011,35 @@ export const ObjectChart = (props: ObjectChartProps) => {
             // an empty text are two groups.
             if (gb && [...data, ...comparisonRows].some((r: any) => r != null && gb in r)) {
               const groupOf = (row: any): string | null => (row[gb] == null ? null : String(row[gb]));
-              const cmpByKey = new Map(comparisonRows.map((row: any) => [groupOf(row), readValue(row)]));
+              const group = objectChartGroup(schema.aggregate.groupBy);
+              // Grouped by the compared date, the two periods share no key: each
+              // earlier group goes beside its counterpart (objectstack#46033).
+              const pairing = group?.granularity
+                ? comparedBucketPairing(schema.filter, compareTo!, group.field, group.granularity as BucketGranularity)
+                : undefined;
+              const compared = new Map<string | null, Record<string, unknown>>();
+              for (const row of comparisonRows) {
+                const own = groupOf(row);
+                const paired = pairing?.(own);
+                if (pairing && paired === undefined) continue;
+                compared.set(paired ?? own, {
+                  [gb]: paired ?? row[gb],
+                  [comparisonKey]: readValue(row),
+                  ...(paired != null ? { [COMPARED_GROUP_KEY]: own } : {}),
+                });
+              }
               data = data.map((row: any) => {
-                const v = cmpByKey.get(groupOf(row));
-                return v == null ? row : { ...row, [comparisonKey]: v };
+                const beside = compared.get(groupOf(row));
+                return beside?.[comparisonKey] == null ? row : { ...row, ...beside, [gb]: row[gb] };
               });
               const seen = new Set(data.map(groupOf));
-              for (const row of comparisonRows) {
-                if (!seen.has(groupOf(row))) {
-                  data.push({ [gb]: row[gb], [comparisonKey]: readValue(row) });
-                }
+              for (const [key, row] of compared) {
+                if (seen.has(key)) continue;
+                // A date group only the comparison has stands at its own place on the axis.
+                const later = row[COMPARED_GROUP_KEY] === undefined ? -1
+                  : data.findIndex((other: any) => { const at = groupOf(other); return at !== null && at > key!; });
+                if (later < 0) data.push(row);
+                else data.splice(later, 0, row);
               }
             } else {
               const padded = Math.max(data.length, comparisonRows.length);
@@ -1801,10 +1828,16 @@ export const ObjectChart = (props: ObjectChartProps) => {
         };
         // The empty text is a stored value of its own here, another group than
         // the records without a value.
-        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(rawCategory, drillGroup)
+        // The comparison of a date group was counted in the group before it.
+        const comparedGroup = event.series === comparisonKey && groupByField
+          ? drillableRows.find((row) => (row?.[`__raw_${groupByField}`] ?? row?.[groupByField]) === rawCategory)?.[COMPARED_GROUP_KEY]
+          : undefined;
+        const countedIn = comparedGroup ?? rawCategory;
+        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(countedIn, drillGroup)
           : rawCategory === '' ? { $eq: '' } : undefined;
+        // An authored filter reads the group the clicked value was counted in too.
         setResolvedDrillFilter(categoryCondition
-          && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
+          && computeDrillFilter(drillDown, { ...event, category: countedIn as any }, { groupByField: drillField, categoryCondition }));
         setDrillEvent(event);
       }
     : undefined;
