@@ -382,8 +382,9 @@ describe('a default database of another engine', () => {
 
   it('in memory with a file to save to: that file is kept', async () => {
     const file = join(elsewhere, 'state.json');
-    const { InMemoryDriver } = await import('@objectstack/driver-memory');
-    const { admin } = await boot([], { hostDriver: new InMemoryDriver({ persistence: { type: 'file', path: file } }) });
+    const first = await boot();
+    await first.connection.connectDeclared({ datasources: [{ name: 'primary', driver: 'memory', autoConnect: true, config: { persistence: { type: 'file', path: file } } }] });
+    const { admin } = await boot([], { hostDriver: first.ql.getDriverByName('primary') });
     expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
   });
 
