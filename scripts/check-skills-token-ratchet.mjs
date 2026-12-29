@@ -2206,7 +2206,15 @@ export const CEILINGS = new Map([
   // "junction table", one word, which nothing else on the page needs. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). 17864 bytes -> 4466 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17864 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4466],
+  // 4466 -> 4728 (#46577, #46362): a line grid column's `visibleWhen` (example and paragraph) and a
+  // `relatedLists` entry's `recordLink`. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST, same file: the type table's "Use Case" column
+  // (`rules/field-types.md` § Relational and the entry's § Relationship Patterns say it), "so the record
+  // page keeps details | tabs", "as the inline save above", "never a body table" beside the rule id that
+  // says it, and line breaks of three examples. 17862 -> 18911 bytes, the measured remainder, pinned
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(18911 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4728],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2932,7 +2940,15 @@ export const CEILINGS = new Map([
   // (ruling record 6513306068, letter B). 18119 -> 18250 bytes (+131), the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18250 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4563],
+  // 4563 -> 4601 (#46362): the `resultDialog` bullet teaches `recordLink` on a field and a column, and
+  // the `onSuccess.navigate` sentence names its second exception. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, same file: the
+  // `texts` rules that objectstack-data `references/data-hooks.md` § Declared texts states (now a
+  // pointer), the third `outcomeMessages` example entry, and two clauses of the `$record` sentence that
+  // `rules/field-types.md` § Lookup states. 18250 -> 18401 bytes, the measured remainder, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18401 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4601],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -2979,7 +2995,13 @@ export const CEILINGS = new Map([
   // 1232 bytes and the cuts remove 1005: 25091 -> 25318 bytes, the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25318 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6330],
+  // 6330 -> 6450 (#46489): § Report Configuration teaches a report's reader filters
+  // (`userFilters.dimensions`). Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same section: the `exportOptions` sentence on `joined`
+  // folds into the new one, and words of the `rows`, `order` and `seriesBy` sentences. 25318 -> 25798
+  // bytes, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25798 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6450],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.

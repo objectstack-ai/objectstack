@@ -244,16 +244,16 @@ tableColumns: ['product', 'amount'],  // read columns, by name
 amountField: 'amount',  // the column the form totals, never derived
 ```
 
-A `formColumns` entry's `visibleWhen` is asked once for the table and reads only
-the header, as `parent`: `record` is refused (one line's rule is the column's
-`readonlyWhen` / `requiredWhen`), as is `parent.<lookup>.<field>`, the header holding only the id
-(read a header field the lookup's `lookupAutofill` fills with `overwrite: true`).
-A line holding a value keeps the column in view. Presentation only: the API
-still serves the field and the server still applies its rules, so an
-always-`required` child field refuses a new line without a value while the
-column is away: on a `master_detail` child give that field `requiredWhen` with
-the same predicate instead. `defaultHidden` only starts a column in the column
-chooser; the grid ignores the child field's own `visibleWhen`.
+A `formColumns` entry's `visibleWhen` reads only the parent record, as `parent`,
+once for the whole table. Refused: `record` (a per-line rule is the column's
+`readonlyWhen` / `requiredWhen`) and `parent.<lookup>.<field>` (the parent holds
+only the id: read a parent field the lookup's `lookupAutofill` fills with
+`overwrite: true`). A line holding a value in the column keeps it in view.
+Presentation only: the API still serves the field. A `required` child field
+still refuses a new line with no value while its column is hidden: on a
+`master_detail` child, replace that field's `required` with `requiredWhen`, same
+predicate. `defaultHidden` only starts a column hidden, in the column chooser;
+the grid ignores the child field's own `visibleWhen`.
 
 The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
@@ -318,7 +318,8 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
   `/api/v1/batch` writes too: a child declaring `enable.apiMethods` without
   `'bulk'` gets neither (row delete stays).
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
-  only the named lists show, in order, built-ins by name; a bare `'*'`, once,
+  only the named lists show, in order, built-ins by name
+  (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
   is every list no entry names, as if undeclared. An entry is the child,
   `object.field` or `{ list, label, columns, recordLink }`; its `label` (none: the child's plural
   label, and no key) translates at `objects.{parent}._relatedLists.{list}.label`. A `.custom`
@@ -340,12 +341,12 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
 
 An entry's `columns` (child field names) replace the derived ones (the
 child's `highlightFields`; none: a field walk). Its
-`recordLink: { recordId: 'purchase_bill' }` makes a row open the record that
-field of the child holds, not the line: a reference holding one record (`lookup`,
-`master_detail`, `user`, `tree`), never a path or the relationship the list hangs
-on; `object` is refused (the field names it). The row menu's Open, Edit and
-Delete stay the row's own; a row whose lookup is empty opens itself. Audit FKs
-(`created_by`/`updated_by`/`owner_id`) are never related lists. A child
+`recordLink: { recordId: 'purchase_bill' }` names a child field holding one
+record (`lookup`, `master_detail`, `user`, `tree`; never a path or the field the
+list hangs on), and a row opens that record, not itself; `object` is refused
+(the field names it). The row menu's Open, Edit and Delete stay the row's own; a
+row whose field is empty or holds a record the reader may not open opens itself.
+Audit FKs (`created_by`/`updated_by`/`owner_id`) are never related lists. A child
 referencing the parent via several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
 
