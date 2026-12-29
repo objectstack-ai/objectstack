@@ -31,7 +31,8 @@
  * file under a name this code generates (`source.<sendAs>`) — never the user's
  * file name. Only the types on {@link PREVIEWABLE_TYPES} are ever sent: the
  * converter accepts many more (html among them), and nothing outside the list
- * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
+ * reaches it. Nor do bytes that are not such a document
+ * ({@link looksLikeOfficeFile}, asked by the door before it converts). A spreadsheet is sent with `singlePage=true`, so a wide sheet is
  * not cut across pages. Only the first pages are converted
  * (`nativePages=1-<maxPages>`, default 50): conversion time follows the
  * page count, not the file size. An `.xlsx`, `.xlsm` or `.xltx` is first cut to the first rows of
@@ -367,6 +368,53 @@ export function previewableTypeOf(file: { mime_type?: string | null; name?: stri
   const dot = name.lastIndexOf('.');
   if (dot < 0) return null;
   return PREVIEWABLE_BY_EXTENSION[name.slice(dot + 1).toLowerCase()] ?? null;
+}
+
+// ── Whether the bytes are such a document ───────────────────────────────────
+
+/** What an Office document begins with, whatever its extension says. */
+const OFFICE_SIGNATURES: readonly Buffer[] = [
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]), // ZIP: OOXML and OpenDocument
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), // OLE: doc, xls, ppt, WPS, and a password-protected OOXML file
+  Buffer.from('{\\rtf', 'latin1'),
+];
+
+/** How much of a file is looked at to tell text from binary. */
+const TEXT_PROBE_BYTES = 4096;
+
+/** An Excel stream with no OLE container around it (BIFF 2 to 5), as old Excel and small report exporters write. */
+function isBareExcelStream(source: Buffer): boolean {
+  return (
+    source.length >= 4 &&
+    source[0] === 0x09 &&
+    [0x00, 0x02, 0x04, 0x08].includes(source[1]) &&
+    source[2] >= 4 && source[2] <= 16 &&
+    source[3] === 0
+  );
+}
+
+/** Text of any encoding: a UTF-16 byte order mark, or no control character but white space. */
+function isText(source: Buffer): boolean {
+  if (source.length === 0) return false;
+  if (source.length >= 2 && ((source[0] === 0xff && source[1] === 0xfe) || (source[0] === 0xfe && source[1] === 0xff))) return true;
+  return source.subarray(0, TEXT_PROBE_BYTES).every((byte) => byte >= 0x20 || (byte >= 0x09 && byte <= 0x0d));
+}
+
+/**
+ * Whether the bytes can be the Office document their type says (objectstack#46959).
+ * The converter opens bytes it does not know as plain text, so a damaged file
+ * would come back as pages of random characters in a valid PDF.
+ *
+ * Any known container passes for any type: a document saved under another
+ * Office extension opens today. A `.doc` or `.xls` may also be text, because
+ * programs export web pages, XML and tab-separated tables under those names,
+ * and Word and Excel open them. Only the first bytes are read: a file damaged
+ * further in is the converter's to refuse.
+ */
+export function looksLikeOfficeFile(source: Buffer, type: PreviewableType): boolean {
+  if (OFFICE_SIGNATURES.some((signature) => source.subarray(0, signature.length).equals(signature))) return true;
+  if (type.ext === 'xls' && isBareExcelStream(source)) return true;
+  return (type.ext === 'doc' || type.ext === 'xls') && isText(source);
 }
 
 // ── The request ─────────────────────────────────────────────────────────────

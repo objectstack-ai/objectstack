@@ -167,7 +167,8 @@ const CHIP_SELECTOR = ':scope > [data-testid="platform-preview-badge"]';
  * belongs to, and the `⋯` and the chip are kept the same way, so a folded
  * trail knows what unfolding would cost. Until every crumb has been measured
  * (the group not laid out yet, or the crumbs hidden below `sm`) the trail is
- * `full`. A trail of one crumb has no middle to fold.
+ * `full`. A trail of one crumb has no middle to fold: it is `full`, or
+ * `folded-no-chip`, which for it only takes the chip away (objectstack#46632).
  */
 function useAppBarCrumbFold(anchorRef: RefObject<HTMLElement | null>, labels: readonly string[]): CrumbFold {
   const [fold, setFold] = useState<CrumbFold>('full');
@@ -179,7 +180,7 @@ function useAppBarCrumbFold(anchorRef: RefObject<HTMLElement | null>, labels: re
     // The group is the crumbs' parent: the trail draws its crumbs straight
     // into it, and the last crumb is drawn in every layout.
     const group = anchorRef.current?.parentElement;
-    if (!group || count < 2) {
+    if (!group || count < 1) {
       setFold('full');
       return;
     }
@@ -213,6 +214,7 @@ function useAppBarCrumbFold(anchorRef: RefObject<HTMLElement | null>, labels: re
       }
       const available = group.clientWidth;
       if (available <= 0 || others + c.chip + trail <= available) setFold('full');
+      else if (count < 2) setFold('folded-no-chip');
       // The `⋯` is measured once it is drawn: fold first, then judge the chip.
       else if (!(c.fold > 0) || others + c.fold + c.crumbs[count - 1] + c.chip <= available) setFold('folded');
       else setFold('folded-no-chip');
@@ -225,7 +227,7 @@ function useAppBarCrumbFold(anchorRef: RefObject<HTMLElement | null>, labels: re
     return () => observer.disconnect();
   }, [anchorRef, key, count, fold]);
 
-  return count >= 2 ? fold : 'full';
+  return count >= 1 ? fold : 'full';
 }
 
 /**
@@ -250,7 +252,8 @@ export function AppBarCrumbTrail({
 }) {
   const lastRef = useRef<HTMLSpanElement>(null);
   const layout = useAppBarCrumbFold(lastRef, segments.map((seg) => String(seg.label)));
-  const fold = layout !== 'full';
+  // One crumb has nothing to fold; without room its trail only loses the chip.
+  const fold = layout !== 'full' && segments.length > 1;
   const lastIndex = segments.length - 1;
   const chip = <PreviewBadge className="ms-2 hidden sm:inline-flex" />;
   const crumb = (seg: BreadcrumbItemType, i: number) => (
@@ -263,7 +266,7 @@ export function AppBarCrumbTrail({
   );
   return (
     <>
-      {!fold && chip}
+      {layout === 'full' && chip}
       {fold && (
         <span data-app-bar-crumb-fold className="hidden sm:flex items-center shrink-0">
           <PathSep />
@@ -878,9 +881,12 @@ export function AppHeader({
                 the product mark's `/` rule. At every width: below `sm` it is
                 the glyph alone, named in its tooltip (objectui#12605). The
                 dropdown's Studio row takes the Studio button's own target, so
-                the two cannot disagree (objectui#12201 item 6). `min-w-0` here
-                and on the pill's button lets a long app name truncate in the
-                pill rather than spill out of the left zone (objectui#12472).
+                the two cannot disagree (objectui#12201 item 6). The slot and
+                the pill's button shrink, so a long app name truncates in the
+                pill rather than spill out of the left zone (objectui#12472),
+                and stop at the glyph and the arrow, 60 px (44 px below `md`,
+                where the pill is the glyph alone), so nothing that follows
+                lies over them (objectstack#46632).
                 Where the host asks for no switcher and the viewer is served
                 one app, `AppSwitcher` draws the app's glyph and name with no
                 dropdown in the same slot, so the chip below still follows it
@@ -888,7 +894,7 @@ export function AppHeader({
             {phoneWorkbench ? (
               phoneProductHead && <PhoneProductHead />
             ) : activeAppName && onAppChange ? (
-              <div className="flex items-center min-w-0">
+              <div className="flex items-center min-w-0 sm:min-w-11 md:min-w-15">
                 <AppSwitcher
                   activeAppName={activeAppName}
                   onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange(segment))}

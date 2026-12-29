@@ -49,8 +49,8 @@ const WHOLE: Column['held'] = [['12', 12], ['-3', -3]];
 const NO_FRACTION: Column['held'] = [...WHOLE, ['7.0', 7]];
 
 /** Declare the doors' cases over one database. `text` is a text column's type there. */
-function declareWrites(label: string, config: () => Record<string, unknown>, columns: readonly Column[], opts: { text?: string; upserts?: boolean; refusesNull?: boolean } = {}): void {
-  const { text = 'varchar(50)', upserts = true, refusesNull = true } = opts;
+function declareWrites(label: string, config: () => Record<string, unknown>, columns: readonly Column[], opts: { text?: string; upserts?: boolean } = {}): void {
+  const { text = 'varchar(50)', upserts = true } = opts;
   describe(label, { timeout: 60_000 }, () => {
     let driver: SqlDriver;
     let statements: string[] = [];
@@ -139,10 +139,9 @@ function declareWrites(label: string, config: () => Record<string, unknown>, col
             ['create', () => driver.create(REQUIRED, row('n1', value), BYPASS)],
             ['bulkCreate', () => driver.bulkCreate(REQUIRED, [row('n2', '1'), row('n3', value)], BYPASS)],
           ] as const) {
-            // `null` is for the database to refuse. MySQL without strict mode stores 0 for it in a list of rows.
-            if (value === null && door === 'bulkCreate' && !refusesNull) continue;
+            // `null` is for the database to refuse, but on MySQL without strict mode ([#45981]).
             const outcome = expect(call(), `${door} ${JSON.stringify(value)}`).rejects;
-            await (value === null ? outcome.toThrow(/null/i) : outcome.toMatchObject(refusing('parent')));
+            await (value === null ? outcome.toThrow(/null|required/i) : outcome.toMatchObject(refusing('parent')));
           }
         }
         expect(await stored(REQUIRED, 'parent')).toEqual([]);
@@ -190,9 +189,9 @@ function declareWrites(label: string, config: () => Record<string, unknown>, col
       const good = { title: 'new', parent: '12', other: null };
       await driver.create(ORDERS, { id: 'n1', ...good }, BYPASS);
       await driver.update(ORDERS, 'n1', good, BYPASS);
-      // On MySQL the door already asked which columns are `BINARY(16)`.
-      const mysql = (driver.getKnex().client as { dialect: string }).dialect === 'mysql';
-      expect(catalogReads()).toBe(mysql ? 1 : 0);
+      // On MySQL the door already asked which columns are `BINARY(16)`, and on SQL Server what each column takes ([#46598]).
+      const asked = ['mysql', 'mssql'].includes((driver.getKnex().client as { dialect: string }).dialect);
+      expect(catalogReads()).toBe(asked ? 1 : 0);
       const value = refused[refused.length - 1]!;
       for (let i = 0; i < 3; i += 1) {
         await expect(driver.create(ORDERS, { id: 'n2', parent: value, other: value }, BYPASS)).rejects.toMatchObject(refusing('parent', 'other'));
@@ -239,7 +238,7 @@ for (const cell of DIALECT_CELLS) {
           afterCreate: (conn: { query: (sql: string, done: (err: unknown) => void) => void }, done: (err: unknown, conn: unknown) => void) =>
             conn.query(sql, (err) => done(err, conn)),
         },
-      }), LIVE_COLUMNS.mysql!, { refusesNull: mode === 'strict' });
+      }), LIVE_COLUMNS.mysql!);
     }
   });
 }
@@ -359,7 +358,8 @@ describe('the rule for a written row, with no server', () => {
   it('judges a key alone: another number field is a quantity', async () => {
     const { host, raw } = mssql('int');
     await expect(assertExactRowKeys(host, ORDERS, [{ parent: '7', total: '' }, null])).resolves.toBeUndefined();
-    expect(raw).not.toHaveBeenCalled();
+    // [#46598] A write reads the types once, for what the server may refuse.
+    expect(raw).toHaveBeenCalledTimes(1);
   });
 
   it('judges a long run of digits in linear time', async () => {

@@ -30,6 +30,7 @@ import {
   COMPARE_PERIOD_LABELS,
   computeMetricDelta,
   type CompareToConfig,
+  type CompareToFields,
 } from './utils';
 
 /**
@@ -379,6 +380,8 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // Memoised on the settled schema, so its identity is stable across renders
   // and the fetch below re-reads only on a real schema change (AGENTS.md §5 #10).
   const withheld = useMemo(() => readWithheldFieldNames(objectSchema), [objectSchema]);
+  // The type of a date field decides which day a `$gt` bound starts on (objectstack#46033).
+  const comparedFields: CompareToFields | undefined = compareTo ? objectSchema?.fields : undefined;
   const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
   // A metric paints ONE number, and that number IS the aggregated field, so a
   // withheld aggregate field leaves nothing to draw: the notice sentence
@@ -568,7 +571,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       // with date words from a plain date condition beside it. No comparison
       // runs when there is no window to step back.
       const comparisonFilter = compareTo
-        ? shiftFilterByCompareTo(filter, compareTo)
+        ? shiftFilterByCompareTo(filter, compareTo, undefined, comparedFields)
         : null;
 
       // objectstack#44330 — a withheld field named only in the filter is left
@@ -597,7 +600,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       if (mounted.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, computeOne, withheldKey]);
+  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, comparedFields, computeOne, withheldKey]);
 
   // objectui#10572 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10494 way: the nonce moves when a
@@ -729,11 +732,11 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     if (previousValue === null) return undefined;
     const delta = computeMetricDelta(fetchedValue, previousValue);
     if (!delta) return undefined;
-    const labelKey = compareToTrendLabelKey(compareTo, filter);
+    const labelKey = compareToTrendLabelKey(compareTo, filter, undefined, comparedFields);
     const words = COMPARE_PERIOD_LABELS[labelKey];
     const labelText = tProp ? tProp(`dashboard.trend.${labelKey}`, words) : words;
     return { value: delta.value, direction: delta.direction, label: labelText };
-  }, [compareTo, fetchedValue, previousValue, filter, tProp]);
+  }, [compareTo, comparedFields, fetchedValue, previousValue, filter, tProp]);
 
   // --- Drill-down --------------------------------------------------------
   // KPI cards drill into the underlying records they aggregate. The drill

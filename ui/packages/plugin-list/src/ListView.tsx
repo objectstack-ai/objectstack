@@ -3599,10 +3599,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     datasetChartOnScreen && currentFilters.conditions && currentFilters.conditions.length > 0
       ? WITHHELD_FILTER_GROUP
       : currentFilters;
+  // objectstack#46980 — what the preset tab and the chips add is resolved as the
+  // view's own filter is (`authoredFilter`), so a tab may name `{record_id}` or
+  // `{current_user_id}` too. The held `userFilterConditions` stay as written:
+  // a save keeps them (`onToolbarFiltersChange`), and a relative bound stays relative.
+  const resolvedUserFilterConditions = useResolvedFilter(userFilterConditions, filterScope);
   const appliedUserFilterConditions =
-    datasetChartOnScreen && userFilterConditions.length > 0
+    datasetChartOnScreen && resolvedUserFilterConditions.length > 0
       ? WITHHELD_USER_FILTER_CONDITIONS
-      : userFilterConditions;
+      : resolvedUserFilterConditions;
 
   // The "In a queue" toggle (objectstack ADR-0142 D3). Offered only on an
   // object the server serves with its injected `queue` column, AND only when
@@ -4005,8 +4010,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * save sends each row's `updated_at` as `If-Match`, so the fetch projects it.
    * Every view of the list asks for it, not the grid alone, so a switch
    * between the grid and another view re-reads nothing (objectui#7394).
+   *
+   * A board or a calendar writes on a drag, inline edit or not, and that write
+   * names the version too: a list that has one asks for it as well.
    */
-  const rowsCarryConcurrencyToken = inlineEditOffered;
+  const rowsCarryConcurrencyToken =
+    inlineEditOffered || !!schema.calendar?.startDateField ||
+    ((!!schema.kanban || schema.viewType === 'kanban') && !!kanbanLaneFieldOf(schema, objectDef));
 
   // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
   // An undeclared block is the default block, never "no export"

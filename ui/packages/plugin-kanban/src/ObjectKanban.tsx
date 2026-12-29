@@ -14,6 +14,7 @@ import {
   useSafeFieldLabel,
   useSafeTranslate,
   extractWriteErrorMessage,
+  serverFaultMessage,
   isPermissionError,
   isExternalWriteRefusal,
   declaredUserMessage,
@@ -23,6 +24,7 @@ import {
   useResolvedFilter,
   usePredicateScope,
   classifyLoadError,
+  notifyDataChanged,
 } from '@object-ui/react';
 import {
   NavigationOverlay,
@@ -37,7 +39,10 @@ import { Lock } from 'lucide-react';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
+  currentValuesOf,
   deriveRecordPageHref,
+  isConcurrentUpdateError,
+  updateAsSeen,
   useRecordCounts,
 } from '@object-ui/plugin-detail';
 import {
@@ -2493,6 +2498,16 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       })
     : t('detail.recordDetail');
 
+  // The lane field's conditional lock (`readonlyWhen`, the hand lock
+  // `uiReadonlyWhen`) over one record.
+  const laneLockedOver = React.useCallback(
+    (record: Record<string, unknown> | undefined): boolean => {
+      const laneDef = (objectDef?.fields as Record<string, Record<string, unknown> | undefined> | undefined)?.[schema.groupBy as string];
+      return fieldReadOnlyByHand(laneDef, record, { object: objectDef, fieldContext: `field '${schema.groupBy}'`, scope: predicateScope });
+    },
+    [objectDef, schema.groupBy, predicateScope],
+  );
+
   // Persist cross-column drags by writing the new column id back to the
   // record's `groupBy` field. Local state is updated optimistically so the
   // card stays in the target column even after KanbanImpl's reset effect
@@ -2515,6 +2530,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       fromColumnId: string,
       toColumnId: string,
       extraValues?: Record<string, unknown>,
+      grabbedRecord?: Record<string, unknown>,
     ): Promise<KanbanCardMoveOutcome> => {
       const groupBy = schema.groupBy;
       const objectName = schema.objectName;
@@ -2525,7 +2541,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // keeps the referenced record expanded, as a refetch would return it, so
       // the card goes on naming it (and the rollback restores what it held).
       const loaded: Array<Record<string, unknown>> = Array.isArray(boardData) ? boardData : [];
-      const priorValue = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId))?.[groupBy];
+      // The record as the card was picked up: the board may have read a newer
+      // one during the drag or behind the dialog.
+      const prior = grabbedRecord ?? loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
+      const priorValue = prior?.[groupBy];
       const movedValue = laneValueOf(loaded, groupBy, toColumnId);
 
       // Optimistic local update so the card visibly stays in the new column.
@@ -2546,11 +2565,38 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       }
 
       if (!objectName || !dataSource?.update) return MOVED;
+      const patch: Record<string, unknown> = { [groupBy]: toColumnId, ...(extraValues ?? {}) };
+      // The lane the card goes back to: the one a read during the drag gave it,
+      // else the one it was dragged from.
+      const drawn = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
+      const priorLane = drawn && drawn !== prior
+        ? drawn[groupBy]
+        : priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId;
+      const putBack = () => setFetchedData((prev) =>
+        prev.map((r) =>
+          String(r.id ?? r._id) === String(cardId)
+            ? { ...r, [groupBy]: priorLane }
+            : r,
+        ),
+      );
       try {
-        await dataSource.update(objectName, String(cardId), {
-          [groupBy]: toColumnId,
-          ...(extraValues ?? {}),
+        // The lane the card was dragged FROM is what the person saw. The
+        // record names it in the stored spelling, unless it is already behind
+        // (a move this board made and its list has not read back yet).
+        const seenInRecord = fromColumnId === KANBAN_UNCOLUMNED_ID
+          || laneKeyOf(priorValue).toLowerCase() === fromColumnId.toLowerCase();
+        const written = await updateAsSeen({
+          dataSource,
+          objectName,
+          recordId: String(cardId),
+          patch,
+          seen: { ...prior, [groupBy]: seenInRecord ? priorValue : fromColumnId },
+          lockedOver: laneLockedOver,
         });
+        if (written === 'locked') {
+          putBack();
+          return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
+        }
         // Land the prompt-collected values locally too, so a card that shows
         // one of them as a `cardFields` cell reflects what was just written
         // instead of waiting for a refetch. Only ever runs on the prompt path
@@ -2576,15 +2622,18 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // guessing what a body contains. Status-agnostic on purpose: 403 is
         // where this was reported (objectui#5210/#5902), not a fence the
         // contract draws — a marked 409 or 400 renders identically.
+        const overtaken = isConcurrentUpdateError(err);
         const refusal =
           declaredUserMessage(err) ??
-          // A write the object's external datasource does not admit is not a
-          // missing permission: say the table is read-only (ADR-0015).
-          (isExternalWriteRefusal(err)
+          (overtaken
+            ? tt('detail.concurrentUpdateTitle', 'This record was modified by someone else')
+            // A write the object's external datasource does not admit is not a
+            // missing permission: say the table is read-only (ADR-0015).
+            : isExternalWriteRefusal(err)
             ? tt('form.readOnlyExternalSource', 'This table is read-only. Its records come from an external data source that does not accept changes.')
             : isPermissionError(err)
             ? tt('errors.unauthorized', 'You are not authorized to perform this action.')
-            : extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed'));
+            : serverFaultMessage(err, (key, { defaultValue }) => tt(key, defaultValue)) ?? extractWriteErrorMessage(err) ?? tt('table.saveFailed', 'Save failed'));
         toast.error(refusal);
         // Roll the optimistic move back, on BOTH data ownerships (#4138).
         //
@@ -2610,17 +2659,19 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         //     never changed. That IS the revert: the card returns to
         //     `fromColumnId`, and an accepted move is left alone because this
         //     runs only on the failure branch.
-        setFetchedData((prev) =>
-          prev.map((r) =>
-            String(r.id ?? r._id) === String(cardId)
-              ? { ...r, [groupBy]: priorValue !== undefined && typeof priorValue === 'object' ? priorValue : fromColumnId }
-              : r,
-          ),
-        );
+        putBack();
+        if (overtaken) {
+          // Their change is what the card shows now; whoever owns the records
+          // (this board or its list) reads them again.
+          const now = currentValuesOf(err, patch);
+          if (groupBy in now) now[groupBy] = laneValueOf(loaded, groupBy, laneKeyOf(now[groupBy]));
+          setFetchedData((prev) => prev.map((r) => (String(r.id ?? r._id) === String(cardId) ? { ...r, ...now } : r)));
+          notifyDataChanged({ objectName, recordId: String(cardId) });
+        }
         return { kind: 'refused', message: refusal };
       }
     },
-    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, boardData],
+    [schema.groupBy, schema.objectName, dataSource, hasExternalData, tt, boardData, laneLockedOver],
   );
 
   /**
@@ -2632,7 +2683,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     fromColumnId: string;
     toColumnId: string;
     fields: RequiredWhenPromptField[];
-    /** The record as stored when the card was dropped. */
+    /** The record as stored when the card was picked up. */
     record: Record<string, unknown>;
   } | null>(null);
   const [pendingSubmitting, setPendingSubmitting] = useState(false);
@@ -2709,6 +2760,18 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     };
   }, [schema.groupBy, objectDef]);
 
+  // The record of the card being dragged, as it was picked up: a read during
+  // the drag brings a newer one, which the person has not acted on.
+  const grabbed = React.useRef<{ cardId: string; record: Record<string, unknown> | undefined } | null>(null);
+  const loadedRecord = React.useCallback(
+    (cardId: string): Record<string, unknown> | undefined =>
+      (Array.isArray(boardData) ? boardData : []).find((r) => String(r?.id ?? r?._id) === String(cardId)),
+    [boardData],
+  );
+  const handleCardGrab = React.useCallback((cardId: string) => {
+    grabbed.current = { cardId, record: loadedRecord(cardId) };
+  }, [loadedRecord]);
+
   // Pre-evaluate the target column's `requiredWhen` predicates and collect what
   // the move makes required BEFORE writing anything (objectui#4254). The board
   // used to PATCH the column value alone into a refusal the user could neither
@@ -2735,20 +2798,22 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // The record as stored, not the card-shaped projection: `effectiveData`
       // overlays a derived `title`/`badges`, and the predicates must see the
       // record's own field values.
-      const record = (Array.isArray(boardData) ? boardData : []).find(
-        (r) => String(r?.id ?? r?._id) === String(cardId),
-      );
+      const held = grabbed.current;
+      grabbed.current = null;
+      const current = loadedRecord(cardId);
+      const record = held?.cardId === cardId ? held.record : current;
+      // What the move needs is judged over the record as it is now; `record`
+      // stays what the person saw.
       // The lane field's conditional lock over THIS record (`readonlyWhen`, the
       // hand lock `uiReadonlyWhen`): no write, and the card goes back — a fresh
       // array identity re-buckets the board from the unchanged rows.
-      const laneDef = (objectDef?.fields as Record<string, Record<string, unknown> | undefined> | undefined)?.[groupBy];
-      if (fieldReadOnlyByHand(laneDef, record, { object: objectDef, fieldContext: `field '${groupBy}'`, scope: predicateScope })) {
+      if (laneLockedOver(current)) {
         setFetchedData((prev) => prev.map((r) => r));
         return { kind: 'refused', message: tt('grid.readOnlyReason.readonly', 'This field is read-only.') };
       }
       const fields = collectRequiredWhenPromptFields(
         objectDef?.fields,
-        record,
+        current,
         { [groupBy]: toColumnId },
       );
       if (fields.length > 0) {
@@ -2761,9 +2826,9 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         return { kind: 'deferred' };
       }
 
-      return persistCardMove(cardId, fromColumnId, toColumnId);
+      return persistCardMove(cardId, fromColumnId, toColumnId, undefined, record);
     },
-    [schema.groupBy, boardData, objectDef, persistCardMove, tt, predicateScope],
+    [schema.groupBy, loadedRecord, objectDef, persistCardMove, tt, laneLockedOver],
   );
 
   // Label + localized options for each prompted field, resolved with the same
@@ -2802,7 +2867,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       }],
       moreFields: (values: Record<string, unknown>) => collectRequiredWhenPromptFields(
         objectDef?.fields,
-        record,
+        loadedRecord(pendingMove.cardId) ?? record,
         { [schema.groupBy!]: pendingMove.toColumnId, ...values },
         { exclude: [schema.groupBy!] },
       ).map(labelPromptField),
@@ -2988,6 +3053,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // objectui#12082: handed only when `kanbanCardMove` allows the write,
         // and the cards are drawn not movable otherwise (see `cardMoveGranted`).
         onCardMove={cardMoveGranted ? handleCardMove : undefined}
+        onCardGrab={handleCardGrab}
         cardsMovable={cardMoveGranted && !laneFieldLocked}
         // objectstack#33548 — the host's answer to "does a card click open
         // anything"; absent ⇒ every card as before.
@@ -3067,6 +3133,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
                 move.fromColumnId,
                 move.toColumnId,
                 values,
+                move.record,
               );
             } finally {
               setPendingSubmitting(false);

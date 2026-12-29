@@ -1,0 +1,378 @@
+---
+title: Set up a group of companies
+navTitle: Group of Companies
+description: "For the administrator of a group: several companies in one organization, shared customers, each company's own business, and the way from one company to two."
+---
+
+You administer one organization that holds several companies. The companies share
+customers and people at the head office, and each has business of its own that the
+others need not see. This page sets that up from Setup, without code, in the order
+you do it.
+
+It needs the units, people and positions of the
+[Administrator Guide](/docs/permissions/administrator-guide). Rules that another page
+explains in full are linked here, not repeated.
+
+<Callout type="warn">
+**Companies in one organization are not walled off from each other.** You decide who
+reads what, object by object and permission set by permission set, and nothing stops
+you from opening more than you meant to. Whoever holds **View all**, **Modify all** or
+the record scope **Whole organization** on an object reaches the records of every
+company. If two companies must be kept apart whatever a permission says, give each an
+[organization of its own](/docs/deployment/tenancy-modes#several-companies-in-one-deployment).
+</Callout>
+
+## The example
+
+The whole page builds one group:
+
+| Unit | Kind | Who is in it |
+|:--|:--|:--|
+| **Group** | Division | nobody yet |
+| ├ **East** | Company | |
+| │ └ East Sales | Department | Ann and Ben, sales |
+| ├ **South** | Company | Sam, sales; Mia, sales manager |
+| └ Head Office Finance | Department | Finn, finance |
+
+Ann looks after the customer **Acme**, so Acme belongs to East. South sells to Acme
+too. When you are done, this is what everybody can do:
+
+| Person | Customer Acme | Acme's contacts | East's quotes | South's quotes |
+|:--|:--|:--|:--|:--|
+| Ann, Ben (sales, East) | read, edit | read, edit | read; edit their own | not seen |
+| Sam (sales, South) | read | read | not seen | read; edit his own |
+| Mia (sales manager, South) | read | read | not seen | read, edit, delete |
+| Finn (finance, head office) | read | read | read | read |
+
+## 1. Draw the tree
+
+**Setup → Users & Organization → Business Units.** One tree, with one unit at the top
+that stands for the group:
+
+- **Each legal entity is a unit of kind Company** below the top unit.
+- **The top unit is not a company of its own.** As soon as a company is below it, it
+  stands for the whole group. No new record is given to it, and it is not counted as a
+  company.
+- **A head office that signs contracts** is one more Company below the top unit,
+  beside the others. Its people then have a company, and so do its contracts.
+- **An office that is no legal entity** is a Department, inside the company it works
+  for, or directly below the top unit if it works for all of them.
+
+How units are created and moved, and which of them count as companies, is in
+[Step 1 of the Administrator Guide](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units).
+If you already have one company with records in it, read
+[From one company to several](#5-from-one-company-to-several) before you add a unit:
+the order matters.
+
+The platform marks each new record that has an owner with the company it belongs to:
+the company of the record it is made from or stands under, else that of its owner's
+primary unit. From the second company on you see it on the record as
+**Owning Company**
+([all the rules](/docs/data-modeling/objects#the-company-a-record-belongs-to)).
+
+## 2. Say who sees what: "Own company"
+
+"Own company" is an answer you can choose in three places. They say different things
+about different people:
+
+| | Default of an object | Record scope of a permission set | Option of a sharing rule |
+|:--|:--|:--|:--|
+| Where | **Access & Sharing → Access Overview**, **Change** on the object | **Access & Sharing → Permission Sets**, **Adjust** or **Edit**, tab **Object permissions** | **Access & Sharing → Sharing Rules**, **Only within the record's company** |
+| For whom | everybody whose permission sets let them use the object | the holders of the set | the holders of one position |
+| Which companies | those of the units the person is a **member** of | those of the unit the **position is held in** | those of the unit the **position is held in** |
+| In a head-office department | no company | no company | no company |
+| At the group's top unit | every company | every company, and the records that have none | every company, and the records that have none |
+
+So membership decides the first and the position decides the other two. Mia is a
+member of South. If she also held a position in East, she would get there what the
+position's sets give, and still not what East's own people see by default. A position
+held without a unit counts in the units the person is a member of. The option of the
+sharing rule appears once there is a second company.
+
+**Set the default for the staff.** In **Access Overview**, choose **Change** on an
+object and answer the two questions:
+
+| Object | Who can see | Who can edit | What it does |
+|:--|:--|:--|:--|
+| Customers | Everyone | Own company | The group reads Acme, East's people change it |
+| Contacts | follows the customer | follows the customer | Whoever reads the customer reads its contacts |
+| Quotes | Own company | Only the owner | East's people read East's quotes, each edits their own |
+
+If colleagues of one company should not see each other's quotes, choose **Only the
+owner** for both. "Edit" is about changing a record. Deleting it and giving it to
+another owner stay with the owner and with those a permission set allows it
+([details](/docs/permissions/sharing-rules#own-company)).
+
+**Give managers Own company.** Open the sales managers' permission set, choose **Adjust**
+(a set of your own: **Edit**), and on Quotes switch off **View all** and **Modify all**.
+**Modify all** also gave Edit, Delete and Transfer, so now tick what the managers still
+need: for Mia **Read**, **Edit** and **Delete**, and **Transfer** if she gives quotes to
+another owner. Records without an owner can then no longer be changed by them, not even
+while there is one company. Then set **Record scope (view)** and **Record scope (change)**
+to **Own company**. On **Positions → Sales manager → Members**, add Mia with the
+department **South**. She now works with every quote of South, whoever owns it, and with
+none of East's. From the second company on, the line under her department reads "Covers
+South". One set serves the managers of all companies: only the unit differs.
+
+**Give the head office the whole group.** A head-office department is in no company, so
+**Own company** gives Finn nothing while his position is held there. There are two ways:
+
+- a set of its own for head-office finance with **Record scope (view)** on **Whole
+  organization**, as in the example; or
+- the same set as in the companies, with **Own company**, held at the top unit
+  **Group**. There it covers every company.
+
+The rules of the scope are in
+[One company of a group](/docs/permissions/permission-sets#one-company-of-a-group).
+
+**Accounts in no unit get nothing from "Own company".** That is so for an account an
+integration or an AI assistant signs in with. Make it a member of the unit whose
+records it needs, or give it a set whose scope says what it may reach. An assistant that
+acts for a person has that person's companies. External
+members get nothing from an object's default of "Own company" either.
+
+## 3. Share customers
+
+**All customers.** Set the object to **Everyone** / **Own company**, as above. Sam reads
+Acme and its contacts, cannot change them, and cannot add a contact to Acme either. The
+quotes he writes for Acme belong to South, where the app says which document a quote is
+made from ([For authors](#10-for-the-people-who-build-the-app)).
+
+**Only some customers.** Leave the object at **Own company** for seeing, and add one
+sharing rule for the customers the group has in common. In **Access & Sharing →
+Sharing Rules**, choose **New**:
+
+- the object Customer, and a criteria that picks the shared ones, for example a
+  checkbox "Shared in the group" where the object has one;
+- **Recipient Type** *Business unit and subordinates*, **Recipient** *Group*;
+- **Access Level** *Read*.
+
+Sam then reads the shared customers and none of East's others. He can write a quote only
+for a customer he can read.
+
+Whoever reads a customer also reads every object that follows it. **Access Overview**
+says which do ("Follows …") beside the object. Look at this list before you share: a
+quote or a contract that follows the customer is read by every company that reads the
+customer. That is the app's declaration and not a setting, see
+[For authors](#10-for-the-people-who-build-the-app).
+
+## 4. Approvals
+
+An approval step that asks a **position** asks by the record's company. With the step
+"Sales manager":
+
+1. a quote of South goes to the sales managers held in South;
+2. if there is none, to those held in the next company above, where companies are
+   nested;
+3. then to those held at the top of the group or in a head-office department;
+4. and if there is nobody at all, to the administrators, unless the step says
+   otherwise.
+
+So a manager of one company is not asked about a quote of the other. Before you go
+live, check that each position a step asks for has a holder in each company, or one at
+the top. A holder without a unit, who is in no unit either, is never asked. The full
+rules, also for requests that are waiting while the second company is added, are in
+[A position in an organization with several companies](/docs/automation/approvals#position-approvers-by-company).
+
+## 5. From one company to several
+
+You have worked with one company, East, and now South joins. While there is one company,
+"Own company" means everybody. **It starts to count at the moment the second company is
+saved, for the whole organization at once and without a preview.** So prepare the rest
+first, and do steps 4 and 5 below outside working hours.
+
+**Step 1. Put the group above the old company.** In **Business Units**, choose **New**:
+the name Group, the kind **Division**, no parent. Then **Edit** East and choose Group as
+its **Parent Business Unit**. Nothing changes for anybody yet.
+
+- Do not create South directly below East. East would then stand for the group, and
+  its records would belong to the group and be open to every company.
+- Choose Division and not Company for the new top. As long as East is not below it, a
+  second unit of kind Company counts as a second company: without a licence it is
+  refused, and with one the companies start to count before you are ready.
+
+**Step 2. Put people into their units.** East's people into East or its departments.
+South's people into a new unit South below Group, for now of the kind **Department**.
+The unit marked **Primary Assignment** decides which company a person's records belong
+to, so somebody who moves from East to South needs South there. Take them out of East as
+well: a member of both companies sees both. Assign the positions with their units now,
+too ([memberships](/docs/permissions/administrator-guide#one-primary-unit-per-person)).
+
+Now make the settings of section 2 that **close** something: the managers' sets from
+**View all** to **Own company**, objects from **Everyone** to **Own company**. Switching
+off **Modify all** takes Edit, Delete and Transfer with it at once, see
+[section 2](#2-say-who-sees-what-own-company). Apart from that, they change nothing while
+there is one company. Settings that **open** something, such as quotes from **Only the owner** to
+**Own company**, wait until after step 5, because until then they show the records to
+everybody.
+
+**Step 3. Mark the old records.** Records entered before East was a company, or before the
+platform wrote companies, have none. Somebody with a shell on the server runs:
+
+```bash
+os migrate owning-companies            # only counts
+os migrate owning-companies --apply    # writes
+```
+
+The first run lists how many records East would get and how many "cannot be decided".
+Those are the records of South's people, who are in no company yet, and of owners in no
+unit. An old record of South's people that stands under a record of East, such as a quote
+for Acme, goes to East in this run where the app names no source document. The company is
+worked out from where the owner is **today**. Read the counts before you run it with
+`--apply`: the script fills only what is empty and never replaces a company, so running it
+again corrects nothing ([details](/docs/deployment/cli#os-migrate-owning-companies)). A
+record that got the wrong company is changed with **Move to Another Company** in its `⋯`
+menu, by somebody with the transfer right who reaches both companies, such as an
+administrator.
+
+**Step 4. Make South a company.** Outside working hours: **Edit** South, the kind
+**Company**, save. This is the step that needs the
+[Enterprise licence](#9-which-edition); without it the save is refused and nothing
+changes. No dialog asks anything, and everything you set to "Own company" counts from now
+on.
+
+**Step 5. Run the script once more**, with `--apply`. South's people have a company now,
+so their old records get it. Records they entered while they belonged to East already name
+East, and the script leaves them there. Move those with **Move to Another Company**.
+Between step 4 and this one, a record without a company is not reached through "Own
+company", except by a position held at the top of the group. Its owner, the people it is
+shared with and those with the scope **Whole organization** still see it, but Mia sees
+none of South's old quotes until the script has run.
+
+Records of head-office people and of people who have left have no company after both runs,
+and East's manager no longer sees them from step 4 on. They stay so until an administrator
+gives each one a company with **Move to Another Company**.
+
+Then make the settings that open something. On each sharing rule for a position, decide on
+**Only within the record's company**, which is offered from now on: without it the rule
+gives a record to the holders in every company. Check the rest as in the next section.
+
+**Later changes ask first.** With several companies, a change of the tree that puts people
+into another company opens a dialog: it counts the records they own in the old one and
+moves those you tick
+([what it asks](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units)).
+A new company is then created directly as a Company below Group. Putting a person into it
+moves none of their old records: move those that belong there with **Move to Another
+Company**.
+
+## 6. Check before you go live
+
+**Nothing refuses a setting that lets one company see another's records.** Go through
+this list once, and again after you install or upgrade an app:
+
+| Look at | Because | Where |
+|:--|:--|:--|
+| Permission sets with **View all**, **Modify all** or **Whole organization** | They reach every company. A manager's set that came with an app may be one of them | **Permission Sets**: the object's row in each set |
+| Objects that **Everyone** sees | Every company reads them, and what follows them | **Access Overview** |
+| Sharing rules for a position, a team or the top of the tree | They give a record to all their recipients, in every company | **Sharing Rules**: switch on **Only within the record's company** for a position |
+| Queues with a **Position** as member | Every holder is in the queue, in every company, and sees what waits in it | **Routing & Approvals → Queue Members**: add the company as **Business unit and subordinates** instead, a queue for each company. **Business unit** alone takes only the direct members and leaves out the people of its departments |
+| Managers whose reports are in another company | **Own and reports** follows the reporting line, not the company | the **Manager** on the person's record |
+| People in units of two companies | They have both | the person's **Business Units** tab |
+| **Manage recycle bin** on an object | The bin shows the deleted records of all companies with their values | **Permission Sets** |
+| **View All Audit Log** | Its holder reads the changes to every company's records | **Permission Sets**, tab **System functions** |
+| Read access to automation runs | A run keeps values of the records it touched, of every company. Give it only to people who may see the data of all companies. No set the platform ships to ordinary members has it | **Permission Sets**, the row of the object Automation Run |
+| Webhooks | They send the changes of all companies to one address, unless the field **Company** names one | **Integrations & Developer → Webhooks** |
+
+Then test with real people, one of each kind. For the example that is Ann, Sam, Mia and
+Finn. Open **Access Overview → Check if someone can access** and ask for one quote of
+each company, or [impersonate them](/docs/permissions/administrator-guide#step-4--verify)
+and open the lists. The table at the top of this page is what you should read back.
+[Explain](/docs/permissions/explain) names the company of the record and what let the
+person in.
+
+## 7. What will surprise people
+
+All of this follows from the rules above, and people will still ask:
+
+- **The owner of a customer keeps editing it after it moved to another company.** Give it
+  to an owner in the new company as well.
+- **The contacts of a moved customer still show the old company**, unless you ticked them
+  in the dialog. Who may read and change them follows the customer all the same.
+- **Somebody lent to another company, or a member of two, creates records for the company of
+  their primary unit**, unless they choose the other one or make the record from
+  one of its documents.
+- **A record handed to somebody in another company stays with the first company.** The new
+  owner has it, and the new owner's own manager does not see it.
+- **A lead that nobody has taken from a queue** is read but not changed by the company's
+  manager and by a manager at the top of the group: a record scope changes only records
+  that have an owner. Where the object says **Own company** may edit, colleagues change
+  such a record too.
+- **Rights add up over positions.** With the export right from East, a manager at East who
+  only assists at South can export what the position at South lets them read.
+- **A number that is unique in the whole organization** is refused when a record the person
+  cannot see has it. The answer names the field and no record. Ask for
+  [a number that each company counts for itself](#10-for-the-people-who-build-the-app).
+- **A task on a shared customer** is read by everybody who reads the customer, in every
+  company.
+- **A division or an office below a company belongs to that company**, and its manager
+  covers it.
+
+## 8. What cannot be done
+
+Know these before you promise them to a company:
+
+- **Objects without an owner do not go by company.** Records of a catalogue, a warehouse
+  or a device that belongs to nobody name no company, so "Own company" is not offered on
+  them.
+- **The recycle bin, the audit log and the log of automation runs** cannot be limited to
+  one company. A webhook can be, but not one that sends bulk changes
+  ([details](/docs/automation/webhooks#a-webhook-for-one-company)).
+- **A total on a shared customer** cannot be one company's. A field such as "total of all
+  quotes" is one number for everybody who reads the customer, and it adds up all
+  companies. Use a report on the quotes: it counts what its reader may see, and can be
+  grouped by **Owning Company**.
+- **Single fields** of a record cannot be shown to one company only. Whoever reads the
+  record reads the fields their permission sets allow, in every company.
+- **A full administrator of one company only** does not exist. Let somebody manage the
+  positions of one company's people with
+  [Delegated Administration](/docs/permissions/delegated-administration).
+- **The right to act for an approver, to manage sharing rules or to set up webhooks** cannot
+  be limited to one company. One webhook can be, the right to set one up cannot.
+- **Flows that run as the system** do not go by company: they reach the records of all of
+  them, whoever started them.
+- **Kept apart whatever the permissions say** is not what companies in one organization
+  give. That takes
+  [separate organizations](/docs/deployment/tenancy-modes#several-companies-in-one-deployment),
+  which do not have customers, reports and approvals in common as described here.
+
+## 9. Which edition
+
+Everything on this page is in the community edition, with one company in the
+organization: the record scopes, the defaults with "Own company", the option on sharing
+rules, the approvals and the script. **The Enterprise licence starts at the second
+company.** Without it, the save that would add one is refused with "This edition allows
+one company in an organization."
+
+When a licence ends, nobody's access changes. The companies you have stay and can be
+renamed, moved, switched off and deleted. Only adding another is refused.
+
+**When only one company is left, "Own company" means everybody again, at once**, and no
+dialog warns of it: with South changed back to a department, Sam reads East's quotes. A
+company that is only switched off still counts.
+
+## 10. For the people who build the app
+
+An administrator can only set apart what the app allows. In an app for a group:
+
+- **A manager's permission set takes the scope `company`, not `viewAllRecords`.** With one
+  company it reaches the whole organization, so it costs a customer without a group
+  nothing ([details](/docs/permissions/permission-sets#one-company-of-a-group)).
+- **A document that must be apart by company is not `controlled_by_parent`.** A detail that
+  follows a shared customer is read by everybody who reads the customer, and takes no
+  default and no scope of its own. Give the quote a `sharingModel` of its own; it can keep
+  its `masterDetail` field.
+- **It names its source document**, with `owningCompany: { inheritFrom: ['opportunity'] }`.
+  Without that, a quote that has the customer as its master gets the customer's company,
+  and Sam's quote for Acme would belong to East
+  ([source documents](/docs/data-modeling/objects#source-documents)).
+- **A number that each company counts for itself** is
+  [`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company).
+- **No total over several companies on a shared record**, see
+  [What cannot be done](#8-what-cannot-be-done).
+
+## See also
+
+- [Administrator Guide](/docs/permissions/administrator-guide): units, people, positions, and what happens when the tree changes
+- [Sharing Rules](/docs/permissions/sharing-rules#own-company) and [Permission Sets](/docs/permissions/permission-sets#one-company-of-a-group): the rules of "Own company" in full
+- [Adjusting an installed app's access](/docs/permissions/adjusting-installed-apps): how your changes to an app's sets are kept
+- [Tenancy modes](/docs/deployment/tenancy-modes): one organization, or one for each company

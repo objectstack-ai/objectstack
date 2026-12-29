@@ -585,6 +585,7 @@ export class SequenceSemanticsFacet {
     }
     // [#43139] An external table may store an empty key, which no id reaches again.
     dropEmptyKey(this, object, toUpsert);
+    const keyed = toUpsert.id !== undefined;
     if (toUpsert.id === undefined) {
       // [#43023] In the form the key column holds, as in `create`. Not on SQL
       // Server, where knex refuses the conflict clause of every upsert (#43049):
@@ -594,10 +595,11 @@ export class SequenceSemanticsFacet {
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, [toUpsert], options);
 
-    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, [toUpsert], options);
     this.auditMissingTenant(object, 'upsert', options);
     this.injectTenantOnInsert(object, toUpsert, options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    // [#46598] Not the key made just above for SQL Server, which is never sent.
+    await assertExactRowKeys(this, object, [keyed || !this.isMssql ? toUpsert : { ...toUpsert, id: undefined }], options, 'insertOne');
 
     // The conflict target as the statement names it: each key's
     // `external.columnMap` remote column on a federated object, the field

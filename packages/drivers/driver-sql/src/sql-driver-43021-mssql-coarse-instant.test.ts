@@ -104,16 +104,18 @@ describe('[#43021] the bounds of an instant filter, by the type SQL Server repor
     }
   });
 
-  it('the catalog is asked once per table, only for a filter that names an instant, and again after a failure', async () => {
+  it('the catalog is asked once per table, not for a filter that has nothing to ask it, and again after a failure', async () => {
     const driver = new RecordingDriver(new Error('catalog unreachable'));
     await driver.find('evt', { object: 'evt' } as QueryAST, BYPASS);
-    await driver.filter({ id: '42', kind: { $in: ['a', null] } });
+    // [#46598] Any other text or number asks whether its column is a uuid.
+    await driver.filter({ id: '6f9619ff-8b86-4011-b42d-00c04fc964ff', kind: { $in: [null] } });
     expect(driver.catalogReads()).toBe(0);
     await driver.filter({ at: AT });
     driver.type = 'datetime';
     expect(await driver.filter({ at: AT })).toEqual(['([AT] >= @p0 and [AT] < @p1)', AT, `${S}0.007Z`]);
     await driver.filter({ at: { $gt: AT } });
-    expect(driver.catalogReads()).toBe(2);
+    // Twice while it does not answer: this reading, and the one of the key columns ([#46598]).
+    expect(driver.catalogReads()).toBe(3);
   });
 
   it('a scope composed into the filter compiles against its own table, whose columns are read too', async () => {

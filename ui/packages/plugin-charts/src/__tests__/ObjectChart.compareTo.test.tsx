@@ -230,6 +230,17 @@ describe('ObjectChart — the window and the values of the earlier period', () =
     expect(lastSchema.series[1].label).toBe('vs previous year');
   });
 
+  it('a $gt with a bare day on a datetime field compares with the days just before (objectstack#46033)', async () => {
+    const src = {
+      getObjectSchema: vi.fn(async () => ({ name: 'deal', fields: { stage: { type: 'text' }, close_date: { type: 'datetime' } } })),
+      aggregate: vi.fn(async (_object: string, q: any) => [{ stage: 'won', amount: q.filter.close_date.$gt === '2026-03-01' ? 120 : 100 }]),
+    };
+    chart({ close_date: { $gt: '2026-03-01', $lte: '2026-03-31' } }, 'sum', src);
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toContainEqual({ $gt: '2026-02-01', $lte: '2026-02-28' });
+    expect(lastSchema.series[1].label).toBe('vs previous month');
+  });
+
   it('draws no comparison when the filter closes no window', async () => {
     const src = { aggregate: vi.fn(async () => [{ stage: 'won', amount: 120 }]) };
     chart({ close_date: { $gte: '{current_year_start}' } }, 'sum', src);
@@ -247,5 +258,53 @@ describe('ObjectChart — the window and the values of the earlier period', () =
     chart(PICKED, 'avg', src);
     await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
     expect(lastSchema.data.map((r: any) => r.amount__comparison ?? 'none')).toEqual([100, 'none']);
+  });
+});
+
+// objectstack#46033 — grouped by the compared date, no group of the two periods has the other's key.
+describe('ObjectChart — grouped by the compared date', () => {
+  const FROM = '2026-03-01';
+  const rowsOf = async (granularity: string, current: Array<[string | null, number]>, earlier: Array<[string | null, number]>, groupBy?: unknown) => {
+    const answer = (rows: Array<[string | null, number]>) => rows.map(([close_date, count]) => ({ close_date, count }));
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => answer(JSON.stringify(q).includes(FROM) ? current : earlier)),
+    };
+    render(
+      <ObjectChart
+        schema={{
+          type: 'object-chart', objectName: 'deal', chartType: 'line',
+          aggregate: { function: 'count', groupBy: groupBy ?? { field: 'close_date', dateGranularity: granularity } },
+          filter: { close_date: { $gte: FROM, $lte: '2026-03-31' } },
+          compareTo: { kind: 'previousPeriod' },
+        } as any}
+        dataSource={src}
+      />,
+    );
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    return lastSchema.data.map((row: any) => [row.close_date, row.count, row.count__comparison]);
+  };
+
+  it('February stands beside March', async () => {
+    expect(await rowsOf('month', [['2026-03', 5]], [['2026-02', 3]])).toEqual([['2026-03', 5, 3]]);
+  });
+
+  it('by day, each day stands beside the same day of February, and a day only February has stands in its place', async () => {
+    expect(await rowsOf('day',
+      [[null, 9], ['2026-03-01', 1], ['2026-03-05', 5], ['2026-03-31', 31]],
+      [[null, 8], ['2026-02-01', 10], ['2026-02-03', 30], ['2026-02-28', 28]],
+    )).toEqual([
+      ['(None)', 9, 8],
+      ['2026-03-01', 1, 10],
+      ['2026-03-03', undefined, 30],
+      ['2026-03-05', 5, undefined],
+      ['2026-03-28', undefined, 28],
+      ['2026-03-31', 31, undefined],
+    ]);
+  });
+
+  it('CONTROL: grouped by the date itself, without day, week or month, the groups keep their own keys', async () => {
+    expect(await rowsOf('month', [['2026-03', 5]], [['2026-02', 3]], 'close_date')).toEqual([
+      ['2026-03', 5, undefined], ['2026-02', undefined, 3],
+    ]);
   });
 });

@@ -18,7 +18,7 @@
  *
  * The version is a hash of what decides the rule's grants: its object,
  * criteria, recipient, access level (normalised), whether it is active and,
- * for a criteria that names a day, how that day is read
+ * for a criteria that names a day or a record's id, how that is read
  * ({@link declaredRuleVersion}). It also says when the rule's grants name a
  * business unit. It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
@@ -136,6 +136,16 @@ export function canonicalHash(value: unknown): string {
 const DAY_READING = 'organization';
 
 /**
+ * How a criteria that names records by their id is read. Part of
+ * {@link declaredRuleVersion} for such a rule where its grants name people;
+ * ⛔ change it only when the reading changes.
+ */
+const ID_READING = 'as-written';
+
+const namesRecordsById = (criteria: unknown): boolean =>
+  criteria !== null && typeof criteria === 'object' && Object.prototype.hasOwnProperty.call(criteria, 'id');
+
+/**
  * The version of a declared rule: a hash of every part of the declaration
  * that decides which grants it materialises. The name is the marker's key, so
  * it is not hashed; a label or a description decides nothing, so editing one
@@ -144,7 +154,8 @@ const DAY_READING = 'organization';
  *
  * A criteria that names a day also hashes how that day is read
  * ({@link DAY_READING}): the grants such a rule holds from before the reading
- * changed are owed one pass, and no other rule's version moves.
+ * changed are owed one pass, and no other rule's version moves. So does one that
+ * names records by their id ({@link ID_READING}).
  *
  * [ADR-0170 D7] `unitRows`: the rule's grants are stored as rows that name its unit
  * (`SharingRuleService.storesUnitRows`). The version then says so, and is one that a
@@ -152,6 +163,25 @@ const DAY_READING = 'organization';
  * the rule and builds its own grants, and so does this one the other way round.
  */
 export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
+  return versionHash(rule, {
+    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
+    ...(!unitRows && namesRecordsById(rule.criteria) ? { id: ID_READING } : {}),
+    ...(unitRows ? { rows: 'unit' } : {}),
+  });
+}
+
+/**
+ * The versions {@link declaredRuleVersion} has recorded for `rule` where its grants
+ * name people: the one of this release, of one from before {@link ID_READING}, and
+ * of one from before {@link DAY_READING} as well. A version with the `rows` part
+ * says that the grants name a unit, and is not among them.
+ */
+export function personRowVersions(rule: DeclaredSharingRule): ReadonlySet<string> {
+  const day: Record<string, string> = criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {};
+  return new Set([declaredRuleVersion(rule), versionHash(rule, day), versionHash(rule, {})]);
+}
+
+function versionHash(rule: DeclaredSharingRule, readings: Record<string, string>): string {
   return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
@@ -161,8 +191,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false)
     ...(rule.expandAs ? { expandAs: rule.expandAs } : {}),
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
-    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
-    ...(unitRows ? { rows: 'unit' } : {}),
+    ...readings,
     ...(rule.withinRecordCompany ? { withinRecordCompany: true } : {}),
   });
 }

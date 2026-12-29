@@ -305,7 +305,16 @@ describe('move-in into the organization customization package: the type gate bef
         const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
         expect(answer.outcome).toBe('refused');
         expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
-        expect(answer.refused[0].error).toMatch(/takes positions, permission sets, views and object extensions only/);
+        expect(answer.refused[0].error).toMatch(/takes positions, permission sets, views, object extensions and translations of Users and Organizations only/);
+        expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+        expect(host.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it.each([['no body', null], ['a body that does not parse', '{']])('a loose flow with %s is judged by its type: refused, and the position beside it stays loose', async (_what, metadata) => {
+        const { host } = orgHost([{ ...flowRow('f1'), metadata }, positionRow('rep')]);
+        const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
+        expect(answer.outcome).toBe('refused');
+        expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
         expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
         expect(host.saveMetaItem).not.toHaveBeenCalled();
     });
@@ -315,6 +324,17 @@ describe('move-in into the organization customization package: the type gate bef
         const answer = await moveInto(host, [{ type: 'view', name: 'loose_users' }]);
         expect(answer.outcome).toBe('moved');
         expect(host.saveMetaItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'view', name: 'loose_users', packageId: ORG }));
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] a loose translation moves in when it names Users and Organizations alone, the draft beside it too', async () => {
+        const zh = { name: 'zh_cn', locale: 'zh-CN', objects: { sys_user: { label: '同事' } } };
+        const { host } = orgHost([storedRow('translation', zh)]);
+        expect((await moveInto(host, [{ type: 'translation', name: 'zh_cn' }])).outcome).toBe('moved');
+        const wider = orgHost([storedRow('translation', zh), storedRow('translation', { ...zh, apps: { crm: {} } }, { state: 'draft' })]);
+        const refused = await moveInto(wider.host, [{ type: 'translation', name: 'zh_cn' }]);
+        expect(refused.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['translation/zh_cn:WRITABLE_PACKAGE_REQUIRED']);
+        expect(refused.refused[0].error).toContain('This one also carries `apps`');
+        expect(wider.host.facade.deleteMetaItem).not.toHaveBeenCalled();
     });
 
     it('a loose position moves in', async () => {

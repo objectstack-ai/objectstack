@@ -64,7 +64,7 @@
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
-import { reportError } from './after-commit-repeat.js';
+import { reportError, runAfterCommit, type AfterCommitEngine } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 /** One run of a pass. */
@@ -215,7 +215,7 @@ export async function runRulePass<T extends PassCounts>(
     }
   };
   if (typeof seams.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
-    await seams.engine.runAwaitedAfterOpenUnitsCommit(confirm);
+    await runAfterCommit(seams.engine as AfterCommitEngine, confirm);
   } else {
     await confirm();
   }

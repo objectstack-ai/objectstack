@@ -235,10 +235,16 @@ describe('subflow node executor', () => {
 
     const result = await engine.execute('parent_flow');
     expect(result.status).toBe('paused');
-    expect(result.screen).toEqual(screen); // nested screen surfaces on the parent result
-
+    // The nested screen surfaces on the parent result, with the id the child's
+    // own pause gave this showing of it: the one an answer to the parent is judged by.
+    expect(result.screen).toEqual({ ...screen, visitId: expect.any(String) });
     const parentRunId = result.runId!;
-    const final = await engine.resume(parentRunId, { variables: { new_val: 'typed-in' } });
+    const { visitId } = result.screen!;
+    expect(await engine.getSuspendedScreen(suspendedByFlow('paused_child')!.runId)).toEqual({ ...screen, visitId });
+    expect(await engine.resume(parentRunId, { variables: { new_val: 'late' }, screenVisitId: 'another-showing' }))
+      .toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+
+    const final = await engine.resume(parentRunId, { variables: { new_val: 'typed-in' }, screenVisitId: visitId });
 
     expect(final.success).toBe(true);
     expect(final.status).toBeUndefined();
@@ -259,16 +265,19 @@ describe('subflow node executor', () => {
 
     const r1 = await engine.execute('parent_flow');
     expect(r1.status).toBe('paused');
-    expect(r1.screen).toEqual(s1);
+    expect(r1.screen).toEqual({ ...s1, visitId: expect.any(String) });
     const parentRunId = r1.runId!;
 
-    const r2 = await engine.resume(parentRunId, { variables: { new_val: 'v1' } });
+    const r2 = await engine.resume(parentRunId, { variables: { new_val: 'v1' }, screenVisitId: r1.screen!.visitId });
     expect(r2.status).toBe('paused');
     expect(r2.runId).toBe(parentRunId); // UI keeps one stable run id
-    expect(r2.screen).toEqual(s2); // next wizard screen
-    expect(await engine.getSuspendedScreen(parentRunId)).toEqual(s2); // refresh-safe re-fetch
+    expect(r2.screen).toEqual({ ...s2, visitId: expect.any(String) }); // next wizard screen
+    expect(r2.screen!.visitId).not.toBe(r1.screen!.visitId); // a showing of its own
+    expect(await engine.getSuspendedScreen(parentRunId)).toEqual(r2.screen); // refresh-safe re-fetch
+    expect(await engine.resume(parentRunId, { variables: { other: 'late' }, screenVisitId: r1.screen!.visitId }))
+      .toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
 
-    const r3 = await engine.resume(parentRunId, { variables: { other: 'x' } });
+    const r3 = await engine.resume(parentRunId, { variables: { other: 'x' }, screenVisitId: r2.screen!.visitId });
     expect(r3.success).toBe(true);
     expect(r3.status).toBeUndefined();
     expect(captured).toEqual([{ result: 'v1' }]);

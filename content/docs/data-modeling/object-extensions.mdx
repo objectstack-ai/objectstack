@@ -590,9 +590,21 @@ In Studio, open **Organization customization**, then **Objects**. The list holds
 Organizations. Open one: it is the page of [an installed package's
 object](#customizing-an-installed-packages-object), with the same **Add field**, the same validation
 rules and the same labels to change. The field layout, the actions and the default visibility
-are read-only there. A new label is saved as the field's own text, whatever language it is typed in.
-People who use the deployment's source language see it; in any other language the platform
-translates, people keep seeing the shipped translation.
+are read-only there. A new label of a shipped field is [saved for the language it is typed in](/docs/ui/translations),
+as on an installed app's object. Typed in a language other than the deployment's source language, it is that language's
+translation, kept in the same package, and every other language keeps what it had. Typed in the source language it is the
+field's own text, unless the box was showing a translation in that language: the edit is then that translation. The
+label of a field you added is its own text, whatever language it is typed in.
+
+Over the API, such a name is a `translation` item in the package. It may name `sys_user` and
+`sys_organization` and nothing else, the object's own name and its options included; any other key is refused
+`422 WRITABLE_PACKAGE_REQUIRED`:
+
+```bash
+curl -X PUT "$URL/api/v1/meta/translation/sys_user_fields_zh_cn?package=com.objectstack.organization-customization" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "sys_user_fields_zh_cn", "locale": "zh-CN", "objects": { "sys_user": { "fields": { "name": { "label": "姓名" } } } } }'
+```
 
 A published field is not put on a list by itself. On **Setup → Users**, add it under
 **View settings → Add column**, and save the view to share it.
@@ -639,7 +651,10 @@ A set marked `isDefault: true` does nothing until an administrator accepts it un
 the fields as columns.
 
 The package's export carries the fields to another environment, with the permission sets and
-views that name them.
+views that name them and the translations of the two objects. An install writes those translations
+under the names Studio gives a rename (`sys_user_fields_zh_cn`), each saved whole over the item held under
+that name; the answer lists each text this takes away in `replacedTexts`. A text held in an item with a later
+name, such as `zh_cn`, [still wins](/docs/ui/translations) over the file's.
 
 ### Fields on Users and Organizations
 

@@ -554,6 +554,7 @@
     "resolveInstallModes (function)",
     "resolveLockState (function)",
     "restoreWithheldPackageValues (function)",
+    "strayOrganizationTranslationKeys (function)",
     "stripReadDecorations (function)",
     "unmanagedInstallValueCarries (function)",
     "validateNamespaceNotAddressLiteral (function)",

@@ -17,6 +17,7 @@ import {
   isOrganizationCustomizationMetadataType,
   isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
+  strayOrganizationTranslationKeys,
 } from './organization-customization-package';
 import * as kernel from './index';
 import {
@@ -76,13 +77,13 @@ describe('organization customization package — identity (merge question 17)', 
 });
 
 describe('organization customization package — the types it takes (merge question 18)', () => {
-  it('takes positions, permission sets, views and object extensions, and no other type', () => {
-    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission', 'view', 'object_extension']);
+  it('takes positions, permission sets, views, object extensions and translations, and no other type', () => {
+    expect([...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]).toEqual(['position', 'permission', 'view', 'object_extension', 'translation']);
     expect(Object.isFrozen(ORGANIZATION_CUSTOMIZATION_METADATA_TYPES)).toBe(true);
   });
 
-  it('each type is registered and runtime-creatable; a position and a permission set are security-catalog types, a view is an ordinary one, an extension extends', () => {
-    const basis = { position: 'adr_0146_d6_security_catalog', permission: 'adr_0146_d6_security_catalog', view: 'adr_0146_d2_listed', object_extension: 'adr_0146_d10_extended' };
+  it('each type is registered and runtime-creatable; a position and a permission set are security-catalog types, a view and a translation are ordinary ones, an extension extends', () => {
+    const basis = { position: 'adr_0146_d6_security_catalog', permission: 'adr_0146_d6_security_catalog', view: 'adr_0146_d2_listed', object_extension: 'adr_0146_d10_extended', translation: 'adr_0146_d2_listed' };
     for (const type of ORGANIZATION_CUSTOMIZATION_METADATA_TYPES) {
       const row = DEFAULT_METADATA_TYPE_REGISTRY.find((entry) => entry.type === type);
       expect(row, type).toBeDefined();
@@ -101,6 +102,8 @@ describe('organization customization package — the types it takes (merge quest
     ['view', true],
     ['views', false],
     ['object_extension', true],
+    ['translation', true],
+    ['translations', false],
     ['picklist_extension', false],
     ['report', false],
     ['dataset', false],
@@ -119,11 +122,28 @@ describe('organization customization package — the types it takes (merge quest
     ['permission', true],
     ['view', false],
     ['object_extension', false],
+    ['translation', false],
     ['dashboard', false],
     [undefined, false],
     [42, false],
   ])('[merge question 25] isOrganizationCustomizationNamedFirst(%s) is %s', (type, expected) => {
     expect(isOrganizationCustomizationNamedFirst(type)).toBe(expected);
+  });
+
+  it.each([
+    ['both objects, with the item\'s own keys and what the platform stamps', {
+      name: 'x', label: 'X', locale: 'zh-CN', overrides: {}, _packageId: 'p', _lock: 'none',
+      objects: { sys_user: { label: '用户', fields: { name: { label: '姓名' } }, _views: {} }, sys_organization: { label: '组织' } },
+    }, []],
+    ['no objects at all', { locale: 'zh-CN' }, []],
+    ['another object', { locale: 'zh-CN', objects: { sys_user: {}, crm_lead: {}, sys_team: {} } }, ['objects.crm_lead', 'objects.sys_team']],
+    ['every other group', { apps: { crm: {} }, objects: { sys_user: {} }, messages: { a: 'b' }, pages: {} }, ['apps', 'messages', 'pages']],
+    ['a key no translation declares', { object: { sys_user: {} } }, ['object']],
+    ['a body that is no object', 'zh-CN', []],
+    ['no body', undefined, []],
+    ['`objects` of another shape, left to the schema', { objects: ['sys_user'] }, []],
+  ])('[ADR-0146 D3, 2026-12-29] strayOrganizationTranslationKeys: %s', (_what, body, expected) => {
+    expect(strayOrganizationTranslationKeys(body)).toEqual(expected);
   });
 
   it.each([

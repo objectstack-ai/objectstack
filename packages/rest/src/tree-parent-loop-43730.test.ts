@@ -109,7 +109,7 @@ describe('a tree parent the caller cannot read', () => {
   it.each(doors)('%s answers as for a parent that exists nowhere, and stores nothing', async (_door, send) => {
     const { call, parents } = await boot(['c']);
     const missing = await send(call, 'zz');
-    expect(JSON.stringify(missing.body)).toContain('no area record has id');
+    expect(JSON.stringify(missing.body)).toContain('no area record that you have permission to read has id');
     expect(answered(await send(call, 'c'), 'c')).toEqual(answered(missing, 'zz'));
     expect(await parents()).toEqual(BEFORE);
   });
