@@ -383,7 +383,7 @@ function filterFieldKeys(filter: unknown): string[] {
 }
 
 /** Every object the registry serves this stack with, by name. */
-export function objectViews(stack: AnyRec): Map<string, ObjectView> {
+function objectViews(stack: AnyRec): Map<string, ObjectView> {
   const byName = new Map<string, ObjectView>();
   for (const o of objectsAsServed(stack).objects) {
     if (nonBlank(o.name) && !byName.has(o.name)) byName.set(o.name, objectView(o as AnyRec & { name: string }));
@@ -392,7 +392,7 @@ export function objectViews(stack: AnyRec): Map<string, ObjectView> {
 }
 
 /** [#46116] What a computed field's `expression` names: fields of its own record, and fields one hop through a reference. */
-export interface ComputedReads {
+interface ComputedReads {
   /** Fields of the record itself; a reference read through is one of them. */
   own: string[];
   /** Reference field → the fields read on the record it points at. */
@@ -426,9 +426,9 @@ function computedReadsOf(def: AnyRec): ComputedReads | undefined {
 }
 
 /** Object name → computed field name → what its expression names. */
-export type ComputedIndex = Map<string, Map<string, ComputedReads>>;
+type ComputedIndex = Map<string, Map<string, ComputedReads>>;
 
-export function computedIndexOf(byName: Map<string, ObjectView>): ComputedIndex {
+function computedIndexOf(byName: Map<string, ObjectView>): ComputedIndex {
   const index: ComputedIndex = new Map();
   for (const obj of byName.values()) {
     for (const [name, def] of obj.fields) {
@@ -443,7 +443,7 @@ export function computedIndexOf(byName: Map<string, ObjectView>): ComputedIndex 
 }
 
 /** Object name → computed field name → why the set is not served it. */
-export type NotServed = Map<string, Map<string, string>>;
+type NotServed = Map<string, Map<string, string>>;
 
 /**
  * [#46116] The object a reference field of `object` points at, read from the
@@ -451,9 +451,9 @@ export type NotServed = Map<string, Map<string, string>>;
  * a field's target: a declared field, or a reference column the registry
  * injects (`owner_id`, `created_by`).
  */
-export type TargetOf = (object: string, ref: string) => string | undefined;
+type TargetOf = (object: string, ref: string) => string | undefined;
 
-export function targetReader(stack: AnyRec): TargetOf {
+function targetReader(stack: AnyRec): TargetOf {
   const graph = indexServedObjectGraph(stack);
   return (object, ref) => {
     const node = graph.get(object);
@@ -466,7 +466,7 @@ export function targetReader(stack: AnyRec): TargetOf {
  * computed from, each with its reason. The runtime's rule, read off the
  * metadata (see the docblock's "A computed source").
  */
-export function computedFieldsNotServed(
+function computedFieldsNotServed(
   set: AnyRec,
   byName: Map<string, ObjectView>,
   index: ComputedIndex,
@@ -527,7 +527,7 @@ export function computedFieldsNotServed(
 }
 
 /** [#46116] What narrows the rows of `obj` the set reads, in words, or `undefined` when it reads them all. */
-export function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined {
+function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined {
   const viewAll = holdsSuperuserBypass(set as { objects?: Record<string, unknown> }, obj.name, 'view');
   // A super-user read skips business row security only where the object's posture permits it.
   if (!(viewAll && postureSkipsRowSecurityForSuperuser(obj))) {
@@ -552,7 +552,7 @@ export function rowsNarrowedBy(set: AnyRec, obj: ObjectView): string | undefined
  * `formula` field is computed on each read, for its reader, and holds no copy:
  * it is not followed.
  */
-export function partlyReadLinkedSource(
+function partlyReadLinkedSource(
   set: AnyRec,
   child: ObjectView,
   field: string,
