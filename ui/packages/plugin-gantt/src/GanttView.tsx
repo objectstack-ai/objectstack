@@ -2512,6 +2512,9 @@ export function GanttView({
           index: i,
           label: m.label,
           color: m.color || 'hsl(var(--primary))',
+          // The theme's primary has its own ink, dark in the dark theme. A color
+          // the author named keeps white.
+          labelColor: m.color ? '#ffffff' : 'hsl(var(--primary-foreground))',
           left: Math.round(dateToX(date)),
           valid: !isNaN(date.getTime()) && date >= timelineRange.start && date <= timelineRange.end,
         };
@@ -3438,10 +3441,11 @@ export function GanttView({
     }
     // Custom vertical markers (sprint boundaries, deadlines…), with labels.
     // CSS vars don't resolve in a detached SVG, so the themed default
-    // (hsl(var(--primary))) falls back to a concrete indigo.
+    // (hsl(var(--primary))) falls back to the light theme's
+    // primary, which the white label is read on.
     const markerH = rows.length * rowHeight;
     resolvedMarkers.forEach((m) => {
-      const color = /var\(/.test(m.color) ? '#6366f1' : m.color;
+      const color = /var\(/.test(m.color) ? '#2563eb' : m.color;
       parts.push(`<line x1="${m.left.toFixed(1)}" y1="0" x2="${m.left.toFixed(1)}" y2="${markerH}" stroke="${esc(color)}" stroke-width="1.5"/>`);
       if (m.label) {
         const lw = m.label.length * 6 + 8;
@@ -4218,8 +4222,8 @@ export function GanttView({
                 >
                   {m.label && (
                     <div
-                      className="absolute -translate-x-1/2 left-0 text-[10px] font-semibold text-white rounded-sm px-1 py-0.5 whitespace-nowrap z-30"
-                      style={{ top: 2, backgroundColor: m.color }}
+                      className="absolute -translate-x-1/2 left-0 text-[10px] font-semibold rounded-sm px-1 py-0.5 whitespace-nowrap z-30"
+                      style={{ top: 2, backgroundColor: m.color, color: m.labelColor }}
                     >
                       {m.label}
                     </div>

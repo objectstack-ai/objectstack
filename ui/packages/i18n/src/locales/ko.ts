@@ -593,6 +593,8 @@ const ko = {
       selectField: "사용자 필드 선택",
       noUserFields: "이 객체에는 사용자 필드가 없습니다",
       fieldNotUserTyped: "{{name}} — 사용자 필드가 아닙니다",
+      recordField: '레코드의 어느 필드',
+      recordFieldHelp: '이 개체에서 사업부를 담는 필드만 표시됩니다.',
     },
     filterCondition: {
       selectObjectFirst: "먼저 객체를 선택하세요.",
@@ -3063,7 +3065,7 @@ const ko = {
     },
     moveCompany: {
       title: '다른 회사로 옮기기',
-      access: '레코드가 속한 회사가 바뀝니다. 레코드 범위가 ‘소속 회사’인 사람에게는 이후 새 회사가 기준이 됩니다. 다른 사람에게는 아무것도 바뀌지 않습니다.',
+      access: '레코드가 속한 회사가 바뀝니다. 액세스가 ‘소속 회사’로 설정된 곳에서는 이후 새 회사가 기준이 됩니다. 회사를 조건으로 하는 공유 규칙과 행 수준 규칙도 마찬가지입니다. 그 밖의 액세스는 바뀌지 않습니다.',
       selected: '레코드 {{count}}개를 선택했습니다.',
       selected_one: '레코드 {{count}}개를 선택했습니다.',
       selected_other: '레코드 {{count}}개를 선택했습니다.',

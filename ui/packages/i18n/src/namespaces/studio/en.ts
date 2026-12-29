@@ -2863,6 +2863,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} columns',
   'engine.studio.settings.sharing': 'Who can see which records',
   'engine.studio.settings.sharingHint': 'The starting point for who sees records; positions and sharing rules can open access further',
+  'engine.studio.settings.sharingRulesLink': 'Open sharing rules in Setup',
   'engine.studio.settings.sharingModel': 'Who can see its records',
   'engine.studio.settings.sharingEdit': 'Who can edit them',
   'engine.studio.settings.whoOwner': 'Only the owner',
@@ -5078,6 +5079,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': 'Organization rules',
   'engine.catalog.declaredOnly.switchReadOnly':
     'Read-only for your account: switching a declared item on or off requires the “Manage Metadata” permission.',
+  'engine.sharingRule.withinCompany': "only within the record's company",
   'engine.sharingRule.clone.action': 'Clone',
   'engine.sharingRule.clone.title': 'Clone sharing rule',
   'engine.sharingRule.clone.body':

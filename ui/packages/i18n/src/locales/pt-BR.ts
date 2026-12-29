@@ -598,6 +598,8 @@ const pt = {
       selectField: "Selecionar um campo de usuário",
       noUserFields: "Este objeto não tem campos de usuário",
       fieldNotUserTyped: "{{name}} — não é um campo de usuário",
+      recordField: 'Qual campo do registro',
+      recordFieldHelp: 'São listados apenas os campos deste objeto que contêm uma unidade de negócios.',
     },
     filterCondition: {
       selectObjectFirst: "Selecione primeiro um objeto.",
@@ -3128,7 +3130,7 @@ const pt = {
     },
     moveCompany: {
       title: 'Mover para outra empresa',
-      access: 'Muda a empresa à qual os registros pertencem. Para quem tem o escopo de registros “Própria empresa”, passa a valer a nova empresa. Para os demais, nada muda.',
+      access: 'Muda a empresa à qual os registros pertencem. Onde o acesso está definido como “Própria empresa”, passa a valer a nova empresa. O mesmo vale para as regras de compartilhamento e as regras de linha que se baseiam na empresa. O restante do acesso não muda.',
       selected: '{{count}} registros selecionados.',
       selected_one: '{{count}} registro selecionado.',
       selected_many: '{{count}} registros selecionados.',

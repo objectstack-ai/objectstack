@@ -598,6 +598,8 @@ const fr = {
       selectField: "Sélectionner un champ utilisateur",
       noUserFields: "Cet objet n'a aucun champ utilisateur",
       fieldNotUserTyped: "{{name}} — pas un champ utilisateur",
+      recordField: 'Quel champ de l’enregistrement',
+      recordFieldHelp: 'Seuls les champs de cet objet contenant une unité commerciale sont proposés.',
     },
     filterCondition: {
       selectObjectFirst: "Sélectionnez d'abord un objet.",
@@ -3129,7 +3131,7 @@ const fr = {
     },
     moveCompany: {
       title: 'Transférer vers une autre société',
-      access: 'La société des enregistrements change. Pour les personnes dont la portée est « Son entreprise », c’est alors la nouvelle société qui compte. Pour les autres, rien ne change.',
+      access: 'La société des enregistrements change. Partout où l’accès est réglé sur « Son entreprise », c’est alors la nouvelle société qui compte. Il en va de même pour les règles de partage et les règles de ligne fondées sur la société. Le reste des accès ne change pas.',
       selected: '{{count}} enregistrements sélectionnés.',
       selected_one: '{{count}} enregistrement sélectionné.',
       selected_many: '{{count}} enregistrements sélectionnés.',
