@@ -88,6 +88,7 @@ import { createPredicateUpdateSummaryFold, loadPredicateUpdateSummaryBases, summ
 import type { BatchSummaryAccumulator, SummaryDependents, SummaryFoldStandDownSink } from './summary-batch-accumulation.js';
 import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
+import { writeNotingParents } from './summary-moved-parent.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { storedRowBlanks } from './declared-fields.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
@@ -1459,6 +1460,8 @@ export class UpdateFacet {
            // [#44309] The foreign keys of the roll-ups this write can move, judged
            // by each branch on its final payload. None: no parent is recomputed.
            let summaryKeys: string[] = [];
+           // [#46464] The same keys of the rows it moved, as they were when it landed.
+           const parentsAtWrite: Record<string, unknown>[] = [];
            // [#34746] Set by each branch right after its read-only strips
            // (`everyCallerKeyDropped`); true skips the driver write, the
            // `afterUpdate` dispatch, the roll-up recompute and the change event.
@@ -1879,7 +1882,7 @@ export class UpdateFacet {
                const writtenReferences = () => referencesBesideStoredMembers(
                  hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field,
                );
-               const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
+               const settleAndWrite = async (driverOptions: DriverOptions | undefined, readAgain = false): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
                // strict is about the payload the caller SENT, and reporting
@@ -2119,13 +2122,16 @@ export class UpdateFacet {
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
                      rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
-                   }, async (driverOptions) => increment
+                   }, (driverOptions) => writeNotingParents({
+                     driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && !readAgain ? [storedPreImage(hookContext, priorRecord)] : [],
+                     target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                   }, async (_target, driverOptions) => increment
                      ? await (guard!.by === 'compare'
                        ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
                        : writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions))
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
-                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions));
+                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions)));
                } catch (driverError) {
                    // A caller's `expect` that matched no row: the record changed
                    // since the caller read it, said in those words (one code).
@@ -2149,7 +2155,7 @@ export class UpdateFacet {
                      },
                    }, async (row, options) => {
                      priorRecord = row;
-                     await settleAndWrite(options);
+                     await settleAndWrite(options, true);
                    });
                } else {
                    await settleAndWrite(driverOptions);
@@ -2812,7 +2818,10 @@ export class UpdateFacet {
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
-                       write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
+                       write: (reach, reachOptions) => writeNotingParents({
+                         driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
+                         target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
+                       }, (target, options) => driver.updateMany!(object, target, hookContext.input.data as Record<string, unknown>, options)),
                      }));
                      result = outcome.result;
                      bulkPerRowRows = outcome.written;
@@ -2944,11 +2953,12 @@ export class UpdateFacet {
            // [#26950] A predicate write passes its matched rows, old and new.
            // [#34746] A no-op moved no roll-up. [#44309] Nor did a write that
            // names no field of one; the rows carry the keys of the others only.
+           // [#46464] A row another save moved since it was read had a third parent.
            const summaryFailures = summaryKeys.length === 0
              ? []
              : await this.recomputeSummaries(
                  object, summaryKeyRows(summaryRows ? summaryRows.next : storedRow, summaryKeys),
-                 summaryKeyRows(summaryRows ? summaryRows.previous : priorRecord && storedPreImage(hookContext, priorRecord), summaryKeys), opCtx.context,
+                 summaryKeyRows([...(summaryRows ? summaryRows.previous : [priorRecord && storedPreImage(hookContext, priorRecord)]), ...parentsAtWrite], summaryKeys), opCtx.context,
                );
 
            // Publish the update event under whichever contract this write can
