@@ -5720,7 +5720,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.paging.zero_based': '对方的页码从 0 开始，同步从 1 开始，会漏掉第一页。如果对方支持跳过多少条，请选那一种再试读。',
   'engine.studio.sync.paging.second_page_empty': '对方说还有更多，但第 2 页是空的。请换一种翻页方式或参数名，再重新试读。',
   'engine.studio.sync.paging.second_page_failed': '第 1 页读到了，但试读中有的请求没有读到记录{status}。如果对方响应慢或正忙，请稍后重新试读。如果返回结果里有说明“还有没有更多”的位置，例如 body.next，请填在下面；否则请换一种翻页方式或参数名。只有这些就是对方的全部记录时，才选“不翻页”。然后重新试读。',
-  'engine.studio.sync.paging.start_unchecked': '第 2 页读到了，但试读核对第 1 页是不是首页时，对方没有给出结果{status}。如果对方响应慢或正忙，请稍后重新试读。如果每次都这样，请用下面两种办法之一。',
+  'engine.studio.sync.paging.start_unchecked': '第 2 页读到了，但试读核对第 1 页是不是首页时，对方没有给出结果{status}。如果对方响应慢或正忙，请稍后重新试读。如果每次都这样，请按下面的说明继续。',
   'engine.studio.sync.fromOne': '对方的接口文档写明首页是第 1 页',
   'engine.studio.sync.fromOneHint': '勾选后可以跳过这项核对，继续下一步。如果对方的首页其实是第 0 页，每次同步都会漏掉那一页。',
   'engine.studio.sync.startUncheckedNote': '未核对：对方的首页是不是第 1 页。这个同步依据的是你在第 1 步的勾选。首次同步后，请对比这里和对方的记录数是否一致。',

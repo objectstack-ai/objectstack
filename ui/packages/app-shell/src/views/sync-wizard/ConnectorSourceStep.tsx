@@ -21,6 +21,7 @@ import {
   canTest,
   changeParamOf,
   keyChoices,
+  mayNeedPage,
   offeredServices,
   provenPaging,
   readActions,
@@ -242,8 +243,10 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
   // Shown unasked, it stands for the answer on screen only: another address or parameter is tried afresh.
   const unproven = readRecords && !proven && !stale;
   const startUnknown = unproven && startUnchecked(report);
+  // Nothing was read: the service may answer only when a page is named, and the first test names none.
+  const pageUnnamed = !!report && !stale && !read.paging && mayNeedPage(report);
   const pageFixed = read.params.some((p) => p.name.trim() === pages.param.trim());
-  const pagingOpen = !!read.paging || paging || unproven;
+  const pagingOpen = !!read.paging || paging || unproven || pageUnnamed;
   const shown = report ? report.fields.filter((f) => f.parent === undefined && !f.problem).slice(0, SHOWN_FIELDS).map((f) => f.name) : [];
   const sample = report?.sample.slice(0, SHOWN_RECORDS) ?? [];
 
@@ -296,20 +299,18 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
       </div>
       {unproven && <Warn>{pagingText(report, locale)}</Warn>}
       {startUnknown && (
-        <div className="space-y-3">
-          <div className="flex items-start gap-2">
-            <Checkbox id="sync-from-one" className="mt-0.5" checked={test.fromOne} onCheckedChange={(v) => test.setFromOne(v === true)} aria-describedby="sync-from-one-hint" />
-            <div className="space-y-1">
-              <Label htmlFor="sync-from-one" className="leading-5">{t('engine.studio.sync.fromOne', locale)}</Label>
-              <p id="sync-from-one-hint" className={HINT}>{t('engine.studio.sync.fromOneHint', locale)}</p>
-            </div>
+        <div className="flex items-start gap-2">
+          <Checkbox id="sync-from-one" className="mt-0.5" checked={test.fromOne} onCheckedChange={(v) => test.setFromOne(v === true)} aria-describedby="sync-from-one-hint" />
+          <div className="space-y-1">
+            <Label htmlFor="sync-from-one" className="block leading-5">{t('engine.studio.sync.fromOne', locale)}</Label>
+            <p id="sync-from-one-hint" className={HINT}>{t('engine.studio.sync.fromOneHint', locale)}</p>
           </div>
-          {!pageFixed && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="outline" className="h-10 sm:h-9" disabled={testing || !mayTest} onClick={() => void test.run({ params: [...read.params, { name: pages.param.trim(), value: '0' }], paging: pages })}>{t('engine.studio.sync.testPageZero', locale)}</Button>
-              <span className={cn(HINT, 'min-w-0 flex-1')}>{tFormat('engine.studio.sync.testPageZeroHint', locale, { param: pages.param })}</span>
-            </div>
-          )}
+        </div>
+      )}
+      {(startUnknown || pageUnnamed) && !pageFixed && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" className="h-10 sm:h-9" disabled={testing || !mayTest || !canTest(service, read)} onClick={() => void test.run({ params: [...read.params, { name: pages.param.trim(), value: '0' }], paging: pages })}>{t('engine.studio.sync.testPageZero', locale)}</Button>
+          <span className={cn(HINT, 'min-w-0 flex-1')}>{tFormat('engine.studio.sync.testPageZeroHint', locale, { param: pages.param })}</span>
         </div>
       )}
       {pagingOpen && (

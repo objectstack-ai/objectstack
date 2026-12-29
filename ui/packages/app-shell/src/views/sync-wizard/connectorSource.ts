@@ -146,6 +146,14 @@ export function untriedWay({ paging, calls }: ConnectorSourceTrialReport): Pagin
 export const startUnchecked = ({ paging }: ConnectorSourceTrialReport): boolean => paging.startUnchecked === true && paging.style === 'page';
 
 /**
+ * Whether the service may have refused the first request because it names no
+ * page: a test without `paging` asks for none, so a service that needs one
+ * answers it with nothing that can be read.
+ */
+export const mayNeedPage = ({ outcome, lists }: ConnectorSourceTrialReport): boolean =>
+  outcome === 'rejected' || outcome === 'source_error' || (outcome === 'no_list' && lists.length === 0);
+
+/**
  * The `paging` block a report stands for, or `null` where it does not show that
  * every page can be read. An answer that is everything today shows it only with
  * the way to a second page, tried or read from the place it names, because its

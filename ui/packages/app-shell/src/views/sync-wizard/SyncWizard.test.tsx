@@ -599,7 +599,32 @@ describe('the sync wizard on a web service', () => {
     expect(saved()[1].item.connectorSource.paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.has_more' });
   });
 
-  it('a service that refuses every call without a page is tested with page 0 beside it, and saved so', async () => {
+  const REFUSED = { ...REPORT, calls: 1, lists: [], recordsPath: undefined, records: 0, fields: [], sample: [], keys: [], changeTimes: [], paging: { state: 'not_tried' } };
+  const PROVEN = { ...REPORT, calls: 3, paging: { state: 'proven', style: 'page', param: 'page' } };
+
+  it.each([
+    ['fails', { ...REFUSED, outcome: 'source_error', sourceStatus: 500 }],
+    ['refuses it', { ...REFUSED, outcome: 'rejected', sourceStatus: 400 }],
+    ['answers with a message', { ...REFUSED, outcome: 'no_list', sourceStatus: 200 }],
+  ])('a service that has nothing to say when no page is named can be tested with page 0: it %s', async (_, first) => {
+    await openService({ body: first }, { body: PROVEN });
+    click('test');
+    fireEvent.click(await screen.findByRole('button', { name: s('testPageZero') }));
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()[1]).toMatchObject({ query: { page: '0' }, paging: { style: 'page', param: 'page' } });
+  });
+
+  it.each([
+    ['another list was asked for', { ...REFUSED, outcome: 'no_list', lists: [{ path: 'body.ids', records: 0 }] }],
+    ['the key is refused', { ...REFUSED, outcome: 'unauthorized', sourceStatus: 401 }],
+  ])('page 0 is not offered where naming a page mends nothing: %s', async (_, first) => {
+    await openService({ body: first });
+    click('test');
+    await screen.findByText(tFormat(`engine.studio.sync.outcome.${first.outcome}`, L, { status: 'sourceStatus' in first ? ' (401)' : '' }));
+    expect(screen.queryByRole('button', { name: s('testPageZero') })).toBeNull();
+  });
+
+  it('a service whose start could not be checked is tested with page 0 beside it, and saved so', async () => {
     const onCreated = await openService({ body: { ...START, paging: { ...START.paging, sourceStatus: 500 } } }, { body: { ...REPORT, calls: 3 } });
     click('test');
     fireEvent.click(await screen.findByRole('button', { name: s('testPageZero') }));

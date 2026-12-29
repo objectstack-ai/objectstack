@@ -16,4 +16,4 @@ A test read (`POST /api/v1/automation/_source-trial`) makes a last call that che
 
 The answer now carries `paging.startUnchecked: true` where the pages were read and only this check brought no answer. `state` stays `second_page_failed`, so a caller that trusts only `proven` and `complete` is not affected.
 
-In **New object → Sync external data** the wizard then offers two ways on: **Test with page 0**, which adds the first page to the fixed parameters and tests again, for a service that answers only when a page is named; and a box to tick when the service's API documentation says that its first page is page 1. The last step then says that this was not checked.
+In **New object → Sync external data** the wizard then offers two ways on: **Test with page 0**, which adds the first page to the fixed parameters and tests again, for a service that answers only when a page is named (it is offered too where such a service refused the first request, which names no page); and a box to tick when the service's API documentation says that its first page is page 1. The last step then says that this was not checked.
