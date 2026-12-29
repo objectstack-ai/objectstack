@@ -987,8 +987,16 @@ function readObjectRouteNames(
   // carried (objectstack#35306); one it leaves out, absent or refused alike,
   // is never asked by name, and the stream it feeds stays off.
   const lookupCandidates = routeDef ? lookupTargetNames(routeDef) : [];
+  // objectstack#41809 — the children the route object's field groups place
+  // (`fieldGroups[].relatedList`): its create and edit forms draw them as line
+  // grids, derived from each child's definition beside the parent's
+  // (`attachInlineSubforms`), so a form is never drawn without its grid. The
+  // route object names a child whoever reads it, so the presence read says
+  // which are this reader's: one it leaves out is not asked by name, which
+  // answered 404 on every route of the object (objectstack#46632).
+  const children = routeDef ? groupPlacedChildNames(routeDef).filter((name) => !names.includes(name)) : [];
   // objectstack#46443 — what the slots list rides the same read, and is waited for the same way.
-  const waitedCandidates = synthesizedRecordPage && routeDef ? [...recordStreamObjectNames(routeDef), ...placed] : [];
+  const waitedCandidates = [...(synthesizedRecordPage && routeDef ? [...recordStreamObjectNames(routeDef), ...placed] : []), ...children];
   const beside = synthesizedRecordPage && routeDef ? [RECORD_REACTION_OBJECT] : [];
   const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...waitedCandidates, ...beside]) : [];
   const lookups = served.filter((name) => lookupCandidates.includes(name));
@@ -1002,20 +1010,9 @@ function readObjectRouteNames(
   // `readObjectScope`).
   const readWithoutViews = readObjectScope as ReadNamesWithoutViews;
   const readNames = (names: readonly string[]) => readWithoutViews({ names, views: false });
-  // objectstack#41809 — the children the route object's field groups place
-  // (`fieldGroups[].relatedList`): its create and edit forms draw them as
-  // line grids, derived from each child's definition beside the parent's
-  // (`attachInlineSubforms`). Asked the same way, and waited for, so a form
-  // is never drawn without its grid. A failed or absent child settles the wait.
-  const children = routeDef ? groupPlacedChildNames(routeDef).filter((name) => !names.includes(name)) : [];
-  const childRead = children.length > 0 ? readNames(children) : null;
-  const childrenDone =
-    !childRead ||
-    failedNamesOf(childRead).length > 0 ||
-    (childRead.settled && children.every((name) => childRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
-  if (lookups.length === 0 && waitedCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
+  if (lookups.length === 0 && waitedCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   if (lookups.length > 0) readNames(lookups);
-  if (waitedCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
+  if (waitedCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   // objectstack#29878 — the stream objects are asked the same way, once the
   // route's object says it needs them, and the route waits for them: the
   // record view reads them on its first render, where the page payload's ask
@@ -1030,7 +1027,7 @@ function readObjectRouteNames(
   // and keeps the last answer while it does, and the open palette puts its
   // entries' names among the route's own (`names`), where one this runtime does
   // not register is asked by name. It speaks for this wait alone.
-  const waited = waitedCandidates.filter((name) => name !== objectName && !relatedNames.includes(name));
+  const waited = [...new Set(waitedCandidates)].filter((name) => name !== objectName && !relatedNames.includes(name));
   const { presence, held } = readObjectPresence(readObjectScope, undefined, waited);
   const holds = (objects: readonly unknown[], name: string) => objects.some((o: any) => o?.name === name);
   // A failed read keeps what the server said, where `failedReadAnswer` records
@@ -1053,7 +1050,7 @@ function readObjectRouteNames(
     !waitedRead ||
     failedNamesOf(waitedRead).length > 0 ||
     waitedNames.every((name) => waitedRead.missing.includes(name) || holds(scope.objects, name));
-  return { scope, ready: ready && childrenDone && decided && waitedDone, ...routeOutcome };
+  return { scope, ready: ready && decided && waitedDone, ...routeOutcome };
 }
 
 /**

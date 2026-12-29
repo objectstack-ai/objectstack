@@ -818,12 +818,12 @@ describe("objectstack#41809 — an object's routes read the child objects its fi
     return null;
   }
 
-  function mountLines(url: string) {
+  function mountLines(url: string, registered: Parameters<typeof makeAdapter>[2] = OBJECTS_WITH_LINES) {
     sessionStorage.clear();
     const calls: string[] = [];
     const seen: Array<{ ready: boolean; subforms: string }> = [];
     render(
-      <MetadataProvider adapter={makeAdapter(calls, APPS, OBJECTS_WITH_LINES)}>
+      <MetadataProvider adapter={makeAdapter(calls, APPS, registered)}>
         <MemoryRouter initialEntries={[url]}>
           <SubformsProbe seen={seen} />
         </MemoryRouter>
@@ -839,8 +839,20 @@ describe("objectstack#41809 — an object's routes read the child objects its fi
       await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(seen.filter((s) => s.ready).every((s) => s.subforms === 'invoice_line')).toBe(true);
-      expect(objectCalls(calls)).toContain('object/invoice_line');
-      expect(objectCalls(calls).some((c) => c.startsWith('object?package=') || c === 'object')).toBe(false);
+      // objectstack#46632 — asked in the presence read, which answers with the definition.
+      expect(objectCalls(calls)).toEqual(['object/invoice', 'object?names=invoice_line']);
+    },
+  );
+
+  it.each(['/apps/crm/invoice', '/apps/crm/invoice/record/r1/edit', '/apps/crm/invoice/new'])(
+    'objectstack#46632 — %s of a reader who may not read the placed child is drawn, and never asks the child by name',
+    async (url) => {
+      // The server leaves the child out of what it answers this reader.
+      const { calls, seen } = mountLines(url, OBJECTS_WITH_LINES.filter((o) => o.name !== 'invoice_line'));
+      await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
+      await waitFor(() => expect(objectCalls(calls)).toContain('object?names=invoice_line'));
+      expect(objectCalls(calls)).not.toContain('object/invoice_line');
+      expect(seen.at(-1)).toEqual({ ready: true, subforms: '' });
     },
   );
 
