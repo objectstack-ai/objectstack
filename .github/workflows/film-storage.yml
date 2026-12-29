@@ -8,7 +8,9 @@
 # ⛔ The request never rides a step's `env:` or a `run:` line: this repository is public, and so are its logs. The
 # script reads it from the event file. The run name reads the request id alone, by which the asker finds its run.
 #
-# The three secrets are the maintainer's. Their key reaches the library's bucket and no other.
+# The three secrets are the maintainer's. They belong in the environment `film-storage`, whose deployment branches are
+# limited to `main`: that rule keeps a branch's own copy of a workflow away from them. Secrets of the repository with
+# the same names work too, without that protection. The best key reaches the library's bucket and no other.
 name: Film Storage
 
 run-name: 'film-storage ${{ github.event.client_payload.request_id }}'
@@ -28,6 +30,7 @@ jobs:
     name: Sign film storage links
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: film-storage
     permissions:
       contents: read
     steps:

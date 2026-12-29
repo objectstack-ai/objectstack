@@ -3,7 +3,7 @@
 //
 // storage-relay: signed links to the film library for a machine that holds no storage key.
 //
-// The keys are secrets of this repository, which only GitHub Actions can read. `ask` runs on the machine with the
+// The keys are secrets on GitHub, which only its Actions can read. `ask` runs on the machine with the
 // film: it sends the list of links it needs as one `repository_dispatch`, which GitHub accepts only from an account
 // that can write to this repository. `.github/workflows/film-storage.yml` starts this file on the runner, which
 // signs them. The film itself never passes through GitHub: the machine sends it straight to the storage.
@@ -63,7 +63,7 @@ function answer(env) {
     if (why) throw new Refusal(2, `request ${at + 1} ${why}`);
   });
   const missing = KEYS.filter((name) => !env[name]);
-  if (missing.length) throw new Refusal(2, `this repository has no secret named ${missing.map((name) => `FILM_LIBRARY_${name}`).join(', ')}`);
+  if (missing.length) throw new Refusal(2, `GitHub has no secret named ${missing.map((name) => `FILM_LIBRARY_${name}`).join(', ')}`);
   // Only the signature is new to the other side: it builds the rest of each link from its own request.
   const now = new Date();
   const signatures = requests.map((request) => Buffer.from(sign({ ...request, env, now }).slice(-64), 'hex').toString('base64url'));
