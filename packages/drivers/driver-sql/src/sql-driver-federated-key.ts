@@ -236,10 +236,21 @@ async function sqliteKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
  * DEFINITION, for which the column counts as one with a default.
  */
 async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
+  const found = await mssqlKeyFacts(runner, path, column, true);
+  if (found === undefined) return undefined;
+  if (found.type === 'uniqueidentifier') return 'uuid';
+  if (!MSSQL_NUMERIC.has(found.type)) return 'nanoid';
+  return found.unfilled ? 'unfilled' : 'database';
+}
+
+/** What the catalog says of a key column; `nullableOnly` leaves a NOT NULL one to the database's own refusal. */
+async function mssqlKeyFacts(
+  runner: Pick<Knex, 'raw'>, path: string[], column: string, nullableOnly: boolean,
+): Promise<{ type: string; unfilled: boolean } | undefined> {
   const relation = path.map((part) => `[${part.replace(/]/g, ']]')}]`).join('.');
   const rows = (await runner.raw(
     `SELECT TYPE_NAME(c.system_type_id) AS type,
-            CASE WHEN c.is_nullable = 1 AND c.is_identity = 0 AND c.is_computed = 0
+            CASE WHEN ${nullableOnly ? 'c.is_nullable = 1 AND ' : ''}c.is_identity = 0 AND c.is_computed = 0
                   AND (c.default_object_id = 0 OR OBJECT_DEFINITION(c.default_object_id) = '(NULL)')
                   AND OBJECTPROPERTY(c.object_id, 'IsUserTable') = 1
                   AND NOT EXISTS (SELECT 1 FROM sys.triggers t JOIN sys.trigger_events e ON e.object_id = t.object_id
@@ -249,10 +260,7 @@ async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
     [relation, column],
   )) as unknown as Array<{ type: string; unfilled: number }>;
   const found = rows[0];
-  if (found === undefined) return undefined;
-  if (found.type === 'uniqueidentifier') return 'uuid';
-  if (!MSSQL_NUMERIC.has(found.type)) return 'nanoid';
-  return found.unfilled === 1 ? 'unfilled' : 'database';
+  return found === undefined ? undefined : { type: found.type, unfilled: found.unfilled === 1 };
 }
 
 /**
@@ -265,11 +273,22 @@ async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
  * once given can only be taken back as `DEFAULT NULL`, which fills nothing.
  */
 async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
+  const found = await oracleKeyFacts(runner, path, column, true);
+  if (found === undefined) return undefined;
+  if (found.uuid) return 'uuid';
+  if (!ORACLE_NUMERIC.has(found.type)) return 'nanoid';
+  return found.unfilled ? 'unfilled' : 'database';
+}
+
+/** {@link mssqlKeyFacts} for Oracle. */
+async function oracleKeyFacts(
+  runner: Pick<Knex, 'raw'>, path: string[], column: string, nullableOnly: boolean,
+): Promise<{ type: string; uuid: boolean; unfilled: boolean } | undefined> {
   const table = path[path.length - 1]!;
   const owner = path.length > 1 ? path[path.length - 2]! : undefined;
   const rows = (await runner.raw(
     `SELECT c.DATA_TYPE, c.DATA_LENGTH, c.DATA_DEFAULT,
-            CASE WHEN c.NULLABLE = 'Y'
+            CASE WHEN ${nullableOnly ? `c.NULLABLE = 'Y'` : '1 = 1'}
                   AND EXISTS (SELECT 1 FROM ALL_TABLES t WHERE t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME)
                   AND (c.OWNER = USER OR EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p
                                                   WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT'))
@@ -283,10 +302,86 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
   )) as unknown as Array<{ DATA_TYPE: string; DATA_LENGTH: number; DATA_DEFAULT?: string | null; UNFILLED?: number }>;
   const found = rows[0];
   if (found === undefined) return undefined;
-  if (found.DATA_TYPE === 'RAW' && found.DATA_LENGTH === 16) return 'uuid';
-  if (!ORACLE_NUMERIC.has(found.DATA_TYPE)) return 'nanoid';
   const noDefault = /^\s*(?:null\s*)?$/i.test(found.DATA_DEFAULT ?? '');
-  return found.UNFILLED === 1 && noDefault ? 'unfilled' : 'database';
+  return { type: found.DATA_TYPE, uuid: found.DATA_TYPE === 'RAW' && found.DATA_LENGTH === 16, unfilled: found.UNFILLED === 1 && noDefault };
+}
+
+/**
+ * Who makes the key of a new row of a table, as an introspection says it.
+ *
+ * - `'database'`: an identity, a default, or a trigger that may set it.
+ * - `'uuid'`: the driver, a random uuid, on a column that holds one.
+ * - `'none'`: nobody makes a right one. On a number column the row is refused
+ *   without a key; on a text column the driver writes the platform's own id,
+ *   which is no order number where the column holds order numbers.
+ */
+export type NewKeyMaker = 'database' | 'uuid' | 'none';
+
+/**
+ * [#46593] {@link NewKeyMaker} of `column`, the only key column of the table at
+ * `path`. Not {@link insertKeyReading}: that one says what `create()` does,
+ * and leaves a NOT NULL number to the database's own refusal, filled or not.
+ *
+ * `undefined` where the catalog cannot be read or the dialect is not known: an
+ * introspection stays whole, and a reader claims nothing of the key.
+ */
+export async function newKeyMaker(knex: Pick<Knex, 'raw' | 'client'>, path: string[], column: string): Promise<NewKeyMaker | undefined> {
+  try {
+    switch (String((knex.client as { dialect?: unknown }).dialect)) {
+      case 'postgresql':
+      case 'cockroachdb': {
+        // A trigger that runs BEFORE INSERT (bits 2 and 4 of `tgtype`) may set the key.
+        const { rows } = (await knex.raw(
+          `SELECT COALESCE(b.typname, t.typname) AS type,
+                  (a.atthasdef OR a.attidentity <> '' OR EXISTS (
+                    SELECT 1 FROM pg_trigger g WHERE g.tgrelid = a.attrelid AND NOT g.tgisinternal
+                      AND g.tgenabled <> 'D' AND (g.tgtype & 6) = 6)) AS filled
+             FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+             LEFT JOIN pg_type b ON t.typtype = 'd' AND b.oid = t.typbasetype
+            WHERE a.attrelid = to_regclass(?) AND a.attname = ? AND NOT a.attisdropped`,
+          [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.'), column],
+        )) as unknown as { rows: Array<{ type: string; filled: boolean }> };
+        const found = rows[0];
+        return found && (found.type === 'uuid' ? 'uuid' : found.filled ? 'database' : 'none');
+      }
+      case 'mysql': {
+        const [rows] = (await knex.raw(
+          `SELECT c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length,
+                  (c.EXTRA LIKE '%auto_increment%' OR (c.COLUMN_DEFAULT IS NOT NULL AND c.COLUMN_DEFAULT <> 'NULL')
+                    OR EXISTS (SELECT 1 FROM information_schema.TRIGGERS g
+                                WHERE g.EVENT_OBJECT_SCHEMA = c.TABLE_SCHEMA AND g.EVENT_OBJECT_TABLE = c.TABLE_NAME
+                                  AND g.EVENT_MANIPULATION = 'INSERT' AND g.ACTION_TIMING = 'BEFORE')) AS filled
+             FROM information_schema.COLUMNS c
+            WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ? AND c.COLUMN_NAME = ?`,
+          [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!, column],
+        )) as unknown as [Array<{ type: string; length: number | string | null; filled: number }>];
+        const found = rows[0];
+        if (found === undefined) return undefined;
+        if (found.type === 'uuid' || (found.type === 'binary' && Number(found.length) === 16)) return 'uuid';
+        return Number(found.filled) === 1 ? 'database' : 'none';
+      }
+      case 'sqlite3': {
+        const source = await sqliteKeySource(knex, path, column);
+        if (source !== 'nanoid') return source;
+        const rows = (await knex.raw('SELECT dflt_value AS dflt FROM pragma_table_info(?) WHERE lower(name) = lower(?)', [
+          path[path.length - 1]!, column,
+        ])) as unknown as Array<{ dflt: string | null }>;
+        return rows[0]?.dflt == null || /^null$/i.test(rows[0].dflt) ? 'none' : 'database';
+      }
+      case 'mssql': {
+        const found = await mssqlKeyFacts(knex, path, column, false);
+        return found && (found.type === 'uniqueidentifier' ? 'uuid' : found.unfilled ? 'none' : 'database');
+      }
+      case 'oracle': {
+        const found = await oracleKeyFacts(knex, path, column, false);
+        return found && (found.uuid ? 'uuid' : found.unfilled ? 'none' : 'database');
+      }
+      default:
+        return undefined;
+    }
+  } catch {
+    return undefined;
+  }
 }
 
 /**

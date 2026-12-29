@@ -32,6 +32,8 @@ interface Dialect {
   live?: { env: string; own: typeof ownPostgresDatabase };
   config(at: string): SqlDriverConfig;
   generated: string;
+  /** Whether a plain `integer NOT NULL` key gets a value from the database: SQLite's is the rowid. */
+  fillsNumber: boolean;
   uuid: string;
   uuidLiteral(value: string): string;
   quote(name: string): string;
@@ -39,17 +41,17 @@ interface Dialect {
 
 const DIALECTS: readonly Dialect[] = [
   {
-    id: 'sqlite', generated: 'integer PRIMARY KEY AUTOINCREMENT', uuid: 'varchar(36) PRIMARY KEY',
+    id: 'sqlite', fillsNumber: true, generated: 'integer PRIMARY KEY AUTOINCREMENT', uuid: 'varchar(36) PRIMARY KEY',
     uuidLiteral: (v) => `'${v}'`, quote: (n) => `"${n}"`,
     config: (dir) => ({ client: 'better-sqlite3', connection: { filename: join(dir, 'remote.db') }, useNullAsDefault: true, schemaMode: 'external' }),
   },
   {
-    id: 'postgres', live: { env: 'OS_TEST_POSTGRES_URL', own: ownPostgresDatabase }, generated: 'serial PRIMARY KEY', uuid: 'uuid PRIMARY KEY',
+    id: 'postgres', live: { env: 'OS_TEST_POSTGRES_URL', own: ownPostgresDatabase }, fillsNumber: false, generated: 'serial PRIMARY KEY', uuid: 'uuid PRIMARY KEY',
     uuidLiteral: (v) => `'${v}'`, quote: (n) => `"${n}"`,
     config: (url) => ({ client: 'pg', connection: url, schemaMode: 'external' }),
   },
   {
-    id: 'mysql', live: { env: 'OS_TEST_MYSQL_URL', own: ownMysqlDatabase }, generated: 'integer AUTO_INCREMENT PRIMARY KEY', uuid: 'binary(16) PRIMARY KEY',
+    id: 'mysql', live: { env: 'OS_TEST_MYSQL_URL', own: ownMysqlDatabase }, fillsNumber: false, generated: 'integer AUTO_INCREMENT PRIMARY KEY', uuid: 'binary(16) PRIMARY KEY',
     uuidLiteral: (v) => `UNHEX('${v.replace(/-/g, '')}')`, quote: (n) => `\`${n}\``,
     config: (url) => ({ client: 'mysql2', connection: url, schemaMode: 'external' }),
   },
@@ -75,6 +77,7 @@ for (const dialect of DIALECTS) {
   const TABLES = {
     k_text: { columns: 'order_no varchar(40) PRIMARY KEY, title varchar(40)', row: `'A-1', 'one'`, key: 'A-1', next: 'B-2' },
     k_number: { columns: 'order_no integer NOT NULL, title varchar(40), CONSTRAINT k_number_key PRIMARY KEY (order_no)', row: `7, 'one'`, key: 7, next: 8 },
+    k_big: { columns: 'order_no bigint NOT NULL, title varchar(40), CONSTRAINT k_big_key PRIMARY KEY (order_no)', row: `7, 'one'`, key: 7, next: 8 },
     k_generated: { columns: `order_no ${dialect.generated}, title varchar(40)`, row: `7, 'one'`, key: 7, next: undefined },
     k_uuid: { columns: `order_no ${dialect.uuid}, title varchar(40)`, row: `${dialect.uuidLiteral(UUID[0])}, 'one'`, key: UUID[0], next: UUID[1] },
     k_upper: { columns: `${upper} varchar(40) PRIMARY KEY, title varchar(40)`, row: `'A-1', 'one'`, key: 'A-1', next: 'B-2' },
@@ -170,6 +173,46 @@ for (const dialect of DIALECTS) {
       const renamed = await importTable('k_beside_id', { rename: { id: 'line_id', order_no: 'id' } });
       expect(renamed.review).toEqual([]);
       await useIt(renamed.name, 'k_beside_id');
+    });
+
+    // SQLite has no uuid type of its own: this one is a text column named order_no.
+    const OWED = { k_text: true, k_number: !dialect.fillsNumber, k_big: true, k_generated: false, k_uuid: dialect.id === 'sqlite', k_upper: true } as const;
+    it.each(Object.entries(OWED) as Array<[keyof typeof OWED, boolean]>)('%s: a create owes its key: %s', async (table, owed) => {
+      const { name, definition } = await importTable(table);
+      expect(definition.fields.id.required).toBe(owed ? true : undefined);
+      const before = await remoteTitles(table);
+      const made = await call('POST', `/data/${name}`, { title: 'keyless' });
+      const filed = await call('POST', `/data/${name}/import`, { format: 'json', rows: [{ title: 'filed keyless' }] });
+      const tried = await call('POST', `/data/${name}/import`, { format: 'json', rows: [{ title: 'filed keyless' }], dryRun: true });
+      if (!owed) {
+        expect(made.status, JSON.stringify(made.body)).toBe(201);
+        expect([filed.body.created, tried.body.errors], JSON.stringify(filed.body)).toEqual([1, 0]);
+        return;
+      }
+      for (const id of [undefined, null, '']) {
+        const refused = await call('POST', `/data/${name}`, { ...(id === undefined ? {} : { id }), title: 'keyless' });
+        expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+        expect(refused.body).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'id', code: 'required', message: expect.stringContaining('Order No') }] });
+      }
+      for (const answer of [filed, tried]) {
+        expect(answer.body, JSON.stringify(answer.body)).toMatchObject({ created: 0, errors: 1, results: [{ ok: false, code: 'required', field: 'id' }] });
+      }
+      expect(await remoteTitles(table)).toEqual(before);
+    });
+
+    it('a file import that brings the key stores it', async () => {
+      const { name } = await importTable('k_text');
+      const filed = await call('POST', `/data/${name}/import`, { format: 'csv', csv: 'id,title\nC-3,filed' });
+      expect(filed.body, JSON.stringify(filed.body)).toMatchObject({ created: 1, errors: 0 });
+      expect((await call('GET', `/data/${name}/C-3`)).body.record).toMatchObject({ id: 'C-3', title: 'filed' });
+    });
+
+    it('a key that is taken is refused by the field, where the database names the column', async () => {
+      const { name } = await importTable('k_text');
+      const refused = await call('POST', `/data/${name}`, { id: TABLES.k_text.key, title: 'taken' });
+      expect([refused.status, refused.body.code], JSON.stringify(refused.body)).toEqual([409, 'UNIQUE_VIOLATION']);
+      // MySQL names the index alone (`PRIMARY`), and an index is no field.
+      expect(refused.body.field).toBe(dialect.id === 'mysql' ? undefined : 'id');
     });
 
     it.each([['k_two', /is 2 columns \('order_no', 'line'\)/], ['k_none', /has no primary key/]] as const)(

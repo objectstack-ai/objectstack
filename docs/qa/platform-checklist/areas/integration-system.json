@@ -2527,7 +2527,7 @@
       "title": "Setup → Datasources federation UI (ADR-0015 §6.4): SchemaBrowser mirrors the remote-table listing, ImportObjectDialog lands a REAL object through the metadata channel, Refresh catalog and ValidationPanel drive the three previously-uncovered federation routes (import / refresh-catalog / validate) behind their capability floors",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2608,6 +2608,12 @@
           "oracle": "api",
           "verify": "the import's answer (`definition.external.columnMap`, `review`) and GET /data/OBJECT/KEY; packages/qa/dogfood/test/external-key-not-id-46593.dogfood.test.ts drives both over a key of each type on SQLite, PostgreSQL and MySQL",
           "evidence": "the two import answers + the opened record"
+        },
+        {
+          "clause": "a key that nobody else makes is asked for: importing a table keyed by order_no saves `id` with `required: true`; New shows it under its own label as a required field, a save without it is stopped, and one with it stores that key in the remote table. Edit does not show it. A POST without it answers 400 with `required` on `id` and stores nothing",
+          "oracle": "dom",
+          "verify": "New and Edit of such an object in the console, and POST /data/OBJECT without `id`; packages/qa/dogfood/test/external-key-not-id-46593.dogfood.test.ts drives the API half on SQLite, PostgreSQL and MySQL",
+          "evidence": "screenshots of New before and after the refused save + the 400 body + the remote row"
         }
       ],
       "negative": [
@@ -2701,6 +2707,12 @@
           "revision": 11,
           "date": "2026-12-28",
           "change": "steps[9] (new, last) and the last acceptance clause (new): a table whose key is not named `id`. Before #46593 its import answered 201 with an empty review and no record of it could be opened. The other clauses keep their numbers",
+          "ref": "#46593"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-29",
+          "change": "the last acceptance clause (new): a key that nobody else makes is required on a create. The step of revision 11 already drives a create of such a record",
           "ref": "#46593"
         }
       ]

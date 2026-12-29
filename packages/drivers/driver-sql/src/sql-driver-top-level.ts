@@ -18,6 +18,7 @@ import { jsonColumnOperatorRefusalText, temporalStorageForm } from '@objectstack
 import type { JsonColumnFieldClass } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { PhysicalIndex } from './schema-drift.js';
+import type { NewKeyMaker } from './sql-driver-federated-key.js';
 import { probeAbsentSqliteDatabaseFile } from './sqlite-database-file.js';
 import type { Knex } from 'knex';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -3806,6 +3807,12 @@ export interface IntrospectedTable extends SpecIntrospectedTable {
    * is asked for a table of a stated schema judges the request by it.
    */
   ownSchema?: string;
+  /**
+   * [#46593] SQL-introspection extra: who makes the key of a new row
+   * ({@link NewKeyMaker}), set where the table's key is one column and the
+   * catalog says it.
+   */
+  newKeyMaker?: NewKeyMaker;
 }
 
 /**

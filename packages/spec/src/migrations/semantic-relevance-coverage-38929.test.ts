@@ -432,6 +432,7 @@ const FORM_VIEW = [
   'ui-form-view-subforms-retired',
 ];
 const FIELD = [
+  'external-id-required-held-on-create',
   'system-work-names-the-organization-day',
   'null-test-on-an-optional-read-no-guard-refused',
   'field-inline-edit-boolean-retired',

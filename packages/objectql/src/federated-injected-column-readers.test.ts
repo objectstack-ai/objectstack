@@ -202,6 +202,11 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'asked only after the federated target has been let through to the second look; the column it names is projected, never filtered on',
   },
+  // [#46593] A create in an external object that declares `id` required.
+  'validation/record-validator.ts#callerOwesId :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the object is external before it holds the declared `required` of `id`, the key and never an injected column; it judges the row a create sends and reads no row',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',

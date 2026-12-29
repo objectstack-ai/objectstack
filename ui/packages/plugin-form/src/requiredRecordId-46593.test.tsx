@@ -24,7 +24,7 @@ import { ModalForm } from './ModalForm';
 import { DrawerForm } from './DrawerForm';
 import { ObjectForm } from './ObjectForm';
 import { formWritePayload } from './writePayload';
-import { createAsksForId } from './requiredRecordId';
+import { createAsksForId, editKeepsId } from './requiredRecordId';
 
 registerAllFields();
 afterEach(cleanup);
@@ -152,6 +152,15 @@ describe('what a create sends', () => {
   it('and a readonly id is asked of nobody', () => {
     expect(createAsksForId(ORDERS)).toBe(true);
     expect(createAsksForId(withId({ ...ORDERS.fields.id, readonly: true }))).toBe(false);
+  });
+
+  it('and only the id of an external record is locked, on an edit alone', () => {
+    const edit = { mode: 'edit', recordId: 'A-1' };
+    expect(editKeepsId('id', edit, ORDERS)).toBe(true);
+    expect(editKeepsId('id', { recordId: 'A-1' }, ORDERS)).toBe(true); // opened on a record without a mode
+    expect(editKeepsId('title', edit, ORDERS)).toBe(false);
+    expect(editKeepsId('id', { mode: 'create' }, ORDERS)).toBe(false);
+    expect(editKeepsId('id', edit, { ...ORDERS, external: undefined })).toBe(false);
   });
 
   it('and an object that cannot be read asks for none', () => {

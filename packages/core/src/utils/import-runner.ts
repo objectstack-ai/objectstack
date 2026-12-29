@@ -14,6 +14,7 @@ import {
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateDataRequest, ValidateDataIssue, ValidateDataRequest, ValidateDataResponse } from '@objectstack/spec/api';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { isFederatedObject } from '../security/tenant-field.js';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
   inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
@@ -935,6 +936,21 @@ export async function loadMatchScope(
 }
 
 /**
+ * [#46593] Whether a row of `objectName` must bring its own id: an external
+ * object that declares `id` required. An import then makes none up, so the
+ * engine refuses a row without one by the field's name. A declaration that
+ * cannot be read is a "no", as before.
+ */
+export async function importRowOwesId(p: Pick<ImportProtocolLike, 'getMetaItem'>, objectName: string): Promise<boolean> {
+  try {
+    const item = ((await p.getMetaItem?.({ type: 'object', name: objectName })) as { item?: { fields?: { id?: { required?: unknown } } } } | undefined)?.item;
+    return item?.fields?.id?.required === true && isFederatedObject(item);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * [#27947] Does this target field name at most one record, so a cell holding
  * its value identifies the record? Yes when its `unique` declares a constraint
  * for the organization or the installation (`true`, `'organization'`,
@@ -1794,7 +1810,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // [#44981] Asked at each flush that holds a row without an id: the driver
   // keeps its reading. A question that fails is a "no", the safe one: the id
   // made here is then refused by the database, and nothing is stored twice.
+  // A row that owes its id is written the same way: no id is made for it.
+  let owesId: Promise<boolean> | undefined;
   const databaseMakesKey = async (): Promise<boolean> => {
+    if (await (owesId ??= importRowOwesId(p, objectName))) return true;
     try {
       return await p.databaseMakesKey?.({ object: objectName, ...(context ? { context } : {}), ...(environmentId ? { environmentId } : {}) }) === true;
     } catch {

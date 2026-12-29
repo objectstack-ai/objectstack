@@ -110,6 +110,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:external-member-record-without-owner-needs-row-rule': ['objects', 'permissions'],
+  '19:external-id-required-held-on-create': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
   '19:field-inline-grid-keys-to-placing-group-retired': ['objects', 'objectExtensions'],

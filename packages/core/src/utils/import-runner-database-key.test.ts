@@ -170,3 +170,31 @@ describe('[#44981] every other table', () => {
     expect(makesKey).not.toHaveBeenCalled();
   });
 });
+
+describe('[#46593] rows that owe their key', () => {
+  const declares = (item: unknown): Partial<ImportProtocolLike> => ({ getMetaItem: vi.fn(async () => ({ item })) as never });
+  const owing = { name: 'order', external: { remoteName: 'orders' }, fields: { id: { type: 'text', required: true }, name: { type: 'text' } } };
+
+  it('get none made up, so the engine can refuse them by the field', async () => {
+    const makesKey = vi.fn(async () => false);
+    const { p, singles, stored } = numbering({
+      makesKey,
+      fail: (row) => (row.id ? undefined : { stored: false, error: Object.assign(new Error('Order No is required'), { code: 'VALIDATION_FAILED', fields: [{ field: 'id', code: 'required', message: 'Order No is required' }] }) }),
+    });
+    const summary = await run({ ...p, ...declares(owing) }, [{ name: 'a' }, { id: 'A-2', name: 'b' }]);
+    expect(singles).toContainEqual({ name: 'a' });
+    expect(stored).toEqual([{ id: 'A-2', name: 'b' }]);
+    expect(summary).toMatchObject({ created: 1, errors: 1 });
+    expect(summary.results[0]).toMatchObject({ row: 1, ok: false, field: 'id', code: 'required' });
+  });
+
+  it.each<[string, unknown]>([
+    ['an external object that does not require it', { ...owing, fields: { ...owing.fields, id: { type: 'text' } } }],
+    ['a managed object, whatever it declares', { ...owing, external: undefined }],
+    ['an object that cannot be read', undefined],
+  ])('%s: the row gets an id of ours, as before', async (_, item) => {
+    const { p, stored } = numbering({ makesKey: vi.fn(async () => false) });
+    await run({ ...p, ...declares(item) }, [{ name: 'a' }]);
+    expect(stored).toEqual([{ id: expect.stringMatching(UUID), name: 'a' }]);
+  });
+});

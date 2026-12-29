@@ -60,7 +60,7 @@ import { defaultIsTransientError, withTransientRetry } from './bulk-write.js';
 import { coerceRow, isBlank } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import {
-  createImportCoercion, extractRecordId, findRows, importReadRequest, importWriteContext, isAnswerMissing,
+  createImportCoercion, extractRecordId, findRows, importReadRequest, importRowOwesId, importWriteContext, isAnswerMissing,
   responseDrops, rowDrops, toFailedResult, yieldToEventLoop,
   type ImportAction, type ImportProtocolLike, type ImportProtocolRequest, type ImportRowResult, type ImportRunSummary,
   type ImportUndoLog, type RunImportOptions,
@@ -701,7 +701,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   documents.total = found.length;
   // A document gets its id before it is written, so an import that is cut off can still name what it may have created.
   const databaseMakesKey = !dryRun && await p.databaseMakesKey?.({ object: objectName, ...(context ? { context } : {}), ...environment }).catch(() => false) === true;
-  if (!dryRun && !databaseMakesKey) for (const doc of found) doc.newId = randomUUID();
+  if (!dryRun && !databaseMakesKey && !await importRowOwesId(p, objectName)) for (const doc of found) doc.newId = randomUUID();
 
   let reported = processed;
   for (let n = 0; n < found.length; n++) {
