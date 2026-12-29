@@ -1660,6 +1660,12 @@ export function runRuntimeAuthoringRules(args: {
    */
   judgeFilter?: IObjectQLEngine['judgeFilter'];
   /**
+   * [#45489] The host engine's `summaryReadRefusal`, bound to that engine and
+   * handed to the rules as `AuthoringRuleContext.summaryReadRefusal`. Omitted,
+   * an object write says nothing about the roll-ups it stops.
+   */
+  summaryReadRefusal?: AuthoringRuleContext['summaryReadRefusal'];
+  /**
    * [#20611] The positions in `item` at which the host's write path restores a
    * credential from the stored row before it persists the item — dotted and
    * item-relative, the `@objectstack/spec/kernel` redactor registry's
@@ -1856,6 +1862,7 @@ export function runRuntimeAuthoringRules(args: {
     sduiManifest: args.sduiManifest,
     runtimeWriteType: args.type,
     judgeFilter: args.judgeFilter,
+    summaryReadRefusal: args.summaryReadRefusal,
     // [#24563] The closure the snapshots' `objects` were narrowed to, stated
     // exactly when the builder above narrowed them (the same predicate), so a
     // rule can tell an object outside the package's declared reach from one

@@ -41,6 +41,7 @@ import {
   type AuthoringFinding,
 } from '@objectstack/lint';
 import { stackFilterJudge } from './authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from './authoring-summary-judge.js';
 import { lowerCallables } from './lower-callables.js';
 import { resolveSduiManifest } from './sdui-manifest.js';
 
@@ -101,6 +102,7 @@ export function runScaffoldAuthoringRules(config: unknown): ScaffoldRuleReport {
     loweredHookRefs: lowering.loweredHookRefs,
     // [#20158] The same engine judge the other three doors hand the table.
     judgeFilter: stackFilterJudge(result.data as Record<string, unknown>),
+    summaryReadRefusal: engineSummaryReadRefusal,
   });
   const { errors, advisories } = splitBySeverity(findings);
 

@@ -70,6 +70,7 @@ import {
 import { lowerCallables } from './lower-callables.js';
 import { authoringRuleUnionStack } from './stack-collections.js';
 import { stackFilterJudge } from './authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from './authoring-summary-judge.js';
 import { resolveJsxGateManifest } from './sdui-manifest.js';
 import { artifactPackages, runPerPackageAuthoringRules } from './artifact-packages.js';
 
@@ -142,6 +143,7 @@ export function judgeAuthorTimeRules(
     sduiManifest: jsxGate.sduiManifest,
     loweredHookRefs: lowering.loweredHookRefs,
     judgeFilter,
+    summaryReadRefusal: engineSummaryReadRefusal,
   });
   const union = splitBySeverity(findings);
   const advisories = [...jsxGate.notices, ...union.advisories];
@@ -157,6 +159,7 @@ export function judgeAuthorTimeRules(
     sduiManifest: jsxGate.sduiManifest,
     loweredHookRefs: lowering.loweredHookRefs,
     judgeFilter,
+    summaryReadRefusal: engineSummaryReadRefusal,
   });
   advisories.push(...perPackage.advisories);
   if (perPackage.errors.length > 0) {

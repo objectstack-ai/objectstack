@@ -34,6 +34,7 @@ import {
   runPerPackageAuthoringRules,
 } from '../utils/artifact-packages.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from '../utils/authoring-summary-judge.js';
 import { runMetadataEval } from '../lint/metadata-eval.js';
 import { DEFAULT_METADATA_EVAL_CORPUS } from '../lint/corpus.js';
 import { judgeItemAlone, resolveItemType, type ItemNeeds } from '../lint/item-lint.js';
@@ -852,6 +853,7 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
     parsed: lowered,
     sduiManifest: opts.sduiManifest,
     judgeFilter,
+    summaryReadRefusal: engineSummaryReadRefusal,
     // [#16546] Same ref set `os build` computes from the same normalized
     // input — what lets `validateReadonlyHookWrites` / `validateHookBodyWrites`
     // report `hooks[i].handler` here byte-identically to `os build`.
@@ -922,6 +924,7 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
     sduiManifest: opts.sduiManifest,
     loweredHookRefs,
     judgeFilter,
+    summaryReadRefusal: engineSummaryReadRefusal,
   }).findings;
 
   // ⛔ ONE mapping for both halves. A second copy of this expression is how one

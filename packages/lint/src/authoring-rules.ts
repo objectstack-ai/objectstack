@@ -212,6 +212,7 @@ import {
   summaryRollupFindings,
   type OptionColorPicklist,
 } from './data-model-rules.js';
+import { validateSummaryReadableColumns, type SummaryReadJudge } from './validate-summary-readable-columns.js';
 import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
 import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
@@ -495,6 +496,14 @@ export interface AuthoringRuleContext {
    * this input or does not judge.
    */
   judgeFilter?: IObjectQLEngine['judgeFilter'];
+  /**
+   * [#45489] The engine's answer to why it does not compute a roll-up
+   * (`ObjectQL#summaryReadRefusal`), BOUND to its engine and supplied by the
+   * same doors as `judgeFilter`. Read by `validateSummaryReadableColumns`
+   * (the `lintSummaryRollups` entry) only. Absent, no roll-up is judged on the
+   * columns it reads, and ⛔ no rule models the engine's answer in its place.
+   */
+  summaryReadRefusal?: SummaryReadJudge;
   /**
    * [#20611] The credential positions of the WRITTEN item that the write path
    * restores from the stored row before it persists the item — stack-relative,
@@ -3281,6 +3290,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // `object_extension` drafts included (`storedObjectExtensions` is stated
     // on `object_extension` writes only, so it is empty here). The aggregand
     // arms keep reading the declared child field.
+    //
+    // [#45489] The unreturned-column arm (`rollup/unreturned-column`) is the
+    // engine's own verdict, in `validate-summary-readable-columns.ts`: an
+    // error on the CLI, a warning on the runtime gate, where it can only be
+    // the save of a child that hides a column a stored roll-up reads.
     run: (stack, ctx) => {
       const served = new Map<string, { name: string; def: unknown }[]>();
       for (const obj of objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects) {
@@ -3290,7 +3304,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
           : Object.entries((obj.fields ?? {}) as AnyRec).map(([name, def]) => ({ name, def }));
         served.set(obj.name, fields);
       }
-      return summaryRollupFindings(
+      const rollups: AuthoringFinding[] = summaryRollupFindings(
         Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [],
         (child) => served.get(child),
       ).map((f) => ({
@@ -3300,6 +3314,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         path: f.path,
         message: f.message,
         hint: f.fix ?? '',
+      }));
+      return rollups.concat(validateSummaryReadableColumns(stack, {
+        judge: ctx.summaryReadRefusal,
+        severity: ctx.runtimeWriteType === undefined ? 'error' : 'warning',
+        stored: ctx.storedObjectExtensions,
       }));
     },
   },
@@ -4366,6 +4385,7 @@ export function runAuthoringRules(command: AuthoringCommand, run: AuthoringRuleR
     sduiManifest: run.sduiManifest,
     loweredHookRefs: run.loweredHookRefs,
     judgeFilter: run.judgeFilter,
+    summaryReadRefusal: run.summaryReadRefusal,
   };
   for (const rule of authoringRulesFor(command)) {
     const stack = rule.input === 'normalized' ? run.normalized : (run.parsed ?? run.normalized);

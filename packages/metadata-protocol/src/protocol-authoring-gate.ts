@@ -876,6 +876,13 @@ export async function judgeRuntimeAuthoringRules(
         typeof this.engine.judgeFilter === 'function'
             ? (objectName, where, options) => this.engine.judgeFilter(objectName, where, options)
             : undefined;
+    // [#45489] The same engine's answer to why it does not compute a roll-up,
+    // probed the same way: an object save that hides a column a roll-up reads
+    // is stored, and its answer names the roll-up.
+    const summaryJudge: ObjectStackProtocolImplementation['engine']['summaryReadRefusal'] =
+        typeof this.engine.summaryReadRefusal === 'function'
+            ? (parent, field, operations, declared) => this.engine.summaryReadRefusal!(parent, field, operations, declared)
+            : undefined;
 
     // [#20312] The host's SDUI component manifest — a host fact of the
     // #6285 kind, read here per publish and passed in so the gate stays pure.
@@ -1044,6 +1051,7 @@ export async function judgeRuntimeAuthoringRules(
         ...(servedApps !== undefined ? { servedApps } : {}),
         ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
+        ...(summaryJudge !== undefined ? { summaryReadRefusal: summaryJudge } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
         // advisory — a separate input from the requested one above, on

@@ -437,6 +437,11 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   // `test/rls-policy-authoring-admission.test.ts`.
   'The engine judge handed to the authoring-rule registry as an input — the rule that reads it is the gate':
     ['stackFilterJudge'],
+  // [#45489] The same kind of input, for the roll-ups the engine does not
+  // compute (`AuthoringRuleContext.summaryReadRefusal`). Held at both doors by
+  // `test/summary-unreturned-column-doors.test.ts`.
+  'The engine\'s roll-up judge handed to the authoring-rule registry as an input — the rule that reads it is the gate':
+    ['engineSummaryReadRefusal'],
   // The seed record walk's inputs and its count. `evaluateValidationRules` is
   // handed to `judgeSeedRowRefusals` (SHARED_NON_REGISTRY_GATES above) as the
   // judge, and `resolveTenantFieldName` as the tenancy predicate the seed

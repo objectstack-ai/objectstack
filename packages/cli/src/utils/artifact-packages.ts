@@ -336,6 +336,8 @@ export function runPerPackageAuthoringRules(run: {
    * policies against one registry (`utils/authoring-filter-judge.ts`).
    */
   judgeFilter?: AuthoringRuleContext['judgeFilter'];
+  /** [#45489] The engine's roll-up judge, the same one too (`utils/authoring-summary-judge.ts`). */
+  summaryReadRefusal?: AuthoringRuleContext['summaryReadRefusal'];
 }): {
   /** How many package entries were walked — 0 means the pass did not run. */
   packageCount: number;
@@ -377,6 +379,7 @@ export function runPerPackageAuthoringRules(run: {
       sduiManifest: run.sduiManifest,
       loweredHookRefs: run.loweredHookRefs,
       judgeFilter: run.judgeFilter,
+      summaryReadRefusal: run.summaryReadRefusal,
     }).filter((f) => !alreadyReported.has(findingKey(f)));
     for (const f of pkgFindings) alreadyReported.add(findingKey(f));
     // ⛔ ONE prefixer, applied to every member of all three lists. The `where`
