@@ -87,6 +87,10 @@ export function replaceWithSmallSupervisor(serveArgs: readonly string[], env: No
   // Output a slow reader has not taken yet lives in this process alone.
   if (process.stdout.writableLength > 0 || process.stderr.writableLength > 0) return;
   const set = Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  // Opened already: any ES import of `node:process` reads all three. Opening does not read.
+  leaveBlocking(process.stdin);
+  leaveBlocking(process.stdout);
+  leaveBlocking(process.stderr);
   try {
     process.execve(
       process.execPath,
@@ -96,6 +100,21 @@ export function replaceWithSmallSupervisor(serveArgs: readonly string[], env: No
   } catch {
     // Not available here after all: this process stays the supervisor.
   }
+}
+
+/**
+ * Node makes a stdio pipe non-blocking when it opens it, notes how it found it,
+ * and puts that back when it exits. The flag is on the pipe, not on the
+ * process, and a replaced process never exits: its successor would note
+ * "non-blocking" and leave the pipe that way for the shell or the log
+ * collector that shares it.
+ *
+ * ⛔ Only for the moment before the replacement: `stderr-nonblocking.ts` says
+ * what a blocking stderr does to a process that goes on writing.
+ */
+function leaveBlocking(stream: NodeJS.ReadStream | NodeJS.WriteStream): void {
+  const { _handle: handle } = stream as unknown as { _handle?: { setBlocking?(blocking: boolean): void } | null };
+  handle?.setBlocking?.(true);
 }
 
 function isEntry(): boolean {
