@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
   },
+  '19:postgres-datasource-answers-for-its-connection': {
+    class: 'deployment',
+    why: 'its check is run against stored datasources and the variables of the server process, which no stack shows',
+  },
   '19:default-permission-set-second-holder-refused': {
     class: 'deployment',
     why: 'an install or save judged against installed packages and stored grants',

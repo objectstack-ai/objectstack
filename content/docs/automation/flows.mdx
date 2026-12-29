@@ -784,6 +784,36 @@ where it matters. This expression names each one:
 list by position, so assign a computed list to a variable first and give both
 steps that variable.
 
+**Whoever starts the run is told too.** The run still answers `success: true`, and
+beside it `refusedWrites` says what was not stored, so a button or an API call
+does not read as done when nothing was created:
+
+```json
+{
+  "success": true,
+  "refusedWrites": [
+    {
+      "object": "campaign_member", "total": 3, "written": 1, "refused": 2,
+      "first": { "code": "UNIQUE_VIOLATION", "message": "Duplicate record refused …" }
+    }
+  ]
+}
+```
+
+- There is one entry per object, with the counts of all its steps: each pass of a
+  loop counts, and so do the flows a `subflow` or `map` step calls. `written` is
+  what the step calls `created`. `first` is the first refusal that carries a code,
+  with a `userMessage` where it has a text for the user.
+- The key is absent when nothing was refused, on a run that failed, and while the
+  run is paused. The answer that ends a paused run covers the steps before the
+  pause as well, so the person who resumes it can read why one of those records
+  was refused.
+- **An absent key does not prove that no write was refused.** Creating a single
+  record, updating and deleting fail their step on a refusal. Where the flow
+  handles that, with a `fault` edge, a `try_catch` or
+  [`continue_on_error`](#continue-on-error), the run succeeds and
+  `summary.failed` counts it. A called flow that failed reports nothing here.
+
 **The first refusal fails the step** in these two cases:
 
 - **The flow runs inside an open transaction on a store without savepoints**:

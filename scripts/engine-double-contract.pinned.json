@@ -5452,6 +5452,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/explain-company.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/explain-dependency-fault.test.ts",
       "verb": "findOne",
       "pinned": 1

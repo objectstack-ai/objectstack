@@ -301,7 +301,7 @@ describe('#5714 — the driver factory rejects a pool it cannot honour', () => {
   it('postgres still receives the declared pool', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
       pool: { min: 3, max: 9, idleTimeoutMillis: 45_000 },
     });
     expect(knexConfigOf(handle.driver ?? handle).pool).toMatchObject({ min: 3, max: 9, idleTimeoutMillis: 45_000 });
@@ -871,7 +871,7 @@ describe('#7243 — the factory rejects both remainders before it builds anythin
   it('postgres keeps receiving both timeouts — this gate is mongodb\'s alone', async () => {
     const handle: any = await factory().create({
       driver: 'postgres',
-      config: { host: 'db.internal', database: 'analytics' },
+      config: { host: 'db.internal', database: 'analytics', username: 'app' },
       pool: { min: 3, max: 9, idleTimeoutMillis: 45_000, connectionTimeoutMillis: 3000 },
     });
     const cfg = (handle.driver ?? handle)?.config ?? {};
