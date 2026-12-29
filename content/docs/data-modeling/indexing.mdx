@@ -146,7 +146,8 @@ and an error line at start says so.
 **Such a value does not name one record.** Each company may hold it, so the
 platform never looks a record up by it alone:
 
-- a reference cell of an import does not try the field;
+- a reference cell of an import looks for the value
+  [in the company of the row](/docs/data-modeling/import-mappings#a-lookup-cell-with-a-number-that-is-unique-inside-a-company);
 - an import whose match key is only this field, or only this index, looks for the
   record [in the company of the row](/docs/data-modeling/import-mappings#a-key-that-is-unique-inside-a-company);
 - a batch `upsert` with such a key is refused with a `400`. Match on a field that

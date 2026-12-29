@@ -792,6 +792,36 @@ column out in the same way.
 A field the object does not know is left untouched. A cell that cannot be coerced fails
 its own row with the offending column named.
 
+### A lookup cell with a number that is unique inside a company
+
+A number that is [unique inside a company](/docs/data-modeling/indexing#one-holder-per-company)
+(`unique: 'company'`) names one record in each company: order `X-1` of South and order `X-1` of East.
+A cell with such a number is looked up in **the company of the row**, after the target's other
+identifying fields found nothing. The first line that applies says which company that is:
+
+| The row | The number is looked up in |
+|:---|:---|
+| updates a stored record | the company that record is in. An update never moves a record, so a company the row names does not count |
+| creates a record, or updates one that its match key finds only with this number, or by a number that is unique inside a company itself | the company a record created from this row would get, by [the same list](/docs/data-modeling/objects#the-company-a-record-belongs-to): the company it names in `owning_company_id`, else that of its source document or its master, else that of its owner, else that of the person who imports |
+| is a line of a document in the same file | the company the line names, else that of its document |
+
+- **The number itself never says the company.** Two such cells of one row are looked up in the same
+  company, which the rest of the row gave. Where the number is the only thing that could give it (it
+  names the source document, and nothing before it does), it is looked up in the company of the
+  owner or the importing person. If another record with that number, one the person can read, would
+  put the row into another company, the cell fails.
+- **What is not certain fails**, with `reference_not_found`, and nothing of the row is written: a
+  company that cannot be told, or one that does not have the number. The sentence says that each
+  company can have its own number. Name the right company in `owning_company_id`, or put the record
+  id in the cell.
+- **A record the person cannot read is never found and never mentioned.** Where they can read no
+  record with the number, the cell answers what it answers for a number nobody has.
+- **An organization with no company, or with one,** has nothing to tell apart: the number finds its
+  record as one that is unique in the organization does.
+- **A dry run** gives the same answer, except for a number of a record that an earlier row of the
+  file creates: a dry run creates nothing, so it finds none, as for any other name.
+- **A hook** that chooses the company of a new record runs later and is not known here.
+
 ---
 
 ## Size limits
