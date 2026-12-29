@@ -608,7 +608,9 @@ Three properties worth knowing:
   change is not sent, and a `dead` row in `sys_http_delivery` (shown as **Given
   up**) says so: the object, the kind of change and the time, at most one row in
   a clock hour (UTC) for one organization and one object, on the webhook that
-  met the change first. Such a row cannot be redelivered. If the
+  met the change first. So when you check one webhook, look also at the
+  deliveries of the organization's other webhooks that take changes of the same
+  object: the row may be on one of those. Such a row cannot be redelivered. If the
   receiver has to stay in step with the object, let it read the records again;
   if a scheduled flow makes the change, name its `organization` in the flow.
 - **No event when nothing matched.** A predicate that affected zero rows
