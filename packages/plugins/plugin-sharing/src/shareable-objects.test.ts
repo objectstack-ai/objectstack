@@ -44,6 +44,7 @@ import { bindRuleObjectEnforcementGuard } from './rule-hooks.js';
 import { listShareableObjects, ShareableObjectsUnavailableError, SharingRulesNotRunningError } from './shareable-objects.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
 import { SHARING_HTTP_DOORS_SERVICE, SharingServicePlugin, type SharingHttpDoors } from './sharing-plugin.js';
+import { recordUnitFormMessages } from './translations/record-unit-form.js';
 import { SHARING_ROUTE_LEDGER } from './sharing-route-ledger.js';
 
 const ORG = 'org_30209';
@@ -124,12 +125,16 @@ async function boot() {
   return { ql, rules, sharing };
 }
 
+/** A deployment that serves no rule with the business unit on the record. */
+const NOT_SERVED = { served: false, choice: () => ({ fields: [] }) };
+const NOT_SERVED_TEXT = recordUnitFormMessages.en.recordUnitNotServed;
+
 const names = (list: Array<{ name: string }>) => list.map((o) => o.name);
 
 describe('[#30209] the objects a sharing rule can take effect on — the list', () => {
   it('lists the admitted objects, business first and each group by label, and none of the refused ones', async () => {
     const { rules } = await boot();
-    const listed = rules.listShareableObjects(ADMIN);
+    const listed = rules.listShareableObjects(ADMIN).objects;
     expect(listed).toEqual([
       { name: ADMITTED.account, label: 'Account', system: false },
       { name: ADMITTED.deal, label: 'Deal', system: false },
@@ -141,7 +146,7 @@ describe('[#30209] the objects a sharing rule can take effect on — the list', 
 
   it('one verdict: every object left out is one defineRule refuses with SHARING_NOT_ENABLED, every listed one it does not', async () => {
     const { ql, rules } = await boot();
-    const listed = new Set(names(rules.listShareableObjects(ADMIN)));
+    const listed = new Set(names(rules.listShareableObjects(ADMIN).objects));
     const registered = Object.keys((ql as any).getConfigs());
     expect(registered.length).toBeGreaterThanOrEqual(8);
     for (const object of registered) {
@@ -162,7 +167,7 @@ describe('[#30209] the objects a sharing rule can take effect on — the list', 
       flagged: { name: 'flagged', label: 'Beta', isSystem: true },
       bare: { name: 'bare' },
     };
-    expect(listShareableObjects({ getConfigs: () => configs }, () => null)).toEqual([
+    expect(listShareableObjects({ getConfigs: () => configs }, () => null, NOT_SERVED).objects).toEqual([
       { name: 'bare', label: 'bare', system: false },
       { name: 'zeta', label: 'Zeta', system: false },
       { name: 'sys_alpha', label: 'Alpha', system: true },
@@ -171,7 +176,7 @@ describe('[#30209] the objects a sharing rule can take effect on — the list', 
   });
 
   it('an engine that cannot enumerate its objects is told so, never answered with an empty list', () => {
-    expect(() => listShareableObjects({}, () => null)).toThrow(ShareableObjectsUnavailableError);
+    expect(() => listShareableObjects({}, () => null, NOT_SERVED)).toThrow(ShareableObjectsUnavailableError);
   });
 });
 
@@ -189,7 +194,7 @@ describe('[#30209] objects holding credentials and sessions are not listed, and 
     expect(credentialNames).toEqual(expect.arrayContaining(['sys_session', 'sys_account', 'sys_api_key', 'sys_secret']));
     for (const name of credentialNames) expect((ql as any).getSchema(name), `${name} registered`).toBeTruthy();
 
-    const listed = names(rules.listShareableObjects(ADMIN));
+    const listed = names(rules.listShareableObjects(ADMIN).objects);
     expect(listed.filter((n) => credentialNames.includes(n))).toEqual([]);
     // CONTROL: the same list still serves the enforced objects beside them.
     expect(listed).toContain(ADMITTED.deal);
@@ -217,7 +222,7 @@ describe('[#30209] the list is admitted as the sharing-rule surface admits', () 
 
   it('CONTROL: the legacy manage_platform_settings gate is admitted, as on every verb of the surface', async () => {
     const { rules } = await boot();
-    expect(names(rules.listShareableObjects(LEGACY_ADMIN))).toContain(ADMITTED.deal);
+    expect(names(rules.listShareableObjects(LEGACY_ADMIN).objects)).toContain(ADMITTED.deal);
   });
 });
 
@@ -491,7 +496,7 @@ describe('[#31898] the shareable-objects door hands its client facts to the key\
       tenancy: undefined,
       getI18n: () => undefined,
       getProtocol: () => undefined,
-      listShareableObjects: () => [],
+      listShareableObjects: () => ({ objects: [], recordUnits: { served: true } }),
     });
     const res = { status: () => res, json: () => undefined, header: () => res, send: () => undefined };
     await handlers.get(SHAREABLE_OBJECTS_ROUTE)!(
@@ -553,7 +558,7 @@ describe('[#45262] the labels are read in the request\'s language', () => {
       const d = door((context, request) => rules.listShareableObjects(context, request), services);
       for (const language of ['en-US,en;q=0.9', 'en', undefined]) {
         const answer = await d.call({ bearer: 'admin', language });
-        expect(answer.body, String(language)).toEqual({ success: true, data: { objects: DECLARED } });
+        expect(answer.body, String(language)).toEqual({ success: true, data: { objects: DECLARED, recordUnits: { served: false, because: NOT_SERVED_TEXT } } });
       }
     }
   });

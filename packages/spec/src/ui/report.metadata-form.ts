@@ -76,6 +76,7 @@ export const reportForm = defineMetadataForm({
             },
           ],
         },
+        { field: 'hideSubtotals', label: 'Hide Subtotals', helpText: 'In a summary report with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping. Useful when the further groupings only describe the first one.', visibleWhen: "data.type == 'summary'" },
         { field: 'hideZeroRows', label: 'Hide Zero Rows', helpText: 'Leave out the rows whose every number is 0. Totals stay the same.' },
         { field: 'drilldown', helpText: 'Click a summarized row or cell to open the records behind it.' },
         // #46446 — its one child is declared for the reason the composites below
@@ -122,6 +123,7 @@ export const reportForm = defineMetadataForm({
             { field: 'values', label: 'Metrics' },
             { field: 'runtimeFilter', label: 'Runtime Filter', helpText: 'Narrow the rows this block shows, on top of its data source.' },
             { field: 'order', label: 'Sort Order' },
+            { field: 'hideSubtotals', label: 'Hide Subtotals', helpText: 'In a summary block with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping.' },
             { field: 'hideZeroRows', label: 'Hide Zero Rows', helpText: 'Leave out the rows of this block whose every number is 0. Totals stay the same.' },
           ],
         },

@@ -3499,6 +3499,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Descending"
         }
       },
+      hideSubtotals: {
+        label: "Hide Subtotals",
+        helpText: "In a summary report with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping. Useful when the further groupings only describe the first one."
+      },
       hideZeroRows: {
         label: "Hide Zero Rows",
         helpText: "Leave out the rows whose every number is 0. Totals stay the same."
@@ -3549,6 +3553,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Sort Order"
+      },
+      "blocks.hideSubtotals": {
+        label: "Hide Subtotals",
+        helpText: "In a summary block with two or more groupings, show one row for each group and the total, without a heading and a subtotal for each outer grouping."
       },
       "blocks.hideZeroRows": {
         label: "Hide Zero Rows",
@@ -5319,7 +5327,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Secret name",
-        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as a server environment variable of that name that the operator lists."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay public key name",

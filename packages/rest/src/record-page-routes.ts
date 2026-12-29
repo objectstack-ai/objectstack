@@ -73,7 +73,7 @@ export const RECORD_PAGE_PARAMS: readonly string[] = [];
 
 /** [#42434] A part of the record page payload that is read on its own. */
 export type RecordPagePart =
-    | 'record' | 'related' | 'fieldAccess' | 'explain' | 'approvals' | 'dataLock'
+    | 'record' | 'related' | 'fieldAccess' | 'explain' | 'approvals' | 'dataLock' | 'readBasis'
     | 'discussion' | 'activity' | 'attachments' | 'timeline';
 
 /**
@@ -91,6 +91,7 @@ export const RECORD_PAGE_TIMING: Readonly<Record<RecordPagePart, { name: string;
     explain: { name: 'page-explain', desc: 'Record page: access verdicts' },
     approvals: { name: 'page-approvals', desc: 'Record page: approvals' },
     dataLock: { name: 'page-data-lock', desc: 'Record page: data lock' },
+    readBasis: { name: 'page-read-basis', desc: 'Record page: read basis' },
     discussion: { name: 'page-discussion', desc: 'Record page: discussion' },
     activity: { name: 'page-activity', desc: 'Record page: activity' },
     attachments: { name: 'page-attachments', desc: 'Record page: attachments' },
@@ -775,18 +776,33 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     }
                 };
 
+                // [#46763] What lets this caller read the record they were just
+                // answered, from the security service that judges the write doors.
+                const answerReadBasis = async () => {
+                    try {
+                        const security = await this.resolveSecurityService(environmentId, req);
+                        if (typeof security?.getRecordReadBasis !== 'function') {
+                            return { error: { code: 'NOT_IMPLEMENTED', status: 501, message: 'The read basis of a record is not available on this deployment.' } };
+                        }
+                        return await security.getRecordReadBasis(object, id, context);
+                    } catch (error) {
+                        return { error: refusalOf(error, object) };
+                    }
+                };
+
                 // [#42434] Each part asked is timed as its own `Server-Timing`
                 // member (`RECORD_PAGE_TIMING`), so a reading of a slow page
                 // names the part that held it. The parts run together, so the
                 // request waits for the slowest of them, not their sum.
                 const timed = <T>(part: RecordPagePart, answer: () => Promise<T>): Promise<T> =>
                     measureServerTiming(RECORD_PAGE_TIMING[part].name, answer, RECORD_PAGE_TIMING[part].desc);
-                const [relatedAnswers, fieldAccess, explain, approvals, dataLock, discussion, activity, attachments, timeline] = await Promise.all([
+                const [relatedAnswers, fieldAccess, explain, approvals, dataLock, readBasis, discussion, activity, attachments, timeline] = await Promise.all([
                     related.length > 0 ? timed('related', () => Promise.all(related.map(answerRelated))) : Promise.resolve([]),
                     body.fieldAccess ? timed('fieldAccess', answerFieldAccess) : Promise.resolve(undefined),
                     body.explain && body.explain.length > 0 ? timed('explain', answerExplain) : Promise.resolve(undefined),
                     body.approvals ? timed('approvals', answerApprovals) : Promise.resolve(undefined),
                     body.dataLock ? timed('dataLock', answerDataLock) : Promise.resolve(undefined),
+                    body.readBasis ? timed('readBasis', answerReadBasis) : Promise.resolve(undefined),
                     body.discussion ? timed('discussion', answerDiscussion) : Promise.resolve(undefined),
                     body.activity ? timed('activity', () => answerActivity(body.activity!.top)) : Promise.resolve(undefined),
                     body.attachments ? timed('attachments', () => answerAttachments(body.attachments!.top)) : Promise.resolve(undefined),
@@ -802,6 +818,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     ...(explain !== undefined ? { explain } : {}),
                     ...(approvals !== undefined ? { approvals } : {}),
                     ...(dataLock !== undefined ? { dataLock } : {}),
+                    ...(readBasis !== undefined ? { readBasis } : {}),
                     ...(discussion !== undefined ? { discussion } : {}),
                     ...(activity !== undefined ? { activity } : {}),
                     ...(attachments !== undefined ? { attachments } : {}),

@@ -39,7 +39,7 @@ import { toast } from "sonner"
 import { isRealCalendarDate, toDateInputValue, toDisplayDate, toDisplayEndDate, toInclusiveEndDay } from "@object-ui/core"
 import { useDisplayLocale } from "@object-ui/i18n"
 import { datedExtent, isUndated, ownsDate, withoutPlaceholders } from "./undated"
-import { computeCriticalPath, computeProjectRescheduleDetailed, wouldCreateDependencyCycle, type WorkingCalendar, type RescheduleChange, type RescheduleOptions } from "./scheduling"
+import { computeCriticalPath, computeProjectRescheduleDetailed, wouldCreateDependencyCycle, type WorkingCalendar, type RescheduleOptions } from "./scheduling"
 import { shiftDayStart, type NormShiftSegments } from "./shifts"
 import { makeTzShift, shiftTasks } from "./tzShift"
 import { useGanttTranslation } from "./useGanttTranslation"
@@ -457,8 +457,8 @@ function endDayOf(start: Date, end: Date): Date {
 
 /**
  * The inline editor's typed END day → the end it commits: the exact inverse of
- * {@link endDayOf} for the task being edited, so Enter on an untouched row
- * commits the end it was seeded from (objectui#11141). A task that spans time
+ * {@link endDayOf} for the task being edited, so typing the day the input
+ * opened on names the end the task has (objectui#11141). A task that spans time
  * commits the end of the typed day (`toDisplayEndDate`), the instant a stored
  * date-only end of that day is read as; a zero-length one commits the typed
  * day's local midnight (`toDisplayDate`), as every end did before.
@@ -480,6 +480,11 @@ function dateInputSeeds(task: GanttTask): { start: string; end: string } {
     start: ownsDate(task, 'start') ? toDateInputValue(task.start) : '',
     end: ownsDate(task, 'end') ? toDateInputValue(lastDay) : '',
   };
+}
+
+/** What the inline editor's inputs open on. */
+function rowEditorSeeds(task: GanttTask): Record<string, string> {
+  return { title: task.title, ...dateInputSeeds(task), progress: String(task.progress) };
 }
 
 /**
@@ -578,7 +583,7 @@ export interface GanttViewProps {
   /** Extra vertical marker lines rendered like the Today marker. */
   markers?: GanttMarker[]
   onTaskClick?: (task: GanttTask) => void
-  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => void
+  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => unknown
   onTaskDelete?: (task: GanttTask) => void
   /** Notified when the user switches granularity from the toolbar. */
   onViewChange?: (view: GanttViewMode) => void
@@ -1039,7 +1044,7 @@ export function GanttView({
       const out = { ...changes };
       if (out.start instanceof Date) out.start = tzShift.from(out.start);
       if (out.end instanceof Date) out.end = tzShift.from(out.end);
-      onTaskUpdateProp(task, out);
+      return onTaskUpdateProp(task, out);
     };
   }, [effectiveReadOnly, onTaskUpdateProp, tzShift]);
   const onTaskDelete = effectiveReadOnly ? undefined : onTaskDeleteProp;
@@ -1157,7 +1162,13 @@ export function GanttView({
   // linearly at pxPerDay so they stay aligned with the calendar-width columns.
   const pxPerDay = columnWidth / NOMINAL_DAYS[viewMode];
   const showSEColumns = showStartEndColumns(taskListWidth);
-  const [editingTask, setEditingTask] = React.useState<string | number | null>(null);
+  // The task as it was when its row editor opened: what the person edits, even
+  // when the chart has read a newer one since.
+  const [editedTask, setEditedTask] = React.useState<GanttTask | null>(null);
+  const openRowEditor = (task: GanttTask) => {
+    setEditedTask(task);
+    setEditValues(rowEditorSeeds(task));
+  };
   const [editValues, setEditValues] = React.useState<Record<string, string>>({});
   // Hovered bar id — used to highlight its dependency links.
   const [hoveredTaskId, setHoveredTaskId] = React.useState<string | number | null>(null);
@@ -1256,6 +1267,7 @@ export function GanttView({
   type DragMode = 'move' | 'resize-left' | 'resize-right';
   const [dragState, setDragState] = React.useState<{
     taskId: string | number;
+    task: GanttTask;
     mode: DragMode;
     /** Summary-bar drag: shift the whole subtree by the same offset. */
     group: boolean;
@@ -1348,6 +1360,124 @@ export function GanttView({
   const redoStackRef = React.useRef<HistoryItem[][]>([]);
   const [historyVersion, setHistoryVersion] = React.useState(0);
 
+  // Snap a rescheduled start onto the next shift-band boundary so
+  // a pushed task never starts mid-band — the reschedule twin of the drag
+  // snapping. Only meaningful when shift segments are configured.
+  const snapToBandStart = React.useCallback(
+    (ms: number): number => {
+      if (!shiftSegments) return ms;
+      const base = new Date(ms);
+      base.setHours(0, 0, 0, 0);
+      // Walk band boundaries from the previous calendar day (a cross-midnight
+      // band's shift-day starts the day before) until one lands at/after ms.
+      for (let dayOff = -1; dayOff <= 1; dayOff++) {
+        let t = base.getTime() + dayOff * MS_PER_DAY + shiftSegments.dayStartMin * 60000;
+        for (const b of shiftSegments.bands) {
+          if (t >= ms) return t;
+          t += b.durMs;
+        }
+      }
+      return ms;
+    },
+    [shiftSegments],
+  );
+  // Reschedule semantics shared by BOTH cascade paths (toolbar auto-schedule
+  // and the post-drag conflict dialog): self-dated summaries participate, and
+  // pushed starts snap to shift bands.
+  const reschedOpts = React.useMemo<RescheduleOptions>(
+    () => ({
+      summaryExtent,
+      snapStart: shiftSegments ? snapToBandStart : undefined,
+    }),
+    [summaryExtent, shiftSegments, snapToBandStart],
+  );
+
+  // What a drag's edits push to keep every link: each task as it stands in
+  // `base`, with the dates it would get.
+  const conflictsOf = React.useCallback(
+    (base: GanttTask[], applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>) => {
+      const overrides = new Map<string, { start: Date; end: Date }>();
+      for (const { task, changes } of applied) {
+        overrides.set(String(task.id), {
+          start: changes.start ?? task.start,
+          end: changes.end ?? task.end,
+        });
+      }
+      const candidate = base.map((t) => {
+        const o = overrides.get(String(t.id));
+        return o ? { ...t, start: o.start, end: o.end } : t;
+      });
+      const { changes } = computeProjectRescheduleDetailed(candidate, workingCalendar, reschedOpts);
+      // A change that merely restates the drag override is not a conflict.
+      const conflict = changes.filter((c) => {
+        const o = overrides.get(c.id);
+        return !o || c.start.getTime() !== o.start.getTime() || c.end.getTime() !== o.end.getTime();
+      });
+      return conflict.flatMap((c) => {
+        const task = base.find((tk) => String(tk.id) === c.id);
+        return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
+      });
+    },
+    [workingCalendar, reschedOpts],
+  );
+
+  // The reschedule a drag asks to confirm: each task to push as it was when the
+  // dialog opened, and the edits that caused it. `landed` is an edited task as
+  // it was first drawn after the edit was handed on: what the person made of it.
+  const [pendingConflict, setPendingConflict] = React.useState<{
+    base: GanttTask[];
+    updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
+    applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date }; landed?: GanttTask }>;
+  } | null>(null);
+
+  // The tasks handed on to the host. The first draw after that shows the edit
+  // itself; a later one may already show what somebody else made of the task.
+  const handedOnRef = React.useRef(new WeakSet<GanttTask>());
+  React.useLayoutEffect(() => {
+    setPendingConflict((open) => {
+      if (!open) return open;
+      const applied = open.applied.map((u) => {
+        if (u.landed || !handedOnRef.current.has(u.task)) return u;
+        const drawn = tasks.find((tk) => String(tk.id) === String(u.task.id));
+        return drawn && drawn !== u.task ? { ...u, landed: drawn } : u;
+      });
+      return applied.some((u, i) => u !== open.applied[i]) ? { ...open, applied } : open;
+    });
+  }, [tasks]);
+
+  // Hand one history step to the host. Answered `false`, it changed nothing:
+  // the record holds what somebody else wrote, or its old value. The step
+  // leaves the history, and so do the steps before it that wrote one of the same
+  // fields, or the next Undo would write over that value.
+  const sendStep = React.useCallback(
+    (item: HistoryItem, task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
+      if (!onTaskUpdate) return;
+      handedOnRef.current.add(task);
+      void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
+        if (answer !== false) return;
+        setPendingConflict((open) => {
+          if (!open?.applied.some((u) => u.task === task)) return open;
+          // A bar that did not move pushes nothing: what is left to ask about
+          // is what the other bars of the same drag push.
+          const applied = open.applied.filter((u) => u.task !== task);
+          const updates = conflictsOf(open.base, applied);
+          return updates.length ? { ...open, updates, applied } : null;
+        });
+        const sameFields = (other: HistoryItem) =>
+          other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
+        const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
+          stack
+            .map((batch, i) => (drops(i) ? batch.filter((other) => !sameFields(other)) : batch))
+            .filter((batch) => batch.length > 0);
+        const at = undoStackRef.current.findIndex((batch) => batch.includes(item));
+        undoStackRef.current = without(undoStackRef.current, (i) => at < 0 || i <= at);
+        redoStackRef.current = without(redoStackRef.current, () => true);
+        setHistoryVersion((v) => v + 1);
+      });
+    },
+    [onTaskUpdate, conflictsOf],
+  );
+
   const commitTaskUpdates = React.useCallback(
     (updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>> }>) => {
       if (!onTaskUpdate) return;
@@ -1389,12 +1519,15 @@ export function GanttView({
             (after as Record<string, unknown>)[k as string] = next;
             if (!same) dirty = true;
           }
-          onTaskUpdate(task, changes);
           // Undo never restores a placeholder: a record given its first dates
           // keeps them, and an edit that gave only those is not undoable.
           const restorable = withoutPlaceholders(task, before);
           if (dirty && Object.keys(restorable).length > 0) {
-            batch.push({ taskId: String(task.id), before: restorable, after });
+            const item: HistoryItem = { taskId: String(task.id), before: restorable, after };
+            batch.push(item);
+            sendStep(item, task, changes);
+          } else {
+            void onTaskUpdate(task, changes);
           }
         }
         if (batch.length) {
@@ -1404,7 +1537,7 @@ export function GanttView({
         }
       })();
     },
-    [onTaskUpdate, onBeforeTaskUpdate],
+    [onTaskUpdate, onBeforeTaskUpdate, sendStep],
   );
 
   // --- Drag conflict validation + auto-reschedule confirmation (Group 2) ---
@@ -1413,73 +1546,33 @@ export function GanttView({
   // after the dragged task starts, or a successor now overlaps the dragged
   // task), computeProjectReschedule returns a non-empty change set that differs
   // from what the drag itself applied — that delta is the conflict we surface.
-  const [pendingConflict, setPendingConflict] = React.useState<RescheduleChange[] | null>(null);
-
-  // Snap a rescheduled start onto the next shift-band boundary so
-  // a pushed task never starts mid-band — the reschedule twin of the drag
-  // snapping. Only meaningful when shift segments are configured.
-  const snapToBandStart = React.useCallback(
-    (ms: number): number => {
-      if (!shiftSegments) return ms;
-      const base = new Date(ms);
-      base.setHours(0, 0, 0, 0);
-      // Walk band boundaries from the previous calendar day (a cross-midnight
-      // band's shift-day starts the day before) until one lands at/after ms.
-      for (let dayOff = -1; dayOff <= 1; dayOff++) {
-        let t = base.getTime() + dayOff * MS_PER_DAY + shiftSegments.dayStartMin * 60000;
-        for (const b of shiftSegments.bands) {
-          if (t >= ms) return t;
-          t += b.durMs;
-        }
-      }
-      return ms;
-    },
-    [shiftSegments],
-  );
-  // Reschedule semantics shared by BOTH cascade paths (toolbar auto-schedule
-  // and the post-drag conflict dialog): self-dated summaries participate, and
-  // pushed starts snap to shift bands.
-  const reschedOpts = React.useMemo<RescheduleOptions>(
-    () => ({
-      summaryExtent,
-      snapStart: shiftSegments ? snapToBandStart : undefined,
-    }),
-    [summaryExtent, shiftSegments, snapToBandStart],
-  );
-
   const maybeFlagConflict = React.useCallback(
     (applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>) => {
       if (!rescheduleOnConflict) return;
-      const overrides = new Map<string, { start: Date; end: Date }>();
-      for (const { task, changes } of applied) {
-        overrides.set(String(task.id), {
-          start: changes.start ?? task.start,
-          end: changes.end ?? task.end,
-        });
-      }
-      const candidate = tasksRef.current.map((t) => {
-        const o = overrides.get(String(t.id));
-        return o ? { ...t, start: o.start, end: o.end } : t;
-      });
-      const { changes } = computeProjectRescheduleDetailed(candidate, workingCalendar, reschedOpts);
-      // A change that merely restates the drag override is not a conflict.
-      const conflict = changes.filter((c) => {
-        const o = overrides.get(c.id);
-        return !o || c.start.getTime() !== o.start.getTime() || c.end.getTime() !== o.end.getTime();
-      });
-      if (conflict.length) setPendingConflict(conflict);
+      const base = tasksRef.current;
+      const updates = conflictsOf(base, applied);
+      if (updates.length) setPendingConflict({ base, updates, applied });
     },
-    [rescheduleOnConflict, workingCalendar, reschedOpts],
+    [rescheduleOnConflict, conflictsOf],
   );
 
   const applyReschedule = React.useCallback(() => {
     if (!pendingConflict) return;
-    const updates = pendingConflict
-      .map((c) => {
-        const task = tasksRef.current.find((tk) => String(tk.id) === c.id);
-        return task ? { task, changes: { start: c.start, end: c.end } } : null;
-      })
-      .filter(Boolean) as Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
+    // Written on what the person saw, also where the chart has read a newer
+    // task behind the dialog. A bar the drag itself moved was seen where the
+    // drag put it: the task read since stands for that while it is still there,
+    // else the one that first drew the drag. A `date` field keeps the day
+    // of a drag by hours, so that one need not be where the drag put it either.
+    const updates = pendingConflict.updates.flatMap(({ task, changes }) => {
+      const now = tasksRef.current.find((tk) => String(tk.id) === String(task.id));
+      if (!now) return [];
+      const moved = pendingConflict.applied.find((u) => u.task.id === task.id);
+      if (!moved) return [{ task, changes }];
+      const stillThere =
+        now.start.getTime() === (moved.changes.start ?? moved.task.start).getTime() &&
+        now.end.getTime() === (moved.changes.end ?? moved.task.end).getTime();
+      return [{ task: stillThere ? now : moved.landed ?? moved.task, changes }];
+    });
     if (updates.length) commitTaskUpdates(updates);
     setPendingConflict(null);
   }, [pendingConflict, commitTaskUpdates]);
@@ -1490,13 +1583,13 @@ export function GanttView({
       for (const item of batch) {
         const task = tasksRef.current.find((tk) => String(tk.id) === item.taskId);
         if (task) {
-          onTaskUpdate(task, (dir === 'undo' ? item.before : item.after) as Partial<
+          sendStep(item, task, (dir === 'undo' ? item.before : item.after) as Partial<
             Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>
           >);
         }
       }
     },
-    [onTaskUpdate],
+    [onTaskUpdate, sendStep],
   );
 
   const undo = React.useCallback(() => {
@@ -1548,8 +1641,9 @@ export function GanttView({
       const cur = dragStateRef.current;
       if (!cur) return;
       if (cur.unitDelta !== 0) {
-        const task = tasks.find(t => t.id === cur.taskId);
-        if (task && onTaskUpdate) {
+        // The bar as it was grabbed: the chart may have read a newer one since.
+        const task = cur.task;
+        if (onTaskUpdate) {
           const { start, end } = computeDragChanges(cur);
           if (cur.group) {
             // Move the summary and every descendant by the same move (see
@@ -1589,7 +1683,7 @@ export function GanttView({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [dragState, columnWidth, pxPerDay, viewMode, shiftSegments, tasks, onTaskUpdate, computeDragChanges, collectDescendants, commitTaskUpdates, maybeFlagConflict]);
+  }, [dragState, columnWidth, pxPerDay, viewMode, shiftSegments, onTaskUpdate, computeDragChanges, collectDescendants, commitTaskUpdates, maybeFlagConflict]);
 
   const beginDrag = React.useCallback((
     task: GanttTask,
@@ -1604,6 +1698,7 @@ export function GanttView({
     e.preventDefault();
     setDragState({
       taskId: task.id,
+      task,
       mode,
       group: opts?.group ?? false,
       // Summary bars pass their rollup range so the drag chip and snapping
@@ -1620,6 +1715,7 @@ export function GanttView({
   // 1:1 to percent of the bar width, committed via onTaskUpdate({progress}).
   const [progressDrag, setProgressDrag] = React.useState<{
     taskId: string | number;
+    task: GanttTask;
     originClientX: number;
     originProgress: number;
     barWidth: number;
@@ -1642,8 +1738,7 @@ export function GanttView({
       const cur = progressDragRef.current;
       if (!cur) return;
       if (cur.value !== cur.originProgress) {
-        const task = tasks.find((t) => t.id === cur.taskId);
-        if (task && onTaskUpdate) commitTaskUpdates([{ task, changes: { progress: cur.value } }]);
+        if (onTaskUpdate) commitTaskUpdates([{ task: cur.task, changes: { progress: cur.value } }]);
         suppressNextClickRef.current = true;
         window.setTimeout(() => { suppressNextClickRef.current = false; }, 0);
       }
@@ -1657,7 +1752,7 @@ export function GanttView({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [progressDrag, tasks, onTaskUpdate, commitTaskUpdates]);
+  }, [progressDrag, onTaskUpdate, commitTaskUpdates]);
 
   // --- Drag-to-create dependency -------------------------------------------
   // Dragging the connector dot on a bar draws a dashed rubber band; releasing
@@ -2512,6 +2607,9 @@ export function GanttView({
           index: i,
           label: m.label,
           color: m.color || 'hsl(var(--primary))',
+          // The theme's primary has its own ink, dark in the dark theme. A color
+          // the author named keeps white.
+          labelColor: m.color ? '#ffffff' : 'hsl(var(--primary-foreground))',
           left: Math.round(dateToX(date)),
           valid: !isNaN(date.getTime()) && date >= timelineRange.start && date <= timelineRange.end,
         };
@@ -3278,7 +3376,8 @@ export function GanttView({
   // tasks? (M locked skipped)" → apply only on confirm. A clean graph gets a
   // transient "nothing to reschedule" notice instead of a silent no-op.
   const [pendingAutoSchedule, setPendingAutoSchedule] = React.useState<{
-    changes: RescheduleChange[];
+    /** Each task to push, as it was when the dialog opened. */
+    updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
     skipped: number;
   } | null>(null);
   const [autoScheduleClean, setAutoScheduleClean] = React.useState(false);
@@ -3295,16 +3394,16 @@ export function GanttView({
       setAutoScheduleClean(true);
       return;
     }
-    setPendingAutoSchedule({ changes, skipped: skippedLocked.length });
+    const updates = changes.flatMap((c) => {
+      const task = tasks.find((tk) => String(tk.id) === c.id);
+      return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
+    });
+    setPendingAutoSchedule({ updates, skipped: skippedLocked.length });
   }, [tasks, onTaskUpdate, workingCalendar, reschedOpts]);
 
   const applyAutoSchedule = React.useCallback(() => {
     if (!pendingAutoSchedule) return;
-    const updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'start' | 'end'>> }> = [];
-    for (const c of pendingAutoSchedule.changes) {
-      const task = tasks.find((tk) => String(tk.id) === c.id);
-      if (task) updates.push({ task, changes: { start: c.start, end: c.end } });
-    }
+    const updates = pendingAutoSchedule.updates.filter(({ task }) => tasks.some((tk) => String(tk.id) === String(task.id)));
     if (updates.length) commitTaskUpdates(updates);
     setPendingAutoSchedule(null);
   }, [pendingAutoSchedule, tasks, commitTaskUpdates]);
@@ -3438,10 +3537,11 @@ export function GanttView({
     }
     // Custom vertical markers (sprint boundaries, deadlines…), with labels.
     // CSS vars don't resolve in a detached SVG, so the themed default
-    // (hsl(var(--primary))) falls back to a concrete indigo.
+    // (hsl(var(--primary))) falls back to the light theme's
+    // primary, which the white label is read on.
     const markerH = rows.length * rowHeight;
     resolvedMarkers.forEach((m) => {
-      const color = /var\(/.test(m.color) ? '#6366f1' : m.color;
+      const color = /var\(/.test(m.color) ? '#2563eb' : m.color;
       parts.push(`<line x1="${m.left.toFixed(1)}" y1="0" x2="${m.left.toFixed(1)}" y2="${markerH}" stroke="${esc(color)}" stroke-width="1.5"/>`);
       if (m.label) {
         const lw = m.label.length * 6 + 8;
@@ -3964,7 +4064,7 @@ export function GanttView({
             )}
             {rows.slice(rowWindow.startIdx, rowWindow.endIdx).map((row) => {
               const task = row.task;
-              const isEditing = inlineEdit && editingTask === task.id;
+              const isEditing = inlineEdit && editedTask?.id === task.id;
               const isCollapsed = collapsedIds.has(String(task.id));
               const isSelected = selectedTaskId != null && String(selectedTaskId) === String(task.id);
               return (
@@ -4015,12 +4115,7 @@ export function GanttView({
                 onDoubleClick={() => {
                   if (isEditing) return;
                   if (inlineEdit && onTaskUpdate && !row.isSummary && !task.locked) {
-                    setEditingTask(task.id);
-                    setEditValues({
-                      title: task.title,
-                      ...dateInputSeeds(task),
-                      progress: String(task.progress),
-                    });
+                    openRowEditor(task);
                   } else {
                     onTaskClick?.(task);
                   }
@@ -4058,10 +4153,15 @@ export function GanttView({
                       onChange={(e) => setEditValues(prev => ({ ...prev, title: e.target.value }))}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
+                          // Only what was edited is written: a field left as
+                          // it was is not this person's change.
+                          const opened = editedTask ?? task;
+                          const seeds = rowEditorSeeds(opened);
+                          const edited = (key: string) => editValues[key] !== seeds[key];
                           commitTaskUpdates([{
-                            task,
+                            task: opened,
                             changes: {
-                              title: editValues.title,
+                              ...(edited('title') ? { title: editValues.title } : {}),
                               // The date inputs hold the LOCAL day they were
                               // seeded with; `toDisplayDate` reads it back at
                               // local midnight, where the engine's parse read
@@ -4069,14 +4169,14 @@ export function GanttView({
                               // day before west of UTC (objectui#10866). The
                               // end is the typed day's end (objectui#11141).
                               // An empty input writes no date.
-                              ...(editValues.start ? { start: toDisplayDate(editValues.start) } : {}),
-                              ...(editValues.end ? { end: endOfTypedDay(editValues.end, task) } : {}),
-                              progress: Number(editValues.progress) || 0,
+                              ...(edited('start') && editValues.start ? { start: toDisplayDate(editValues.start) } : {}),
+                              ...(edited('end') && editValues.end ? { end: endOfTypedDay(editValues.end, opened) } : {}),
+                              ...(edited('progress') ? { progress: Number(editValues.progress) || 0 } : {}),
                             },
-                          }]);
-                          setEditingTask(null);
+                          }].filter((u) => Object.keys(u.changes).length > 0));
+                          setEditedTask(null);
                         } else if (e.key === 'Escape') {
-                          setEditingTask(null);
+                          setEditedTask(null);
                         }
                       }}
                       onClick={(e) => e.stopPropagation()}
@@ -4218,8 +4318,8 @@ export function GanttView({
                 >
                   {m.label && (
                     <div
-                      className="absolute -translate-x-1/2 left-0 text-[10px] font-semibold text-white rounded-sm px-1 py-0.5 whitespace-nowrap z-30"
-                      style={{ top: 2, backgroundColor: m.color }}
+                      className="absolute -translate-x-1/2 left-0 text-[10px] font-semibold rounded-sm px-1 py-0.5 whitespace-nowrap z-30"
+                      style={{ top: 2, backgroundColor: m.color, color: m.labelColor }}
                     >
                       {m.label}
                     </div>
@@ -4879,6 +4979,7 @@ export function GanttView({
                               e.preventDefault();
                               setProgressDrag({
                                 taskId: task.id,
+                                task,
                                 originClientX: e.clientX,
                                 originProgress: task.progress,
                                 barWidth: liveStyle.width,
@@ -5269,12 +5370,7 @@ export function GanttView({
                 data-testid="gantt-context-menu-edit"
                 onClick={() => {
                   setCtxMenu(null);
-                  setEditingTask(task.id);
-                  setEditValues({
-                    title: task.title,
-                    ...dateInputSeeds(task),
-                    progress: String(task.progress),
-                  });
+                  openRowEditor(task);
                 }}
               >
                 {t('gantt.menu.edit')}
@@ -5489,7 +5585,7 @@ export function GanttView({
               {t('gantt.autoScheduleDlg.title')}
             </div>
             <div className="text-sm text-muted-foreground mb-3">
-              {t('gantt.autoScheduleDlg.body', { count: pendingAutoSchedule.changes.length })}
+              {t('gantt.autoScheduleDlg.body', { count: pendingAutoSchedule.updates.length })}
               {pendingAutoSchedule.skipped > 0 && (
                 <>
                   {' '}
@@ -5554,7 +5650,7 @@ export function GanttView({
               {t('gantt.conflict.title')}
             </div>
             <div className="text-sm text-muted-foreground mb-3">
-              {t('gantt.conflict.body', { count: pendingConflict.length })}
+              {t('gantt.conflict.body', { count: pendingConflict.updates.length })}
             </div>
             <div className="flex justify-end gap-2">
               <button

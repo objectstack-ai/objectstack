@@ -200,7 +200,7 @@
       "packages/fields/src/widgets/LookupField.tsx": 3,
       "packages/fields/src/widgets/SelectionTray.tsx": 1,
       "packages/layout/src/AppSchemaRenderer.tsx": 2,
-      "packages/layout/src/NavigationRenderer.tsx": 5,
+      "packages/layout/src/NavigationRenderer.tsx": 4,
       "packages/layout/src/SidebarNav.tsx": 1,
       "packages/plugin-calendar/src/CalendarView.tsx": 4,
       "packages/plugin-chatbot/src/AnswerSource.tsx": 2,

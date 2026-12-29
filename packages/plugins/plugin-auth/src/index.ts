@@ -9,6 +9,9 @@
  */
 
 export * from './auth-plugin.js';
+// Whom a watermark names (objectstack#46319), for a host that marks a file with
+// the name the screen watermark shows.
+export { resolveWatermarkPerson } from './screen-watermark.js';
 // plugin-auth's identity objects as a plugin of their own, for a kernel that
 // mounts ObjectQL without AuthPlugin (an app's or a plugin's test kit).
 // AuthPlugin registers the same manifest from the same builder.
