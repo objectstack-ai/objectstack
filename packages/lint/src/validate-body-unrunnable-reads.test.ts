@@ -38,6 +38,36 @@ const CALLS: ReadonlyArray<readonly [label: string, source: string, form: string
   ['a field beside where', repo("find({ name: 'A' })"), 'find({ where: { name: … } })'],
   ['a findOne of nothing', repo('findOne()'), 'findOne({ where: { … } })'],
 ];
+/** What the hint of each query says. */
+const HINTS: ReadonlyArray<readonly [call: string, says: string]> = [
+  ["find({ sort: '-name' })", "Write `orderBy: [{ field: 'FIELD', order: 'asc' }]` in place of `sort`: order is 'asc' or 'desc'."],
+  ["find({ select: ['name'] })", "Write `fields: ['FIELD']` in place of `select`."],
+  ['find({ skip: 5 })', 'Write `offset: 10` in place of `skip`.'],
+  ["find({ status: 'open', id: 'a', limit: 3 })", 'write find({ where: { status: …, id: … } }).'],
+  ["find({ where: { id }, status: 'open', sort: 'name' })", 'write find({ where: { …, status: … } }).'],
+  // A word another API uses for a key of this one.
+  ["find({ filters: { name: 'A' } })", "Write `where: { FIELD: 'VALUE' }` in place of `filters`."],
+  ["find({ where: { id }, filters: { name: 'A' } })", 'Move the conditions of `filters` into `where`.'],
+  ['find({ take: 5 })', 'Write `limit: 10` in place of `take`. If `take` is a field of the object, put it inside `where` instead.'],
+  ['find({ take: 5, limit: 3 })', 'Remove `take`: `limit` is there already.'],
+  ['find({ page: 2 })', 'Write `limit: 10, offset: 10` in place of `page`: offset is the number of records to skip, (page - 1) * limit when the first page is 1.'],
+  ['find({ page: 2, pageSize: 5 })', 'Write `offset: 10` in place of `page`: offset is the number of records to skip, (page - 1) * limit when the first page is 1. Write `limit: 10` in place of `pageSize`.'],
+  ["find({ sortBy: 'name', order: 'desc' })", "Write `orderBy: [{ field: 'FIELD', order: 'asc' }]` in place of `sortBy` and `order`: order is 'asc' or 'desc'."],
+  ["find({ include: ['owner'] })", 'Write `expand: { LOOKUP_FIELD: {} }` in place of `include`.'],
+  ["find({ columns: ['name'] })", "Write `fields: ['FIELD']` in place of `columns`."],
+  // Any other word: both halves, with what this method takes.
+  ["find({ foo: 'x' })", 'If `foo` is no field of the object, remove it: find takes where, fields, orderBy, limit, offset, search, searchFields, expand, lockRows.'],
+  ["count({ foo: 'x' })", 'If `foo` is no field of the object, remove it: count takes where, search, searchFields.'],
+  ["aggregate({ foo: 'x' })", 'remove it: aggregate takes where, groupBy, aggregations, having, timezone, search, searchFields.'],
+  // A stray whose value may be empty is moved with the others.
+  ["find({ id, foo: 'x' })", 'write find({ where: { id, foo: … } }). If `foo` is no field'],
+  ['findOne({ take: 1 })', 'With nothing left that names a record, write findOne({ where: { … } })'],
+  ['count({ limit: 10 })', 'Remove limit: count takes no such option.'],
+  ["aggregate({ groupBy: ['name'], sort: 'name' })", 'Remove sort: aggregate takes no such option.'],
+  ["find({ groupBy: ['name'] })", 'Remove groupBy: find takes no such option. To group and total, call aggregate({'],
+  ["findOne('abc')", 'findOne({ where: { id } })'],
+  ["find('abc')", 'find({ where: { … } })'],
+];
 const RIGHT = [
   "return await ctx.api.object('pr_task').findOne({ where: { id: ctx.recordId } });",
   "return await ctx.api.object('pr_task').find({ where: { name: 'A' }, orderBy: [{ field: 'name', order: 'asc' }], fields: ['name'], limit: 5 });",
@@ -68,30 +98,24 @@ describe('the finding', () => {
     }
   });
 
-  it.each([
-    ["find({ sort: 'name' })", "Write `orderBy: [{ field: 'FIELD', order: 'asc' }]` in place of `sort`."],
-    ["find({ select: ['name'] })", "Write `fields: ['FIELD']` in place of `select`."],
-    ['find({ skip: 5 })', 'Write `offset: 10` in place of `skip`.'],
-    ["find({ status: 'open', id: 'a', limit: 3 })", 'write find({ where: { status: …, id: … } }).'],
-    ["find({ where: { id }, status: 'open', sort: 'name' })", 'write find({ where: { …, status: … } }). Write `orderBy'],
-    ['count({ limit: 10 })', 'Remove limit: count takes no such option.'],
-    ["aggregate({ groupBy: ['name'], sort: 'name' })", 'Remove sort: aggregate takes no such option.'],
-    ["find({ groupBy: ['name'] })", 'Remove groupBy: find takes no such option. To group and total, call aggregate({'],
-    ["findOne('abc')", 'findOne({ where: { id } })'],
-    ["find('abc')", 'find({ where: { … } })'],
-  ])('the hint of %s', (call, form) => {
+  it.each(HINTS)('the hint of %s', (call, form) => {
     const all = findings(repo(call));
     expect(all).toHaveLength(1);
     expect(all[0].hint).toContain(form);
   });
 
   it('no hint names a call the rule refuses', () => {
-    const calls = [...CALLS.map(([, source]) => source), ...UNRUNNABLE_API_CALLS.map((m) => `ctx.api.${m}('t')`), ...UNRUNNABLE_READ_METHODS.map((m) => repo(`${m}(id)`))];
+    const calls = [...CALLS.map(([, source]) => source), ...HINTS.map(([call]) => repo(call)), ...UNRUNNABLE_API_CALLS.map((m) => `ctx.api.${m}('t')`), ...UNRUNNABLE_READ_METHODS.map((m) => repo(`${m}(id)`))];
     for (const source of calls) {
       for (const { hint } of findings(source)) {
         // Each call a hint spells, asked of a real handle.
         for (const [form] of hint.matchAll(/(?<![\w.])(?:find|findOne|count|aggregate)\(\{.*?\}\)/g)) {
           expect(reported(`await ctx.api.object('t').${form};`), form).toEqual([]);
+        }
+        // Each key a hint gives in place of another, and each it says the method takes.
+        for (const [, form] of hint.matchAll(/Write `(.+?)` in place of/g)) expect(reported(repo(`find({ ${form} })`)), form).toEqual([]);
+        for (const [, method, keys] of hint.matchAll(/(\w+) takes (where, [\w, ]+)\./g)) {
+          expect(reported(repo(`${method}({ ${keys.split(', ').map((key) => `${key}: 1`).join(', ')} })`)), hint).toEqual([]);
         }
       }
     }
@@ -121,7 +145,7 @@ describe('which queries are read', () => {
     "find({ populate: ['a'] })", "find({ cursor: 'x' })", "find('abc')", "find(['a'])",
     "count({ status: 'open' })", 'count({ limit: 10 })', 'count({ top: 10 })', "count({ fields: ['name'] })", 'count({ lockRows: true })', "count({ tenantId: 'x' })",
     "aggregate({ sort: 'name' })", "aggregate({ groupBy: ['name'], limit: 5 })", "aggregate({ orderBy: [{ field: 'name' }] })",
-    "find /* all */ ({ // one\n name: 'A' })",
+    "find /* all */ ({ // one\n name: 'A' })", 'findOne({ where: { /* all */ } })', "find({ where: { name: raw.replace(/[)}\\]]/g, '') }, open: true })",
   ])('reported: %s', (call) => {
     expect(reported(repo(call))).toHaveLength(1);
   });
@@ -135,7 +159,10 @@ describe('which queries are read', () => {
     // It may run: the value may be empty, or is not known.
     'find({ id })', 'count({ id })', 'find({ name })', 'find({ name: ctx.input.name })', 'find({ where: { id }, name: null })', 'find({ sort })', 'count({ limit: ctx.input.max })',
     'findOne({ where })', 'findOne({ where: { id }, note })', 'findOne({ where: { ...filter } })', 'findOne({ where: where || {} })',
+    // A bracket in a regular expression closes nothing.
+    ...['find', 'findOne', 'count'].flatMap((m) => [')', ']', '}'].map((c) => `${m}({ where: { name: raw.replace(/\\${c}/g, ''), stage: 'won' } })`)),
     // Not a literal, or one that is not known whole.
+    "find({ name: 'A' } && query)", 'findOne({ where: {}.none })',
     'findOne(query)', 'findOne(id)', 'find(id)', 'findOne(...args)', 'findOne({ ...query })', "find({ ...query, name: 'A' })", "find({ [key]: 'A' })",
     'findOne({ id() { return 1; } })', 'find(`${id}`)', "find('')", 'find([])', 'find([id])', 'find(5)', 'findOne(cond ? {} : query)',
     // What a filter names is another question.
@@ -158,6 +185,8 @@ describe('which receivers are read', () => {
     ['inside a function of the body', "async function read(id) { return ctx.api.object('t').get(id); } return read(1);"],
     ['the body the build lowers a renamed handler to', "var hook = ctx; await hook.api.count('t');"],
     ['a handle in a loop head', "const t = ctx.api.object('t'); for await (const row of t.list()) { ctx.log.info(row); }"],
+    ['a member of that name in a parameter', "const t = ctx.api.object('t'); const f = (a = row.t) => a; await t.get(1);"],
+    ['in the default of a parameter', "const t = ctx.api.object('t'); const f = (a = t.get(1)) => a; await f();"],
     ['beside a parameter of another name', "const t = ctx.api.object('t'); const f = (row) => row.id; await t.get(1);"],
   ])('reported: %s', (_label, source) => {
     expect(reported(source)).toHaveLength(1);
@@ -174,6 +203,9 @@ describe('which receivers are read', () => {
     ['ctx as a caught error', "try { go(); } catch (ctx) { ctx.api.findOne('t'); }"],
     ['the handle as a parameter', "const t = ctx.api.object('t'); const read = (t) => t.get(1); return read(new Map());"],
     ['the handle as a lone parameter', "const t = ctx.api.object('t'); return maps.map(t => t.get(1));"],
+    ['the handle as the name of a function', "const t = ctx.api.object('t'); { function t() {} Object.assign(t, mine); t.get(1); }"],
+    ['the handle as the name of a class', "const t = ctx.api.object('t'); { class t { static get(id) { return id; } } t.get(1); }"],
+    ['the handle as a rest parameter', "const t = ctx.api.object('t'); const read = (...t) => t.get(1); read(mine);"],
     ['the handle as a function', "const t = ctx.api.object('t'); { function t() {} t.get = go; t.get(1); }"],
     ['the api as a parameter of a transaction', "const api = ctx.api; await ctx.api.transaction(async (api) => { await api.object('t').get(1); });"],
     ['a handle declared twice', "let t = ctx.api.object('t'); t = new Map(); t.get(1);"],
@@ -203,6 +235,9 @@ describe('which receivers are read', () => {
   it('answers for a long body in time', () => {
     const source = `const t = ctx.api.object('t');\n${'if (a) { const b = [1, { c: (d) => d + 1 }]; await t.find({ where: { b } }); }\n'.repeat(1500)}await t.get(1);`;
     expect(reported(source)).toEqual(['ctx.api.object(…).get(…)']);
+    // One object of many keys, and a long way to what stands behind it.
+    const keys = Array.from({ length: 5000 }, (_, i) => `k${i}: ${i}`).join(', ');
+    expect(reported(`const t = ctx.api.object('t'); const map = { ${keys} } /* ${' '.repeat(200_000)} */ ;\nawait t.get(1);`)).toEqual(['ctx.api.object(…).get(…)']);
   });
 });
 

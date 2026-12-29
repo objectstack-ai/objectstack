@@ -32,7 +32,7 @@ import { QuickJSScriptRunner } from './quickjs-runner.js';
 
 const RULE = 'body-unrunnable-read';
 const text = (name: string) => ({ type: 'text', name, label: name });
-const LEAVE = { name: 'bur_leave', label: 'Leave', sharingModel: 'private', fields: { name: text('name') } };
+const LEAVE = { name: 'bur_leave', label: 'Leave', sharingModel: 'private', fields: { name: text('name'), boss: { type: 'lookup', name: 'boss', label: 'boss', reference: 'bur_leave' } } };
 const NOTE = { name: 'bur_note', label: 'Note', sharingModel: 'private', fields: { title: text('title'), leave_id: text('leave_id') } };
 const SYSTEM_OBJECTS = [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject];
 const SYS = { context: { isSystem: true } } as const;
@@ -171,6 +171,12 @@ describe('a read that always throws, in a sandboxed body', () => {
     [`repo.find({ orderBy: [{ field: 'name', order: 'asc' }], fields: ['name'], offset: 1, limit: 10 })`, '2 rows'],
     [`repo.count({ where: { name: 'A' } })`, '1'],
     [`repo.aggregate({ where: { name: { $in: ['A', 'B'] } }, groupBy: ['name'], aggregations: [{ function: 'count', alias: 'total' }] })`, '2 rows'],
+    // A bracket in a regular expression closes nothing.
+    ...[')', ']', '}'].flatMap((c) => [
+      [`repo.find({ where: { name: 'A${c}'.replace(/\\${c}/g, ''), id } })`, '1 rows'],
+      [`repo.findOne({ where: { name: 'A${c}'.replace(/\\${c}/g, ''), id } })`, 'A'],
+      [`repo.count({ where: { name: 'A${c}'.replace(/\\${c}/g, ''), id } })`, '1'],
+    ]),
     // Legal neighbours of what is reported.
     [`repo.find({ filter: { name: 'A' } })`, '1 rows'],
     [`repo.findOne({ filter: { name: 'A' } })`, 'A'],
@@ -204,6 +210,50 @@ describe('a read that always throws, in a sandboxed body', () => {
     for (const { face, reported, threw } of await onBothFaces(call)) {
       expect({ reported, threw }, face).toEqual({ reported: 0, threw: expect.stringContaining(`${ANSWER}${answer}`) });
     }
+  }, 30_000);
+
+  // Each hint, followed: the call beside it is what its words lead to, with
+  // FIELD, LOOKUP_FIELD and the values filled in.
+  it.each<[refused: string, says: string, followed: string, answer: string]>([
+    [`repo.find({ filters: { name: 'A' } })`, "Write `where: { FIELD: 'VALUE' }` in place of `filters`.", `repo.find({ where: { name: 'A' } })`, '1 rows'],
+    [`repo.find({ where: { id }, filters: { name: 'B' } })`, 'Move the conditions of `filters` into `where`.', `repo.find({ where: { id, name: 'B' } })`, '0 rows'],
+    [`repo.find({ take: 2 })`, 'Write `limit: 10` in place of `take`.', 'repo.find({ limit: 2 })', '2 rows'],
+    [`repo.find({ take: 2, limit: 1 })`, 'Remove `take`: `limit` is there already.', 'repo.find({ limit: 1 })', '1 rows'],
+    [`repo.find({ pageSize: 2 })`, 'Write `limit: 10` in place of `pageSize`.', 'repo.find({ limit: 2 })', '2 rows'],
+    [`repo.find({ page: 2 })`, 'Write `limit: 10, offset: 10` in place of `page`: offset is the number of records to skip, (page - 1) * limit', 'repo.find({ limit: 2, offset: (2 - 1) * 2 })', '1 rows'],
+    [`repo.find({ page: 2, pageSize: 2 })`, 'Write `offset: 10` in place of `page`', 'repo.find({ offset: (2 - 1) * 2, limit: 2 })', '1 rows'],
+    [`repo.find({ page: 1, pageSize: 10 })`, 'Write `limit: 10` in place of `pageSize`.', 'repo.find({ offset: (1 - 1) * 10, limit: 10 })', '3 rows'],
+    ...[`order: 'name'`, `sortBy: 'name'`, `sort: '-name'`, `sortBy: 'name', order: 'desc'`].map((words): [string, string, string, string] => [
+      `repo.findOne({ ${words} })`, "Write `orderBy: [{ field: 'FIELD', order: 'asc' }]` in place of `", `repo.findOne({ orderBy: [{ field: 'name', order: '${/desc|-/.test(words) ? 'desc' : 'asc'}' }] })`, /desc|-/.test(words) ? 'C' : 'A',
+    ]),
+    [`repo.find({ include: ['boss'] })`, 'Write `expand: { LOOKUP_FIELD: {} }` in place of `include`.', 'repo.find({ expand: { boss: {} } })', '3 rows'],
+    [`repo.find({ columns: ['name'] })`, "Write `fields: ['FIELD']` in place of `columns`.", `repo.find({ fields: ['name'] })`, '3 rows'],
+    // A word nobody knows: a field goes inside `where`, and anything else goes.
+    [`repo.find({ name: 'A' })`, 'write find({ where: { name: … } }).', `repo.find({ where: { name: 'A' } })`, '1 rows'],
+    ...['find', 'count', 'aggregate'].map((m): [string, string, string, string] => [
+      `repo.${m}({ where: { id }, verbose: true })`, `If \`verbose\` is no field of the object, remove it: ${m} takes where, `, `repo.${m}({ where: { id } })`, m === 'count' ? '1' : '1 rows',
+    ]),
+    [`repo.findOne({ verbose: true })`, 'With nothing left that names a record, write findOne({ where: { … } })', `repo.findOne({ where: { name: 'B' } })`, 'B'],
+    [`repo.findOne({ take: 1 })`, 'When any record will do, write find({ limit: 1 }).', 'repo.find({ limit: 1 })', '1 rows'],
+    ['repo.count({ limit: 10 })', 'Remove limit: count takes no such option.', 'repo.count({})', '3'],
+  ])('the hint of %s says %s, and what it leads to answers', async (refused, says, followed, answer) => {
+    for (const face of ['action', 'hook'] as const) {
+      const source = sourceOf(refused, face);
+      expect(hints(face, source), face).toEqual([expect.stringContaining(says)]);
+      expect(await run(face, source), face).not.toContain(ANSWER);
+    }
+    for (const { face, reported, threw } of await onBothFaces(followed)) {
+      expect({ reported, threw }, face).toEqual({ reported: 0, threw: expect.stringContaining(`${ANSWER}${answer}`) });
+    }
+  }, 30_000);
+
+  // What a hint says a method takes, the engine takes.
+  it.each(['find', 'findOne', 'count', 'aggregate'])('each option the hint of %s lists is one the engine lists', async (method) => {
+    const source = sourceOf(`repo.${method}({ nope: 1 })`, 'action');
+    const legal = /Legal keys for \w+: ([^.]+)\./.exec(await run('action', source))?.[1].split(', ') ?? [];
+    const listed = new RegExp(`${method} takes (where, [\\w, ]+)\\.`).exec(hints('action', source)[0])?.[1].split(', ') ?? [];
+    expect(listed).toContain('where');
+    expect(listed.filter((key) => key !== 'lockRows' && !legal.includes(key))).toEqual([]);
   }, 30_000);
 
   // It throws for one value and answers every record for another, so it is not

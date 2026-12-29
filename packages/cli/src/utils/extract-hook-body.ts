@@ -561,7 +561,7 @@ function memberLeafRx(receiver: string, member: string, leaves: string): RegExp 
  * this copy as well as the source itself, so a comment between the steps does
  * not hide the call, and a spelling inside a comment still infers what it
  * inferred before. The walk is the rule's own (`maskBodySource` in
- * `@objectstack/lint`) minus its blanking of strings.
+ * `@objectstack/lint`) minus its blanking of strings and regular expressions.
  */
 function blankComments(source: string): string {
   const out = source.split('');

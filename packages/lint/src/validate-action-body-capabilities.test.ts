@@ -9,6 +9,7 @@ import { explainRule } from './rule-explanations.js';
 import {
   SANDBOX_API_WRITE_METHODS,
   bodyApiWriteCalls,
+  maskBodySource,
   validateActionBodyCapabilities,
 } from './validate-action-body-capabilities.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
@@ -128,6 +129,9 @@ describe('validateActionBodyCapabilities (#35143)', () => {
       ['reads only', "await ctx.api.object('a').find({}); await ctx.api.object('a').count({});", []],
       ['a write spelled in a string', "const s = \"ctx.api.object('a').insert({})\"; return s;", []],
       ['a write spelled in a template literal', 'return `ctx.api.object(x).update({})`;', []],
+      ['a write spelled in a regular expression', 'return /ctx.api.object(x).update({})/.test(ctx.input.note);', []],
+      ['a write after a regular expression with a quote', "const n = ctx.input.note.replace(/'/g, ''); await ctx.api.object('a').insert({ n });", ['insert']],
+      ['a write after a regular expression with two slashes', "if (/^https?:[/][/]|[//]/.test(ctx.input.url)) await ctx.api.object('a').insert({});", ['insert']],
       ['a write in a comment', "// await ctx.api.object('a').insert({});\nreturn 1;", []],
       ['a block comment', "/* ctx.api.object('a').delete({}) */ return 1;", []],
       ['a reassigned alias', "let api = ctx.api; api = other; await api.object('a').insert({});", []],
@@ -137,6 +141,46 @@ describe('validateActionBodyCapabilities (#35143)', () => {
     ])('%s', (_label, source, expected) => {
       expect(bodyApiWriteCalls(source)).toEqual(expected);
     });
+  });
+});
+
+describe('a slash in a body', () => {
+  // In each source `«…»` marks what is blanked; the marks are taken out before it is read.
+  const check = (marked: string) => {
+    const source = marked.replace(/[«»]/g, '');
+    const blanked = marked.replace(/«([^»]*)»/g, (_all, text: string) => ' '.repeat(text.length));
+    expect(maskBodySource(source)).toBe(blanked);
+    expect(maskBodySource(blanked), 'read again').toBe(blanked);
+  };
+
+  it.each([
+    ['at the start', '/«\\)»/g.test(a)'],
+    ['after (', 'raw.replace(/«\\)»/g, a)'],
+    ['after ,', 'f(a, /«\\]»/)'],
+    ['after =', 'const re = /«\\}»/u;'],
+    ['after :', '({ re: /«,»/ })'],
+    ['after [', '[/«[)]»/, 1]'],
+    ['after !', 'if (!/«\\(»/.test(a)) {}'],
+    ['after && and ||', 'a && /«x)»/.test(b) || /«(y»/.test(c)'],
+    ['after ? and :', 'a ? /«x)»/ : /«(y»/'],
+    ['after a block opens, and after it closes', 'if (a) { /«}»/.test(b); }\n/«{»/.test(c);'],
+    ['after ;', 'a;/«)»/.test(b);'],
+    ['after =>', 'xs.some((x) => /«)»/.test(x))'],
+    ['after return, typeof, case, of and await', 'return typeof /«)»/; case /«)»/: for (const m of /«)»/.exec(a)) await /«)»/;'],
+    ['after the head of an if, a while and a for', 'if (f(a)) /«)»/.test(b); while (a) /«)»/.test(b); for await (const x of y) /«)»/.test(b);'],
+    ['after a spread and a comment', 'f(...«/* a / b */»/«)»/.exec(a))'],
+    ['a class that holds a slash', '/«[/)\\]]»/.test(a) / 2'],
+    ['a quote, a backtick and a comment mark', 'a.replace(/«\'»/g, b).replace(/«`»/g, c).replace(/«[//]»/g, d) + (1)'],
+    ['a division after a name, a call, an index, a number and a string', "a / b / f(c) / xs[0] / 2 / '«x»' / d"],
+    ['a division after a step, a member named like a keyword, and a parenthesis', 'i++ / 2 / a.return / (b + c) / 2 / of / d'],
+    ['a call named like a head', 'a.if(b) / 2 / $(c) / 3'],
+    ['a template in the middle', 'const s = `«a/b ${c / 2} ${/`/.test(d)} )»` / 2;'],
+    ['one that never closes', 'a = /b\nc = 1 / 2'],
+  ])('%s', (_label, marked) => check(marked));
+
+  it('answers for a long body in time', () => {
+    const line = "if (/[(]/.test(a)) b = c / 2 / (d) + `${e / f} ${`g`}`;\n";
+    expect(maskBodySource(line.repeat(8000) + '(/[ '.repeat(50_000))).toHaveLength(line.length * 8000 + 200_000);
   });
 });
 

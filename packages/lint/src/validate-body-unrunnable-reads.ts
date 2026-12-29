@@ -65,10 +65,10 @@
  *
  * By `validate-action-body-capabilities.ts`, asked through
  * {@link bodyApiCallSites}, so this rule and its siblings cannot disagree about
- * a receiver, and its accepted remainders (a template literal inside another, a
- * regular-expression literal that holds a quote) are this rule's too. Read,
- * never parsed or run: this rule gates the runtime `action`, `object` and
- * `hook` doors, where the source parsers may never load.
+ * a receiver, and its accepted remainder, a template literal inside another, is
+ * this rule's too: the text of the inner one is read as code. Read, never
+ * parsed or run: this rule gates the runtime `action`, `object` and `hook`
+ * doors, where the source parsers may never load.
  *
  * Each kind of reported call, each form a hint gives instead and each legal neighbour
  * is run through the real sandbox and engine in `packages/runtime/src/sandbox/
@@ -76,7 +76,7 @@
  * same case.
  */
 
-import { RPC_QUERY_ALIAS_SLOTS, type EngineAggregateOptions, type HookCountQuery, type HookQuery } from '@objectstack/spec/data';
+import { QUERY_TRANSPORT_ALIAS_SLOTS, RPC_QUERY_ALIAS_SLOTS, type EngineAggregateOptions, type HookCountQuery, type HookQuery } from '@objectstack/spec/data';
 
 import { SANDBOX_API_READ_METHODS, bodyApiCallSites, maskBodySource } from './validate-action-body-capabilities.js';
 import {
@@ -105,12 +105,14 @@ export interface BodyUnrunnableReadFinding {
 }
 
 /**
- * Every key `find` and `findOne` take in a body. The type is the weld to the
- * spec: `Record` over the declared key union is exhaustive both ways, so an
- * option the spec gains or drops fails this file's own compile. The runtime
- * case named in the header holds each list against the one the engine refuses by.
+ * Every key `find` and `findOne` take in a body, `true` where a hint names it:
+ * the others are the platform's own (a tenant, a transaction). The type is the
+ * weld to the spec: `Record` over the declared key union is exhaustive both
+ * ways, so an option the spec gains or drops fails this file's own compile. The
+ * runtime case named in the header holds each list against the one the engine
+ * refuses by.
  */
-const DECLARED_FIND_OPTIONS: Readonly<Record<keyof HookQuery, true>> = {
+const DECLARED_FIND_OPTIONS: Readonly<Record<keyof HookQuery, boolean>> = {
   where: true,
   fields: true,
   orderBy: true,
@@ -119,16 +121,16 @@ const DECLARED_FIND_OPTIONS: Readonly<Record<keyof HookQuery, true>> = {
   search: true,
   searchFields: true,
   expand: true,
-  transaction: true,
-  tenantId: true,
-  tenantIds: true,
-  timezone: true,
-  bypassTenantAudit: true,
-  preserveAudit: true,
   lockRows: true,
+  transaction: false,
+  tenantId: false,
+  tenantIds: false,
+  timezone: false,
+  bypassTenantAudit: false,
+  preserveAudit: false,
 };
-const DECLARED_COUNT_OPTIONS: Readonly<Record<keyof HookCountQuery, true>> = { where: true, search: true, searchFields: true };
-const DECLARED_AGGREGATE_OPTIONS: Readonly<Record<keyof Omit<EngineAggregateOptions, 'context'>, true>> = {
+const DECLARED_COUNT_OPTIONS: Readonly<Record<keyof HookCountQuery, boolean>> = { where: true, search: true, searchFields: true };
+const DECLARED_AGGREGATE_OPTIONS: Readonly<Record<keyof Omit<EngineAggregateOptions, 'context'>, boolean>> = {
   where: true,
   groupBy: true,
   aggregations: true,
@@ -136,6 +138,15 @@ const DECLARED_AGGREGATE_OPTIONS: Readonly<Record<keyof Omit<EngineAggregateOpti
   timezone: true,
   search: true,
   searchFields: true,
+};
+
+/** What a hint says each read takes. */
+const namedOptions = (options: Readonly<Record<string, boolean>>): string => Object.keys(options).filter((key) => options[key]).join(', ');
+const TAKES: Readonly<Record<string, string>> = {
+  find: namedOptions(DECLARED_FIND_OPTIONS),
+  findOne: namedOptions(DECLARED_FIND_OPTIONS),
+  count: namedOptions(DECLARED_COUNT_OPTIONS),
+  aggregate: namedOptions(DECLARED_AGGREGATE_OPTIONS),
 };
 
 /** The spellings the engine folds into `where` and, on `find` and `findOne`, into `limit`. */
@@ -183,23 +194,33 @@ const NOT_ON_OBJECT: ReadonlyMap<string, string> = new Map([
 export const UNRUNNABLE_API_CALLS: readonly string[] = [...ON_API.keys()];
 export const UNRUNNABLE_READ_METHODS: readonly string[] = [...NOT_ON_OBJECT.keys()];
 
-/** The value each canonical key takes, for a hint that replaces its alias. */
+/** The value each canonical key takes, for a hint that replaces another word. */
 const CANONICAL_FORMS: Readonly<Record<string, string>> = {
+  where: "where: { FIELD: 'VALUE' }",
   fields: "fields: ['FIELD']",
   orderBy: "orderBy: [{ field: 'FIELD', order: 'asc' }]",
   offset: 'offset: 10',
-  expand: 'expand: { FIELD: {} }',
+  expand: 'expand: { LOOKUP_FIELD: {} }',
   limit: 'limit: 10',
 };
 
-/** Keys that are words of a query, on this method or another: anything else in a query is taken for a field. */
-const QUERY_WORDS: ReadonlySet<string> = new Set([
-  ...FIND_KEYS,
-  ...AGGREGATE_KEYS,
-  ...RPC_QUERY_ALIAS_SLOTS.flatMap((slot) => [slot.canonical, ...slot.aliases]),
-  'cursor',
-  'distinct',
+/**
+ * The key each word stands for: the spec's own aliases, and what other data
+ * APIs call the same thing.
+ */
+const CANONICAL_OF: ReadonlyMap<string, string> = new Map([
+  ...QUERY_TRANSPORT_ALIAS_SLOTS.flatMap((slot) => slot.aliases.map((alias): [string, string] => [alias, slot.canonical])),
+  ['take', 'limit'],
+  ['pageSize', 'limit'],
+  ['page', 'offset'],
+  ['order', 'orderBy'],
+  ['sortBy', 'orderBy'],
+  ['include', 'expand'],
+  ['columns', 'fields'],
 ]);
+
+/** Words of a query, on this method or another: anything else in a query is taken for a field first. */
+const QUERY_WORDS: ReadonlySet<string> = new Set([...FIND_KEYS, ...AGGREGATE_KEYS, ...CANONICAL_OF.keys(), 'cursor', 'distinct']);
 
 /** How many keys a message spells before it stops. */
 const MAX_LISTED = 4;
@@ -213,27 +234,61 @@ interface RefusedRead {
   hint: string;
 }
 
-/** What to write for the keys `method` does not take. */
-function hintForKeys(method: string, strays: readonly string[], keys: ReadonlyMap<string, Span | undefined>): string {
+/**
+ * What to write for the keys `method` does not take. Each step holds as it is
+ * written: the call it leads to runs once FIELD and the values are filled in.
+ */
+function hintForKeys(method: string, strays: readonly string[], keys: ReadonlyMap<string, Span | undefined>, selectsNothing: boolean): string {
   const legal = READ_OPTION_KEYS[method];
   const steps: string[] = [];
+  const quoted = (names: readonly string[], separator: string): string => listed(names.map((name) => `\`${name}\``), separator);
+  /** The key of the query that already does what `canonical` does. */
+  const there = (canonical: string): string | undefined => [canonical, ...aliasesOf(canonical)].find((key) => legal.has(key) && keys.has(key));
+
   const fields = strays.filter((key) => !QUERY_WORDS.has(key));
+  const words = strays.filter((key) => QUERY_WORDS.has(key));
+  const replaced = new Map<string, string[]>();
+  const removed: string[] = [];
+  for (const word of words) {
+    const canonical = CANONICAL_OF.get(word);
+    if (!canonical || !legal.has(canonical)) removed.push(word);
+    else replaced.set(canonical, [...(replaced.get(canonical) ?? []), word]);
+  }
+
   if (fields.length > 0) {
     // A shorthand key stays one; conditions already under `where` stay beside the new ones.
-    const beside = [...FILTER_KEYS].some((key) => keys.has(key)) ? '…, ' : '';
+    const beside = there('where') || replaced.has('where') ? '…, ' : '';
     const conditions = listed(fields.map((key) => (keys.get(key) ? `${key}: …` : key)));
     steps.push(`A condition on a field goes inside \`where\`: write ${method}({ where: { ${beside}${conditions} } }).`);
+    const unsure = fields.filter((key) => key !== 'id');
+    if (unsure.length > 0) steps.push(`If ${quoted(unsure, ' or ')} is no field of the object, remove it: ${method} takes ${TAKES[method]}.`);
   }
-  const removed: string[] = [];
-  for (const key of strays) {
-    if (fields.includes(key)) continue;
-    const canonical = RPC_QUERY_ALIAS_SLOTS.find((slot) => slot.aliases.includes(key))?.canonical;
-    if (canonical && legal.has(canonical)) steps.push(`Write \`${CANONICAL_FORMS[canonical] ?? canonical}\` in place of \`${key}\`.`);
-    else removed.push(key);
+  for (const [canonical, spelled] of replaced) {
+    const present = canonical === 'where' && fields.length > 0 ? 'where' : there(canonical);
+    if (present) {
+      const all = quoted(spelled, ' and ');
+      steps.push(canonical === 'where' ? `Move the conditions of ${all} into \`${present}\`.` : `Remove ${all}: \`${present}\` is there already.`);
+      continue;
+    }
+    const paged = spelled.includes('page');
+    // A page has a size: without one in the query, the form brings it.
+    const form = (paged && !there('limit') && !replaced.has('limit') ? 'limit: 10, ' : '') + CANONICAL_FORMS[canonical];
+    const note = paged
+      ? ': offset is the number of records to skip, (page - 1) * limit when the first page is 1'
+      : canonical === 'orderBy'
+        ? ": order is 'asc' or 'desc'"
+        : '';
+    steps.push(`Write \`${form}\` in place of ${quoted(spelled, ' and ')}${note}.`);
   }
   if (removed.length > 0) steps.push(`Remove ${listed(removed)}: ${method} takes no such option.`);
   if (removed.some((key) => AGGREGATE_KEYS.has(key) && !FIND_KEYS.has(key))) {
     steps.push('To group and total, call aggregate({ where: { … }, groupBy: [ … ], aggregations: [ … ] }).');
+  }
+  const maybeFields = words.filter((word) => CANONICAL_OF.get(word) !== 'where');
+  if (maybeFields.length > 0) steps.push(`If ${quoted(maybeFields, ' or ')} is a field of the object, put it inside \`where\` instead.`);
+  // Without its strays this `findOne` names no record, unless a step above does.
+  if (selectsNothing && !fields.includes('id') && !replaced.has('where') && !replaced.has('orderBy')) {
+    steps.push(`With nothing left that names a record, write ${FIND_ONE_FORM} ${NO_RECORD_FORMS}`);
   }
   return steps.join(' ');
 }
@@ -281,12 +336,13 @@ function refusedRead(source: string, masked: string, method: string, open: numbe
   const selections = names.filter((key) => SELECTS_A_RECORD.has(key));
   const selectsNothing = one && selections.every((key) => FILTER_KEYS.has(key) && isEmptyObject(masked, keys.get(key)));
   if (named.length > 0 || (selectsNothing && strays.length > 0)) {
-    // Each stray of a `findOne` that selects nothing is wrong whatever it holds; elsewhere a nullish one passes.
+    // Each stray of a `findOne` that selects nothing is wrong whatever it holds; elsewhere a nullish one passes
+    // the engine, and the hint still moves it, since it may hold a value.
     const told = selectsNothing ? strays : named;
     return {
       call,
       why: `${method} does not recognise option${told.length > 1 ? 's' : ''} ${listed(told.map((key) => `'${key}'`))}`,
-      hint: hintForKeys(method, told, keys),
+      hint: hintForKeys(method, strays, keys, selectsNothing),
     };
   }
   return selectsNothing ? { call, why: NO_RECORD, hint: `Write ${FIND_ONE_FORM} ${NO_RECORD_FORMS}` } : undefined;
@@ -346,8 +402,8 @@ function withoutShadowedNames(masked: string): string | undefined {
     const bound =
       next.startsWith('=>') || NAMES_A_FUNCTION.test(previous) || (!/^(?:[.([]|\?\.)/.test(next) && inParameters(around[index]));
     const open = around[index];
-    const inPattern = open >= 0 && masked[open] !== '(' && closers[open] > 0 && assigns(after(closers[open] + 1));
-    if (bound || (name === 'ctx' && (assigns(next) || DECLARES.test(previous) || inPattern))) shadowed.add(name);
+    const inPattern = (): boolean => open >= 0 && masked[open] !== '(' && closers[open] > 0 && assigns(after(closers[open] + 1));
+    if (bound || (name === 'ctx' && (assigns(next) || DECLARES.test(previous) || inPattern()))) shadowed.add(name);
   }
   if (shadowed.has('ctx')) return undefined;
   const out = masked.split('');
