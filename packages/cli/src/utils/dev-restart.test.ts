@@ -226,17 +226,33 @@ describe('ServeRestartCoordinator', () => {
         expect(h.exits).toEqual([]);
     });
 
-    it('a child exit the coordinator did not initiate exits the parent with code ?? 0', () => {
+    it('a child exit the coordinator did not initiate exits the parent with its code', () => {
         const h = makeHarness();
         h.coordinator.start();
         h.children[0].emitExit(7);
         expect(h.exits).toEqual([7]);
         expect(h.children).toHaveLength(1); // no respawn
-        // signal-killed child (code null) keeps the pre-#5148 `code ?? 0` contract:
-        const h2 = makeHarness();
-        h2.coordinator.start();
-        h2.children[0].emitExit(null, 'SIGKILL');
-        expect(h2.exits).toEqual([0]);
+    });
+
+    it.each([['SIGKILL', 137], ['SIGSEGV', 139], ['SIGTERM', 143]] as const)(
+        'a child that %s ended, unasked, exits the parent with %i',
+        (signal, code) => {
+            const h = makeHarness();
+            h.coordinator.start();
+            h.children[0].emitExit(null, signal);
+            expect(h.exits).toEqual([code]);
+        },
+    );
+
+    it('an asked stop exits the parent with 0 when a signal is what ended the child', () => {
+        // Its own signal, during a boot that has no handler yet; or a SIGKILL after the grace time.
+        for (const ended of ['SIGINT', 'SIGKILL'] as const) {
+            const h = makeHarness();
+            h.coordinator.start();
+            h.coordinator.beginShutdown('SIGINT');
+            h.children[0].emitExit(null, ended);
+            expect(h.exits).toEqual([0]);
+        }
     });
 
     it('is loud when a restarted child dies on its own', () => {
@@ -358,6 +374,12 @@ describe('ServeRestartCoordinator', () => {
             h2.children[0].emitExit(1);
             await sleep(0);
             expect(h2.exits).toEqual([1]);
+
+            const h3 = makeHarness({ recover: async () => false });
+            h3.coordinator.start();
+            h3.children[0].emitExit(null, 'SIGKILL');
+            await sleep(0);
+            expect(h3.exits).toEqual([137]);
         });
 
         it('a rebuild landing during the repair is absorbed: exactly one replacement boots', async () => {

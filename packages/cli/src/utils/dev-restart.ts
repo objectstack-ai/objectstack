@@ -18,6 +18,7 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 /**
@@ -195,12 +196,15 @@ export type ServeRestartState = 'idle' | 'running' | 'stopping' | 'recovering' |
  *   already tearing down are absorbed — the upcoming boot picks up the
  *   newest build anyway, so consecutive rebuilds coalesce into one restart.
  * - A child exit the coordinator did NOT initiate keeps the pre-#5148
- *   contract: the parent follows with the child's exit code (`code ?? 0`),
- *   loudly when the exit follows a restart.
+ *   contract: the parent follows with the child's exit code, loudly when the
+ *   exit follows a restart. A child that a signal ended has no exit code; the
+ *   parent then answers 128 plus the signal's number, as a shell does (137 for
+ *   SIGKILL), so whoever restarts only failures sees one (#47018).
  * - {@link beginShutdown} (parent got SIGINT/SIGTERM): forward the signal to
  *   the child; its exit then ends the parent — the same path a Ctrl-C took
  *   before, but now also covered when no TTY process group delivers the
- *   signal to the child for us.
+ *   signal to the child for us. This stop was asked for: a child that ends by
+ *   a signal here still ends the parent with 0.
  */
 export class ServeRestartCoordinator {
     private state: ServeRestartState = 'idle';
@@ -357,7 +361,7 @@ export class ServeRestartCoordinator {
                 `  ✗ server exited (${signal ? `signal ${signal}` : `code ${code}`}) — stopping dev`,
             );
         }
-        this.opts.exitParent(code ?? 0);
+        this.opts.exitParent(signal ? 128 + os.constants.signals[signal] : code ?? 0);
     }
 
     private armForceKill(child: ServeChildLike): void {
