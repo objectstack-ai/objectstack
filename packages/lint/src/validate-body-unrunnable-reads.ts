@@ -42,7 +42,8 @@
  * the runtime gains is not refused here.
  *
  * A call that is caught or guarded (`try`, `if (repo.get)`) is reported too, as
- * the sibling reports one. A body is told each distinct refusal once.
+ * the sibling reports one, and so are one on a path that never runs and a query
+ * that is not awaited. A body is told each distinct refusal once.
  *
  * ## What is not judged
  *
