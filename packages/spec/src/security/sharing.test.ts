@@ -3,6 +3,7 @@ import {
   SharingRuleSchema,
   SharingRuleType,
   ShareRecipientType,
+  SharingRuleExpandAs,
   SharingLevel,
   OWDModel,
   type SharingRule,
@@ -564,6 +565,70 @@ describe("sharedWith.type: 'field' — the record-relative recipient", () => {
     // pinned here so the `field`-only refinement cannot quietly become global.
     expect(SharingRuleSchema.safeParse(rule({ type: 'user', value: '' })).success).toBe(true);
     expect(SharingRuleSchema.safeParse(rule({ type: 'team', value: 'Team.Sales' })).success).toBe(true);
+  });
+});
+
+// [ADR-0169 D1, ADR-0172 D1] `expandAs` says that the named field holds a business unit.
+describe('sharedWith.expandAs — the field names a business unit', () => {
+  const rule = (sharedWith: unknown) => ({
+    name: 'orders_with_their_unit',
+    type: 'criteria' as const,
+    object: 'crm_order',
+    condition: "record.status != 'cancelled'",
+    sharedWith,
+  });
+  const issuesOf = (sharedWith: unknown) => {
+    const result = SharingRuleSchema.safeParse(rule(sharedWith));
+    return result.success ? [] : result.error.issues;
+  };
+
+  it.each(['business_unit', 'unit_and_subordinates'] as const)('accepts `%s` beside a field and keeps it', (expandAs) => {
+    const sharedWith = { type: 'field', value: 'owning_unit', expandAs };
+    expect(SharingRuleSchema.parse(rule(sharedWith)).sharedWith).toEqual(sharedWith);
+  });
+
+  it('leaves a field that names users without the key', () => {
+    expect(SharingRuleSchema.parse(rule({ type: 'field', value: 'assignees' })).sharedWith).not.toHaveProperty('expandAs');
+  });
+
+  it('accepts only recipient types that are served rule-wide under the same word', () => {
+    expect(SharingRuleExpandAs.options).toEqual(['business_unit', 'unit_and_subordinates']);
+    for (const word of SharingRuleExpandAs.options) expect(ShareRecipientType.options).toContain(word);
+  });
+
+  it.each(['team', 'position', 'parent_units', 'users', ''])('refuses the word %j', (expandAs) => {
+    expect(issuesOf({ type: 'field', value: 'owning_unit', expandAs }).map((issue) => issue.path)).toEqual([['sharedWith', 'expandAs']]);
+  });
+
+  it.each(ShareRecipientType.options.filter((type) => type !== 'field'))('refuses the key beside type `%s`', (type) => {
+    const [issue, ...others] = issuesOf({ type, value: 'some_name', expandAs: 'business_unit' });
+    expect(others).toEqual([]);
+    expect(issue!.path).toEqual(['sharedWith', 'expandAs']);
+    expect(issue!.message).toContain(`belongs to \`type: 'field'\` alone (got type '${type}')`);
+  });
+
+  it('says of an id or a path that the value is the name of a business-unit field', () => {
+    for (const value of ['', 'bu-7', 'account.owning_unit']) {
+      const [issue] = issuesOf({ type: 'field', value, expandAs: 'business_unit' });
+      expect(issue!.path).toEqual(['sharedWith', 'value']);
+      expect(issue!.message).toContain('must name a business-unit field');
+    }
+  });
+
+  it('points an author who writes the approver key `resolveAs` at this one', () => {
+    const issues = issuesOf({ type: 'field', value: 'owning_unit', resolveAs: 'business_unit' });
+    expect(issues.map((issue) => issue.message).join(' ')).toContain('The key here is `expandAs`');
+  });
+});
+
+describe('sharedWith — `expandAs` and `withinRecordCompany` on one recipient', () => {
+  it.each(ShareRecipientType.options)('no `%s` recipient takes both', (type) => {
+    const result = SharingRuleSchema.safeParse({
+      name: 'open_deals', object: 'deal', type: 'criteria', condition: "record.stage == 'open'",
+      sharedWith: { type, value: 'some_name', expandAs: 'business_unit', withinRecordCompany: true },
+    });
+    const refused = [...(type === 'field' ? [] : ['expandAs']), ...(type === 'position' ? [] : ['withinRecordCompany'])];
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual(refused.map((key) => ['sharedWith', key]));
   });
 });
 

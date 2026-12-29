@@ -3660,7 +3660,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
     run: (stack) => validateOrgAxisRedLines(stack),
   },
-  // #4698 / #9698 — the "declared but never read" gate, for the two fields of a
+  // #4698 / #9698 — the "declared but never read" gate, for the fields of a
   // sharing rule where the predicate is EXACT rather than inferred.
   //
   //  - `condition` has a single runtime consumer
@@ -3675,6 +3675,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //    (#25549: that arm is advice, a `warning`). Both are decidable from
   //    authored metadata; the other arms of that verdict (`owner_id`, the
   //    bypass set, federated anchors) are not, and are excluded by name.
+  //  - `sharedWith.value` beside `expandAs` names the record's business-unit
+  //    field. The pass and this rule judge it by one function,
+  //    `judgeRecordUnitField` of `@objectstack/spec/security` (ADR-0172 D4).
   //
   // Either way the grant is declared and does not exist (for staff, on the
   // public arm). The lint calls the

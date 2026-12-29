@@ -372,6 +372,23 @@ for (const database of DATABASES.filter(({ url }) => url)) {
         expect(unitRowUpkeepOutcome(one)).toBeUndefined();
       });
 
+      it('that is owed while a run is on that has gone past its rule, is run by a call for a run that begins after it', async () => {
+        const { later, passes, upkeep } = await settled();
+        await passes.owe([RULE]);
+        const evaluate = later.rules.evaluateRule.bind(later.rules);
+        let anew: Promise<unknown> | undefined;
+        vi.spyOn(later.rules, 'evaluateRule').mockImplementationOnce(async (...args) => {
+          const answer = await evaluate(...args);
+          await passes.owe([RULE]);
+          anew = upkeep.runAnew();
+          return answer;
+        });
+        expect(await upkeep.run()).toEqual({ ...NOTHING, passed: [RULE] });
+        expect((await passes.rows()).get(RULE)!.owed).toBe(true);
+        expect(await anew).toEqual({ ...NOTHING, passed: [RULE] });
+        expect((await passes.rows()).get(RULE)!.owed).toBe(false);
+      });
+
       it('a row of the pass that another server put back first is owed too, and keeps its holder', async () => {
         const { passes } = await settled();
         const held = (await passes.rows()).get(RULE)!;
@@ -436,6 +453,20 @@ for (const database of DATABASES.filter(({ url }) => url)) {
 
         await upkeep.beforeBootPasses();
         expect(await kinds('of_the_next_release')).toEqual({});
+      });
+
+      it('go under a pass that runs elsewhere and keeps no place, and its end leaves the rule owed one', async () => {
+        const rule = declaredRule({ criteria: { stage: 'open', valid_on: { $lte: '{today}' } } });
+        await before({ declared: [] });
+        const [theirs, ours] = [await boot({ unitRows: true, declared: [rule] }), await boot({ unitRows: true })];
+        await unitRowOf(DECLARED);
+        const passes = new RulePassProgress(theirs.ql as never);
+        const pass = await passes.begin(DECLARED, 'v');
+        const upkeep = upkeepOn(ours);
+        expect(await upkeep.run()).toEqual(NOTHING);
+        expect(await upkeep.run()).toEqual({ ...NOTHING, withdrawn: 1 });
+        await pass!.finish();
+        expect((await passes.rows()).get(DECLARED)).toMatchObject({ owed: true, begun: false });
       });
 
       it('are not judged while it is not known where declared rules are served', async () => {
