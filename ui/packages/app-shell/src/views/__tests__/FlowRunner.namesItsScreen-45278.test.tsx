@@ -25,7 +25,8 @@ import { I18nProvider } from '@object-ui/react';
 import { FlowRunner, type ScreenSpec } from '../FlowRunner';
 
 // The record form, reduced to one input it keeps itself, as the real one does.
-vi.mock('@object-ui/plugin-form', () => ({
+vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ObjectForm: ({ schema }: any) => (
     <form onSubmit={(e) => { e.preventDefault(); schema.onSuccess({ id: 'rec_1' }); }}>
       <input aria-label="Account name" />
