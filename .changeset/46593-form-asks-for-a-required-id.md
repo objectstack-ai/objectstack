@@ -5,7 +5,7 @@
 
 fix(plugin-form): a New form asks for the key of an external record that needs one
 
-Clause-②: no
+Clause-②: yes (widening) — the exported `filterSystemFields` takes an optional third argument, the form's mode, and with `create` keeps the `id` an external object requires
 Metadata-protocol: none
 
 An external object maps the key of somebody else's table to `id`, and that key can be a value only the person knows, such as an order number. Every form left `id` out, so a record of such a table could not be given its number in the Console.
