@@ -1095,7 +1095,7 @@ const ko = {
       groupFixed: "모든 레코드에 같은 수신자",
       groupRecord: "각 레코드에 지정된 수신자",
       objectFirst: "먼저 개체를 선택하세요.",
-      loading: "불러오는 중…",
+      loading: "로딩 중…",
       search: "검색…",
       noMatch: "일치하는 필드 없음",
       pickField: "필드 선택",
