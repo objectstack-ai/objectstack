@@ -197,4 +197,16 @@ describe('GanttView custom markers', () => {
     const marker = container.querySelector('[data-testid="gantt-marker-0"]') as HTMLElement;
     expect(marker.style.backgroundColor).toBe('hsl(var(--primary))');
   });
+
+  // The dark theme's primary is light, so white on it is not readable.
+  it('writes the label in the ink of the ground it stands on', () => {
+    const date = new Date('2024-06-10T00:00:00.000Z');
+    const { container } = renderView(manyTasks(1), {
+      markers: [{ date, label: 'Themed' }, { date, label: 'Named', color: '#ef4444' }],
+    });
+    const ink = (i: number) =>
+      (container.querySelector(`[data-testid="gantt-marker-${i}"] > div`) as HTMLElement).style.color;
+    expect(ink(0)).toBe('hsl(var(--primary-foreground))');
+    expect(ink(1)).toBe('#ffffff');
+  });
 });

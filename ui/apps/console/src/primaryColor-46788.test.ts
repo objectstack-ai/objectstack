@@ -43,6 +43,14 @@ function hslToHex(triple: string): string {
   return `#${[f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** `top` at `alpha` over `ground`. */
+function tint(top: string, ground: string, alpha: number): string {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2]
+    .map((i) => Math.round(channel(top, i) * alpha + channel(ground, i) * (1 - alpha)).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
 const bootBar = (prefix: string) =>
   HTML.match(new RegExp(`^ {6}${prefix}#boot-splash \\.bs-fill \\{[^}]*background: hsl\\(([^)]+)\\)`, 'm'))?.[1];
 
@@ -66,6 +74,9 @@ describe('the console primary is one blue per theme (objectstack#46788)', () => 
     for (const surface of ['background', 'card', 'popover', 'sidebar']) {
       expect(contrastRatio(hex('primary'), hex(surface)), surface).toBeGreaterThanOrEqual(4.5);
     }
+    // The current row of the documentation menu stands on its own tint, always shown.
+    const row = Number(read('pages/DocsNav.tsx').match(/'bg-primary\/(\d+) text-primary'/)?.[1]) / 100;
+    expect(contrastRatio(hex('primary'), tint(hex('primary'), hex('sidebar'), row))).toBeGreaterThanOrEqual(4.5);
   });
 
   it('the installed app draws the light theme\'s primary', () => {

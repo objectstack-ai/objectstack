@@ -37,7 +37,7 @@ describe('CONTROL — the README inline pass renders as before', () => {
     expect(web.getAttribute('href')).toBe('https://acme.example/docs');
     expect(web.getAttribute('target')).toBe('_blank');
     expect(web.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(web).toHaveClass('text-violet-600');
+    expect(web).toHaveClass('text-primary');
     // Every README link opens a new tab, as before: a README is third-party content.
     expect(mail.getAttribute('href')).toBe('mailto:hi@acme.example');
     expect(mail.getAttribute('target')).toBe('_blank');

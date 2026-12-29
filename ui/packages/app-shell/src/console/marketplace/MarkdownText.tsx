@@ -342,7 +342,7 @@ const README_INLINE = {
   classNames: {
     code: 'rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]',
     strong: 'font-semibold text-foreground',
-    link: 'text-violet-600 underline-offset-2 hover:underline dark:text-violet-400',
+    link: 'text-primary underline-offset-2 hover:underline',
   },
   newTab: 'all',
 } as const;
@@ -462,7 +462,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
           <ul key={i} className="ms-1 flex list-none flex-col gap-1.5">
             {(b.items ?? []).map((it, j) => (
               <li key={j} className="flex gap-2">
-                <span aria-hidden="true" className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-violet-500/70" />
+                <span aria-hidden="true" className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" />
                 <span className="min-w-0">{renderInline(it)}</span>
               </li>
             ))}
@@ -517,7 +517,7 @@ function renderBlocks(blocks: Block[], size: MarkdownSize): ReactNode[] {
         return <hr key={i} className="border-border" />;
       case 'quote':
         return (
-          <blockquote key={i} className={`flex flex-col ${cls.stack} border-s-2 border-violet-500/40 ps-4 text-muted-foreground`}>
+          <blockquote key={i} className={`flex flex-col ${cls.stack} border-s-2 border-primary/40 ps-4 text-muted-foreground`}>
             {renderBlocks(b.children ?? [], size)}
           </blockquote>
         );
