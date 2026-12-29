@@ -383,6 +383,25 @@ export function useObjectRefLabel(value: unknown): RefLabel {
   ) as RefLabel;
 }
 
+/** The served label of one field of a registered object. Nothing is asked for an empty `field`. */
+export function useFieldRefLabel(object: string, field: string): RefLabel {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const store = useMetadataStoreRef();
+  const key = field && store.present ? JSON.stringify(['object-field', object, field]) : '';
+  return useBookEntry(dataSource, key, (book) =>
+    book.ask(`object-field:${object}`, field, key, async () => {
+      const items = (await store.ref.current?.ensureType('object')) ?? [];
+      const fields = (Array.isArray(items) ? items : []).find((item) => item?.name === object)?.fields;
+      const map = new Map<string, CatalogItem>();
+      for (const [key, def] of Object.entries((fields ?? {}) as Record<string, { name?: unknown; label?: unknown } | null>)) {
+        const name = Array.isArray(fields) ? def?.name : key;
+        if (typeof name === 'string' && typeof def?.label === 'string' && def.label) map.set(name, { label: def.label });
+      }
+      return map;
+    }),
+  ) as RefLabel;
+}
+
 /**
  * The recipient a stored `recipient-picker` value names. `dependentValues` is
  * the row's sibling values, as the edit widget gets them; without them the kind
