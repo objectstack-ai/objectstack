@@ -22,7 +22,8 @@ export const entry: SemanticMigration = {
     + 'duration(\'1h\')). It is the shape behind a guard or in a branch too (record.done && now() - record.start_at < '
     + 'now()): no row that reaches the operator gets an answer, but a condition where &&, || or ? : decided '
     + 'without that operator answered on those rows until now. So is a label that reads a date field, joined to a number (\'Due \' + record.due '
-    + '+ \' \' + record.amount). Not the shape: a length of time against a length of time (now() - record.start_at > '
+    + '+ \' \' + record.amount). Not the shape: an operator that has an answer with one branch of a ? : in its '
+    + 'operand, a length of time against a length of time (now() - record.start_at > '
     + 'duration(\'24h\')), a date against a date, equality and in, or an operand whose type is not known (dyn(...), '
     + 'a flow variable, a lookup)',
   replacement:

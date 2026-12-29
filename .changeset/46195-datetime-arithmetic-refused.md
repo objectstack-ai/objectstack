@@ -25,6 +25,8 @@ They are now an error at every site the type check reads: a formula field, a val
 
 The shape is refused behind a guard and in a branch too (`record.done && now() - record.start_at < now()`): no row that reaches the operator gets an answer. A condition where `&&`, `||` or `? :` decided without that operator answered on those rows until now, and is refused.
 
+An operand that holds a `? :` is judged branch by branch: the operator is refused where it faults with either branch. Where it has an answer with one of them, as in `(record.done ? record.start_at + record.end_at : record.start_at) + duration('1h')`, it stays accepted, and a row that takes the other branch still faults.
+
 **Unchanged:** a length of time against a length of time, a date against a date, equality and `in` between any two types, and an operand whose type is not known (`dyn(...)`, a lookup, a flow variable). A shape another date check already refused keeps its code and message. A flow already stored still registers at boot, with the finding logged.
 
 Fix: compare a length of time with a length of time, count whole days, or compare a date with a date.

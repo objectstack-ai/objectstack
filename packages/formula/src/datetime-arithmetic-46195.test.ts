@@ -111,7 +111,7 @@ describe('#46195 the check and the engine, one table', () => {
     const mixed = { ...TEXT_ROW, closed: new Date(TEXT_ROW.closed) };
     for (const source of ['(timestamp(record.start_at) - now()) + record.closed', 'record.closed - (now() - timestamp(record.start_at))']) {
       expect(evaluate(source, mixed), source).toMatchObject({ ok: true });
-      expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+      expect(codes(source, RECORD, 'value'), source).toEqual([]);
     }
   });
 
@@ -126,7 +126,7 @@ describe('#46195 the check and the engine, one table', () => {
         `(record.done ? record.start_at + record.end_at : record.start_at) - record.end_at`,
       ]) {
         expect(evaluate(source, { ...DATE_ROW, done: false }), source).toMatchObject({ ok: true });
-        expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+        expect(codes(source, RECORD, 'value'), source).toEqual([]);
       }
       const never = `(record.done ? record.start_at + record.end_at : record.due + record.closed) ${operator} duration('1h')`;
       for (const row of ROWS) expect(evaluate(never, row).ok, never).toBe(false);
@@ -143,7 +143,7 @@ describe('#46195 the check and the engine, one table', () => {
       "[record.done ? (record.start_at + record.end_at) : record.start_at][0] + duration('1h')",
     ]) {
       expect(rows.some((row) => evaluate(source, row).ok), source).toBe(true);
-      expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+      expect(codes(source, RECORD, 'value'), source).toEqual([]);
     }
     const never = 'record.due + (now() - (record.done ? (record.start_at + record.end_at) : (record.start_at + record.due)))';
     expect(rows.filter((row) => evaluate(never, row).ok), never).toEqual([]);
