@@ -56,8 +56,9 @@
  * They fall to `coerceToSafeValue`, `@object-ui/fields`' single documented
  * answer to "what text does a cell draw for a value that is not a string".
  * objectui#8596 ruled `select` / `status` / `multiselect` / `radio` /
- * `checkboxes` / `tags` / `user` onto exactly that text for an object value, so
- * for 7 of these 18 the chip is BYTE-EQUAL to its own cell. ⛔ Nothing here
+ * `checkboxes` / `tags` / `user` onto exactly that text for an object value, and
+ * `recipient-kind` draws `select`'s, so for 8 of these 19 the chip is BYTE-EQUAL
+ * to its own cell. ⛔ Nothing here
  * invents a renderer-side format (AGENTS.md #0.1): every kind lands either on
  * its own renderer or on the one coercion this repo already had.
  */
@@ -69,6 +70,7 @@ export const CHIP_UNFIT_RENDERER_TYPES: ReadonlySet<string> = new Set<string>([
   'radio',
   'checkboxes',
   'tags',
+  'recipient-kind',
   // an avatar composite
   'user',
   // an image and no text

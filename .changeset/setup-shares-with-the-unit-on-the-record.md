@@ -5,6 +5,7 @@
 '@object-ui/components': patch
 '@object-ui/core': patch
 '@object-ui/plugin-form': patch
+'@object-ui/plugin-detail': patch
 '@object-ui/i18n': patch
 '@object-ui/cli': patch
 ---
