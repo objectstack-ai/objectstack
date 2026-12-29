@@ -124,28 +124,35 @@ function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 /**
- * An app installed on the deployment, under a home of its own: it keeps its
- * notes in a datasource only it declares, and its memos, made from them, in the primary.
+ * Two apps installed on the deployment, under a home of their own. The first keeps
+ * its notes (by `defaultDatasource`) and its logs (by name) in a datasource only it
+ * declares. The second keeps its memos, made from those notes, in the primary.
  */
-function installApp(primary: string): string {
+function installApps(primary: string): string {
   const home = join(dir, 'home-installed');
   const store = join(dir, 'store.db');
   mkdirSync(join(home, 'installed-packages'), { recursive: true });
-  writeFileSync(join(home, 'installed-packages', 'com.example.inst.json'), JSON.stringify({
-    packageId: 'com.example.inst', versionId: '1.0.0', manifestId: 'com.example.inst', version: '1.0.0',
-    installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
-    manifest: {
-      id: 'com.example.inst', name: 'inst', version: '1.0.0', type: 'app', namespace: 'inst',
-      datasources: [{ name: 'inst_store', driver: 'sqlite', schemaMode: 'managed', config: { filename: store }, autoConnect: true }],
-      objects: [
-        { name: 'inst_note', label: 'Note', datasource: 'inst_store', fields: { title: text() } },
-        { name: 'inst_memo', label: 'Memo', owningCompany: { inheritFrom: ['note'] }, fields: { note: { type: 'lookup', reference: 'inst_note' } } },
-      ],
-    },
-  }));
+  const install = (id: string, namespace: string, more: object): void =>
+    writeFileSync(join(home, 'installed-packages', `${id}.json`), JSON.stringify({
+      packageId: id, versionId: '1.0.0', manifestId: id, version: '1.0.0',
+      installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+      manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace, ...more },
+    }));
+  install('com.example.inst', 'inst', {
+    defaultDatasource: 'inst_store',
+    datasources: [{ name: 'inst_store', driver: 'sqlite', schemaMode: 'managed', config: { filename: store }, autoConnect: true }],
+    objects: [
+      { name: 'inst_note', label: 'Note', fields: { title: text() } },
+      { name: 'inst_log', label: 'Log', datasource: 'inst_store', fields: { title: text() } },
+    ],
+  });
+  install('com.example.memo', 'memo', {
+    objects: [{ name: 'memo_item', label: 'Memo', owningCompany: { inheritFrom: ['note'] }, fields: { note: { type: 'lookup', reference: 'inst_note' } } }],
+  });
   const columns = 'id TEXT PRIMARY KEY, organization_id TEXT, owner_id TEXT';
-  query(store, (one) => one.exec(`CREATE TABLE inst_note (${columns}); INSERT INTO inst_note VALUES ('n1', 'org_a', 'zhang')`));
-  query(primary, (one) => one.exec(`CREATE TABLE inst_memo (${columns}, note TEXT); INSERT INTO inst_memo VALUES ('m1', 'org_a', 'chen', 'n1')`));
+  query(store, (one) => one.exec(`CREATE TABLE inst_note (${columns}); INSERT INTO inst_note VALUES ('n1', 'org_a', 'zhang');
+    CREATE TABLE inst_log (${columns}); INSERT INTO inst_log VALUES ('g1', 'org_a', 'zhang')`));
+  query(primary, (one) => one.exec(`CREATE TABLE memo_item (${columns}, note TEXT); INSERT INTO memo_item VALUES ('m1', 'org_a', 'chen', 'n1')`));
   return home;
 }
 
@@ -237,7 +244,7 @@ beforeAll(async () => {
     store.exec('ALTER TABLE oc_old DROP COLUMN owning_company_id');
   });
 
-  const installed = installApp(late);
+  const installed = installApps(late);
 
   // The dry runs write nothing, so they read one file together; the others have a file each.
   const onLate = (...args: string[]) => cliAt(installed, 'migrate', 'owning-companies', '--database-url', `file:${late}`, ...args, '--json');
@@ -304,20 +311,20 @@ describe('os migrate owning-companies on a sealed object', () => {
   });
 
   it('--apply that adds the company column to a sealed table itself fills its rows in the same run', () => {
-    expect(doc(runs.added).report, runs.added.stdout + runs.added.stderr).toMatchObject({ empty: 8, written: 7, failures: [], sealed: { refused: REFUSED } });
+    expect(doc(runs.added).report, runs.added.stdout + runs.added.stderr).toMatchObject({ empty: 9, written: 8, failures: [], sealed: { refused: REFUSED } });
     expect(tallies(runs.added).oc_old).toEqual([1, 1, 1, 0]);
   });
 
   it('the dry run before it decides the same, over a table without the column', () => {
-    expect(doc(runs.before).report, runs.before.stdout + runs.before.stderr).toMatchObject({ empty: 8, decided: 8, written: 0, failures: [], sealed: { amended: 1, refused: REFUSED } });
+    expect(doc(runs.before).report, runs.before.stdout + runs.before.stderr).toMatchObject({ empty: 9, decided: 9, written: 0, failures: [], sealed: { amended: 1, refused: REFUSED } });
     expect(runs.before.code).toBe(1);
   });
 
-  it('beside a sealed record, an installed app\'s records are filled in the datasource only that app declares, and give their company on', () => {
-    const { inst_note: note, inst_memo: memo } = tallies(runs.added);
-    expect({ note, memo }).toEqual({ note: [1, 1, 1, 0], memo: [1, 1, 1, 0] });
+  it('beside a sealed record, an installed app\'s records are filled in the datasource only that app declares, bound by default or by name, and give their company on', () => {
+    const { inst_note: note, inst_log: log, memo_item: memo } = tallies(runs.added);
+    expect({ note, log, memo }).toEqual({ note: [1, 1, 1, 0], log: [1, 1, 1, 0], memo: [1, 1, 1, 0] });
     // Its owner is of another company than the note it was made from.
-    expect([rowOf(join(dir, 'store.db'), 'inst_note', 'n1'), rowOf(join(dir, 'late.db'), 'inst_memo', 'm1')].map((row) => row.owning_company_id)).toEqual(['east', 'east']);
+    expect([rowOf(join(dir, 'store.db'), 'inst_note', 'n1'), rowOf(join(dir, 'late.db'), 'memo_item', 'm1')].map((row) => row.owning_company_id)).toEqual(['east', 'east']);
   });
 
   it('with no sealed row to write, the run needs no flag and its report says nothing of seals, exit 0', () => {

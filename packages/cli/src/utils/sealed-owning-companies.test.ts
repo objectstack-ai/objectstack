@@ -25,7 +25,7 @@ import '@objectstack/service-storage';
 import '@objectstack/spec/migrations';
 import { assertEngineUpdateDispatch, type OwningCompanyBackfillReport } from '@objectstack/objectql';
 import { OwnBoot } from './sealed-object-run.js';
-import { fillWithSealedRecords } from './sealed-owning-companies.js';
+import { fillWithSealedRecords, sameReachAs } from './sealed-owning-companies.js';
 
 type Row = Record<string, unknown>;
 
@@ -106,10 +106,12 @@ describe('fillWithSealedRecords', () => {
     stored = ['moved', 'next'].map((id) => ({ id, owning_company_id: null }));
     const own = new OwnBoot();
     await own.start(async () => deployment().stack as never);
+    const asked: string[] = [];
     await expect(fillWithSealedRecords({
       command: 'os migrate owning-companies', own, candidates: ['app_log'], apply: true, sealerStopped: true, jsonOutput: true, databaseUrl: undefined, warn: () => {},
       async fill({ apply }, handOver) {
         for (const recordId of ['moved', 'next']) {
+          if (apply) asked.push(recordId);
           await handOver!.write({ object: 'app_log', recordId, companyId: 'south', organizationId: 'org' }).catch((error) => {
             if (handOver!.ends!(error)) throw error;
           });
@@ -117,6 +119,39 @@ describe('fillWithSealedRecords', () => {
         return { applied: apply } as OwningCompanyBackfillReport;
       },
     })).rejects.toThrow('Stopped at sealed row app_log moved');
+    expect(asked).toEqual(['moved']);
     expect(stored[1]).toEqual({ id: 'next', owning_company_id: null });
+  });
+});
+
+describe('sameReachAs', () => {
+  /** An installed app with one object bound to its datasource by name, and one kept there by its `defaultDatasource`. */
+  const kernel = (connected: boolean) => {
+    const services: Record<string, unknown> = {
+      objectql: {
+        registry: {
+          getObjectOwner: (name: string) => ({ packageId: name.startsWith('inst_') ? 'com.example.inst' : 'com.example.host' }),
+          getPackage: (id: string) => ({ source: id === 'com.example.inst' ? 'marketplace' : 'artifact', manifest: { defaultDatasource: 'inst_store' } }),
+        },
+        resolveEffectiveDatasource: (name: string) => (name === 'inst_bound' ? 'inst_store' : undefined),
+        getDriverForObject: (name: string) => (name === 'inst_bound' && !connected ? undefined : {}),
+      },
+      'datasource-connection': { getConnectionState: () => ({ availability: connected ? 'available' : 'unavailable' }) },
+    };
+    return { getService: (name: string) => services[name] };
+  };
+  const objects = ['host_order', 'inst_bound', 'inst_default'];
+
+  it('refuses a boot that lost a datasource, and names the object, the app and the datasource', () => {
+    const refuseIfLost = sameReachAs(kernel(true), objects);
+    expect(() => refuseIfLost(kernel(true))).not.toThrow();
+    for (const object of ['inst_bound', 'inst_default']) {
+      expect(() => refuseIfLost(kernel(false))).toThrow(`${object} of the installed app com.example.inst, kept in the datasource 'inst_store'`);
+    }
+    expect(() => refuseIfLost(kernel(false))).not.toThrow('host_order');
+  });
+
+  it('goes on where the first boot did not reach it either', () => {
+    expect(() => sameReachAs(kernel(false), objects)(kernel(false))).not.toThrow();
   });
 });

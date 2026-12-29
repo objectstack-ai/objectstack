@@ -1349,8 +1349,9 @@ export async function bootSchemaStack(
      * `unit-codes`, `recompute-base-quantities`, `recompute-home-amounts` and
      * the others whose call site sets it; `./installed-packages-reading.ts`).
      * With {@link composeDeclaredDatasources}, and not
-     * with {@link composeInstalledPlugins}, the datasources these packages
-     * declare are connected as the compiled ones are.
+     * with {@link composeInstalledPlugins} unless {@link connectInstalledDatasources}
+     * asks for it, the datasources these packages declare are connected as the
+     * compiled ones are.
      */
     composeInstalledPackages?: boolean;
     /**
@@ -1556,7 +1557,8 @@ export async function bootSchemaStack(
           ? {
               installedPackages: true,
               // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`), so
-              // it does not connect a datasource that only an installed app declares.
+              // it does not connect a datasource that only an installed app declares. Unless it asks:
+              // `os migrate owning-companies` walks every object on such a boot.
               connectInstalledDatasources: opts.connectInstalledDatasources
                 ?? (opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true),
               // [#46124] The boot that plans tables (`plan`, `apply`, `unmapped-columns`) asks for the

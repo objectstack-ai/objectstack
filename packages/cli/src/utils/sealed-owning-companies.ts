@@ -2,6 +2,7 @@
 
 import type { OwningCompanyBackfillOptions, OwningCompanyBackfillReport } from '@objectstack/objectql';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { unavailableDatasource } from './installed-packages-reading.js';
 import { runWithSealedObjects, SEALED_ROW_MOVED, type OwnBoot, type SealedRunPass, type WithSealedRows } from './sealed-object-run.js';
 import { declaresSeal, type RowDriver, type SealedObjectsBoot } from './sealed-row-rewrite.js';
 import { SealedRowRefused, SealedRunStopped, type WritingEngine } from './sealed-view.js';
@@ -26,6 +27,24 @@ import { SealedRowRefused, SealedRunStopped, type WritingEngine } from './sealed
 const COMPANY_FIELD = SystemFieldName.OWNING_COMPANY_ID;
 
 type HandOver = NonNullable<OwningCompanyBackfillOptions['handOver']>;
+
+/**
+ * The walk runs on a second boot, and a datasource an installed app keeps an
+ * object in may be lost between the two. Such an object can read as empty there,
+ * and what is made from its records would get its owner's company, for good.
+ * Answers the check of a later boot against `kernel`'s: it refuses the run.
+ */
+export function sameReachAs(kernel: unknown, objects: readonly string[]): (later: unknown) => void {
+  const reached = objects.filter((object) => unavailableDatasource(kernel, object) === null);
+  return (later) => {
+    const lost = reached.flatMap((object) => {
+      const unavailable = unavailableDatasource(later, object);
+      return unavailable ? [`${object} of the installed app ${unavailable.package}, kept in the datasource '${unavailable.datasource}'`] : [];
+    });
+    if (lost.length === 0) return;
+    throw new Error(`Refusing to run: ${lost.join('; ')} could be read when this run began and cannot be read now. No record was written. Make the datasource reachable, then run again.`);
+  };
+}
 
 /** Run the fill with each sealed record amended before its write (see the module header). */
 export function fillWithSealedRecords(run: Omit<SealedObjectsBoot, 'objects'> & {

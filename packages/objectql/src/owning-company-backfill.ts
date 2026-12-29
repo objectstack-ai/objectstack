@@ -146,7 +146,8 @@ export interface OwningCompanyBackfillOptions {
    * leaves as it is and reports itself, and `changedMeanwhile` for one another
    * write filled or deleted since it was read. What it throws counts as it does
    * for a write of this run's own: a `CONCURRENT_UPDATE` as changed meanwhile, a
-   * value the company already holds as a duplicate, the rest as failures. `os
+   * value the company already holds as a duplicate, a roll-up that could not be
+   * recomputed as written, with a warning, the rest as failures. `os
    * migrate owning-companies` hands over the sealed objects (`lifecycle.seal`),
    * whose write needs a signed amendment first (ADR-0154 D7).
    */

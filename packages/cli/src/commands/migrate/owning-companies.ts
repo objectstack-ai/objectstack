@@ -21,14 +21,13 @@ import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
 import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
 import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
 import { OwnBoot, QUIET, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
-import { fillWithSealedRecords } from '../../utils/sealed-owning-companies.js';
+import { fillWithSealedRecords, sameReachAs } from '../../utils/sealed-owning-companies.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
   rewritingBoot,
-  unavailableDatasource,
   verifiedRunIncomplete,
   verifiedRunRefusal,
   withoutCleanAnswer,
@@ -271,8 +270,7 @@ export default class MigrateOwningCompanies extends Command {
       // boot: that one holds the objects of the host's installed plugins too, whose tables this run brings nowhere.
       const schemas = engine.getConfigs();
       const schemaOf = (object: string): unknown => engine.getObject(object);
-      const outOfReach = (kernel: unknown): string[] => Object.keys(schemas).filter((name) => unavailableDatasource(kernel, name) !== null);
-      const notReached = new Set(outOfReach(stack.kernel));
+      const refuseIfLost = sameReachAs(stack.kernel, Object.keys(schemas));
 
       const report = await fillWithSealedRecords({
         command: 'os migrate owning-companies',
@@ -287,10 +285,7 @@ export default class MigrateOwningCompanies extends Command {
         fill: async ({ stack, engine, apply, objects }, handOver) => {
           // The first pass, on the command's own boot, only learns what the run would write.
           const rehearsal = handOver !== undefined && objects === undefined;
-          const lost = outOfReach(stack.kernel).filter((name) => !notReached.has(name));
-          if (lost.length > 0) {
-            throw new Error(`Refusing to run: ${lost.join(', ')} could be read when this run began, and the datasource an installed app keeps it in cannot be reached now. No record was written.`);
-          }
+          refuseIfLost(stack.kernel);
           // The read-only boot creates no table: one that is not there holds no record.
           // Nor does it add a column: the tables that still lack this one hold empty records only.
           // An --apply added both before it read anything, also where this pass only decides.
