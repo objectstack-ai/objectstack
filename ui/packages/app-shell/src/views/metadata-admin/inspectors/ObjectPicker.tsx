@@ -83,7 +83,7 @@ import { usePickerLoad } from '../loadState.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { PackageFormDialog } from '../PackageFormDialog.js';
 import { installedVersionRange } from '../packageDependencyRange.js';
-import { usePackageObjectClosure } from './objectPickerClosure.js';
+import { FieldTargetPackageContext, usePackageObjectClosure } from './objectPickerClosure.js';
 
 /** One object the picker can offer, read off one served list entry. */
 export interface ObjectCatalogEntry {
@@ -320,7 +320,8 @@ export function ObjectPicker({
   const locale = localeProp ?? contextLocale;
   const catalog = useObjectCatalog();
   const editingPackageId = useEditingPackageId();
-  const closure = usePackageObjectClosure(editingPackageId);
+  const fieldPackageId = React.useContext(FieldTargetPackageContext);
+  const closure = usePackageObjectClosure((fieldTarget && fieldPackageId) || editingPackageId);
 
   const inputId = React.useId();
   const listId = React.useId();

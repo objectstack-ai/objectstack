@@ -140,7 +140,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "수신자 유형",
-        help: "누가 접근 권한을 받는지 정합니다. 팀, 사업부, 직위, 대기열을 고르면 그 안의 모든 사람이 접근 권한을 받습니다. \"사업부 및 하위 사업부\"는 고른 사업부 아래의 모든 사업부도 포함합니다. \"필드\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요.",
+        help: "누가 접근 권한을 받는지 정합니다. 팀, 사업부, 직위, 대기열을 고르면 그 안의 모든 사람이 접근 권한을 받습니다. \"사업부 및 하위 사업부\"는 고른 사업부 아래의 모든 사업부도 포함합니다. \"레코드의 사용자\"는 각 레코드를 그 레코드 자체의 한 필드에 담긴 사용자에게 공유하므로, 그 필드를 수신자로 지정하세요.",
         options: {
           user: "사용자",
           team: "팀",
@@ -148,12 +148,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           position: "직위",
           unit_and_subordinates: "사업부 및 하위 사업부",
           queue: "대기열",
-          field: "필드"
+          field: "레코드의 사용자"
         }
       },
       recipient_id: {
         label: "수신자",
-        help: "접근 권한을 받는 특정 사용자, 팀, 사업부, 직위 또는 대기열입니다. 수신자 유형이 \"필드\"이면 공유할 사용자가 담긴 레코드 필드의 이름입니다."
+        help: "접근 권한을 받는 특정 사용자, 팀, 사업부, 직위 또는 대기열입니다. 수신자 유형이 \"레코드의 사용자\"이면 공유할 사용자가 담긴 레코드 필드의 이름입니다."
       },
       within_record_company: {
         label: "레코드의 회사 안에서만",
@@ -161,7 +161,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "사업부 범위",
-        help: "각 레코드를 해당 레코드의 필드에 지정된 사업부와 공유하는 규칙에서 하위 사업부를 포함할지 여부입니다. 아직 사용할 수 없습니다."
+        help: "각 레코드를 해당 레코드의 필드에 지정된 사업부와 공유하는 규칙에서 하위 사업부를 포함할지 여부입니다."
       },
       access_level: {
         label: "접근 수준",

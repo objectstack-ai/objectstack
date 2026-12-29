@@ -260,6 +260,23 @@ const ru = {
     linkRemoved: "Привязка к Slack пользователя {{person}} удалена.",
     cancel: "Отмена",
   },
+  aiModelStatus: {
+    summary: "Сборка / вопросы используют {{conversational}} ({{conversationalSource}}); структурированный вывод — {{structured}} ({{structuredSource}}).",
+    summaryRouting: "Политика маршрутизации: бесплатные тарифы → {{free}}, платные тарифы → {{paid}}.",
+    modelUnknown: "неизвестно",
+    sourceUnknown: "адаптер не сообщил",
+    rowConversational: "Модель Build / Ask",
+    rowStructured: "Структурированный (blueprint / seed)",
+    rowReasoning: "Интенсивность рассуждений",
+    readFailed: "Не удалось прочитать действующую модель ИИ. В этой системе может не быть запущен сервис ИИ, либо у вас нет разрешения ai:read.",
+    readFailedWithStatus: "Не удалось прочитать действующую модель ИИ (HTTP {{status}}). В этой системе может не быть запущен сервис ИИ, либо у вас нет разрешения ai:read.",
+    overridesInEffect: "Действующие переопределения: ",
+    noOverrides: "нет — используются значения по умолчанию развёрнутого кода.",
+    adapter: "Адаптер: ",
+    sourceCodeDefault: "значение по умолчанию в коде (без env-переопределения)",
+    sourceInherits: "как у build/ask",
+    sourcePinned: "закреплено через {{source}}",
+  },
 };
 
 export default ru;

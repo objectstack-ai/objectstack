@@ -19,7 +19,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { keysetWalk } from '@objectstack/types';
+import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
@@ -153,10 +153,11 @@ import {
   originLabelsFor,
 } from './approver-origins.js';
 import {
+  approvalMessageKey,
   approvalNotificationText,
   type ApprovalSubjectParams,
 } from './approval-notification-text.js';
-import type { ApprovalMessageId } from './translations/messages.js';
+import { enMessages, type ApprovalMessageId } from './translations/messages.js';
 import type {
   ApprovalClock,
   ApprovalEngine,
@@ -4790,12 +4791,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - A picker's values must resolve, through the lookup the matching `expression`
    *    approver's `resolveAs` expands it with
    *    ({@link decisionOutputValueRefusal}).
+   *
+   * [#46537] A value whose lookup failed was judged neither way, so the decision
+   * is refused with `INVALID_STATE` (409): nothing is recorded, and the approver
+   * is asked to try again. What the store said goes to the log.
    */
   private async assertDecisionOutputsMatchDeclarations(
     outputs: Record<string, unknown>,
     defs: ReturnType<typeof normalizeDecisionOutputs>,
     organizationId: string | null,
     subject: ApprovalSubject,
+    requestId: string,
+    context: ExecutionContext,
   ): Promise<void> {
     const problems: string[] = [];
     for (const def of defs) {
@@ -4839,7 +4846,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         continue;
       }
       for (const v of seen) {
-        const why = await this.decisionOutputValueRefusal(kind, v, organizationId, subject);
+        let why: string | undefined;
+        try {
+          why = await this.decisionOutputValueRefusal(kind, v, organizationId, subject);
+        } catch (err) {
+          this.logger?.warn?.('[approvals] a decision was refused: a value it carries could not be checked, because a read failed', {
+            request: requestId, output: def.key, type: kind, error: err instanceof Error ? err.message : String(err),
+          });
+          // The console words an unmarked 409 as "already decided", so the
+          // approver's own sentence rides as `userMessage`.
+          throw Object.assign(
+            new Error(
+              `INVALID_STATE: ${path}: '${v}' could not be checked as a ${noun}, because a read behind the check failed. `
+              + 'Nothing was recorded and the request is still pending. Try again in a moment.',
+            ),
+            {
+              cause: err,
+              userMessage: this.display.readerLabels(context)?.sentence(approvalMessageKey('approvalDecisionValueUnchecked'), {})
+                ?? enMessages.approvalDecisionValueUnchecked,
+            },
+          );
+        }
         if (why) problems.push(`${path}: '${v}' ${why}`);
       }
     }
@@ -4867,8 +4894,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    {@link ApproverHolders.expandPositionUsers}, which matches `sys_user_position.position`
    *    by name. A `sys_position` id names no holder there, so it is refused.
    *
-   * A failed read proves nothing, so it answers `undefined`, as every
-   * resolution in this file reads one.
+   * [#46537] A failed read proves nothing, so it throws and the caller refuses
+   * the decision. An object this stack does not have is no failed read: there
+   * is no directory to judge a user, a department or a team by, and the value
+   * stands; the position expansion answers its own absences with nobody.
    */
   private async decisionOutputValueRefusal(
     kind: string,
@@ -4897,8 +4926,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         return `is not a position anyone holds in ${subject.byCompany
           ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
       }
-    } catch {
-      return undefined;
+    } catch (err) {
+      const directory = { user: 'sys_user', department: 'sys_business_unit', team: 'sys_team' }[kind];
+      if (directory && isObjectAbsentError(err, directory)) return undefined;
+      throw err;
     }
     return undefined;
   }
@@ -5109,7 +5140,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // reads it. On a reject too: the outputs ride the reject's resume and the
     // `__decisionOutputs` snapshot just as they ride an approve's.
     if (acceptedOutputs) {
-      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org, subjectOfRequest(raw));
+      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org, subjectOfRequest(raw), requestId, context);
     }
 
     // A decision attaches only files its caller uploaded, refused before any write.
@@ -8940,14 +8971,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the `position` ApproverType, ADR-0090 D3). Position holders win; an
     // empty expansion falls back to the literal, so a config naming a
     // specific user id keeps working unchanged.
+    // [#46537] Only a read that answered is an empty expansion. One that failed
+    // throws here, before the audit row that would spend the escalation, so the
+    // sweep logs it and the next one asks again, whatever the action.
     let escalatees: string[] = [];
     let literalTarget = false;
     if (escalateTo) {
-      try {
-        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
-          escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
-        ));
-      } catch { escalatees = []; }
+      escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
+        escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+      ));
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
     // [#25598] …but a literal must still name someone who can take the slot,

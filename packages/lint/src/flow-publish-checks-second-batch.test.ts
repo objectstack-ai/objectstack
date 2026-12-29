@@ -206,6 +206,82 @@ describe('flow-condition-option-label', () => {
   });
 });
 
+describe('flow-condition-option-label at the start condition of a time-relative flow (#46678)', () => {
+  const LABEL = "record.stage == 'Closed Lost'";
+  const swept = (condition: unknown, config: AnyRec = {}, extra: AnyRec = {}, nodes: AnyRec[] = []) =>
+    stack(flow('chase', { timeRelative: SWEEP, condition, ...config }, nodes, extra));
+  const hits = (s: AnyRec) =>
+    validateFlowTriggerReadiness(s).filter((f) => f.rule === FLOW_CONDITION_OPTION_LABEL) as AnyRec[];
+
+  it('refuses the label against the swept object, and names the value to write', () => {
+    for (const condition of [
+      LABEL,
+      "record.stage != 'Closed Lost'",
+      "'Closed Lost' == record.stage",
+      "stage in ['open', 'Closed Lost']",
+      { dialect: 'cel', source: LABEL },
+    ]) {
+      const hit = hits(swept(condition));
+      expect(hit, JSON.stringify(condition)).toHaveLength(1);
+      expect(hit[0]).toMatchObject({ severity: 'error', path: 'flows[0].nodes[0].config.condition' });
+      expect(hit[0].message).toContain("'deal.stage'");
+      expect(hit[0].hint).toBe("Compare with the option's value: write 'closed_lost' in place of 'Closed Lost'");
+    }
+  });
+
+  it('says what a record-change flow with the same condition is told', () => {
+    expect(hits(swept(LABEL))).toEqual(
+      hits(stack(flow('chase', { triggerType: 'record-after-update', objectName: 'deal', condition: LABEL }))),
+    );
+  });
+
+  it('the save refuses the label, and takes the stored value', () => {
+    const save = (condition: string) =>
+      runRuntimeAuthoringRules({
+        type: 'flow',
+        item: flow('chase', { timeRelative: SWEEP, condition }),
+        context: { objects: [DEAL] },
+      });
+    expect(rulesOf(save(LABEL).errors)).toEqual([FLOW_CONDITION_OPTION_LABEL]);
+    expect(save("record.stage == 'closed_lost'")).toMatchObject({ errors: [], advisories: [] });
+  });
+
+  it('is silent on a stored value, on another field, and on an object the stack does not declare', () => {
+    for (const condition of ["record.stage == 'closed_lost'", "record.name == 'Closed Lost'", "record.region == 'Emea'"]) {
+      expect(hits(swept(condition)), condition).toEqual([]);
+    }
+    expect(hits(swept(LABEL, { timeRelative: { ...SWEEP, object: 'elsewhere' } }))).toEqual([]);
+  });
+
+  it('judges the swept object, not the `objectName` beside it', () => {
+    const LEAD = {
+      name: 'lead',
+      label: 'Lead',
+      fields: { stage: { type: 'select', label: 'Stage', options: [{ value: 'lead_open', label: 'Closed Lost' }] } },
+    };
+    const both = { objects: [DEAL, LEAD], flows: [flow('chase', { timeRelative: SWEEP, objectName: 'lead', condition: LABEL })] };
+    const hit = hits(both);
+    expect(hit).toHaveLength(1);
+    expect(hit[0].message).toContain("'deal.stage'");
+  });
+
+  it('a declared variable takes a bare name from the field; a step of that name does not, since none has run', () => {
+    const bare = "stage == 'Closed Lost'";
+    const variables = [{ name: 'stage', type: 'text' }];
+    expect(hits(swept(bare))).toHaveLength(1);
+    expect(hits(swept(bare, {}, { variables }))).toEqual([]);
+    expect(hits(swept(LABEL, {}, { variables }))).toHaveLength(1);
+    expect(hits(swept(bare, {}, {}, [{ id: 'stage', type: 'end', label: 'Stage', config: {} }]))).toHaveLength(1);
+  });
+
+  it('a record trigger beside the sweep wins, so its own object is judged, once', () => {
+    const shadowed = (objectName: string) => hits(swept(LABEL, { triggerType: 'record-after-update', objectName }));
+    expect(shadowed('deal')).toHaveLength(1);
+    expect(shadowed('elsewhere')).toEqual([]);
+    expect(hits(swept(LABEL, { triggerType: ['record-after-update'], objectName: 'elsewhere' }))).toEqual([]);
+  });
+});
+
 describe('flow-condition-option-label past the start condition (#36964)', () => {
   const labelHits = (findings: readonly { rule: string }[]) =>
     findings.filter((f) => f.rule === FLOW_CONDITION_OPTION_LABEL) as AnyRec[];

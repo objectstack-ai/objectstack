@@ -234,6 +234,11 @@ export const MePermissionsAuthenticatedResponseSchema = lazySchema(() => z.objec
     + 'answer is each file\'s own. Absent when downloads are not restricted, and from the open edition, which offers no '
     + 'such restriction. Also true when the setting cannot be read. It tells the console what to draw; the server decides every download itself.',
   ),
+  watermarkedCopiesOffered: z.boolean().optional().describe(
+    'True when the caller\'s organization lets whoever may read a file download a watermarked copy of it, from '
+    + '`GET /storage/files/:fileId/watermarked`. Absent when it does not, when the setting cannot be read, and from '
+    + 'the open edition, which makes no such copy. It tells the console what to draw; the server decides every download itself.',
+  ),
   hasSeveralCompanies: z.boolean().optional().describe(
     'Whether the caller\'s organization has two or more business units of kind company, a unit that was switched off '
     + 'included. The console shows the company a record belongs to (`owning_company_id`) only when this is true. '

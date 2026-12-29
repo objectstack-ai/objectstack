@@ -11,7 +11,7 @@
 // re-exports every name it exported before, so `index.ts` and every module
 // that imports `./engine.js` read what they read.
 
-import type { FlowNodeParsed, ActionDescriptor, ExecutionStepMetrics } from '@objectstack/spec/automation';
+import type { FlowNodeParsed, ActionDescriptor, ExecutionStepMetrics, FlowRefusedWrites } from '@objectstack/spec/automation';
 import { FLOW_DECISION_DEFAULT_BRANCH_LABEL } from '@objectstack/spec/automation';
 import type { AutomationContext, ScreenSpec } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
@@ -254,6 +254,15 @@ export interface NodeExecutionResult {
      * Omitted when nothing was dropped.
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * The records this node was given and the platform refused to store, for a
+     * node that takes a refusal as a result and goes on: one entry per object.
+     * Copied onto the {@link StepLogEntry} and folded from there onto the
+     * run's terminal answer (`AutomationResult.refusedWrites`). A node that
+     * FAILS on a refusal sets {@link innerRefusal} instead. Omitted when
+     * nothing was refused.
+     */
+    refusedWrites?: FlowRefusedWrites[];
     /** Used by decision nodes — returns the selected branch label */
     branchLabel?: string;
     /**

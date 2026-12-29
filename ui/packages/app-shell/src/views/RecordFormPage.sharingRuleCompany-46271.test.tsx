@@ -18,6 +18,8 @@
  *
  * The company a webhook is limited to travels the second way too, while the form
  * does not draw it.
+ *
+ * From the second company on the form draws the option, beside a position alone.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -25,6 +27,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
+import { applyOwningCompanyOffer, setSeveralCompanies } from '@object-ui/core';
 import { registerAllFields } from '@object-ui/fields';
 import { ObjectForm } from '@object-ui/plugin-form';
 import { recordFormFieldNames } from '../utils/recordFormFields';
@@ -43,7 +46,8 @@ const RULE = {
     label: { type: 'text', label: 'Display Label' },
     recipient_type: { type: 'text', label: 'Recipient Type' },
     recipient_id: { type: 'text', label: 'Recipient' },
-    within_record_company: { type: 'boolean', label: "Only within the record's company", hidden: true, defaultValue: false },
+    recipient_expand_as: { type: 'text', label: 'Business unit reach', hidden: true },
+    within_record_company: { type: 'boolean', label: "Only within the record's company", hidden: true, defaultValue: false, visibleWhen: "record.recipient_type == 'position'" },
   },
 };
 
@@ -81,6 +85,8 @@ vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => dataSource.cu
 afterEach(() => {
   cleanup();
   create.mockClear();
+  setSeveralCompanies(undefined);
+  applyOwningCompanyOffer(RULE);
 });
 
 const VALUES = { name: 'deals_copy', label: 'Deals (copy)', recipient_type: 'position', recipient_id: 'manager' };
@@ -140,6 +146,16 @@ describe('a copied sharing rule keeps the option its create form does not draw (
     expect(await save()).toMatchObject({ ...VALUES, within_record_company: true });
   });
 
+  it('and how far a rule reaches into the business unit its records name, both ways', async () => {
+    const values = { ...VALUES, recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'unit_and_subordinates' };
+    openPage(values);
+    expect(await save()).toMatchObject(values);
+    cleanup();
+    create.mockClear();
+    openDialog(values);
+    expect(await save()).toMatchObject(values);
+  });
+
   it('and the company of a copied webhook, in the New dialog', async () => {
     openDialog({ label: 'Deals (copy)', record_company_id: 'bu_east' }, WEBHOOK);
     expect(await save(WEBHOOK.name)).toMatchObject({ label: 'Deals (copy)', record_company_id: 'bu_east' });
@@ -149,5 +165,30 @@ describe('a copied sharing rule keeps the option its create form does not draw (
   it('CONTROL: a copy of a rule without the option does not switch it on', async () => {
     openPage(VALUES);
     expect([undefined, false]).toContain((await save()).within_record_company);
+  });
+});
+
+describe('the form offers the option from the second company on (objectstack#46271)', () => {
+  const OPTION = "Only within the record's company";
+  const recipientType = () => screen.getByDisplayValue(/^(position|user)$/);
+
+  it('beside a position, and what is ticked is saved', async () => {
+    setSeveralCompanies(true);
+    applyOwningCompanyOffer(RULE);
+    openPage(VALUES);
+    fireEvent.click(await screen.findByRole('checkbox', { name: OPTION }));
+    expect(await save()).toMatchObject({ ...VALUES, within_record_company: true });
+  });
+
+  it('goes with the position: another recipient type takes the option off the form and out of the rule', async () => {
+    setSeveralCompanies(true);
+    applyOwningCompanyOffer(RULE);
+    openPage({ ...VALUES, within_record_company: 'true' });
+    expect(await screen.findByRole('checkbox', { name: OPTION })).toBeInTheDocument();
+    fireEvent.change(recipientType(), { target: { value: 'user' } });
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: OPTION })).toBeNull());
+    const sent = await save();
+    expect(sent.recipient_type).toBe('user');
+    expect(sent.within_record_company ?? false).toBe(false);
   });
 });

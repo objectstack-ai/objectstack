@@ -15,7 +15,13 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating } from '@object-ui/fields';
+import {
+  FilePreviewDialog,
+  type FileLinkPurpose,
+  type FilePreviewCopy,
+  type FilePreviewGenerating,
+  type FilePreviewItem,
+} from '@object-ui/fields';
 import { SERVER_URL, fileFromFragment } from '../components/FilePageHost';
 
 const stay = () => undefined;
@@ -37,7 +43,7 @@ export default function FilePage() {
   // One of the file's doors on the configured server, which need not be the
   // page's own origin; the link in its answer is made absolute the same way.
   const askDoor = useCallback(
-    async (door: '/url' | '/preview/url'): Promise<FilePreviewCopy | FilePreviewGenerating> => {
+    async (door: `/url?purpose=${FileLinkPurpose}` | '/preview/url'): Promise<FilePreviewCopy | FilePreviewGenerating> => {
       const res = await fetchImpl(`${SERVER_URL}/api/v1/storage/files/${encodeURIComponent(fileId)}${door}`);
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -50,7 +56,11 @@ export default function FilePage() {
     },
     [denied, fetchImpl, fileId],
   );
-  const resolveUrl = useCallback(async () => ((await askDoor('/url')) as FilePreviewCopy).url, [askDoor]);
+  const resolveUrl = useCallback(
+    async (_file: FilePreviewItem, _index: number, purpose: FileLinkPurpose = 'view') =>
+      ((await askDoor(`/url?purpose=${purpose}`)) as FilePreviewCopy).url,
+    [askDoor],
+  );
   const resolvePreviewUrl = useCallback(() => askDoor('/preview/url'), [askDoor]);
   const { name } = files[0]!;
   useEffect(() => {

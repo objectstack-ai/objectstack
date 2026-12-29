@@ -46,7 +46,6 @@ import { F, P, cel } from '@objectstack/spec';
 F`coalesce(record.first_name, '') + ' ' + coalesce(record.last_name, '')`; // null + text throws
 F`coalesce(record.cost, 0) > 0 ? ((coalesce(record.revenue, 0) - record.cost) * 100) / record.cost : 0.0`;
 F`isoDate(date(record.start_at))`;
-F`isoDate(addDays(record.due_date, 7))`;
 F`'v' + string(record.version_no) + ' · ' + label(record.kind)`;
 P`record.amount != null && record.amount > 10000 && record.region in ['us', 'eu']`;
 P`previous != null && previous.status != 'escalated' && record.status == 'escalated'`;
@@ -76,8 +75,8 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    record total over the declared fields: an empty one is `null`, `has(record.f)` is always
    true, and the guard is `!= null` or `!isBlank()`.
    The build refuses a validation, `requiredWhen`, hook or record-triggered flow predicate with an
-   ordering or arithmetic operator on a nullable field (no `required`, no default, or injected
-   `organization_id`, `owner_id`, `created_by`, `updated_by`, `owning_business_unit_id`, `queue`),
+   ordering or arithmetic operator on a nullable field (no `required`, no default, or a column the
+   platform adds: `organization_id`, `owner_id`, `owning_company_id`, `created_by`, `updated_by`, `queue`),
    in validation the referenced record's too (`record.invoice.amount`), and no such test in the same
    branch. An optional `invoice` needs a `conditional` (**objectstack-data** `rules/validation.md`).
    In a flow condition a bare `budget` is `record.budget` unless a flow variable or node id holds

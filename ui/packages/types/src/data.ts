@@ -31,6 +31,7 @@ import type {
   RecordLock,
   RecordPageExplainOperation,
   RecordPagePartRefusal,
+  RecordPageReadBasis,
   RecordPageRequest,
   UndoImportJobResponse,
 } from '@objectstack/spec/api';
@@ -495,6 +496,13 @@ export interface RecordPagePayload {
    * read.
    */
   dataLock?: RecordLock | { error: RecordPagePartRefusal };
+  /**
+   * What lets the caller read this record (`RecordPageReadBasisSchema`,
+   * objectstack#46763): `own`, a right of their own, or `approval_step`, only a
+   * pending approval step that waits on them, which opens the decision and no
+   * other write; or that question's refusal. Asked by `readBasis: true`.
+   */
+  readBasis?: RecordPageReadBasis | { error: RecordPagePartRefusal };
   /**
    * The record's comment thread and those comments' reactions
    * (objectstack#28470), or the comment read's refusal. The reactions carry

@@ -554,7 +554,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user.",
         options: {
           user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_company_id",
-          business_unit: "وحدة العمل — بلا owner_id",
           org: "المؤسسة",
           none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
         }
@@ -3500,6 +3499,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "تنازلي"
         }
       },
+      hideSubtotals: {
+        label: "إخفاء المجاميع الفرعية",
+        helpText: "في تقرير الملخص الذي يضم تجميعين أو أكثر، يُعرض صف واحد لكل مجموعة والإجمالي، من دون عنوان ومجموع فرعي لكل تجميع خارجي. يفيد هذا عندما لا تفعل التجميعات اللاحقة سوى وصف التجميع الأول."
+      },
       hideZeroRows: {
         label: "إخفاء الصفوف الصفرية",
         helpText: "لا تُعرض الصفوف التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
@@ -3550,6 +3553,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.hideSubtotals": {
+        label: "إخفاء المجاميع الفرعية",
+        helpText: "في كتلة الملخص التي تضم تجميعين أو أكثر، يُعرض صف واحد لكل مجموعة والإجمالي، من دون عنوان ومجموع فرعي لكل تجميع خارجي."
       },
       "blocks.hideZeroRows": {
         label: "إخفاء الصفوف الصفرية",
@@ -5320,7 +5327,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "اسم السر",
-        helpText: "الاسم الذي حُفظ به الرمز أو المفتاح أو كلمة المرور، وليس السر نفسه. حدّد قيمته في الإعداد ضمن «بيانات اعتماد الموصلات» أو في متغيّر بيئة بالاسم نفسه."
+        helpText: "الاسم الذي حُفظ به الرمز أو المفتاح أو كلمة المرور، وليس السر نفسه. حدّد قيمته في الإعداد ضمن «بيانات اعتماد الموصلات» أو في متغيّر بيئة على الخادم بالاسم نفسه أدرجه المشغّل في القائمة."
       },
       "auth.vendorPublicKeyRef": {
         label: "اسم مفتاح Alipay العام",

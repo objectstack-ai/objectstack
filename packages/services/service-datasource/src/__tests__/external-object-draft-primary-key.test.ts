@@ -47,6 +47,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// The service can load this driver inside a case: the first load is paid here, outside a case's time limit.
+import '@objectstack/driver-sql';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
 import {
@@ -55,6 +57,9 @@ import {
 } from '../external-datasource-service.js';
 
 /**
+ * A single key is drafted as the field `id` (#46593), so that is the name the
+ * comment and the field line say.
+ *
  * A remote schema with three shapes of key in one fixture: a single-column key
  * (`orders.order_id`), a COMPOSITE key (`order_lines.order_id + line_no`) and a
  * table with NO key at all (`events`).
@@ -133,7 +138,7 @@ describe('direction 1 — the unauthorable key is ABSENT from the definition', (
     const draft = await svc().generateObjectDraft('warehouse', 'orders');
 
     const fields = draft.definition.fields as Record<string, object>;
-    expect(Object.keys(fields.order_id)).toEqual(['type', 'label']);
+    expect(Object.keys(fields.id)).toEqual(['type', 'label']);
     expect(JSON.stringify(draft.definition)).not.toContain('primaryKey');
   });
 
@@ -141,7 +146,7 @@ describe('direction 1 — the unauthorable key is ABSENT from the definition', (
     const draft = await svc().generateObjectDraft('warehouse', 'orders', {
       primaryKey: ['order_id'],
     });
-    expect(draft.source).toContain("order_id: { type: 'text', label: 'Order Id' },");
+    expect(draft.source).toContain("id: { type: 'text', label: 'Order Id' },");
     expect(draft.source).not.toContain('primaryKey: true');
   });
 });
@@ -171,7 +176,7 @@ describe('direction 2 — the draft PARSES, which it could not before', () => {
     const fields = draft.definition.fields as Record<string, Record<string, unknown>>;
     const poisoned = {
       ...draft.definition,
-      fields: { ...fields, order_id: { ...fields.order_id, primaryKey: true } },
+      fields: { ...fields, id: { ...fields.id, primaryKey: true } },
     };
 
     const parsed = ObjectSchema.safeParse(poisoned);
@@ -188,7 +193,7 @@ describe('direction 3 — the information is PRESERVED as a comment (load-bearin
     const draft = await svc().generateObjectDraft('warehouse', 'orders', {
       primaryKey: ['order_id'],
     });
-    expect(draft.source).toContain('// Remote primary key: order_id');
+    expect(draft.source).toContain('// Remote primary key: id');
   });
 
   it('names EVERY member of a composite key, in order', async () => {
@@ -258,7 +263,7 @@ describe('direction 4 — the `opts.primaryKey`-UNSET path is unchanged from #11
     // `opts.primaryKey` unset → the key comes from `col.primaryKey`. Pinned so
     // that the fix cannot be read as "the option is ignored now".
     const draft = await svc().generateObjectDraft('warehouse', 'orders');
-    expect(draft.source).toContain('// Remote primary key: order_id');
+    expect(draft.source).toContain('// Remote primary key: id');
   });
 });
 

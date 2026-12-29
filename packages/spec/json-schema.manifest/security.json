@@ -53,6 +53,7 @@
     "security/ShareRecipientType",
     "security/SharingLevel",
     "security/SharingRule",
+    "security/SharingRuleExpandAs",
     "security/SharingRuleType",
     "security/TenancyPosture",
     "security/TenantLayer0Verdict"

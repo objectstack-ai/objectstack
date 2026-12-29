@@ -66,7 +66,7 @@ const fetchImpl = async (input: unknown, init?: RequestInit) => {
     versions = [{ ...versions.at(-1)!, versionNumber: 3, current: true, uploadedAt: day(20) }, ...versions.map((v) => ({ ...v, current: false }))];
     return answer(200, { success: true, data: { attachmentId: 'a1', fileId: 'f1', versionNumber: 3 } });
   }
-  if (/\/storage\/files\/f\d\/url$/.test(call)) {
+  if (/\/storage\/files\/f\d\/url\?purpose=(view|download)$/.test(call)) {
     return state.restricted
       ? answer(403, { success: false, error: { code: 'FILE_DOWNLOAD_NOT_PERMITTED', message: 'x' } })
       : answer(200, { success: true, data: { url: `https://bucket.test/${call.split('/')[3]}` } });

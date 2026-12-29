@@ -141,7 +141,7 @@ import {
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
   DefaultRecordPageConflict, ExtendedObjectOfUninstall, FoldedExtensionFields, FollowDoorLayer, ObjectContributor,
-  ObjectExtensionBody, ObjectExtensionFoldOptions, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
+  ObjectExtensionBody, ObjectExtensionFoldOptions, ObjectFoldScalarKey, ObjectLayerInSlot, PicklistItemLike, PicklistReferrer,
   RegistryLogLevel, RunRegisteredObject, SchemaRegistryOptions, SecurityCatalogNameConflict, ServedObjectLayer,
   TenantRuleSettings, UnboundActionTarget, WithheldExtensions,
 } from './registry-top-level.js';
@@ -516,8 +516,9 @@ export function applySystemFields(
   // per-record owner is meaningless: any platform-managed table (`managedBy`
   // is set — config/append-only/system/platform; `better-auth` already
   // returned above), the `sys_*` namespace, or an explicit opt-out via
-  // `ownership: 'business_unit' | 'org' | 'none'` on the schema (Dataverse-style
-  // — catalog / junction tables, and records a unit owns). Note this is the
+  // `ownership: 'org' | 'none'` on the schema (Dataverse-style — catalog /
+  // junction tables; a stored object may still say the retired
+  // `'business_unit'`, which gets none either). Note this is the
   // SAFE default direction: forgetting the opt-out leaves a harmless spare
   // column, whereas the old opt-IN model let authors silently ship objects with
   // no working ownership at all.
@@ -1043,7 +1044,7 @@ class ObjectQueueColumnRefusedError extends Error {
         'whose records have a user owner (`ownership: \'user\'`, the default): it holds the ownership queue a ' +
         'record without an owner sits in, and the platform injects it. Rename the business field (for ' +
         'example `support_queue`), or, when the object\'s records have no user owner, declare ' +
-        '`ownership: \'business_unit\'`, `\'org\'` or `\'none\'`.',
+        '`ownership: \'org\'` or `\'none\'`.',
     );
     this.name = 'ObjectQueueColumnRefusedError';
     this.objectName = objectName;
@@ -2850,6 +2851,20 @@ export class SchemaRegistry {
   resolveObject(fqn: string): ServiceObject | undefined {
     // [#33949 codemod] The body moved to `registry-object-registration.ts` (see `ObjectRegistrationHost`).
     return ObjectRegistrationFacet.resolveObject.call(objectRegistrationHost.of(this), fqn);
+  }
+
+  /**
+   * [#46713] The object {@link resolveObject} would answer with each of
+   * `layers` in its slot, in place of what the slot holds now: the object as a
+   * write that has not landed will leave it. The other layers, their order and
+   * the merge are the served fold's own, a disabled package's extension
+   * withheld included. `undefined` when no owner would serve it.
+   *
+   * A layer is taken as authored: the system columns a registration injects
+   * into a base are not added to one given here. Uncached, and registers nothing.
+   */
+  resolveObjectWithLayers(fqn: string, layers: readonly ObjectLayerInSlot[]): ServiceObject | undefined {
+    return ObjectRegistrationFacet.resolveObjectWithLayers.call(objectRegistrationHost.of(this), fqn, layers);
   }
 
   /**
@@ -6144,6 +6159,7 @@ export class SchemaRegistry {
       resolveStorageObject: (...a) => registry.resolveStorageObject(...a),
       get restorePoint() { return registry.restorePoint; },
       get searchCompanion() { return registry.searchCompanion; },
+      resolveObjectWithLayers: (...a) => registry.resolveObjectWithLayers(...a),
       servedFoldWithLayer: (...a) => registry.servedFoldWithLayer(...a),
       get shadowedExtensionQueueWarned() { return registry.shadowedExtensionQueueWarned; },
       stripDeploymentTenancyFrom: (...a) => registry.stripDeploymentTenancyFrom(...a),

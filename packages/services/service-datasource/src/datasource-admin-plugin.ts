@@ -17,6 +17,7 @@ import {
 } from './datasource-admin-service.js';
 import {
   DatasourceConnectionService,
+  type ConnectableDatasource,
   type ConnectionEngineLike,
 } from './datasource-connection-service.js';
 import { datasourceConnectivityChanged } from './datasource-connectivity-change.js';
@@ -234,6 +235,8 @@ export interface DatasourceAdminServicePluginOptions {
    * both code-defined auto-connect and runtime-admin pool registration.
    */
   connectPolicy?: DatasourceConnectPolicy;
+  /** The platform's data directory (`DatasourceConnectionServiceConfig.dataDirectory`). */
+  dataDirectory?: string;
   logger?: Logger;
 }
 
@@ -397,6 +400,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
         : {}),
       connectorCredentials,
       policy: this.options.connectPolicy,
+      dataDirectory: this.options.dataDirectory,
+      projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
+      refusalLogger: this.options.logger ?? ctx.logger,
       logger: this.options.logger,
     });
     ctx.registerService('datasource-connection', this.connection);
@@ -437,6 +443,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
 
     const config: DatasourceAdminServiceConfig = {
       probe: (input) => this.probe(factory(), input),
+
+      fileRefusal: (ds) => this.connection?.fileRefusal(ds),
 
       // [ADR-0015 D7] The borrow the connect path makes, asked at save: a
       // handle is lent or refused, and a lent one is dropped unused.
@@ -679,7 +687,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // verdicts (framework#3827). Resolved lazily per call: the service exists
       // by the end of this init(), but the verdicts only appear once boot
       // auto-connect (AppPlugin.start) and any runtime pool writes have run.
-      connectionStates: () => this.connection?.listConnectionStates() ?? [],
+      connectionStates: () => this.connection?.listReportedStates() ?? [],
 
       logger,
     };
@@ -999,7 +1007,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // [#27512] A probe persists nothing, so it may create nothing either.
     // Judged before the factory builds anything: every file-backed driver
     // opens its database the way a writing boot does and creates the file.
-    const fileRefusal = await absentDatabaseFileRefusal(input);
+    const fileRefusal = this.connection?.fileRefusal(input) ?? await absentDatabaseFileRefusal(input);
     if (fileRefusal) return { ok: false, error: fileRefusal };
 
     // [ADR-0015 D7] A draft that borrows a connector instance's credential is
@@ -1098,10 +1106,17 @@ function safeGetService<T>(ctx: PluginContext, name: string): T | undefined {
  */
 const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
 
+/** What this package reads of that set. */
+interface CodeDatasourceSet {
+  has(name: string): boolean;
+  /** The datasources the project declares, no installed package's among them. */
+  projectDatasources?(): Iterable<ConnectableDatasource>;
+}
+
 /** The host's code-datasource set, or `undefined` when no producer registered one. */
-function codeDatasourceNamesOf(ctx: PluginContext): { has(name: string): boolean } | undefined {
+function codeDatasourceNamesOf(ctx: PluginContext): CodeDatasourceSet | undefined {
   const names = safeGetService<{ has?: unknown }>(ctx, CODE_DATASOURCE_NAMES_SERVICE);
-  return typeof names?.has === 'function' ? (names as { has(name: string): boolean }) : undefined;
+  return typeof names?.has === 'function' ? (names as CodeDatasourceSet) : undefined;
 }
 
 /**

@@ -91,6 +91,9 @@ const zhHant = {
     sameName_one: '有 {{count}} 個檔案和已有附件同名',
     sameName_other: '有 {{count}} 個檔案和已有附件同名',
   },
+  recordReadBasis: {
+    approvalStep: '這條記錄只在等你審批期間對你開放，你可以檢視並作出決定。',
+  },
 };
 
 export default zhHant;

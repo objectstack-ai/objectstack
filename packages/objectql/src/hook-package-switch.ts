@@ -19,12 +19,18 @@
  * The write goes on without the hook; nothing is refused here. A hook that no
  * package holds always runs, and so does one a plugin registers in code: that
  * one never passes the binder.
+ *
+ * [#39769] The engine asks about its hooks ahead of the dispatch too.
+ * {@link isWithheldNow} is the dispatch's own answer, for `hasHooksFor` (a bulk
+ * write's rows and ceiling, a read planned around `afterFind`, a restore) and
+ * for the import preview: a hook counted there and withheld here would refuse
+ * something after all. An asker that reads the hook list itself still counts it.
  */
 
-import type { Hook } from '@objectstack/spec/data';
+import type { Hook, HookContext } from '@objectstack/spec/data';
 import { appAutomationOwnerOf } from '@objectstack/core';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
-import type { HookHandler } from './engine.js';
+import type { HookEntry, HookHandler } from './engine.js';
 import type { HookDiagnosticsLogger } from './hook-wrappers.js';
 
 /** The provenance sentinel of a rehydrated row no package holds. */
@@ -77,6 +83,37 @@ function packageOfHook(registry: PackageSwitchRegistry | undefined, hook: Hook, 
   return authoredHookPackageOf(hook) ?? named;
 }
 
+/** Per handler that can be withheld: is it withheld now? */
+const withheld = new WeakMap<HookHandler, () => boolean>();
+
+/**
+ * Would the dispatch withhold this registration's handler if it ran now? Never
+ * for one that did not pass {@link withheldWhilePackageIsOff}.
+ *
+ * It holds for the moment it is asked. A switch that flips between the question
+ * and the dispatch of the same read or write drops no hook that was to run:
+ * switched OFF, the dispatch withholds the hook itself, and the asker did more
+ * than it needed; switched ON, the operation began while the package was off, and
+ * an enable holds from the next one on ({@link isWholeBulkWrite}). ⛔ After the
+ * dispatch it does not say what ran: a step that checks on the hooks asks on both
+ * sides, as an `increment` does (`engine-update.ts`).
+ */
+export function isWithheldNow(entry: Pick<HookEntry, 'handler'>): boolean {
+  return withheld.get(entry.handler)?.() === true;
+}
+
+/**
+ * Is this the one context of a whole bulk write, with no record named? A bulk
+ * update or delete that was told no `after*` hook would run kept no rows to run
+ * one for, and dispatches this. A package switched on in between would have its
+ * hook run once for all the records, and learn of none.
+ */
+function isWholeBulkWrite(context: HookContext): boolean {
+  // The event first: the context of a `batch: true` insert hook throws where `dispatch` is read.
+  return (context.event === 'afterUpdate' || context.event === 'afterDelete')
+    && context.dispatch?.mode === 'per-row' && context.previous === undefined && (context.input as { id?: unknown }).id === undefined;
+}
+
 /** `run`, the bound handler of `hook`, but for the time its package is switched off. */
 export function withheldWhilePackageIsOff(
   engine: unknown,
@@ -88,13 +125,16 @@ export function withheldWhilePackageIsOff(
   const registryOf = () => (engine as { registry?: PackageSwitchRegistry } | null | undefined)?.registry;
   const packageId = packageOfHook(registryOf(), hook, handlerOwner);
   if (packageId === undefined) return run;
-  return async (context) => {
-    // `onInstall`: where a boot has not registered the package's row yet, the
-    // recorded switch it will register it with is the answer.
-    if (registryOf()?.isPackageDisabled?.(packageId, true) === true) {
+  // `onInstall`: where a boot has not registered the package's row yet, the
+  // recorded switch it will register it with is the answer.
+  const isOff = () => registryOf()?.isPackageDisabled?.(packageId, true) === true;
+  const handler: HookHandler = async (context) => {
+    if (isOff() || isWholeBulkWrite(context)) {
       logger.debug('Skipping hook of a disabled package', { hook: hook.name, packageId, object: context.object, event: context.event });
       return;
     }
     await run(context);
   };
+  withheld.set(handler, isOff);
+  return handler;
 }

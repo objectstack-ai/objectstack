@@ -18,7 +18,8 @@
  *   also asks for every proper prefix of `rows` (`[[a], []]` for `[a, b]`)
  *   and draws each outer group as a header row, its inner rows (the outer
  *   value not repeated) and a SERVER-computed subtotal row
- *   (objectstack-ai/objectstack#27975).
+ *   (objectstack-ai/objectstack#27975). `hideSubtotals` asks for the grand
+ *   total alone and draws the flat table above it (objectstack#46774).
  * - `matrix` → a true cross-tab (ADR-0021 D2): `rows` down × `columns`
  *   across, measures in the cells. One dataset query over all dimensions,
  *   pivoted client-side. Totals (per-row subtotals, per-column subtotals,
@@ -302,6 +303,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * A `summary` draws no heading and no subtotal for its outer levels
+   * (`ReportSchema.hideSubtotals`), and asks the server for none. Per block on a
+   * `joined` report.
+   */
+  hideSubtotals?: boolean;
   /**
    * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
    * Per block on a `joined` report. Judged by the server, which leaves the rows
@@ -1280,7 +1287,7 @@ const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
  * older server that returns no `totals` renders the plain table, exactly like
  * the matrix path.
  *
- * `withSubtotals` (a `summary`, never a `tabular` or a `matrix` degraded to
+ * `withSubtotals` (a `summary` without `hideSubtotals`, never a `tabular` or a `matrix` degraded to
  * this table) also asks for every prefix grouping of a two-or-more-level
  * `rows` ({@link summarySubtotalPrefixes}) and draws the grouped face
  * ({@link nestSummaryLines}) — the subtotals server-aggregated by the same
@@ -3153,7 +3160,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               onDrill={drillSink}
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
-              withSubtotals={blockPresentation === 'summary'}
+              withSubtotals={blockPresentation === 'summary' && block.hideSubtotals !== true}
               hideZeroRows={block.hideZeroRows === true}
             />
           );
@@ -3248,7 +3255,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       withTotals={presentation === 'summary' || presentation === 'matrix'}
-      withSubtotals={presentation === 'summary'}
+      withSubtotals={presentation === 'summary' && report.hideSubtotals !== true}
       timeWindow={timeWindow}
       hideZeroRows={hideZeroRows}
     />

@@ -25,7 +25,8 @@
  *
  * Pinned: Enter takes the first match once the rows answer the typed term,
  * an early arrow key does not void it, Enter while the answer is pending takes
- * nothing (never a row the typed term did not ask for), and the trigger draws
+ * nothing (never a row the typed term did not ask for; what the answer then does
+ * with that Enter is `LookupField.scannedEnter-46778`), and the trigger draws
  * the picked, searched-and-picked and hydrated record. Controls: a click after
  * a search, clearing, a disabled field, "Browse all records", and multi-select.
  */

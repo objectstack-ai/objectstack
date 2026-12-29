@@ -7,8 +7,10 @@
  * owner the platform reads is the record's `owner_id`. An object whose records
  * will not carry that column has none:
  *
- *  - `ownership: 'business_unit'` says that a unit owns the record (ADR-0117),
- *    which is not an owner the platform can read;
+ *  - `ownership: 'business_unit'` said that a unit owns the record (ADR-0117),
+ *    which is not an owner the platform can read. The value is retired, and a
+ *    private object that was stored or installed with it still carries it, so
+ *    it stays named here;
  *  - `ownership: 'org'` and `'none'` declare a record with no owner;
  *  - a managed bucket (`managedBy: 'synced'` and the rest) and
  *    `systemFields: false` take no `owner_id` from the platform, whatever
@@ -25,17 +27,14 @@
  * business objects. Nothing here vouches for a row scope on a platform object.
  */
 
+import { declaresOwnerField } from './declares-owner-field';
 import { splitSharingModel } from './default-visibility';
 import { isPlatformObjectSchema } from './field-customization';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
 
 /** Will a record of the object carry `owner_id`: declared by the author, or added by the platform? */
 function hasOwnerColumn(def: Record<string, unknown>): boolean {
-  const { fields } = def;
-  const declared = Array.isArray(fields)
-    ? fields.some((field) => field?.name === 'owner_id')
-    : typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
-  return declared || resolveInjectedSystemColumns(def).owner;
+  return declaresOwnerField(def.fields) || resolveInjectedSystemColumns(def).owner;
 }
 
 /**
@@ -55,15 +54,17 @@ export function isPrivateObjectWithoutReadableOwner(object: unknown): boolean {
   return !platform && !hasOwnerColumn(def);
 }
 
-const MODELS_WITHOUT_AN_OWNER = "'public_read', 'public_read_write' or 'controlled_by_parent' (master-detail children)";
+const MODELS_WITHOUT_AN_OWNER =
+  "'public_read' or 'public_read_write' (every member who holds read on the object reads all its records, the stored " +
+  "ones too), or 'controlled_by_parent' (master-detail children: whoever reads the master reads them)";
 
 /**
  * What an author writes instead, as one sentence: the fix line of the refusal
  * and the last sentence of the load finding.
  */
 export const PRIVATE_OBJECT_OWNER_WAY_OUT =
-  "Declare ownership: 'user' to keep the object private to each record's owner, or a sharingModel that does not " +
-  `read an owner: ${MODELS_WITHOUT_AN_OWNER}`;
+  "Declare ownership: 'user' to keep the object private to each record's owner (a record already stored has none " +
+  `until you assign one), or a sharingModel that does not read an owner: ${MODELS_WITHOUT_AN_OWNER}`;
 
 /**
  * {@link PRIVATE_OBJECT_OWNER_WAY_OUT} for `object`: one that takes no
@@ -75,6 +76,7 @@ export function privateObjectOwnerWayOut(object: unknown): string {
   if (resolveInjectedSystemColumns({ ...def, ownership: 'user' }).owner) return PRIVATE_OBJECT_OWNER_WAY_OUT;
   return (
     `Declare a sharingModel that does not read an owner: ${MODELS_WITHOUT_AN_OWNER}. To keep the object private to ` +
-    "each record's owner, give it an 'owner_id' field of its own (a lookup to sys_user)"
+    "each record's owner, give it an 'owner_id' field of its own (a lookup to sys_user); a record already stored has " +
+    'no owner until you assign one'
   );
 }

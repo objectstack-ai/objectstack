@@ -301,7 +301,7 @@ export function reportOwnerMayEditWithoutOwnerColumn(
 ): void {
   this.logger.warn?.(
     `[security/controlled-by-parent] object "${object}" declares sharing.controlledByParent.ownerMayEdit: true ` +
-      `but carries no ${OWNER_COLUMN} column (ownership is 'business_unit', 'org' or 'none', or the object is ` +
+      `but carries no ${OWNER_COLUMN} column (ownership is 'org' or 'none', or the object is ` +
       'platform-managed), so the opt-in names nobody: every write of its rows keeps requiring edit access to ' +
       "the master (ADR-0055 §3). Declare ownership: 'user' (the default) so the rows carry an owner, or delete " +
       'the key.',

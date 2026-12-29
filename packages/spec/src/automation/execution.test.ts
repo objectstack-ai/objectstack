@@ -10,6 +10,7 @@ import {
   FlowRunSummarySchema,
   FlowRunNodeSummarySchema,
   ExecutionStepMetricsSchema,
+  FlowRefusedWritesSchema,
 } from './execution.zod';
 
 // ==========================================
@@ -130,6 +131,32 @@ describe('ExecutionStepLogSchema', () => {
     expect(step.status).toBe('failure');
     expect(step.error?.code).toBe('HTTP_TIMEOUT');
     expect(step.retryAttempt).toBe(2);
+  });
+
+  describe('refusedWrites', () => {
+    const base = { nodeId: 'enroll', nodeType: 'create_record', status: 'success' as const, startedAt: '2026-02-01T10:00:00Z' };
+    const entry = {
+      object: 'crm_member', total: 3, written: 1, refused: 2,
+      first: { code: 'UNIQUE_VIOLATION' as const, message: 'Already a member', userMessage: 'This person is in the campaign.' },
+    };
+
+    it('a step keeps the member whole, and none is invented on a step without it', () => {
+      expect(ExecutionStepLogSchema.parse({ ...base, refusedWrites: [entry] }).refusedWrites).toEqual([entry]);
+      expect('refusedWrites' in ExecutionStepLogSchema.parse(base)).toBe(false);
+    });
+
+    it('`first` and its `userMessage` are optional', () => {
+      const { first, ...counts } = entry;
+      expect(FlowRefusedWritesSchema.parse(counts)).toEqual(counts);
+      const { userMessage: _u, ...pair } = first;
+      expect(FlowRefusedWritesSchema.parse({ ...counts, first: pair }).first).toEqual(pair);
+    });
+
+    it('refuses an entry that refused nothing, and a code outside the wire vocabulary', () => {
+      expect(FlowRefusedWritesSchema.safeParse({ ...entry, refused: 0 }).success).toBe(false);
+      const res = FlowRefusedWritesSchema.safeParse({ ...entry, first: { ...entry.first, code: 'NOT_A_CODE' } });
+      expect(res.error?.issues[0].path).toEqual(['first', 'code']);
+    });
   });
 
   // The run-history routes serve the step log the engine wrote, and the

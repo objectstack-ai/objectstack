@@ -16,7 +16,7 @@ export const entry: SemanticMigration = {
   surface:
     'objects[].fields[].transferBehavior and objectExtensions[].fields[].transferBehavior set to cascade, on a '
     + 'lookup or master_detail field, loaded by os validate / os build / os lint, where the referenced parent is an '
-    + 'object of the stack that does not offer Change Owner (ownership business_unit, org or none, any managedBy, '
+    + 'object of the stack that does not offer Change Owner (ownership org or none, any managedBy, '
     + 'systemFields false, an owner_id declared readonly, an external object with no provable owner, or '
     + 'userActions.transfer off, by the author or by the controlled_by_parent default); or where the field is added '
     + 'by an object extension to an object that cannot take a Change Owner cascade; or where the object holding the '

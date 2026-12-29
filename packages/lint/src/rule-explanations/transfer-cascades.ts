@@ -38,7 +38,7 @@ export const TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER_EXPLANATION: RuleExpla
     TRANSFER_CASCADE_SHARED,
     'The cascade runs inside a Change Owner of the parent and nowhere else, and the endpoint refuses the ' +
       'whole call on an object that does not offer the action. A parent does not offer it when it is not ' +
-      'structurally eligible (ownership `business_unit`, `org` or `none`, any `managedBy`, ' +
+      'structurally eligible (ownership `org` or `none`, any `managedBy`, ' +
       '`systemFields: false`, an `owner_id` declared readonly, an external object with no provable owner) or ' +
       'when its `userActions.transfer` is off, by the author or by the `controlled_by_parent` default. The ' +
       'message names which; where the parent can be changed to offer the action, the reason ends with that ' +
