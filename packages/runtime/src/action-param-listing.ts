@@ -5,11 +5,15 @@
  * and `summarizeFlowInputParams`, `./action-execution.ts`): the JSON type of
  * the value to send, and the few words the type alone leaves unsaid.
  *
- * The type is read off the schema that judges the value when the action runs:
- * `validateActionParams` (`@objectstack/spec/ui`) builds the same
- * `valueSchemaFor`. So what is listed and what is accepted cannot drift, and a
- * new field type is listed by its own value contract. The walk over every
- * field type is `action-param-listed-types-46717.test.ts`.
+ * The type is read off `valueSchemaFor`, the schema `validateActionParams`
+ * (`@objectstack/spec/ui`) judges a declared param by when the action runs. So
+ * one field type with one `multiple` is listed as what that schema accepts, and
+ * a new field type by its own value contract. The walk over every field type is
+ * `action-param-listed-types-46717.test.ts`.
+ *
+ * That holds for the type and `multiple` handed in here. Which field they come
+ * from is the caller's part (`summarizeActionParams`), and an input of a flow
+ * action that declares no params is judged by nothing when it runs.
  */
 
 import {
@@ -22,9 +26,9 @@ import type { FlowInputParamSummary } from './action-execution.js';
 
 /**
  * The word for a type whose value contract is open: `valueSchemaFor` takes
- * anything there, so it names no kind to list. `json` takes a list as well as
- * an object and no one word says both, so {@link listedValueNote} says it
- * beside the word. An `autonumber` keeps the word it always had. Any other open
+ * anything there, so it names no kind to list. `json` takes any JSON value,
+ * usually a list or an object, and no one word says both, so
+ * {@link listedValueNote} says it beside the word. An `autonumber` keeps the word it always had. Any other open
  * type (a `formula`, a word that is no field type, no type at all) is
  * `'string'`.
  */
@@ -53,9 +57,9 @@ export function listedJsonType(type: string | undefined, multiple?: boolean): Fl
 
 /**
  * What the word of {@link listedJsonType} leaves unsaid: what a list holds, the
- * two keys a `location` needs, and that `json` takes a list or an object as it
- * is. `undefined` where the word is enough, and for a list of options, whose
- * values the row's `enum` names.
+ * two keys a `location` needs, and that a list or an object goes to `json` as it
+ * is. `undefined` where the word is enough, and for a list of options or of
+ * `tags`: the row's `enum` names the option values that are strings.
  *
  * ⛔ It never names the object a reference points at: a caller who may not see
  * that object would learn its name here.

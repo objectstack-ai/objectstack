@@ -19,7 +19,8 @@
  *     `string` in silence.
  *  2. The real `list_actions` tool of `@objectstack/mcp`, over the real bridge:
  *     a declared param, a field-bound one, an `objectOverride` one, a flow
- *     input.
+ *     input. A name both objects have is listed as the run judges it, by the
+ *     own object's field, and the verdict of both doors is read beside it.
  *  3. The refusal at both doors, MCP `run_action` and REST `/actions`, with the
  *     code and status they always had.
  */
@@ -33,7 +34,7 @@ import { MCPServerRuntime } from '@objectstack/mcp';
 import { FieldType } from '@objectstack/spec/data';
 import { validateActionParams } from '@objectstack/spec/ui';
 
-import { summarizeActionParams, summarizeFlowInputParams } from './action-execution.js';
+import { enforceActionParams, summarizeActionParams, summarizeFlowInputParams } from './action-execution.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 
 // ── 1. The walk ──────────────────────────────────────────────────────────
@@ -62,7 +63,7 @@ const listedRow = (type: string, multiple?: boolean) =>
 
 const EVERY = FieldType.options.flatMap((type) => [[type, undefined], [type, true]] as Array<[string, true | undefined]>);
 
-describe('[#46717] the listed type is the type the run accepts, for every field type', () => {
+describe('[#46717] the listed type is the type the value contract accepts, for every field type', () => {
     it.each(EVERY)('%s, multiple: %s', (type, multiple) => {
         const kinds = acceptedKinds(type, multiple);
         const { type: listed } = listedRow(type, multiple);
@@ -160,6 +161,11 @@ const BOUND = action('bound', {
     ],
 });
 const OVERRIDDEN = action('overridden', { params: [{ field: 'members', objectOverride: 'crm_team' }] });
+/** Fields the order and the team both have, declared differently: the run judges each by the order's. */
+const SHARED = action('shared', {
+    params: ['approvers', 'accounts', 'stage', 'score'].map((field) => ({ field, objectOverride: 'crm_team' })),
+});
+const SHARED_REQUIRED = action('shared_required', { params: [{ field: 'reason', objectOverride: 'crm_team' }] });
 const FLOW_ACTION = action('start_flow', { type: 'flow', target: 'order_flow' });
 
 const FLOW = {
@@ -178,12 +184,24 @@ const OBJECTS: Record<string, any> = {
             title: { name: 'title', type: 'text', label: 'Title' },
             reviewers: { name: 'reviewers', type: 'user', multiple: true, label: 'Reviewers' },
             lines: { name: 'lines', type: 'repeater', label: 'Lines' },
+            approvers: { name: 'approvers', type: 'user', label: 'Order approver' },
+            accounts: { name: 'accounts', type: 'lookup', reference: OBJECT, multiple: true, label: 'Order accounts' },
+            stage: { name: 'stage', type: 'select', options: [{ value: 'open' }, { value: 'closed' }], label: 'Order stage' },
+            score: { name: 'score', type: 'number', label: 'Order score' },
+            reason: { name: 'reason', type: 'text', required: true, label: 'Order reason' },
         },
-        actions: [DECLARED, BOUND, OVERRIDDEN, FLOW_ACTION],
+        actions: [DECLARED, BOUND, OVERRIDDEN, SHARED, SHARED_REQUIRED, FLOW_ACTION],
     },
     crm_team: {
         name: 'crm_team', label: 'Team',
-        fields: { members: { name: 'members', type: 'user', multiple: true, label: 'Members', description: 'Everyone on the team' } },
+        fields: {
+            members: { name: 'members', type: 'user', multiple: true, label: 'Members', description: 'Everyone on the team' },
+            approvers: { name: 'approvers', type: 'user', multiple: true, label: 'Team approvers', description: 'Who signs for the team' },
+            accounts: { name: 'accounts', type: 'lookup', reference: OBJECT, label: 'Team account' },
+            stage: { name: 'stage', type: 'select', options: [{ value: 'forming' }], label: 'Team stage' },
+            score: { name: 'score', type: 'select', options: [{ value: 'low' }], label: 'Team score' },
+            reason: { name: 'reason', type: 'text', label: 'Team reason' },
+        },
     },
 };
 
@@ -284,6 +302,17 @@ describe('[#46717] list_actions, read by a member over MCP', () => {
         ]);
     });
 
+    it('a name both objects have: what to send is the own object\'s field, the words are the other object\'s', async () => {
+        const { params } = await listed();
+        expect(params('shared')).toEqual([
+            { name: 'approvers', type: 'string', required: false, description: 'Team approvers — Who signs for the team' },
+            { name: 'accounts', type: 'array', required: false, description: 'Team account — List of record ids' },
+            { name: 'stage', type: 'string', required: false, description: 'Team stage', enum: ['open', 'closed'] },
+            { name: 'score', type: 'number', required: false, description: 'Team score' },
+        ]);
+        expect(params('shared_required')).toEqual([{ name: 'reason', type: 'string', required: true, description: 'Team reason' }]);
+    });
+
     it('a flow action that declares no params lists its flow\'s inputs the same way', async () => {
         const { params } = await listed();
         expect(params('start_flow')).toEqual([
@@ -295,6 +324,55 @@ describe('[#46717] list_actions, read by a member over MCP', () => {
 
     it('never names the object a reference points at', async () => {
         expect((await listed()).text).not.toContain(HIDDEN_OBJECT);
+    });
+});
+
+describe('[#46717] an `objectOverride` param whose name both objects have: the run takes what is listed, and only that', () => {
+    const rowOf = async (actionName: string, param: string) => {
+        const { actions } = JSON.parse((await boot().tool('list_actions', {})).text);
+        return actions.find((a: any) => a.name === actionName).params.find((p: any) => p.name === param);
+    };
+    /** The verdict of both doors, which must be one. */
+    const runs = async (actionName: string, params: Record<string, unknown>) => {
+        const viaRest = boot();
+        const response = await viaRest.rest(actionName, params);
+        const viaMcp = boot();
+        const answer = await viaMcp.tool('run_action', { actionName, objectName: OBJECT, recordId: ID, params });
+        const ran = response.status === 200;
+        expect(viaRest.executeAction).toHaveBeenCalledTimes(ran ? 1 : 0);
+        expect(viaMcp.executeAction).toHaveBeenCalledTimes(ran ? 1 : 0);
+        expect(answer.isError).toBe(!ran);
+        if (!ran) expect([response.status, response.body.error.code]).toEqual([400, 'VALIDATION_ERROR']);
+        return ran;
+    };
+
+    it.each([
+        // Own object's field / other object's field.
+        ['one user / a list of users', 'approvers', { string: 'usr_1', array: ['usr_1'] }],
+        ['a list of records / one record', 'accounts', { string: 'order_2', array: ['order_2'] }],
+        ['a number / an option', 'score', { string: 'low', number: 1 }],
+    ] as Array<[string, string, Partial<Record<Word, unknown>>]>)('%s', async (_what, param, values) => {
+        const { type: listed } = await rowOf('shared', param);
+        for (const [word, value] of Object.entries(values)) {
+            expect(await runs('shared', { [param]: value }), word).toBe(word === listed);
+        }
+    });
+
+    it('the listed options are the ones the run takes, and `required` is the run\'s', async () => {
+        const { enum: options } = await rowOf('shared', 'stage');
+        for (const stage of ['open', 'closed', 'forming']) expect(await runs('shared', { stage }), stage).toBe(options.includes(stage));
+        expect((await rowOf('shared_required', 'reason')).required).toBe(true);
+        expect(await runs('shared_required', {})).toBe(false);
+        expect(await runs('shared_required', { reason: 'late' })).toBe(true);
+    });
+
+    it('with no own field of that name the row is the other object\'s field, and the declared contract judges no shape', () => {
+        const params = [{ field: 'score', objectOverride: 'crm_team' }];
+        const row = summarizeActionParams({ params }, { name: OBJECT, fields: {} }, undefined, (name) => OBJECTS[name])[0];
+        expect(row).toEqual({ name: 'score', type: 'string', required: false, description: 'Team score', enum: ['low'] });
+        for (const score of ['low', 'other', 1, { a: 1 }]) {
+            expect(enforceActionParams({} as any, { name: 'a', params }, { name: OBJECT, fields: {} }, { score }, {})).toBeNull();
+        }
     });
 });
 

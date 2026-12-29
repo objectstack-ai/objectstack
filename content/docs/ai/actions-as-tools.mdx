@@ -89,11 +89,22 @@ or ask its user, before running the action on it.
 Each param of a row carries the JSON `type` of the value `run_action` takes:
 `string`, `number`, `boolean`, `array` or `object`. A `repeater`, a `vector`, a
 `multiselect` and a `multiple` lookup, user, select or file param are arrays;
-an `address`, a `location` and a `composite` are objects. A `json` param takes a
-list or an object and is listed as `object`. Where the word is not enough, the
-`description` ends with what to send, such as `List of record ids`. Send the
-list or the object itself, never its JSON text: a param that takes one refuses
-the text, and a `json` param hands it to the action as text.
+an `address`, a `location` and a `composite` are objects. A `json` param takes
+any JSON value, usually a list or an object, and is listed as `object`. Where the
+word is not enough, the `description` ends with what to send, such as
+`List of record ids`.
+
+Send the list or the object itself, never its JSON text. A param that the action
+declares with one of the array or object types above refuses the text. A `json`
+param does not, and neither does an input of a flow action that declares no
+`params`: nothing checks its shape, and the flow gets the text.
+
+A param bound through `objectOverride` keeps the label and the help text of the
+other object's field. When the action's own object has a field of the same name,
+the run checks the value against that own field, so the row's `type`, `enum` and
+`required` come from it, provided the caller may read it. When there is no such
+own field, the whole row describes the other object's field, and the run does not
+refuse text there for being text.
 
 ### Describing an action for the LLM
 

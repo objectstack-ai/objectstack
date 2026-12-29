@@ -3847,9 +3847,16 @@ export function summarizeActionParams(
         const field = boundParamField(p, obj, objectOf);
         const name: string | undefined = p?.name ?? fieldRef;
         if (!name) continue;
-        // The descriptor the run judges ({@link resolveDeclaredActionParams}).
-        const valueType: string | undefined = p?.type ?? field?.type;
-        const multiple: boolean | undefined = p?.multiple ?? field?.multiple;
+        // What the param takes, against what it is called. The run door resolves
+        // the param with no `objectOf` ({@link enforceActionParams}), so under an
+        // `objectOverride` it judges type, `multiple`, options and `required` by
+        // the OWN object's field of that name: those four are listed from it. The
+        // label and the help text stay the named object's. Where `obj` shows no
+        // such own field (it has none, or this caller may not read it), the named
+        // object's field says what to send.
+        const judged = boundParamField(p, obj) ?? field;
+        const valueType: string | undefined = p?.type ?? judged?.type;
+        const multiple: boolean | undefined = p?.multiple ?? judged?.multiple;
         const label = typeof p?.label === 'string' ? p.label : field?.label;
         // A param's `helpText` is a `template` slot (#27948, ruling A): the
         // parsed value is `{ dialect: 'template', source }`, so the tool
@@ -3857,7 +3864,7 @@ export function summarizeActionParams(
         // (#28266), read in the platform's source language.
         const help = paramHelpText(p?.helpText) ?? field?.description;
         const description = [label, help, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
-        const optionSource = p?.options ?? field?.options;
+        const optionSource = p?.options ?? judged?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -3866,7 +3873,7 @@ export function summarizeActionParams(
         out.push({
             name,
             type: listedJsonType(valueType, multiple),
-            required: Boolean(p?.required ?? field?.required ?? false),
+            required: Boolean(p?.required ?? judged?.required ?? false),
             ...(description ? { description } : {}),
             ...(enumVals.length > 0 ? { enum: enumVals } : {}),
         });
@@ -3908,8 +3915,8 @@ export interface FlowInputParamSummary {
     required: boolean;
     /**
      * The collecting screen field's label, then what `type` leaves unsaid of
-     * the value (a `json` input takes a list or an object); absent when there
-     * is neither.
+     * the value (a `json` input takes any JSON value); absent when there is
+     * neither.
      */
     description?: string;
     /**

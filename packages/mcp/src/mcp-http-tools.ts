@@ -706,9 +706,11 @@ export interface RegisterObjectToolsOptions {
 export interface McpActionParamSummary {
   name: string;
   /**
-   * The JSON type of the value to send. `'object'` is only ever a flow input:
-   * a flow action that declares no params lists its flow's inputs. What an
-   * array or an object holds is not described.
+   * The JSON type of the value to send, for a declared param and for an input
+   * of a flow whose action declares no params alike. Where the word leaves
+   * something unsaid that the param's type settles (a list of record ids, an
+   * object with lat and lng), `description` ends with it; what any other array
+   * or object holds is not described.
    */
   type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;

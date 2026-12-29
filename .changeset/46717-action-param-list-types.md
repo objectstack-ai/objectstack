@@ -1,5 +1,6 @@
 ---
 '@objectstack/runtime': patch
+'@objectstack/mcp': patch
 '@objectstack/spec': patch
 ---
 
@@ -10,10 +11,12 @@ Metadata-protocol: none
 
 MCP `list_actions` listed every param type it did not name as `string`, and never read `multiple`. An AI caller that followed it sent the lines of an order as a JSON string.
 
-- **What each param is listed as.** The `type` of a param now follows the value the run accepts. `repeater`, `vector` and a `multiple` `lookup`, `user`, `select`, `radio`, `file` or `image` are listed as `array`; `address`, `location`, `composite` and `record` as `object`; `progress` and `summary` as `number`. A param bound to a field, or to another object's field through `objectOverride`, takes the field's type and `multiple`. All of these were listed as `string`.
-- **`json`.** It takes a list or an object, so it is listed as `object`, and its description ends with `JSON list or object: send the value itself, not its text`.
+- **What each param is listed as.** The `type` of a declared param now follows the value its field type takes when the action runs. `repeater`, `vector` and a `multiple` `lookup`, `user`, `select`, `radio`, `file` or `image` are listed as `array`; `address`, `location`, `composite` and `record` as `object`; `progress` and `summary` as `number`. All of these were listed as `string`. A param bound to a field takes the field's type and `multiple`.
+- **`objectOverride`.** When the action's own object has a field of the same name as the other object's, the run checks the value against the own object's field. The row's `type`, `enum` and `required` now come from that field too; they came from the other object's field. The label and the help text still come from the other object's field. Where there is no such own field, or the caller may not read it, the whole row describes the other object's field, as before.
+- **`json`.** It takes any JSON value, usually a list or an object, so it is listed as `object`, and its description ends with `JSON list or object: send the value itself, not its text`.
 - **What a list holds.** The description of a list of references ends with `List of record ids`, of files with `List of file ids`, of a `repeater` with `List of objects`, of a `vector` with `List of numbers`, and a `location` with `Object with lat and lng`. The param's own label and help text stay in front. The object a reference points at is not named.
 - **Flow inputs** listed by `summarizeFlowInputParams` read the same types, so an input of type `json` is listed as `object` with the same words.
-- **The refusal.** A param that takes a list or an object and receives another JSON type is refused as before, with the same code and status, and the message now ends with what to send: `Send a list of objects`. When the value was the JSON text of that list, it adds `the list itself, not its JSON text`.
+- **The refusal.** When the run refuses a declared param because it takes a list or an object and got another JSON type, the code and the status are as before, and the message now ends with what to send, for example `Send a list of objects`. When the value was the JSON text of that list, it adds `the list itself, not its JSON text`.
+- **`@objectstack/mcp`.** Only the description of `McpActionParamSummary.type` changes: it said that `'object'` is only ever a flow input.
 
 No value that was accepted is refused, and none is converted: the text of a list on a `json` param still reaches the action as text.
