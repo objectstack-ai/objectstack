@@ -182,6 +182,28 @@ describe('Set as default — issues a real mutation', () => {
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(toastError.mock.calls[0][0]).toContain('manage_metadata');
   });
+
+  it.each([
+    ['the app that was clicked', 'ops_app', 'Ops'],
+    ['the default it replaces', 'crm_app', 'CRM'],
+  ])('says in its own words that a packaged app cannot be changed here, and names %s when that one is refused (objectstack#46632)', async (_case, refused, title) => {
+    // The door's sentence is for whoever calls it: it names its own address.
+    saveItem.mockImplementation(async (_type, name) => {
+      if (name !== refused) return {};
+      throw Object.assign(
+        new Error(`'app/${refused}' is provided by a managed package and is sealed: it cannot be written here. GET /api/v1/meta/app lists the names in use.`),
+        { httpStatus: 403, code: 'NOT_OVERRIDABLE' },
+      );
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Set Ops as default'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError.mock.calls[0][0]).toBe(`Failed to set default app: ${title} comes with a package and can’t be changed here`);
+    saveItem.mockImplementation(async () => ({}));
+  });
 });
 
 /**

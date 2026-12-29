@@ -37,6 +37,9 @@ vi.mock('../../hooks/useInboxBell', () => ({
   }),
 }));
 
+const approvals = vi.hoisted(() => ({ served: true }));
+vi.mock('../../hooks/useApprovalsServed', () => ({ useApprovalsServed: () => approvals.served }));
+
 const APPS = [
   { name: 'sales', _packageId: 'com.acme.sales', active: true },
   { name: 'service', _packageId: 'com.acme.service', active: true },
@@ -122,6 +125,16 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
       '/apps/com.acme.sales/system/approvals',
     ]);
     expect(screen.queryByTestId('phone-app-nav-more')).toBeNull();
+  });
+
+  it('no Approvals where the deployment runs none (objectstack#46632)', () => {
+    approvals.served = false;
+    try {
+      renderBar('/apps/com.acme.sales');
+      expect(cells().map((cell) => cell.textContent)).toEqual(['Home', 'Notifications']);
+    } finally {
+      approvals.served = true;
+    }
   });
 
   it('the cell for the page in view is lit, and only it', () => {

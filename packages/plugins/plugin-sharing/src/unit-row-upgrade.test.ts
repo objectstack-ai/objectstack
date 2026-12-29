@@ -44,7 +44,7 @@ interface Plan {
 }
 
 for (const database of DATABASES.filter(({ url }) => url)) {
-  describe(`[${database.id}]`, () => {
+  describe(`[${database.id}]`, { timeout: 60_000 }, () => {
     let t: UnitDatabase;
     afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
 

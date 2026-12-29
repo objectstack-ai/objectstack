@@ -29,7 +29,8 @@ export function FormOwnerChangeAction({ objectName, recordId, record, objectSche
         type="button"
         variant="outline"
         size="sm"
-        className="shrink-0"
+        // A 44 px touch target below `sm` (objectstack#46632).
+        className="shrink-0 min-h-[44px] sm:min-h-0"
         disabled={offer.disabled}
         onClick={() => setOpen(true)}
         data-testid="form-owner-change"

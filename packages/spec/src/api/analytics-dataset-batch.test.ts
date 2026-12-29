@@ -140,11 +140,11 @@ describe('single dataset-query door shapes are unchanged', () => {
     const data = AnalyticsResultResponseSchema.shape.data;
     // The members are pinned so that the batch door cannot reshape the single
     // one. An optional addition is no reshaping: `compareDrillRanges` came
-    // with objectstack#45463 and `balanceDrillRanges` with objectstack#46444,
-    // and every other member stands as it was.
+    // with objectstack#45463, `balanceDrillRanges` with objectstack#46444 and
+    // `balanceDrillTotals` with objectstack#46472, and every other member stands as it was.
     expect(keys(data.shape)).toEqual([
-      'balanceDrillRanges', 'compareDrillRanges', 'dimensionFields', 'drillRanges', 'drillRawRows', 'drillRawTotals',
-      'drillScopes', 'fields', 'object', 'rows', 'sql', 'totals',
+      'balanceDrillRanges', 'balanceDrillTotals', 'compareDrillRanges', 'dimensionFields', 'drillRanges', 'drillRawRows',
+      'drillRawTotals', 'drillScopes', 'fields', 'object', 'rows', 'sql', 'totals',
     ]);
     expect(keys(data.shape.fields.element.shape)).toEqual([
       'aggregate', 'builtinAggregate', 'currency', 'currencyField', 'format', 'label', 'name',

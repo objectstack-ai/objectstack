@@ -13,7 +13,17 @@
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **message** | `string` | optional | The author's change note (ADR-0146 D1). The package commit records it, and so does every item history row this publish writes, as `change_note` (read back as each history event's `message`). Absent or empty, those rows record the sentence naming the package instead. |
+| **items** | `{ type: string; name: string; draftVersion?: string; parentVersion?: string \| null }[]` | optional | The drafts to publish, each named once, with optional version pins. Absent, every pending draft of the package is published. The named drafts are published together or not at all; the package's other drafts stay pending, and a named item that needs one of them is refused. A named item with no pending draft (`NO_DRAFT`) or a pin that does not hold refuses the whole batch with `outcome: 'refused'`, named in `failed[]`. Of an item with bundle members (`email_template`) an entry names the canonical member. |
 | **backfill** | `{ object: string; field: string }[]` | optional | Opt-in: fields this publish adds whose literal `defaultValue` is written into the object's existing rows once the drafts are live, as the signed-in caller. Absent or `[]`, no row is touched. Each entry names an object and a field and nothing else, and names it once. The whole request is refused `400 VALIDATION_ERROR` before anything is published when an entry is malformed, repeated, or names a field that is not new in this publish or declares no literal default; `backfillApplied` in the response reports the rows written per field. |
+
+### Nested Shape: `PublishPackageDraftsRequest.items[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the draft. |
+| **name** | `string` | ✅ | Name of the draft. |
+| **draftVersion** | `string` | optional | Version token of the draft the caller wrote or read: a draft that changed since is refused `METADATA_CONFLICT`, as on the per-item publish. |
+| **parentVersion** | `string \| null` | optional | Version token of the published item this draft replaces, `null` for "nothing is published under this name": one that changed since is refused `METADATA_CONFLICT`, as on the per-item publish. |
 
 ### Nested Shape: `PublishPackageDraftsRequest.backfill[number]`
 

@@ -65,7 +65,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 /** The query-parameter preset chips, in the order the panel offers them; each chip's hint is translated at render. */
-const QUERY_PARAM_PRESETS = ['$top', '$skip', '$sort', '$select', '$count', '$filter'] as const;
+const QUERY_PARAM_PRESETS = ['$top', '$skip', '$orderby', '$select', '$count', '$filter'] as const;
 
 interface QueryParam {
   id: number;
@@ -337,7 +337,7 @@ function ApiConsolePageBody() {
   const presetHints: Record<(typeof QUERY_PARAM_PRESETS)[number], string> = {
     $top: t('console.developer.apiConsole.hintLimit', { defaultValue: 'limit' }),
     $skip: t('console.developer.apiConsole.hintOffset', { defaultValue: 'offset' }),
-    $sort: t('console.developer.apiConsole.hintSort', { defaultValue: 'sort field' }),
+    $orderby: t('console.developer.apiConsole.hintSort', { defaultValue: 'sort field' }),
     $select: t('console.developer.apiConsole.hintSelect', { defaultValue: 'fields' }),
     $count: t('console.developer.apiConsole.hintCount', { defaultValue: 'total count' }),
     $filter: t('console.developer.apiConsole.hintFilter', { defaultValue: 'OData filter' }),

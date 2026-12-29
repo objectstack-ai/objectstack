@@ -100,6 +100,7 @@ import type { ActionResult } from './ActionRunner.js';
 import { getRecordDisplayName } from '../utils/record-title.js';
 import { declaredUserMessage } from '../utils/declared-user-message.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';
+import { serverFaultMessage } from '../utils/server-fault.js';
 import { recycleBinRestoreRefusalText, type RecycleBinRefusalLabels } from './recycleBinRestore.js';
 import { refusalToast } from './standingRefusals.js';
 
@@ -237,7 +238,8 @@ function recycledText(
  * the words the server marked for them ({@link declaredUserMessage}) when the
  * refusal carries some; else a delete the object's external datasource does not
  * admit (ADR-0015, `EXTERNAL_WRITE_FORBIDDEN`) says the table is read-only, not
- * the gate's diagnostic, which names datasource flags and machine names; any
+ * the gate's diagnostic, which names datasource flags and machine names; else a
+ * crash the server withheld reads as {@link serverFaultMessage}'s sentence; any
  * other error reads as its message.
  */
 function refusalText(deps: Pick<RecordDeleteDeps, 't'>, err: unknown): string {
@@ -246,6 +248,8 @@ function refusalText(deps: Pick<RecordDeleteDeps, 't'>, err: unknown): string {
   if (isExternalWriteRefusal(err)) {
     return deps.t('form.readOnlyExternalSource', { defaultValue: READ_ONLY_EXTERNAL_SOURCE_EN });
   }
+  const fault = serverFaultMessage(err, deps.t);
+  if (fault !== null) return fault;
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   return message.trim();
 }

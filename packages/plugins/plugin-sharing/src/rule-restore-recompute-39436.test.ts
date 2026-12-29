@@ -28,6 +28,8 @@ import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { SharingServicePlugin } from './sharing-plugin.js';
 
 const TASK = 'qa_restore_task';
+/** Objects with no rule when the server starts. */
+const NOTES = ['qa_restore_note', 'qa_restore_memo'] as const;
 const ORG = 'org_restore_a';
 const CREATOR = 'usr_restore_creator';
 const WATCHER = 'usr_restore_watcher';
@@ -82,8 +84,8 @@ function packagePlugin(): Plugin {
           SysMember,
           SysOrganization,
           SysRecycleBin,
-          {
-            name: TASK,
+          ...[TASK, ...NOTES].map((name) => ({
+            name,
             label: 'Task',
             sharingModel: 'private',
             fields: {
@@ -91,7 +93,7 @@ function packagePlugin(): Plugin {
               owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' },
               organization_id: { type: 'lookup', reference: 'sys_organization', label: 'Organization' },
             },
-          },
+          })),
         ],
       });
     },
@@ -134,8 +136,8 @@ describe('a record restored from the recycle bin gets its sharing-rule grants ba
     if (kernel) await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
   }, 30_000);
 
-  const grantsOn = async (recordId: string): Promise<Grant[]> =>
-    (await ql.find('sys_record_share', { where: { object_name: TASK, record_id: recordId }, context: SYSTEM } as never)) as Grant[];
+  const grantsOn = async (recordId: string, object = TASK): Promise<Grant[]> =>
+    (await ql.find('sys_record_share', { where: { object_name: object, record_id: recordId }, context: SYSTEM } as never)) as Grant[];
   const readAs = async (userId: string, id: string) =>
     (await ql.findOne(TASK, { where: { id }, context: as(userId) } as never)) as Record<string, unknown> | null;
   const entryOf = async (recordId: string): Promise<string> => {
@@ -174,4 +176,27 @@ describe('a record restored from the recycle bin gets its sharing-rule grants ba
     expect(after).toEqual([]);
     expect(await readAs(WATCHER, 'task_restore_other')).toBeNull();
   });
+
+  it.each([['alone', false, NOTES[0]], ['in a transaction', true, NOTES[1]]] as const)(
+    'a sharing rule another server stored takes effect for a record that is restored · %s',
+    async (_, open, NOTE) => {
+      const id = `one_of_${NOTE}`;
+      await ql.insert(NOTE, { id, title: 'shared' }, { context: as(CREATOR) } as never);
+      await ql.delete(NOTE, { where: { id }, context: SYSTEM } as never);
+      const driver = kernel!.getService<SqlDriver>('driver.default');
+      await driver.create('sys_sharing_rule', {
+        id: `rule_${NOTE}`, name: `shared_${NOTE}`, label: 'Notes', object_name: NOTE, criteria_json: JSON.stringify({ title: 'shared' }),
+        recipient_type: 'user', recipient_id: WATCHER, access_level: 'read', active: true, organization_id: ORG,
+      } as never);
+      // Nothing here has heard of the rule.
+      const hooks = ql as unknown as { hooks: Map<string, Array<Record<string, unknown>>> };
+      expect(hooks.hooks.get('afterInsert')!.some((hook) => hook.object === NOTE && hook.packageId === 'plugin-sharing:rules')).toBe(false);
+      const entry = await entryOf(id);
+      const restore = () => ql.restore(entry, { context: SYSTEM } as never);
+      if (open) await ql.transaction(restore, SYSTEM as never);
+      else await restore();
+      expect(await grantsOn(id, NOTE)).toEqual([expect.objectContaining({ recipient_id: WATCHER, access_level: 'read', source: 'rule' })]);
+      expect(await ql.findOne(NOTE, { where: { id }, context: as(WATCHER) } as never)).toMatchObject({ id });
+    },
+  );
 });
