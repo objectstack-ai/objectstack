@@ -138,6 +138,21 @@ describe('a stored computed amount and what a write may read (#46822)', () => {
     expect([await said(t.engine.update('sd_capped', { id: 'c1', note: 'y' }, SYSTEM as any)), amount()]).toEqual([over, 1.1]);
   });
 
+  it('a record that holds a long value from before is judged on its next save by id, over the limit or not', async () => {
+    t.engine.registry.registerObject({ ...PLAIN, name: 'sd_old', fields: { ...PLAIN.fields, note: { type: 'text' }, amount: { ...PLAIN.fields.amount, max: 1.1 } } } as any);
+    const row = (id: string) => t.storeFor('sd_old').get(id);
+    const save = (data: any) => t.engine.update('sd_old', data, SYSTEM as any).then(() => 'ok', (e: any) => e?.fields?.map((f: any) => [f.field, f.code]));
+    for (const [id, raw, amount] of [['over', 1.2345, 1.2345], ['within', 1.0321, 1.0321], ['settled', 1.23, 1.23]] as const) {
+      t.storeFor('sd_old').set(id, { id, raw, amount, note: 'a' });
+    }
+    expect([await save({ id: 'over', note: 'b' }), row('over')]).toEqual([[['amount', 'max_value']], { id: 'over', raw: 1.2345, amount: 1.2345, note: 'a' }]);
+    // The way out: the input corrected in the same save.
+    expect([await save({ id: 'over', note: 'b', raw: 1.0987 }), row('over').amount]).toEqual(['ok', 1.1]);
+    expect([await save({ id: 'within', note: 'b' }), row('within').amount]).toEqual(['ok', 1.03]);
+    // Over its limit, but its amount does not change.
+    expect([await save({ id: 'settled', note: 'b' }), row('settled').amount]).toEqual(['ok', 1.23]);
+  });
+
   it('a published change of the currency fills the stored rows', async () => {
     const quiet = { info() {}, warn() {}, error() {}, debug() {} } as never;
     const { id } = await t.engine.insert('sd_plain', { raw: 1.2345 }, SYSTEM as any);

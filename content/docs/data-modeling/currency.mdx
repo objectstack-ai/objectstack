@@ -79,6 +79,10 @@ database that adds binary numbers can answer `3.3000000000000003` for three line
   [`os migrate stored-expressions`](/docs/deployment/cli) with
   `--changed` counts such records, those of a changed organization currency included, and with
   `--changed --apply` it rewrites them.
+- That next save by id is refused (`VALIDATION_FAILED`, `min_value` or `max_value` on the amount)
+  when the rounded amount breaks the field's own `min` or `max`, also when the save changes another
+  field only. Correct the inputs of the amount in the same save, or change the limit. The command
+  lists such a record as a failure and leaves it as it is.
 
 ## The record mode
 
