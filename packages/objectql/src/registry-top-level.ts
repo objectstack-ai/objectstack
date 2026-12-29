@@ -388,6 +388,19 @@ export interface ObjectContributor {
 }
 
 /**
+ * One slot of an object's layers and what fills it, for
+ * {@link SchemaRegistry.resolveObjectWithLayers}. An object has one `own` and
+ * one `overlay` slot, and one `extend` slot per package. No `definition`: the
+ * slot is empty. No `priority`: the kind's default.
+ */
+export interface ObjectLayerInSlot {
+  ownership: ObjectOwnership;
+  packageId: string | undefined;
+  definition?: ServiceObject | ObjectExtensionBody;
+  priority?: number;
+}
+
+/**
  * Compute canonical registry key for an object.
  *
  * Under the current naming convention, object names are canonical identifiers

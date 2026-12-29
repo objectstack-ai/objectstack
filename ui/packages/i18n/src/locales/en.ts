@@ -806,6 +806,8 @@ const en = {
       selectField: 'Select a user field',
       noUserFields: 'No user fields on this object',
       fieldNotUserTyped: '{{name}} — not a user field',
+      recordField: 'Which field on the record',
+      recordFieldHelp: 'Only the fields of this object that hold a business unit are listed.',
     },
     filterCondition: {
       selectObjectFirst: 'Select an object first.',

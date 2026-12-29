@@ -598,6 +598,8 @@ const fr = {
       selectField: "Sélectionner un champ utilisateur",
       noUserFields: "Cet objet n'a aucun champ utilisateur",
       fieldNotUserTyped: "{{name}} — pas un champ utilisateur",
+      recordField: 'Quel champ de l’enregistrement',
+      recordFieldHelp: 'Seuls les champs de cet objet contenant une unité commerciale sont proposés.',
     },
     filterCondition: {
       selectObjectFirst: "Sélectionnez d'abord un objet.",

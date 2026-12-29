@@ -2863,6 +2863,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} columns',
   'engine.studio.settings.sharing': 'Who can see which records',
   'engine.studio.settings.sharingHint': 'The starting point for who sees records; positions and sharing rules can open access further',
+  'engine.studio.settings.sharingRulesLink': 'Open sharing rules in Setup',
   'engine.studio.settings.sharingModel': 'Who can see its records',
   'engine.studio.settings.sharingEdit': 'Who can edit them',
   'engine.studio.settings.whoOwner': 'Only the owner',
