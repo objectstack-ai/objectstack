@@ -102,6 +102,7 @@
     "VALUE_DOMAIN_FIELD_NAMES": "src/shared/value-domain.zod.ts#VALUE_DOMAIN_FIELD_NAMES (const)",
     "ValueDomain": "src/shared/value-domain.zod.ts#ValueDomain (type)",
     "ValueDomainSchema": "src/shared/value-domain.zod.ts#ValueDomainSchema (const)",
+    "WindowDays": "src/shared/previous-window.ts#WindowDays (interface)",
     "applyProtection": "src/shared/protection.zod.ts#applyProtection (function)",
     "canonicalMetaUrlType": "src/meta-spelling/metadata-url-spelling.ts#canonicalMetaUrlType (function)",
     "cel": "src/shared/expression.zod.ts#cel (function)",
@@ -137,6 +138,8 @@
     "suggestFieldType": "src/shared/field-type-suggestion.ts#suggestFieldType (function)",
     "tmpl": "src/shared/expression.zod.ts#tmpl (function)",
     "unreadEnvReferenceReason": "src/shared/platform-env-names.ts#unreadEnvReferenceReason (function)",
-    "unrecognisedMetaTypeRefusal": "src/meta-spelling/metadata-url-spelling.ts#unrecognisedMetaTypeRefusal (function)"
+    "unrecognisedMetaTypeRefusal": "src/meta-spelling/metadata-url-spelling.ts#unrecognisedMetaTypeRefusal (function)",
+    "windowBoundMs": "src/shared/previous-window.ts#windowBoundMs (function)",
+    "windowDays": "src/shared/previous-window.ts#windowDays (function)"
   }
 }

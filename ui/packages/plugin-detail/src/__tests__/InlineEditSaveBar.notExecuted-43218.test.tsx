@@ -109,3 +109,28 @@ describe('InlineEditSaveBar: a save the starting environment did not execute (ob
     expect(second).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('InlineEditSaveBar: a crash once a write of the save is stored (objectstack#46557)', () => {
+  const crash = () => Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' });
+  const UNFINISHED = 'The action did not finish';
+
+  it('a re-read that crashes after the write landed does not say the save did not finish', async () => {
+    const update = vi.fn().mockResolvedValue({ id: 'e1' });
+    renderBar(update, { refresh: vi.fn().mockRejectedValue(crash()) });
+    fireEvent.click(save());
+    const alert = await screen.findByRole('alert');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(alert.textContent).not.toContain(UNFINISHED);
+  });
+
+  it('field by field: the line names the field that crashed once an earlier one is stored', async () => {
+    const onFieldSave = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(crash());
+    renderBar(vi.fn(), { onFieldSave, fieldLabelFor: (name) => ({ amount: 'Amount', note: 'Note' })[name] });
+    fireEvent.click(screen.getByText('edit-note'));
+    fireEvent.click(save());
+    const alert = await screen.findByRole('alert');
+    expect(onFieldSave).toHaveBeenCalledTimes(2);
+    expect(alert.textContent).toContain(`Note: ${UNFINISHED}`);
+    expect(alert.textContent).not.toContain('Internal server error');
+  });
+});

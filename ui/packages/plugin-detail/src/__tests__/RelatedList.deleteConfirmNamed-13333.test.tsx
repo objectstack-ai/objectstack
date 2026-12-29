@@ -117,6 +117,19 @@ describe('RelatedList — the row delete confirm names the row (objectui#13333)'
     expect(dialog.textContent).toContain('Delete contact "Alice"?');
   });
 
+  it('a delete the server crashed on reads the shared sentence, not the fixed phrase (objectstack#46557)', async () => {
+    const row = { id: 'c1', name: 'Alice' };
+    const onRowDelete = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' }),
+    );
+    const dialog = await openDelete({ api: 'contact', objectName: 'contact', data: [row], onRowDelete }, row);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
+    const said = JSON.stringify(h.toastError.mock.calls[0]);
+    expect(said).toContain('because of an error on the server');
+    expect(said).not.toContain('Internal server error');
+  });
+
   it('CONTROL: Cancel deletes nothing', async () => {
     const row = { id: 'c1', name: 'Alice' };
     const onRowDelete = vi.fn();
