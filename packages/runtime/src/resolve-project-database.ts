@@ -318,7 +318,7 @@ function readsEnvCredentialSlot(ds: { driver?: unknown; config?: unknown; extern
 }
 
 /** Express a declared datasource's connection as a database URL, or `undefined`. */
-function datasourceUrlOf(ds: { driver?: unknown; config?: unknown }, projectRoot?: string): string | undefined {
+export function datasourceUrlOf(ds: { driver?: unknown; config?: unknown }, projectRoot?: string): string | undefined {
     const config = (ds.config ?? {}) as { filename?: unknown; url?: unknown };
     // Since commit e2798fab7 `turso`/`libsql` are rows in the shared table like every other
     // builtin, so the local special-case they needed while turso had no config
