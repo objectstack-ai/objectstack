@@ -3820,6 +3820,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.deselect': '取消选择',
   'engine.studio.toggleRail': '切换侧栏',
   'engine.studio.desktopHint': '应用搭建专为桌面屏幕设计。',
+  'engine.studio.synced.note': '这个软件包和项目里的文件保持同步：os pull 把这里的修改写进 packages/{id}，os push 把那些文件发布到这里。',
+  'engine.studio.synced.otherType': '这个软件包和项目里的文件保持同步，但「{type}」不能同步。软件包里只要有一个，os pull 和 os push 就会停下。请把它建在另一个软件包里。',
   'engine.studio.notFound.package': '未找到包。本部署没有安装 ID 为“{id}”的包，因此无处可构建。',
   'engine.studio.notFound.packageList': '打开软件包列表',
   'engine.studio.notFound.allMetadata': '打开散落的流程',
