@@ -34,6 +34,14 @@
  * typed text is kept so the viewer can correct it. Every write is announced
  * with `notifyDataChanged`, which also re-reads this grid.
  *
+ * Clearing a cell deletes its whole record, so the delete carries the
+ * `updated_at` of the record the cell showed when the person began to edit it:
+ * as it was read, or as this grid's last write to it was answered. A read that
+ * lands under the typed text does not renew it. A record somebody else has
+ * changed since is kept: the week is read again and the cell says so over the
+ * value it now holds. A typed number carries no version, it is the person's
+ * own value.
+ *
  * ## Strings
  *
  * `timesheet.*`, a lazy namespace (`@object-ui/i18n/namespaces/timesheet`):
@@ -68,6 +76,7 @@ import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, useSafeTransla
 import { useTimesheetNamespace } from '@object-ui/i18n/namespaces/timesheet';
 import { FieldEditWidget, getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
+import { isConcurrentUpdateError } from '@object-ui/plugin-detail';
 import {
   applyNonGridRowCeiling,
   buildExpandFields,
@@ -128,6 +137,7 @@ const TIMESHEET_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'timesheet.cellLabel': '{{row}}, {{day}}',
   'timesheet.rowTotalLabel': '{{row}} total',
   'timesheet.dayTotalLabel': '{{day}} total',
+  'detail.concurrentUpdateTitle': 'This record was modified by someone else',
 };
 
 const useTimesheetTranslation = createSafeTranslation(
@@ -147,10 +157,24 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** One cell's in-flight state: the typed text, and a refusal if one came back. */
 interface CellDraft {
-  text: string;
+  /** Absent on `overtaken`: the cell shows what the record holds. */
+  text?: string;
+  /** The record the cell showed when the typing began; absent on an empty cell. */
+  seen?: Record<string, unknown>;
   saving?: boolean;
   error?: string;
+  /**
+   * The cell whose clear was refused because somebody else changed the record.
+   * Its row stays drawn though the change may have moved the record out of it.
+   */
+  overtaken?: { rowValues: Record<string, unknown>; day: string };
 }
+
+/** The version a guarded delete sends. Without a string `updated_at` it sends none. */
+const versionOf = (record: unknown): string | undefined => {
+  const version = (record as Record<string, unknown> | null | undefined)?.updated_at;
+  return typeof version === 'string' && version ? version : undefined;
+};
 
 const cellId = (rowKey: string, day: string): string => `${rowKey}|${day}`;
 
@@ -288,8 +312,13 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
   }, [dataSource, objectName, schemaSettled, objectSchema, perms, queryFilter, invalidationNonce, weekStart, weekEnd, rowFieldsKey, binding.dateField]);
 
   const grid = useMemo(
-    () => buildTimesheetRows(records ?? [], binding, days, addedRows),
-    [records, binding, days, addedRows],
+    () => {
+      const overtaken = Object.values(drafts).flatMap((d) =>
+        d.overtaken && days.includes(d.overtaken.day) ? [d.overtaken.rowValues] : [],
+      );
+      return buildTimesheetRows(records ?? [], binding, days, [...addedRows, ...overtaken]);
+    },
+    [records, binding, days, addedRows, drafts],
   );
 
   const fieldLabels = useSafeFieldLabel();
@@ -361,24 +390,28 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
 
   const writeCell = async (row: TimesheetRow, day: string, cell: TimesheetCell, text: string) => {
     const id = cellId(row.key, day);
+    const seen = drafts[id]?.seen;
     const parsed = parseCellInput(text, locale);
     if (parsed === 'invalid') {
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.invalidNumber') } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.invalidNumber') } }));
       return;
     }
     const write = planCellWrite(binding, row, day, cell, parsed, fieldDef(binding.dateField)?.type);
     // The cell drew its input before this record was locked: judged again at
     // the commit, over the record the write changes.
     const lockedNow = (write.kind === 'update' || write.kind === 'delete') && valueLockedByHand(cell.records[0]);
-    if (write.kind === 'none' || write.kind === 'readonly' || lockedNow || !dataSource) {
+    // A record that came into the cell while text was typed over it was never
+    // shown to the person, so emptying the text again does not delete it.
+    const unseen = write.kind === 'delete' && (!seen || recordIdOf(seen) !== write.id);
+    if (write.kind === 'none' || write.kind === 'readonly' || lockedNow || unseen || !dataSource) {
       setDrafts(({ [id]: _dropped, ...rest }) => rest);
       return;
     }
     if (!writeGranted(write, grants)) {
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.notAllowed') } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.notAllowed') } }));
       return;
     }
-    setDrafts((d) => ({ ...d, [id]: { text, saving: true } }));
+    setDrafts((d) => ({ ...d, [id]: { text, seen, saving: true } }));
     try {
       let recordId: string | undefined;
       if (write.kind === 'create') {
@@ -386,19 +419,29 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
         recordId = created ? recordIdOf(created) : undefined;
         setRecords((rs) => [...(rs ?? []), { ...write.data, ...row.values, ...(created ?? {}) }]);
       } else if (write.kind === 'update') {
-        await dataSource.update(objectName, write.id, write.data);
+        const saved: unknown = await dataSource.update(objectName, write.id, write.data);
         recordId = write.id;
-        setRecords((rs) => (rs ?? []).map((r) => (recordIdOf(r) === write.id ? { ...r, ...write.data } : r)));
+        // The version read before is over: a clear that sent it would meet this
+        // grid's own write as somebody else's.
+        const written = { ...write.data, updated_at: versionOf(saved) };
+        setRecords((rs) => (rs ?? []).map((r) => (recordIdOf(r) === write.id ? { ...r, ...written } : r)));
       } else {
-        await dataSource.delete(objectName, write.id);
+        const version = versionOf(seen);
+        await dataSource.delete(objectName, write.id, ...(version ? [{ ifMatch: version }] : []));
         recordId = write.id;
         setRecords((rs) => (rs ?? []).filter((r) => recordIdOf(r) !== write.id));
       }
       setDrafts(({ [id]: _saved, ...rest }) => rest);
       notifyDataChanged({ objectName, ...(recordId ? { recordId } : {}) });
     } catch (error) {
+      if (write.kind === 'delete' && isConcurrentUpdateError(error)) {
+        const message = t('timesheet.saveFailed', { message: t('detail.concurrentUpdateTitle') });
+        setDrafts((d) => ({ ...d, [id]: { error: message, overtaken: { rowValues: row.values, day } } }));
+        notifyDataChanged({ objectName, recordId: write.id });
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.saveFailed', { message }) } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.saveFailed', { message }) } }));
     }
   };
 
@@ -518,6 +561,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
                           >
                             {shown}
                           </span>
+                          {drafts[id]?.overtaken && <OvertakenNote message={drafts[id].error} />}
                         </td>
                       );
                     }
@@ -527,7 +571,12 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
                           label={label}
                           value={cell.records.length === 1 ? numberFormat.format(cell.sum) : ''}
                           draft={drafts[id]}
-                          onDraft={(text) => setDrafts((d) => ({ ...d, [id]: { text } }))}
+                          onDraft={(text) =>
+                            setDrafts((d) => ({
+                              ...d,
+                              [id]: { text, seen: d[id]?.text === undefined ? cell.records[0] : d[id].seen },
+                            }))
+                          }
                           onCommit={(text) => writeCell(row, day, cell, text)}
                           onRevert={() => setDrafts(({ [id]: _reverted, ...rest }) => rest)}
                         />
@@ -609,9 +658,9 @@ interface CellInputProps {
 }
 
 function TimesheetCellInput({ label, value, draft, onDraft, onCommit, onRevert }: CellInputProps) {
-  const text = draft ? draft.text : value;
+  const text = draft?.text ?? value;
   const commit = () => {
-    if (draft && !draft.saving && !draft.error) onCommit(draft.text);
+    if (draft?.text !== undefined && !draft.saving && !draft.error) onCommit(draft.text);
   };
   return (
     <>
@@ -636,19 +685,37 @@ function TimesheetCellInput({ label, value, draft, onDraft, onCommit, onRevert }
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            if (draft?.error) onCommit(draft.text);
+            if (draft?.error && draft.text !== undefined) onCommit(draft.text);
             else commit();
           } else if (e.key === 'Escape') {
             onRevert();
           }
         }}
       />
-      {draft?.error && (
+      {draft?.overtaken ? (
+        <OvertakenNote message={draft.error} />
+      ) : draft?.error ? (
         <span className="sr-only" role="alert" data-testid="timesheet-cell-error">
           {draft.error}
         </span>
-      )}
+      ) : null}
     </>
+  );
+}
+
+/**
+ * Why a cleared cell still holds a value. Written out under the cell: the value
+ * may not be the one the person cleared, and a phone has no hover title.
+ */
+function OvertakenNote({ message }: { message?: string }) {
+  return (
+    <span
+      className="ms-auto mt-1 block w-28 text-xs text-destructive"
+      role="alert"
+      data-testid="timesheet-cell-error"
+    >
+      {message}
+    </span>
   );
 }
 

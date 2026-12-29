@@ -4028,6 +4028,14 @@ export class AnalyticsService implements IAnalyticsService {
     // and the evaluator — read one query.
     const bound = bindDatasetFiltersToObjectFields(resolved.compiled, resolved.selection, this.getObjectFieldNames?.(dataset.object));
 
+    // [#46033] What an instant bound of a compared window names on its column.
+    const isDateColumn = (dimension: string): boolean => {
+      const field = dataset.dimensions?.find((d) => d.name === dimension)?.field;
+      if (field === undefined) return false;
+      // A column reached through a relationship has its type on the related object.
+      const object = columnObjectOf(resolved.compiled.cube, dataset.object, field, this.hopReference);
+      return this.sourceFieldMeta?.(object, field.slice(field.lastIndexOf('.') + 1))?.type === 'date';
+    };
     // ── ADR-0037 P3 — draft data preview ────────────────────────────────────
     // When the request renders the as-if-published world AND the base object
     // has a PENDING seed draft, evaluate the selection over the seed's rows in
@@ -4212,7 +4220,7 @@ export class AnalyticsService implements IAnalyticsService {
         } as IAnalyticsService;
         const previewResult = await new DatasetExecutor(
           previewService, undefined, this.zeroDecimals(dataset, selection, context), this.notAddedReason,
-        ).execute(previewed, bound.selection, context);
+        ).execute(previewed, bound.selection, context, { comparison: { isDateColumn } });
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -4312,7 +4320,7 @@ export class AnalyticsService implements IAnalyticsService {
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
     let result: AnalyticsResult;
     // [#45463] Told by the executor which records each row's comparison counted.
-    const comparison: ComparisonReadRequest = {};
+    const comparison: ComparisonReadRequest = { isDateColumn };
     // [#46444] …and the bounds each balance number was read under.
     const balances: BalanceReadRequest = {};
     try {

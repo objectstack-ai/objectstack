@@ -26,6 +26,7 @@ import {
 } from '@objectstack/core';
 import type { CompiledDataset, DerivedMeasureSpec } from './dataset-compiler.js';
 import { explicitDateRangeWindow } from './date-range-array-arm.js';
+import { comparedWindow } from './compare-window.js';
 import { datasetInvalidError } from './dataset-refusal.js';
 import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
@@ -83,11 +84,12 @@ export type CompareTo = DatasetCompareTo;
  * `compareTo` columns are attached, and after derived measures are computed —
  * never by forwarding them blindly to every sub-query. Two reasons:
  *
- *  1. **Correctness.** A supplementary measure-scoped query selects ONE measure;
- *     forwarding `ORDER BY <other_measure>` to it emits SQL referencing a column
- *     that query never selects, and forwarding `LIMIT` truncates it before the
- *     merge, so rows silently vanish from the grid. A derived measure has no SQL
- *     column at all, yet is a perfectly reasonable sort key.
+ *  1. **Correctness.** A supplementary measure-scoped query selects only the
+ *     measures with its filter; forwarding `ORDER BY <other_measure>` to it
+ *     emits SQL referencing a column that query never selects, and forwarding
+ *     `LIMIT` truncates it before the merge, so rows silently vanish from the
+ *     grid. A derived measure has no SQL column at all, yet is a perfectly
+ *     reasonable sort key.
  *  2. **One comparator.** Sorting the assembled grid here orders it the same way
  *     whichever strategy served each sub-query. (Each strategy also honours a
  *     query's own `order`/`limit`/`offset` — `NativeSQLStrategy` in SQL, the
@@ -1079,6 +1081,8 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * @param currentRange - the selection's own window for the anchor dimension.
  * @param shiftedRange - what {@link shiftRange} made of it.
+ * @param origin - the day each window is counted from, when that is not the first
+ *   day of the range (`ComparedWindow.origin`).
  */
 export function alignedCompareBucketKey(
   key: unknown,
@@ -1086,6 +1090,7 @@ export function alignedCompareBucketKey(
   kind: CompareTo['kind'],
   currentRange: [string, string],
   shiftedRange: [string, string],
+  origin: [string, string] = [currentRange[0], shiftedRange[0]],
 ): string | null | typeof NO_CURRENT_COUNTERPART {
   if (typeof key !== 'string' || key.length === 0) return null;
   const span = bucketKeyToCalendarRange(key, granularity);
@@ -1098,8 +1103,8 @@ export function alignedCompareBucketKey(
     kind === 'previousYear'
       ? bucketOrdinalOfDay(shiftYear(span.start, 1), granularity)
       : bucketOrdinalOfDay(span.start, granularity) +
-        (bucketOrdinalOfDay(currentRange[0], granularity) -
-          bucketOrdinalOfDay(shiftedRange[0], granularity));
+        (bucketOrdinalOfDay(origin[0], granularity) -
+          bucketOrdinalOfDay(origin[1], granularity));
 
   const first = bucketOrdinalOfDay(currentRange[0], granularity);
   const last = bucketOrdinalOfDay(currentRange[1], granularity);
@@ -1284,11 +1289,22 @@ function inclusiveDayBounds(dateRange: string | readonly unknown[], timezone: st
 
 /**
  * [#45463] What `compareTo` counted, for the drill behind a `<measure>__compare`
- * number: a caller hands the slot down and reads `outcome` after the call. It
+ * number: a caller hands the slot down and reads `outcome` after the call. That
  * stays empty when no exact range says what a row's comparison counted: an
  * anchor grouped by its raw instants, which the comparison is not lined up with.
  */
 export interface ComparisonReadRequest {
+  /**
+   * [#46033] Set by the caller: whether a dimension's column stores days
+   * (`date`), which decides what a bound written as an instant names
+   * ({@link comparedWindow}). Omit for a host that cannot name the type.
+   */
+  isDateColumn?: (dimension: string) => boolean;
+  /**
+   * [#46033] Whether the grid is cut into buckets of the compared dimension. Told by
+   * the grid, and handed to its totals, which are taken over the same window.
+   */
+  bucketed?: boolean;
   outcome?: {
     /** The time dimension whose window was shifted. */
     readonly dimension: string;
@@ -1358,7 +1374,8 @@ export class DatasetExecutor {
     // count already written would pair `rowCount: 0` with the groups of a grid
     // that was never served.
     const counted: GroupCountRequest | undefined = options?.groupCount ? {} : undefined;
-    const result = await this.executeSelection(compiled, selection, context, counted, options?.comparison, options?.balances);
+    const comparison: ComparisonReadRequest = options?.comparison ?? {};
+    const result = await this.executeSelection(compiled, selection, context, counted, comparison, options?.balances);
 
     // Server-side totals (#1753) — re-run the selection grouped by each
     // requested dimension subset, so a subtotal/grand total is the measure's
@@ -1397,7 +1414,7 @@ export class DatasetExecutor {
           limit: undefined,
           offset: undefined,
           hideZeroRowsBy: undefined,
-        }, context, undefined, undefined, balances, notAdded);
+        }, context, undefined, { isDateColumn: comparison.isDateColumn, bucketed: comparison.bucketed }, balances, notAdded);
         if (options?.balances && balances.reads) {
           for (const m of notAdded.keys()) for (const column of [m, `${m}__compare`]) delete balances.reads[column];
           (options.balances.totals ??= []).push(balances);
@@ -1812,7 +1829,8 @@ export class DatasetExecutor {
         }
       }
     }
-    // The columns follow the selection, whichever query answered them.
+    // The filtered measures, then the balances not taken per bucket: each in the
+    // order of the selection, whichever query answered them.
     for (const m of [...filtered, ...measures.filter((name) => compiled.balances?.[name] && !axes.has(name))]) {
       result.fields.push({ name: m, type: 'number' });
     }
@@ -2149,8 +2167,18 @@ export class DatasetExecutor {
     // one day, in opposite directions either side of the meridian, under an
     // ordinary `200`. One zone, resolved once, carried to both steps.
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
-    const range = inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone);
-    const shifted = shiftRange(range, cmp.kind);
+    // [#46033] And a THIRD time, for a window the caller wrote with instants.
+    const keys = rowKeyColumns(selection, dimensions);
+    const granularity = keys.includes(dimension)
+      ? this.granularityOf(compiled, selection, dimension)
+      : undefined;
+    const bucketed = comparison?.bucketed ?? granularity !== undefined;
+    if (comparison) comparison.bucketed = bucketed;
+    const { dateRange: shifted, current, compared, origin } = comparedWindow(
+      inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone), cmp.kind, timezone,
+      (bounds) => shiftRange(bounds, cmp.kind),
+      { dateColumn: comparison?.isDateColumn?.(dimension), wholeDays: bucketed },
+    );
     const shiftedTd = (selection.timeDimensions ?? []).map((t) =>
       t.dimension === dimension ? { ...t, dateRange: shifted } : t,
     );
@@ -2196,11 +2224,7 @@ export class DatasetExecutor {
     //     timestamps, which are instants and not bucket keys — there is no
     //     "same bucket, one year on" for them, so they are left alone.
     // Both passes read the bucket size through the same `granularityOf`, so the
-    // size realigned here is by construction the size grouped by.
-    const keys = rowKeyColumns(selection, dimensions);
-    const granularity = keys.includes(dimension)
-      ? this.granularityOf(compiled, selection, dimension)
-      : undefined;
+    // size realigned here (`granularity`, above) is by construction the size grouped by.
 
     // [#46472] A balance per bucket of the shifted date is added up in the shifted
     // window, before a bucket with no counterpart is dropped with its movement. On
@@ -2240,7 +2264,7 @@ export class DatasetExecutor {
       const renamed: Record<string, unknown> = {};
       for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
-        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
+        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, current, compared, origin);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
@@ -2258,7 +2282,7 @@ export class DatasetExecutor {
     return {
       rows: out,
       ...(granularity
-        ? { axis: { dimension, granularity, kind: cmp.kind, current: range, compared: shifted, ordinalOfDay: bucketOrdinalOfDay } }
+        ? { axis: { dimension, granularity, kind: cmp.kind, current, compared, origin, ordinalOfDay: bucketOrdinalOfDay } }
         : {}),
     };
   }

@@ -28,6 +28,7 @@ import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
 import { artifactPackages, runPerPackageAuthoringRules } from '../utils/artifact-packages.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from '../utils/authoring-summary-judge.js';
 import { buildAccessMatrix, diffAccessMatrix } from '@objectstack/lint';
 import { runAuthoringRules, splitBySeverity, authoringRulesFor } from '@objectstack/lint';
 import { judgeSeedRowRefusals, seedRowPairsNotJudged } from '@objectstack/lint';
@@ -791,6 +792,7 @@ export default class Compile extends Command {
         parsed: parsedUnion,
         sduiManifest: jsxGate.sduiManifest,
         judgeFilter,
+        summaryReadRefusal: engineSummaryReadRefusal,
         // [#16546] Ref strings, not hook indices — survive the union fold and
         // the per-package re-slice below unchanged (see `LoweringResult.
         // loweredHookRefs`'s header for why an index would not).
@@ -893,6 +895,7 @@ export default class Compile extends Command {
           sduiManifest: jsxGate.sduiManifest,
           loweredHookRefs: lowering.loweredHookRefs,
           judgeFilter,
+          summaryReadRefusal: engineSummaryReadRefusal,
         });
         const perPackageErrors: Array<{ package: string } & typeof ruleErrors[number]> =
           perPackage.errors;

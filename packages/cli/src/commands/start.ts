@@ -20,7 +20,7 @@ import {
   cwdConfigJoinsBoot,
   resolveArtifactBootSource,
 } from '../utils/artifact-precedence.js';
-import { ServeRestartCoordinator } from '../utils/dev-restart.js';
+import { replaceWithSmallSupervisor, superviseServe } from '../utils/start-supervisor.js';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import { writeAuthSecretFileChannel } from '../utils/internal-auth-secret-channel.js';
 import {
@@ -608,54 +608,43 @@ export default class Start extends Command {
     // answering 200.
     //
     // ⭐ Supervised by `ServeRestartCoordinator`, the ONE forwarding mechanism
-    // `os dev` already runs, used as is — `start` never calls
-    // `requestRestart`, so only the parts both commands need are reached:
-    // `beginShutdown` forwards SIGINT / SIGTERM and lets the child's exit end
-    // the parent; `killChildOnParentExit` reaps the child on whatever path
-    // ends the parent; and a child that exits on its own still ends the
-    // parent with `code ?? 0`, exactly the handler this replaces.
-    // ⛔ No forwarding or reaping logic of this command's own: what a signal
-    // DOES belongs in the coordinator, where `dev` gets the same change.
+    // `os dev` already runs (`superviseServe`, `utils/start-supervisor.ts`).
     // Pinned end to end, with `os dev` as the control, by
     // `test/start-signal-forwarding.e2e.test.ts`.
-    const coordinator = new ServeRestartCoordinator({
-      spawnChild: () => {
-        // `const child = spawn(` is the anchor
-        // `utils/port-contract-single-source.test.ts` reads to hold the port
-        // door above AHEAD of this spawn — keep the spelling.
-        //
-        // ── The config positional is NAMED, never left to stdin (#24002) ──
-        // stdio stays inherited: the child's stdio MCP transport reads this
-        // process's stdin. But oclif fills an omitted positional from a pending
-        // stdin line (`tryStdin`), and `serve`'s `config` is one — so with no
-        // positional here, an MCP client's `initialize`, written at spawn,
-        // became "the config path": the child booted without the config the
-        // banner above names ("No objectstack.config.ts found") and the
-        // transport never saw `initialize`. A supplied positional skips that
-        // read. `projectConfigPath` is the path `serve` would default to
-        // (`objectstack.config.ts` under this same cwd), and the same one the
-        // `Config:` row was judged by, so whether it joins the boot is still
-        // the child's own `cwdConfigJoinsBoot` reading — exactly as before.
-        const child = spawn(
-          process.execPath,
-          [
-            binPath,
-            'serve',
-            projectConfigPath,
-            flags.ui ? '--ui' : '--no-ui',
-            ...(flags.verbose ? ['--verbose'] : []),
-            ...(flags['log-level'] ? ['--log-level', flags['log-level']] : []),
-          ],
-          { stdio: 'inherit', env: localEnv },
-        );
-        return child;
-      },
-      exitParent: (code) => process.exit(code),
+    //
+    // ── The config positional is NAMED, never left to stdin (#24002) ──
+    // stdio stays inherited: the child's stdio MCP transport reads this
+    // process's stdin. But oclif fills an omitted positional from a pending
+    // stdin line (`tryStdin`), and `serve`'s `config` is one — so with no
+    // positional here, an MCP client's `initialize`, written at spawn,
+    // became "the config path": the child booted without the config the
+    // banner above names ("No objectstack.config.ts found") and the
+    // transport never saw `initialize`. A supplied positional skips that
+    // read. `projectConfigPath` is the path `serve` would default to
+    // (`objectstack.config.ts` under this same cwd), and the same one the
+    // `Config:` row was judged by, so whether it joins the boot is still
+    // the child's own `cwdConfigJoinsBoot` reading — exactly as before.
+    const serveArgs = [
+      projectConfigPath,
+      flags.ui ? '--ui' : '--no-ui',
+      ...(flags.verbose ? ['--verbose'] : []),
+      ...(flags['log-level'] ? ['--log-level', flags['log-level']] : []),
+    ];
+
+    // ── Everything above is decided; supervising needs none of it (#46896) ──
+    // Loading the CLI left some 450 MB in this process, which would stay
+    // resident beside `serve` for the life of the server. So the process is
+    // replaced by a small one that does the supervising: same pid, same stdio.
+    // This call returns only where that is not possible (Windows, an older
+    // Node, the source entry), and then this process supervises as it is.
+    replaceWithSmallSupervisor(serveArgs, localEnv);
+    superviseServe(() => {
+      // `const child = spawn(` is the anchor
+      // `utils/port-contract-single-source.test.ts` reads to hold the port
+      // door above AHEAD of this spawn — keep the spelling.
+      const child = spawn(process.execPath, [binPath, 'serve', ...serveArgs], { stdio: 'inherit', env: localEnv });
+      return child;
     });
-    process.on('SIGINT', () => coordinator.beginShutdown('SIGINT'));
-    process.on('SIGTERM', () => coordinator.beginShutdown('SIGTERM'));
-    process.on('exit', () => coordinator.killChildOnParentExit());
-    coordinator.start();
   }
 }
 

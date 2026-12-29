@@ -56,7 +56,7 @@ import type { BulkOperationsHost } from './sql-driver-bulk-operations.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 import { forRecords } from './fixed-read-leaf-compile.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
-import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { assertExactKeys, assertExactRowKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import { quoteSqliteIdentifier } from './sql-driver-schema-sync.js';
 import { orValueRefusal } from './sql-driver-value-refusal.js';
 
@@ -228,6 +228,8 @@ export async function incrementById(
 
   // What `update` and `updateMany` settle before a key or a filter is bound.
   await assertExactKeys(this, object, [id], options);
+  // [#45981] `set` stores a related record's id as `update` does.
+  await assertExactRowKeys(this, object, [change.set], options);
   if (change.where) {
     await primeFixedReadLeafKeyTypes(filter, object, change.where, options);
     await primeKeyColumnTypes(filter, object, change.where, options);

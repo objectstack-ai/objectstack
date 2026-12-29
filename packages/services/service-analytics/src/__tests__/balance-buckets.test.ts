@@ -176,6 +176,22 @@ function sameNumbersEverywhere(ask: Ask) {
     expect(months.rows.map((r: any) => Number(r.closing__compare))).toEqual([150, 165]);
   });
 
+  it('a period written as a UTC month is compared with the one before it', async () => {
+    const april = {
+      measures: ['closing'], ...monthly, ...between('2026-04-01T00:00:00.000Z', '2026-04-30T23:59:59.999Z'),
+      compareTo: { kind: 'previousPeriod', dimension: 'posted' }, totals: { groupings: [[]] },
+    };
+    // The first line alone: the axis of every measure has a line for May here too.
+    const days = await ask(april, 'day');
+    expect(cells(days.rows, ['posted', 'closing', 'closing__compare'])[0]).toEqual(['2026-04', 168, 165]);
+    // In Shanghai it ends at 8:00 on 1 May, and the one before it at 8:00 on 1 April.
+    const moments = await ask(april, 'moment');
+    expect(cells(moments.rows, ['posted', 'closing', 'closing__compare'])).toEqual([['2026-04', 168, 165], ['2026-05', 161, 165]]);
+    for (const [{ totals }, closing] of [[days, 168], [moments, 161]]) {
+      expect(cells(totals[0].rows, ['closing', 'closing__compare'])).toEqual([[closing, 165]]);
+    }
+  });
+
   it('compared under the name it is grouped by, a second name of the date answers', async () => {
     const { rows } = await ask({
       measures: ['closing'], dimensions: ['posted_again'], dateGranularity: 'month',

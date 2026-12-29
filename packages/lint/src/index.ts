@@ -547,7 +547,7 @@ export type {
 
 // A document total the form adds up from amounts some people may not read: the
 // form leaves it out of their save, so the author is told to use a roll-up.
-export { validateFormTotalVisibility, FORM_TOTAL_AMOUNT_UNREADABLE } from './validate-form-total-visibility.js';
+export { validateFormTotalVisibility, FORM_TOTAL_AMOUNT_UNREADABLE, FORM_TOTAL_SEVERAL_CURRENCIES } from './validate-form-total-visibility.js';
 export type { FormTotalVisibilityFinding } from './validate-form-total-visibility.js';
 
 export {
@@ -1645,6 +1645,8 @@ export {
   isBadgePaintableOptionColor,
   lintOptionColors,
 } from './data-model-rules.js';
+export { ROLLUP_UNRETURNED_COLUMN, validateSummaryReadableColumns } from './validate-summary-readable-columns.js';
+export type { SummaryReadJudge } from './validate-summary-readable-columns.js';
 export type { LintIssue, LocatedLintIssue, OptionColorPicklist, Severity } from './data-model-rules.js';
 
 // ─── The registry itself (#4409, relocated #4463) ────────────────────

@@ -93,7 +93,8 @@ async function spawnRemoteBrowser(executable: string): Promise<{ child: ChildPro
   const child = spawn(
     executable,
     ['--headless=new', '--no-sandbox', '--no-first-run', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    // Its own process group, so the teardown ends its helper processes too.
+    { stdio: ['ignore', 'ignore', 'pipe'], detached: true },
   );
   const endpoint = await new Promise<string>((resolve, reject) => {
     let stderr = '';
@@ -157,7 +158,10 @@ for (const placement of ['local', 'remote'] as const) {
         ],
       });
       // The real HTTP door the browser reaches: every request handed to the
-      // booted stack as it arrives, every answer handed back as it is.
+      // booted stack as it arrives, every answer handed back as it is. Except
+      // `accept-encoding`: the stack would answer it with a compressed body, as
+      // any in-process caller gets, and this door drops `content-encoding`, so the
+      // browser would read compressed bytes as HTML and never load the console.
       server = createServer(async (req, res) => {
         if (dropConnections) {
           req.socket.destroy();
@@ -166,7 +170,7 @@ for (const placement of ['local', 'remote'] as const) {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const headers: Record<string, string> = {};
-        for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers[k] = v;
+        for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string' && k !== 'accept-encoding') headers[k] = v;
         const hasBody = chunks.length > 0 && req.method !== 'GET' && req.method !== 'HEAD';
         const answer = await stack.raw(req.url!, { method: req.method, headers, ...(hasBody ? { body: Buffer.concat(chunks) } : {}) } as RequestInit);
         const out: Record<string, string | string[]> = {};
@@ -217,7 +221,9 @@ for (const placement of ['local', 'remote'] as const) {
       await stack?.stop();
       if (remote) {
         const exited = new Promise<void>((r) => (remote!.child.exitCode !== null ? r() : remote!.child.once('exit', () => r())));
-        remote.child.kill();
+        // The whole group at once: a helper that outlives the browser keeps
+        // writing its profile, and the directory cannot be removed under it.
+        process.kill(-remote.child.pid!, 'SIGKILL');
         await exited;
         rmSync(remote.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }

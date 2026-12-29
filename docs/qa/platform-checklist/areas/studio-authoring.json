@@ -6137,7 +6137,7 @@
       "title": "Add fields to Users and Organizations in Studio: the organization customization package's object list holds the two, each opens on the object page an installed app's object has, and what would stop sign-up is refused at the save",
       "since": "v19",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -6156,6 +6156,7 @@
         "add three more fields the same way: a select with two options, a lookup to crm_account, and a text field that is required with a default; Save",
         "on the Validations tab add a rule from the common rules; on the Field layout tab select Email, change its label, and read the sentence under it; Save",
         "add a text field, tick Required, give it no default, Save; read the answer and the page",
+        "with the Console in a language that is not the deployment's source language, open Users, change the label of Name, Save; then read Setup → Users in that language and in the source language",
         "read the Field layout and Actions tabs for a control that writes",
         "open Setup → Users, View settings → Add column, and add the first field"
       ],
@@ -6169,7 +6170,7 @@
         {
           "clause": "A field of each kind, a rule and a new label are saved into the organization customization package, never into a .custom pair or the object's own body",
           "oracle": "network",
-          "verify": "steps 2–4: each Save sends PUT /api/v1/meta/object_extension/sys_user?mode=draft&package=com.objectstack.organization-customization and its publish, all 200; every added field ends in __c; the label is under fieldPatches; no object, translation or ensure-customization request is sent",
+          "verify": "steps 2–4: each Save sends PUT /api/v1/meta/object_extension/sys_user?mode=draft&package=com.objectstack.organization-customization and its publish, all 200; every added field ends in __c; the label is under fieldPatches; no object or ensure-customization request is sent",
           "evidence": "the network trace"
         },
         {
@@ -6179,15 +6180,21 @@
           "evidence": "the answer and the screenshot"
         },
         {
+          "clause": "A label typed in another language is that language's translation, and only its readers see it",
+          "oracle": "network",
+          "verify": "step 6: the save is PUT /api/v1/meta/translation/sys_user_fields_LOCALE with package=com.objectstack.organization-customization, and no fieldPatches entry for the field is sent; the list shows the new name in that language and the shipped name in the source language",
+          "evidence": "the network trace and the two list screenshots"
+        },
+        {
           "clause": "The field layout and the actions are read-only",
           "oracle": "dom",
-          "verify": "step 6: no field can be moved, no group or action can be added",
+          "verify": "step 7: no field can be moved, no group or action can be added",
           "evidence": "the two screenshots"
         },
         {
           "clause": "The published field can be put on Setup's list of users",
           "oracle": "dom",
-          "verify": "step 7: the column shows under the field's label",
+          "verify": "step 8: the column shows under the field's label",
           "evidence": "the list screenshot"
         }
       ],
@@ -6200,7 +6207,7 @@
       ],
       "automated": {
         "kind": "unit",
-        "ref": "ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.platformObject-44452.test.tsx + platformObjects-44452.test.tsx (the list, the count, the props the designer opens with) + DataPillar.baseObjectExtension-28575.test.tsx (what it saves, the read-only layout). packages/qa/dogfood/test/organization-customization-added-fields.dogfood.test.ts drives the save door, the refusals and the export over HTTP. The browser legs remain the run's"
+        "ref": "ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.platformObject-44452.test.tsx + platformObjects-44452.test.tsx (the list, the count, the props the designer opens with) + DataPillar.baseObjectExtension-28575.test.tsx (what it saves, the read-only layout). packages/qa/dogfood/test/organization-customization-added-fields.dogfood.test.ts drives the save door, the refusals and the export over HTTP, and organization-customization-translations-46672.dogfood.test.ts the names in one language. The browser legs remain the run's"
       },
       "source": [
         "ui/packages/app-shell/src/views/studio-design/platformObjects.ts#isPlatformObjectOfPackage",
@@ -6213,6 +6220,12 @@
           "date": "2026-12-24",
           "change": "new item: the interface stage of the epic, fields on Users and Organizations in Studio (#44447, #44451, #44452). Run once on the tree that adds it",
           "ref": "#42780"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-29",
+          "change": "a label typed in another language than the source language is saved as that language's translation in the same package (it was the field's own text): one step and one clause added, the later steps renumbered, and the clause on the save no longer says that no translation is sent",
+          "ref": "#46672"
         }
       ]
     },

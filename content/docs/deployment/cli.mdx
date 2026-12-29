@@ -1922,7 +1922,7 @@ where the data lives.
 | `os migrate value-shapes` | Scan stored reference and structured-JSON field values against the platform's value contract, and record the deployment's migration flag when clean |
 | `os migrate summary-nulls` | Backfill roll-up `count` / `sum` columns still stored as `NULL` on parent rows created before the insert-time seed. Repairs values; no flag, nothing depends on it having run |
 | `os migrate owning-companies` | Write the company into the records created before the platform recorded one (`owning_company_id`), from their source document, their master or their present owner. Dry run by default, with the count per object and company; `--apply` writes. No flag; run again, it reads only what is still empty. See [below](#os-migrate-owning-companies) |
-| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula or given a new expression through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
+| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula, given a new expression or, on a `currency` field, given another currency through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
 | `os migrate blank-single-values` | Rewrite the empty strings (`''`) still stored on optional single-value option, reference and file columns to `null`, the form a cleared value is stored in today, so `$empty` finds those rows. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-single-values) |
 | `os migrate blank-multi-values` | Rewrite the empty lists (`[]`) and empty strings (`''`) still stored on optional multi-value columns to `null`, the form a cleared value is stored in today, so rows cleared before and after read alike. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-multi-values) |
 | `os migrate option-codes` | Rewrite option values still stored as a number, a boolean or SQLite `"N.0"` text (rows written before option fields stored the code string) to that code string, so filters, reads and unique keys see one value. Values it cannot decide are listed, never rewritten. No flag; idempotent. See [below](#os-migrate-option-codes) |
@@ -2220,6 +2220,21 @@ gets the time of the run.) An edit that a person saves meanwhile keeps its own t
 one of its object's own validation rules refuses today, such as one saved before the
 rule was written, is not filled. The run lists each with the reason and exits 1. The dry
 run does not try the rules, so it counts such a record under its company, and says so.
+
+**A sealed object.** A row of an object that declares `lifecycle.seal` is treated as
+[a sealed audit row](#sealed-audit-rows-os-migrate-audit-). One that was sealed while
+this column stood empty is refused: the column is sealed in clear, and no amendment
+covers that. It stays as it is, the run names it, and every run exits `1` while there is
+one. Where its company already holds its number, it is listed with those records instead.
+A record made from it still takes the company it belongs to. A row that is not
+sealed yet gets its company. So does one that was sealed before the column existed, if
+the run can open the deployment's seals and the row still matches its checkpoint. Where
+the company changes a computed value, a signed amendment is written first if that value
+is one of the seal's `valueFields`; a value the checkpoint holds in clear is refused for
+good. A dry run decides such a value from the source's company as it is stored today.
+On SQLite and Turso, `--apply` then needs `--sealer-stopped`. With `--json`,
+`report.sealed` holds `amended`, `refused` and `signing`; it is absent when no sealed
+row would be written.
 
 Compose the run as the deployment boots, with `--dev` or `--preset` where it uses them.
 Without the auth and sharing services there are no business units to read, and the command
@@ -5297,10 +5312,10 @@ checked.
 
 **The organization customization package installs from its own export.** An export
 of `com.objectstack.organization-customization`, the deployment's one package for the
-positions, permission sets and shared views its administrators create (`GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
+positions, permission sets and shared views its administrators create, and the fields and translations of Users and Organizations (`GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
 into the target's package of that id, which the install creates when absent, and saves
-each item through the save door, object extensions first. It takes positions, permission sets,
-views and object extensions only: a body carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
+each item through the save door, object extensions first and translations last. It takes positions, permission sets,
+views, object extensions and translations of Users and Organizations only: a body carrying any other type is refused `422 VALIDATION_ERROR` naming each such item (a translation that names anything else too), and a
 manifest other than the one its ensure door writes is refused
 `400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
 never inside a multi-package artifact (`422`), and never as an unmanaged copy or a dry
