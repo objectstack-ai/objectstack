@@ -21,7 +21,7 @@ Metadata-protocol: added
 
 **Whose company.** A record is its company's by the company it is marked with, and a person belongs to the companies of every business unit they are a member of; the positions they hold do not count here. A record marked with the group itself is reached by the people of every company in it. A record marked with no company, and a person in no business unit, get nothing by it. Neither do external members and guests.
 
-**With fewer than two companies "own company" is everyone**, so an app may declare it before the second company exists. One exception: an agent acting for a person changes then what it changes on a `private` object, not every record as under `public_read_write`.
+**With fewer than two companies "own company" is everyone**, so an app may declare it before the second company exists. An assistant acting for a person changes then what that person changes.
 
 **Editing is updating.** Deleting, giving the record to another owner and managing its shares stay with the owner and with those a permission set gives that right. `allowTransfer` does not change that for a colleague: they are refused, as on a `private` object, unless the record is theirs or they may edit it by another right, such as an edit share. Moving the record to another queue or another company needs the same grant and is refused the same way. With fewer than two companies `allowTransfer` works as under `public_read_write`.
 

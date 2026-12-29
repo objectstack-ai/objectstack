@@ -429,6 +429,7 @@ import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 export { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 export type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 import type { PublishBackfillEntry, PublishBackfillReceipt } from './protocol-publish-backfill-request.js';
+import type { PublishItem } from './protocol-publish-items.js';
 export { PUBLISH_BACKFILL_PAGE_SIZE, publishBackfillRefusal } from './protocol-publish-backfill-request.js';
 export type { PublishBackfillEntry, PublishBackfillReceipt } from './protocol-publish-backfill-request.js';
 export { byIdUpdateRecord } from './protocol-data-request-shapes.js';
@@ -10200,6 +10201,8 @@ export class ObjectStackProtocolImplementation implements
          * the package.
          */
         message?: string;
+        /** [#47009] The drafts to publish, with their version pins; absent, every pending draft of the package. */
+        items?: readonly PublishItem[];
         /** ADR-0067 — AI model that authored the turn (absent for human/CLI). */
         aiModel?: string;
         /** [#32656] The locales the door states for the findings' user sentences (stated by the door, never read from the body; see `SaveMetaItemRequestSchema.userTextLocales`). */

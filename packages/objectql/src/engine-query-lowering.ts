@@ -108,7 +108,7 @@ export interface QueryLoweringHost {
   readonly facade: ObjectQL;
   find: ObjectQL['find'];
   /** `relation-semi-join.ts`'s `relationSemiJoinServes`, bound to the engine. */
-  relationSemiJoinServes: (object: string, target: string) => boolean;
+  relationSemiJoinServes: (object: string, target: string, plansFind?: boolean) => boolean;
   /**
    * [#33876] The driver a read of `object` reaches — the engine's own
    * `getDriver` — read for its `readableIdsLeaf` bit and its name.
@@ -259,7 +259,7 @@ export async function lowerRelationConditions<W>(
     return matched.map((row) => (row as { id?: unknown } | null)?.id).filter((id) => id !== undefined && id !== null);
   };
   for (const site of sites) {
-    if (!site.multiple && SEMI_JOIN_READ_VERBS.has(operation) && this.relationSemiJoinServes(object, site.target)) {
+    if (!site.multiple && SEMI_JOIN_READ_VERBS.has(operation) && this.relationSemiJoinServes(object, site.target, true)) {
       // [relation semi-join] The SAME read as the id read below — same
       // object, condition, projection, limit and context — PLANNED: stopped
       // at its driver call, its final `where` and driver options captured
@@ -411,7 +411,7 @@ export async function planReadScope(
     if (matched.length > RELATION_FILTER_ID_CAP) throw readScopeCapError(object, target, RELATION_FILTER_ID_CAP);
     return matched.map((row) => (row as { id?: unknown } | null)?.id).filter((id) => id !== undefined && id !== null);
   };
-  if (host.relationSemiJoinServes(object, target)) {
+  if (host.relationSemiJoinServes(object, target, true)) {
     const leaf = await planRelationSemiJoinLeaf(
       target,
       (plan: RelationScopePlan) => engine.find(target, { ...query }, { [RELATION_SCOPE_PLAN]: plan } as EngineReadOptions),

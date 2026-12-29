@@ -99,6 +99,7 @@
  */
 
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { Loader2, AlertTriangle, Table2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   ComponentRegistry,
@@ -234,6 +235,8 @@ interface DatasetCapableSource {
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
     /** The ranges behind each balance measure's numbers (objectstack#46444). */
     balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
+    /** The same for the totals: `[i][j]` aligns to `totals[i].rows[j]` (objectstack#46472). */
+    balanceDrillTotals?: Array<Array<Record<string, DatasetBalanceRanges>>>;
     /** Per measure, the list filter that selects its records (see `measureDrillScope.ts`). */
     drillScopes?: Record<string, Record<string, unknown>>;
     totals?: DatasetResultTotals[];
@@ -795,6 +798,8 @@ function useDatasetRows(
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
     /** The ranges behind each balance measure's numbers (objectstack#46444). */
     balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
+    /** The same for the totals: `[i][j]` aligns to `totals[i].rows[j]` (objectstack#46472). */
+    balanceDrillTotals?: Array<Array<Record<string, DatasetBalanceRanges>>>;
     drillScopes?: unknown;
     totals?: DatasetResultTotals[];
     error?: string;
@@ -921,6 +926,7 @@ function useDatasetRows(
             drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined,
             drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined,
             balanceDrillRanges: Array.isArray(res?.balanceDrillRanges) ? res.balanceDrillRanges : undefined,
+            balanceDrillTotals: Array.isArray(res?.balanceDrillTotals) ? res.balanceDrillTotals : undefined,
             drillScopes: res?.drillScopes,
             totals: Array.isArray(res?.totals) ? res.totals : undefined,
             signature,
@@ -1086,12 +1092,11 @@ function emitBucketDrill({
   rowRanges: periodRanges,
   scope,
   runtimeFilter: reportFilter,
-  measures,
-  index,
+  balance,
   dataSource,
   onDrill,
 }: {
-  state: { object?: string; dimensionFields?: Record<string, string>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>> };
+  state: { object?: string; dimensionFields?: Record<string, string> };
   dataset: string;
   groupKey: Record<string, unknown>;
   drillDims: string[];
@@ -1099,15 +1104,13 @@ function emitBucketDrill({
   rowRanges: Record<string, DatasetDrillRange> | undefined;
   scope: MeasureDrillScope;
   runtimeFilter: Record<string, unknown> | undefined;
-  /** The measures the click stands for, on row `index` of the answer. */
-  measures: readonly string[];
-  index: number;
+  /** What {@link sharedBalanceRanges} answers for the clicked measures on the clicked line. */
+  balance: DatasetBalanceRanges | null | undefined;
   dataSource: unknown;
   onDrill: (args: DatasetDrillArgs) => void;
 }): void {
   // objectstack#46444 — a balance reads past the start of the report's period,
   // so it lists by its own range in place of the period, wherever that is stated.
-  const balance = sharedBalanceRanges(state.balanceDrillRanges, index, measures);
   if (balance === undefined) return;
   const period = balanceDrillPeriod(balance, periodRanges, reportFilter);
   const rowRanges = period.ranges;
@@ -1265,6 +1268,46 @@ function NoRows() {
 
 const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
 
+/** The lines a long table draws first: more than a tall screen shows of it. */
+const FIRST_LINES = 100;
+
+/**
+ * Whether every line of an answer is to be drawn (objectstack#46776). A table
+ * of 10,000 lines takes the browser more than a second to lay out, and until
+ * then the page shows none of them. So a long answer is first drawn up to
+ * {@link FIRST_LINES}, and the other lines follow once those are on the screen.
+ * All of them end up in the page: scrolling, the browser's own search and the
+ * printed page need nothing of their own. A print asked for in between draws
+ * the rest first. A table once drawn whole stays so, also when its rows are
+ * read again in place after a record changed: whoever stands at line 5,000
+ * keeps the place. Another selection has no rows while it loads, and starts
+ * with its first lines again.
+ */
+function useFirstLinesThenRest(answer: readonly Row[]): boolean {
+  const long = answer.length > FIRST_LINES;
+  const [whole, setWhole] = React.useState(false);
+  React.useEffect(() => {
+    if (!long) {
+      setWhole(false);
+      return undefined;
+    }
+    if (whole) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The frame that shows the first lines, then a turn of its own.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => React.startTransition(() => setWhole(true)));
+    });
+    const print = () => flushSync(() => setWhole(true));
+    window.addEventListener('beforeprint', print);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener('beforeprint', print);
+    };
+  }, [long, whole]);
+  return !long || whole;
+}
+
 /**
  * One dataset-bound table: fetch via `queryDataset`, render `rows` + `values`.
  *
@@ -1349,6 +1392,8 @@ function DatasetReportTable({
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
   // objectstack#44687 — on a phone the same rows are drawn as lines.
   const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
+  // objectstack#46776 — a long table draws its first lines, then the others.
+  const complete = useFirstLinesThenRest(state.rows);
 
   if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1364,27 +1409,35 @@ function DatasetReportTable({
   // A line holds every measure, so the LINE drills only when they all share
   // one scope; otherwise each measure CELL that has an entry drills on its own
   // and the line itself does not. One list also takes one period: an opening
-  // beside a closing balance has two (objectstack#46444). An answer with no `object` (an older server)
+  // beside a closing balance has two (objectstack#46444). Judged per line: in a
+  // balance by month each line has a range of its own, a subtotal that of the
+  // total it shows (objectstack#46472). An answer with no `object` (an older server)
   // keeps the host's own fallback drill, unchanged.
   const scopeFor = (measures: readonly string[]): MeasureDrillScope | undefined =>
     state.object ? sharedMeasureDrillScope(state.drillScopes, measures) : {};
-  const lineDrills = canDrill && scopeFor(values) !== undefined
-    && sharedBalanceRanges(state.balanceDrillRanges, 0, values) !== undefined;
-  const cellDrills = (measure: string) =>
-    canDrill && !lineDrills && !!state.object && measureDrillScope(state.drillScopes, measure) !== undefined;
+  const balanceOf = (line: SummaryLine, measures: readonly string[]): DatasetBalanceRanges | null | undefined => {
+    const total = line.kind === 'subtotal' ? subtotalOf(line.level, line.index) : undefined;
+    const own = sharedBalanceRanges(state.balanceDrillRanges, line.index, measures);
+    // A balance of the rows that the total states no range for opens nothing.
+    return total && totalRanges && own !== null
+      ? sharedBalanceRanges([totalRanges.get(total) ?? {}], 0, measures) ?? undefined
+      : own;
+  };
+  const lineDrills = (line: SummaryLine) =>
+    canDrill && scopeFor(values) !== undefined && balanceOf(line, values) !== undefined;
+  const cellDrills = (line: SummaryLine, measure: string) =>
+    canDrill && !lineDrills(line) && !!state.object && measureDrillScope(state.drillScopes, measure) !== undefined
+    && balanceOf(line, [measure]) !== undefined;
   // Dims the server can map to object fields → raw-value (drill-correct) filter.
   const drillDimsAll = state.dimensionFields ? rows.filter((d) => d in state.dimensionFields!) : [];
   // `dims` is the grouping the clicked line stands for: every `rows` dimension
   // for a data row, the prefix for a subtotal row, whose drill scopes by the
   // prefix values alone (read off the group's first row, which carries them)
   // and by the span of its `members`' ranges (`spanDrillRanges`).
-  const drill = (
-    row: Row,
-    index: number,
-    dims: readonly string[] = rows,
-    members?: readonly number[],
-    measures: readonly string[] = values,
-  ) => {
+  const drill = (line: SummaryLine, measures: readonly string[] = values) => {
+    const { index } = line;
+    const row = state.rows[index];
+    const [dims, members] = line.kind === 'subtotal' ? [subtotalPrefixes[line.level], line.members] : [rows, undefined];
     const scope = scopeFor(measures);
     if (scope === undefined) return;
     const groupKey: Record<string, unknown> = {};
@@ -1400,7 +1453,7 @@ function DatasetReportTable({
     const rowRanges = members
       ? spanDrillRanges(members.map((i) => state.drillRanges?.[i]))
       : state.drillRanges?.[index];
-    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, measures, index, dataSource, onDrill: onDrill! });
+    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, balance: balanceOf(line, measures), dataSource, onDrill: onDrill! });
   };
 
   // objectui#7534 — resolve a BUILT-IN default measure's caption through the
@@ -1445,7 +1498,8 @@ function DatasetReportTable({
       (i, dim) => buckets.rows[i][dim],
     ) ?? displayRows.map((_, i) => i);
   // Server-supplied grand total (`dimensions: []`); absent → no totals row.
-  const grandTotal = withTotals
+  // It comes with the last lines, so it never stands under some of them.
+  const grandTotal = withTotals && complete
     ? state.totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows?.[0]
     : undefined;
   const totalText = tt('report.total', 'Total');
@@ -1462,11 +1516,17 @@ function DatasetReportTable({
   // The grouped face only when EVERY prefix grouping was answered; otherwise
   // (an older server) the plain table, the matrix's degrade rule.
   const grouped = subtotalPrefixes.length > 0 && subtotalMaps.every((m) => m !== null);
-  const lines: SummaryLine[] = grouped
+  const allLines: SummaryLine[] = grouped
     ? nestSummaryLines(layout, buckets.rows, rows)
     : layout.map((index) => ({ kind: 'detail' as const, index }));
+  const lines = complete ? allLines : allLines.slice(0, FIRST_LINES);
   const subtotalOf = (level: number, index: number): Row | undefined =>
     subtotalMaps[level]?.get(bucketId(subtotalPrefixes[level], buckets.rows[index]));
+  // [objectstack#46472] The balance ranges of each total, by the row `subtotalOf`
+  // gives; none when the answer states none for totals (an older server).
+  const totalRanges = state.balanceDrillTotals && new Map(
+    displayTotals?.flatMap((t, at) => t.rows.map((row, j) => [row, state.balanceDrillTotals![at]?.[j] ?? {}] as const)),
+  );
   const subtotalText = tt('report.subtotal', 'Subtotal');
   // A grouped detail row leaves its outer dimensions blank: the group header
   // above it names them once.
@@ -1506,8 +1566,8 @@ function DatasetReportTable({
   };
   const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
-      <PublishReportTableSnapshot snapshot={snapshot} />
-      <table className="w-full text-xs">
+      {complete && <PublishReportTableSnapshot snapshot={snapshot} />}
+      <table className="w-full text-xs" aria-busy={!complete || undefined}>
         <thead className="bg-muted/40">
           <tr>
             {columns.map((c) => (
@@ -1536,11 +1596,11 @@ function DatasetReportTable({
               return (
                 <tr
                   key={`s-${line.level}-${i}`}
-                  className={`border-t bg-muted/20 font-medium${lineDrills ? ` ${DRILL_CLASS}` : ''}`}
+                  className={`border-t bg-muted/20 font-medium${lineDrills(line) ? ` ${DRILL_CLASS}` : ''}`}
                   data-testid="dataset-report-subtotal-row"
                   // The subtotal stands for its prefix grouping, so its drill
                   // scopes by the prefix alone, over the whole group.
-                  onClick={lineDrills ? () => drill(state.rows[i], i, prefix, line.members) : undefined}
+                  onClick={lineDrills(line) ? () => drill(line) : undefined}
                 >
                   {line.level > 0 && <td colSpan={line.level} />}
                   <td colSpan={rows.length - line.level} className="px-2 py-1 whitespace-nowrap">
@@ -1549,9 +1609,9 @@ function DatasetReportTable({
                   {values.map((measure) => (
                     <td
                       key={measure}
-                      className={`px-2 py-1 tabular-nums whitespace-nowrap${cellDrills(measure) ? ` ${DRILL_CLASS}` : ''}`}
-                      data-testid={cellDrills(measure) ? 'dataset-drill-cell' : undefined}
-                      onClick={cellDrills(measure) ? () => drill(state.rows[i], i, prefix, line.members, [measure]) : undefined}
+                      className={`px-2 py-1 tabular-nums whitespace-nowrap${cellDrills(line, measure) ? ` ${DRILL_CLASS}` : ''}`}
+                      data-testid={cellDrills(line, measure) ? 'dataset-drill-cell' : undefined}
+                      onClick={cellDrills(line, measure) ? () => drill(line, [measure]) : undefined}
                     >
                       <TotalText reason={totalNotAdded(state.totals, prefix, measure)}>{fmt(measure, total?.[measure])}</TotalText>
                     </td>
@@ -1562,17 +1622,17 @@ function DatasetReportTable({
             return (
               <tr
                 key={i}
-                className={`border-t${lineDrills ? ` ${DRILL_CLASS}` : ''}`}
-                data-testid={lineDrills ? 'dataset-drill-row' : undefined}
+                className={`border-t${lineDrills(line) ? ` ${DRILL_CLASS}` : ''}`}
+                data-testid={lineDrills(line) ? 'dataset-drill-row' : undefined}
                 // The drill payload is built from the row AS THE SERVER SENT IT
                 // (`state.rows[i]`), never from the displayed one: `groupKey` and
                 // `objectFilter` are identity keys the host filters records with,
                 // and translating those would address nothing (objectui#4263 /
                 // #4273's convention, restated for #4330).
-                onClick={lineDrills ? () => drill(state.rows[i], i) : undefined}
+                onClick={lineDrills(line) ? () => drill(line) : undefined}
               >
                 {columns.map((c) => {
-                  const cellDrill = values.includes(c) && cellDrills(c);
+                  const cellDrill = values.includes(c) && cellDrills(line, c);
                   return (
                     <td
                       key={c}
@@ -1580,7 +1640,7 @@ function DatasetReportTable({
                       data-testid={cellDrill ? 'dataset-drill-cell' : undefined}
                       // objectstack-ai/objectstack#30615 — the cell stands for
                       // ITS measure, so its list is that measure's records.
-                      onClick={cellDrill ? () => drill(state.rows[i], i, rows, undefined, [c]) : undefined}
+                      onClick={cellDrill ? () => drill(line, [c]) : undefined}
                     >
                       {values.includes(c) ? fmt(c, displayRows[i][c], state.rows[i]) : detailDimension(c, i)}
                     </td>
@@ -1614,12 +1674,11 @@ function DatasetReportTable({
   const phoneDrill = (at: number, m?: number) => {
     const line = lines[at];
     const measure = m === undefined ? undefined : values[m];
-    if (line.kind === 'header' || !(measure === undefined ? lineDrills : cellDrills(measure))) return undefined;
-    const [dims, members] = line.kind === 'subtotal' ? [subtotalPrefixes[line.level], line.members] : [rows, undefined];
-    return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
+    if (line.kind === 'header' || !(measure === undefined ? lineDrills(line) : cellDrills(line, measure))) return undefined;
+    return () => drill(line, measure === undefined ? values : [measure]);
   };
   return (
-    <ReportPhoneFrame table={table}>
+    <ReportPhoneFrame table={complete ? table : null}>
       <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
     </ReportPhoneFrame>
   );
@@ -2302,8 +2361,7 @@ function DatasetReportChart({
         rowRanges: state.drillRanges?.[index],
         scope: markScope,
         runtimeFilter,
-        measures: [yAxis],
-        index,
+        balance: sharedBalanceRanges(state.balanceDrillRanges, index, [yAxis]),
         dataSource,
         onDrill,
       });
@@ -2853,8 +2911,7 @@ function DatasetMatrixTable({
       rowRanges: state.drillRanges?.[index],
       scope,
       runtimeFilter,
-      measures: [measure],
-      index,
+      balance: sharedBalanceRanges(state.balanceDrillRanges, index, [measure]),
       dataSource,
       onDrill: onDrill!,
     });

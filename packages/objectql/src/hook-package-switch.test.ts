@@ -331,3 +331,176 @@ describe('an increment is refused when a hook moved its row, whenever the packag
     expect([row.qty, marks], 'off, so not run').toEqual([4, [MODULE]]);
   });
 });
+
+/**
+ * [#47013] The write door asks about the hooks too: it opens a transaction for a
+ * metadata hook that needs one, and a database without transactions (a
+ * standalone MongoDB server) refuses that write. With the package switched off a
+ * write answers as it does without the package's hooks. The real driver's
+ * refusal is in `mongodb-standalone-unit.test.ts` (`@objectstack/driver-mongodb`).
+ */
+describe('the write door opens no transaction for the hooks of a switched-off package', () => {
+  let rows: Record<string, Record<string, unknown>>;
+  /** The transactions opened, by how each ended. */
+  let units: string[];
+  const boot = async (transactions = true) => {
+    rows = { a1: { id: 'a1', title: 'seed' } };
+    units = [];
+    engine.registerDriver({
+      name: 'units', version: '0.0.0', supports: {}, connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true,
+      ...(transactions ? {
+        beginTransaction: async () => ({ undo: structuredClone(rows), at: units.push('open') - 1 }),
+        commit: async (unit: { at: number }) => { units[unit.at] = 'stored'; },
+        rollback: async (unit: { undo: typeof rows; at: number }) => { rows = unit.undo; units[unit.at] = 'undone'; },
+      } : {}),
+      find: async () => Object.values(rows).map((row) => ({ ...row })), findOne: async () => ({ ...rows.a1 }),
+      create: async (_object: string, row: { id?: string }) => ({ ...(rows[row.id ?? 'new'] = { ...row }) }),
+      update: async (_object: string, id: string, data: object) => ({ ...(rows[id] = { ...rows[id], ...data }) }),
+      updateMany: async (_object: string, _ast: unknown, data: object) => { rows.a1 = { ...rows.a1, ...data }; return 1; },
+      delete: async (_object: string, id: string) => { delete rows[id]; return true; },
+    } as never, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'account', fields: { id: { type: 'text', primaryKey: true }, title: { type: 'text' }, unit: { type: 'text' } },
+    } as never, APP);
+  };
+  const bind = (event: string, extra: Partial<Hook> = {}) => engine.bindHooks([hook(MODULE, { events: [event], ...extra } as never)], { packageId: `app:${MODULE}` });
+  /** Its hook refuses the write, which is what the transaction is for. */
+  const refuses = { handler: (async () => { marks.push('refused'); throw new Error('refused by the hook'); }) as never };
+  const outcome = (write: Promise<unknown>) => write.then(() => 'stored', (e: { code?: string; status?: number }) => (e.code ? `${e.code}/${e.status}` : 'refused'));
+  const insert = () => outcome(engine.insert('account', { id: 'a2', title: 'new' }));
+  const update = () => outcome(engine.update('account', { title: 'new' }, { where: { id: 'a1' } } as never));
+  const remove = () => outcome(engine.delete('account', { where: { id: 'a1' } } as never));
+  const EVENTS = [
+    ['beforeInsert', insert], ['afterInsert', insert], ['beforeUpdate', update], ['afterUpdate', update], ['beforeDelete', remove], ['afterDelete', remove],
+  ] as const;
+  /** Switched on once the door has answered: the middleware chain runs after it. */
+  const switchOnDuringTheWrite = () => engine.registerMiddleware(async (_ctx, next) => { engine.registry.enablePackage(MODULE); await next(); });
+
+  it.each(EVENTS)('a %s hook: one transaction while its package is on, none while it is off, one again after the enable', async (event, write) => {
+    await boot();
+    bind(event);
+    await write();
+    expect(units, 'on').toEqual(['stored']);
+    engine.registry.disablePackage(MODULE);
+    await boot();
+    expect(await write(), 'off').toBe('stored');
+    expect(units, 'off').toEqual([]);
+    engine.registry.enablePackage(MODULE);
+    await boot();
+    await write();
+    expect(units, 'on again').toEqual(['stored']);
+  });
+
+  it('another package\'s hook, and one with a `condition` whatever its `onError`, still open one', async () => {
+    await boot();
+    bind('beforeUpdate');
+    engine.bindHooks([hook(OTHER, { events: ['afterUpdate'], async: true, onError: 'log', condition: 'record.title == "x"' } as never)], { packageId: `app:${OTHER}` });
+    engine.registry.disablePackage(MODULE);
+    await update();
+    expect(units).toEqual(['stored']);
+    engine.registry.disablePackage(OTHER);
+    await update();
+    expect(units, 'both off').toEqual(['stored']);
+  });
+
+  it.each(EVENTS)('switched on while the write runs, a %s hook starts with the next write, which it can undo', async (event, write) => {
+    await boot();
+    bind(event, refuses);
+    engine.registry.disablePackage(MODULE);
+    switchOnDuringTheWrite();
+    expect(await write(), 'began while the package was off').toBe('stored');
+    expect([marks, units], 'not run without a transaction').toEqual([[], []]);
+    await boot();
+    const before = structuredClone(rows);
+    expect(await write(), 'the next one').toBe('refused');
+    expect([marks, units, rows]).toEqual([['refused'], ['undone'], before]);
+  });
+
+  it('switched on while the write runs: the same for a `batch: true` hook, for a write by predicate and for `updateEach`', async () => {
+    await boot();
+    engine.bindHooks([
+      hook('batch', { name: 'batch', events: ['afterInsert'], batch: true, ...refuses } as never),
+      hook('each', { name: 'each', events: ['beforeUpdate'], ...refuses } as never),
+    ], { packageId: `app:${MODULE}` });
+    engine.registry.disablePackage(MODULE);
+    switchOnDuringTheWrite();
+    expect(await outcome(engine.insert('account', [{ id: 'a2' }, { id: 'a3' }]))).toBe('stored');
+    engine.registry.disablePackage(MODULE);
+    expect(await outcome(engine.update('account', { title: 'new' }, { multi: true, where: { title: 'seed' } } as never))).toBe('stored');
+    expect([marks, units]).toEqual([[], []]);
+    // The call has a transaction whatever the hooks are, so the hook runs in that one.
+    engine.registry.disablePackage(MODULE);
+    expect(await outcome(engine.updateEach('account', [{ where: { id: 'a1' }, data: { title: 'newer' } }] as never))).toBe('refused');
+    expect([marks, units]).toEqual([['refused'], ['undone']]);
+  });
+
+  it('switched on while the write runs, a hook that has all it needs does run', async () => {
+    await boot();
+    bind('beforeUpdate', refuses);
+    engine.registry.disablePackage(MODULE);
+    switchOnDuringTheWrite();
+    expect(await outcome(engine.transaction(async () => { await engine.update('account', { title: 'new' }, { where: { id: 'a1' } } as never); })), 'in the caller\'s transaction').toBe('refused');
+    expect([marks, units, rows.a1!.title]).toEqual([['refused'], ['undone'], 'seed']);
+
+    bind('afterUpdate', { onError: 'log' });
+    engine.registry.disablePackage(MODULE);
+    marks = [];
+    expect(await update(), 'one that cannot undo the write asks for no transaction').toBe('stored');
+    expect(marks).toEqual([MODULE]);
+  });
+
+  it('on a store with no transactions at all, a hook switched on while the write runs runs in it, as any hook there', async () => {
+    await boot(false);
+    bind('beforeUpdate');
+    engine.registry.disablePackage(MODULE);
+    switchOnDuringTheWrite();
+    expect(await update()).toBe('stored');
+    expect(marks).toEqual([MODULE]);
+  });
+
+  it('a caller of `triggerHooks` went through no door: its hooks run as before', async () => {
+    await boot();
+    bind('beforeInsert');
+    expect(await run()).toEqual([MODULE]);
+  });
+
+  describe('a hook registered in code beside it is answered as with no such hook', () => {
+    /** The write beside a packaged `beforeUpdate` hook: switched on, switched off, and never bound. */
+    const beside = async (state: 'on' | 'off' | 'none', register: () => void) => {
+      engine = new ObjectQL({ logger });
+      install(APP, MODULE);
+      await boot();
+      if (state !== 'none') bind('beforeUpdate');
+      if (state === 'off') engine.registry.disablePackage(MODULE);
+      register();
+      return [await update(), units, rows.a1!.title];
+    };
+    const code = (event: string, handler: (ctx: any) => unknown, options: object = {}) =>
+      engine.registerHook(event, (async (ctx: unknown) => { await handler(ctx); }) as never, { object: 'account', packageId: 'code', ...options } as never);
+
+    it('one that asks with `requireTransaction` has its transaction in every state', async () => {
+      for (const state of ['on', 'off', 'none'] as const) {
+        expect(await beside(state, () => code('afterUpdate', () => { throw new Error('refused in code'); }, { requireTransaction: true })), state)
+          .toEqual(['refused', ['undone'], 'seed']);
+      }
+    });
+
+    it('one that asks nothing and refuses after the write: undone only in the transaction the packaged hook had opened', async () => {
+      const refuse = () => code('afterUpdate', () => { throw new Error('refused in code'); });
+      expect(await beside('on', refuse)).toEqual(['refused', ['undone'], 'seed']);
+      expect(await beside('none', refuse)).toEqual(['refused', [], 'new']);
+      expect(await beside('off', refuse)).toEqual(['refused', [], 'new']);
+    });
+
+    it('a `transactionFields` field set late is refused before anything is written, as with no such hook', async () => {
+      const late = () => {
+        code('afterUpdate', () => {}, { requireTransaction: 'savepoint', transactionFields: ['unit'] });
+        code('beforeUpdate', (ctx) => { ctx.input.data.unit = 'late'; });
+      };
+      expect(await beside('on', late)).toEqual(['stored', ['stored'], 'new']);
+      expect(await beside('none', late)).toEqual(['ERR_TRANSACTION_UNSUPPORTED/undefined', [], 'seed']);
+      expect(await beside('off', late)).toEqual(['ERR_TRANSACTION_UNSUPPORTED/undefined', [], 'seed']);
+    });
+  });
+});

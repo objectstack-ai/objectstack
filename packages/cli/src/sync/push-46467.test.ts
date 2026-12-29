@@ -22,15 +22,15 @@ beforeEach(() => {
   state = null;
 });
 
-async function push(folder: FolderFiles, options: { replace?: boolean; allow?: string[] } = {}): Promise<PushOutcome & { lines: string[] }> {
+async function push(folder: FolderFiles, options: { replace?: boolean; allow?: string[] } = {}): Promise<PushOutcome & { lines: string[]; left: string[] }> {
   const source = readPackageSource(reader, ID, folder);
   expect(source.findings).toEqual([]);
   const held = await server.package(ID);
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: options.replace ?? false });
-  const adopted = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
+  const { adopted, left } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
   const outcome = await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, allowDataLoss: new Set(options.allow), record: (next) => { state = next; } });
-  return { ...outcome, lines: plan.lines };
+  return { ...outcome, lines: plan.lines, left };
 }
 
 const stopped = async (run: Promise<unknown>): Promise<readonly string[]> => {
@@ -100,9 +100,13 @@ describe('stops before it writes', () => {
     expect((await push(edited)).lines).toEqual([]);
   });
 
-  it('on a draft of somebody else; a draft equal to the file is taken over', async () => {
+  it('on a draft somebody else made of what it changes or deletes; a draft equal to the file is taken over', async () => {
+    doors.drafts.set('app/leave_app', { body: { ...doors.items.get('app/leave_app')!.body, label: 'Leave desk' }, version: 'd' });
+    expect(await stopped(push(edited))).toEqual(["app 'leave_app'"]);
+    doors.drafts.clear();
     doors.drafts.set('translation/leave_zh_hans', { body: { locale: 'zh-Hans' }, version: 'd' });
-    expect(await stopped(push(edited))).toEqual(["translation 'leave_zh_hans'"]);
+    expect(await stopped(push(folderWith({ 'translations/zh-Hans.translation.ts': null, 'translations/index.ts': 'export {};\n' })))).toEqual(["translation 'leave_zh_hans'"]);
+    expect(doors.writes).toEqual([]);
     doors.drafts.clear();
     doors.drafts.set('app/leave_app', { body: { ...doors.items.get('app/leave_app')!.body, label: 'Time off' }, version: 'd' });
     await push(edited);
@@ -186,29 +190,55 @@ describe('a refusal', () => {
     expect([doors.items.get('app/leave_app')!.body.label, doors.drafts.size]).toEqual(['Time off', 0]);
   });
 
-  it('when somebody saves while it runs, or drafts something, publishes nothing', async () => {
-    const folder = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });
-    for (const other of [
-      () => doors.save('object/leave_type', { ...doors.items.get('object/leave_type')!.body, label: 'Kind' }),
-      () => doors.drafts.set('object/leave_type', { body: {}, version: 'theirs' }),
-    ]) {
-      doors.before = (method, path) => { if (method === 'PUT' && path.endsWith('leave_app')) other(); };
-      const { refused } = await push(folder);
-      expect(refused!.reasons).toMatchObject([{ what: expect.stringContaining("object 'leave_type'") }]);
-      expect([...doors.drafts.keys()].filter((k) => k !== 'object/leave_type')).toEqual([]);
-      expect(doors.items.get('app/leave_app')!.body.label).toBe('Leave');
-      doors.before = () => undefined;
-      doors.drafts.clear();
-      state = { ...state!, items: new Map([...await server.items(ID)]) };
-    }
+  it('when somebody saves another item while it runs, publishes nothing', async () => {
+    doors.before = (method, path) => { if (method === 'PUT' && path.endsWith('leave_app')) doors.save('object/leave_type', { ...doors.items.get('object/leave_type')!.body, label: 'Kind' }); };
+    const { refused } = await push(renamed);
+    expect(refused!.reasons).toMatchObject([{ what: "object 'leave_type'" }]);
+    expect(doors.drafts.size).toBe(0);
+    expect(doors.items.get('app/leave_app')!.body.label).toBe('Leave');
+  });
+
+  it.each([
+    ['saves the item', () => doors.save('app/leave_app', { ...doors.items.get('app/leave_app')!.body, label: 'Desk' }), 'Desk', 0],
+    ['changes the draft', () => doors.drafts.set('app/leave_app', { body: {}, version: 'theirs' }), 'Leave', 1],
+  ])('when somebody %s in the moment before the publish, keeps what they did and asks for a pull', async (_, other, label, drafts) => {
+    const folder = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'"), 'views/leave_request.view.ts': swap("label: 'Approved'", "label: 'Granted'") });
+    doors.before = (method, path) => { if (method === 'POST' && path.endsWith('/publish-drafts')) other(); };
+    const { refused } = await push(folder);
+    // The view is not named: nothing is wrong with it. A draft of somebody else is not this push's to take back.
+    expect(refused).toEqual({ undiscarded: [], reasons: [{ what: "app 'leave_app'", file: 'apps/leave_app.app.ts', message: expect.stringContaining('Pull first'), details: [] }] });
+    expect([doors.items.get('app/leave_app')!.body.label, doors.drafts.size]).toEqual([label, drafts]);
   });
 });
 
 it('is not claimed either when somebody published or discarded the drafts before the publish', async () => {
   await push(folderWith());
-  doors.publishing = () => { doors.drafts.clear(); return { status: 200, body: { data: { success: false, outcome: 'nothing_to_publish', failed: [], published: [] } } }; };
+  doors.before = (method, path) => { if (method === 'POST' && path.endsWith('/publish-drafts')) doors.drafts.clear(); };
   const { refused, unknown } = await push(folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") }));
   expect([refused, unknown!.message]).toEqual([undefined, expect.stringContaining('found no draft')]);
+});
+
+describe('a draft of an item the push does not touch', () => {
+  const renamed = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });
+  const theirs = { body: { name: 'leave_type', label: 'Kind' }, version: 'theirs' };
+  beforeEach(async () => { await push(folderWith()); });
+
+  it.each([
+    ['before it', () => doors.drafts.set('object/leave_type', theirs), ["object 'leave_type'"]],
+    ['while it runs', () => { doors.before = (method) => { if (method === 'PUT') doors.drafts.set('object/leave_type', theirs); }; }, []],
+  ])('made %s, stays a draft and stops nothing', async (_, arrange, left) => {
+    arrange();
+    const outcome = await push(renamed);
+    expect([outcome.refused, outcome.left, outcome.alsoPublished]).toEqual([undefined, left, []]);
+    expect([...doors.drafts]).toEqual([['object/leave_type', theirs]]);
+    expect([doors.items.get('app/leave_app')!.body.label, doors.items.get('object/leave_type')!.body.label]).toEqual(['Time off', 'Leave type']);
+  });
+
+  it('is named when a server that knows no part of a package published it too', async () => {
+    doors.publishesAll = true;
+    doors.drafts.set('object/leave_type', theirs);
+    expect((await push(renamed)).alsoPublished).toEqual(["object 'leave_type'"]);
+  });
 });
 
 it('names only the objects that the server published and did not take into use', async () => {

@@ -120,12 +120,18 @@ const FAR_FUTURE = '2999-12-31';
  *
  * @param form - The date's storage form; `undefined` when it cannot be told
  *   (a related record's date), which only a balance over no period needs no answer to.
+ * @param bucket - [#46472] The days of the bucket the balance was taken in, `end`
+ *   exclusive. The part of the period in it is then the period.
  */
 export function balanceDrillBounds(
-  read: BalanceRead,
+  whole: BalanceRead,
   timezone: string,
   form: DrillBoundForm | undefined,
+  bucket?: { start: string; end: string },
 ): { dated?: true; lt?: string } | undefined {
+  const read: BalanceRead = bucket
+    ? { ...whole, lower: [...whole.lower, { op: '$gte', value: bucket.start }], upper: [...whole.upper, { op: '$lt', value: bucket.end }] }
+    : whole;
   if (read.at === 'start' && read.lower.length === 0) return undefined;
   if (read.lower.length === 0 && read.upper.length === 0) return {};
   if (form === undefined) return undefined;

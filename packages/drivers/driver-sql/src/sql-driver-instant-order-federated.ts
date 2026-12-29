@@ -73,8 +73,9 @@
  * A declared `datetime` whose remote column keeps more than three fractional
  * digits, by one catalog read per remote table and knex client. DDL made on
  * the remote system is not observable here (as with the other catalog primes
- * of these dialects), except where the statement fails on it: see
- * `instantColumnsRetyped`. A table the catalog does not answer for keeps the
+ * of these dialects), except where the statement fails on it (see
+ * `instantColumnsRetyped`) and before a value is refused for a uuid column of
+ * SQL Server ({@link federatedColumnTypes}, `maxAge`). A table the catalog does not answer for keeps the
  * stored order, and the next read asks again.
  */
 
@@ -137,10 +138,16 @@ type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schem
 export interface FederatedColumnType {
   readonly name: string;
   readonly digits: number;
+  /** [#46598] The digits a number keeps in all; `undefined` when the catalog states none. */
+  readonly precision?: number;
+  /** [#46598] The bytes a text or a binary column holds; `undefined` for another type, and for one with no limit of its own. */
+  readonly bytes?: number;
 }
 
 /** What one catalog read of a remote table says: every column's type, and those finer than the presented millisecond. */
 interface TableReading {
+  /** [#46598] When the catalog was last asked for it, in milliseconds. */
+  askedAt: number;
   readonly types: ReadonlyMap<string, FederatedColumnType>;
   readonly instants: ReadonlyMap<string, FederatedInstant>;
 }
@@ -170,19 +177,36 @@ export async function federatedInstants(
   return (await tableReading(table, dialect, options))?.instants ?? new Map();
 }
 
-/** [#43021] The type of every column of `table`, from the same catalog read; none when the catalog does not answer. */
+/**
+ * [#43021] The type of every column of `table`, from the same catalog read; none
+ * when the catalog does not answer. [#46598] A reading that is `maxAge`
+ * milliseconds old, or older, is made again first; it is replaced only when the
+ * catalog answers, so a statement that is on its way keeps the one it read.
+ */
 export async function federatedColumnTypes(
   table: Knex.QueryBuilder,
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
+  maxAge?: number,
 ): Promise<ReadonlyMap<string, FederatedColumnType>> {
-  return (await tableReading(table, dialect, options))?.types ?? new Map();
+  return (await tableReading(table, dialect, options, maxAge))?.types ?? new Map();
+}
+
+/**
+ * [#46598] What {@link federatedColumnTypes} last answered for `table`, without
+ * a catalog read: a write that SQL Server refused has ended its transaction, so
+ * nothing can be asked there any more. None when the types were never read.
+ */
+export function heldColumnTypes(table: Knex.QueryBuilder): ReadonlyMap<string, FederatedColumnType> | undefined {
+  const address = addressOf(table);
+  return address === undefined ? undefined : readingsByClient.get(table.client)?.get(address.key)?.types;
 }
 
 async function tableReading(
   table: Knex.QueryBuilder,
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
+  maxAge = Infinity,
 ): Promise<TableReading | undefined> {
   const address = addressOf(table);
   if (address === undefined) return undefined;
@@ -190,26 +214,36 @@ async function tableReading(
   let known = readingsByClient.get(client);
   if (known === undefined) readingsByClient.set(client, (known = new Map()));
   const cached = known.get(address.key);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    if (Date.now() - cached.askedAt < maxAge) return cached;
+    // Set before the question, so a catalog that does not answer is not asked by every caller.
+    cached.askedAt = Date.now();
+  }
   try {
     const columns = dialect === 'mssql' ? mssqlColumnsRead(table) : oracleColumnsRead(client, address.table, address.schema);
     if (options?.transaction) columns.transacting(options.transaction as Knex.Transaction);
     const rows = (await columns) as unknown as RemoteColumn[];
-    if (!Array.isArray(rows) || rows.length === 0) return undefined;
+    if (!Array.isArray(rows) || rows.length === 0) return cached;
     const types = new Map<string, FederatedColumnType>();
     const instants = new Map<string, FederatedInstant>();
     for (const row of rows) {
-      types.set(row.column_name, { name: row.type_name, digits: Number(row.digits) });
+      types.set(row.column_name, {
+        name: row.type_name,
+        digits: Number(row.digits),
+        ...(row.total_digits == null || Number(row.total_digits) === 0 ? {} : { precision: Number(row.total_digits) }),
+        ...(row.byte_length == null || Number(row.byte_length) <= 0 ? {} : { bytes: Number(row.byte_length) }),
+      });
       const instant = dialect === 'mssql' ? mssqlColumnInstant(row) : oracleColumnInstant(row);
       if (instant !== undefined) instants.set(row.column_name, instant);
     }
-    const reading = { types, instants };
+    const reading = { askedAt: Date.now(), types, instants };
     known.set(address.key, reading);
     return reading;
   } catch {
     // A catalog that cannot be read records nothing: this read keeps the
-    // stored order it always had, and the next one asks again.
-    return undefined;
+    // stored order it always had, and the next one asks again. A reading that
+    // was to be made again stays.
+    return cached;
   }
 }
 
@@ -223,6 +257,9 @@ interface RemoteColumn {
   column_name: string;
   type_name: string;
   digits: number | null;
+  /** Absent where a stand-in catalog states neither. */
+  total_digits?: number | null;
+  byte_length?: number | null;
 }
 
 /**
@@ -232,7 +269,8 @@ interface RemoteColumn {
 function mssqlColumnsRead(table: Knex.QueryBuilder): Knex.Raw {
   const { sql } = table.clone().select('*').toSQL();
   return table.client.raw(
-    `select r.name as column_name, type_name(r.system_type_id) as type_name, r.scale as digits
+    `select r.name as column_name, type_name(r.system_type_id) as type_name, r.scale as digits,
+            r.precision as total_digits, r.max_length as byte_length
        from sys.dm_exec_describe_first_result_set(?, null, 0) r where r.name is not null`,
     [sql],
   );
@@ -261,8 +299,9 @@ function oracleColumnsRead(client: Knex.Client, remoteTable: string, remoteSchem
               from all_synonyms s join named n on s.synonym_name = n.name and s.owner in (n.owner, 'PUBLIC')
              where s.db_link is null
           )
-     select column_name as "column_name", data_type as "type_name", data_scale as "digits" from (
-       select c.column_name, c.data_type, c.data_scale, t.preference, min(t.preference) over () as best
+     select column_name as "column_name", data_type as "type_name", data_scale as "digits",
+            data_precision as "total_digits", data_length as "byte_length" from (
+       select c.column_name, c.data_type, c.data_scale, c.data_precision, c.data_length, t.preference, min(t.preference) over () as best
          from all_tab_columns c join target t on c.owner = t.owner and c.table_name = t.name
      ) where preference = best`,
     [owner, table],

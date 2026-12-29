@@ -69,6 +69,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touches
 import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
+import { currencyDigitsOver, roundingOf } from './stored-currency-rounding.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -718,6 +719,8 @@ export class UpdateFacet {
          data: hookContext.input.data as Record<string, unknown>, supplied: opCtx.data as Record<string, unknown>,
          storedRows: isByIdWrite ? async () => [priorRecord] : () => readPriorRows(),
        });
+       // [#46822] The organizations' currency and time zone, one settings read for the passes before and after the hooks.
+       const { homeCurrency, timezone } = this.homeAmountServing(opCtx.context);
        const storedExpressionServing: StoredExpressionServing = {
          permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
          onFault: this.formulaFaultSink(object),
@@ -727,6 +730,8 @@ export class UpdateFacet {
          },
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
+         // [#46822] Before the hooks. The passes after them read a parent again (`storedServing`): a hook may have written it.
+         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
@@ -1134,7 +1139,7 @@ export class UpdateFacet {
            // `strictReadonlyWrites`, refusing it as they always have.
            if (storedExpressionPlan.length > 0 && opCtx.data && typeof opCtx.data === 'object') {
                const raw = opCtx.data as Record<string, unknown>;
-               const [computed] = await computeStoredExpressions(storedExpressionPlan, [{ ...priorRecord, ...raw }], opCtx.context, storedExpressionServing);
+               const [computed] = await computeStoredExpressions(storedExpressionPlan, [{ ...priorRecord, ...raw }], opCtx.context, storedExpressionServing, [priorRecord]);
                for (const name of Object.keys(readonlyHiddenFromHooks ?? {})) delete computed[name];
                applyStoredExpressionsToPatch(raw, computed, priorRecord);
            }
@@ -1873,11 +1878,11 @@ export class UpdateFacet {
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
                  || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
-               // Both strips are done: wrap and judge what is left. [#46080] A field
-               // that reads a home amount or a base quantity holds its value over
-               // the last save here, so it is judged once it is computed (below).
-               const computedLater = new Set(steps.rounds.flatMap((round) => round.expressions.map((entry) => entry.name)));
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedLater.size > 0 ? (name) => !computedLater.has(name) : undefined);
+               // Both strips are done: wrap and judge what is left. [#46080][#46864]
+               // Not a stored computed field: it holds the value from before the
+               // hooks, the strips and the conversions, so the one stored is judged (below).
+               const computedNames = new Set(storedExpressionPlan.map((entry) => entry.name));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedNames.size > 0 ? (name) => !computedNames.has(name) : undefined);
                // [#44638] From here to the statement, one step over `priorRecord`
                // and the options the statement rides: a write that stores a
                // computed value runs it on a row read again under a lock, in a
@@ -1927,9 +1932,13 @@ export class UpdateFacet {
                // throw of the computation is (`computed-write-steps.ts`).
                const converted: Record<string, unknown> = {};
                let homeServing: HomeAmountServing | undefined;
+               const storedServing: StoredExpressionServing = {
+                 ...storedExpressionServing,
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+               };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    if (homeAmounts.length > 0) {
-                       homeServing ??= this.homeAmountServing(opCtx.context);
+                       homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone };
                        Object.assign(converted, await this.projectHomeAmountsOntoPatch(
                          object, homeAmounts, priorRecord, hookContext.input.data as Record<string, unknown>, opCtx.context, hookContext.input.id, homeServing,
                        ));
@@ -1947,7 +1956,7 @@ export class UpdateFacet {
                const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
                    if (plan.length === 0) return;
                    const patch = hookContext.input.data as Record<string, unknown>;
-                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedExpressionServing);
+                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedServing, [priorRecord]);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, [computed!]));
                    applyStoredExpressionsToPatch(patch, computed!, priorRecord);
                };
@@ -1958,8 +1967,14 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
-               // [#46080] The judgement put off above, on the value stored and still ahead of the strict verdict.
-               if (computedLater.size > 0) judgeValues(hookContext.input.data as Record<string, unknown>, (name) => computedLater.has(name));
+               // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
+               // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
+               // holds the value already, unless the caller sent one.
+               if (computedNames.size > 0) {
+                 const stored = hookContext.input.data as Record<string, unknown>;
+                 judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+               }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
@@ -1988,7 +2003,7 @@ export class UpdateFacet {
                  const currencyPayload = hookContext.input.data as Record<string, unknown>;
                  const currencyImage = { ...(priorRecord ?? {}), ...currencyPayload };
                  const followCodes = touchesRecordCurrency(currencyFields, currencyPayload)
-                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], this.homeAmountServing(opCtx.context).parentRows)
+                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }).parentRows)
                    : undefined;
                  assertRecordCurrencyCodes(
                    object, currencyFields, followCodes ? followCodes(currencyImage) : currencyImage,
@@ -2484,12 +2499,16 @@ export class UpdateFacet {
                // the matched rows would come out different.
                const matchedRows = async () => ((await readPriorRows()) ?? []).filter((row) => row != null && typeof row === 'object');
                let homeServing: HomeAmountServing | undefined;
+               const storedServing: StoredExpressionServing = {
+                 ...storedExpressionServing,
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+               };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    const homePatch = hookContext.input.data as Record<string, unknown>;
                    const touched = homeAmountsTouched(homeAmounts, homePatch);
                    if (touched.length > 0) {
                        const matched = await matchedRows();
-                       const serving = homeServing ??= this.homeAmountServing(opCtx.context);
+                       const serving = homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone };
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const followCodes = await followParentCurrencyCodes(touched, matched.map((row) => ({ ...row, ...homePatch })), serving.parentRows);
                        const projected: Array<Record<string, unknown>> = [];
@@ -2518,8 +2537,8 @@ export class UpdateFacet {
                    if (plan.length === 0) return;
                    const matched = await matchedRows();
                    const patch = hookContext.input.data as Record<string, unknown>;
-                   const before = await computeStoredExpressions(plan, matched, opCtx.context, storedExpressionServing);
-                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedExpressionServing);
+                   const before = await computeStoredExpressions(plan, matched, opCtx.context, storedServing);
+                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedServing);
                    const settled = settleBulkStoredExpressions(plan, patch, before, after, object);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, matched.map((row) => ({ ...row, ...settled }))));
                    hookContext.input.data = settled as any;
@@ -2535,7 +2554,7 @@ export class UpdateFacet {
                // computed field is on the payload only when this update moves it on a
                // matched row (`settleBulkStoredExpressions`), so a row that already
                // breaks a limit stays open to an update that leaves the field alone.
-               // On a copy in the stored list form: by id the wrap runs on it too.
+               // On a copy in the stored list form, as on the by-id branch.
                if (computedNames.size > 0) judgeValues(inStoredMultiValueShape(hookContext.input.data as Record<string, unknown>), (name) => computedNames.has(name));
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
@@ -2558,7 +2577,7 @@ export class UpdateFacet {
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const images = ((await readPriorRows()) ?? []).map((row) => ({ row, image: { ...row, ...currencyPayload } }));
                        const followCodes = await followParentCurrencyCodes(
-                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), this.homeAmountServing(opCtx.context).parentRows,
+                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }).parentRows,
                        );
                        for (const { row, image } of images) {
                            assertRecordCurrencyCodes(object, currencyFields, followCodes(image), 'update', currencyPayload, row?.id, updateMsgCtx, parentCodeFieldServingOf(this._registry));
@@ -3173,6 +3192,7 @@ export async function loadSummaryFoldDependents(
     storedLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     formulaLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     calendars: Awaited<ReturnType<typeof formulaWorkCalendarsFor>>;
+    currencyDigits: Awaited<ReturnType<typeof currencyDigitsOver>>;
   }>();
   // [#44419] The recompute writes a parent that names a day as a system write,
   // on the organization's day; the values judged here name the same one.
@@ -3181,6 +3201,8 @@ export async function loadSummaryFoldDependents(
     ? await withContextTimezone(host.facade, asSystem)
     : asSystem;
   const systemResolution = host.permissionResolution(systemCtx);
+  // [#46822] The recompute's write rounds a computed amount to its currency; the value judged here is that one.
+  const home = host.facade.homeAmountReadsFor(systemCtx);
   for (const [object, { fields, parentIds }] of folded) {
     const schema = host.getSchema(object) as any;
     if (!schema) continue;
@@ -3210,6 +3232,7 @@ export async function loadSummaryFoldDependents(
       storedLabels: declaredOptionLabels(schema, storedPlan),
       formulaLabels: host.formulaOptionLabels(schema, formulaPlan, systemCtx),
       calendars: await formulaWorkCalendarsFor(host.facade, plan, storedRows, systemCtx),
+      currencyDigits: await currencyDigitsOver(storedPlan, storedRows, home.serving, home.organizationOf),
     });
   }
   type Served = NonNullable<ReturnType<typeof served.get>>;
@@ -3219,7 +3242,7 @@ export async function loadSummaryFoldDependents(
     for (const name of entry.formulaFields) delete scratch[name];
     // Twice, as the write computes them: before its hooks, then over the row with the moved values.
     for (let pass = 0; pass < 2 && entry.storedPlan.length > 0; pass += 1) {
-      applyFormulaPlan(entry.storedPlan, [scratch], systemCtx, entry.permissions, undefined, entry.related, entry.storedLabels, entry.calendars);
+      applyFormulaPlan(entry.storedPlan, [scratch], systemCtx, entry.permissions, undefined, entry.related, entry.storedLabels, entry.calendars, roundingOf(entry.currencyDigits));
     }
     return scratch;
   };
