@@ -24,6 +24,16 @@ import { ObjectKernel } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createArtifactBootMigrationGatePlugin } from './artifact-boot-migration.js';
 import type { SqlDriverLike } from './schema-migrate.js';
+// Paid at collection, not inside a clocked case: what the modules behind the gate import on demand.
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const T = 'os46946_gate';
 const objectOf = (indexes: Array<{ fields: string[] }>) => ({
