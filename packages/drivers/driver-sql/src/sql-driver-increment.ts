@@ -54,6 +54,7 @@ import type { Knex } from 'knex';
 import type { AggregationHost } from './sql-driver-aggregation.js';
 import type { BulkOperationsHost } from './sql-driver-bulk-operations.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import { quoteSqliteIdentifier } from './sql-driver-schema-sync.js';
@@ -255,7 +256,7 @@ export async function incrementById(
     // One definition of the statement, for the speculative stamp and its retry.
     const issue = async (payload: Record<string, any>, issueOptions?: DriverOptions): Promise<number> => {
       const builder = address(issueOptions);
-      if (change.where) filter.applyFilters(builder, change.where, issueOptions);
+      if (change.where) filter.applyFilters(builder, change.where, forRecords(issueOptions));
       const values: Record<string, any> = { ...payload };
       const amounts: Record<string, any> = { ...payload };
       for (const { column, by, min, max, sql, bindings } of sums) {

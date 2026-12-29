@@ -24,6 +24,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+  SystemWriteOrganizationRequiredError,
   assertEngineDeleteDispatch,
   assertEngineFindOnePredicate,
   assertEngineUpdateDispatch,
@@ -71,12 +72,31 @@ function createRecordingEngine() {
   return engine;
 }
 
+/**
+ * What the real engine does with an insert that carries no organization under
+ * a walled posture: it throws and stores nothing (ADR-0131 D9).
+ */
+function refuseWithoutOrganization(engine: any) {
+  const insert = engine.insert;
+  engine.insert = async (object: string, data: any, options?: any) => {
+    if (!options?.context?.tenantId) {
+      throw new SystemWriteOrganizationRequiredError(object, 'isolated', 'walled-posture');
+    }
+    return insert(object, data, options);
+  };
+  return engine;
+}
+
 const fileRec = (id: string) => ({
   id,
   key: `user/${id}.txt`,
   name: `${id}.txt`,
   status: 'pending' as const,
 });
+
+const NO_ACTIVE_ORGANIZATION =
+  "[Security] Access denied: 'sys_file' is scoped to an organization, and this session has no active organization — " +
+  'so this insert has no organization to place the record in. Join or select an active organization and retry.';
 
 // ---------------------------------------------------------------------------
 // 1. The store — the missing channel
@@ -266,12 +286,17 @@ describe('storage upload routes: a file created with a session lands with that o
     }
   });
 
-  it('a session with no active organization stamps nothing — ⛔ no guess is substituted', async () => {
+  it.each([
+    { label: 'the engine refuses it: the record door\'s 403', fail: undefined, status: 403, code: 'PERMISSION_DENIED', message: NO_ACTIVE_ORGANIZATION },
+    { label: 'an engine outage stays a 500', fail: new Error('ECONNREFUSED'), status: 500, code: 'INTERNAL', message: 'Internal error' },
+  ])('a session with no active organization stamps nothing — $label', async ({ fail, status, code, message }) => {
     const rootDir = join(tmpdir(), `os-12745-noorg-${Math.random().toString(36).slice(2)}`);
     await fs.mkdir(rootDir, { recursive: true });
     try {
       const adapter = new LocalStorageAdapter({ rootDir, signingSecret: 'test-secret' });
-      const engine = createRecordingEngine();
+      const engine = refuseWithoutOrganization(createRecordingEngine());
+      if (fail) engine.insert = async () => { throw fail; };
+      const faults = vi.spyOn(console, 'error').mockImplementation(() => {});
       const store = new StorageMetadataStore(engine);
       const httpServer = createMockHttpServer();
       registerStorageRoutes(httpServer as any, adapter, store, {
@@ -286,10 +311,12 @@ describe('storage upload routes: a file created with a session lands with that o
         res,
       );
 
-      expect(res._status).toBe(200);
-      // Such a row is precisely what the backfill reports rather than repairs.
-      // [#21908] The opt-in rides alone: no organization is substituted.
-      expect(engine._inserts[0].options).toEqual({ context: { isSystem: true } });
+      // [#46591] The caller's own state is a refusal; only an outage is a fault.
+      expect(res._status).toBe(status);
+      expect(res._json.error).toMatchObject({ code, message });
+      expect(engine._inserts).toEqual([]);
+      expect(faults.mock.calls.length > 0).toBe(status === 500);
+      faults.mockRestore();
     } finally {
       await fs.rm(rootDir, { recursive: true, force: true });
     }

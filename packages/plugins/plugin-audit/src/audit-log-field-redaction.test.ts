@@ -226,6 +226,36 @@ describe('[#21155] sys_audit_log before/after snapshots are served through the s
     expect(snap(byId(rows, 'deleted'), 'old_value')).toHaveProperty('f_unserved', V.unservedDel);
   });
 
+  // ── the name of a downloaded file ───────────────────────────────────────
+
+  it('[#46318] a download row keeps its file name only for a reader served the field that holds the file', async () => {
+    const stored = async (file_name: string, metadata: unknown, object_name: string | null = ITEM) => String((await engine.insert(
+      LEDGER,
+      { action: 'download', object_name, record_id: ids.live, file_name, metadata: JSON.stringify(metadata), tenant_id: DEFAULT_ORGANIZATION_ID, created_at: new Date().toISOString() },
+      { context: SYS },
+    )).id);
+    const inField = await stored('in-a-field.pdf', { file_id: 'f1', field: 'f_unserved' });
+    const attached = await stored('attached.pdf', { file_id: 'f2' });
+    try {
+      const nameFor = async (context: any, id: string, extra: EngineQueryOptions = {}) => {
+        const rows = await read(context, { where: { action: 'download' }, ...extra });
+        const row = rows.find((r) => r.id === id);
+        expect(row, 'the row itself is served').toBeDefined();
+        return { name: row!.file_name ?? null, columns: Object.keys(row!) };
+      };
+      expect((await nameFor(CONTROL, inField)).name).toBe('in-a-field.pdf');
+      expect((await nameFor(UNSERVED_READER, inField)).name).toBeNull();
+      // An attachment is no field's value: whoever reads the record sees its name.
+      expect((await nameFor(UNSERVED_READER, attached)).name).toBe('attached.pdf');
+      // A projection without `metadata` is judged the same, and gains no column.
+      const projected = await nameFor(UNSERVED_READER, inField, { fields: ['id', 'file_name'] });
+      expect(projected.name).toBeNull();
+      expect(projected.columns).not.toContain('metadata');
+    } finally {
+      for (const id of [inField, attached]) await engine.delete(LEDGER, { where: { id }, context: SYS });
+    }
+  });
+
   // ── a field served masked ───────────────────────────────────────────────
 
   it('masked: no ledger row served to the reader carries the stored value of a field it is served masked', async () => {

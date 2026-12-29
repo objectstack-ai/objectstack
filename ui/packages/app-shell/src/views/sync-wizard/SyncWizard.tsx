@@ -197,7 +197,8 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
     setTable(next); setProposal(null); setError(null);
     try {
       const { draft } = await api<{ draft: ObjectDraftAnswer }>(`/datasources/${encodeURIComponent(datasource)}/object-draft`, { method: 'POST', body: { table: row.name, ...(row.schema ? { remoteSchema: row.schema } : {}) } });
-      if (romanizerPending(row.name)) await loadHanRomanizer();
+      // The table's name, and that of a key the draft saves as `id`, are read here.
+      if ([row.name, ...Object.keys(draft.definition.external.columnMap ?? {})].some(romanizerPending)) await loadHanRomanizer();
       if (asked.current !== next) return;
       setExternal(draft.definition.external);
       setProposal(tellApart(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []), ofSource));
