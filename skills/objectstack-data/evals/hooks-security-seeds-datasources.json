@@ -149,6 +149,26 @@
       }
     },
     {
+      "id": 61,
+      "prompt": "We have about forty business units, and new ones are added every quarter. Every `service_order` is handled by one of them, and the object has no field for that yet. The people of the unit that handles an order, and of the units below it, must see the order, whoever created it; nobody else should. Write what the app needs so that this keeps working when a unit is added.",
+      "expected_output": "`service_order` stays `sharingModel: 'private'` and declares its own field, for example `handling_unit: { type: 'lookup', reference: 'sys_business_unit' }`. One sharing rule covers every unit, later ones included: `defineSharingRule({ type: 'criteria', name: 'service_orders_by_unit', object: 'service_order', condition: 'record.handling_unit != null', sharedWith: { type: 'field', value: 'handling_unit', expandAs: 'unit_and_subordinates' }, accessLevel: 'read' })`, listed in `sharingRules` of the stack. Never one rule for each unit, and no unit id in a rule. The answer says that the app fills the field (the platform writes nothing into it), that an order with an empty field is shared with nobody, and that whoever may write the field chooses who sees the order, so its write permission is what protects it. The people still need `allowRead` on `service_order` from a permission set.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["sharedWith", "sys_business_unit", "type: 'field'", "expandAs: 'unit_and_subordinates'"],
+        "must_not_contain_in_code": ["type: 'unit_and_subordinates'", "type: 'business_unit'", "resolveAs", "condition: 'true'"]
+      }
+    },
+    {
+      "id": 62,
+      "prompt": "Our group has several companies, set up as business units in the organization tree. A `purchase_contract` belongs to one company, named in its lookup `contract_company`, which points to `sys_business_unit`. The people who sit in that company itself, not in its departments, must be able to read and edit the contracts of their company, and new companies join the group from time to time. The object is `private`. Write the sharing.",
+      "expected_output": "A company is a business unit too, so one rule covers every company: `defineSharingRule({ type: 'criteria', name: 'contracts_by_company', object: 'purchase_contract', condition: 'record.contract_company != null', sharedWith: { type: 'field', value: 'contract_company', expandAs: 'business_unit' }, accessLevel: 'edit' })`. `business_unit` reaches the members of that unit alone; `unit_and_subordinates` would add its departments. Never one rule for each company, and not the platform's own column `owning_company_id`, which is refused as the field. The people also need `allowRead` and `allowEdit` on the object from a permission set, and whoever may write `contract_company` chooses who sees the contract.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["type: 'field'", "value: 'contract_company'", "expandAs: 'business_unit'", "accessLevel: 'edit'"],
+        "must_not_contain_in_code": ["type: 'business_unit'", "value: 'owning_company_id'", "resolveAs", "condition: 'true'"]
+      }
+    },
+    {
       "id": 9,
       "prompt": "A `vendor` list view of the rows whose `api_key` (a `secret` field) starts with `sk_live`.",
       "expected_output": "Redirects: a credential is filtered only by presence, `filter: [{ field: 'api_key', operator: 'is_not_null' }]`; any other filter or sort is `400 INVALID_FIELD`.",
