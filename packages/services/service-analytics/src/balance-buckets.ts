@@ -90,7 +90,7 @@ export function balancePeriodDays(read: BalanceRead, timezone: string): AxisBoun
   const bounds = [...read.lower, ...read.upper];
   if (bounds.length === 0) return {};
   // The bounds are all on the balance's own date, so a name of its own will do.
-  const cube = { name: 'period', measures: {}, dimensions: { day: { name: 'day', label: 'day', type: 'time', sql: 'day' } } } as unknown as Cube;
+  const cube: Cube = { name: 'period', sql: 'period', measures: {}, dimensions: { day: { label: 'day', type: 'time', sql: 'day' } } };
   return axisBoundsStatedByFilter({ $and: bounds.map(({ op, value }) => ({ day: { [op]: value } })) }, cube, 'day', timezone) ?? {};
 }
 
