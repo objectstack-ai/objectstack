@@ -296,6 +296,15 @@ export const PortalCatalogue = definePermissionSet({
   The step does not open a write of the record, of those details or of the
   record's shares, nor a share link to it: each is answered as if no step waited
   on them. Whoever reads the record by another right keeps those.
+- No row rule (`rowLevelSecurity`) of a permission set the approver holds, and
+  no default row scope of the object, takes that one record from them while the
+  step waits. Its details open as far as they do for an approver without the
+  rule. The rules still bound every other record, and a row rule on the detail
+  object still leaves out the details it leaves out. The organization wall and
+  the fields hidden from the approver stay as they are. The step lets nobody
+  export the record: a person who holds the export right exports what they read.
+  An administrator who may decide any request reads this way every record a
+  request is pending on in their organization, until that request ends.
 - Beside reading, a waiting step opens the decision on the request and nothing
   else. A comment, a reaction or an attachment of theirs on the record, an action
   or a flow run on it, a row, a task or a note that names it, a copy of it and a
