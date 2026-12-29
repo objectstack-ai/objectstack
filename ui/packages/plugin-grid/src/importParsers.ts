@@ -288,6 +288,23 @@ const SYNONYM_INDEX: Map<string, number> = (() => {
   return m;
 })();
 
+/**
+ * Words of one group that are each other's own translation. An object can hold
+ * a field for each of them (a contact's Company beside its Organization), and
+ * then `公司` is the company: the closer word wins over the merely related one
+ * (objectstack#46632). With only one of the two fields the group still matches.
+ */
+const CLOSEST_WORDS: string[][] = [
+  ['company', '公司', '企业'],
+  ['organization', 'org', '组织'],
+];
+
+const CLOSEST_INDEX: Map<string, number> = (() => {
+  const m = new Map<string, number>();
+  CLOSEST_WORDS.forEach((words, wi) => words.forEach((k) => m.set(normalizeKey(k), wi)));
+  return m;
+})();
+
 /** Confidence bucket used for the mapping UI badge. */
 export type MappingConfidence = 'high' | 'medium' | 'low';
 
@@ -367,7 +384,9 @@ function scorePair(header: string, field: MappableField, inferred: InferredType)
   // Synonym signal — header and any target land in the same concept group.
   const hGroup = SYNONYM_INDEX.get(hNorm);
   if (hGroup !== undefined && targets.some((t) => SYNONYM_INDEX.get(normalizeKey(t)) === hGroup)) {
-    bump(0.82, 'synonym');
+    const closest = CLOSEST_INDEX.get(hNorm);
+    const isClosest = closest !== undefined && targets.some((t) => CLOSEST_INDEX.get(normalizeKey(t)) === closest);
+    bump(isClosest ? 0.84 : 0.82, 'synonym');
   }
 
   // Type gate: for softer (non-exact) matches, reward a compatible inferred

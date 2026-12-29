@@ -136,10 +136,14 @@ A push never overwrites what you have not seen. It stops, and changes nothing,
 when:
 
 - the server holds a change that is not in your files: run `os pull` first;
-- the server holds a draft of this package that somebody has not published:
-  publish or discard it in Studio;
+- the server holds a draft of something this push changes or deletes, and the
+  draft says something else: publish or discard it in Studio;
 - the files and the server hold different things and no sync is recorded on this
   machine: see [How it tells what changed](#how-it-tells-what-changed).
+
+A draft of anything else in the package stays a draft; the push names it. A
+change saved in Studio while the push runs stops it too, down to the moment it
+publishes: nothing is overwritten, and you are asked to pull.
 
 A change that would lose data, or hide it, such as a dropped field or a deleted
 object, is refused, and no item of the package changes. If it is meant, name it:

@@ -506,7 +506,7 @@ timesheet: {
 
 - **One record per cell.** Typing into an empty cell creates a record carrying the row's
   field values, the day and the number; changing a cell updates that record; clearing it
-  deletes the record. Each cell is its own call on the record API, so the object's hooks,
+  deletes the record, unless somebody else has changed it since it was read. Each cell is its own call on the record API, so the object's hooks,
   validation rules and permissions judge it, and a refusal stays on that cell with the
   server's message.
 - **A cell holding several records** shows their sum and is read-only; edit those records

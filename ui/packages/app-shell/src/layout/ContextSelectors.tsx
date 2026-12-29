@@ -173,6 +173,8 @@ function extractRows(json: any): any[] {
   const d = json?.data ?? json;
   if (Array.isArray(d)) return d;
   if (Array.isArray(d?.packages)) return d.packages;
+  // The records of an object, as `/api/v1/data/OBJECT` answers them.
+  if (Array.isArray(d?.records)) return d.records;
   if (Array.isArray(d?.items)) return d.items;
   if (Array.isArray(json?.items)) return json.items;
   return [];

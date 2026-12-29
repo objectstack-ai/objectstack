@@ -163,6 +163,7 @@
     "WORK_CALENDAR_UNRESOLVED_CODE": "src/data/work-calendar.ts#WORK_CALENDAR_UNRESOLVED_CODE (const)",
     "WORK_CALENDAR_WEEKDAY_FIELDS": "src/data/work-calendar.ts#WORK_CALENDAR_WEEKDAY_FIELDS (const)",
     "WellKnownCapabilities": "src/api/discovery.zod.ts#WellKnownCapabilities (type)",
+    "WindowDays": "src/shared/previous-window.ts#WindowDays (interface)",
     "anonymousFormIntakeSlug": "src/ui/anonymous-form-intake.ts#anonymousFormIntakeSlug (function)",
     "asciiCaseInsensitiveContains": "src/data/filter-text-match.ts#asciiCaseInsensitiveContains (function)",
     "bucketKeyToCalendarRange": "src/data/date-bucket.ts#bucketKeyToCalendarRange (function)",
@@ -305,6 +306,8 @@
     "utcInstantMs": "src/data/calendar-day.ts#utcInstantMs (function)",
     "validateObjectNamespacePrefix": "src/kernel/namespace-prefix.ts#validateObjectNamespacePrefix (function)",
     "wallClockToUtcMs": "src/data/wall-clock.ts#wallClockToUtcMs (function)",
+    "windowBoundMs": "src/shared/previous-window.ts#windowBoundMs (function)",
+    "windowDays": "src/shared/previous-window.ts#windowDays (function)",
     "zonedWallClockToUtcMs": "src/data/wall-clock.ts#zonedWallClockToUtcMs (function)"
   }
 }

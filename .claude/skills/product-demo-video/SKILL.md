@@ -2,8 +2,8 @@
 name: product-demo-video
 description: >
   Record, re-record or change the product overview films: the HotCRM film and the ObjectStack platform film
-  (4K, English, narrated). Use when asked to record a demo or product video, to re-record a film after a release
-  or a UI change, or to change its words, scenes, camera, music or voice ("录产品演示视频", "重录视频",
+  (4K, narrated, in English or Chinese). Use when asked to record a demo or product video, to re-record a film after
+  a release or a UI change, or to change its words, scenes, camera, music or voice ("录产品演示视频", "重录视频",
   "改视频文案", "demo film"). NOT a customer-published skill — internal agent tooling (lives in .claude/, never in
   the published `skills/` dir).
 metadata:
@@ -37,8 +37,12 @@ only what the README does not say.
   directory. For a change to `compose.py`, a work directory from an earlier run will do.
 - Both films share the composing, title and sound code. Compare stills of the film you did not mean to change,
   before and after.
-- The storyboards keep text per language, but only English is recorded: another language also needs its own
-  on-screen labels and a good voice. The first Chinese voice was rejected.
+- The recorder in this repository speaks English only. Chinese films have been made with another copy of it, and their
+  voice is settled: Qwen3-TTS, speaker `uncle_fu`. Do not look for another voice. That copy is in the video library, not
+  here: `node docs/screenshots/product-demo/upload.mjs get
+  objectstack/objectstack-films/source/recorder-objectstack-pr-44961 <new dir>`. "The recorded voice" in its README has
+  the voice commands, and its `platform.json` shows how Chinese labels, names and records are done. `ABOUT.md` names the
+  commit it was built on: compare it with this repository before you use its files.
 - Another app needs its own walk, its own storyboard and an entry in `FILMS` in `render-product-demo.mjs`.
 
 ## Hand it over

@@ -138,6 +138,7 @@ import {
 } from './metadataError.js';
 import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
+import { createPreviewFormDataSource } from '../../utils/previewFormDataSource.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -497,6 +498,15 @@ export function DataPillar({
   const [hasDraft, setHasDraft] = React.useState(false);
   const [saving, setSaving] = React.useState<false | 'draft' | 'publish'>(false);
   const [gridVer, setGridVer] = React.useState(0);
+  // objectstack#46911 — the records grid reads the object once per data source
+  // it is given, so a Save that went live hands it a new face of the adapter:
+  // the labels and types just saved are read in place. ⛔ Not a remount, which
+  // drops the reader's scroll, sort, filters and a cell open for editing.
+  const [gridReads, setGridReads] = React.useState(0);
+  const gridSource = React.useMemo(
+    () => (adapter && gridReads > 0 ? createPreviewFormDataSource(adapter, async () => null) : adapter),
+    [adapter, gridReads],
+  );
   // Records grid ⇄ Field layout ⇄ Validations ⇄ … — views of the SAME
   // object. Grid/Form are the runtime renderer (same-renderer principle);
   // Validations edits `validations` rules; Settings edits object basics +
@@ -1279,6 +1289,7 @@ export function DataPillar({
       setHasDraft(false);
       setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
+      setGridReads((n) => n + 1);
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -1433,6 +1444,7 @@ export function DataPillar({
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
+      setGridReads((n) => n + 1);
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
     } catch (e) {
@@ -2516,7 +2528,7 @@ export function DataPillar({
                   {/* Provide the adapter as the dataSource context so the object-grid's
                     * inline-edit save can write back: the ListView only fetches and
                     * passes data inline, leaving the grid itself without a write dataSource. */}
-                  <SchemaRendererProvider dataSource={adapter as never}>
+                  <SchemaRendererProvider dataSource={gridSource as never}>
                     <PluginObjectView
                       key={`${current.name}:${gridVer}`}
                       schema={
@@ -2541,7 +2553,7 @@ export function DataPillar({
                           },
                         } as never
                       }
-                      dataSource={adapter as never}
+                      dataSource={gridSource as never}
                       renderListView={renderStudioGridList}
                     />
                   </SchemaRendererProvider>

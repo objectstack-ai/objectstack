@@ -30,8 +30,6 @@ With discount 7:
 
 One limit: where a comparison is true now and the part behind it fails on a record, that record keeps the answer it had. `100 - record.discount == 93 ? record.bonus + 1 : 0` answers 0 while `bonus` is empty.
 
-**The passage about `1 + (1 + record.x)` no longer applies.** The changeset "a formula under a condition is computed with the brackets, digits and characters its author wrote", in this same release, says that such nested sums fail and tells you to write `2 + record.x` or `1.0 + (1.0 + record.x)`. With this change they answer, and nothing has to be rewritten.
-
 **What to do after the upgrade**
 
 - A `formula` field is computed on each read: it is right at once.

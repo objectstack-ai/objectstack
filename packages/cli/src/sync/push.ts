@@ -6,8 +6,10 @@
  *
  * Every write is conditional on what was read: a save and a delete carry the
  * version they replace, a new item says it is new. The changed files go up as
- * drafts and are published in one batch, all or nothing. Until that batch is
- * accepted, nobody sees any of it, and a refusal takes the drafts back.
+ * drafts and are published in one batch, all or nothing. The batch names them,
+ * each with the versions this push saw, so nobody else's draft goes with it and
+ * nobody's save is lost under it. Until it is accepted, nobody sees any of it,
+ * and a refusal takes the drafts back.
  */
 
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameDocument, sameItem, sameValue, type StoredItem, type StoredItems } from './documents.js';
@@ -148,6 +150,8 @@ export interface PushOutcome {
   commitId?: string;
   /** Objects the server published and could not take into use at once. */
   unregistered: string[];
+  /** Drafts of others that a server too old to publish a part of a package published with the push. */
+  alsoPublished: string[];
 }
 
 export interface SendInput {
@@ -167,22 +171,29 @@ export interface SendInput {
 
 /**
  * The pending drafts a push may publish as its own: each is exactly what the
- * files send. Any other stops it, because the batch publishes every draft of
- * the package.
+ * files send. Any other draft of an item the push changes or deletes stops it.
+ * A draft of any other item is `left`: the batch names its own drafts, so that
+ * one stays as it is.
  */
-export async function adoptDrafts(id: string, server: SyncServer, plan: PushPlan, drafts: readonly ServerDraft[]): Promise<Map<string, string | null>> {
+export async function adoptDrafts(id: string, server: SyncServer, plan: PushPlan, drafts: readonly ServerDraft[]): Promise<{ adopted: Map<string, string | null>; left: string[] }> {
   const adopted = new Map<string, string | null>();
   const foreign: string[] = [];
+  const left: string[] = [];
   for (const { type, name } of drafts) {
+    const what = `${type} '${name}'`;
     const mine = plan.save.find((item) => item.type === type && item.name === name);
-    const draft = mine && await server.draft(id, type, name);
-    if (mine && draft && sameItem(mine.type, mine.body, (draft.body ?? {}) as Record<string, unknown>)) adopted.set(itemKey(mine), draft.version);
-    else foreign.push(`${type} '${name}'`);
+    if (!mine) {
+      (plan.remove.some((item) => item.type === type && item.name === name) ? foreign : left).push(what);
+      continue;
+    }
+    const draft = await server.draft(id, type, name);
+    if (sameItem(mine.type, mine.body, (draft.body ?? {}) as Record<string, unknown>)) adopted.set(itemKey(mine), draft.version);
+    else foreign.push(what);
   }
   if (foreign.length > 0) {
-    throw new PushStop('The server holds drafts that a push would publish with its own changes:', foreign, 'Publish or discard them in Studio, then push again.');
+    throw new PushStop('Somebody drafted another change of what this push changes, and did not publish it:', foreign, 'Publish or discard it in Studio, then push again.');
   }
-  return adopted;
+  return { adopted, left };
 }
 
 export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOutcome> {
@@ -205,7 +216,7 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     keep({ manifest: syncedManifest(manifest), files: new Map(state.files).set(PACKAGE_INDEX_FILE, folder.get(PACKAGE_INDEX_FILE)!) });
   }
 
-  const outcome: PushOutcome = { undeleted: [], unregistered: [] };
+  const outcome: PushOutcome = { undeleted: [], unregistered: [], alsoPublished: [] };
   /** The drafts this push wrote or took over, with the version a discard answers to. */
   const drafts = new Map(input.adopted);
   const refuse = async (reasons: Refusal[]): Promise<PushOutcome> => {
@@ -215,6 +226,8 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
       try {
         await server.request('DELETE', itemPath(item, '&state=draft'), undefined, version ? { 'If-Match': version } : {});
       } catch (error) {
+        // Another version of it is there now: that draft is somebody else's.
+        if (error instanceof SyncRequestError && error.code === 'METADATA_CONFLICT') continue;
         undiscarded.push(`${item.type} '${item.name}': ${(error as Error).message}`);
       }
     }
@@ -243,36 +256,47 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     };
     let moved: string[];
     try {
-      moved = await movedSince(id, server, served, drafts);
+      moved = await movedSince(id, server, served, drafts, new Set(plan.remove.map(itemKey)));
     } catch (error) {
       return refuse(failed(error));
     }
-    if (moved.length > 0) return refuse(moved.map((what) => ({ what, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] })));
+    if (moved.length > 0) return refuse(moved.map((what) => ({ what, message: MOVED, details: [] })));
 
     // The next push compares afresh, and takes over the drafts of this one that are still there.
     const unknown = (message: string): PushOutcome => ({ ...outcome, unknown: { message, changes: plan.save.map((i) => `${i.type} '${i.name}'`) } });
     let answer: Record<string, unknown>;
     try {
-      answer = await server.request('POST', `/packages/${encodeURIComponent(id)}/publish-drafts`, { message: 'os push' });
+      answer = await server.request('POST', `/packages/${encodeURIComponent(id)}/publish-drafts`, {
+        message: 'os push',
+        // The server judges both pins with the write, so nothing saved since the read above is lost.
+        items: plan.save.map((item) => {
+          const draftVersion = drafts.get(itemKey(item));
+          return { type: item.type, name: item.name, ...(draftVersion ? { draftVersion } : {}), parentVersion: item.replaces };
+        }),
+      });
     } catch (error) {
       const reasons = failed(error);
       // Only a 4xx says that the server did not do it.
       const { status } = error as SyncRequestError;
       return status >= 400 && status < 500 ? refuse(reasons) : unknown(reasons[0]!.message);
     }
-    if (answer.outcome === 'nothing_to_publish') {
+    const failures = (Array.isArray(answer.failed) ? answer.failed : []) as Array<Record<string, unknown>>;
+    if (answer.outcome === 'nothing_to_publish' || failures.some((f) => f.code === 'NO_DRAFT')) {
       return unknown('The server found no draft of this push. Somebody published or discarded them while it ran.');
     }
     if (answer.outcome === 'refused' || (answer.success === false && answer.outcome !== 'published_unregistered')) {
-      const items = (Array.isArray(answer.failed) ? answer.failed : []) as Array<Record<string, unknown>>;
-      return refuse(items.map((f) => {
+      // The rest of the batch is named too, each as not published because of these.
+      const causes = failures.filter((f) => f.code !== 'BATCH_ABORTED');
+      return refuse((causes.length > 0 ? causes : failures).map((f) => {
         const item = plan.save.find((i) => i.type === f.type && i.name === f.name);
-        const details = issueLines(f.issues);
+        const details = f.code === 'METADATA_CONFLICT' ? [MOVED] : issueLines(f.issues);
         return { what: `${String(f.type)} '${String(f.name)}'`, ...(item ? { file: item.file } : {}), message: details.length > 0 ? details[0]! : String(f.error), details: details.slice(1) };
       }));
     }
     if (answer.success !== true && answer.outcome !== 'published_unregistered') return unknown(`${server.url} answered the publish without saying what it did.`);
     const versions = new Map((Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map((p) => [`${p.type}/${p.name}`, p.version]));
+    const asked = new Set(plan.save.map(itemKey));
+    outcome.alsoPublished = [...versions.keys()].filter((key) => !asked.has(key)).map(whatOf);
     if (typeof answer.commitId === 'string') outcome.commitId = answer.commitId;
     outcome.unregistered = (Array.isArray(answer.unregistered) ? answer.unregistered as Array<Record<string, unknown>> : []).map((i) => `${String(i.type)} '${String(i.name)}'`);
     for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: versions.get(`${type}/${name}`) ?? drafts.get(`${type}/${name}`) ?? null });
@@ -307,6 +331,11 @@ async function saveDraft(server: SyncServer, item: PushedItem, path: string, all
   }
 }
 
+const MOVED = 'It changed on the server while this ran. Pull first, then push again.';
+
+/** `object/leave` as it is printed: `object 'leave'`. */
+const whatOf = (key: string): string => `${key.slice(0, key.indexOf('/'))} '${key.slice(key.indexOf('/') + 1)}'`;
+
 const losesData = (error: SyncRequestError): boolean => error.code === 'DESTRUCTIVE_CHANGE';
 
 function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, error: SyncRequestError): Refusal {
@@ -314,21 +343,22 @@ function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, 
   if (losesData(error)) {
     return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, pass --allow-data-loss ${itemKey(item)}`] };
   }
-  if (error.code === 'METADATA_CONFLICT') return { ...base, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] };
+  if (error.code === 'METADATA_CONFLICT') return { ...base, message: MOVED, details: [] };
   return { ...base, message: error.message, details: error.issues };
 }
 
-/** The items, and the drafts, that are not as they were read when the push began. */
-async function movedSince(id: string, server: SyncServer, served: ServedPackage | null, drafts: ReadonlyMap<string, string | null>): Promise<string[]> {
+/** The items, and the drafts of what the push changes or deletes, that are not as they were read when it began. */
+async function movedSince(id: string, server: SyncServer, served: ServedPackage | null, drafts: ReadonlyMap<string, string | null>, removed: ReadonlySet<string>): Promise<string[]> {
   const before = served?.items ?? new Map<string, StoredItem>();
   const now = await server.items(id);
   const moved = [...new Set([...before.keys(), ...now.keys()])].filter((key) => before.get(key)?.version !== now.get(key)?.version);
   const foreign: ServerDraft[] = [];
   for (const { type, name } of await server.drafts(id)) {
-    const mine = drafts.get(`${type}/${name}`);
-    if (mine === undefined || (mine !== null && await server.draftVersion(id, type, name) !== mine)) foreign.push({ type, name });
+    const key = `${type}/${name}`;
+    const mine = drafts.get(key);
+    if (mine === undefined ? removed.has(key) : mine !== null && await server.draftVersion(id, type, name) !== mine) foreign.push({ type, name });
   }
-  return [...moved.map((key) => `${key.slice(0, key.indexOf('/'))} '${key.slice(key.indexOf('/') + 1)}'`), ...foreign.map(({ type, name }) => `a draft of ${type} '${name}'`)];
+  return [...moved.map(whatOf), ...foreign.map(({ type, name }) => `a draft of ${type} '${name}'`)];
 }
 
 /**
