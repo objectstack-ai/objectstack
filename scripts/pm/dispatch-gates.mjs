@@ -1221,7 +1221,7 @@ export function extractTriggerPaths(workflowText) {
  * job skips the PR and runs on the merge-queue build and the full battery.
  *
  * ⭐ So is the QUEUE-PATH clause, under the same two conditions (ruling record
- * 7146156389, ci.yml's `temporal-conformance`): `&& github.event_name !=
+ * 7146156389, ci.yml's `temporal-conformance` legs): `&& github.event_name !=
  * 'pull_request' && (github.event_name != 'merge_group' || needs.<job>.outputs.
  * <o> != 'false')`. It says a third WHEN: never on the PR, on the merge-queue
  * build only when output `<o>` matched the entry's diff, and always on the full

@@ -4,6 +4,7 @@ import { Spinner, Button } from '@object-ui/components';
 import { Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { getProductName, getLogoUrl } from '../runtime-config.js';
+import { ObjectOsMark } from './ObjectOsMark.js';
 import { bootFailureText, useBootConnection } from '../providers/bootConnection.js';
 import { en as enLocale, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 
@@ -273,30 +274,6 @@ function BootProgress({ wakingLine }: { wakingLine: string | null }) {
   );
 }
 
-/**
- * The ObjectOS mark: the indigo tile and the layered glyph of
- * `apps/console/public/favicon.svg` and the sign-in page's mark, at 40 px.
- * A brand asset, so its colours are its own in both themes.
- */
-function ObjectOsMark() {
-  return (
-    <svg data-boot-mark="objectos" viewBox="0 0 44 44" fill="none" aria-hidden="true" className="size-10">
-      <rect width="44" height="44" rx="12" fill="#4F46E5" />
-      <g
-        transform="translate(10 10)"
-        stroke="#FFFFFF"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M12 2 2 7l10 5 10-5-10-5Z" />
-        <path d="m2 17 10 5 10-5" />
-        <path d="m2 12 10 5 10-5" />
-      </g>
-    </svg>
-  );
-}
-
 /** Marks the boot steps this screen can see land: the session read and the organization wave. */
 function useBootStepsFromAuth() {
   const { user, isLoading, isMembershipResolved } = useAuth();
@@ -326,7 +303,9 @@ export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, ret
         {logoUrl ? (
           <img src={logoUrl} alt="" data-boot-mark="branding" className="size-10 object-contain" />
         ) : (
-          <ObjectOsMark />
+          <span data-boot-mark="objectos" className="flex">
+            <ObjectOsMark variant="full" className="size-10" />
+          </span>
         )}
 
         {/* Error block */}

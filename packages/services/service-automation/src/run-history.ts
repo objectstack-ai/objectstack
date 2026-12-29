@@ -19,6 +19,7 @@
 
 import type { ExecutionStatus, FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, RunListResult } from '@objectstack/spec/contracts';
+import { withWriteReports } from './run-refused-writes.js';
 import { summarizeRun, formatRunSummaryLine } from './run-summary.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { runRecordFlowChecksum } from './run-flow-checksum.js';
@@ -1009,7 +1010,7 @@ export function recordLog(
     return entry;
 }
 
-/** The body of `RunModule#finishRefusedRun`, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#finishRefusedRun`; that method's docblock is its contract. */
 export function finishRefusedRun(this: Pick<RunHistoryHost, 'recordLog' | 'logger'>, args: {
     runId: string;
     flowName: string;
@@ -1079,5 +1080,8 @@ export function finishRefusedRun(this: Pick<RunHistoryHost, 'recordLog' | 'logge
         output,
         durationMs: args.durationMs,
         summary: logged?.summary ?? summarizeRun(args.steps),
+        // The writes before the refusing `end` stand, so what they did not
+        // store is told here as on a completed run.
+        ...withWriteReports(args.steps),
     };
 }

@@ -197,11 +197,12 @@ export class MiddlewareAndContextFacet {
     };
     const run = () => withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
     // A stored write a hook refused completes first, and throws here.
-    // [ADR-0117] A write ends what a transaction has read of the object for the
-    // owning company. A restore writes the rows of other objects too, and a name
+    // [ADR-0117] A write ends what a transaction, or the request, has read of the
+    // object for the owning company. A restore writes the rows of other objects too, and a name
     // the registry does not know gets no entry of its own.
     await (isWriteEpochOperation(ctx.operation)
-      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger))
+      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger),
+        (ended) => this.facade.runWhenOpenUnitSettles(ended, ctx.context?.transaction ?? (ctx.options as { transaction?: unknown } | undefined)?.transaction))
       : settlingStoredWrite(ctx, run, this.logger));
     return ctx.result;
   }

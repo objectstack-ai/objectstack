@@ -8,6 +8,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 // `checkDocuments` imports it dynamically; loaded here, not inside a case's time limit.
 import '@objectstack/spec/system';
+import { SYNCABLE_PACKAGE_METADATA_TYPES } from '@objectstack/spec/kernel';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -221,6 +222,10 @@ describe.each(SYNCED_TYPES.map(({ type, folder, ending }) => ({ type, folder, en
     for (const key of gone) doors.items.delete(key);
     expect((await pull(FOLDER)).files).toEqual(without);
   });
+});
+
+it('are the types a server names on a syncable package, from which Studio warns about any other', () => {
+  expect(SYNCED_TYPES.map(({ type }) => type)).toEqual([...SYNCABLE_PACKAGE_METADATA_TYPES]);
 });
 
 it('names every type in one sentence', () => {

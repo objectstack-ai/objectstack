@@ -80,6 +80,7 @@ import type { EvalError, EvalPermissions } from '@objectstack/formula';
 import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { collectComposableReadableIds, composeReadableIdsLeaves, describeReadableIdsLeaf, readableIdsRefusalError } from './filter-comparand-shape.js';
 import type { ComposableReadableIdsSite } from './filter-comparand-shape.js';
+import { foldRepeatedScopeConditions } from './repeated-scope-conditions.js';
 import { optionVisibilityReadsPermissions, readsPermissionPredicate } from './validation/rule-validator.js';
 import { isExpressionDefault, writeFailureLogMeta } from './engine.js';
 import type { FormulaPlanEntry, PermissionResolution, ReadableIdsChain, ReadableIdsSecurity, UnservableControlledByParentMaster } from './engine.js';
@@ -267,15 +268,16 @@ export async function composeReadableIdsChain<N>(
     if (verdict?.kind === 'read' && !readIdsFor.has(s.leaf)) readIdsFor.set(s.leaf, [...await verdict.readIds()]);
   }
   // A parent with no answer (`null`, or never asked: not registered) is
-  // `$in: []`.
-  return composeReadableIdsLeaves(pruned, (leaf) => {
+  // `$in: []`. A scope two belts both wrote is kept once, at every level of the
+  // chain (`repeated-scope-conditions.ts`).
+  return foldRepeatedScopeConditions(composeReadableIdsLeaves(pruned, (leaf) => {
     const ids = readIdsFor.get(leaf);
     if (ids !== undefined) return ids;
     const planned = plannedRelationLeafVerdict(leaf, chain.driverOptions);
     if (planned !== undefined) return planned.kind === 'compose' ? ReadableIds.compose(leaf, planned.scope) : [];
     const answer = chain.answers.get(leaf.object);
     return answer ? ReadableIds.compose(leaf, answer.scope) : [];
-  });
+  }));
 }
 
 /**

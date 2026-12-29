@@ -593,6 +593,8 @@ const de = {
       selectField: "Benutzerfeld auswählen",
       noUserFields: "Dieses Objekt hat keine Benutzerfelder",
       fieldNotUserTyped: "{{name}} — kein Benutzerfeld",
+      recordField: 'Welches Feld im Datensatz',
+      recordFieldHelp: 'Aufgeführt sind nur die Felder dieses Objekts, die einen Geschäftsbereich enthalten.',
     },
     filterCondition: {
       selectObjectFirst: "Wählen Sie zuerst ein Objekt.",
@@ -3063,7 +3065,7 @@ const de = {
     },
     moveCompany: {
       title: 'In anderes Unternehmen verschieben',
-      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Für Personen mit dem Datensatzumfang „Eigenes Unternehmen“ zählt danach das neue Unternehmen. Für alle anderen ändert sich nichts.',
+      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Wo der Zugriff auf „Eigenes Unternehmen“ eingestellt ist, zählt danach das neue Unternehmen. Ebenso für Freigaberegeln und Zeilenregeln, die sich nach dem Unternehmen richten. Sonst bleibt der Zugriff gleich.',
       selected: '{{count}} Datensätze ausgewählt.',
       selected_one: '{{count}} Datensatz ausgewählt.',
       selected_other: '{{count}} Datensätze ausgewählt.',

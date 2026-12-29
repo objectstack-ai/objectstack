@@ -603,6 +603,8 @@ const zh = {
       selectField: '请选择用户字段',
       noUserFields: '此对象没有用户字段',
       fieldNotUserTyped: '{{name}} — 不是用户字段',
+      recordField: '看记录上的哪个字段',
+      recordFieldHelp: '只列出这个对象上填业务单元的字段。',
     },
     filterCondition: {
       selectObjectFirst: '请先选择对象。',
@@ -3234,7 +3236,7 @@ const zh = {
     },
     moveCompany: {
       title: '转到其他公司',
-      access: '改的是记录归哪家公司。记录范围是「本公司」的人，之后按新的公司算；其他人不受影响。',
+      access: '改的是记录归哪家公司。凡是权限设为「本公司」的地方，之后按新的公司算；按公司判断的共享规则和行级规则也一样。其他访问权限不变。',
       selected: '已选 {{count}} 条记录。',
       selected_one: '已选 {{count}} 条记录。',
       selected_other: '已选 {{count}} 条记录。',

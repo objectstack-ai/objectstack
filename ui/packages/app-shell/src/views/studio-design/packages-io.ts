@@ -88,12 +88,24 @@ export interface PkgEntry {
    * from the id.
    */
   admittedTypes?: readonly string[];
+  /**
+   * objectstack#46783 — the metadata types `os pull` and `os push` carry
+   * between the package and its files, as the row serves them (`syncedTypes`,
+   * ADR-0171 D2): present only on a syncable package. An item of another type
+   * is not refused and stops both commands, so Studio says so
+   * (`StudioSyncedPackageNotice.tsx`).
+   */
+  syncedTypes?: readonly string[];
 }
 
-/** The served `admittedTypes` of a row: an array of strings, else absent. */
-function servedAdmittedTypes(row: Record<string, unknown>): readonly string[] | undefined {
-  const served = row.admittedTypes;
-  return Array.isArray(served) && served.every((t) => typeof t === 'string') ? (served as string[]) : undefined;
+/** The type lists a row serves (`admittedTypes`, `syncedTypes`), each only when it is an array of strings. */
+function servedTypeLists(row: Record<string, unknown>): Pick<PkgEntry, 'admittedTypes' | 'syncedTypes'> {
+  const out: { admittedTypes?: readonly string[]; syncedTypes?: readonly string[] } = {};
+  for (const key of ['admittedTypes', 'syncedTypes'] as const) {
+    const served = row[key];
+    if (Array.isArray(served) && served.every((t) => typeof t === 'string')) out[key] = served as string[];
+  }
+  return out;
 }
 
 /**
@@ -145,14 +157,13 @@ export function parsePackages(payload: unknown): PkgEntry[] {
       (typeof p.name === 'string' && p.name.trim() ? p.name : undefined);
     const flatScope = typeof p.scope === 'string' ? p.scope : '';
     const kernel = flatScope === 'system' || flatScope === 'cloud';
-    const admittedTypes = servedAdmittedTypes(p);
     out.push({
       id,
       name: declaredName ?? id,
       writable,
       namespace,
       ...(kernel ? { kernel: true as const } : {}),
-      ...(admittedTypes ? { admittedTypes } : {}),
+      ...servedTypeLists(p),
     });
   }
   return out;
@@ -202,6 +213,8 @@ export interface ListedPackageSummary {
   manifest: Readonly<Partial<PackageSummaryManifest>>;
   /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
   admittedTypes?: readonly string[];
+  /** objectstack#46783 — the row's served `syncedTypes` ({@link PkgEntry.syncedTypes}); absent on a package that is not syncable. */
+  syncedTypes?: readonly string[];
   /**
    * objectstack#37454 — the row's `enabled`, as served (the installed
    * package's switch, turned in Setup → Packages); absent when the row
@@ -247,7 +260,6 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
     // The verdict rule of `parsePackages`: the server's, else the heuristic.
     const writable = typeof p.writable === 'boolean' ? p.writable : scope !== 'project';
     const name = typeof m.name === 'string' && m.name.trim() ? m.name : id;
-    const admittedTypes = servedAdmittedTypes(p);
     out.set(id, {
       id,
       name,
@@ -257,7 +269,7 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
       ...(typeof p.uninstallable === 'boolean' ? { uninstallable: p.uninstallable } : {}),
       ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}),
       ...(typeof p.source === 'string' && p.source ? { source: p.source } : {}),
-      ...(admittedTypes ? { admittedTypes } : {}),
+      ...servedTypeLists(p),
     });
   }
   return out;
@@ -644,7 +656,7 @@ const pendingSummaryReads = new WeakMap<typeof fetch, Promise<unknown>>();
  * since objectstack#43261 the Studio and Setup pages (`packageSummaryRead.ts`):
  * the server's slim form, `GET /api/v1/packages/summary`. Each row is the full
  * list's row cut to `manifest.{id,name,scope,namespace,version}`, `writable`
- * and `admittedTypes`, the members the parsers here read but for
+ * `admittedTypes` and `syncedTypes`, the members the parsers here read but for
  * {@link ListedPackageManifest}'s whole manifest, `enabled` and `source`, so
  * they parse it unchanged. A few KB where the full list is hundreds.
  *
