@@ -2225,7 +2225,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // live schema, so drop it too — otherwise create/edit forms (which read
       // the adapter's getObjectSchema, NOT this context) keep showing the
       // pre-publish field set until the adapter cache's 5-minute TTL lapses.
-      try { adapterRef.current?.clearCache?.(); } catch { /* adapter mid-swap */ }
+      // The same world, so the served labels on screen stay until read again
+      // (objectstack#46634): not every page reads its objects on this pulse.
+      try { adapterRef.current?.clearCache?.({ keepServed: true }); } catch { /* adapter mid-swap */ }
       pulsedBundleRef.current ??= answeredBundleRef.current;
       void refresh();
     });

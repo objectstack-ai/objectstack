@@ -97,7 +97,7 @@ import { useAuth } from '@object-ui/auth';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { SettingsField } from './SettingsField';
 import { lockedKeyOf, saveSettingsNamespace } from './api';
-import { currencyLockStatement, isCurrencyLockedInUse } from './currencyInUseLock';
+import { currencyChoiceNote, currencyLockStatement, isCurrencyLockedInUse } from './currencyInUseLock';
 import { fieldWording, settingsFieldRefusals } from './settingsFieldRefusals';
 import { resolveLabel, type ResolvedSettingValue, type Specifier } from './types';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
@@ -166,6 +166,21 @@ function describeValue(field: ChecklistField, value: string, labels: SettingsLab
 function currentValue(resolved: ResolvedSettingValue): string {
   const value = resolved.value;
   return value === null || value === undefined ? '' : String(value);
+}
+
+/**
+ * The line under the basics form's currency while it can still change; see
+ * {@link currencyChoiceNote}. The form's own line above Save already says that
+ * suggested values are not saved, so this one says only what is particular to
+ * the currency: when it can no longer be changed.
+ */
+function currencyNote(
+  field: ChecklistField,
+  shown: string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string | undefined {
+  if (field.key !== CURRENCY_KEY) return undefined;
+  return currencyChoiceNote({ set: field.set, shown, pinned: !!field.resolved.locked }, t);
 }
 
 /** One row of the list: its mark, its title and line, its action, and an optional editor below. */
@@ -418,7 +433,11 @@ function OrganizationBasicsEditor({
           inUseLocked={lockedInUse(field.key)}
           labels={labels}
           error={fieldErrors[field.key]}
-          note={lockedInUse(field.key) ? currencyLockStatement(LOCALIZATION_NAMESPACE, data.localization) : undefined}
+          note={
+            lockedInUse(field.key)
+              ? currencyLockStatement(LOCALIZATION_NAMESPACE, data.localization)
+              : currencyNote(field, drafts[field.key] ?? '', t)
+          }
         />
       ))}
       <p className="text-xs text-muted-foreground">{t('console.firstRunChecklist.organizationBasics.prefilled')}</p>

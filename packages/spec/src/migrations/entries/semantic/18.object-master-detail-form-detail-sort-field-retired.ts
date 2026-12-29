@@ -14,7 +14,7 @@ export const entry: SemanticMigration = {
   surface: 'page.component.object-master-detail-form.details[].sortField — a detail entry\'s '
     + 'authored line-position field',
   replacement: 'Nothing on the entry: delete the key. The line grid stamps each line\'s position into '
-    + 'the child object\'s own field, derived from the child object: its first field named '
+    + 'the child object\'s own field, derived from the child object: its first number field named '
     + '`position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`. To keep the line '
     + 'order a drag-reorder sets, give the child object one of those fields (under the name the '
     + 'deleted key named, when it is one of them).',

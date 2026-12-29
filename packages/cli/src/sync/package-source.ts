@@ -183,12 +183,21 @@ export function stackOf(manifest: Record<string, unknown>, docs: Iterable<Docume
 export async function checkDocuments(manifest: Record<string, unknown>, docs: readonly Document[]): Promise<Array<{ doc?: Document; path: Array<string | number>; message: string }>> {
   const out: Array<{ doc?: Document; path: Array<string | number>; message: string }> = [];
   const own = new Set(docs.filter((d) => d.type === 'object').map((d) => d.name));
+  const held = new Set(docs.map(documentKey));
+  const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
   for (const doc of docs) {
     const refuse = (path: Array<string | number>, message: string): void => void out.push({ doc, path, message });
     if (doc.type === 'object' && (doc.value.extend !== undefined || doc.value.extends !== undefined)) {
       refuse([doc.value.extend !== undefined ? 'extend' : 'extends'], "It extends another package's object, which cannot be synced.");
     } else if (doc.type === 'view') viewRefusals(doc, own, refuse);
-    else if (doc.type === 'app') menuRefusals(doc.value, [], own, refuse);
+    else if (doc.type === 'app') menuRefusals(doc.value, [], held, refuse);
+    for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
+      for (const [path, name] of namesAt(doc.value, at.split('.'))) {
+        if (type === 'platform') {
+          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It reads the object '${name}', which is neither in this package nor one of the platform's.`);
+        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It reads the ${type} '${name}', which is not in this package.`);
+      }
+    }
   }
   if (out.length > 0) return out;
 
@@ -242,13 +251,28 @@ export function viewSlots(value: Record<string, unknown>): Array<[path: string[]
   return out;
 }
 
-function menuRefusals(node: unknown, path: Array<string | number>, own: ReadonlySet<string>, refuse: (path: Array<string | number>, message: string) => void): void {
-  if (Array.isArray(node)) node.forEach((el, i) => menuRefusals(el, [...path, i], own, refuse));
+/** The names a value holds at a place, `*` standing for each element of a list. */
+function namesAt(value: unknown, [step, ...rest]: readonly string[], path: Array<string | number> = []): Array<[path: Array<string | number>, name: string]> {
+  if (step === undefined) return typeof value === 'string' ? [[path, value]] : [];
+  if (step === '*') return Array.isArray(value) ? value.flatMap((el, i) => namesAt(el, rest, [...path, i])) : [];
+  return isRecord(value) ? namesAt(value[step], rest, [...path, step]) : [];
+}
+
+/** The synced types a menu entry opens, with the key that names the item. */
+const MENU_OPENS = { object: 'objectName', dashboard: 'dashboardName', report: 'reportName' } as const;
+
+function menuRefusals(node: unknown, path: Array<string | number>, held: ReadonlySet<string>, refuse: (path: Array<string | number>, message: string) => void): void {
+  if (Array.isArray(node)) node.forEach((el, i) => menuRefusals(el, [...path, i], held, refuse));
   if (!isRecord(node)) return;
-  if (node.type === 'object' && typeof node.objectName === 'string' && !own.has(node.objectName) && node.requiresObject === undefined) {
-    refuse(path, `The menu entry opens '${node.objectName}' of another package: add \`requiresObject: '${node.objectName}'\`, so it is left out where that object is absent.`);
+  for (const [type, key] of Object.entries(MENU_OPENS) as Array<[keyof typeof MENU_OPENS, string]>) {
+    const name = node[key];
+    if (node.type !== type || typeof name !== 'string' || held.has(documentKey({ type, name }))) continue;
+    if (type === 'object' && node.requiresObject !== undefined) continue;
+    refuse(path, type === 'object'
+      ? `The menu entry opens '${name}' of another package: add \`requiresObject: '${name}'\`, so it is left out where that object is absent.`
+      : `The menu entry opens the ${type} '${name}', which is not in this package.`);
   }
-  for (const [key, value] of Object.entries(node)) if (typeof value === 'object') menuRefusals(value, [...path, key], own, refuse);
+  for (const [key, value] of Object.entries(node)) if (typeof value === 'object') menuRefusals(value, [...path, key], held, refuse);
 }
 
 /**

@@ -2,8 +2,9 @@
 
 /**
  * The full-page inbox (objectstack#36741, under epic objectstack#36107): from
- * 768 px up the sidebar's bell opens this page instead of the right-hand
- * panel. A list on the left, the selected item on the right, three tabs —
+ * 768 px up this page stands in for the right-hand panel. The home's menu
+ * lists it from the desktop-home width up (objectstack#46560), the sidebar's
+ * bell opens it below that. A list on the left, the selected item on the right, three tabs —
  * Notifications, Approvals, Activity — in the current app's shell, at an
  * address that can be bookmarked and that the browser's Back leaves.
  *
@@ -172,7 +173,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         const nids = older.map((n) => n.notification_id).filter((v): v is string => !!v);
         if (nids.length > 0) writes.push(postInboxReadReceipts('read', nids).catch(() => undefined));
       }
-      // The sidebar's bell reads the same feed: re-read it once the receipts land.
+      // The bell and the home key read the same feed: re-read it once the receipts land.
       void Promise.all(writes).then(refreshSharedInbox, refreshSharedInbox);
     },
     [bell, designing],

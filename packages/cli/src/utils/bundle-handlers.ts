@@ -72,7 +72,7 @@ export const HANDLER_BUNDLER_VERSION = '0.28.2';
 const KB = 1024;
 /** Above this a hook is remarked on: its text is parsed on every record it fires for. */
 const HOOK_REMARK_BYTES = 8 * KB;
-const MAX_BYTES: Readonly<Record<HandlerSlot, number>> = { hook: 32 * KB, action: 128 * KB, job: 128 * KB };
+const MAX_BYTES: Readonly<Record<HandlerSlot, number>> = { hook: 32 * KB, action: 192 * KB, job: 192 * KB };
 
 const SCRIPT_FILE_RE = /\.[cm]?[jt]sx?$/;
 

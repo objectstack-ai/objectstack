@@ -8,7 +8,8 @@ import {
   deriveInlineRowFormFields,
   isInlineRowFormOffered,
 } from './inline-grid-columns';
-import { InlineGridColumnSchema } from './field.zod';
+import { INLINE_GRID_SORT_FIELDS } from './inline-grid-sort-fields';
+import { FieldType, InlineGridColumnSchema } from './field.zod';
 
 /**
  * The default columns of an inline master-detail grid with no authored
@@ -336,7 +337,7 @@ describe('isInlineRowFormOffered', () => {
  * The child field an inline grid stamps each line's position into and orders
  * its rows by. The renderer's rule (`deriveDetail`, objectui
  * `packages/plugin-form/src/deriveMasterDetail.ts`): the first child field, in
- * field-map order, whose name is a sort-position name.
+ * field-map order, that is a `number` and carries a sort-position name.
  */
 describe('deriveInlineGridSortField', () => {
   it('resolves the sort-position field the child declares', () => {
@@ -349,9 +350,31 @@ describe('deriveInlineGridSortField', () => {
     expect(deriveInlineGridSortField(def)).toBe('line_no');
   });
 
-  it('reads the name only: a hidden, readonly or system field still holds the position', () => {
+  it('reads no flag: a hidden, readonly or system number still holds the position', () => {
     expect(deriveInlineGridSortField({ fields: { sequence: { type: 'number', hidden: true } } })).toBe('sequence');
-    expect(deriveInlineGridSortField({ fields: { sort: { type: 'text', readonly: true, system: true } } })).toBe('sort');
+    expect(deriveInlineGridSortField({ fields: { sort: { type: 'number', readonly: true, system: true } } })).toBe('sort');
+  });
+
+  // [#46726] The grid writes 0, 1, 2, … into the field it is given, so a field
+  // of any other type would lose what people typed in it.
+  it.each(FieldType.options.filter((type) => type !== 'number'))(
+    'a `%s` field is no position, whatever its name',
+    (type) => {
+      for (const name of INLINE_GRID_SORT_FIELDS) {
+        expect(deriveInlineGridSortField({ fields: { [name]: { type } } }), name).toBeUndefined();
+      }
+    },
+  );
+
+  it('passes over a sort-named field of another type and takes the number after it', () => {
+    const def = { fields: { sequence: { type: 'text' }, sort: { type: 'select' }, line_no: { type: 'number' } } };
+    expect(deriveInlineGridSortField(def)).toBe('line_no');
+  });
+
+  it('a sort-named field that is no number is drawn by both derivations, beside the number that is not', () => {
+    const def = { fields: { name: { type: 'text' }, sequence: { type: 'text' }, sort: { type: 'select' }, position: { type: 'number' } } };
+    expect(deriveInlineGridColumns(def).map((c) => c.name)).toEqual(['name', 'sequence', 'sort']);
+    expect(deriveInlineRowFormFields(def)).toEqual(['name', 'sequence', 'sort']);
   });
 
   it('is the one sort-position name both derivations leave out', () => {

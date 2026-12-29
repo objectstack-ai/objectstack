@@ -18,9 +18,9 @@
  *
  * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
  * the order written, each region's blocks in the order written. One narrow-
- * screen rearrangement is the console's, the same blocks reordered: on a phone
- * (below 768 px) the apps block moves right under the greeting and draws as a
- * grid (objectstack#39886).
+ * screen arrangement is the console's: on a phone (below 768 px) the apps block
+ * always draws, as a grid (objectstack#39886) under the greeting and the ask
+ * box, and the workbench's menu block follows it (objectstack#46639).
  *
  * @module
  */
@@ -55,10 +55,14 @@ export interface WorkbenchHomeData {
   navigate: (to: string, options?: { state?: unknown }) => void;
   /** Below 768 px. */
   phone: boolean;
+  /** The home's left menu lists the apps, so the page draws none (objectstack#46560). */
+  appsInMenu: boolean;
   /** The greeting's summary line (`homeWorkSummary`), undefined while unread. */
   summary: string | undefined;
   /** The page's one `sys_task` read (objectstack#39873). */
   tasks: WorkbenchTasksReading;
+  /** 「Customize home」, for the greeting's line to end with; absent where the home draws it on a line of its own. */
+  customize?: ReactNode;
   /** The launcher's apps (`useLauncherApps`) and the routed app list. */
   launcherApps: readonly any[];
   routeApps: readonly any[];
@@ -80,7 +84,8 @@ export type WorkbenchHomeBlock = (data: WorkbenchHomeData) => ReactNode;
 
 function TodayBlock(data: WorkbenchHomeData): ReactNode {
   const { t, navigate, inbox, approvalsShown, hostAppSegment, approvalsHostSegment, approvalsInboxPath } = data;
-  const todayColumns = 1 + (approvalsShown ? 1 : 0) + (inbox.notificationsReadable ? 1 : 0);
+  const todayColumns = (approvalsShown ? 1 : 0) + (inbox.notificationsReadable ? 1 : 0);
+  if (todayColumns === 0) return null;
   return (
     <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
       <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
@@ -92,8 +97,7 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
           // and three rows (MY_WORK_ROWS), so the row keeps its size whether a
           // column is empty or full.
           'grid grid-cols-1 gap-3',
-          todayColumns >= 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
-          todayColumns === 3 && '@[40rem]:grid-cols-3',
+          todayColumns === 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
         )}
       >
         {/* Approvals first, matching the workbench menu order (#39896). */}
@@ -117,7 +121,6 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
             t={t}
           />
         )}
-        <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={data.tasks} />
         {inbox.notificationsReadable && (
           <HomeNotificationsColumn
             notifications={inbox.notifications}
@@ -142,31 +145,51 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
 }
 
 const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
-  'workbench:greeting': ({ summary, t }) => <HomeGreeting summary={summary} t={t} />,
+  'workbench:greeting': ({ summary, customize, t }) =>
+    customize ? (
+      <div className="flex items-start justify-between gap-4">
+        <HomeGreeting summary={summary} t={t} />
+        {customize}
+      </div>
+    ) : (
+      <HomeGreeting summary={summary} t={t} />
+    ),
   'workbench:ask': ({ tasks }) => <WorkbenchAskSlot tasks={tasks} />,
-  'workbench:apps': ({ launcherApps, routeApps, phone }) => (
-    <WorkbenchAppDock launcherApps={launcherApps} routeApps={routeApps} layout={phone ? 'grid' : 'row'} />
-  ),
+  'workbench:apps': ({ launcherApps, routeApps, phone, appsInMenu }) =>
+    appsInMenu ? null : (
+      <WorkbenchAppDock launcherApps={launcherApps} routeApps={routeApps} layout={phone ? 'grid' : 'row'} />
+    ),
   'workbench:today': TodayBlock,
+  // Registered and not in the default page (objectstack#46560): a page that
+  // names it gets the open tasks assigned to the person, and only then does the
+  // home read them, for this card, the greeting and the ask slot's overdue chip.
+  'workbench:tasks': ({ hostAppSegment, tasks }) => <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={tasks} />,
   // No empty strip on a first run: the section appears with its first recent
-  // item. A phone only: from 768 px up the sidebar's Recent lists these rows
-  // (objectstack#39948).
-  'workbench:recent': ({ phone, recents, navigate, t }) =>
-    phone && recents.items.length > 0 ? (
+  // item. Where the sidebar's Recent lists these rows (objectstack#39948) the
+  // home does not repeat them: that is between a phone and the home's left
+  // menu, which has no Recent of its own (objectstack#46560).
+  'workbench:recent': ({ phone, appsInMenu, recents, navigate, t }) =>
+    (phone || appsInMenu) && recents.items.length > 0 ? (
       <HomeContinue
         items={recents.items}
         onOpen={(href) => navigate(href)}
         t={t}
         labelOf={recents.labelOf}
         describe={recents.describe}
+        paired={appsInMenu}
       />
     ) : null,
   'workbench:start': ({ noProductApp, setupPath }) => (
     <WorkbenchStartWizard noProductApp={noProductApp} setupPath={setupPath} />
   ),
   'workbench:drafts': ({ draftsRow }) => draftsRow,
-  'workbench:activity': ({ inbox, navigate, hostAppSegment, t }) => (
-    <HomeActivity activity={inbox.activity} onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)} t={t} />
+  'workbench:activity': ({ inbox, navigate, hostAppSegment, appsInMenu, t }) => (
+    <HomeActivity
+      activity={inbox.activity}
+      onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)}
+      t={t}
+      paired={appsInMenu}
+    />
   ),
   'workbench:connect-assistant': () => <ConnectAssistantCard className="rounded-lg sm:px-3" />,
 };
@@ -203,6 +226,8 @@ export interface WorkbenchHomeBlockEntry {
    * block.
    */
   node?: Record<string, unknown>;
+  /** The phone home's menu block (`HomeMenuBlock`), which no page names. */
+  menu?: true;
 }
 
 /** One region of the served page, as the home draws it. */
@@ -213,31 +238,83 @@ export interface WorkbenchHomeRegion {
 }
 
 const GREETING = 'workbench:greeting';
+const ASK = 'workbench:ask';
 const APPS = 'workbench:apps';
+
+/** The menu block's entry: the phone home's own, never a type a page can name. */
+const MENU_ENTRY: WorkbenchHomeBlockEntry = Object.freeze({ type: 'phone-home-menu', menu: true });
 
 /**
  * The served page's regions and their blocks, in drawing order: the page's own
- * order, with the phone's one rearrangement (the apps block right under the
- * greeting, when one region holds both). Each block keeps the `visibleWhen`
- * the page writes for it.
+ * order, each block with the `visibleWhen` the page writes for it.
+ *
+ * A phone has no menu beside the page, so there the apps are the way into the
+ * console (objectstack#46639): one apps block is always drawn, whatever the
+ * page leaves out or gates, after the greeting and the ask box that open the
+ * page's lead, with the menu block right under it.
  */
 export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHomeRegion[] {
-  const regions = (page as { regions?: unknown } | null | undefined)?.regions;
-  if (!Array.isArray(regions)) return [];
-  return regions.map((region: any) => {
+  const served = (page as { regions?: unknown } | null | undefined)?.regions;
+  const regions = (Array.isArray(served) ? served : []).map((region: any): WorkbenchHomeRegion => {
     const blocks: WorkbenchHomeBlockEntry[] = (Array.isArray(region?.components) ? region.components : [])
       .filter((c: any) => typeof c?.type === 'string')
       .map((c: any): WorkbenchHomeBlockEntry => {
         if (!workbenchHomeBlock(c.type)) return { type: c.type, node: c };
         return c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen };
       });
-    const types = blocks.map((b) => b.type);
-    if (phone && types.includes(GREETING) && types.includes(APPS)) {
-      const apps = blocks.filter((b) => b.type === APPS);
-      const rest = blocks.filter((b) => b.type !== APPS);
-      rest.splice(rest.findIndex((b) => b.type === GREETING) + 1, 0, ...apps);
-      return { name: String(region?.name ?? ''), blocks: rest };
-    }
     return { name: String(region?.name ?? ''), blocks };
   });
+  return phone ? withPhoneApps(regions) : regions;
+}
+
+function withPhoneApps(regions: WorkbenchHomeRegion[]): WorkbenchHomeRegion[] {
+  const holds = (type: string) => regions.findIndex((region) => region.blocks.some((b) => b.type === type));
+  // Beside the greeting; on a page without one, where the page has its apps, else first.
+  const at = Math.max([GREETING, APPS].map(holds).find((index) => index >= 0) ?? 0, 0);
+  const place = (blocks: readonly WorkbenchHomeBlockEntry[]) => {
+    const greeting = blocks.findIndex((b) => b.type === GREETING);
+    if (greeting < 0) return Math.max(blocks.findIndex((b) => b.type === APPS), 0);
+    const rest = blocks.filter((b) => b.type !== APPS);
+    const index = rest.findIndex((b) => b.type === GREETING) + 1;
+    return rest[index]?.type === ASK ? index + 1 : index;
+  };
+  return (regions.length > 0 ? regions : [{ name: 'main', blocks: [] }]).map((region, index) => {
+    const blocks = region.blocks.filter((b) => b.type !== APPS);
+    if (index === at) blocks.splice(place(region.blocks), 0, { type: APPS }, MENU_ENTRY);
+    return { ...region, blocks };
+  });
+}
+
+/**
+ * Whether the page always opens with the greeting, so 「Customize home」 may end
+ * the greeting's line. A greeting the page leaves out, moves or gates would take
+ * the way back into Studio with it.
+ */
+export function workbenchHomeOpensWithGreeting(page: unknown): boolean {
+  const first = workbenchHomeLayout(page, false).flatMap((region) => region.blocks)[0];
+  return first?.type === GREETING && first.visibleWhen === undefined;
+}
+
+/** Whether the page names the tasks block, so the home reads the person's tasks. */
+export function workbenchHomeHasTasks(page: unknown): boolean {
+  return workbenchHomeLayout(page, false).some((region) => region.blocks.some((b) => b.type === 'workbench:tasks'));
+}
+
+const ACTIVITY = 'workbench:activity';
+const RECENT = 'workbench:recent';
+
+/** What one line of a region holds: one block, or the activity feed and Recent side by side. */
+export type WorkbenchHomeLine = readonly [WorkbenchHomeBlockEntry] | readonly [WorkbenchHomeBlockEntry, WorkbenchHomeBlockEntry];
+
+/**
+ * A region's blocks as lines. `paired` (the desktop home, objectstack#46560)
+ * draws Recent on the right of the activity feed, in the feed's place, when the
+ * page holds both in this region; every other block is a line of its own, in
+ * the page's order. A page that leaves either out pairs nothing.
+ */
+export function workbenchHomeLines(blocks: readonly WorkbenchHomeBlockEntry[], paired: boolean): WorkbenchHomeLine[] {
+  const activity = blocks.find((b) => b.type === ACTIVITY);
+  const recent = blocks.find((b) => b.type === RECENT);
+  if (!paired || !activity || !recent) return blocks.map((b) => [b] as const);
+  return blocks.filter((b) => b !== recent).map((b) => (b === activity ? ([activity, recent] as const) : ([b] as const)));
 }

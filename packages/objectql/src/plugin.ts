@@ -56,6 +56,7 @@ import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
 import { installExchangeRateHooks } from './exchange-rate-hooks.js';
+import type { HomeCurrencyUnsetWording } from './home-amount-projection.js';
 import { readRecycleBinRetentionEnv, type RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { lifecycleSettingsManifest } from './lifecycle/lifecycle-settings.js';
 import {
@@ -111,6 +112,7 @@ import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManif
 // [#31715] The one schema-migration lock `os migrate apply` takes too.
 import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-migration-lock.js';
 import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
+import { HeldUniqueIndexes } from './held-unique-indexes.js';
 
 export type { Plugin, PluginContext };
 
@@ -671,6 +673,8 @@ export class ObjectQLPlugin implements Plugin {
   private skipSchemaSync = false;
   /** What this plugin's schema syncs covered, for the plugins that provision at `kernel:ready`. */
   private readonly schemaSyncCoverage = new SchemaSyncCoverage();
+  /** [#46668] The unique indexes this boot does not add while it may still be refused. */
+  private readonly heldUniqueIndexes = new HeldUniqueIndexes(async () => (await this.ql?.isOrganizationOwnershipCertified()) === true);
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
@@ -1534,6 +1538,7 @@ export class ObjectQLPlugin implements Plugin {
         // in `AppPlugin.start()`) has run. See
         // {@link reconcileFederatedBindings}.
         await this.reconcileFederatedBindings(ctx);
+        await this.buildHeldUniqueIndexes(ctx);
         await this.resyncAuthoredHooks(ctx);
         await this.resyncAuthoredActions(ctx);
         // [ADR-0126 §8] Apply the packaged-ACTION activation ledger to the
@@ -1852,7 +1857,15 @@ export class ObjectQLPlugin implements Plugin {
             };
             return { currency: await one('currency'), timezone: await one('timezone') };
         };
-        this.ql.setHomeLocalizationResolver(readLocalization);
+        // [#46460] The settings service owns the currency's page and its
+        // translations, so it words the refusal of an amount while no currency
+        // is chosen. Asked at a refusal only; a host without it, or a failure
+        // here, leaves the engine's English sentence.
+        const unsetCurrencyWording: HomeCurrencyUnsetWording = async (input) => {
+            const settings = ctx.getService('settings') as { homeCurrencyUnsetWording?: HomeCurrencyUnsetWording } | undefined;
+            return settings?.homeCurrencyUnsetWording?.(input);
+        };
+        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { unsetCurrencyWording }));
         // [#44741] The same reading refuses an exchange rate for the home currency.
         installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of
@@ -3110,6 +3123,33 @@ export class ObjectQLPlugin implements Plugin {
   }
 
   /**
+   * [#46668] The boot was not refused: build the unique indexes its schema sync
+   * held back ({@link HeldUniqueIndexes}). A database the ownership ceremony
+   * upgraded, or this release created, holds none back.
+   *
+   * Not on a one-shot CLI boot, which declares `runPlatformMigrations: false`:
+   * it composes no ownership guard, so its `kernel:ready` says nothing about
+   * whether a served boot would be refused, and the upgrade guide has an
+   * operator run one before the first start. The next served boot builds them.
+   */
+  private async buildHeldUniqueIndexes(ctx: PluginContext): Promise<void> {
+    if (this.runPlatformMigrations === false) return;
+    for (const objectName of this.heldUniqueIndexes.release()) {
+      try {
+        await this.ql?.syncObjectSchema(objectName);
+      } catch (e: unknown) {
+        this.schemaSyncCoverage.recordFailed(objectName);
+        ctx.logger.error(
+          `Unique indexes of object '${objectName}' were NOT built — the object is served, and duplicate rows its ` +
+            `metadata refuses are accepted. Fix the driver error below, then restart or run "os migrate apply".`,
+          e instanceof Error ? e : new Error(String(e)),
+          { object: objectName },
+        );
+      }
+    }
+  }
+
+  /**
    * Synchronize all registered object schemas to the database.
    *
    * Groups objects by their responsible driver, then:
@@ -3274,7 +3314,10 @@ export class ObjectQLPlugin implements Plugin {
     }
 
     // Process each driver group
-    for (const [driver, entries] of driverGroups) {
+    for (const [driver, registered] of driverGroups) {
+      // [#46668] A boot that may still be refused adds no unique index to a
+      // table an earlier release created; `kernel:ready` builds what is left out.
+      const entries = await this.heldUniqueIndexes.withhold(driver, registered);
       // Batch path: driver supports batch schema sync
       if (
         driver.supports?.batchSchemaSync &&
@@ -3287,7 +3330,7 @@ export class ObjectQLPlugin implements Plugin {
         try {
           await driver.syncSchemasBatch(batchPayload);
           synced += entries.length;
-          for (const { obj } of entries) this.schemaSyncCoverage.recordSynced(driver, obj);
+          for (const { obj } of registered) this.schemaSyncCoverage.recordSynced(driver, obj);
           ctx.logger.debug('Batch schema sync succeeded', {
             driver: driver.name,
             count: entries.length,

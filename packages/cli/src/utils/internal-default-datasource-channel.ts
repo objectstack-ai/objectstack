@@ -50,3 +50,28 @@ export function readDefaultDatasourceChannel(env: NodeJS.ProcessEnv): string | u
   if (value === undefined || split <= 0) return undefined;
   return value.slice(split + 1) === env.OS_DATABASE_URL ? value.slice(0, split) : undefined;
 }
+
+/**
+ * [#46604] The second fact the child cannot read off a URL: whether the PROJECT
+ * resolved it (its declared default datasource, its default database file) or
+ * an operator named it (`--database`, `--fresh`, `$OS_DATABASE_URL`). An
+ * operator's URL wins over the project's declared default datasource, so the
+ * child must not take the project's own answer for one. Carries the URL it
+ * speaks of, under the same rules as the channel above.
+ */
+export const INTERNAL_PROJECT_DATABASE_ENV = 'OS_INTERNAL_PROJECT_DATABASE';
+
+/** Write it into a `serve` child's environment, or make sure it is absent. */
+export function writeProjectDatabaseChannel(
+  env: NodeJS.ProcessEnv,
+  resolved: Pick<ResolvedProjectDatabaseUrl, 'url' | 'source'>,
+): void {
+  if (resolved.source === 'explicit' || resolved.source === 'env') delete env[INTERNAL_PROJECT_DATABASE_ENV];
+  else env[INTERNAL_PROJECT_DATABASE_ENV] = resolved.url;
+}
+
+/** Did a parent resolve this process's `OS_DATABASE_URL` from the project itself? */
+export function readProjectDatabaseChannel(env: NodeJS.ProcessEnv): boolean {
+  const url = env[INTERNAL_PROJECT_DATABASE_ENV];
+  return url !== undefined && url !== '' && url === env.OS_DATABASE_URL;
+}

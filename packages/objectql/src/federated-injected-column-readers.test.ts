@@ -192,6 +192,16 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
   },
+  // [#46524] The reference check's second look, left out where the caller's read
+  // door shows the referenced row in the caller's own organization.
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated reference target keeps the second look, so its tenant column is never asked for and never judged',
+  },
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asked only after the federated target has been let through to the second look; the column it names is projected, never filtered on',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -384,6 +394,14 @@ const READERS: Record<string, Row> = {
   'engine-realtime-publish.ts#eventOwningCompanyId :: owning_company_id': {
     disposition: 'row-value',
     why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
+  },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a bulk event of a federated object names no organization of this install: the rows are the remote\'s; it reads no row',
+  },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asks whether the object is scoped to an organization at all, after the federated test has returned; it reads no row',
   },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
@@ -641,6 +659,10 @@ const READERS: Record<string, Row> = {
     disposition: 'skips',
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
+  'held-unique-indexes.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: "names the column in a statement over the database's own catalog, about tables this boot's schema sync alters; a federated object is never in that sync, and no row is read",
   },
   'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',

@@ -276,9 +276,9 @@ describe('Access: sharing settings in zh carry no English doublet or bare OWD (o
     'perm.owd.private',
     'perm.owd.public_read',
     'perm.owd.public_read_write',
-    'engine.studio.settings.sharingPrivate',
-    'engine.studio.settings.sharingPublicRead',
-    'engine.studio.settings.sharingPublicReadWrite',
+    'engine.studio.settings.whoOwner',
+    'engine.studio.settings.whoCompany',
+    'engine.studio.settings.whoEveryone',
     'engine.studio.settings.sharingControlledByParent',
   ];
 

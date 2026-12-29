@@ -28,7 +28,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@object-ui/components';
-import { GripVertical, Plus } from 'lucide-react';
+import { GripVertical, Plus, type LucideIcon } from 'lucide-react';
 import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
 import type { PageTemplate } from '@objectstack/spec/ui';
 import type { DataSource } from '@object-ui/types';
@@ -42,6 +42,7 @@ import {
   resolveBlockTone,
   type BlockTypeId,
 } from './block-types.js';
+import { HOME_BLOCK_META, homeBlockMeta, offeredHomeBlocks, type HomeBlockTypeId } from './home-block-types.js';
 import { parsePath, hopsToPath, getByPath, setByPath } from '../inspectors/PageBlockInspector.js';
 import { SchemaRenderer, RecordContextProvider } from '@object-ui/react';
 import { PreviewErrorBoundary } from './PreviewShell.js';
@@ -148,6 +149,17 @@ function BoundToSampleRecord({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A block of the workbench home, which only the home itself can draw: its name
+ *  and where it is drawn (objectstack#46560). */
+function HomeBlockCard({ labelKey, locale }: { labelKey: string; locale?: string }) {
+  return (
+    <div data-testid="home-block-card" className="py-1 pe-16">
+      <div className="text-sm font-medium">{tr(labelKey, locale)}</div>
+      <div className="text-xs text-muted-foreground">{tr('engine.pageBlockCanvas.home.hint', locale)}</div>
+    </div>
+  );
+}
+
 /** Render a single block via the real runtime renderer, behind a click-trap, so
  *  the design canvas mirrors the live preview. Mounting is deferred until the
  *  block scrolls near the viewport: data-bound blocks (grids, related lists,
@@ -171,6 +183,7 @@ function BlockLivePreview({
   const typeStr = String(block?.type ?? '');
   const { ref, inView } = useLazyInView<HTMLDivElement>();
   const drawn = (React.useContext(DrawnBlocksContext)?.get(block) ?? block) as Block;
+  const home = homeBlockMeta(block?.type);
   return (
     <div ref={ref} className={cn('pointer-events-none select-none overflow-hidden p-3', maxHeightClass)}>
       {inView ? (
@@ -178,7 +191,11 @@ function BlockLivePreview({
           <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
             <ReadOnlyPreview locale={locale}>
               <React.Suspense fallback={<BlockPreviewPending />}>
-                <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
+                {home ? (
+                  <HomeBlockCard labelKey={home.labelKey} locale={locale} />
+                ) : (
+                  <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
+                )}
               </React.Suspense>
             </ReadOnlyPreview>
           </PreviewErrorBoundary>
@@ -426,6 +443,7 @@ export function PageBlockCanvas({
   const readOnly = !onPatch;
   const { regions, shape } = React.useMemo(() => readRegions(draft), [draft]);
   const offer = React.useMemo(() => regionOffer(draft, regions), [draft, regions]);
+  const homeBlocks = React.useMemo(() => offeredHomeBlocks(draft), [draft]);
   // ADR-0167 D2 — the content column the page renderer draws this page in
   // (720px, or 960px once it holds a table), read from the same table, so the
   // designer's blocks sit at the width the page draws them; `null` keeps the
@@ -490,7 +508,7 @@ export function PageBlockCanvas({
   );
 
   const addBlock = React.useCallback(
-    (regionIdx: number, type: BlockTypeId) => {
+    (regionIdx: number, type: BlockTypeId | HomeBlockTypeId) => {
       if (!onPatch) return;
       const next: Region[] = regions.map((r) => ({
         ...r,
@@ -640,6 +658,7 @@ export function PageBlockCanvas({
               }
               onMoveBlock={moveBlock}
               onAddBlock={addBlock}
+              homeBlocks={homeBlocks}
               onRenameLabel={renameLabel}
               baseIdOf={(compIdx) => selectionId(shape, regionIdx, compIdx, region.name)}
               onSelectId={(sid, lbl) => onSelectionChange?.({ kind: 'block', id: sid, label: lbl })}
@@ -774,6 +793,7 @@ function RegionSection({
   onSelectBlock,
   onMoveBlock,
   onAddBlock,
+  homeBlocks,
   onRenameLabel,
   onSelectId,
   onAddNested,
@@ -792,7 +812,9 @@ function RegionSection({
       | { region: number; before?: number; after?: number }
       | { region: number; appendEnd: true },
   ) => void;
-  onAddBlock: (regionIdx: number, type: BlockTypeId) => void;
+  onAddBlock: (regionIdx: number, type: BlockTypeId | HomeBlockTypeId) => void;
+  /** The home blocks "Add block" offers here (objectstack#46560). */
+  homeBlocks: readonly HomeBlockTypeId[];
   onRenameLabel: (regionIdx: number, compIdx: number, nextLabel: string) => void;
   baseIdOf: (compIdx: number) => string;
   onSelectId: (id: string, label: string) => void;
@@ -889,7 +911,7 @@ function RegionSection({
         )}
         {!readOnly && (
           <div className="pt-1">
-            <AddBlockButton onPick={(type) => onAddBlock(regionIdx, type)} locale={locale} />
+            <AddBlockButton onPick={(type) => onAddBlock(regionIdx, type)} homeBlocks={homeBlocks} locale={locale} />
           </div>
         )}
       </div>
@@ -1216,23 +1238,38 @@ function NestedChildren({
  * `locale`, and the search matches that name or the type id (objectui#10862,
  * the add-widget picker's shape from objectui#10804).
  */
-function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => void; locale?: string }) {
+function AddBlockButton<T extends HomeBlockTypeId = never>({ onPick, homeBlocks, locale }: {
+  onPick: (type: BlockTypeId | T) => void;
+  /** Home blocks to offer, listed first in a group of their own. */
+  homeBlocks?: readonly T[];
+  locale?: string;
+}) {
   const [open, setOpen] = React.useState(false);
   const [filter, setFilter] = React.useState('');
   const q = filter.trim().toLowerCase();
 
   const groups = React.useMemo(() => {
-    if (!q) return TYPES_BY_CATEGORY;
-    return TYPES_BY_CATEGORY
+    const all: Array<{ key: string; heading: string; types: Array<{ id: BlockTypeId | T; labelKey: string; Icon: LucideIcon }> }> =
+      TYPES_BY_CATEGORY.map((g) => ({
+        key: g.category,
+        heading: CATEGORY_LABEL_KEY[g.category],
+        types: g.types.map((id) => ({ id, ...BLOCK_TYPE_META[id] })),
+      }));
+    if (homeBlocks?.length) {
+      all.unshift({
+        key: 'home',
+        heading: 'engine.pageBlockCanvas.category.home',
+        types: homeBlocks.map((id) => ({ id, ...HOME_BLOCK_META[id] })),
+      });
+    }
+    if (!q) return all;
+    return all
       .map((g) => ({
-        category: g.category,
-        types: g.types.filter((id) => {
-          const m = BLOCK_TYPE_META[id];
-          return id.includes(q) || tr(m.labelKey, locale).toLowerCase().includes(q);
-        }),
+        ...g,
+        types: g.types.filter((m) => m.id.includes(q) || tr(m.labelKey, locale).toLowerCase().includes(q)),
       }))
       .filter((g) => g.types.length > 0);
-  }, [q, locale]);
+  }, [q, locale, homeBlocks]);
 
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setFilter(''); }}>
@@ -1257,13 +1294,11 @@ function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => voi
             <div className="text-xs text-muted-foreground p-4 text-center">{tr('engine.pageBlockCanvas.noMatch', locale)}</div>
           ) : (
             groups.map((g) => (
-              <div key={g.category} className="mb-1">
+              <div key={g.key} className="mb-1">
                 <div className="text-[10px] uppercase tracking-wider text-muted-foreground px-2 py-1">
-                  {tr(CATEGORY_LABEL_KEY[g.category], locale)}
+                  {tr(g.heading, locale)}
                 </div>
-                {g.types.map((id) => {
-                  const m = BLOCK_TYPE_META[id];
-                  const Icon = m.Icon;
+                {g.types.map(({ id, labelKey, Icon }) => {
                   const tone = resolveBlockTone(id);
                   return (
                     <button
@@ -1273,7 +1308,7 @@ function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => voi
                       className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-accent text-start"
                     >
                       <Icon className={cn('h-3.5 w-3.5 shrink-0', tone.icon)} />
-                      <span className="truncate">{tr(m.labelKey, locale)}</span>
+                      <span className="truncate">{tr(labelKey, locale)}</span>
                       <code className="ms-auto text-[10px] text-muted-foreground/70 font-mono truncate">{id}</code>
                     </button>
                   );

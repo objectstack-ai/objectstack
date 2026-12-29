@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -32,6 +32,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { bearerAuthHeaders } from '../utils/authToken.js';
 import {
+  refreshSharedInbox,
   refreshSharedPendingApprovals,
   useSharedInboxFeed,
   useSharedPendingApprovalRequests,
@@ -148,7 +149,11 @@ export function useInboxBell(): InboxBell {
   // server-side keyed by the notification EVENT id. Rows without a
   // `notification_id` (legacy/synthetic) can't be keyed, so they update
   // optimistically but don't persist.
-  const postMarkRead = postInboxReadReceipts;
+  const postMarkRead = useCallback<typeof postInboxReadReceipts>(async (...receipts) => {
+    await postInboxReadReceipts(...receipts);
+    // The counts of the home's menu and its key are cut from the same feed.
+    refreshSharedInbox();
+  }, []);
 
   /** Flip rows read in the local overlay — never in the shared feed's rows. */
   const markLocallyRead = useCallback((ids: readonly string[]) => {
