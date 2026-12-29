@@ -4324,8 +4324,7 @@ export class ObjectQL implements IObjectQLEngine {
   private relationSemiJoinServes(object: string, target: string, plansFind?: boolean): boolean {
     const host: ThisParameterType<typeof relationSemiJoinServes> = {
       uncomposableReadableIdsParent: (...a) => this.uncomposableReadableIdsParent(...a),
-      hasHooksFor: (...a) => this.hasHooksFor(...a),
-      afterFindHooks: () => this.hooks.get('afterFind') ?? [],
+      hasHooksFor: (...a) => this.hasHooksFor(...a), afterFindHooks: () => this.hooks.get('afterFind'),
       getDriver: (...a) => this.getDriver(...a),
       getObjectSchema: (name) => this._registry.getObject(name),
       resolveEnginePosture: () => this.resolveEnginePosture(),

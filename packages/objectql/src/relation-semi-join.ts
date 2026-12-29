@@ -162,7 +162,7 @@ export interface RelationSemiJoinServesHost {
   uncomposableReadableIdsParent(object: string, parent: string): unknown;
   hasHooksFor(event: string, object: string): boolean;
   /** The engine's `afterFind` registrations, for every object. */
-  afterFindHooks(): readonly HookEntry[];
+  afterFindHooks(): readonly HookEntry[] | undefined;
   getDriver(object: string): { readonly name?: unknown; readonly supports?: unknown } | undefined;
   /** The registered schema of `object` (`undefined` when none is registered). */
   getObjectSchema(object: string): unknown;
@@ -199,7 +199,7 @@ export interface RelationSemiJoinServesHost {
  */
 export function relationSemiJoinServes(this: RelationSemiJoinServesHost, object: string, target: string, plansFind = false): boolean {
   if (this.uncomposableReadableIdsParent(object, target) !== undefined) return false;
-  if (this.hasHooksFor('afterFind', target) && !(plansFind && afterFindHooksAllDeclareACondition(this.afterFindHooks(), target))) return false;
+  if (this.hasHooksFor('afterFind', target) && !(plansFind && afterFindHooksAllDeclareACondition(this.afterFindHooks() ?? [], target))) return false;
   const targetSchema = this.getObjectSchema(target);
   if (isFederatedObject(targetSchema)) return false;
   if (

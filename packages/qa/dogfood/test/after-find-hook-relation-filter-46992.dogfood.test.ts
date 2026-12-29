@@ -8,9 +8,10 @@
  * keeps what it kept before: it narrows what the filter finds, and past 1,000
  * records the filter is refused instead of cut off.
  *
- * SQLite always; PostgreSQL where `OS_TEST_POSTGRES_URL` names a server, in a
- * database of its own. `engine-nested-relation-lowering.test.ts` in
- * `@objectstack/objectql` holds which condition runs on which read.
+ * On SQLite. `comment-read-scope-semi-join.integration.test.ts` in
+ * `@objectstack/plugin-security` holds the same rule on a live PostgreSQL, and
+ * `engine-nested-relation-lowering.test.ts` in `@objectstack/objectql` holds
+ * which condition runs on which read.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,9 +19,6 @@ import { defineStack, P } from '@objectstack/spec';
 import { defineHook, ObjectSchema } from '@objectstack/spec/data';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
-import { ownPostgresDatabase, type OwnDatabase } from './live-database.testkit.js';
-
-const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const SYS = { context: { isSystem: true } } as const;
 const CAP = 1000;
 
@@ -65,93 +63,83 @@ const app = defineStack({
   })),
 } as never);
 
-const CELLS = [
-  { name: 'sqlite', runs: true, live: false },
-  { name: 'postgresql (OS_TEST_POSTGRES_URL)', runs: !!PG_URL, live: true },
-];
+describe('[#46992] a filter through an object with an afterFind hook', () => {
+  let stack: VerifyStack;
+  let ql: any;
 
-for (const cell of CELLS) {
-  describe.skipIf(!cell.runs)(`[#46992] a filter through an object with an afterFind hook: ${cell.name}`, () => {
-    let stack: VerifyStack;
-    let database: OwnDatabase | undefined;
-    let ql: any;
-
-    beforeAll(async () => {
-      if (cell.live) database = await ownPostgresDatabase(PG_URL!, import.meta.url);
-      stack = await bootStack(app as never, database ? { databaseDriver: 'postgres' as const, databaseUrl: database.url } : {});
-      await stack.signIn();
-      ql = await stack.kernel.getServiceAsync('objectql');
-      const { id: created_by } = await ql.findOne('sys_user', { where: { email: 'admin@objectos.ai' }, ...SYS });
-      const put = async (object: string, rows: Array<Record<string, unknown>>) => {
-        for (let i = 0; i < rows.length; i += 500) await ql.insert(object, rows.slice(i, i + 500).map((r) => ({ ...r, created_by })), SYS);
-      };
-      for (const p of PARENTS) {
-        // 1,001 open records and 1,000 closed ones; `few` holds two, one of them hidden by the rule.
-        const rows = [
-          ...Array.from({ length: CAP + 1 }, (_, i) => ({ id: `${p}_o${i}`, status: 'open' })),
-          ...Array.from({ length: CAP }, (_, i) => ({ id: `${p}_c${i}`, status: 'closed' })),
-          { id: `${p}_f`, status: 'few' }, { id: `${p}_hidden`, status: 'few' },
-        ];
-        await put(`afr_${p}`, rows.map((r) => ({ ...r, name: r.id })));
-        await put(`afr_${p}_line`, rows.map((r) => ({ name: r.id, [p]: r.id })));
-      }
-    }, 180_000);
-
-    afterAll(async () => {
-      await stack?.stop();
-      await database?.drop();
-    });
-
-    const report = async (p: Parent, status: string) => {
-      ran.length = 0;
-      const res = await stack.apiAs(await stack.signIn(), 'POST', '/analytics/dataset/query', {
-        datasetName: `afr_by_${p}`, selection: { dimensions: ['status'], measures: ['children'], runtimeFilter: { [`${p}.status`]: status } },
-      });
-      const body = JSON.parse(await res.text()) as { rows?: unknown; code?: string };
-      return res.status === 200 ? body.rows : `${res.status} ${body.code}`;
+  beforeAll(async () => {
+    stack = await bootStack(app as never);
+    await stack.signIn();
+    ql = await stack.kernel.getServiceAsync('objectql');
+    const { id: created_by } = await ql.findOne('sys_user', { where: { email: 'admin@objectos.ai' }, ...SYS });
+    const put = async (object: string, rows: Array<Record<string, unknown>>) => {
+      for (let i = 0; i < rows.length; i += 500) await ql.insert(object, rows.slice(i, i + 500).map((r) => ({ ...r, created_by })), SYS);
     };
-    const list = async (p: Parent, status: string) => {
-      const filter = encodeURIComponent(JSON.stringify({ [p]: { status } }));
-      const res = await stack.apiAs(await stack.signIn(), 'GET', `/data/afr_${p}_line?filter=${filter}&limit=1&count=true`);
-      const body = (await res.json()) as { total?: number; code?: string; error?: { code?: string } };
-      return res.status === 200 ? body.total : `${res.status} ${body.code ?? body.error?.code}`;
-    };
+    for (const p of PARENTS) {
+      // 1,001 open records and 1,000 closed ones; `few` holds two, one of them hidden by the rule.
+      const rows = [
+        ...Array.from({ length: CAP + 1 }, (_, i) => ({ id: `${p}_o${i}`, status: 'open' })),
+        ...Array.from({ length: CAP }, (_, i) => ({ id: `${p}_c${i}`, status: 'closed' })),
+        { id: `${p}_f`, status: 'few' }, { id: `${p}_hidden`, status: 'few' },
+      ];
+      await put(`afr_${p}`, rows.map((r) => ({ ...r, name: r.id })));
+      await put(`afr_${p}_line`, rows.map((r) => ({ name: r.id, [p]: r.id })));
+    }
+  }, 180_000);
 
-    it.each(['plain', 'never', 'page'] as const)('%s: 1,001 open records, in the report and in the list, and the hook did not run', async (p) => {
-      expect(await report(p, 'closed')).toEqual([{ status: 'closed', children: CAP }]);
-      expect(await report(p, 'open')).toEqual([{ status: 'open', children: CAP + 1 }]);
-      expect(await list(p, 'open')).toBe(CAP + 1);
-      expect(await report(p, 'few')).toEqual([{ status: 'few', children: 2 }]);
-      expect(ran).toEqual([]);
-    });
-
-    it.each(['rule', 'cond_rule'] as const)('%s: a hook that runs still narrows, and past 1,000 records the filter is refused', async (p) => {
-      expect(await report(p, 'few')).toEqual([{ status: 'few', children: 1 }]);
-      expect(ran, 'the read of the ids went through the hook').toContain(p);
-      expect(await list(p, 'few')).toBe(1);
-      expect(await report(p, 'closed')).toEqual([{ status: 'closed', children: CAP }]);
-      expect(await report(p, 'open')).toBe('400 INVALID_FILTER');
-      expect(await list(p, 'open')).toBe('400 INVALID_FILTER');
-    });
-
-    it('every read verb and planReadScope answer the same on the engine', async () => {
-      const context = SYS.context;
-      const counts = async (p: Parent, status: string) => {
-        const [object, where] = [`afr_${p}_line`, { [p]: { status } }];
-        const scope = await ql.planReadScope(object, `afr_${p}`, { where: { status }, context });
-        return [
-          (await ql.find(object, { where, context })).length,
-          await ql.count(object, { where, context }),
-          (await ql.aggregate(object, { where, aggregations: [{ function: 'count', alias: 'n' }], context }))[0].n,
-          (await ql.find(object, { where: { name: { $in: scope } }, context })).length,
-          (await ql.findOne(object, { where, context })) === null ? 0 : 1,
-        ].map(Number);
-      };
-      for (const p of ['plain', 'never', 'page'] as const) expect(await counts(p, 'open'), p).toEqual([CAP + 1, CAP + 1, CAP + 1, CAP + 1, 1]);
-      for (const p of ['rule', 'cond_rule'] as const) {
-        expect(await counts(p, 'few'), p).toEqual([1, 1, 1, 1, 1]);
-        await expect(counts(p, 'open'), p).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
-      }
-    });
+  afterAll(async () => {
+    await stack?.stop();
   });
-}
+
+  const report = async (p: Parent, status: string) => {
+    ran.length = 0;
+    const res = await stack.apiAs(await stack.signIn(), 'POST', '/analytics/dataset/query', {
+      datasetName: `afr_by_${p}`, selection: { dimensions: ['status'], measures: ['children'], runtimeFilter: { [`${p}.status`]: status } },
+    });
+    const body = JSON.parse(await res.text()) as { rows?: unknown; code?: string };
+    return res.status === 200 ? body.rows : `${res.status} ${body.code}`;
+  };
+  const list = async (p: Parent, status: string) => {
+    const filter = encodeURIComponent(JSON.stringify({ [p]: { status } }));
+    const res = await stack.apiAs(await stack.signIn(), 'GET', `/data/afr_${p}_line?filter=${filter}&limit=1&count=true`);
+    const body = (await res.json()) as { total?: number; code?: string; error?: { code?: string } };
+    return res.status === 200 ? body.total : `${res.status} ${body.code ?? body.error?.code}`;
+  };
+
+  it.each(['plain', 'never', 'page'] as const)('%s: 1,001 open records, in the report and in the list, and the hook did not run', async (p) => {
+    expect(await report(p, 'closed')).toEqual([{ status: 'closed', children: CAP }]);
+    expect(await report(p, 'open')).toEqual([{ status: 'open', children: CAP + 1 }]);
+    expect(await list(p, 'open')).toBe(CAP + 1);
+    expect(await report(p, 'few')).toEqual([{ status: 'few', children: 2 }]);
+    expect(ran).toEqual([]);
+  });
+
+  it.each(['rule', 'cond_rule'] as const)('%s: a hook that runs still narrows, and past 1,000 records the filter is refused', async (p) => {
+    expect(await report(p, 'few')).toEqual([{ status: 'few', children: 1 }]);
+    expect(ran, 'the read of the ids went through the hook').toContain(p);
+    expect(await list(p, 'few')).toBe(1);
+    expect(await report(p, 'closed')).toEqual([{ status: 'closed', children: CAP }]);
+    expect(await report(p, 'open')).toBe('400 INVALID_FILTER');
+    expect(await list(p, 'open')).toBe('400 INVALID_FILTER');
+  });
+
+  it('every read verb and planReadScope answer the same on the engine', async () => {
+    const context = SYS.context;
+    const counts = async (p: Parent, status: string) => {
+      const [object, where] = [`afr_${p}_line`, { [p]: { status } }];
+      const scope = await ql.planReadScope(object, `afr_${p}`, { where: { status }, context });
+      return [
+        (await ql.find(object, { where, context })).length,
+        await ql.count(object, { where, context }),
+        (await ql.aggregate(object, { where, aggregations: [{ function: 'count', alias: 'n' }], context }))[0].n,
+        (await ql.find(object, { where: { name: { $in: scope } }, context })).length,
+        (await ql.findOne(object, { where, context })) === null ? 0 : 1,
+      ].map(Number);
+    };
+    for (const p of ['plain', 'never', 'page'] as const) expect(await counts(p, 'open'), p).toEqual([CAP + 1, CAP + 1, CAP + 1, CAP + 1, 1]);
+    for (const p of ['rule', 'cond_rule'] as const) {
+      expect(await counts(p, 'few'), p).toEqual([1, 1, 1, 1, 1]);
+      await expect(counts(p, 'open'), p).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    }
+  });
+});
