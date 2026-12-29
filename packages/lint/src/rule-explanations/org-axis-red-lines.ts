@@ -38,7 +38,8 @@ export const ORG_AXIS_CROSS_ORG_BU_GRANT_EXPLANATION: RuleExplanation = {
       'sharing, `adminScope` delegation, depth scopes) resolves within one organization.',
     // The recipients and both opt-out spellings are held to the rule by its test.
     'A sharing rule whose `sharedWith` recipient is `business_unit` (that unit\'s members) or ' +
-      '`unit_and_subordinates` (that unit plus every descendant unit), on an object that opted out ' +
+      '`unit_and_subordinates` (that unit plus every descendant unit), or a `field` with one of these ' +
+      'words in `expandAs` (the unit a column on the record names), on an object that opted out ' +
       'of tenancy (`tenancy.enabled: false`, or `systemFields.tenant: false`), has no organization ' +
       'column to scope against: the grant reaches every organization\'s rows, the ' +
       'cross-organization business-unit tree the ADR rejected, arrived at by accident.',

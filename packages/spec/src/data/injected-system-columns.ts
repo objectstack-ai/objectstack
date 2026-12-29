@@ -216,7 +216,7 @@ export interface InjectedSystemColumnPlan {
  * | its `name` in the deployment's `platformGlobalObjects` (2nd argument) | no `organization_id` |
  * | `systemFields.audit: false`            | no audit family                             |
  * | `managedBy: <any>` or a `sys_*` name   | no `owner_id`, `owning_company_id` or `queue` |
- * | `ownership: 'business_unit' \| 'org' \| 'none'` | no `owner_id`, `owning_company_id` or `queue` |
+ * | `ownership: 'org' \| 'none'`, or the retired `'business_unit'` | no `owner_id`, `owning_company_id` or `queue` |
  * | `ownership: 'user'` / omitted          | `owner_id`, `owning_company_id` and `queue` |
  * | `managedBy: 'synced'`                  | the six `_sync_` provenance columns (ADR-0153 D4) |
  *
@@ -229,8 +229,9 @@ export interface InjectedSystemColumnPlan {
  * (`def: unknown`), including pre-parse input, so it must not presume a
  * Zod-narrowed value.
  *
- * ⛔ `owner` answers NO for `'business_unit'`, and must keep doing so whether or
- * not the enum keeps the value: `isPrivateObjectWithoutReadableOwner` reads it
+ * ⛔ `owner` answers NO for `'business_unit'`, and must keep doing so although
+ * the enum no longer has the value, because a stored private object can still
+ * carry it: `isPrivateObjectWithoutReadableOwner` reads it
  * to refuse a private object whose records have no owner (ADR-0117, the
  * 2026-12-25 note under D1).
  *

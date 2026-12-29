@@ -4,8 +4,9 @@
  * [#33878] The dataset door telling a strategy that a measure's own `filter` is
  * already in the query's `where`.
  *
- * `DatasetExecutor.runMeasurePass` runs one query per filtered measure, with
- * that measure's filter combined into the query's `where`. A strategy also
+ * `DatasetExecutor.runMeasurePass` runs one query per measure filter
+ * ({@link measureFilterKey}), with that filter combined into the query's
+ * `where`. A strategy also
  * reads the same filter from the dataset scope (`DatasetScope.measureFilters`),
  * because `/analytics/query` addresses the registered cube directly and carries
  * no such `where`. On the dataset door that made two copies of one predicate:
@@ -20,7 +21,7 @@
  * The number of measures says nothing: `/analytics/query` with one filtered
  * measure has the same shape and no copy in its `where`, and leaving its filter
  * out would answer a wider number under the measure's name. So only the caller
- * that put the filter in `where` says so, and it names the measure.
+ * that put the filter in `where` says so, and it names the measures.
  *
  * The note rides on a symbol key, as the group-count request does
  * (`dataset-group-count.ts`): no wire request or JSON body can carry a symbol,
@@ -42,15 +43,15 @@ import type { FilterCondition } from '@objectstack/spec/data';
 import { scopedMeasureFilter } from './scoped-measure-key.js';
 import type { DatasetScope } from './strategies/types.js';
 
-/** The `AnalyticsQuery` key the note rides on: the measure whose filter is in `where`. */
+/** The `AnalyticsQuery` key the note rides on: the measures whose filter is in `where`. */
 export const ANALYTICS_MEASURE_FILTER_IN_WHERE: unique symbol = Symbol.for('objectstack.analytics.measureFilterInWhere');
 
 /**
- * `query`, noting that its `where` already holds the own `filter` of `measure`:
- * a copy, the input untouched. Only for the caller that put it there.
+ * `query`, noting that its `where` already holds the own `filter` of each of
+ * `measures`: a copy, the input untouched. Only for the caller that put it there.
  */
-export function withMeasureFilterInWhere(query: AnalyticsQuery, measure: string): AnalyticsQuery {
-  return { ...query, [ANALYTICS_MEASURE_FILTER_IN_WHERE]: measure } as AnalyticsQuery;
+export function withMeasureFilterInWhere(query: AnalyticsQuery, measures: readonly string[]): AnalyticsQuery {
+  return { ...query, [ANALYTICS_MEASURE_FILTER_IN_WHERE]: measures } as AnalyticsQuery;
 }
 
 /**
@@ -64,6 +65,23 @@ export function measureFilterToCompile(
   measure: string,
   cubeName: string,
 ): FilterCondition | undefined {
-  if ((query as unknown as Record<symbol, unknown>)[ANALYTICS_MEASURE_FILTER_IN_WHERE] === measure) return undefined;
+  const inWhere = (query as unknown as Record<symbol, unknown>)[ANALYTICS_MEASURE_FILTER_IN_WHERE];
+  if (Array.isArray(inWhere) && inWhere.includes(measure)) return undefined;
   return scopedMeasureFilter(scope, measure, cubeName);
+}
+
+/**
+ * [#46775] A text that two measure filters share exactly when they are the same
+ * condition as written, so their measures can be read by one query. The order
+ * of an object's keys does not count; the order of a list and the type of a
+ * value do (`'7'` is not `7`, a `Date` is not its text). Two spellings of one
+ * condition answer two texts, which costs a query and changes no number.
+ */
+export function measureFilterKey(filter: unknown): string {
+  if (Array.isArray(filter)) return `[${filter.map(measureFilterKey).join(',')}]`;
+  if (filter instanceof Date) return `date:${filter.getTime()}`;
+  if (filter !== null && typeof filter === 'object') {
+    return `{${Object.keys(filter).sort().map((key) => `${JSON.stringify(key)}:${measureFilterKey((filter as Record<string, unknown>)[key])}`).join(',')}}`;
+  }
+  return typeof filter === 'string' ? JSON.stringify(filter) : `${typeof filter}:${String(filter)}`;
 }

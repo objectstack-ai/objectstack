@@ -1922,7 +1922,7 @@ export default defineConfig({
             // `core.ts` closure belongs in its list.
             {
               name: 'plugin-form-core',
-              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|formCompanyFieldContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair|occSave)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|formCompanyFieldContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|requiredRecordId|recordPointerPair|occSave)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

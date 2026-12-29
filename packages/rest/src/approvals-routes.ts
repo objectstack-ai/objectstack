@@ -548,6 +548,8 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 res.json(row);
             } catch (error: any) {
                 if (answerNotReady(res, error)) return;
+                // [#46607] An id the database cannot compare is a declared refusal, not a fault.
+                if (handleApprovalError(res, error)) return;
                 logError('[REST] Get approval request error:', error);
                 res.status(500).json({ code: 'APPROVAL_REQUEST_GET_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }
@@ -876,6 +878,8 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 res.json({ data: rows });
             } catch (error: any) {
                 if (answerNotReady(res, error)) return;
+                // [#46607] An id the database cannot compare is a declared refusal, not a fault.
+                if (handleApprovalError(res, error)) return;
                 logError('[REST] List approval actions error:', error);
                 res.status(500).json({ code: 'APPROVAL_ACTIONS_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }

@@ -58,16 +58,16 @@ const APP_B = 'https://cdn.example.test/app-b.svg';
  */
 const APP_FAVICONS: Record<string, string | undefined> = { a: APP_A, b: APP_B, plain: undefined };
 
-/** The shipped pre-React branding script, found by its IIFE name. */
-function extractEarlyBrandingSource(): string {
+/** A shipped pre-React inline script, found by its IIFE name. */
+function inlineScript(name: string): string {
   const scripts = [
     ...indexHtml
       .replace(/<!--[\s\S]*?-->/g, '')
       .matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g),
   ];
-  const found = scripts.filter((match) => match[1]?.includes('applyEarlyBranding'));
+  const found = scripts.filter((match) => match[1]?.includes(`function ${name}(`));
   if (found.length !== 1) {
-    throw new Error(`expected exactly 1 inline early-branding script in index.html, found ${found.length}`);
+    throw new Error(`expected exactly 1 inline \`${name}\` script in index.html, found ${found.length}`);
   }
   return found[0]?.[1] ?? '';
 }
@@ -106,7 +106,7 @@ async function boot({ faviconUrl }: { faviconUrl: string | null }) {
     })),
   );
   addShippedIconLink();
-  new Function(extractEarlyBrandingSource())();
+  new Function(inlineScript('applyEarlyBranding'))();
   await initRuntimeConfig('');
   // Let the script's own continuation finish before anything renders.
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -188,9 +188,9 @@ describe('environment control', () => {
     expect(getFaviconUrl()).toBe(OPERATOR);
   });
 
-  it('with no operator favicon the shipped link keeps its empty href', async () => {
+  it('with no operator favicon the shipped link keeps the product’s own icon', async () => {
     await boot({ faviconUrl: null });
-    expect(iconHref()).toBe('');
+    expect(iconHref()).toBe('./favicon.svg');
     expect(getFaviconUrl()).toBeUndefined();
   });
 });
@@ -263,13 +263,14 @@ describe('leaving the app shows the operator favicon again (objectui#10379)', ()
     expect(iconHref()).toBe(OPERATOR);
   });
 
-  it('with no operator favicon, leaving restores the empty href the page shipped', async () => {
+  it('with no operator favicon, the tab shows the product’s own icon, and leaving an app restores it', async () => {
     await boot({ faviconUrl: null });
+    expect(iconHref()).toBe('./favicon.svg');
     renderAt('/apps/a');
     goTo('go to app a, page 2');
     expect(iconHref()).toBe(APP_A);
     goTo('leave the apps');
-    expect(iconHref()).toBe('');
+    expect(iconHref()).toBe('./favicon.svg');
   });
 });
 
@@ -324,5 +325,43 @@ describe('the result does not depend on the order the writers mount in', () => {
     expect(iconHref()).toBe(APP_A);
     goTo('leave the apps');
     expect(iconHref()).toBe(OPERATOR);
+  });
+});
+
+describe('the deployment\'s icon is on the tab before its configuration is read (objectstack#46787)', () => {
+  const KEPT = 'os:boot:favicon-url';
+  const icon = () => {
+    const link = document.getElementById('favicon')!;
+    return [link.getAttribute('href'), link.getAttribute('type')];
+  };
+  /** The parse of a page load up to the icon link's own script: nothing has been fetched. */
+  function parseIconLink() {
+    removeIconLinks();
+    addShippedIconLink();
+    new Function(inlineScript('applyKeptFavicon'))();
+  }
+  beforeEach(() => localStorage.removeItem(KEPT));
+  afterEach(() => localStorage.removeItem(KEPT));
+
+  it('the first load shows ours; the next one starts with the deployment\'s, and keeps it when the read fails', async () => {
+    parseIconLink();
+    expect(icon()).toEqual(['./favicon.svg', 'image/svg+xml']);
+    await boot({ faviconUrl: OPERATOR });
+
+    parseIconLink();
+    expect(icon()).toEqual([OPERATOR, 'image/png']);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}), headers: { get: () => null } })));
+    new Function(inlineScript('applyEarlyBranding'))();
+    const early = (globalThis as unknown as Record<symbol, { body: Promise<unknown> }>)[Symbol.for('objectui.earlyRuntimeConfig')];
+    await expect(early.body).rejects.toThrow('503');
+    expect(icon()).toEqual([OPERATOR, 'image/png']);
+    expect(localStorage.getItem(KEPT)).toBe(OPERATOR);
+  });
+
+  it('a deployment that stops naming one gets ours back on the next load', async () => {
+    localStorage.setItem(KEPT, OPERATOR);
+    await boot({ faviconUrl: null });
+    parseIconLink();
+    expect(icon()).toEqual(['./favicon.svg', 'image/svg+xml']);
   });
 });

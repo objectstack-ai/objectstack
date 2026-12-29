@@ -445,6 +445,17 @@ describe('withValidationErrorMapping – ObjectQL ValidationError → better-aut
       { field: 'image', code: 'invalid_url', message: 'image must be a valid URL (scheme://...)' },
     ]);
 
+  it('maps the refusal of a value the database cannot compare to a 400 APIError (#46607)', async () => {
+    const refusal = Object.assign(new Error('A text value holds the NUL character (U+0000).'), { code: 'INVALID_FILTER', status: 400 });
+    const adapter = withValidationErrorMapping({ findOne: async () => { throw refusal; } });
+    const caught: any = await adapter.findOne().catch((e: unknown) => e);
+    expect(isAPIError(caught)).toBe(true);
+    expect(caught.statusCode).toBe(400);
+    expect(caught.body.code).toBe('INVALID_FILTER');
+    expect(caught.body.message).toContain('cannot be looked up');
+    expect(caught.body.message).not.toContain(refusal.message);
+  });
+
   it('maps a thrown ValidationError to a 400 APIError carrying message + fields', async () => {
     const adapter = withValidationErrorMapping({
       update: async () => {

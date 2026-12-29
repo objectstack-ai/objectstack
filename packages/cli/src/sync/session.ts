@@ -96,12 +96,14 @@ export async function readServed({ id, server }: SyncSession, held: { manifest: 
   if (!held.writable) {
     throw new SyncStop(`The server holds '${id}' as a package of its own code or an installed one, which is read-only there. Only a package made in the environment is synced.`);
   }
-  if (await server.readsOnly()) {
-    throw new SyncStop('This key may not change metadata, so the server leaves out what its owner may not see.', ['Use the key of a person who may: the `manage_metadata` capability.']);
+  if (await server.refusesChanges(id)) {
+    throw new SyncStop('This key may not change metadata, so the server leaves out what its owner may not see.', [
+      'Use the key of a person who may: one who holds the `manage_metadata` capability, and is the platform operator where several organizations share the server.',
+    ]);
   }
   const served = await server.read(id, held.manifest);
   if (served.others.length > 0) {
-    throw new SyncStop(`'${id}' also holds ${served.others.join(', ')}. A syncable package holds ${SYNCED_TYPES_IN_WORDS} only. Move the rest to another package first.`);
+    throw new SyncStop(`'${id}' also holds ${served.others.join(', ')}. A syncable package holds ${SYNCED_TYPES_IN_WORDS} only. Move the rest to another package first: a permission set, for one, gives its rights on this package's objects from there.`);
   }
   if (served.hidden.length > 0) {
     throw new SyncStop(`'${id}' holds things that the server does not show to you, so whether they changed cannot be told:`, [

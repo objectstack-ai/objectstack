@@ -129,6 +129,7 @@ Where an answer comes from this organization's adjustment of an installed app's 
 | **readFilter** | `any` | optional | The composed row filter the caller would be served with — the machine artifact behind the prose (null = unrestricted). Two shapes mean zero rows — `{ id: "__deny_all__" }` and the fail-closed RLS denial (`__rls_deny__` plus a colon and a UUID-shaped suffix, which can also ride inside an $and composite) — so a consumer pattern-matching this payload alone must match both; the decision itself is allowed plus the rls layer verdict. |
 | **record** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }` | optional | Row-level verdict for the specific record; set only for singular record-grained requests. An id the asker (the caller of explain) cannot read answers as missing, like a filtered, deleted or never-existed id: visible false, decidedBy omitted. Explaining another principal, the asker cannot read an id its own by-id read finds no row for or refuses; a principal explaining itself cannot read an id its own read finds no row for. A principal explaining itself whose own read of the object is refused gets the same explanation for every id, stored or missing: visible false, decidedBy the layer that refused the read, omitted when no read layer names the refusal. The engine export explainAccess(deps, input), handed no asker, keeps its own read question for a refused read. |
 | **records** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }[]` | optional | Per-record verdicts for a batch request — records[i] answers recordIds[i]; set only when the request carried recordIds. |
+| **companies** | `{ record: object \| null; counted: object[]; reason?: object }` | optional | The companies behind the record's answer: the record's company, the companies that count for the person and why, and the reason. Set only for a singular record request that explains another person, in an organization with at least two companies, where the asker reads the record and its company. Never set when a person explains themselves, for a record of another organization than the person's posts apply in, for an agent that acts for a person, or where the posts, units or memberships could not be read. |
 
 ### Nested Shape: `ExplainDecision.principal`
 
@@ -170,6 +171,14 @@ Where an answer comes from this organization's adjustment of an installed app's 
 | **recordId** | `string` | ✅ | The concrete record id this verdict is about (echoes the request recordId or recordIds[i]). |
 | **visible** | `boolean` | ✅ | Whether the operation is permitted on this specific record after all layers. |
 | **decidedBy** | `Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …>` | optional | The pipeline layer that decided the record-level outcome (excluded it, or last admitted it); omitted for a missing record. For a principal explaining itself whose own read of the object is refused, the layer that refused that read, for every record id alike; omitted for every id when no read layer names the refusal. |
+
+### Nested Shape: `ExplainDecision.companies`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **record** | `{ id: string; name: string \| null } \| null` | ✅ | The company the record is marked with (owning_company_id). A mark that names a group is every company of that group. Null: the record names no company. |
+| **counted** | `{ through: Enum<'membership' \| 'scope'>; permissionSets?: string[]; position?: string; companies: object[]; … }[]` | ✅ | The ways a company counts for the person: one entry for membership, then one for each post with the record scope 'company'. |
+| **reason** | `{ kind: Enum<'owner' \| 'default_everyone' \| 'default_own_company' \| 'scope' \| 'view_all' \| …>; permissionSets?: string[]; oneOf?: true; scope?: Enum<'company' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>; … }` | optional | Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. Absent where something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed. |
 
 
 ---

@@ -50,7 +50,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauração",
           identity_linked: "Identidade vinculada",
           identity_unlinked: "Identidade desvinculada",
-          purge: "Exclusão permanente da lixeira"
+          purge: "Exclusão permanente da lixeira",
+          download: "Download de arquivo"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Registro",
         help: "ID do registro afetado"
+      },
+      file_name: {
+        label: "Arquivo",
+        help: "Nome do arquivo baixado"
       },
       old_value: {
         label: "Valor anterior",
@@ -114,6 +119,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "Nenhuma visualização de registro registrada",
           message: "A auditoria de visualização é ativada por objeto. As linhas aparecem aqui quando um objeto é adicionado à lista readAudit.objects do plugin de auditoria e alguém abre um de seus registros."
+        }
+      },
+      downloads: {
+        label: "Downloads",
+        emptyState: {
+          title: "Nenhum download ainda",
+          message: "Uma linha aparece aqui sempre que alguém baixa um arquivo. Abrir um arquivo para visualizá-lo não adiciona nenhuma."
         }
       },
       config_changes: {

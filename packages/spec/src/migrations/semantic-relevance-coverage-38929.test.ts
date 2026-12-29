@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
   },
+  '19:postgres-datasource-answers-for-its-connection': {
+    class: 'deployment',
+    why: 'its check is run against stored datasources and the variables of the server process, which no stack shows',
+  },
   '19:default-permission-set-second-holder-refused': {
     class: 'deployment',
     why: 'an install or save judged against installed packages and stored grants',
@@ -312,6 +316,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the object extensions it stores',
   },
+  '19:object-field-target-missing-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the objects it stores',
+  },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the webhooks it stores',
@@ -505,7 +513,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',

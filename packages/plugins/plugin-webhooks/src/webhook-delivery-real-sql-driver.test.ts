@@ -26,7 +26,7 @@
  * committed.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } from '@objectstack/spec/contracts';
@@ -271,6 +271,82 @@ describe('#39423 — a webhook saved with no definition delivers on a real SqlDr
             expect(rows.map((r) => [r.ref_id, r.label, r.status])).toEqual([[webhook.id, 'data.record.created', 'pending']]);
         } finally {
             await enqueuer.stop();
+            await driver.disconnect();
+        }
+    });
+});
+
+// The row a bulk change that names no organization leaves for an organization's
+// webhook: its dedup key is the organization, the object and the clock hour, so the
+// unique index on the store holds "one an hour" for every process on it.
+describe('a bulk change that names no organization, two enqueuers on one real store', () => {
+    it('one row in the hour from both, a second one in the next hour, and no line in the log for the hour already taken', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-05-24T10:20:00.000Z'));
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const said: string[] = [];
+        const say = (m: string) => { said.push(m); };
+        const processes = [0, 1].map(() => {
+            const realtime = new FakeRealtime();
+            const messaging = new MessagingService({ logger: { info() {}, warn: say, error: say, debug() {} } as any });
+            messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+            return {
+                realtime,
+                enqueuer: new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+                    refreshIntervalMs: 0,
+                    logger: { info() {}, debug() {}, warn: say, error: say },
+                }),
+            };
+        });
+        const rows = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+        const sweep = async (n: number, id: string) => {
+            await processes[n]!.realtime.publish({
+                type: 'data.records.updated',
+                object: 'probe_task',
+                payload: { id, type: 'data.records.updated', object: 'probe_task', matched: 40, timestamp: new Date().toISOString() },
+                timestamp: new Date().toISOString(),
+            });
+            // `stop()` waits for the writes; here a moment is enough for the store in memory.
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        };
+        try {
+            const { id }: any = await engine.insert('sys_webhook', {
+                name: 'erp_push', object_name: 'probe_task', triggers: ['bulk_update'],
+                url: 'https://receiver.invalid/erp', method: 'post', active: true,
+            });
+            const webhook: any = await engine.findOne('sys_webhook', { where: { id } }, SYSTEM);
+            expect(webhook.organization_id).toBeTruthy();
+            for (const { enqueuer } of processes) await enqueuer.start();
+
+            await sweep(0, 'event-1');
+            // Each process says once that the webhook is not sent such a change.
+            expect(said).toHaveLength(1);
+            await sweep(1, 'event-2');
+            await sweep(1, 'event-3');
+            expect(await rows()).toHaveLength(1);
+            expect(said).toHaveLength(2);
+            expect(said.every((line) => line.includes('names no organization'))).toBe(true);
+
+            vi.setSystemTime(new Date('2026-05-24T11:00:00.000Z'));
+            await sweep(1, 'event-4');
+            await sweep(0, 'event-5');
+            const stored = await rows();
+            expect(stored.map((r) => [r.dedup_key, r.status, r.attempts]).sort()).toEqual([
+                [`bulk-without-organization:${webhook.organization_id}:probe_task:2026-05-24T10`, 'dead', 0],
+                [`bulk-without-organization:${webhook.organization_id}:probe_task:2026-05-24T11`, 'dead', 0],
+            ]);
+            expect(stored.every((r) => r.organization_id)).toBe(true);
+            expect(said).toHaveLength(2);
+        } finally {
+            vi.useRealTimers();
+            for (const { enqueuer } of processes) await enqueuer.stop();
             await driver.disconnect();
         }
     });

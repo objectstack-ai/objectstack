@@ -39,12 +39,27 @@ type HookedEngine = UnitRuleEngine & RecomputeEngine & {
   unregisterHooksByPackage(packageId: string): number;
 };
 
-/** The objects bound now, per engine. */
-const bound = new WeakMap<object, ReadonlySet<string>>();
+type Followed = Pick<SharingRuleService, 'recordUnitWrites' | 'accessReadsOf'>;
+
+/** What is bound now, per engine: the objects by name, and what their hooks ask. */
+const bound = new WeakMap<object, { readonly objects: ReadonlyMap<string, RecordUnitObject>; readonly writes: Followed['recordUnitWrites'] }>();
+
+const NONE: ReadonlyMap<string, RecordUnitObject> = new Map();
+
+/** The objects {@link bindRecordUnitHooks} last bound on, by name: the same map while nothing about them changes. */
+export function boundRecordUnits(engine: object): ReadonlyMap<string, RecordUnitObject> {
+  return bound.get(engine)?.objects ?? NONE;
+}
+
+const same = (one: ReadonlyMap<string, RecordUnitObject>, other: ReadonlyMap<string, RecordUnitObject>): boolean =>
+  one.size === other.size && [...one].every(([name, { fields, computed }]) => {
+    const there = other.get(name);
+    return there !== undefined && there.computed === computed && there.fields.join() === fields.join();
+  });
 
 /** Is a save of `object` followed by {@link bindRecordUnitHooks}'s hooks? A restore, which runs none, asks. */
 export function followsRecordUnits(engine: object, object: string): boolean {
-  return bound.get(engine)?.has(object) === true;
+  return boundRecordUnits(engine).has(object);
 }
 
 /** Every registered object that a rule may take its unit from. */
@@ -57,16 +72,20 @@ function recordUnitObjects(engine: HookedEngine): RecordUnitObject[] {
 
 /**
  * Bind the hooks on the objects as they are registered now, in place of those bound before,
- * and answer the names of those objects. To be called again when an object gains or loses
- * such a field, or moves to another datasource. Does nothing where no such rule is served.
+ * and answer the names of those objects. Called again when an object may have gained or lost
+ * such a field, or moved to another datasource (`record-unit-binding.ts`); where none has, the
+ * hooks bound before stay. Binds nothing where no such rule is served.
  */
 export function bindRecordUnitHooks(
-  engine: HookedEngine, service: Pick<SharingRuleService, 'recordUnitWrites' | 'accessReadsOf'>, logger?: OptionalSharingLogger,
+  engine: HookedEngine, service: Followed, logger?: OptionalSharingLogger,
 ): readonly string[] {
-  engine.unregisterHooksByPackage(RECORD_UNIT_HOOK_PACKAGE);
   const writes = service.recordUnitWrites;
   const objects = writes ? recordUnitObjects(engine) : [];
-  bound.set(engine, new Set(objects.map(({ object }) => object)));
+  const now = new Map(objects.map((object) => [object.object, object]));
+  const before = bound.get(engine);
+  if (before && before.writes === writes && same(before.objects, now)) return [...now.keys()];
+  engine.unregisterHooksByPackage(RECORD_UNIT_HOOK_PACKAGE);
+  bound.set(engine, { objects: now, writes });
   if (!writes) return [];
 
   for (const { object, fields, computed } of objects) {
