@@ -68,14 +68,3 @@ export function foldDropEvents(lists: Iterable<unknown>): DroppedFieldsEvent[] |
     const events = [...byKey.values()].filter((e) => e.fields.length > 0);
     return events.length > 0 ? events : undefined;
 }
-
-/**
- * The spread every terminal-success exit applies: `{ droppedFields }` when
- * {@link dropEventsOf} found any, `{}` otherwise — one spelling for the
- * omit-when-empty rule at all three exits (`execute()`, a retried attempt,
- * a resumed run).
- */
-export function withDroppedFields(steps: readonly StepLogEntry[]): { droppedFields?: DroppedFieldsEvent[] } {
-    const droppedFields = dropEventsOf(steps);
-    return droppedFields ? { droppedFields } : {};
-}

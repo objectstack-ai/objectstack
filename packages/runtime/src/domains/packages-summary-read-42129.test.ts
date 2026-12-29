@@ -32,6 +32,7 @@ import { SchemaRegistry } from '@objectstack/objectql';
 import { ListPackageSummariesResponseSchema } from '@objectstack/spec/api';
 import {
     ORGANIZATION_CUSTOMIZATION_METADATA_TYPES,
+    SYNCABLE_PACKAGE_METADATA_TYPES,
     ORGANIZATION_CUSTOMIZATION_NAMESPACE,
     ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
 } from '@objectstack/spec/kernel';
@@ -157,6 +158,21 @@ describe('[#42129] GET /packages/summary — the rows', () => {
         }
         expect(data.packages.filter((p: any) => 'admittedTypes' in p).map((p: any) => [p.manifest.id, p.admittedTypes]))
             .toEqual([[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]]]);
+    });
+
+    it('serves `syncedTypes` on a syncable package alone, as the full list does (#46783)', async () => {
+        const { dispatcher, registry } = make();
+        registry.installPackage(manifest('com.acme.leave', { syncable: true }), 'authored');
+        registry.installPackage(manifest('com.acme.plain', { syncable: false }), 'authored');
+        const data = (await summary(dispatcher)).response?.body?.data;
+        expect(ListPackageSummariesResponseSchema.safeParse(data).success).toBe(true);
+        const full = (await dispatcher.handlePackages('/', 'GET', undefined, {}, reader())).response?.body?.data?.packages;
+        for (const rows of [data.packages, full]) {
+            expect(rows.filter((p: any) => 'syncedTypes' in p).map((p: any) => [p.manifest.id, p.syncedTypes]))
+                .toEqual([['com.acme.leave', [...SYNCABLE_PACKAGE_METADATA_TYPES]]]);
+        }
+        // The type gate is another key's: a synced package takes an item of any type.
+        expect(data.packages.find((p: any) => p.manifest.id === 'com.acme.leave')).not.toHaveProperty('admittedTypes');
     });
 
     it('the ledger row names the schema this file parses with', () => {

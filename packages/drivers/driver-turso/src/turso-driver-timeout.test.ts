@@ -161,7 +161,6 @@ describe('TursoDriverConfig.timeout — remote mode over HTTP', () => {
     // awaited condition rather than a race. A fixture nothing reaches still
     // fails here, loudly, which is the whole job of this line.
     const reachable = new TursoDriver({ url: remote.url });
-    await reachable.connect();
     cleanups.push(() => reachable.disconnect());
     // Settles only when the fixture tears the socket down; nobody reads that.
     reachable.find('probe', {}).catch(() => {});
@@ -172,7 +171,6 @@ describe('TursoDriverConfig.timeout — remote mode over HTTP', () => {
 
     const driver = new TursoDriver({ url: remote.url, timeout: WINDOW_MS });
     expect(driver.transportMode).toBe('remote');
-    await driver.connect();
     cleanups.push(() => driver.disconnect());
 
     const started = Date.now();
@@ -191,8 +189,8 @@ describe('TursoDriverConfig.timeout — remote mode over HTTP', () => {
     const remote = await stalledHttpServer();
     cleanups.push(remote.close);
 
+    // Not connected first: connect() asks the database, and is bounded by itself.
     const driver = new TursoDriver({ url: remote.url });
-    await driver.connect();
     cleanups.push(() => driver.disconnect());
 
     const operation = driver.find('probe', {});
