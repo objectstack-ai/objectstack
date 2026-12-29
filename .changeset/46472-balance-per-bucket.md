@@ -16,7 +16,8 @@ bucket. There is no new metadata key.
 
 Every bucket of the period and every group has its line, also a month without
 movement and an item that did not move. Sorting and the row limit apply after
-that. A total without the date takes the balance at the end of the whole period.
+that. A total without the date takes the balance at the same end of the
+whole period.
 
 One answer holds at most 250,000 lines (groups times buckets). A larger one, the
 date without a bucket size, and the date in two columns at once are refused with

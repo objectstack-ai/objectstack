@@ -46,6 +46,9 @@ const ENTRIES: Array<[string, string | null, string | null, number, string]> = [
   ['bolt', null, null, 1000, 'buy'],
 ];
 
+/** The cost of each entry, in the same order: decimals that are no exact doubles, back to zero in May. */
+const COSTS = [0.1, 0.2, 1234567.89, -1234567.89, -0.3, 0, 0, 5];
+
 const dataset = (date: 'day' | 'moment') => DatasetSchema.parse({
   name: 'stock_months',
   label: 'Stock',
@@ -63,6 +66,7 @@ const dataset = (date: 'day' | 'moment') => DatasetSchema.parse({
     { name: 'closing', aggregate: 'sum', field: 'qty', balance: { at: 'end', dimension: 'posted' } },
     { name: 'closing_other', aggregate: 'sum', field: 'qty', balance: { at: 'end', dimension: 'other' } },
     { name: 'owed', aggregate: 'sum', field: 'qty', reverseSign: true, balance: { at: 'end', dimension: 'posted' } },
+    { name: 'cost', aggregate: 'sum', field: 'cost', balance: { at: 'end', dimension: 'posted' } },
     { name: 'uses', aggregate: 'count', filter: { kind: 'use' }, balance: { at: 'end', dimension: 'posted' } },
     { name: 'growth', derived: { op: 'difference', of: ['closing', 'opening'] } },
   ],
@@ -111,6 +115,18 @@ function sameNumbersEverywhere(ask: Ask) {
   it('the period cuts the first and the last bucket', async () => {
     const { rows } = await ask({ measures: ['opening', 'moved', 'closing'], ...monthly, ...between('2026-02-15', '2026-03-15') });
     expect(cells(rows, ['posted', 'opening', 'moved', 'closing'])).toEqual([['2026-02', 140, 10, 150], ['2026-03', 150, 20, 170]]);
+  });
+
+  // Every sum of the platform is a double, a decimal column's too, so the last
+  // places are not promised. Far above them the numbers are the same.
+  it('decimals: the balance of a month is the one of a period that ends with it', async () => {
+    const { rows, totals } = await ask({ measures: ['cost'], ...monthly, ...spring, totals: { groupings: [[]] } });
+    for (const [i, end] of ['2026-03-31', '2026-04-30', '2026-05-31'].entries()) {
+      const alone = await ask({ measures: ['cost'], ...between('2026-03-01', end) });
+      expect(Number(rows[i].cost)).toBeCloseTo(Number(alone.rows[0].cost), 8);
+      expect(Number(rows[i].cost)).toBeCloseTo([0.3, 0.3, 0][i], 8);
+    }
+    expect(Number(totals[0].rows[0].cost)).toBeCloseTo(Number(rows[2].cost), 8);
   });
 
   it('a period with no record in it still has every balance', async () => {
@@ -216,11 +232,11 @@ for (const { label, config } of CELLS) {
       engine.registry.registerObject({
         name: ENTRY,
         label: 'Entry',
-        fields: { ...field('item', 'text'), ...field('day', 'date'), ...field('moment', 'datetime'), ...field('qty', 'number'), ...field('kind', 'text') },
+        fields: { ...field('item', 'text'), ...field('day', 'date'), ...field('moment', 'datetime'), ...field('qty', 'number'), ...field('kind', 'text'), cost: { name: 'cost', type: 'currency', precision: 18, scale: 2 } as any },
       } as never);
       await engine.syncSchemas();
       await installDefaultOrganization(engine);
-      await engine.insert(ENTRY, ENTRIES.map(([item, day, moment, qty, kind], i) => ({ id: `e${i}`, item, day, moment, qty, kind })));
+      await engine.insert(ENTRY, ENTRIES.map(([item, day, moment, qty, kind], i) => ({ id: `e${i}`, item, day, moment, qty, kind, cost: COSTS[i] })));
       services.native = await service({});
       services.scoped = await service({ getReadScope: () => ({ kind: 'buy' }) });
       services.engine = await service({ queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }) });
@@ -289,10 +305,10 @@ for (const { label, config } of CELLS) {
 }
 
 describe('a balance per bucket in a draft preview', () => {
-  const rows = ENTRIES.map(([item, day, moment, qty, kind], i) => ({ id: `e${i}`, item, day, moment, qty, kind }));
+  const rows = ENTRIES.map(([item, day, moment, qty, kind], i) => ({ id: `e${i}`, item, day, moment, qty, kind, cost: COSTS[i] }));
   const preview = new AnalyticsService({
     draftRowsResolver: async () => rows,
-    sourceFieldMeta: (_object, field) => ({ day: { type: 'date' }, moment: { type: 'datetime' }, qty: { type: 'number' } })[field] ?? { type: 'text' },
+    sourceFieldMeta: (_object, field) => ({ day: { type: 'date' }, moment: { type: 'datetime' }, qty: { type: 'number' }, cost: { type: 'currency' } })[field] ?? { type: 'text' },
   });
   sameNumbersEverywhere((selection, date = 'day') => preview.queryDataset(
     dataset(date) as any, { timezone: ZONE, ...selection } as any, {} as any, { previewDrafts: true },

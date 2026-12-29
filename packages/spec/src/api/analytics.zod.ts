@@ -290,15 +290,16 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'date window sent as `timeDimensions` and of the bounds `runtimeFilter` puts on `field`, '
       + 'AND the equality dimensions AND the measure\'s `drillScopes` entry AND the rest of '
       + '`runtimeFilter`. An empty map means no period was chosen: every record of the row. A '
-      + 'column left out of the map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
+      + 'column left out of every row\'s map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
       + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. In a grid split by '
-      + 'the balance\'s own date each row reads to the end (or the start) of its own bucket, and the row of undated records has no entry. Set only on a dataset '
+      + 'the balance\'s own date each row reads to the end (or the start) of its own bucket, and the row of undated records has no entry. A measure keeps its `drillScopes` entry while any row '
+      + 'states its range, so the row\'s own map decides: a balance column missing from it offers no drill on that row. Set only on a dataset '
       + 'answer that has rows and selects a balance measure; absent on a cube query answer and on '
       + 'a draft-preview answer.',
     ),
     balanceDrillTotals: z.array(balanceRangeRows()).optional().describe(
       '`balanceDrillRanges` for the totals: entry `[i][j]` aligns to `totals[i].rows[j]`. A total that '
-      + 'leaves out the balance\'s date reads to the end of the whole period, so a drill on a total lists by '
+      + 'leaves out the balance\'s date reads to that end of the whole period (`start`: before it, `end`: through it), so a drill on a total lists by '
       + 'this, never by the ranges of a row under it. Set when `balanceDrillRanges` is and the answer has `totals`.',
     ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(

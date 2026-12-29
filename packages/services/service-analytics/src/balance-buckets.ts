@@ -29,6 +29,15 @@
  * grid and a page, and its new cells read 0. A balance line left out is a wrong
  * answer, so a grid that is too large is refused instead.
  *
+ * ## The arithmetic
+ *
+ * The addends are doubles, because every `sum` of the platform is one, over a
+ * `decimal` column too (`AGGREGATE_ACCUMULATION`, `@objectstack/core`). The
+ * addition is compensated. PostgreSQL and MySQL add their own doubles without
+ * that, so over decimals a balance and the total that leaves the date out can
+ * differ in the last places: 0.3 beside 0.30000000000000004. `hideZeroRowsBy`
+ * reads such a remainder as zero.
+ *
  * A record with no date is in no bucket and before none: on the line of undated
  * records a balance is `null`.
  */

@@ -358,14 +358,16 @@ export interface AnalyticsResult {
      * period was chosen: every record of the row.
      *
      * A balance column is LEFT OUT of a row's map when no range states its
-     * records, the measure is then left out of `drillScopes` too, and its
-     * number offers no drill: nothing lies before a period with no
+     * records, and its number offers no drill. When no row states one, the
+     * measure is left out of `drillScopes` too: nothing lies before a period with no
      * start, the period starts after a bound (`$gt`) or ends at an instant, or
      * its date is on a related record.
      *
      * Where the grid is split by the balance's own date, each row reads to the
      * end (or the start) of its own bucket, cut by the period, and its range
-     * says so. The row of undated records has no balance and no range.
+     * says so. The row of undated records has no balance and no range,
+     * while the measure keeps its `drillScopes` entry for the other rows: a
+     * balance column missing from a row's own map offers no drill on that row.
      * Set only on a `queryDataset` answer that has rows and selects a balance
      * measure; absent on a draft-preview answer.
      */
@@ -373,7 +375,7 @@ export interface AnalyticsResult {
     /**
      * [#46472] {@link balanceDrillRanges} for `totals`: entry `[i][j]` aligns to
      * `totals[i].rows[j]`. A total that leaves the balance's date out reads to
-     * the end of the whole period, which no row of a grid split by that date
+     * that end of the whole period (`start`: before it, `end`: through it), which no row of a grid split by that date
      * does, so a drill on a total lists by this and never by the ranges of a row
      * under it. Set when `balanceDrillRanges` is and the answer carries `totals`.
      */
