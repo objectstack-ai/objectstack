@@ -18,7 +18,7 @@ The line grid writes each line's place (0, 1, 2) into the child's position field
 **BREAKING** FROM a position field picked by its name alone TO only a `number` field named `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`. Metadata that relied on the name still parses, and what it does changes. A field of any other type with one of these names is an ordinary field:
 
 - The grid never writes to it. In a derived grid and in the line's own form it is shown where a field of its type is; it was always left out before. A formula or a hidden field, for example, still shows in neither.
-- The lines are not read in its order. Without a `number` position field they come in the order they were created in.
+- The lines are not read in its order. Without a `number` position field they come in the order they were created in, or, where they are only read, in the sort of the child's default list view if it has one.
 - `os lint` no longer counts it as used by the grid because of its name alone (`deriveInlineGridSortField` answers the `number` field, or nothing).
 - `os migrate meta --from 19.0` still names the column a 19.0 grid totalled, and a derived grid never totalled a field with one of these names.
 

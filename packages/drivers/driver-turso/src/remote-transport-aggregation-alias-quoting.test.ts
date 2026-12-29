@@ -122,6 +122,7 @@ describe('[#14113] RemoteTransport — the aggregation alias is escaped, not gat
     };
     const t = new TursoDriver({ url: 'libsql://alias-quoting.turso.io', client: asLibsqlClient(spy) });
     await t.connect();
+    seen.length = 0; // what connect() asks the database
     return { t, seen };
   };
 

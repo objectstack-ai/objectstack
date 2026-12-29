@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
   },
+  '19:postgres-datasource-answers-for-its-connection': {
+    class: 'deployment',
+    why: 'its check is run against stored datasources and the variables of the server process, which no stack shows',
+  },
   '19:default-permission-set-second-holder-refused': {
     class: 'deployment',
     why: 'an install or save judged against installed packages and stored grants',
@@ -311,6 +315,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:object-extension-field-target-missing-refused': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the object extensions it stores',
+  },
+  '19:object-field-target-missing-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the objects it stores',
   },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',

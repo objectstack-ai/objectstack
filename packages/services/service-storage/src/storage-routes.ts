@@ -2159,7 +2159,7 @@ export function registerStorageFamily(
   // itself; every other caller opens those through the download door, and is
   // answered here as before.
   //
-  // objectstack#42573 — when the PDF of an `.xlsx` was converted from a copy
+  // objectstack#42573 — when the PDF of an OOXML workbook was converted from a copy
   // cut to the first rows of each sheet, the JSON door says so beside the
   // link: `{ status: 'ready', url, truncation: { maxSheetRows, maxWorkbookRows } }`
   // (`FilePreviewUrlResponseSchema`). The 302 door cannot carry it.

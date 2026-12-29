@@ -7718,10 +7718,10 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * ({@link objectFormRuntimeFieldGridMembers}), for the rows of its own value.
  *
  * The live mechanism is the child object's own field: its first `number` field
- * named one of {@link INLINE_GRID_SORT_FIELD_LIST}, on an entry the renderer
- * resolves. An entry that names `relationshipField` and at least one column
- * and gives every column a `type` is kept exactly as authored: the renderer
- * loads no child schema for it, so it stamps no line position.
+ * named one of {@link INLINE_GRID_SORT_FIELD_LIST}. An entry that names
+ * `relationshipField` and at least one column and gives every column a `type`
+ * keeps those exactly as authored, and takes the position off the child all the
+ * same (#46750).
  *
  * Stored and built pages that carry the key are stripped by the D2 conversion
  * `object-master-detail-form-detail-sort-field-removed`, with a notice; its D3
@@ -7733,9 +7733,7 @@ const MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED =
   + 'line\'s position on drag-reorder is derived from the child object, so an authored `sortField` was '
   + 'accepted and dropped. Delete the key. For a drag-reorder to be saved, give the child object a '
   + `number field named ${INLINE_GRID_SORT_FIELD_LIST}: the renderer stamps the child's first number field with one `
-  + 'of those names — except on an entry that names `relationshipField` and at least one column and '
-  + 'gives every column a `type`, which the renderer keeps exactly as authored and stamps no line '
-  + 'position on. '
+  + 'of those names. '
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 function masterDetailDetailEntry() {

@@ -77,12 +77,12 @@
  *      under the grid's key, and off-list members are NOT forwarded, including
  *      one written in the grid's own spelling (`allowAdd`): the grid's
  *      `allowAdd` / `allowDelete` are the map's verdicts, never the author's.
- *   2c. `sortField` is no member (objectui#11070 round 9). On a detail the
- *      block derives, the grid's `sortField` is the child's sort-named field
- *      even when a `sortField` naming another field is written beside it. On
- *      a fully configured detail, which derives nothing, a written one leaves
- *      the grid's `sortField` empty. The compile-time block at the end of this
- *      file refuses the member by name.
+ *   2c. `sortField` is no member (objectui#11070 round 9). The grid's
+ *      `sortField` is the child's position field even when a `sortField`
+ *      naming another field is written beside it: on a detail the block
+ *      derives, and on a fully configured one, whose columns stay as written
+ *      (objectstack#46750). The compile-time block at the end of this file
+ *      refuses the member by name.
  *   3. `inlineMode: 'form'` turns the grid into a list with an `Add` action.
  *      In grid mode, `formFields` wider than `columns` offers the row form, and
  *      without that the offer is withheld. Each arm is the control for the
@@ -324,7 +324,7 @@ describe('`object-master-detail-form` — the member shape of `details`', () => 
       allowAdd: true,
       allowDelete: true,
     });
-    expect(field.sortField, 'a fully configured detail derives nothing (row 2c)').toBeUndefined();
+    expect(field.sortField, 'the child has no position field (row 2c has one)').toBeUndefined();
     expect(gridOf('Lines').displayMode).toBe('grid');
   });
 
@@ -355,7 +355,7 @@ describe('`object-master-detail-form` — the member shape of `details`', () => 
     });
   });
 
-  it('2c. `sortField` is no member: a derived detail stamps the child’s sort-named field and a fully configured one stamps none, whatever the detail writes (objectui#11070 round 9)', async () => {
+  it('2c. `sortField` is no member: a derived detail and a fully configured one both stamp the child’s position field, whatever the detail writes (objectui#11070 round 9)', async () => {
     await mount({
       details: [
         // The lit control: nothing written, and the derivation's pick reaches
@@ -364,15 +364,15 @@ describe('`object-master-detail-form` — the member shape of `details`', () => 
         { childObject: 'po_step', title: 'Steps' },
         // The same child with a `sortField` naming its OTHER sort-named field.
         { childObject: 'po_step', title: 'Steps, written', sortField: 'line_no' },
-        // Fully configured (FK set, every column typed): no child schema is
-        // loaded and nothing is derived, so a written `sortField` is the only
-        // candidate there is, and it still reaches nothing.
+        // Fully configured (FK set, every column typed): its columns are kept
+        // as written, the position is the child's (objectstack#46750), and a
+        // written `sortField` still reaches nothing.
         {
           childObject: 'po_step',
           relationshipField: 'po',
           title: 'Steps, configured',
           columns: [NOTE],
-          sortField: 'position',
+          sortField: 'line_no',
         },
       ],
     });
@@ -389,7 +389,8 @@ describe('`object-master-detail-form` — the member shape of `details`', () => 
     });
     expect(written.sortField, 'the detail’s written `sortField` is read by nothing').toBe('position');
     const configured = await waitFor(() => gridOf('Steps, configured').field);
-    expect(configured.sortField, 'nothing derived, and the written one not read').toBeUndefined();
+    expect(configured.columns, 'the columns as written').toEqual([NOTE]);
+    expect(configured.sortField, 'the child’s own, and the written one not read').toBe('position');
   });
 
   it('3. `inlineMode` and `formFields` choose the form factor, each arm the other’s control', async () => {

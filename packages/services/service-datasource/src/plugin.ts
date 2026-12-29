@@ -234,6 +234,12 @@ export class ExternalDatasourceServicePlugin implements Plugin {
       return typeof connection?.getConnectionState === 'function' ? connection.getConnectionState(datasource) : undefined;
     };
 
+    /** [#46597] Where a Test's outcome goes, so the admin list shows it. Resolved as `connectionState` is. */
+    const recordTest: ExternalDatasourceServiceConfig['recordTest'] = (datasource, error) => {
+      const connection = safeGetService<Partial<Pick<DatasourceConnectionService, 'recordTest'>>>(ctx, 'datasource-connection');
+      connection?.recordTest?.(datasource, error);
+    };
+
     /**
      * The package that declared a datasource: its stamped `_packageId`, or
      * `undefined` for a datasource no package declares, the `'sys_metadata'`
@@ -332,6 +338,7 @@ export class ExternalDatasourceServicePlugin implements Plugin {
       introspect,
       liveDriver,
       connectionState,
+      recordTest,
       getDatasource: async (n) => (await metadata()?.get('datasource', n)) as DatasourceLike | undefined,
       // [#21842] Both object reads come from the one registry, so the sweep
       // judges the very definitions it listed. See `objectRegistry`.
