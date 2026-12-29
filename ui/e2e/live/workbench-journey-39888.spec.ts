@@ -3,14 +3,16 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 /**
  * Live e2e for a new person's first minutes on the workbench (objectstack#39888,
  * epic #39871), the framework half: sign in for the first time → land on the
- * workbench home → add an app from 「All apps」 → land in that app → the app
- * switcher's first row brings them back to the workbench. Once in English and
- * once in Chinese, because the workbench's own labels come from its package's
- * zh-Hans translations (objectstack#39867) and the first impression is the
- * point of the test.
+ * workbench home → add an app from 「All apps」 → land in that app → the home
+ * key before the app's name brings them back to the workbench. Once in English
+ * and once in Chinese, because the workbench's own labels come from its
+ * package's zh-Hans translations (objectstack#39867) and the first impression
+ * is the point of the test. On a desktop, which this lane's window is, the
+ * workbench is the home and not a row of the app menu (objectstack#46560); the
+ * journey opens the menu once to say so.
  *
  * Each part has unit pins on the card that built it (the landing order, the
- * home, the switcher row, the add-app doors); this spec is the one place they
+ * home, the home key, the add-app doors); this spec is the one place they
  * are driven together, against the real stack, the way a new administrator
  * moves through them.
  *
@@ -95,8 +97,8 @@ async function signIn(page: Page, email: string) {
 }
 
 const JOURNEYS = [
-  { locale: 'en-US', lang: 'en', workbench: 'Workbench', allApps: 'All apps', appName: 'Journey App' },
-  { locale: 'zh-CN', lang: 'zh-CN', workbench: '工作台', allApps: '全部应用', appName: 'Journey App' },
+  { locale: 'en-US', lang: 'en', workbench: 'Workbench', home: 'Home', allApps: 'All apps', appName: 'Journey App' },
+  { locale: 'zh-CN', lang: 'zh-CN', workbench: '工作台', home: '首页', allApps: '全部应用', appName: 'Journey App' },
 ] as const;
 
 for (const journey of JOURNEYS) {
@@ -122,6 +124,9 @@ for (const journey of JOURNEYS) {
         await expect(page).toHaveURL(WORKBENCH_HOME, { timeout: LANDING_TIMEOUT });
         await expect(page.getByTestId('workbench-home')).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('lang', journey.lang);
+        // The workbench's own label, from its package's translations, heads the tab.
+        const workbenchTitle = new RegExp(`^${escapeForRegExp(journey.workbench)} — `);
+        await expect(page).toHaveTitle(workbenchTitle);
         await expect(page.getByTestId('sidebar-home-all-apps')).toHaveText(journey.allApps);
 
         // 「All apps」 → 「New blank app」 from the home's left menu opens the name-only
@@ -157,14 +162,25 @@ for (const journey of JOURNEYS) {
         await expect(dialog).toHaveCount(0);
         await expect(page.getByTestId('sidebar-app-menu-trigger')).toHaveText(label);
 
-        // The switcher's first row is the workbench: the way back from any app.
+        // The app menu switches between apps. The new app has a row there, so the
+        // list is drawn; the workbench has none, neither by its id nor by its label.
         await page.getByTestId('sidebar-app-menu-trigger').click();
-        const rows = page.getByTestId('sidebar-app-menu').locator('[data-testid^="sidebar-app-menu-row-"]');
-        await expect(rows.first()).toHaveAttribute('data-testid', 'sidebar-app-menu-row-workbench');
-        await expect(rows.first()).toHaveText(journey.workbench);
-        await rows.first().click();
+        const menu = page.getByTestId('sidebar-app-menu');
+        const rows = menu.locator('[data-testid^="sidebar-app-menu-row-"]');
+        await expect(rows.filter({ hasText: label })).toBeVisible();
+        await expect(page.getByTestId('sidebar-app-menu-row-workbench')).toHaveCount(0);
+        await expect(rows.filter({ hasText: journey.workbench })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+
+        // The home key, named in the journey's language, is the way back from any
+        // app. Its name goes on with the counts while notifications or approvals wait.
+        const homeKey = page.getByTestId('home-key');
+        await expect(homeKey).toHaveAccessibleName(new RegExp(`^${escapeForRegExp(journey.home)}(?:, .+)?$`));
+        await homeKey.click();
         await expect(page).toHaveURL(WORKBENCH_HOME);
         await expect(page.getByTestId('workbench-home')).toBeVisible();
+        await expect(page).toHaveTitle(workbenchTitle);
 
         // And the app just added is in the home's left menu.
         await expect(
