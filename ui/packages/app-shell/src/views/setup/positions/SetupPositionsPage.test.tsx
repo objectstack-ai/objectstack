@@ -1915,9 +1915,12 @@ describe('[#46683] a permission set its adjustment closed, on the position that 
       // Not the "switched off" sentence: the set is on, its adjustment is what closed it.
       expect(within(closed).queryByTestId('position-set-not-in-force')).toBeNull();
       expect(summary('crm_sales_user')).toBe(copy['sets.summaryNone']);
+      // No grant to unfold; the set can still be removed or repaired.
+      expect(within(closed).queryByTestId('position-set-view')).toBeNull();
 
       expect(card('crm_export')).not.toHaveAttribute('data-in-force');
       expect(within(card('crm_export')).queryByTestId('position-set-closed')).toBeNull();
+      expect(within(card('crm_export')).getByTestId('position-set-view')).toBeInTheDocument();
     });
   }
 

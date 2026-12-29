@@ -194,7 +194,8 @@ function SetCard({ name, set, source, state, actions, tone, notInForce, locale }
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {set && (
+          {/* A closed set has no grant to unfold; its link above goes to the set's page. */}
+          {set && !closed && (
             <Button
               size="sm"
               variant="outline"
@@ -210,7 +211,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce, locale }
           {actions}
         </div>
       </div>
-      {open && inForce && (
+      {open && inForce && !closed && (
         <div className="mt-3" data-testid="position-set-preview">
           <PermissionPreview type="permission" name={name} draft={inForce} locale={locale} />
         </div>
