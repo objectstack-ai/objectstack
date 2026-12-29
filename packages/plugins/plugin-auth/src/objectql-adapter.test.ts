@@ -451,7 +451,9 @@ describe('withValidationErrorMapping – ObjectQL ValidationError → better-aut
     const caught: any = await adapter.findOne().catch((e: unknown) => e);
     expect(isAPIError(caught)).toBe(true);
     expect(caught.statusCode).toBe(400);
-    expect(caught.body).toMatchObject({ code: 'INVALID_FILTER', message: refusal.message });
+    expect(caught.body.code).toBe('INVALID_FILTER');
+    expect(caught.body.message).toContain('cannot be looked up');
+    expect(caught.body.message).not.toContain(refusal.message);
   });
 
   it('maps a thrown ValidationError to a 400 APIError carrying message + fields', async () => {

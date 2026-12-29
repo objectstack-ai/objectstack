@@ -462,18 +462,23 @@ describe('HttpDispatcher.handleKeys — unknown body keys (#32281)', () => {
     expect(looked).toEqual([]);
   });
 
-  it('refuses a name that holds a NUL character, before any service is resolved (#46607)', async () => {
-    const { kernel, rows, looked } = countingKernel();
-    const d = dispatcher(kernel);
-    looked.length = 0;
-    const res = responseOf(await d.handleKeys('POST', { name: 'secret\u0000' }, ctx()));
+  it('answers 400 for a NUL character in the name where the database refuses it, and stores it elsewhere (#46607)', async () => {
+    const stored = makeKernel();
+    expect(responseOf(await dispatcher(stored.kernel).handleKeys('POST', { name: 'a\u0000' }, ctx())).status).toBe(201);
+
+    const { kernel, rows } = makeKernel();
+    const ql: any = await (kernel as any).getServiceAsync('objectql');
+    ql.insert = async () => { throw Object.assign(new Error('name holds secret'), { code: 'VALIDATION_FAILED', status: 400 }); };
+    const res = responseOf(await dispatcher(kernel).handleKeys('POST', { name: 'secret\u0000' }, ctx()));
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_FAILED');
     expect(res.body.error.details.fields).toMatchObject([{ field: 'name', code: 'invalid_format' }]);
     expect(res.body.error.message).not.toContain('secret');
     expect(rows).toHaveLength(0);
-    expect(looked).toEqual([]);
+
+    // The same refusal of a name with no NUL stays the generic failure.
+    expect(responseOf(await dispatcher(kernel).handleKeys('POST', { name: 'ci' }, ctx())).status).toBe(500);
   });
 
   it('names every unknown key together, in body order', async () => {

@@ -94,7 +94,7 @@ const KEYS_MINT_BODY_KEYS: readonly string[] = ['name', 'expires_at'];
 
 /**
  * [#32281] Refuse a mint body that carries anything `POST /keys` does not read,
- * a name that holds a NUL character, or a body that is not an object, with `400 VALIDATION_FAILED` and a
+ * or that is not an object at all, with `400 VALIDATION_FAILED` and a
  * `fields[]` entry per key (the shared `validationFailure` shape every other
  * door answers). `undefined` when the body is acceptable: absent, `null`, or an
  * object whose keys all belong to {@link KEYS_MINT_BODY_KEYS}.
@@ -116,14 +116,7 @@ function refuseUnreadKeysBody(deps: DomainHandlerDeps, body: unknown): HttpDispa
         ]);
     }
     const unread = Object.keys(body).filter((k) => !KEYS_MINT_BODY_KEYS.includes(k));
-    if (unread.length === 0) {
-        // [#46607] PostgreSQL cannot store a NUL character: refused here, on every
-        // database alike, because the insert's own failure is never relayed.
-        const name = (body as { name?: unknown }).name;
-        if (typeof name !== 'string' || !name.includes('\u0000')) return undefined;
-        const message = 'name holds the NUL character (U+0000). Remove it.';
-        return refuse(`${message} Nothing was created.`, [{ field: 'name', code: 'invalid_format', message }]);
-    }
+    if (unread.length === 0) return undefined;
     return refuse(
         `Unknown key${unread.length > 1 ? 's' : ''} ${unread.map((k) => `\`${k}\``).join(', ')} in the API key request: `
         + 'POST /keys reads only `name` and `expires_at`. A key is always created for the signed-in caller, in their '
@@ -135,6 +128,18 @@ function refuseUnreadKeysBody(deps: DomainHandlerDeps, body: unknown): HttpDispa
             message: 'not read by POST /keys — its body is { name?, expires_at? }',
         })),
     );
+}
+
+/**
+ * [#46607] The answer to a key name that holds a NUL character, which PostgreSQL
+ * cannot store: its refusal is the caller's to fix, and is told in this door's
+ * own words. `undefined` for any other failure of the insert.
+ */
+function refusedNulName(deps: DomainHandlerDeps, name: string, error: unknown): HttpDispatcherResult | undefined {
+    if (!name.includes('\u0000') || (error as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED') return undefined;
+    const message = 'name holds the NUL character (U+0000), which the database cannot store. Remove it.';
+    const refusal = validationFailure(`${message} Nothing was created.`, [{ field: 'name', code: 'invalid_format', message }]);
+    return { handled: true, response: deps.error(refusal.message, VALIDATION_FAILED_STATUS, validationFailureDetails(refusal)) };
 }
 
 /**
@@ -433,9 +438,14 @@ export async function handleKeysRequest(
     if (activeOrganizationId) row.active_organization_id = activeOrganizationId;
 
     let inserted: any;
+    let refused: HttpDispatcherResult | undefined;
     try {
-        inserted = await ql.insert('sys_api_key', row, { context: { isSystem: true } });
+        inserted = await Promise.resolve(ql.insert('sys_api_key', row, { context: { isSystem: true } })).catch((error: unknown) => {
+            refused = refusedNulName(deps, name, error);
+            throw error;
+        });
     } catch {
+        if (refused) return refused;
         // Never surface the underlying error (could echo row contents).
         //
         // [#12981] This catch is silent BY DESIGN and it is NOT a durability

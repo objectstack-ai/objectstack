@@ -1179,7 +1179,6 @@ therefore be refused in production. These are the limits, for a table the platfo
 | `rating` | A whole number from -2,147,483,648 to 2,147,483,647 | The same |
 | `date`, `datetime`, `time` | A date or time, or `null`. The column refuses an empty string and a boolean; a record write stores an empty string as `null` | The same for `date` and `datetime` |
 | Every text value | Cannot hold the NUL character (`U+0000`) | Holds it |
-| A value stored as JSON: `json`, `address`, `location`, `composite`, `repeater`, `record`, `vector`, and every field that holds a list | No NUL character in any text or key of it, on any database: the record write is refused everywhere | The same |
 
 A `text`-family field that an index or a `unique` rule covers and that declares a `maxLength` of
 768 or less gets a column of exactly that length.

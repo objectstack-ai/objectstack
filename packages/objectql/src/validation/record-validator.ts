@@ -741,23 +741,6 @@ function valueMayBeAnObject(def: FieldDef): boolean {
 }
 
 /**
- * [#46607] Whether the JSON text of `value` holds U+0000, in a text or in a key.
- * A value with no JSON text (a cycle, a bigint) is not this check's to refuse.
- */
-function holdsNulCharacter(value: unknown): boolean {
-  let found = false;
-  try {
-    JSON.stringify(value, (key, held) => {
-      found ||= key.includes('\u0000') || (typeof held === 'string' && held.includes('\u0000'));
-      return found ? undefined : held;
-    });
-  } catch {
-    return found;
-  }
-  return found;
-}
-
-/**
  * Coerce lone scalars into single-element arrays for multi-value fields,
  * IN PLACE, before validation (#2552). Legacy clients (e.g. pre-#2186
  * console bulk-edit) PATCH `{ labels: "frontend" }` at a multiselect —
@@ -1450,13 +1433,6 @@ function validateOne(
   if (isMissing(value)) return null; // nothing else to check
 
   const t = def.type;
-
-  // [#46607] A NUL character inside a JSON-stored value, for every database alike:
-  // PostgreSQL stores the escape and then fails each `jsonb` read of the row. A
-  // plain text value is the driver's to judge: its column refuses or stores it.
-  if (!shapeOnly && (valueMayBeAnObject(def) || FILE_REFERENCE_TYPES.has(t)) && holdsNulCharacter(value)) {
-    return fail('invalid_format', undefined, 'json_nul_character');
-  }
 
   // ── [#5922] an operator object is a FILTER, never a scalar VALUE ─
   // `{ title: { $in: ['a','b'] } }` in a write payload is a `where` clause that

@@ -647,11 +647,12 @@ function wireDependents(raw: unknown): Array<{ object: string; count?: number }>
 
 /**
  * [#46607] Is `err` the driver's refusal of a value it cannot compare, such as a
- * token or a slug with a NUL character on PostgreSQL? Its sentence names no value.
+ * token or a slug with a NUL character on PostgreSQL? It is answered in words of
+ * this adapter's own: a caller of these doors may not be signed in.
  */
-function isUnreadableComparandRefusal(err: unknown): err is { message: string } {
-  const e = err as { code?: unknown; status?: unknown; message?: unknown } | null | undefined;
-  return e?.code === 'INVALID_FILTER' && e.status === 400 && typeof e.message === 'string';
+function isUnreadableComparandRefusal(err: unknown): boolean {
+  const e = err as { code?: unknown; status?: unknown } | null | undefined;
+  return e?.code === 'INVALID_FILTER' && e.status === 400;
 }
 
 /**
@@ -675,7 +676,7 @@ async function rethrowAsBetterAuthError(err: unknown): Promise<never> {
   }
   if (isUnreadableComparandRefusal(err)) {
     const { APIError } = await import('better-auth/api');
-    throw new APIError('BAD_REQUEST', { message: err.message, code: 'INVALID_FILTER' });
+    throw new APIError('BAD_REQUEST', { message: 'A value in this request cannot be looked up. Correct it and send the request again.', code: 'INVALID_FILTER' });
   }
   if (isEnginePolicyRefusal(err)) {
     const { APIError } = await import('better-auth/api');

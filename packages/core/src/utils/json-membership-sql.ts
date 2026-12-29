@@ -55,7 +55,7 @@ export interface JsonMembershipEmitters {
 }
 
 /**
- * [#46607] A stored PostgreSQL JSON `column` read as `jsonb`, whatever it holds.
+ * [#46607] A stored PostgreSQL JSON `column` read as `jsonb`, also where it holds a NUL.
  *
  * A `json` column stores its text unread, so it can hold the escape `\u0000`.
  * `jsonb` cannot, and the plain cast fails the statement (`22P05`): one such row
@@ -64,6 +64,10 @@ export interface JsonMembershipEmitters {
  * value matches nothing a person can type. An escaped backslash before `u0000`
  * (`"\\u0000"`, six plain characters) is not the escape: pairs of backslashes are
  * set aside as U+0001 first, which JSON text cannot hold raw.
+ *
+ * Only that escape is covered. Half of a surrogate pair (`"cut\ud83d"`), which
+ * `jsonb` refuses too, still fails the statement: replacing it needs a regular
+ * expression over every row, which more than doubled the time of the filter.
  *
  * `chr(92)` is the backslash, so the text does not depend on
  * `standard_conforming_strings`, and it holds no `?` for a query builder to bind.

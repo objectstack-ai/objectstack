@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LATEST_PER_DIRECTIVE } from './sql-driver-latest-per.js';
 import { SqlDriver } from './sql-driver.js';
+import { predicateValueRefusal } from './sql-driver-value-refusal.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os46607_json';
@@ -31,7 +32,7 @@ const FIELDS = {
 
 const ROWS = [
   { id: 'r1', title: 'one', rank: 1, tags: ['b'], labels: ['x'], extra: ['m'], address: { city: 'Berlin' } },
-  { id: 'r2', title: 'two', rank: 2, tags: ['a'], labels: ['x', `left${NUL}right`], extra: { k: `v${NUL}` }, address: { city: 'Aachen' } },
+  { id: 'r2', title: 'two', rank: 2, tags: ['a'], labels: ['x', `left${NUL}right`], extra: { [`k${NUL}`]: `v${NUL}` }, address: { city: 'Aachen' } },
   { id: 'r3', title: 'three', rank: 3, tags: ['c', 'a'], labels: [SPELLED], extra: ['n'], address: { city: 'Celle' } },
   { id: 'r4', title: 'four', rank: 4, tags: [], labels: [], extra: ['l'], address: { city: 'Dresden' } },
 ];
@@ -102,6 +103,36 @@ for (const cell of DIALECT_CELLS) {
         expect(await driver.count(T, { where: { labels: { $contains: 'x' } } } as never)).toBe(2);
       });
 
+      it('answers every read of the field as it does without that row', async () => {
+        const without = ROWS.filter((r) => r.id !== 'r2').map((r) => r.id);
+        const answer = async (run: () => Promise<unknown>) => run().catch((e) => `${e.code}/${e.status}`);
+        const operators: Array<[string, unknown]> = [
+          ['$eq', 'x'], ['$ne', 'x'], ['$in', ['x']], ['$nin', ['x']], ['$gt', 'x'], ['$gte', 'x'], ['$lt', 'x'], ['$lte', 'x'],
+          ['$between', ['a', 'z']], ['$contains', 'x'], ['$notContains', 'x'], ['$startsWith', 'x'], ['$endsWith', 'x'],
+          ['$like', '%x%'], ['$ilike', '%x%'], ['$empty', true], ['$empty', false], ['$null', true], ['$null', false], ['$exists', true],
+        ];
+        for (const field of ['labels', 'extra']) {
+          const wheres = [
+            ...operators.map(([op, value]) => ({ [field]: { [op]: value } })),
+            { $or: [{ [field]: { $contains: 'x' } }, { [field]: { $empty: true } }, { rank: 3 }] },
+            { $not: { [field]: { $contains: 'x' } } },
+          ];
+          for (const where of wheres) {
+            const label = JSON.stringify(where);
+            const all = await answer(() => ids({ where }));
+            const rest = await answer(() => ids({ where: { $and: [where, { id: { $in: without } }] } }));
+            expect(Array.isArray(all) ? all.filter((id) => id !== 'r2') : all, label).toEqual(rest);
+            // A list or a refusal the caller can act on, never a fault of the server.
+            if (!Array.isArray(all)) expect(all, label).toBe('INVALID_FILTER/400');
+            else expect(await driver.count(T, { where } as never), label).toBe(all.length);
+          }
+          const counted = await driver.aggregate(T, { aggregations: [{ function: 'count', field, alias: 'n' }] } as never);
+          expect(Number(counted[0].n)).toBe(4);
+          const grouped = await driver.aggregate(T, { where: { [field]: { $empty: false } }, groupBy: ['title'], aggregations: [{ function: 'count', alias: 'n' }] } as never);
+          expect(grouped.map((r: any) => r.title).sort()).toContain('two');
+        }
+      });
+
       it('keeps a backslash followed by u0000 apart from the NUL character', async () => {
         expect(await ids({ where: { labels: { $contains: SPELLED } } })).toEqual(['r3']);
       });
@@ -116,10 +147,29 @@ for (const cell of DIALECT_CELLS) {
 
       it('reads the row that holds NUL, and an ordinary update repairs it', async () => {
         const [row] = await driver.find(T, { where: { id: 'r2' } } as never);
-        expect([row.labels, row.extra]).toEqual([['x', `left${NUL}right`], { k: `v${NUL}` }]);
+        expect([row.labels, row.extra]).toEqual([['x', `left${NUL}right`], { [`k${NUL}`]: `v${NUL}` }]);
         await driver.update(T, 'r2', { labels: ['x', 'left right'], extra: { k: 'v' } });
         expect(await ids({ where: { labels: { $contains: 'left right' } } })).toEqual(['r2']);
+      });
+
+      it.runIf(c.id === 'pg')('answers 400 for a NUL written to a jsonb column, which PostgreSQL refuses itself', async () => {
+        await driver.execute(`alter table ${T} alter column address type jsonb using address::text::jsonb`);
+        const error = await caught(() => driver.update(T, 'r1', { address: { city: `secret${NUL}` } }));
+        expect({ code: error.code, status: error.status, fields: error.fields.map((f: any) => [f.field, f.code]) })
+          .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: [['address', 'invalid_format']] });
+        expect(error.message).not.toContain('secret');
       });
     });
   });
 }
+
+describe('a 22P05 of PostgreSQL in a read (#46607)', () => {
+  const fault = (where?: string) => Object.assign(new Error('unsupported Unicode escape sequence'), {
+    code: '22P05', detail: '\\u0000 cannot be converted to text.', where,
+  });
+
+  it('is the caller\'s only when it names a bound value, not a stored one', () => {
+    expect(predicateValueRefusal(fault('JSON data, line 1: ["a\\u0000...\nunnamed portal parameter $1 = \'...\''))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    expect(predicateValueRefusal(fault('JSON data, line 1: ["a\\u0000...'))).toBeUndefined();
+  });
+});
