@@ -21,7 +21,10 @@
  *  1. The client sentence is {@link sandboxBusinessMessage}'s read, the ONE
  *     read `/data` makes; the full wrapper becomes an operator line.
  *  2. A sandboxed body that CRASHED (its `innerMessage` is native error text)
- *     is a fault: `500`, {@link INTERNAL_ERROR_MESSAGE}, whatever it declared.
+ *     is a fault: `500 INTERNAL_ERROR`, whatever it declared, and never a word
+ *     of the crash. When the runner says that it was the ACTION's own body
+ *     (`action-body-crash.ts`), the sentence says so, and whether anything was
+ *     saved; else it is {@link INTERNAL_ERROR_MESSAGE}.
  *  3. A throw that names its own `status` / `statusCode` is served with it,
  *     through {@link resolveThrownHttpError} at a `500` fallback.
  *  4. A driver's NOT NULL refusal answers {@link driverNotNullRefusalAnswer}'s
@@ -51,6 +54,7 @@
  */
 
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
+import { actionBodyCrashSentences } from './action-body-crash.js';
 import { boundedDeclaredUserMessage, driverNotNullRefusalAnswer, isEngineDuplicateRecordEnvelope, mapDataError, structuredCodeAnswer } from './data-error-classification.js';
 import { INTERNAL_ERROR_MESSAGE, looksLikeInternalErrorLeak } from './error-leak.js';
 import { isNativeErrorName } from './native-error-name.js';
@@ -167,9 +171,20 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
   // ⛔ The predicate is a READ of the field the sandbox populated plus
   // the shared name list, never a pattern-strip of the wrapper off
   // `.message`.
-  if (typeof inner === 'string' && inner.length > 0 && isNativeErrorName(inner.trim())) {
+  //
+  // [#46713] The answer used to be `Internal server error` and no more, so a
+  // caller could not tell the action's fault from the platform's, did not know
+  // whether anything was saved, and sent the call again. The runner marks a
+  // crash of the action's own body and says what it knows of its writes; the
+  // two sentences are written from that mark, never from the error. A native
+  // error a host call raised under the body carries no mark and keeps the
+  // fixed sentence: that is not the action's code. The mark is asked for by
+  // itself as well, for a body that overflows the host's stack leaves as the
+  // host's bare `RangeError`, with no `innerMessage`.
+  const crash = actionBodyCrashSentences(err);
+  if (crash || (typeof inner === 'string' && inner.length > 0 && isNativeErrorName(inner.trim()))) {
     operatorLines.push(`sandboxed body crashed: ${full}`);
-    return faultAnswer(operatorLines);
+    return { ...faultAnswer(operatorLines), ...crash };
   }
 
   // Arm 3: a throw that names its own status.

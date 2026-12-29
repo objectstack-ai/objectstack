@@ -101,7 +101,8 @@ import {
 import { hookAnswerBy } from './hook-refusal-unit-names.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { actionTimeoutCodeOf, isRelayedSandboxRefusal } from './quickjs-runner.js';
-import { actionTimeoutMessage } from './action-timeout-message.js';
+import { actionCrashMessage, actionTimeoutMessage } from './action-timeout-message.js';
+import { actionBodyCrashOf } from './action-crash-mark.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
@@ -998,6 +999,9 @@ export function actionBodyRunnerFactory(
         const timeout = actionTimeoutCodeOf(err);
         // [#46424] Set on the error itself, which the runner knows by identity.
         if (timeout) err.userMessage = actionTimeoutMessage(timeout, action, actionCtx?.executionContext, opts.i18n);
+        // [#46713] Put on the mark, never on the error: a crash may carry a `userMessage` of the body's own.
+        const crash = actionBodyCrashOf(err);
+        if (crash) crash.userMessage = actionCrashMessage(crash, action, actionCtx?.executionContext, opts.i18n);
         const answered = await resolveActionRefusal(action, err, actionCtx, {
           i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
         });

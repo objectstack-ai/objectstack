@@ -69,6 +69,7 @@ import {
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
+import { actionCrashMarker } from './action-crash-mark.js';
 import { limitBodyMemory } from './body-memory.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
@@ -547,6 +548,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
       return null;
     };
 
+    // [#46713] An action whose own code crashed says so to the actions door, with
+    // what is known of its writes (`action-crash-mark.ts`).
+    const crash = actionCrashMarker(args.origin, () => txState.mayBeStored);
+
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
     // engine refusal leave unchanged ({@link relayedEngineRefusal}). Held, so
@@ -610,7 +615,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
         sliceStart = Date.now();
-        const result = memory.runBody(() => vm.evalCode(wrapped));
+        const result = crash.watch(() => memory.runBody(() => vm.evalCode(wrapped)));
         cpuMs += Date.now() - sliceStart;
         if (result.error) {
           const budget = budgetError(0);
@@ -620,10 +625,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           }
           const err = vm.dump(result.error);
           result.error.dispose();
-          throw new SandboxError(
+          throw crash.mark(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
             userFacingMessage(formatErr(err)),
-          );
+          ));
         }
         result.value.dispose();
         const resH = vm.getProp(vm.global, '__result');
@@ -757,7 +762,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       };
 
       sliceStart = Date.now();
-      const evalRes = memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME));
+      const evalRes = crash.watch(() => memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME)));
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -770,10 +775,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (isCompileFailure(err)) {
           throw located(bodyCompileFailure(args.origin, formatErr(err)), err.stack, compileFrame);
         }
-        throw located(new SandboxError(
+        throw located(crash.mark(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
           userFacingMessage(formatErr(err)),
-        ), err?.stack);
+        )), err?.stack);
       }
       bodyPromise = evalRes.value;
 
@@ -816,7 +821,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
 
         sliceStart = Date.now();
-        const pending = memory.runBody(() => runtime.executePendingJobs());
+        const pending = crash.watch(() => memory.runBody(() => runtime.executePendingJobs()));
         cpuMs += Date.now() - sliceStart;
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
@@ -829,10 +834,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           }
           const err = vm.dump(pending.error);
           pending.error.dispose();
-          throw located(new SandboxError(
+          throw located(crash.mark(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
             userFacingMessage(formatErr(err)),
-          ), err?.stack);
+          )), err?.stack);
         }
 
         // First, for the body may have ended without awaiting a call that was not sent.
@@ -906,6 +911,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // unchanged is remembered as such, so a hook's refusal catalogue
           // answers only the body's own throws (`isHostRelayedSandboxError`).
           if (readErrorFromHost(vm)) hostRelayedErrors.add(thrown);
+          else crash.mark(thrown);
           // [#33214] …and the refusal address the body's throw named beside its
           // code (`reason`, `params`), for a hook's refusal catalogue.
           const address = readRefusalAddress(vm);
@@ -963,12 +969,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // whatever else came of it. Both name the limit in the message, which the
       // log and a job's run history keep; the caller's sentence stays short.
       if (memory.over) {
-        throw new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY);
+        throw crash.mark(new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY));
       }
       if (err instanceof SandboxError && err.message === `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`) {
         err.message += ` (its memory limit is ${args.memoryMb} MB)`;
       }
-      throw err;
+      throw crash.left(err);
     } finally {
       // First, before anything here waits or frees: no answer is taken any more.
       deferreds.ended = true;
@@ -3140,9 +3146,9 @@ function bodyCompileFailure(origin: ScriptOrigin, compilerError: string): Sandbo
  *
  * A timeout is neither a refusal nor a crash. It stays a server fault, so the
  * declared status is `500`; its code says which of two things is known
- * ({@link actionTimeoutAnswer}). A crash keeps the sanitised `Internal server
- * error`, because its native text may carry the data the body was reading; a
- * limit and a name carry none.
+ * ({@link actionTimeoutAnswer}). A crash never serves its native text, which may
+ * carry the data the body was reading; a limit and a name carry none. What the
+ * door says of one instead is written from `action-crash-mark.ts`.
  *
  * Actions only. A hook's or a job's timeout keeps no `innerMessage` and no code,
  * so the `/data` door and the import rows answer it as the sandbox's own fault.

@@ -1,0 +1,41 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What the platform says of an action whose own body crashed: whose fault it
+ * is, whether anything was saved, and what helps. Never a word of the crash.
+ */
+
+import { boundedDeclaredUserMessage } from './data-error-classification.js';
+
+/**
+ * The mark the sandbox puts on such an error (`action-crash-mark.ts`,
+ * `@objectstack/runtime`): the same registered symbol. It is set by the runner
+ * alone, so nothing a body threw or declared can be taken for it.
+ */
+const ACTION_BODY_CRASH = Symbol.for('objectstack.actionBodyCrash');
+
+/**
+ * The two sentences for the crash marked on `err`, or `undefined` when `err`
+ * carries no mark: a crash of the platform, of a hook or of an in-process
+ * handler, of which nobody can say that the action's body failed.
+ *
+ * `message` is for the developer or the agent that called the action, which
+ * named it already. `userMessage` is for the person, in their language, and is
+ * the runtime's (`actionCrashMessage`, `action-timeout-message.ts`).
+ */
+export function actionBodyCrashSentences(err: unknown): { message: string; userMessage?: string } | undefined {
+  const crash = typeof err === 'object' && err !== null
+    ? (err as Record<symbol, { action?: unknown; mayBeStored?: unknown } | undefined>)[ACTION_BODY_CRASH]
+    : undefined;
+  if (typeof crash !== 'object' || crash === null || typeof crash.action !== 'string') return undefined;
+  const userMessage = boundedDeclaredUserMessage(crash);
+  return {
+    message: `Action '${crash.action}' did not finish: an error in its own code stopped it. `
+      // Only the runner's certain "no" says that nothing is stored.
+      + (crash.mayBeStored === false
+        ? 'Nothing it wrote was saved. '
+        : 'What it wrote before the error may be stored, so look at the record. ')
+      + 'Do not send the same call again: it will not help until the app\'s author fixes the action. The error is in the server log.',
+    ...(userMessage !== undefined ? { userMessage } : {}),
+  };
+}
