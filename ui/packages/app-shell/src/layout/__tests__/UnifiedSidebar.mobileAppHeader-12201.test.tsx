@@ -20,7 +20,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -169,9 +169,11 @@ describe('the phone drawer header shows the app\'s glyph and name (objectui#1220
 
   it('where the platform home is served, 「All apps」 goes there, not to the landing, which may be this app (objectstack#46639)', async () => {
     renderSidebar(HOTCRM, 375, [WORKBENCH]);
-    expect(await screen.findByTestId('mobile-sidebar-home')).toHaveAttribute(
-      'href',
-      '/apps/com.objectstack.workbench/component/workbench/home',
+    await waitFor(() =>
+      expect(screen.getByTestId('mobile-sidebar-home')).toHaveAttribute(
+        'href',
+        '/apps/com.objectstack.workbench/component/workbench/home',
+      ),
     );
   });
 

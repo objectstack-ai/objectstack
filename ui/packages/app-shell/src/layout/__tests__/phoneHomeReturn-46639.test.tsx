@@ -24,12 +24,19 @@ let navigate: NavigateFunction;
 
 /** Reads during render, below the layout that records, as the bar and a page do. */
 function Page() {
-  seen.back = usePhoneHomeReturn();
-  seen.opener = usePhoneHomeOpener();
+  const back = usePhoneHomeReturn();
+  const opener = usePhoneHomeOpener();
+  // Published after each commit, not during render (react-hooks/globals).
+  React.useEffect(() => {
+    Object.assign(seen, { back, opener });
+  });
   return null;
 }
 function Layout() {
-  navigate = useNavigate();
+  const router = useNavigate();
+  React.useEffect(() => {
+    navigate = router;
+  });
   useRecordPhoneHomeReturn();
   return <Page />;
 }
