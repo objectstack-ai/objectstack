@@ -171,9 +171,10 @@ export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false)
 }
 
 /**
- * Every version recorded for `rule` where its grants name people: the one of this
- * release, of one from before {@link ID_READING}, and of one from before
- * {@link DAY_READING} as well.
+ * The versions {@link declaredRuleVersion} has recorded for `rule` where its grants
+ * name people: the one of this release, of one from before {@link ID_READING}, and
+ * of one from before {@link DAY_READING} as well. A version with the `rows` part
+ * says that the grants name a unit, and is not among them.
  */
 export function personRowVersions(rule: DeclaredSharingRule): ReadonlySet<string> {
   const day: Record<string, string> = criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {};
