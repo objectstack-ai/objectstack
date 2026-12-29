@@ -113,6 +113,11 @@ export default defineStack({
 | Settings UI shell copy (the source badge on a settings row) | `settingsCommon.sourceLabels.<layer>` — the per-namespace settings copy under `settings` is **platform-only**: an app bundle carrying it is refused by name, and the platform's own strings are translated in `@objectstack/service-settings`'s bundle |
 | A label written as an inline locale map (`label: { en: 'Members', 'zh-CN': '成员' }`) | Nowhere — it is written on the metadata and resolved at render time; see **Current boundaries** below |
 
+`os validate`, `os lint` and `os build` judge the `{{ }}` holes of a translated hook or
+action refusal message as they judge those of the declared sentence. Where the entry
+declares `params`, a translation whose holes do not render is answered with the declared
+sentence, filled.
+
 The metadata types resolved per request are **object, view, action, app,
 dashboard, dataset, report, page, form, picklist, position, permission, queue,
 book and mapping** — a field's labels are translated as part of its object

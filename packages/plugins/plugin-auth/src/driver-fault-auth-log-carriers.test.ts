@@ -46,6 +46,15 @@
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
  * otherwise. Each live cell owns one schema (Postgres) or database (MySQL),
  * created before and dropped after.
+ *
+ * ## The refused team name (#46658)
+ *
+ * The last block is about an answer and not about a log: a team name its
+ * organization already uses. The SQLite cases are in
+ * `parallel-creates.real-engine.test.ts`. MySQL is the store whose refusal
+ * names no column, so there the team that holds the name is looked for
+ * (`create-recorded-first.ts`), and only a live server says that this works.
+ * It is here because the live job runs this file and has a cell for each store.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -54,7 +63,11 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
+import { TEAM_NAME_TAKEN } from './create-recorded-first.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+
+// Paid at collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/core/egress';
 
 /** The caller's value. Synthetic; asserted ABSENT from every carrier. */
 const S = 'SENTINEL-21274-BOUND-VALUE';
@@ -245,6 +258,7 @@ for (const cell of CELLS) {
     () => {
       let engine: ObjectQL;
       let captured: Captured;
+      let memberCookie: string;
       const responses: Record<string, { status: number; body: string }> = {};
 
       beforeAll(async () => {
@@ -311,6 +325,7 @@ for (const cell of CELLS) {
         );
         expect(first.status, `the setup sign-up must succeed: ${await first.clone().text()}`).toBe(200);
         const cookie = first.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+        memberCookie = cookie;
 
         const engineLineCount = engineLogger.calls.length;
         const managerLineCount = managerLogger.calls.length;
@@ -407,6 +422,57 @@ for (const cell of CELLS) {
       it('the HTTP answers carry no bound value', () => {
         expect(responses.signUp.body.includes(S)).toBe(false);
         expect(responses.update.body.includes(S)).toBe(false);
+      });
+
+      it('a team name in use is refused by name: on creates sent together, and on a rename (#46658)', async () => {
+        const ORG = 'org_teams';
+        await engine.insert('sys_organization', { id: ORG, name: 'Teams', slug: 'teams' }, SYSTEM);
+        const [owner] = (await engine.find('sys_user', { where: { email: 'first@corp.example' } }, SYSTEM)) as Array<{ id: string }>;
+        await engine.update('sys_user', { id: owner.id, email_verified: true }, SYSTEM);
+        await engine.insert('sys_member', { organization_id: ORG, user_id: owner.id, role: 'owner', created_at: new Date() }, SYSTEM);
+        const manager = new AuthManager({
+          secret: SECRET,
+          baseUrl: BASE,
+          dataEngine: engine as never,
+          logger: recordingLogger(),
+          getTenancy: () => ({
+            posture: 'group', requestedPosture: 'group', isolationActive: true, requested: true, degraded: false,
+            defaultOrgId: async () => ORG,
+          }),
+        } as never);
+        const post = async (path: string, body: unknown): Promise<{ status: number; body: any }> => {
+          const answer = await manager.handleRequest(new Request(`${AUTH}/organization${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: BASE, cookie: memberCookie },
+            body: JSON.stringify(body),
+          }));
+          const text = await answer.text();
+          return { status: answer.status, body: text ? JSON.parse(text) : undefined };
+        };
+        const create = (name: string) => post('/create-team', { name, organizationId: ORG });
+        const names = async () => ((await engine.find('sys_team', { where: { organization_id: ORG } }, SYSTEM)) as Array<{ name: string }>)
+          .map((team) => team.name).sort();
+        const taken = { status: 400, body: { code: TEAM_NAME_TAKEN.code, message: TEAM_NAME_TAKEN.message } };
+
+        const support = await create('Support');
+        expect(support.status, JSON.stringify(support.body)).toBe(200);
+        const before = await names();
+        const answers = await Promise.all(Array.from({ length: 4 }, () => create('Sales')));
+        expect(answers.map((a) => a.status).sort()).toEqual([200, 400, 400, 400]);
+        expect(answers.filter((a) => a.status !== 200)).toEqual([taken, taken, taken]);
+        expect(await names()).toEqual([...before, 'Sales'].sort());
+
+        // The rename: the name looked for is the new one of the patch, not the stored one.
+        const rename = (name: string) => post('/update-team', { teamId: support.body.id, data: { name, organizationId: ORG } });
+        expect(await rename('Sales')).toEqual(taken);
+        expect(await names()).toEqual([...before, 'Sales'].sort());
+        expect((await rename('Support')).status).toBe(200);
+        expect(await rename('Service')).toMatchObject({ status: 200, body: { name: 'Service' } });
+
+        // Which column the store's own refusal names is what the cells differ in.
+        const refused = await engine.insert('sys_team', { organization_id: ORG, name: 'Sales' }, SYSTEM)
+          .then(() => undefined, (error: { code?: string; field?: string }) => error);
+        expect([refused?.code, refused?.field]).toEqual(['DUPLICATE_RECORD', cell.id === 'mysql' ? undefined : 'name']);
       });
     },
   );

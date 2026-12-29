@@ -12,6 +12,9 @@
  *   app's would get its owner's company for good.
  * - The host config exists and cannot be loaded, or no business units are
  *   composed: refused in both modes.
+ * - A plugin `os plugin install` installed is not composed: the answer names it
+ *   and calls itself incomplete, and `--apply` still writes, but says so before
+ *   the prompt and the first write.
  * - A database that the new release has not booted on yet has no column: the dry
  *   run reads its records as empty.
  * - A record whose number its company already has (`unique: 'company'`) stays
@@ -19,11 +22,12 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { recordPluginInstallation, setInstalledPluginDisabled } from '@objectstack/runtime';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateOwningCompanies from './owning-companies.js';
@@ -46,6 +50,20 @@ import '@objectstack/rest';
 import '@objectstack/service-automation';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
+
+/** What the person at the prompt does: `question` answers it. Null leaves `node:readline` as it is. */
+const terminal = vi.hoisted(() => ({ question: null as null | ((asked: string) => string) }));
+vi.mock('node:readline', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:readline')>();
+  return {
+    ...actual,
+    createInterface: ((...args: Parameters<typeof actual.createInterface>) => {
+      const { question } = terminal;
+      if (question === null) return actual.createInterface(...args);
+      return { question: (asked: string, done: (answer: string) => void) => done(question(asked)), close: () => {} };
+    }) as typeof actual.createInterface,
+  };
+});
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const CASE_TIMEOUT_MS = 180_000;
@@ -98,6 +116,11 @@ async function sql(file: string, statement: string): Promise<any[]> {
 
 /** One run in this process: the `--json` document, the exit status, and what the human face printed. */
 async function run(...argv: string[]): Promise<{ payload: any; exitCode: number; printed: string }> {
+  return runHeard(() => {}, ...argv);
+}
+
+/** {@link run}, with `heard` called at each console line, at the moment it is printed. */
+async function runHeard(heard: (line: string, method: 'log' | 'warn' | 'error') => void, ...argv: string[]): Promise<{ payload: any; exitCode: number; printed: string }> {
   const swallow = ((_chunk: unknown, ...rest: unknown[]) => {
     const cb = rest.find((a) => typeof a === 'function') as (() => void) | undefined;
     if (cb) cb();
@@ -105,7 +128,7 @@ async function run(...argv: string[]): Promise<{ payload: any; exitCode: number;
   }) as typeof process.stdout.write;
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(swallow);
   vi.spyOn(process.stderr, 'write').mockImplementation(swallow);
-  const spies = (['log', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+  const spies = (['log', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation((...parts) => heard(parts.map(String).join(' '), m)));
   let exitCode = 0;
   try {
     try {
@@ -313,6 +336,108 @@ describe('owning-companies over an installed app the release does not load', () 
     expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', message: expect.stringContaining(INST) });
     expect(refused.exitCode).toBe(1);
     expect(await stored()).toEqual(EMPTY);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('owning-companies beside plugins that `os plugin install` installed', () => {
+  const ENV = 'env_local';
+  const record = (id: string, status: 'installed' | 'uninstall-pending' = 'installed') => recordPluginInstallation(ENV, {
+    id, version: '1.0.0', versionId: `${id}@1.0.0`, runtime: 'node', status, grantedPermissions: null, dir: join(dir, id),
+    artifact: { file: 'x.osplugin', sha256: '0'.repeat(64) }, signatureFile: null, signature: null, trustUnsigned: true,
+    installedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const LEFT_OUT = 'com.example.ledger@1.0.0';
+  beforeEach(() => {
+    install({ loads: true });
+    record('com.example.ledger');
+    // The server loads neither of these two.
+    record('com.example.off');
+    setInstalledPluginDisabled(ENV, 'com.example.off', true);
+    record('com.example.going', 'uninstall-pending');
+  });
+  afterEach(() => rmSync(join(dir, 'home', 'plugin-installations'), { recursive: true, force: true }));
+
+  it('names the one the server loads and this run does not, and writes and exits as without it', async () => {
+    const dry = await run('--json');
+    expect(dry.payload).toMatchObject({
+      incomplete: 'installed_plugins_not_composed',
+      installedPlugins: { file: expect.stringContaining('plugin-installations'), leftOut: [{ id: 'com.example.ledger', version: '1.0.0' }], unread: null },
+    });
+    expect(counts(dry.payload)).toEqual(COUNTS);
+    expect(dry.exitCode).toBe(0);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain(LEFT_OUT);
+    expect(human.printed).toContain('INCOMPLETE');
+    expect(human.printed).not.toMatch(/com\.example\.(off|going)/);
+    expect(await stored()).toEqual(FILLED);
+  }, CASE_TIMEOUT_MS);
+
+  describe('--apply', () => {
+    let steps: Array<{ step: string; written: boolean }>;
+    /** Whether the database file differs from the one the case began with; a write-ahead log beside it counts. */
+    const written = () => existsSync(`${db}-wal`) || !readFileSync(db).equals(readFileSync(seeded));
+    const hear = (line: string, method: string): void => {
+      for (const step of ['left out of this command', LEFT_OUT, 'Booting data stack', 'Aborted']) {
+        if (line.includes(step)) steps.push({ step: `${method}: ${step}`, written: written() });
+      }
+    };
+    const isTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    const answering = (answer: string): void => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+      terminal.question = (asked) => {
+        steps.push({ step: `prompt: ${/\[y\/N\]/.test(asked)}`, written: written() });
+        return answer;
+      };
+    };
+    const WARNED = [{ step: 'log: left out of this command', written: false }, { step: `log: ${LEFT_OUT}`, written: false }];
+    beforeEach(() => { steps = []; });
+    afterEach(() => {
+      terminal.question = null;
+      if (isTTY) Object.defineProperty(process.stdin, 'isTTY', isTTY);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    });
+
+    it('names it, then asks, then writes; who declines has written nothing', async () => {
+      answering('n');
+      const declined = await runHeard(hear, '--apply');
+      expect(declined.exitCode).toBe(0);
+      expect(steps).toEqual([...WARNED, { step: 'prompt: true', written: false }, { step: 'log: Aborted', written: false }]);
+      expect(await stored()).toEqual(EMPTY);
+
+      steps = [];
+      answering('y');
+      const accepted = await runHeard(hear, '--apply');
+      expect(accepted.exitCode).toBe(0);
+      // The answer at the end names it once more.
+      expect(steps).toEqual([...WARNED, { step: 'prompt: true', written: false }, { step: 'log: Booting data stack', written: false },
+        ...WARNED.map(({ step }) => ({ step, written: true }))]);
+      expect(await stored()).toEqual(FILLED);
+    }, CASE_TIMEOUT_MS);
+
+    it('under --json says it on stderr before it writes, and stdout stays one document', async () => {
+      const { payload, exitCode } = await runHeard(hear, '--apply', '--yes', '--json');
+      expect(steps).toEqual(WARNED.map(({ step, ...rest }) => ({ step: step.replace('log', 'error'), ...rest })));
+      expect(payload).toMatchObject({ incomplete: 'installed_plugins_not_composed', report: { applied: true, written: 5 } });
+      expect(exitCode).toBe(0);
+    }, CASE_TIMEOUT_MS);
+  });
+
+  it('never answers "nothing to fill" while one is left out', async () => {
+    for (const table of ['ocbh_account', 'ocbh_order', 'ocbh_contract', 'ocbh_invoice', 'ocbi_visit']) await sql(db, `DELETE FROM ${table}`);
+    const human = await run();
+    expect(human.printed).toContain(LEFT_OUT);
+    expect(human.printed).not.toMatch(/nothing to/i);
+    expect(human.exitCode).toBe(0);
+  }, CASE_TIMEOUT_MS);
+
+  it('says so when the installations file cannot be read', async () => {
+    const { payload } = await run('--json');
+    writeFileSync(payload.installedPlugins.file, 'not json');
+    const broken = await run('--json');
+    expect(broken.payload).toMatchObject({ incomplete: 'installed_plugins_not_composed', installedPlugins: { leftOut: [], unread: expect.any(String) } });
+    expect(broken.exitCode).toBe(0);
   }, CASE_TIMEOUT_MS);
 });
 
