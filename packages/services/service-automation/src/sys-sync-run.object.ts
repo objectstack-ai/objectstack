@@ -439,6 +439,18 @@ export const SysSyncRun = ObjectSchema.create({
       description: "True on the one run per mapping (its package and name) and organization whose committed position the next pull starts from. Retention never removes that row.",
     }),
 
+    // [ADR-0153 D7] The same sentence the job run that drove the pull records.
+    degraded_reason: Field.textarea({
+      label: 'Degraded Reason',
+      required: false,
+      readonly: true,
+      group: 'Outcome',
+      description:
+        "Why the pull ended 'degraded': how many rows it refused, how many refused rows are still not " +
+        "written, or the `paging.nextPath` the source's answer held nothing at. Empty for every other status, " +
+        'and on a run recorded before this column existed.',
+    }),
+
     failure_reason: Field.text({
       label: 'Failure Reason',
       required: false,

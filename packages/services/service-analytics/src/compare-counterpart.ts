@@ -33,8 +33,10 @@ export interface ComparedAxis {
   kind: CompareTo['kind'];
   /** The selection's own window, both ends inclusive. */
   current: [string, string];
-  /** What `shiftRange` made of it. */
+  /** The window it is compared with, both ends inclusive. */
   compared: [string, string];
+  /** The day each of the two is counted from (`ComparedWindow.origin`). */
+  origin: [string, string];
   /** `bucketOrdinalOfDay`: the calendar position of the bucket a day falls in. */
   ordinalOfDay: (day: string, granularity: DateGranularityValue) => number;
 }
@@ -44,7 +46,7 @@ const BUCKETS_PER_YEAR = { week: 52, month: 12, quarter: 4, year: 1 } as const;
 
 /** The ordinal of the bucket the current bucket starting on `start` is compared with, if there is one. */
 function counterpartOrdinal(start: string, axis: ComparedAxis): number | undefined {
-  const { granularity, kind, current, compared, ordinalOfDay } = axis;
+  const { granularity, kind, origin, ordinalOfDay } = axis;
   if (kind === 'previousYear') {
     if (granularity !== 'day') return ordinalOfDay(start, granularity) - BUCKETS_PER_YEAR[granularity];
     const monthDay = start.slice(4);
@@ -53,7 +55,7 @@ function counterpartOrdinal(start: string, axis: ComparedAxis): number | undefin
     return ordinalOfDay(`${String(Number(start.slice(0, 4)) - 1).padStart(4, '0')}${monthDay}`, granularity);
   }
   // `previousPeriod` pairs the n-th bucket with the n-th, counted from each window's own start.
-  const back = ordinalOfDay(current[0], granularity) - ordinalOfDay(compared[0], granularity);
+  const back = ordinalOfDay(origin[0], granularity) - ordinalOfDay(origin[1], granularity);
   return ordinalOfDay(start, granularity) - back;
 }
 

@@ -5951,8 +5951,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [#40763] The approvers it was waiting on are told, and the notices that
     // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
-    // [#46496] The submitter as well, where a colleague took it back.
-    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context, asEditor ? raw.submitter_id ?? undefined : undefined);
+    // [#46496, #39770] The submitter as well, where a colleague or an
+    // administrator's override took it back. A system context passes the
+    // override too: `notifyRecall` leaves the submitter out where the context
+    // names no person.
+    const takenBack = overrideAdmits || asEditor;
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context, takenBack ? raw.submitter_id ?? undefined : undefined);
 
     const fresh = await this.readBackRequest(requestId, context);
     return {

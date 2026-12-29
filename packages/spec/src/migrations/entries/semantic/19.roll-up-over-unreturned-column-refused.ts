@@ -20,7 +20,10 @@ export const entry: SemanticMigration = {
     + 'child object succeed. '
     + 'Not convertible: which column to read instead is the author\'s call. ADR-0087.',
   acceptanceCriteria:
-    'The server starts with no [summary-index] line that says a roll-up is NOT computed. Saving, publishing or restoring an '
+    '`os validate` and `os build` report no rollup/unreturned-column finding, which names each roll-up over a column '
+    + 'no read returns whose child object, and each object its filter reaches, is in the project '
+    + '(one that two packages define at the same priority is not judged). '
+    + 'The server starts with no [summary-index] line that says a roll-up is NOT computed. Saving, publishing or restoring an '
     + 'object or an object extension with such a roll-up answers 422 INVALID_METADATA at '
     + 'fields.FIELD.summaryOperations.KEY, and the corrected one is stored; the next write of a child record that can move '
     + 'the roll-up computes its value.',

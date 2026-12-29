@@ -112,6 +112,7 @@ import {
   delegationScopeMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
+  serverFaultMessage,
   isExternalWriteRefusal,
   isPermissionError,
   useInlineEdit,
@@ -150,7 +151,8 @@ type Translate = (key: string, opts?: Record<string, unknown>) => string;
  *      permission lifts it, so it is asked before the permission check.
  *   5. A permission refusal: the delegated-admin scope reason when there is
  *      one, else a fixed line — a raw 403 string is never shown.
- *   6. Anything else: the server's message, else a fixed line.
+ *   6. A crash the server withheld: the shared sentence (`serverFaultMessage`).
+ *   7. Anything else: the server's message, else a fixed line.
  */
 export function stageRefusalLines(
   err: unknown,
@@ -169,7 +171,7 @@ export function stageRefusalLines(
   if (fieldLines.length > 0) return fieldLines;
   if (isExternalWriteRefusal(err)) return [t('form.readOnlyExternalSource')];
   if (isPermissionError(err)) return [delegationScopeMessage(err) ?? t('detail.pathStageChangeDenied')];
-  return [extractWriteErrorMessage(err) ?? t('detail.pathStageChangeFailed')];
+  return [serverFaultMessage(err, t) ?? extractWriteErrorMessage(err) ?? t('detail.pathStageChangeFailed')];
 }
 
 /** The members of an object definition's field entry this module reads. */

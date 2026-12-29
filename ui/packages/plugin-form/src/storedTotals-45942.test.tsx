@@ -20,6 +20,7 @@ import { Toaster } from '@object-ui/components';
 import { RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { LineItemsPanel } from './LineItemsPanel';
 import { MasterDetailForm } from './MasterDetailForm';
+import { lineTotal } from './lineTotal';
 import { totalsToCorrect } from './storedTotals';
 
 registerAllFields();
@@ -224,8 +225,10 @@ it('a create writes the total on the record it created', async () => {
 
 describe('totalsToCorrect', () => {
   const schema = { fields: { amount: { type: 'number', expression: ROUNDED } } };
+  const totalOf = (rows: Record<string, any>[]) =>
+    lineTotal(rows, { amountField: 'amount', amountFieldDef: undefined, parentCurrencyFields: undefined, relationshipField: 'doc' }, undefined, undefined, undefined);
   const lines = (over: object = {}) => ({
-    childObject: 'line', relationshipField: 'doc', childSchema: schema, amountField: 'amount', totalField: 'total', rows: [], ...over,
+    childObject: 'line', relationshipField: 'doc', childSchema: schema, amountField: 'amount', totalField: 'total', rows: [], totalOf, ...over,
   });
 
   it('takes each collection its own creates, in the order the batch holds them', async () => {

@@ -186,10 +186,10 @@ describe('ObjectCalendar — a marked refusal reaches the reschedule toast (#590
     expect(await rescheduleAndReadToast(forbidden(MARKED))).toBe(MARKED);
   });
 
-  it('keeps the generic string for an UNMARKED 409', async () => {
+  it('says in its own words that somebody else changed the record on an UNMARKED 409', async () => {
     const said = await rescheduleAndReadToast(conflict());
     expect(said).not.toBe(MARKED);
-    expect(said).toBe('Record was modified by another user');
+    expect(said).toBe('This record was modified by someone else');
   });
 
   it('keeps the generic string for an UNMARKED 400', async () => {
@@ -288,5 +288,22 @@ describe('ObjectCalendar — a reschedule of a record gone for this session (#31
     expect(await rescheduleAndReadToast(forbidden(), { label: 'Appointment' })).toBe(
       'You are not authorized to perform this action.',
     );
+  });
+});
+
+describe('ObjectCalendar — a reschedule the server crashed on (objectstack#46557)', () => {
+  it('speaks the session language, not the fixed English phrase', async () => {
+    const said = await rescheduleAndReadToast(normaliseClientError(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    })), {
+      wrap: (ui) => (
+        <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false, warnMissingKeys: false }}>
+          {ui}
+        </I18nProvider>
+      ),
+    });
+    expect(said).toBe('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。');
   });
 });

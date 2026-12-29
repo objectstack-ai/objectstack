@@ -20,7 +20,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
 import { fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
-import { decimalSum, holdsNoInput } from '@object-ui/fields';
+import { holdsNoInput } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -273,20 +273,5 @@ export function diffRows(
       .map(idOf)
       .filter((id): id is string => !!id && !currentIds.has(id)),
   };
-}
-
-/**
- * Sum a numeric column across rows (blanks/NaN ignored), exactly
- * (`decimalSum`): a written `totalField` has no more decimals than the amounts.
- *
- * A line the save skips (`isBlankRow`: a seeded `initialRows` line nobody has
- * edited, a line that holds only what the form filled) is skipped here too: a
- * non-zero default amount on such a line would otherwise
- * count in the on-screen subtotal and in a written `totalField` while no
- * child record carries it.
- */
-export function sumRows(rows: Record<string, any>[], field: string, relationshipField?: string): number {
-  if (!Array.isArray(rows)) return 0;
-  return decimalSum(rows.filter((r) => !isBlankRow(r, relationshipField)).map((r) => Number(r?.[field])));
 }
 

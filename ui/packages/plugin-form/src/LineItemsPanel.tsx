@@ -29,9 +29,9 @@ import {
 import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, serverFaultMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useInlineEdit, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
+import { buildMasterDetailEditBatch, editBatchParentIndex } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { LinesLoadFailed } from './linesRead';
@@ -44,6 +44,7 @@ import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { sameRelatedRows, useListedObject, useRecordWritesWithheld, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
+import { lineCurrencyServed, lineTotal, NoLineTotal, noLineTotalMessage, type CurrencyFieldDef } from './lineTotal';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 import { schemaDefaultValues } from './schemaDefaults';
@@ -97,6 +98,8 @@ const useLineItemsTranslation = createSafeTranslation(
     'form.lineItems.loadFailed': 'Failed to load line items',
     'form.lineItems.saveFailed': 'Failed to save line items',
     'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
+    'form.lineItems.noTotalSeveralCurrencies': 'No total is saved: the lines are in several currencies',
+    'form.lineItems.noTotalOtherCurrency': 'No total is saved: the lines are in {{lines}} and the total is in {{total}}',
     'form.lineItems.noChildObject':
       'This panel has no child object configured: set {{property}} to the object whose rows it lists.',
   },
@@ -108,8 +111,9 @@ const useLineItemsTranslation = createSafeTranslation(
  * in its words (`message`). One it did not describe is shown as the panel's own
  * fallback for the operation that failed (`op`), resolved when the banner
  * renders, so it reads the session locale (objectui#11145). `failedSave` is the
- * error of a save, for the one refusal that has a sentence in place of the
- * server's: more changes than one save takes (objectstack#45358). The operation
+ * error of a save, for the two that have a sentence in place of the server's:
+ * more changes than one save takes (objectstack#45358), and a crash the server
+ * withheld (objectstack#46557). The operation
  * `total` is the parent's total alone: its lines are saved (objectstack#45942).
  */
 type PanelError =
@@ -314,6 +318,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const recordIsParent = record?.recordId != null
     && String(record.recordId) === String(parentId)
     && record.objectName === parentObject;
+  const { currency: tenantCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const { saveBatchWithOcc, conflictDialog } = useOccSave();
   // objectstack#45230 — a file reaches its line only when its upload settles, so
   // Save waits for every upload in these lines. The scope chains: a page save
@@ -868,6 +873,26 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     setDirty(true);
   }, [lineSet]);
 
+  // The one total these lines have to store on the parent, or why they have
+  // none. The parent's own currency is known where the record page's record is
+  // the parent.
+  const totalOfLines = useCallback((lines: Record<string, any>[], amountField: string) => {
+    const childFields = childSchema?.fields as Record<string, unknown> | undefined;
+    const parentFields = (recordIsParent ? record?.objectSchema as { fields?: Record<string, unknown> } | undefined : undefined)?.fields;
+    return lineTotal(
+      lines,
+      {
+        amountField,
+        amountFieldDef: childFields?.[amountField] as CurrencyFieldDef,
+        parentCurrencyFields: parentCurrencyFieldsOf(childFields, schema.relationshipField),
+        relationshipField: schema.relationshipField,
+      },
+      schema.totalField ? parentFields?.[schema.totalField] : undefined,
+      tenantCurrency,
+      recordIsParent ? (record?.data as Record<string, unknown> | undefined) : undefined,
+    );
+  }, [childSchema, schema.relationshipField, schema.totalField, recordIsParent, record?.objectSchema, record?.data, tenantCurrency]);
+
   const save = useCallback(async () => {
     // `childObject` joins this guard for the same reason both reads decline
     // (objectui#6194): every child op below carries `object: schema.childObject`,
@@ -924,15 +949,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       }
       // A sum over a column this reader has no values for is 0, and would
       // replace the stored total (objectstack#44800).
-      const amountField = servedAmountField(schema.amountField, {
-        objectName: schema.childObject, objectSchema: childSchema, perms,
-      }, original);
-      const canRollup = !!(parentObject && schema.totalField && amountField);
+      const served = { objectName: schema.childObject, objectSchema: childSchema, perms };
+      const amountField = servedAmountField(schema.amountField, served, original);
+      const canRollup = !!(parentObject && schema.totalField && amountField && lineCurrencyServed(amountField, served));
       // With no parent object / rollup to write, the batch carries no parent
       // operation at all.
-      const parentPatch = canRollup
-        ? { [schema.totalField!]: sumRows(rows, amountField!, schema.relationshipField) }
-        : null;
+      const totalOf = (lines: Record<string, any>[]) => totalOfLines(lines, amountField!);
+      const parentPatch = canRollup ? { [schema.totalField!]: totalOf(rows).sum } : null;
       const ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
           childObject: schema.childObject,
@@ -985,6 +1008,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
                 childSchema,
                 amountField,
                 totalField: schema.totalField,
+                totalOf,
               }],
               parentPatch,
               parentIndex,
@@ -1005,7 +1029,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, attemptSave, saveBatchWithOcc, perms]);
+  }, [dataSource, parentId, linesRead, uploadGate.uploading, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, attemptSave, saveBatchWithOcc, perms, totalOfLines]);
 
   // objectstack#44855 — the page is told of lines not saved and of a save under
   // way: its record actions wait, and leaving it (or its Edit) asks first.
@@ -1048,7 +1072,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // [ADR-0144 D2 as amended] The line columns whose amount follows the parent's
   // currency through this panel's relationship, in the code of the record
   // page's own record, when that record is the parent these lines hang under.
-  const { currency: tenantCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const parentRow = record?.recordId != null && String(record.recordId) === String(parentId)
     ? (record.data as Record<string, unknown> | undefined)
     : undefined;
@@ -1213,6 +1236,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
   }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, followedCurrencies, lineCurrencyFields, fieldAccess]);
 
+  // Lines nobody edits here store no total, and a reader who is not sent the
+  // lines' currency writes none: the note is for whose save empties the field.
+  const noTotal = parentObject && schema.totalField && gridField.totalField && !schema.readonly
+    && lineCurrencyServed(gridField.totalField, { objectName: schema.childObject, objectSchema: childSchema, perms })
+    ? noLineTotalMessage(totalOfLines(rows, gridField.totalField), t)
+    : null;
+
   // The config hint names the property to set as code, and the property name
   // is never translated: the pack sentence carries a `{{property}}` hole, and
   // the hint renders the text on either side of it around the `<code>`.
@@ -1289,7 +1319,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               : 'outcome' in error
               ? saveOutcomeMessage(error.outcome, t, { inForm: true })
               : 'message' in error
-                ? saveTooLargeMessage(error.failedSave, t) ?? error.message
+                ? saveTooLargeMessage(error.failedSave, t) ?? serverFaultMessage(error.failedSave, t) ?? error.message
                 : t(PANEL_ERROR_KEY[error.op])}
           </p>
         )}
@@ -1396,6 +1426,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               // And with no adapter to read the lines with (objectstack#45161).
               disabled={saving || refreshing || !linesRead}
             />
+            {noTotal && <NoLineTotal>{noTotal}</NoLineTotal>}
             {rowCap && (
               <NonGridRowCeilingNote
                 result={{ rows: Array.from({ length: rowCap.shown }), total: rowCap.total, truncated: true }}

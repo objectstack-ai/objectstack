@@ -116,6 +116,9 @@ const FORM_CHROME_DEFAULTS = {
   'form.lineItems.untouchedNotSaved_other': '{{count}} blank lines were not saved',
   // The total a save could not bring up to the lines it stored (objectstack#45942).
   'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
+  // The lines have no one total to store on the document.
+  'form.lineItems.noTotalSeveralCurrencies': 'No total is saved: the lines are in several currencies',
+  'form.lineItems.noTotalOtherCurrency': 'No total is saved: the lines are in {{lines}} and the total is in {{total}}',
   'fields.grid.totalAwaitsSave': 'Lines without an amount are added to the total when you save',
   'detail.bodyTableRow': 'Row {{row}}',
 };

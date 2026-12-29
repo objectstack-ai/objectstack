@@ -1169,6 +1169,12 @@ export class ProtocolHistoryAndPublishFacet {
             { type: singularType, name: request.name, org: 'env' } as Parameters<typeof repo.get>[0],
             { state: 'draft', packageId: draftKey, ...memberOption(request.member) },
         );
+        // [ADR-0146 D3, the note of 2026-12-29] …and the type gate again, with
+        // the draft: a translation is taken by its keys.
+        const wrongKeys = organizationCustomizationTypeRefusal(
+            host.engine, { type: singularType, name: request.name, packageId: promoteInto, item: draftForGate?.body }, 'publish',
+        );
+        if (wrongKeys) throw wrongKeys;
         // [ruling 7168616260 on #36350] The caller's pin on the DRAFT this
         // promotion reads (`PublishMetaItemRequestSchema.draftVersion`),
         // judged before any rule judges the draft: a token is matched in keyed

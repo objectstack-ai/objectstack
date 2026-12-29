@@ -78,6 +78,18 @@ missing namespace prefix. An unknown name that starts with a platform prefix, su
 `sys_`, is a warning (`object-reference-unregistered-platform`), because a package the
 stack does not know can provide it.
 
+### Which list opens first
+
+The container's `list` is the object's default list. On an object of the same package, a
+container with no `list` makes its first `listViews` entry the default. On an object of
+another package, such as the platform's `sys_approval_request`, a container with only
+`listViews` adds its lists to the view switcher and names no default: the object still opens
+on its own first list. An object that has no list of its own opens on the first added list.
+
+To make your list the default of another package's object, write it as `list` in your app's
+source. A container saved in a running environment never names the default of an object that
+another package ships, with or without `list`.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
@@ -494,7 +506,7 @@ timesheet: {
 
 - **One record per cell.** Typing into an empty cell creates a record carrying the row's
   field values, the day and the number; changing a cell updates that record; clearing it
-  deletes the record. Each cell is its own call on the record API, so the object's hooks,
+  deletes the record, unless somebody else has changed it since it was read. Each cell is its own call on the record API, so the object's hooks,
   validation rules and permissions judge it, and a refusal stays on that cell with the
   server's message.
 - **A cell holding several records** shows their sum and is read-only; edit those records

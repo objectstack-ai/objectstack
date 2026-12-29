@@ -1025,7 +1025,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           // draft preview — drawn, never fillable (see `fromObjectSchema`).
           // `uiReadonly` is the hand lock: drawn, never filled by a person.
           disabled: schema.readOnly || schema.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true
-            || editKeepsId(name, schema.mode, objectSchema),
+            || editKeepsId(name, schema, objectSchema),
           placeholder: field.placeholder,
           // The help line under the control: the spec's `inlineHelpText`,
           // else `description`, through the one read `fromObjectSchema`

@@ -24,6 +24,7 @@ import { BooleanField } from './BooleanField';
 import { LocationField } from './LocationField';
 import { ImageField } from './ImageField';
 import { TagsField } from './TagsField';
+import { SliderField } from './SliderField';
 
 const base = { onChange: vi.fn(), readonly: false } as any;
 
@@ -71,5 +72,14 @@ describe('the remaining form controls are phone touch targets (objectstack#42817
     expect(remove.parentElement).toHaveClass('max-sm:my-1.5', 'max-sm:min-h-8', 'max-sm:max-w-full', 'max-sm:whitespace-normal');
     fireEvent.click(remove);
     expect(onChange).toHaveBeenCalledWith(['b']);
+  });
+
+  it('slider and progress: the whole track takes the tap, and a host class joins it (objectstack#46632)', () => {
+    const { container } = render(
+      <SliderField {...base} field={{ name: 'progress', type: 'progress' } as any} value={40} className="host-x" />,
+    );
+    const root = container.querySelector('[data-orientation="horizontal"]')!;
+    expect(root).toContainElement(screen.getByRole('slider'));
+    expect(root).toHaveClass('host-x', ...PHONE_TOUCH_HEIGHT.split(' '));
   });
 });

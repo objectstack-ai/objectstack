@@ -256,7 +256,7 @@ describe('[#26708] controls — the saves the rule does not judge are unchanged'
 const ORG = 'com.objectstack.organization-customization';
 const ORG_PACKAGE = { [ORG]: { manifest: { id: ORG, namespace: 'org_customization', name: 'Organization customization', version: '0.1.0' } } };
 
-describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions, permission sets, views and object extensions only', () => {
+describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions, permission sets, views, object extensions and translations of Users and Organizations only', () => {
     for (const type of Object.keys(BODIES)) {
         for (const mode of ['draft', undefined] as const) {
             it(`${type}, ${mode ?? 'active'}, named: WRITABLE_PACKAGE_REQUIRED / 422 naming the admitted types, nothing written`, async () => {
@@ -269,8 +269,8 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
                     .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
                 expect(thrown.message).toBe(
                     `Cannot save ${type} 'org_thing' into package '${ORG}': it is the deployment's organization `
-                    + 'customization package (ADR-0146 D3), which takes positions, permission sets, views and object extensions '
-                    + 'only (types `position`, `permission`, `view`, `object_extension`). Save it into another writable package, or create one. Nothing was written.',
+                    + 'customization package (ADR-0146 D3), which takes positions, permission sets, views, object extensions and translations '
+                    + 'of Users and Organizations only (types `position`, `permission`, `view`, `object_extension`, `translation`). Save it into another writable package, or create one. Nothing was written.',
                 );
                 expect(rowsFor(rows, type, 'org_thing')).toEqual([]);
                 expect(insert).not.toHaveBeenCalled();
@@ -305,6 +305,62 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
         const thrown = await save(protocol, { type: 'objects', name: 'org_thing', item: BODIES.object('org_thing'), packageId: ORG });
         expect({ code: thrown?.code, status: thrown?.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
         expect(insert).not.toHaveBeenCalled();
+    });
+
+    describe('[ADR-0146 D3, 2026-12-29] a translation is taken by its keys', () => {
+        const zh = (name: string, more: Record<string, unknown> = {}) => ({
+            name, locale: 'zh-CN', objects: { sys_user: { fields: { name: { label: '姓名甲' } } }, sys_organization: { label: '公司' } }, ...more,
+        });
+        const REFUSED = { code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG };
+        const answer = (thrown: any) => ({ code: thrown?.code, status: thrown?.status, packageId: thrown?.packageId });
+
+        for (const mode of ['draft', undefined] as const) {
+            it(`${mode ?? 'active'}: of Users and Organizations it saves; with any other key it is refused naming the key, nothing written`, async () => {
+                const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+                const protocol = new ObjectStackProtocolImplementation(engine);
+                const at = { type: 'translation', packageId: ORG, ...(mode ? { mode } : {}) };
+                expect(await save(protocol, { ...at, name: 'users_zh_cn', item: zh('users_zh_cn') })).toBe('saved');
+                expect(rowsFor(rows, 'translation', 'users_zh_cn')).toEqual([{ state: mode ?? 'active', package_id: ORG }]);
+                for (const [more, key] of [
+                    [{ objects: { sys_user: {}, crm_lead: { label: '线索' } } }, '`objects.crm_lead`'],
+                    [{ messages: { save: '保存' } }, '`messages`'],
+                ] as const) {
+                    const thrown = await save(protocol, { ...at, name: 'more_zh_cn', item: zh('more_zh_cn', more) });
+                    expect(answer(thrown), key).toEqual(REFUSED);
+                    expect(thrown.message).toContain(`This one also carries ${key}. Keep only those two here`);
+                }
+                expect(rowsFor(rows, 'translation', 'more_zh_cn')).toEqual([]);
+            });
+        }
+
+        it('a save naming no package cannot widen one the package holds (the inherited binding)', async () => {
+            const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+            const protocol = new ObjectStackProtocolImplementation(engine);
+            expect(await save(protocol, { type: 'translation', name: 'users_zh_cn', item: zh('users_zh_cn'), packageId: ORG })).toBe('saved');
+            const thrown = await save(protocol, { type: 'translation', name: 'users_zh_cn', item: zh('users_zh_cn', { apps: { crm: { label: '客户' } } }) });
+            expect(answer(thrown)).toEqual(REFUSED);
+            expect(rowsFor(rows, 'translation', 'users_zh_cn')).toEqual([{ state: 'active', package_id: ORG }]);
+        });
+
+        it('a stored draft with another key is never published into it', async () => {
+            const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+            const protocol = new ObjectStackProtocolImplementation(engine);
+            await engine.insert('sys_metadata', {
+                type: 'translation', name: 'draft_zh_cn', organization_id: null, package_id: ORG, state: 'draft',
+                metadata: JSON.stringify(zh('draft_zh_cn', { pages: { home: { title: '首页' } } })),
+            });
+            const thrown = await protocol.publishMetaItem({ type: 'translation', name: 'draft_zh_cn', packageId: ORG } as never)
+                .then(() => 'published', (e: unknown) => e as any);
+            expect(answer(thrown)).toEqual(REFUSED);
+            expect(thrown.message).toMatch(/^Cannot publish translation 'draft_zh_cn' .*`pages`.*Nothing was published\.$/);
+            expect(rowsFor(rows, 'translation', 'draft_zh_cn')).toEqual([{ state: 'draft', package_id: ORG }]);
+        });
+
+        it('CONTROL: another writable package takes the same translation', async () => {
+            const { engine } = makeStubEngine({ 'com.acme.words': { manifest: { id: 'com.acme.words', namespace: 'words' } } });
+            const protocol = new ObjectStackProtocolImplementation(engine);
+            expect(await save(protocol, { type: 'translation', name: 'more_zh_cn', item: zh('more_zh_cn', { messages: { save: '保存' } }), packageId: 'com.acme.words' })).toBe('saved');
+        });
     });
 
     it('a save naming no package cannot extend another type already bound to the package (the inherited binding)', async () => {
