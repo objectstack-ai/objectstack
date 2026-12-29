@@ -15,6 +15,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentInboundRequest, withRequestGrantRows } from '@objectstack/core';
 import { bootDatedUnits, DAY, ORG, SYSTEM } from './__tests__/unit-membership-dates.testkit.js';
+import { watchHeldReads } from './held-request-reads.js';
 
 const OTHER_ORG = 'org_b';
 /** Outside every request: what runs in it opens a request of its own. */
@@ -34,9 +35,7 @@ beforeEach(async () => {
     reads.push(object);
     return (find as any)(object, ...rest);
   };
-  // The first question sets the write watch: a request older than it holds nothing.
-  await rig.queues.queuesOf('u1', ORG);
-  reads.length = 0;
+  watchHeldReads(rig.ql as never);
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -218,18 +217,31 @@ describe('a change that overtakes a read', () => {
     });
   });
 
-  it('a request that arrived before the write watch holds nothing, also once a newer request has set it', async () => {
+  it('a request that arrived before the write watch holds nothing, and a question never sets it', async () => {
     const fresh = await bootDatedUnits();
     try {
       await fresh.assignment('up1', 'u1', 'p_queue');
       const question = () => fresh.queues.queuesOf('u1', ORG);
       await request(async () => {
-        // The newer request asks first; the older one's changes before that were watched by nobody.
-        expect(await elsewhere.runInAsyncScope(() => request(question))).toEqual(['q_mid']);
+        expect(await question()).toEqual(['q_mid']);
+        watchHeldReads(fresh.ql as never);
         expect(await question()).toEqual(['q_mid']);
         await fresh.driver.delete('sys_user_position', 'up1');
         expect(await question()).toEqual([]);
       });
+      const unwatched = await bootDatedUnits();
+      try {
+        await unwatched.assignment('up1', 'u1', 'p_queue');
+        const ask = () => unwatched.queues.queuesOf('u1', ORG);
+        await ask();
+        await elsewhere.runInAsyncScope(() => request(async () => {
+          expect(await ask()).toEqual(['q_mid']);
+          await unwatched.driver.delete('sys_user_position', 'up1');
+          expect(await ask()).toEqual([]);
+        }));
+      } finally {
+        await unwatched.ql.destroy();
+      }
     } finally {
       await fresh.ql.destroy();
     }

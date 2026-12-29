@@ -50,7 +50,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           restore: "Восстановление",
           identity_linked: "Учётная запись привязана",
           identity_unlinked: "Учётная запись отвязана",
-          purge: "Безвозвратное удаление из корзины"
+          purge: "Безвозвратное удаление из корзины",
+          download: "Скачивание"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Запись",
         help: "ID затронутой записи"
+      },
+      file_name: {
+        label: "Файл",
+        help: "Имя скачанного файла"
       },
       old_value: {
         label: "Старое значение",
@@ -114,6 +119,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "Просмотры записей не зарегистрированы",
           message: "Аудит просмотров включается для каждого объекта отдельно. Строки появятся здесь, когда объект будет добавлен в список readAudit.objects плагина аудита и кто-то откроет одну из его записей."
+        }
+      },
+      downloads: {
+        label: "Скачивания",
+        emptyState: {
+          title: "Скачиваний пока нет",
+          message: "Строка появляется здесь каждый раз, когда кто-то скачивает файл. Открытие файла для просмотра строку не добавляет."
         }
       },
       config_changes: {

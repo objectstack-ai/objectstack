@@ -161,6 +161,8 @@
     "SharingLevel (const)",
     "SharingLevel (type)",
     "SharingRule (type)",
+    "SharingRuleExpandAs (const)",
+    "SharingRuleExpandAs (type)",
     "SharingRuleParsed (type)",
     "SharingRuleSchema (const)",
     "SharingRuleType (const)",

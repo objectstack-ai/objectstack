@@ -882,3 +882,56 @@ describe('the target of a field an object extension adds must exist (#46695)', (
     expect(validateObjectReferences(stack)).toEqual([]);
   });
 });
+
+/** [#46730] The same question about the fields of a package's OWN object, asked of the real gate. */
+describe('the target of a field of a package\'s own object must exist (#46730)', () => {
+  const objects = [obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true })];
+  const judge = (field: AnyRec, more: AnyRec = {}, name = 'crm_visit') => runRuntimeAuthoringRules({
+    type: 'object',
+    item: obj(name, OWN, { fields: { name: { type: 'text' }, added: { label: 'Added', ...field } } }),
+    context: { objects },
+    packageScope: SCOPE,
+    ...more,
+  }).errors.filter((e) => e.rule === 'object-reference-unknown');
+  const lookup = (reference: string) => ({ type: 'lookup', reference });
+  const KINDS: Array<[string, (target: string) => AnyRec, string]> = [
+    ['lookup', (t) => ({ type: 'lookup', reference: t }), 'reference'],
+    ['master_detail', (t) => ({ type: 'master_detail', reference: t }), 'reference'],
+    ['summary', (t) => ({ type: 'summary', summaryOperations: { object: t, function: 'count' } }), 'summaryOperations.object'],
+  ];
+
+  it.each(KINDS)('a %s to an object nobody installed is refused at the key that names it, closure or none', (_type, field, key) => {
+    for (const packageScope of [SCOPE, undefined]) for (const target of ['crm_acount', 'sys_no_such_thing']) {
+      const errors = judge(field(target), { packageScope });
+      expect(errors.map((e) => e.path)).toEqual([`objects.crm_visit.fields.added.${key}`]);
+      expect(errors[0]!.message).toContain(`"${target}" is not a published object of this deployment`);
+    }
+  });
+
+  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, an undeclared package\'s, a platform one, itself', (_type, field) => {
+    for (const target of ['crm_account', 'analytics_cube', 'sys_user', 'crm_visit']) expect(judge(field(target)), target).toEqual([]);
+  });
+
+  it('an object the same install writes next is a target; a planned name alone opens nothing else', () => {
+    expect(judge(lookup('crm_route'), { plannedObjectNames: ['crm_route'] })).toEqual([]);
+    expect(judge(lookup('crm_rout'), { plannedObjectNames: ['crm_route'] })).toHaveLength(1);
+    expect(judge(lookup('crm_route'), { context: { objects: [] } })).toEqual([]);
+  });
+
+  it('a field the live object already points there is left alone; a new or retargeted one is not', () => {
+    const live = (fields: AnyRec) => ({ context: { objects: [...objects, obj('crm_visit', OWN, { fields })] } });
+    expect(judge(lookup('gone_thing'), live({ added: lookup('gone_thing') }))).toEqual([]);
+    expect(judge(lookup('gone_thing'), live({ added: lookup('crm_account') }))).toHaveLength(1);
+    expect(judge(lookup('gone_thing'), live({ other: lookup('gone_thing') }))).toHaveLength(1);
+  });
+
+  it('in a package publish the live object decides, never the draft being published', () => {
+    const item = obj('crm_visit', OWN, { fields: { added: lookup('gone_thing') } });
+    expect(judge(lookup('gone_thing'), { context: { objects: [...objects, item] }, subjectObjects: objects })).toHaveLength(1);
+  });
+
+  it('no other site of the rule is judged on an object write, and no other object is charged to it', () => {
+    const other = obj('crm_other', OWN, { fields: { bad: lookup('gone_thing') } });
+    expect(judge(lookup('crm_account'), { context: { objects: [...objects, other] } })).toEqual([]);
+  });
+});

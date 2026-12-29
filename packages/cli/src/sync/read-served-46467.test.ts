@@ -16,18 +16,21 @@ interface Served {
   folder?: ReturnType<typeof folderWith>;
   /** The items its lists leave out. */
   unlisted?: string[];
-  capabilities?: string[] | null;
+  /** Whether the caller may change metadata. */
+  mayChange?: boolean;
   writable?: boolean;
   export?: Record<string, unknown>;
 }
 
 /** What a sync of the fixture's folder reads from such a server. */
-async function read({ folder = folderWith(), unlisted = [], capabilities = ['manage_metadata'], writable = true, export: content = {} }: Served) {
+async function read({ folder = folderWith(), unlisted = [], mayChange = true, writable = true, export: content = {} }: Served) {
   const items = storedFrom(folder);
   const answer = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status });
   const fetchImpl = (async (url: string) => {
     const path = new URL(url).pathname.replace('/api/v1', '');
-    if (path === '/auth/me/permissions') return capabilities ? answer(200, { systemPermissions: capabilities }) : answer(404, {});
+    // What a server tells a key here, whoever its owner is.
+    if (path === '/auth/me/permissions') return answer(200, { authenticated: false });
+    if (path === '/security/package-access-census') return mayChange ? answer(200, { success: true, data: {} }) : answer(403, { error: 'no', code: 'PERMISSION_DENIED' });
     if (path.endsWith('/export')) return answer(200, { success: true, data: content });
     if (path === '/meta/_drafts') return answer(200, { drafts: [] });
     const [, , type, name, layers] = path.split('/');
@@ -69,8 +72,7 @@ describe('readServed', () => {
   });
 
   it('stops for a caller who may not change metadata: menus are served to them without what they may not open', async () => {
-    expect(await stop({ capabilities: ['setup.access'] })).toContain('manage_metadata');
-    expect(await stop({ capabilities: null })).toBe('read');
+    expect(await stop({ mayChange: false })).toContain('`manage_metadata`');
   });
 
   it('stops on a read-only package, and on one that holds more than the synced types', async () => {

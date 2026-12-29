@@ -17,6 +17,8 @@
 - **修订**（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）: 维护者 2026-12-25 定了三件事：公司写进新列 `owning_company_id`；平台不再自动创建
   `owning_business_unit_id`；专题 [#44845](https://github.com/objectstack-ai/objectstack/issues/44845) 的第三步加一种共享方式。本次只加注记，与原文或 2026-12-24 的注记不一致时以本次为准。
   裁定 1、2 和一条**提议**（退役 `ownership: 'business_unit'`；不是裁定，批准带这些注记的 PR 才算批准）在 D1 下，裁定 3 在 D6 下。
+- **修订**（2026-12-27，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）: 上一条的提议已批准（带它的 [#45753](https://github.com/objectstack-ai/objectstack/pull/45753) 由 os-zhuang 于 2026-12-27 合并）并落地：`ownership: 'business_unit'` 退役，不能再写。
+  本次只加注记，在 D1、「落地状态」和「未决问题」下；与原文或此前的注记不一致时以本次为准。
 - **修订**（2026-12-27，[#44085](https://github.com/objectstack-ai/objectstack/issues/44085)）: 维护者 2026-12-25 在决策卡上选了「只比同一家公司」，规则 4 不再比上级公司。
   本次只在 D5 下加一条注记，与原文或此前的注记不一致时以本次为准。第三个值的写法和其余做法是**提议**（不是裁定，批准带这条注记的 PR 才算批准），
   写在 [ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md) D1 下同日的修订里。
@@ -155,6 +157,20 @@
 >     没有人选过这个结果。
 >   - 规则靠两样：平台答「给不给这个对象 `owner_id`」（`resolveInjectedSystemColumns(...).owner`），和它自己认这个值的一句判断。
 >     退役以后，前者对 `'business_unit'` 仍答「不给」，后者和 #44129 的测试都保留，已存的这类对象照常加载。
+
+> **注记（2026-12-27，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）：`ownership: 'business_unit'` 已退役。** 上面的提议随 [#45753](https://github.com/objectstack-ai/objectstack/pull/45753) 批准，按它的条件和做法落地。
+> D1 的表只剩 `user`、`org`、`none` 三行；本 ADR 里把 `business_unit` 当作可写的一档的地方，都以本注记为准。
+>
+> - 写这个值，解析时就被拒绝，草稿也一样；拒绝的文字说怎样改（`packages/spec/src/data/object.zod.ts`）。
+> - 已存的和已安装的对象，升级时逐个问 `isPrivateObjectWithoutReadableOwner`：答「否」的读成 `'org'`；答「是」的不改写，照旧加载，启动时被点名，下一次保存和发布被拒绝，
+>   直到作者改掉（转换 `object-ownership-business-unit-to-org`，迁移条目 `object-ownership-business-unit-retired`）。
+> - 比提议多一个例外，由负责安全的席位提出（记录 [`8130367555`](https://github.com/objectstack-ai/objectstack/pull/46373#issuecomment-8130367555)）：自己声明了 `owner_id` 字段的对象，答「否」也不改写，照旧加载，留给作者决定。
+>   启动时只点名答「是」的。
+> - **做法**：上面「已存的这类对象照常加载」一句没有说用什么做法。值一旦离开枚举，一个没有改写的对象会让整个应用包加载失败，所以把这个值的拒绝放进
+>   `AT_REST_TOLERATED_RULES`（`packages/spec/src/automation/at-rest-tolerance.ts`）：只在加载已存的内容时放行，并报告一条。问题记在
+>   [`8128476848`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8128476848)；本专题的维护者 2026-12-28 07:26Z 选了「继续加载，只提醒」（记录
+>   [`8142856587`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8142856587)），随 os-zhuang 批准带本注记的 PR 生效。
+> - 对象要记下记录属于哪个单元，自己声明一个指向 `sys_business_unit` 的字段（2026-12-25 注记的裁定 2）。
 
 > **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）：新建单元时没有预览。** 2026-12-24 注记的第三点说，在类型为 `company` 的树顶下建第一家公司也先出预览。这一半不做。
 > 维护者 2026-12-27 13:40Z 的原话（裁决记录 [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)）：「建第二家也不需要预览吧？而且这么多对象如何预览呢？肯定要用脚本迁移的」。
@@ -718,6 +734,9 @@ unit 档用户眼前抹掉。因此：
 > **注记（2026-12-25，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 现在的状态：旧列加在 `user` 和 `business_unit` 两类对象上，等 #45641 下的工作摘掉；
 > 新列和 `owningCompany.inheritFrom` 由 [#45633](https://github.com/objectstack-ai/objectstack/pull/45633) 落地；`ownership: 'business_unit'` 仍是合法值，D1 下提议退役它。
 
+> **注记（2026-12-27，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)）。** 旧列已摘掉（[#46200](https://github.com/objectstack-ai/objectstack/pull/46200)），平台不再加在任何对象上；`ownership: 'business_unit'` 已退役（D1 下同日的注记）。
+> 上表和表下一句里关于这个值的部分只是历史：它现在又被拒绝，原因是退役，不是还没有实现。
+
 > **注记（2026-12-27，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。** 同日在 D1、D2、D4、D6 至 D9 下的注记只写规则，都还没有落地；落地之前，代码照此前的文字。
 > 分阶段做，维护者 2026-12-27 13:35Z 的原话（裁决记录 [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)）：「如何分阶段？第一阶段做核心功能。」14:13Z 他定下先做第一阶段。各张卡由谁做、等什么，见专题卡。
 > 这里的阶段是专题阶段 2 之内的划分，和此前注记里专题的阶段 1、阶段 2 不是一回事。第二阶段是集团上线之前要有的（裁决记录的第 6 条）。
@@ -751,6 +770,7 @@ unit 档用户眼前抹掉。因此：
 - ~~2. **`ownership: 'business_unit'` 是否值得新增**~~ —— **是**（#4611 维护者 2026-08-05
   裁定选 1）。ERP 场景（库存、台账、部门预算）有真实需求，且 promotion 的可校验后置条件
   依赖它。
+  （2026-12-27 注：已退役，见 D1 下同日的注记，决策卡 [#45641](https://github.com/objectstack-ai/objectstack/issues/45641)。）
 
 **仍待评审（合并本 ADR 不视为通过）**
 
