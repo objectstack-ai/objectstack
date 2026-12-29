@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 120 — spawns the real producer once for the file: a sealing pass in one child, then the built CLI nine times
+// test-budget: 120 — spawns the real producer once per single-cause fixture: a sealing pass in one child, then the built CLI nine times; no CI reading yet, 24 s here on an idle machine, and the sibling sealed-rewrites files read 135 s and 139 s in CI
 
 /**
  * [#46314] `os migrate owning-companies` over sealed objects of the app
