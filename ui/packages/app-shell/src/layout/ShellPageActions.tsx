@@ -31,7 +31,9 @@
  * The scope also hands the headers the sidebar's 「Expand」 button for their
  * left edge, drawn while the sidebar is collapsed; a route with none of those
  * headers gets the same button at the content's top-left corner
- * (`ShellSidebarExpandFallback`).
+ * (`ShellSidebarExpandFallback`). Before the button stands what the shell keeps
+ * at the app's top left (`appHead`: the home key and the app's logo,
+ * objectstack#46560), which the collapsed sidebar has no room for.
  *
  * Outside a scope (Home, the organization pages, Studio, a test that mounts a
  * page bare) the group is never drawn, and on a phone neither: the phone has
@@ -50,7 +52,7 @@
 
 import * as React from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import { cn, useSidebar } from '@object-ui/components';
+import { cn, PAGE_BAR_HEIGHT, useSidebar } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
@@ -104,6 +106,9 @@ function createExpandHeaderRegistry(): ExpandHeaderRegistry {
 
 const ExpandHeaderRegistryContext = React.createContext<ExpandHeaderRegistry | null>(null);
 
+/** What stands before the expand button: the app's top left, from the shell. */
+const CollapsedHeadContext = React.createContext<React.ReactNode>(null);
+
 /**
  * objectstack#37858 — counts the groups drawn under a scope that turned the
  * group on, so the assistant's corner button is drawn only on a route whose
@@ -126,11 +131,14 @@ function useCountShellGroup() {
 export function ShellPageActionsScope({
   on = true,
   sidebarExpand = false,
+  appHead = null,
   appless = false,
   children,
 }: {
   on?: boolean;
   sidebarExpand?: boolean;
+  /** The app's top left, drawn before the expand button; `null` draws none. */
+  appHead?: React.ReactNode;
   /** The pages under it are in no app (the docs portal): the group reads no app. */
   appless?: boolean;
   children: React.ReactNode;
@@ -140,6 +148,7 @@ export function ShellPageActionsScope({
   return (
     <ShellGroupRegistryContext.Provider value={on ? groups : null}>
     <ExpandHeaderRegistryContext.Provider value={sidebarExpand ? registry : null}>
+    <CollapsedHeadContext.Provider value={appHead}>
       <ShellSidebarExpandSlotContext.Provider value={sidebarExpand ? renderShellSidebarExpand : null}>
         <ShellPageActionsSlotContext.Provider
           value={on ? (appless ? renderApplessShellPageActionsGroup : renderShellPageActionsGroup) : null}
@@ -147,6 +156,7 @@ export function ShellPageActionsScope({
           {children}
         </ShellPageActionsSlotContext.Provider>
       </ShellSidebarExpandSlotContext.Provider>
+    </CollapsedHeadContext.Provider>
     </ExpandHeaderRegistryContext.Provider>
     </ShellGroupRegistryContext.Provider>
   );
@@ -176,9 +186,16 @@ function SidebarExpandTrigger({ className }: { className?: string }) {
 function ShellSidebarExpandButton() {
   const registry = React.useContext(ExpandHeaderRegistryContext);
   React.useLayoutEffect(() => registry?.add(), [registry]);
+  const appHead = React.useContext(CollapsedHeadContext);
   const { open, isMobile } = useSidebar();
   if (isMobile || open) return null;
-  return <SidebarExpandTrigger />;
+  if (!appHead) return <SidebarExpandTrigger />;
+  return (
+    <div className="flex shrink-0 items-center gap-1" data-testid="shell-collapsed-head">
+      {appHead}
+      <SidebarExpandTrigger className="text-muted-foreground" />
+    </div>
+  );
 }
 
 const noHeaders = () => 0;
@@ -189,7 +206,8 @@ const noSubscription = () => () => {};
  * (search results, a component page, the app editor): pinned at the content's
  * top start corner (top-left; top-right in a right-to-left language, the
  * sidebar's side, objectstack#37914) while the sidebar is collapsed, opposite
- * the assistant's fallback below. It takes no room of its own.
+ * the assistant's fallback below. It takes no room of its own; with the app's
+ * top left before it ({@link ShellCollapsedBar}) it is drawn there instead.
  */
 export function ShellSidebarExpandFallback() {
   const registry = React.useContext(ExpandHeaderRegistryContext);
@@ -198,11 +216,38 @@ export function ShellSidebarExpandFallback() {
     registry?.count ?? noHeaders,
     noHeaders,
   );
+  const appHead = React.useContext(CollapsedHeadContext);
   const { open, isMobile } = useSidebar();
-  if (!registry || headers > 0 || isMobile || open) return null;
+  if (!registry || headers > 0 || isMobile || open || appHead) return null;
   return (
     <div className="sticky top-0 z-20 h-0" data-testid="shell-sidebar-expand-fallback">
       <SidebarExpandTrigger className="absolute start-2 top-2.5 bg-background/80 backdrop-blur" />
+    </div>
+  );
+}
+
+/**
+ * The same fallback where the shell has an app's top left to keep
+ * (objectstack#46560): wider than a corner button, it would cover the page's
+ * title, so it takes a bar of its own above the page, as high as a page's
+ * header. Mounted beside the route's slot, never in it, so a page that fills
+ * the slot stays within the window. The skeletons that draw a page's bar while
+ * it loads place the button themselves, so this bar does not come and go there.
+ */
+export function ShellCollapsedBar() {
+  const registry = React.useContext(ExpandHeaderRegistryContext);
+  const headers = React.useSyncExternalStore(
+    registry?.subscribe ?? noSubscription,
+    registry?.count ?? noHeaders,
+    noHeaders,
+  );
+  const appHead = React.useContext(CollapsedHeadContext);
+  const { open, isMobile } = useSidebar();
+  if (!registry || headers > 0 || isMobile || open || !appHead) return null;
+  return (
+    <div className={cn('flex shrink-0 items-center gap-1 border-b bg-background px-4', PAGE_BAR_HEIGHT)} data-testid="shell-collapsed-bar">
+      {appHead}
+      <SidebarExpandTrigger className="text-muted-foreground" />
     </div>
   );
 }

@@ -372,11 +372,10 @@ describe('批 20, unknown keys refused — curation is anchored to the sibling c
       // Dataverse-style catalog vs junction table).
       expect(msg).toContain('org-wide catalog');
       expect(msg).toContain('junction/link');
-      // Since #5678 a THIRD value skips `owner_id`, for a different reason than
-      // the other two — the prescription has to say so, or an author reading
-      // "`'org'` and `'none'` BOTH skip it" concludes those are the only two.
+      // The retired third value still skips `owner_id` (a stored object can carry
+      // it) and is offered to nobody.
       expect(resolveInjectedSystemColumns({ ...OBJ, ownership: 'business_unit' }).owner).toBe(false);
-      expect(msg).toContain('business_unit');
+      expect(msg).not.toContain('business_unit');
     });
 
     it('`systemFields.ownership` names the columns the top-level property decides', () => {
@@ -392,7 +391,7 @@ describe('批 20, unknown keys refused — curation is anchored to the sibling c
         const user = ownership === undefined || ownership === 'user';
         expect([plan.owner, plan.owningCompany, plan.queue], `ownership: ${String(ownership)}`).toEqual([user, user, user]);
       }
-      accept(ObjectSchema, { ...OBJ, ownership: 'business_unit' });
+      accept(ObjectSchema, { ...OBJ, ownership: 'org' });
     });
 
     it('`external.allowWrites` names the DOUBLE opt-in — the datasource half and the object half', () => {

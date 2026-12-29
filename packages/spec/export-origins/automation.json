@@ -254,6 +254,7 @@
     "NotifyEmailFieldRecipient": "src/automation/io-node-config.zod.ts#NotifyEmailFieldRecipient (type)",
     "NotifyEmailFieldRecipientParsed": "src/automation/io-node-config.zod.ts#NotifyEmailFieldRecipientParsed (type)",
     "NotifyEmailFieldRecipientSchema": "src/automation/io-node-config.zod.ts#NotifyEmailFieldRecipientSchema (const)",
+    "OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID": "src/automation/at-rest-tolerance.ts#OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID (const)",
     "ORG_MEMBERSHIP_LEVELS": "src/automation/approver-value-sources.ts#ORG_MEMBERSHIP_LEVELS (const)",
     "OS_CONSTRUCT_EXT": "src/automation/bpmn-mapping.ts#OS_CONSTRUCT_EXT (const)",
     "PARALLEL_NODE_TYPE": "src/automation/control-flow.zod.ts#PARALLEL_NODE_TYPE (const)",

@@ -12,7 +12,7 @@ export const entry: SemanticMigration = {
   surface:
     'an object field named owning_company_id that an app declares itself, on an object whose records have a user '
     + 'owner: ownership user (the default), not a managed or sys_ object, not an external object. An object with '
-    + 'ownership business_unit, org or none, and an external object, may keep its field, but a public form no longer '
+    + 'ownership org or none, and an external object, may keep its field, but a public form no longer '
     + 'offers it: the anonymous form door leaves the name out on every object. And the same field in the fields of an objectExtensions '
     + 'entry, whatever it extends, because the entry does not say which ownership the extended object has',
   replacement:

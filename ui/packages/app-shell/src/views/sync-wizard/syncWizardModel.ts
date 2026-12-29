@@ -8,6 +8,7 @@
  * without a server; the server stays the judge of each item.
  */
 
+import { romanizeHan, slugify } from '@object-ui/react';
 import type { ObjectDraft } from '@objectstack/spec/contracts';
 
 /** A remote column as the object draft types it. */
@@ -104,13 +105,22 @@ export function draftColumns(
   }));
 }
 
+/**
+ * The name a column would have if the draft did not save it as `id`, the field of a table's key (objectstack#46593): the
+ * synced object is keyed by the platform, so there the column is `order_no` again. `''` where nothing can be spelled.
+ */
+const ownName = (remote: string) =>
+  slugify(romanizeHan(remote).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2'));
+
 /** Each column's field on the synced object: its own name, or a free one where the platform writes that name itself. */
 function fieldNames(columns: SourceColumn[]): string[] {
   const taken = new Set(columns.map((c) => c.column));
-  return columns.map(({ column }) => {
+  return columns.map(({ column, remote }) => {
     if (!PLATFORM_FIELDS.has(column)) return column;
-    let name = `source_${column}`;
-    for (let n = 2; taken.has(name); n += 1) name = `source_${column}_${n}`;
+    const own = column === 'id' && remote !== column ? ownName(remote) : '';
+    const base = own && !PLATFORM_FIELDS.has(own) ? own : `source_${own || column}`;
+    let name = base;
+    for (let n = 2; taken.has(name); n += 1) name = `${base}_${n}`;
     taken.add(name);
     return name;
   });

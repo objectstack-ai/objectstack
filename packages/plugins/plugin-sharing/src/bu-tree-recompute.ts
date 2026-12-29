@@ -35,6 +35,7 @@
  * | `unit_and_subordinates` | `BusinessUnitGraphService.expandUsers`      | YES |
  * | `queue`                 | the ownership-queue service's expansion of the queue's member specifications (ADR-0142 D2) | only when the queue has a `business_unit` or `unit_and_subordinates` member |
  * | `field`                 | the matched record's own user column, per record (#15072; `expandRecipientForRecord`, never rule-wide) | no |
+ * | `field` with `expandAs` | the matched record's own business-unit column; the grant is one row that names the unit (ADR-0172), matched to its members at read time, so a move in the tree rewrites none | no, here |
  *
  * `business_unit` stays in that set after #7807 narrowed it to exactly one
  * unit's members. The divergence this file originally noted — `expandRecipient`

@@ -4297,7 +4297,8 @@ export function registerFederationTools(
         'read-only unless writable is true (which also needs the datasource to allow writes), and maps the ' +
         'remote types to field types. A navigation becomes a lookup only when its target is already imported, ' +
         'so import targets first; the result\'s review lists lossy columns, navigations left out, columns whose ' +
-        'digits a field cannot declare, and the digits an import over an existing object narrows. ' +
+        'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
+        'key column is saved as the field id; the review says so, or why no column could be and what to do. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {

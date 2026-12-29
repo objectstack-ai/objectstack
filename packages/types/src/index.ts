@@ -53,6 +53,9 @@ export * from './not-ready-answer.js';
 // the CLIENT is told; this decides what the LOG says — 5xx always, 4xx never.
 export * from './server-fault-log.js';
 export * from './validation-failure.js';
+// [#46591] The refusal of a write whose session has no active organization, for
+// the tenant wall and for the doors that store a row of their own first.
+export * from './no-active-organization-refusal.js';
 // [#13807, maintainer ruling 2026-09-04 batch #37] The sibling carrier for the
 // OTHER half-state a door can report: a decision that IS durably recorded whose
 // flow run could not be resumed. Producer `@objectstack/plugin-approvals`,
