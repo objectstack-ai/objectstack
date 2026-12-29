@@ -80,7 +80,7 @@ function cutDescription(text: string): string {
   const length = (part: string) => [...part].length;
   if (length(text) <= PLATFORM_DESCRIPTION_CHARS) return text;
   const sentences = [...text.matchAll(SENTENCE_END)].map((end) => text.slice(0, end.index + 1));
-  const kept = sentences.filter((s) => length(s) <= PLATFORM_DESCRIPTION_CHARS).at(-1) ?? sentences[0];
+  const kept = sentences.filter((s, i) => i === 0 || length(s) <= PLATFORM_DESCRIPTION_CHARS).pop();
   return kept === undefined ? text : kept + CUT_MARK;
 }
 
