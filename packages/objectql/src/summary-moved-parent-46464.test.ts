@@ -195,6 +195,15 @@ describe('[#46464] a line two saves move to different parents', () => {
     expect(s.totals()).toEqual(s.right());
   });
 
+  // More rows than a call takes as arguments of its own (a push that spreads them runs out of stack).
+  it('a save by a condition moves 200,000 lines', async () => {
+    const s = await scene();
+    const lines = s.rowsOf('line');
+    for (let i = 0; i < 200_000; i++) lines.set(`l_${i}`, { id: `l_${i}`, shelf: 'x', qty: 1, batch: 'many' });
+    expect(await saveWhere(s.engine, { batch: 'many' }, { shelf: 'z' })).toBe(200_000);
+    expect(s.totals()).toEqual({ x: 13, y: 1, z: 200_000 });
+  });
+
   it('a write that fails keeps its own error, and its unit is rolled back', async () => {
     const s = await scene();
     s.pause.failWrite = new Error('the statement failed');

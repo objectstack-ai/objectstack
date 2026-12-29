@@ -70,8 +70,10 @@ export interface ParentMovingWrite {
  * Run `write`, and note the parents its rows had when it landed if it moves one
  * of them. `write` gets the target and the driver options its statement must
  * use. The target then names the rows that were noted and no other, so none
- * that came to match in between is moved unseen; past `idLimit` rows the
- * condition runs alone, as in `predicate-write-rows.ts`.
+ * that came to match in between is moved unseen. Where the read finds no row,
+ * or more than `idLimit`, or rows it cannot name by id (`reachOf`), the
+ * condition runs alone, and a row that comes to match right then is moved and
+ * not noted.
  */
 export async function writeNotingParents<T>(
   w: ParentMovingWrite,
@@ -86,7 +88,8 @@ export async function writeNotingParents<T>(
       { ...target, fields: ['id', ...w.keys], ...(lockRows && { orderBy: [{ field: 'id', order: 'asc' }] }) } as QueryAST,
       lockRows ? { ...options, lockRows } : options,
     )) ?? []) as Row[];
-    w.noted.push(...rows);
+    // One by one: a call that spreads the rows of a large write runs out of stack.
+    for (const row of rows) w.noted.push(row);
     return write(reachOf(target, rows, w.schema, w.idLimit), options);
   };
   const locks = driver.supports?.lockRows === true && !isFederatedObject(w.schema);
