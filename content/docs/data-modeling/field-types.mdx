@@ -688,17 +688,18 @@ which is the grid) the parent's form edits the children as rows of a table:
 - **Currency.** A `currency` cell shows the resolved currency's symbol, and decimals of that
   currency's CLDR fraction digits; `prefix` replaces the symbol only.
 - **Order.** When the child object has a `number` field named `position`, `sort_order`, `sequence`,
-  `line_no`, `line_number` or `sort`, the grid keeps the order of the rows in it, so the order
-  is saved with them. Such a field is not shown as a derived column, and the grid writes each row's index
-  (0, 1, 2) into it whenever a row is added, removed, duplicated or dragged. Listed in `formColumns` it is
-  shown, and where people can type in it their numbers stay. A removed row changes no other row's number. An
-  added row, or a duplicate of the last one, gets the highest number plus the usual step (40 after 10, 20,
-  30); any other duplicate gets a whole number between its row's and the next higher one, or keeps the copied
-  number where there is no room. After a drag the same numbers go out again in the new order, lowest first, and one is
-  changed only where the order needs it: an empty number is filled, and an equal one becomes the next whole
-  number. Give a number that must stay with its row through a drag another field name. A field of another type with one of these names, such as a
-  text `sequence` or a select `sort`, is an ordinary field: it is shown where a field of its type is, and
-  the grid never writes to it.
+  `line_no`, `line_number` or `sort`, the grid keeps the order of the rows in it, so the order is saved
+  with them. Such a field is not shown as a derived column, and the grid writes each row's index (0, 1,
+  2) into it whenever a row is added, removed, duplicated or dragged. Listed in `formColumns` it is
+  shown, and where people can type in it their numbers stay. A removed row changes no other row's number.
+  An added row, or a duplicate of the last one, gets the highest number plus the usual step (40 after 10,
+  20, 30); any other duplicate gets a whole number between its row's and the next higher one, or keeps
+  the copied number where there is no room. After a drag the same numbers go out again in the new order,
+  lowest first, and one is changed only where the order needs it: an empty number is filled, and an equal
+  one becomes the next whole number. Give a number that must stay with its row through a drag another
+  field name. A field of another type with one of these names, such as a text `sequence` or a select
+  `sort`, is an ordinary field: it is shown where a field of its type is, and the grid never writes to
+  it.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
   formula amount is still worked out as the lines are edited. An amount that reads more than its line
