@@ -399,8 +399,8 @@ describe('[#46717] the full rows of list_actions, read by a member over MCP', ()
 
 describe('[#46717] an `objectOverride` param whose name both objects have: the run takes what is listed, and only that', () => {
     const rowOf = async (actionName: string, param: string) => {
-        const { actions } = JSON.parse((await boot().tool('list_actions', {})).text);
-        return actions.find((a: any) => a.name === actionName).params.find((p: any) => p.name === param);
+        const { actions } = JSON.parse((await boot().tool('list_actions', { actionName })).text);
+        return actions[0].params.find((p: any) => p.name === param);
     };
     /** The verdict of both doors, which must be one. */
     const runs = async (actionName: string, params: Record<string, unknown>) => {
