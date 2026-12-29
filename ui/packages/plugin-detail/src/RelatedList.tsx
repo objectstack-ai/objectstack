@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -3933,10 +3933,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * Before any click that is the declared `defaultSort`, which is what the
    * windowed fetch above sends. A header showing nothing while the server was
    * asked for `created_at desc` would make the first click on that column
-   * request `asc` on a list that is already `desc`.
+   * request `asc` on a list that is already `desc`. A closing `id`, which only
+   * breaks ties, is no order to show: with it the one arrow would carry the
+   * number of a second (objectstack#46624).
    */
   const activeSort = React.useMemo(
-    () => sortSpec ?? defaultSortSpec,
+    () => sortSpec ?? defaultSortSpec.filter(({ field }, i) => !(field === 'id' && i > 0 && i === defaultSortSpec.length - 1)),
     // `sortKey` is the content of `sortSpec`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sortKey, defaultSortSpec],

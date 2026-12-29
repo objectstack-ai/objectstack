@@ -27,7 +27,10 @@ import { UnpublishedAppBar } from '../preview/UnpublishedAppBar.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
-import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
+import { PhoneAppNavBar } from './PhoneAppNavBar.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { useRecordPhoneHomeReturn } from './phoneHomeReturn.js';
+import { isPhoneTabRoute, phoneTabOf } from './phoneTabs.js';
 import { PhoneAppHomeSlotProvider } from './PhoneAppHome.js';
 import { OpenAppAreasProvider } from './OpenAppAreasContext.js';
 import { PhonePageBarProvider } from './PhonePageBar.js';
@@ -43,7 +46,6 @@ import { useGoHomeShortcut } from '../chrome/goHomeShortcut.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { CollapsedAppHead, useHomeKey } from './HomeKey.js';
-import { isWorkbenchApp } from '../console/workbenchApp.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
@@ -239,15 +241,16 @@ export function ConsoleLayout({
   const phone = usePhoneViewport();
   const recordPageOwnsTopBar = phone && isRecordPagePath(location.pathname);
   // objectstack#35882 — on a phone the bottom bar (Home, Notifications,
-  // Approvals, search) is drawn on the three pages it opens and on no page
-  // below them: a list, a record or a form has the page to itself, and 「‹」 at
+  // Approvals, search) is drawn on the three pages it opens, on an app's menu
+  // page, and on no page below them: a list, a record or a form has the page to itself, and 「‹」 at
   // the top left goes back. The route slot leaves the bar's height free at its
   // end.
   const phoneNavBar = phone && isPhoneTabRoute(location.pathname);
+  useRecordPhoneHomeReturn();
   // objectstack#36792 — the inset's end padding only scrolls when it follows
   // in-flow content: a page taller than an `h-full` route slot overflows the
   // slot, and the scroll ends at the page's bottom, under the bar. So on the
-  // bar's home and approvals pages the slot grows with its page (at least the
+  // bar's home, menu and approvals pages the slot grows with its page (at least the
   // height the banners leave, so a short page or an empty state still fills it)
   // and the padding ends the scroll above the bar. The inbox list keeps the fixed slot:
   // it is an object list page, which bounds itself and scrolls its rows in its
@@ -261,7 +264,10 @@ export function ConsoleLayout({
   // carries the docs' navigation in the menu's place. A phone keeps what it
   // had: no sidebar, the app bar, and the column in the page.
   const docsPage = isAppDocsPath(location.pathname);
-  const phoneDocsPage = phone && docsPage;
+  // objectstack#46639 — nor does a phone mount it on the workbench's pages: the
+  // home draws the workbench's menu itself, and the sidebar is a drawer there
+  // that a swipe from the edge would open over it.
+  const noSidebar = phone && (docsPage || isWorkbenchApp(activeApp));
   // objectstack#35881 — the app this person last had open, where a phone
   // lands after sign-in. Recorded at every width: it is the person's last app.
   const { rememberApp } = useLastApp();
@@ -377,7 +383,7 @@ export function ConsoleLayout({
     <DesignModeStagedPinsBridge changes={designMode.changes}>
     <AppShell
       sidebar={
-        phoneDocsPage ? undefined : (
+        noSidebar ? undefined : (
          <UnifiedSidebar
            activeAppName={activeAppName}
            onAppChange={onAppChange}
@@ -445,7 +451,7 @@ export function ConsoleLayout({
             button group; objectstack#36112 — and the sidebar's expand button
             at their headers' left edge while it is collapsed. */}
         <ShellPageActionsScope
-          sidebarExpand={!phoneDocsPage}
+          sidebarExpand={!noSidebar}
           appHead={
             collapsedHead ? (
               <CollapsedAppHead

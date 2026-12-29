@@ -20,27 +20,22 @@ import { Link } from 'react-router-dom';
 import { LayoutGrid } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { WORKBENCH_APP_PACKAGE_ID } from '../console/workbenchApp.js';
-import { WORKBENCH_HOME_ROUTE } from '../console/workbench/workbenchApp.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
 import { useInboxBell } from '../hooks/useInboxBell.js';
+import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
 import { useWaitingCounts } from '../hooks/useWaitingCounts.js';
-import { useMetadata } from '../providers/MetadataProvider.js';
-import { appAddressSegment } from '../utils/appRoute.js';
 import { SidebarAppMenu, SidebarDocsPortalMenu, type SidebarAppMenuProps } from './SidebarAppMenu.js';
 import { useOpenAppAreas } from './OpenAppAreasContext.js';
 
 /**
- * The home page's address, or `null` where this window or this deployment has no
- * desktop home. The page's own, not the workbench's root, which redirects there:
- * going home draws nothing in between.
+ * The home page's address (`usePlatformHomePath`), or `null` where this window
+ * or this deployment has no desktop home. The page's own, not the workbench's
+ * root, which redirects there: going home draws nothing in between.
  */
 export function useHomeKey(): string | null {
   const desktopHome = useDesktopHome();
-  const { apps } = useMetadata();
-  const workbench = desktopHome ? (apps ?? []).find((app: any) => app?._packageId === WORKBENCH_APP_PACKAGE_ID) : undefined;
-  if (!workbench) return null;
-  return `/apps/${appAddressSegment(apps ?? [], workbench) ?? workbench.name}/${WORKBENCH_HOME_ROUTE}`;
+  const home = usePlatformHomePath();
+  return desktopHome ? home : null;
 }
 
 /** What a way home says and shows: its name with both counts, and whether anything waits. */

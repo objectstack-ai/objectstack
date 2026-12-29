@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What a refusal at five account doors says to a person who does not read
+ * What a refusal at seven account doors says to a person who does not read
  * English: open a verification link, change a password, invite a user, create
- * a user, delete a team.
+ * a user, create a team, rename one, delete one.
  *
  * These doors answer better-auth's or this plugin's own `message`, which is
  * English in every language. The Console shows a refusal's `userMessage`
@@ -69,6 +69,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: '已有其他用户使用这个手机号码登录。请使用其他手机号码。',
     invalidPhone: '请输入有效的手机号码（含国家/地区代码），例如 +8613800000000。',
     noActiveOrganization: '你当前没有进入任何组织，因此没有创建用户。请先切换到新用户所属的组织，再在那里创建。',
+    teamNameTaken: '本组织已有同名团队。请使用其他名称。',
     lastTeam: '无法删除最后一个团队。请先创建另一个团队，再删除这个团队。',
     notAllowedToDeleteTeam: '你无权删除该团队。',
     notAllowedToDeleteTeams: '你无权删除该组织的团队。请联系组织管理员。',
@@ -107,6 +108,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: '已有其他使用者使用這個手機號碼登入。請使用其他手機號碼。',
     invalidPhone: '請輸入有效的手機號碼（含國家/地區代碼），例如 +8613800000000。',
     noActiveOrganization: '你目前沒有進入任何組織，因此沒有建立使用者。請先切換到新使用者所屬的組織，再在那裡建立。',
+    teamNameTaken: '本組織已有同名團隊。請使用其他名稱。',
     lastTeam: '無法刪除最後一個團隊。請先建立另一個團隊，再刪除這個團隊。',
     notAllowedToDeleteTeam: '你無權刪除該團隊。',
     notAllowedToDeleteTeams: '你無權刪除該組織的團隊。請聯絡組織管理員。',
@@ -145,6 +147,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'Otro usuario ya inicia sesión con este número de teléfono. Use otro número.',
     invalidPhone: 'Introduzca un número de teléfono válido con el prefijo del país, por ejemplo +8613800000000.',
     noActiveOrganization: 'No está trabajando en ninguna organización, así que no se ha creado ningún usuario. Cambie a la organización del nuevo usuario y créelo allí.',
+    teamNameTaken: 'Esta organización ya tiene un equipo con este nombre. Use otro nombre.',
     lastTeam: 'No se puede eliminar el último equipo. Cree otro equipo y, después, elimine este.',
     notAllowedToDeleteTeam: 'No tiene permiso para eliminar este equipo.',
     notAllowedToDeleteTeams: 'No tiene permiso para eliminar equipos de esta organización. Contacte con un administrador de la organización.',
@@ -183,6 +186,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'يسجّل مستخدم آخر الدخول برقم الهاتف هذا بالفعل. استخدم رقمًا آخر.',
     invalidPhone: 'أدخل رقم هاتف صالحًا مع رمز البلد، مثل ‎+8613800000000.',
     noActiveOrganization: 'أنت لا تعمل ضمن أي مؤسسة، لذا لم يتم إنشاء أي مستخدم. انتقل إلى المؤسسة التي ينتمي إليها المستخدم الجديد، ثم أنشئه هناك.',
+    teamNameTaken: 'لدى هذه المؤسسة فريق بهذا الاسم بالفعل. استخدم اسمًا آخر.',
     lastTeam: 'لا يمكن حذف الفريق الأخير. أنشئ فريقًا آخر أولاً، ثم احذف هذا الفريق.',
     notAllowedToDeleteTeam: 'لا يُسمح لك بحذف هذا الفريق.',
     notAllowedToDeleteTeams: 'لا يُسمح لك بحذف الفرق في هذه المؤسسة. تواصل مع أحد مسؤولي المؤسسة.',
@@ -221,6 +225,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'Un autre utilisateur se connecte déjà avec ce numéro de téléphone. Utilisez un autre numéro.',
     invalidPhone: 'Saisissez un numéro de téléphone valide avec l\'indicatif du pays, par exemple +8613800000000.',
     noActiveOrganization: 'Vous ne travaillez dans aucune organisation : aucun utilisateur n\'a donc été créé. Passez à l\'organisation du nouvel utilisateur, puis créez-le là.',
+    teamNameTaken: 'Cette organisation a déjà une équipe de ce nom. Utilisez un autre nom.',
     lastTeam: 'Impossible de supprimer la dernière équipe. Créez d\'abord une autre équipe, puis supprimez celle-ci.',
     notAllowedToDeleteTeam: 'Vous n\'êtes pas autorisé à supprimer cette équipe.',
     notAllowedToDeleteTeams: 'Vous n\'êtes pas autorisé à supprimer des équipes dans cette organisation. Contactez un administrateur de l\'organisation.',
@@ -259,6 +264,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'Outro usuário já entra com este número de telefone. Use outro número.',
     invalidPhone: 'Informe um número de telefone válido com o código do país, por exemplo +8613800000000.',
     noActiveOrganization: 'Você não está trabalhando em nenhuma organização, por isso nenhum usuário foi criado. Mude para a organização do novo usuário e crie-o lá.',
+    teamNameTaken: 'Esta organização já tem uma equipe com este nome. Use outro nome.',
     lastTeam: 'Não é possível excluir a última equipe. Crie outra equipe primeiro e depois exclua esta.',
     notAllowedToDeleteTeam: 'Você não tem permissão para excluir esta equipe.',
     notAllowedToDeleteTeams: 'Você não tem permissão para excluir equipes desta organização. Fale com um administrador da organização.',
@@ -297,6 +303,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'Другой пользователь уже входит с этим номером телефона. Укажите другой номер.',
     invalidPhone: 'Введите действительный номер телефона с кодом страны, например +8613800000000.',
     noActiveOrganization: 'Вы не работаете ни в одной организации, поэтому пользователь не создан. Перейдите в организацию нового пользователя и создайте его там.',
+    teamNameTaken: 'В этой организации уже есть команда с таким названием. Укажите другое название.',
     lastTeam: 'Нельзя удалить последнюю команду. Сначала создайте другую команду, затем удалите эту.',
     notAllowedToDeleteTeam: 'У вас нет прав удалять эту команду.',
     notAllowedToDeleteTeams: 'У вас нет прав удалять команды в этой организации. Обратитесь к администратору организации.',
@@ -335,6 +342,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'Ein anderer Benutzer meldet sich bereits mit dieser Telefonnummer an. Verwenden Sie eine andere Nummer.',
     invalidPhone: 'Geben Sie eine gültige Telefonnummer mit Ländervorwahl ein, zum Beispiel +8613800000000.',
     noActiveOrganization: 'Sie arbeiten in keiner Organisation, daher wurde kein Benutzer erstellt. Wechseln Sie zur Organisation des neuen Benutzers und erstellen Sie ihn dort.',
+    teamNameTaken: 'Diese Organisation hat bereits ein Team mit diesem Namen. Verwenden Sie einen anderen Namen.',
     lastTeam: 'Das letzte Team kann nicht gelöscht werden. Erstellen Sie zuerst ein anderes Team und löschen Sie dann dieses.',
     notAllowedToDeleteTeam: 'Sie dürfen dieses Team nicht löschen.',
     notAllowedToDeleteTeams: 'Sie dürfen in dieser Organisation keine Teams löschen. Wenden Sie sich an einen Administrator der Organisation.',
@@ -373,6 +381,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: 'この電話番号は、すでに別のユーザーがサインインに使用しています。別の電話番号を使用してください。',
     invalidPhone: '国番号を含む有効な電話番号を入力してください（例: +8613800000000）。',
     noActiveOrganization: 'どの組織でも作業していないため、ユーザーは作成されていません。新しいユーザーが所属する組織に切り替えてから、そこで作成してください。',
+    teamNameTaken: 'この組織には同じ名前のチームがすでにあります。別の名前を使用してください。',
     lastTeam: '最後のチームは削除できません。先に別のチームを作成してから、このチームを削除してください。',
     notAllowedToDeleteTeam: 'このチームを削除する権限がありません。',
     notAllowedToDeleteTeams: 'この組織のチームを削除する権限がありません。組織の管理者に連絡してください。',
@@ -411,6 +420,7 @@ const ACCOUNT_REFUSAL_COPY = {
     phoneTaken: '다른 사용자가 이미 이 전화번호로 로그인하고 있습니다. 다른 전화번호를 사용하세요.',
     invalidPhone: '국가 번호를 포함한 유효한 전화번호를 입력하세요. 예: +8613800000000',
     noActiveOrganization: '현재 작업 중인 조직이 없어 사용자를 만들지 않았습니다. 새 사용자가 속할 조직으로 전환한 후 그곳에서 만드세요.',
+    teamNameTaken: '이 조직에 같은 이름의 팀이 이미 있습니다. 다른 이름을 사용하세요.',
     lastTeam: '마지막 팀은 삭제할 수 없습니다. 먼저 다른 팀을 만든 후 이 팀을 삭제하세요.',
     notAllowedToDeleteTeam: '이 팀을 삭제할 권한이 없습니다.',
     notAllowedToDeleteTeams: '이 조직의 팀을 삭제할 권한이 없습니다. 조직 관리자에게 문의하세요.',
@@ -484,6 +494,12 @@ export const ACCOUNT_REFUSALS_BY_DOOR = {
     INVALID_EMAIL: 'invalidEmail',
     NO_ACTIVE_ORGANIZATION: 'noActiveOrganization',
     FAILED_TO_CREATE_USER: 'serverTrouble',
+  },
+  '/organization/create-team': {
+    TEAM_ALREADY_EXISTS: 'teamNameTaken',
+  },
+  '/organization/update-team': {
+    TEAM_ALREADY_EXISTS: 'teamNameTaken',
   },
   // A signed-out caller who names the organization is answered 401 with an
   // empty body, so there is no code to name here.

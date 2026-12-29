@@ -129,6 +129,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { AdapterCtx } from '@object-ui/react';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';

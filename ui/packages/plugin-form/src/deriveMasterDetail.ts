@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -27,6 +27,7 @@ import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, withRecordBeingEdited, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import {
   declaresUnitCode,
+  documentLineOrder,
   effectiveUiReadonlyWhen,
   fieldReadOnlyByHand,
   fieldStaticallyReadOnlyByHand,
@@ -36,6 +37,7 @@ import {
   recordFieldsRead,
   resolveDependsOnFields,
   withUnitCodePointer,
+  type LineOrderEntry,
 } from '@object-ui/core';
 
 /**
@@ -946,6 +948,8 @@ export interface DerivedDetail {
   /** Child field holding the line sort position, if any — the grid stamps it on
    *  drag-reorder so order persists (excluded from the editable columns). */
   sortField?: string;
+  /** objectstack#46624 — the order the lines are read in, `sortField` first. */
+  lineOrder: LineOrderEntry[];
 }
 
 /**
@@ -997,5 +1001,8 @@ export function deriveDetail(
   // The line-position field is the spec's to name (the names stay private to
   // it), so the grid columns, the row form and this field share one list.
   const sortField = deriveInlineGridSortField(childSchema);
-  return { childObject, relationshipField, columns, formFields, mode, amountField, sortField };
+  // An entry grid opens in the order people drag its lines into, not in the
+  // sort of the child's list view (objectstack#46624).
+  const lineOrder = documentLineOrder(childSchema);
+  return { childObject, relationshipField, columns, formFields, mode, amountField, sortField, lineOrder };
 }

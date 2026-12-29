@@ -350,4 +350,4 @@ See the [interactive documentation](https://objectstack.ai/docs/frontend/plugins
 
 ## License
 
-MIT
+Apache-2.0

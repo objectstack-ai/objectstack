@@ -55,7 +55,10 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { isPhoneTabRoute } from './PhoneAppNavBar.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { isPhoneTabRoute } from './phoneTabs.js';
+import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
+import { usePhoneHomeReturn } from './phoneHomeReturn.js';
 import { PhonePageBarEnd, PhonePageBarTitle, useHasPhonePageBar } from './PhonePageBar.js';
 
 import { useState, useLayoutEffect, useRef, type RefObject } from 'react';
@@ -333,15 +336,39 @@ function ProductHomeMark({
       title={title}
       className={cn('relative flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
     >
-      <span className="flex size-6 items-center justify-center overflow-hidden rounded-md bg-primary text-primary-foreground">
-        {logoUrl ? (
-          <img src={logoUrl} alt="" className="h-full w-full object-contain" />
-        ) : (
-          <Layers className="size-3.5" aria-hidden />
-        )}
-      </span>
+      <ProductGlyph logoUrl={logoUrl} className="size-6" />
       {waiting && <HomeKeyDot />}
     </Link>
+  );
+}
+
+function ProductGlyph({ logoUrl, className }: { logoUrl: string | null | undefined; className: string }) {
+  return (
+    <span
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary text-primary-foreground',
+        className,
+      )}
+    >
+      {logoUrl ? (
+        <img src={logoUrl} alt="" className="h-full w-full object-contain" />
+      ) : (
+        <Layers className="size-3.5" aria-hidden />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The deployment's logo and product name, on the phone's first-level pages the
+ * workbench hosts (objectstack#46639). Not a control: the bottom bar goes home.
+ */
+function PhoneProductHead() {
+  return (
+    <span className="flex min-w-0 items-center gap-2.5 px-1.5" data-testid="app-bar-phone-product">
+      <ProductGlyph logoUrl={getLogoUrl()} className="size-7" />
+      <span className="truncate whitespace-nowrap text-base font-semibold">{getProductName()}</span>
+    </span>
   );
 }
 
@@ -389,12 +416,18 @@ export function AppHeader({
   // it opens the home page and carries the dot that stands in for the bell.
   const homeKey = useHomeKey();
   const homeNotice = useHomeKeyNotice(homeKey !== null);
-  // objectstack#35881 — on a phone inside an app the menu is the app's home
-  // page. On that page and the two inbox pages the bottom bar opens
-  // (`isPhoneTabRoute`), the bar's left is the app pill with the app's name,
+  // On a phone Home is the platform home, never the landing, which may be the app in view.
+  const platformHomePath = usePlatformHomePath();
+  // objectstack#35881 — on a phone inside an app the menu is a page of the
+  // app. On that page and the two inbox pages the bottom bar opens
+  // (`isPhoneTabRoute`), the bar's left is the app pill with one name,
   // which switches apps, and the bottom bar carries the search and the inbox,
   // so the top bar does not repeat them. On every page below them the bar's
-  // leftmost control is 「‹」 back to the app's home.
+  // leftmost control is 「‹」 back to the app's menu, or to the platform home
+  // when the page was reached from it.
+  // objectstack#46639 — the workbench is the home, not an app to switch from:
+  // its first-level pages carry the deployment's logo and name in the pill's
+  // place, and its other pages their own name alone.
   const phone = usePhoneViewport();
   const phoneTab = isApp && phone && isPhoneTabRoute(location.pathname);
   // objectstack#35883 — a page with its own phone top row (the object list:
@@ -402,7 +435,8 @@ export function AppHeader({
   // no app pill, search, bell, assistant or avatar there.
   const hasPhonePageBar = useHasPhonePageBar();
   const phonePageBar = isApp && phone && !phoneTab && hasPhonePageBar;
-  const phoneAppHome = `/apps/${params.appName ?? activeAppName ?? ''}`;
+  const phoneHomeReturn = usePhoneHomeReturn();
+  const phoneAppHome = phoneHomeReturn ?? `/apps/${params.appName ?? activeAppName ?? ''}`;
   const { isOnline } = useOffline();
   // Idempotent, direct open of the ⌘K command palette (ADR-0054 C1). Replaces a
   // synthetic `⌘K` KeyboardEvent re-dispatch that did nothing under automation.
@@ -465,6 +499,13 @@ export function AppHeader({
   const appNameKey = activeAppName || currentAppName || appNameFromRoute;
   // ADR-0048 (A) — appNameKey may be a package id (route segment); match by it.
   const currentApp = matchAppBySegment(metadataApps || [], appNameKey);
+  const phoneWorkbench = isApp && phone && isWorkbenchApp(currentApp);
+  // Drawn up to 767 px, so it takes the place of the product mark, which shows from 640 px.
+  const phoneProductHead = phoneWorkbench && phoneTab;
+  // The workbench's own first level is the home.
+  const phoneBackLabel = phoneHomeReturn || phoneWorkbench
+    ? t('console.shortcuts.goHome', { defaultValue: 'Back to home' })
+    : t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' });
 
   // The help menu's owner link for the app's docs (ADR-0048).
   const currentAppPackageId = (currentApp as any)?._packageId as string | undefined;
@@ -651,7 +692,12 @@ export function AppHeader({
     }
   }
 
-  const lastSegmentLabel = routeTitle || extraSegments[extraSegments.length - 1]?.label || appName || '';
+  // A page with no title of its own is named by its app; the workbench is not shown as one.
+  const lastSegmentLabel =
+    routeTitle ||
+    extraSegments[extraSegments.length - 1]?.label ||
+    (phoneWorkbench ? getProductName() : appName) ||
+    '';
 
 
   // objectui#12472 — inside an app, from 960 px up, the bar is three zones: the
@@ -719,8 +765,8 @@ export function AppHeader({
           <Link
             to={phoneAppHome}
             data-testid="app-bar-phone-home"
-            aria-label={t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' })}
-            title={t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' })}
+            aria-label={phoneBackLabel}
+            title={phoneBackLabel}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
@@ -751,7 +797,7 @@ export function AppHeader({
             name stays its tooltip, except where the mark is the home key: there
             the tooltip says what waits, as the accessible name does. */}
         <ProductHomeMark
-          homePath={homeKey ?? homePath}
+          homePath={homeKey ?? ((phone && platformHomePath) || homePath)}
           waiting={homeNotice.waiting}
           title={homeKey !== null ? homeNotice.label : getProductName()}
           label={
@@ -762,9 +808,9 @@ export function AppHeader({
                 })
               : t('layout.appSwitcher.backToHome', { defaultValue: 'Back to app start page' })
           }
-          className={isApp ? 'max-sm:hidden' : undefined}
+          className={phoneProductHead ? 'hidden' : isApp ? 'max-sm:hidden' : undefined}
         />
-        {isApp && (
+        {isApp && !phoneProductHead && (
           <span
             aria-hidden
             data-testid="app-bar-home-separator"
@@ -841,7 +887,9 @@ export function AppHeader({
                 one app, `AppSwitcher` draws the app's glyph and name with no
                 dropdown in the same slot, so the chip below still follows it
                 (objectui#12913). */}
-            {activeAppName && onAppChange ? (
+            {phoneWorkbench ? (
+              phoneProductHead && <PhoneProductHead />
+            ) : activeAppName && onAppChange ? (
               <div className="flex items-center min-w-0">
                 <AppSwitcher
                   activeAppName={activeAppName}

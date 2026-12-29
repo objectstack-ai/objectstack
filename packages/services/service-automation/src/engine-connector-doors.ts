@@ -41,6 +41,7 @@ import { FLOW_HOOK_SECRET_KEY, flowCredentialClassLabel, flowCredentialPositions
 import type { SyncPullStartRequest } from './sync-pull-start.js';
 export type { SyncPullStartRequest };
 import type { FlowSlotsModule } from './engine-flow-slots.js';
+import { isPlatformEnvName, platformEnvNameReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import type { AutomationEngineOptions } from './engine-run-log.js';
 import type {
@@ -370,6 +371,11 @@ export class ConnectorDoorsModule {
             return async () => {
                 const value = await resolve(ref);
                 if (typeof value === 'string' && value.trim() !== '') return value;
+                if (isPlatformEnvName(ref)) {
+                    throw new FlowCredentialUnresolvableError(
+                        `Flow '${flowName}': every post is refused, because the \`config.secretRef\` ${platformEnvNameReason(ref)}.`,
+                    );
+                }
                 throw new FlowCredentialUnresolvableError(
                     `Flow '${flowName}': its inbound hook secret is named by \`config.secretRef\` '${ref}', which resolved `
                         + 'to no value, so every post is refused until the deployment fills it. Set the '

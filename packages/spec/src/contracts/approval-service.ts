@@ -728,6 +728,9 @@ export interface ApprovalRequestRow {
    *   `reassign_refused_user_id` when it names someone, and the people already
    *   on the pending slate, whom the door refuses as "already a pending
    *   approver" (the caller's own id included while they hold a slot by it).
+   *   For a caller who may reassign (`can_act` or `can_override`) it also names
+   *   the people the step's `excludeUsersInFields` keeps from approving, whom
+   *   the door refuses too; any other caller is not told of them.
    *   Always a list: empty when it refuses no one, and on a request that is no
    *   longer pending. The Reassign action's picker filters `id notIn` it
    *   (`{ $record: 'viewer.reassign_refused_user_ids' }`), so an empty list

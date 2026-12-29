@@ -351,4 +351,4 @@ See [full documentation](https://objectstack.ai/docs/ui/components) for detailed
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

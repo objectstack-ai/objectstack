@@ -484,10 +484,12 @@ below that.
 
 Pressing an area opens the page the person last had open in it, in this
 browser, and otherwise the first entry of the area they can open. A page opened
-from a link or the search shows the area that holds its entry. On a phone the
-sheet that switches apps lists the areas the same way, and the app's home shows
-the area last used, else the one holding the `landing` entry, else the first.
-Pressing another app is described under [Switching apps](#switching-apps).
+from a link or the search shows the area that holds its entry. On a phone an app
+opens on its menu page, which shows the area last used, else the one holding the
+`landing` entry, else the first. The sheet that switches apps lists the areas the
+same way, and pressing one opens that menu page in it. The top of the page names
+the open area alone. Pressing another app is described under
+[Switching apps](#switching-apps).
 
 An administrator edits an area's menu where it is seen, in the Console's
 [design mode](/docs/build-without-code). The app menu then lists the areas of
@@ -914,8 +916,8 @@ workbench, or an override whose `requiredPermissions` the person lacks.
 Steps 2 to 5 choose among the apps the person's permission sets show: an app
 that a held set marks `hidden` is not among them, and a hidden workbench comes back only as
 the last resort above. On
-a phone a landing on the workbench goes on to its Home page, while its menu
-still has that entry; every other app opens on its menu.
+a phone a landing on the workbench is its home; every other app opens on its
+menu.
 
 ### The workbench
 
@@ -948,7 +950,17 @@ published. The home's menu is the workbench app's, under **Apps** of the same
 package in Studio. What the person opened last stands on the home
 page, beside the activity feed.
 
-In a narrower window and on a phone the menu is the app's own entries, Home and
+On a phone (below 768 px) the home is the first page, with the deployment's logo
+and product name at the top. It shows the greeting, the ask box where AI is
+served, the product apps four in a row ending in **All apps**, and under them the
+workbench's own entries (Tasks, Notes and People by default), the same ones the
+desktop menu holds. With more than eight, the last place is **More**, which lists
+them all; with none, nothing is drawn. The bar at the bottom has Home,
+Notifications, Approvals and search. Its Home opens this page from every app, and
+the back arrow on a page opened from the home returns to it. The app switcher
+does not list the workbench there.
+
+In between (768 to 1023 px) the menu is the app's own entries, Home and
 Approvals among them, and Home shows the product apps itself, ending in an
 **All apps** tile.
 
@@ -963,7 +975,7 @@ Approvals among them, and Home shows the product apps itself, ending in an
   `requiredPermissions`, so everyone is offered it.
   `tabPermissions: { workbench: 'hidden' }` on a permission set takes the app's
   own entries (Tasks, Notes, People, and any you added) out of the holders'
-  desktop menu, and the workbench out of their launchers. Home, Notifications,
+  desktop menu and their phone's home, and the workbench out of their launchers. Home, Notifications,
   Approvals and the apps stay. That is visibility, not access: the entries'
   URLs still open.
 - **People.** The directory of the organization's colleagues: search by name,
@@ -995,7 +1007,9 @@ Approvals among them, and Home shows the product apps itself, ending in an
   (`element:number`) or a link (`element:button`), drawn as on any page, with
   its own `visibleWhen`. The menu and the workbench's other pages are untouched
   by the override. `workbench:apps` draws below 1024 px only: on a desktop the
-  menu lists the apps, so no layout can take away the way into one.
+  menu lists the apps. A phone always draws it, with the menu entries under it,
+  even where the page leaves it out or hides it: no layout can take away the way
+  into an app.
   `workbench:recent` draws beside `workbench:activity` on a desktop, in its own
   place on a phone, and not at all in between, where the menu lists the recent
   items. One more block, `workbench:tasks`, is not in the default page: add it
@@ -1035,7 +1049,7 @@ and the app's logo stand in the page's header, and the logo still opens the app
 menu. The app menu does not list the workbench there, because the home key leads
 to it. In a narrower window the bell and the workbench's row are where they were.
 
-On a phone an app opens on its home screen, as before.
+On a phone an app opens on its menu page.
 
 ## Landing per audience
 

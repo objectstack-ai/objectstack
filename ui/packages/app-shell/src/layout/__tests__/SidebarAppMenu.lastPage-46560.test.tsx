@@ -134,6 +134,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
 import { ActiveOrganizationStorage } from '@object-ui/auth';
 import { SidebarProvider } from '@object-ui/components';
 import { AdapterCtx } from '@object-ui/react';
