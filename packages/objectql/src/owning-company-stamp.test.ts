@@ -10,8 +10,9 @@
  * the top. `zhang` sits in 华东, `chen` in 华南, `head` in finance.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
-import { appAuthoredSystemContext, withTriggeringRecord } from '@objectstack/core';
+import { AsyncResource } from 'node:async_hooks';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appAuthoredSystemContext, withRequestGrantRows, withTriggeringRecord } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import { runInSavepoint } from './open-transaction.js';
@@ -377,6 +378,232 @@ describe('[ADR-0117] the company of a new record', () => {
       d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
       expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('south');
       expect(await markedAsAsked('order', { name: 'o' }, as('zhang'))).toBe('south');
+    });
+  });
+
+  describe('[#46524] one request', () => {
+    /** Outside every request: what runs in it opens a request of its own. */
+    const elsewhere = new AsyncResource('another-request');
+    const request = <T,>(body: () => Promise<T>) => withRequestGrantRows(body);
+    const other = <T,>(body: () => Promise<T>) => elsewhere.runInAsyncScope(() => request(body));
+    const mark = (user = 'zhang', extra: Row = {}) => marked('order', { name: 'o', ...extra }, as(user));
+    /** How often the companies of an organization were read since the last call. */
+    const unitReads = () => d.reads.splice(0).filter((r) => r.object === 'sys_business_unit' && r.ast.where?.kind === 'company').length;
+    const setUnit = (id: string, data: Row, context: any = SYSTEM) =>
+      engine.update('sys_business_unit', { id, ...data } as any, { context } as any);
+    // The engine's write counts are the process's: a raw command of an earlier case must be long over.
+    const real = performance.now.bind(performance);
+    let ahead = 0;
+    beforeEach(() => { ahead += 3_600_000; vi.spyOn(performance, 'now').mockImplementation(() => real() + ahead); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('reads the companies once for all it creates, and the person each time; outside one, each create reads', async () => {
+      await request(async () => {
+        d.reads.length = 0;
+        for (let i = 0; i < 4; i++) expect(await mark()).toBe('east');
+        expect(d.reads.filter((r) => r.object === 'sys_user').length).toBeGreaterThanOrEqual(4);
+        expect(unitReads()).toBe(1);
+        d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+        expect(await mark()).toBe('south');
+      });
+      unitReads();
+      for (let i = 0; i < 2; i++) await mark();
+      expect(unitReads()).toBe(2);
+      await other(async () => { await mark(); });
+      expect(unitReads()).toBe(1);
+    });
+
+    it('puts on each of its rows the company of that row, one by one, in a batch and in two organizations', async () => {
+      d.storeFor('sys_business_unit').get('foreign')!.parent_business_unit_id = null;
+      d.storeFor('sys_user').set('wei', { id: 'wei', name: 'wei', primary_business_unit_id: 'foreign' });
+      await request(async () => {
+        expect([await mark('zhang'), await mark('chen'), await mark('head'), await mark('zhang')]).toEqual(['east', 'south', null, 'east']);
+        const rows = await engine.insert('order', ['zhang', 'chen', 'head', 'chen'].map((owner_id) => ({ name: 'o', owner_id })) as any, { context: SYSTEM } as any) as Row[];
+        expect(rows.map((row) => markOf('order', row.id))).toEqual(['east', 'south', null, 'south']);
+        const abroad = await create('order', { name: 'o' }, { ...as('wei'), tenantId: 'org_2' });
+        expect(markOf('order', abroad.id)).toBe('foreign');
+        expect(await mark('chen')).toBe('south');
+      });
+    });
+
+    it('reads a unit again that it made, moved, changed or deleted, the first company of an organization among them', async () => {
+      for (const id of ['group', 'east', 'south']) d.storeFor('sys_business_unit').get(id)!.kind = 'division';
+      await request(async () => {
+        expect(await mark()).toBe(null);
+        await setUnit('east', { kind: 'company' });
+        expect(await mark(), 'the first company').toBe('east');
+        await engine.insert('sys_business_unit', { id: 'north', name: 'north', kind: 'company', parent_business_unit_id: 'group', organization_id: ORG } as any, { context: SYSTEM } as any);
+        await setUnit('east_sales', { parent_business_unit_id: 'north' });
+        expect(await mark(), 'made and moved').toBe('north');
+        await engine.update('sys_business_unit', { kind: 'department' } as any, { where: { name: 'north' }, multi: true, context: SYSTEM } as any);
+        expect(await mark(), 'by a condition').toBe(null);
+        await setUnit('north', { kind: 'company' });
+        expect(await mark()).toBe('north');
+        await engine.delete('sys_business_unit', { where: { id: 'east_sales' }, context: SYSTEM } as any);
+        expect(await mark(), 'deleted').toBe(null);
+      });
+    });
+
+    it('a hook of the write that moves a unit reads before and after it', async () => {
+      const marks: Array<string | null> = [];
+      const note = async () => { marks.push(await mark()); };
+      engine.registerHook('beforeUpdate', note, { object: 'sys_business_unit' } as any);
+      engine.registerHook('afterUpdate', note, { object: 'sys_business_unit' } as any);
+      await request(async () => {
+        marks.push(await mark());
+        await setUnit('east_sales', { parent_business_unit_id: 'south' });
+        marks.push(await mark());
+      });
+      expect(marks).toEqual(['east', 'east', 'south', 'south']);
+    });
+
+    describe('beside a transaction of another request that moves a unit', () => {
+      /** Units as committed: a write waits in the open transaction, and another connection reads the old row until it ends. */
+      const apart = () => {
+        let waiting: Array<() => void> = [];
+        const update = d.driver.update;
+        d.driver.update = async (o: string, id: string, data: Row, options: any) => {
+          if (o !== 'sys_business_unit') return update(o, id, data, options);
+          waiting.push(() => { d.storeFor(o).set(id, { ...d.storeFor(o).get(id), ...data }); });
+          return { ...d.storeFor(o).get(id), ...data };
+        };
+        d.driver.beginTransaction = async () => ({});
+        d.driver.commit = async () => { for (const write of waiting.splice(0)) write(); };
+        d.driver.rollback = async () => { waiting = []; };
+      };
+      const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; };
+
+      it.each([['commit', 'south'], ['rollback', 'east']])('reads for itself while it is open, and again after its %s', async (end, after) => {
+        apart();
+        const wrote = gate();
+        const mayEnd = gate();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const unit = other(() => engine.transaction(async (trx: any) => {
+            await setUnit('east_sales', { parent_business_unit_id: 'south' }, { ...SYSTEM, ...trx });
+            wrote.open();
+            await mayEnd.shut;
+            if (end === 'rollback') throw new Error('back');
+          }, SYSTEM as any)).catch((error: Error) => { if (error.message !== 'back') throw error; });
+          await wrote.shut;
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          mayEnd.open();
+          await unit;
+          expect(await mark()).toBe(after);
+          expect(unitReads(), 'read again after its end').toBe(1);
+          expect(await mark()).toBe(after);
+          expect(unitReads(), 'and kept from there on').toBe(0);
+        });
+      });
+
+      /** A raw command that moves the unit: at once, or with the transaction it names. */
+      const raw = () => {
+        const moved = () => { d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south'; };
+        const ending: Array<() => void> = [];
+        d.driver.execute = async (_sql: string, _params: unknown, options?: { transaction?: unknown }) => {
+          if (options?.transaction) ending.push(moved); else moved();
+        };
+        d.driver.beginTransaction = async () => ({});
+        d.driver.commit = async () => { for (const end of ending.splice(0)) end(); };
+        d.driver.rollback = async () => { ending.length = 0; };
+      };
+      const MOVE = 'UPDATE sys_business_unit SET parent_business_unit_id = …';
+
+      it('a raw command outside a transaction drops them once', async () => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          await other(() => engine.execute(MOVE));
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['south', 'south']);
+          expect(unitReads()).toBe(1);
+        });
+      });
+
+      it.each([['commit', 'south'], ['rollback', 'east']] as const)('a raw command in a transaction begun by hand drops them at its %s', async (end, after) => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          const scoped = (engine as any).createContext(SYSTEM);
+          const unit = await other(() => scoped.beginTransaction()) as any;
+          await other(() => engine.execute(MOVE, { transaction: unit.handle }));
+          ahead += 31_000;
+          unitReads();
+          expect([await mark(), await mark()]).toEqual(['east', 'east']);
+          expect(unitReads(), 'nothing is kept while it is open').toBe(2);
+          await other(() => scoped[`${end}Transaction`](unit.handle));
+          expect([await mark(), await mark()]).toEqual([after, after]);
+          expect(unitReads(), 'read once after its end').toBe(1);
+        });
+      });
+
+      it('a raw command in a transaction the engine runs is seen at its commit', async () => {
+        raw();
+        await request(async () => {
+          expect(await mark()).toBe('east');
+          await other(() => engine.transaction(async (trx: any) => {
+            await engine.execute(MOVE, { transaction: trx.transaction });
+            expect(await mark()).toBe('east');
+          }, SYSTEM as any) as Promise<void>);
+          expect(await mark()).toBe('south');
+        });
+      });
+    });
+
+    it('a transaction is not answered from what the request read, nor the request from what a transaction read', async () => {
+      await request(async () => {
+        await mark();
+        unitReads();
+        await engine.transaction(async (trx: any) => {
+          for (let i = 0; i < 2; i++) await marked('order', { name: 'o' }, { ...as('zhang'), ...trx });
+          expect(unitReads()).toBe(1);
+          const handle = trx.transaction;
+          handle.transaction = async (body: (nested: object) => Promise<unknown>) => body({});
+          await runInSavepoint(engine, async () => { for (let i = 0; i < 2; i++) await marked('order', { name: 'o' }, { ...as('zhang'), ...trx }); });
+          expect(unitReads(), 'a savepoint keeps nothing').toBe(2);
+        }, as('zhang') as any);
+        await mark();
+        expect(unitReads()).toBe(0);
+      });
+    });
+
+    it('asks again after 30 seconds, for a change another server made', async () => {
+      await request(async () => {
+        expect(await mark()).toBe('east');
+        d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south';
+        ahead += 29_000;
+        expect(await mark()).toBe('east');
+        ahead += 2_000;
+        expect(await mark()).toBe('south');
+      });
+    });
+
+    it.each([
+      ['a write', () => setUnit('east', { name: 'x' }, { ...SYSTEM, transaction: {} })],
+      ['a raw command', () => engine.execute('UPDATE sys_business_unit SET …', { transaction: {} })],
+    ])('keeps nothing for 30 seconds after %s in a transaction this engine did not open, whose end it is not told', async (_, write) => {
+      await request(async () => {
+        await mark();
+        await write();
+        unitReads();
+        for (let i = 0; i < 2; i++) await mark();
+        expect(unitReads()).toBe(2);
+        ahead += 31_000;
+        for (let i = 0; i < 2; i++) await mark();
+        expect(unitReads()).toBe(1);
+      });
+    });
+
+    it('keeps no read of the units that failed', async () => {
+      const find = d.driver.find;
+      await request(async () => {
+        d.driver.find = async (o: string, ...rest: any[]) => { if (o === 'sys_business_unit') throw new Error('gone'); return find(o, ...rest); };
+        await expect(mark()).rejects.toThrow('gone');
+        d.driver.find = find;
+        expect(await mark()).toBe('east');
+      });
     });
   });
 

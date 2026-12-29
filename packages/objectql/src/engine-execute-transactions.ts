@@ -55,6 +55,7 @@ import { droppingOwningCompanyReads } from './owning-company-stamp.js';
 import { pickDeclaredDriverOptions } from './engine-driver-options.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
+import { runWhenOpenUnitSettles } from './unit-detach.js';
 import { countWriteInTransaction } from './write-epoch.js';
 
 /**
@@ -204,7 +205,12 @@ export async function execute(
     countWriteInTransaction(options?.transaction);
     try {
         // [ADR-0117] It may write any object, so it ends every read kept for the owning company.
-        return await droppingOwningCompanyReads(undefined, async () => driver!.execute!(rawCommand, params, pickDeclaredDriverOptions(options)));
+        // It joins the transaction its options name, and never the ambient one: with none it is final at once.
+        return await droppingOwningCompanyReads(
+            undefined,
+            async () => driver!.execute!(rawCommand, params, pickDeclaredDriverOptions(options)),
+            (ended) => runWhenOpenUnitSettles(undefined, undefined, options?.transaction, ended),
+        );
     } catch (e) {
         throw redactPropagatedDriverFault(e, { statementSent: true });
     }
