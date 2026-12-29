@@ -283,7 +283,7 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   the related object writes; left stored, it goes stale (warning
   `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`). A reader who may not read a
-  field it reads is not served it, but is served a snapshot, a plain field; an
+  field it reads is not served it, but is served a snapshot (a plain field); an
   unshared related record hides neither: set `readable: false` on the field in
   every set that must not see it. The clock (`now()`, `today()`, `daysFromNow()`,
   `daysAgo()`), the acting user, `can()` and `hasCapability()` are fixed at the
