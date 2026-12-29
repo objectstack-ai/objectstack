@@ -480,7 +480,7 @@ import { installArrangementRefusals, type ArrangementInstallRegistry, type Deliv
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
 import {
-    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
+    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody, plannedObjectsOf,
     removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
@@ -7374,6 +7374,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
         const written: Array<{ type: string; name: string }> = [];
+        const planned = plannedObjectsOf(plan.items);
         for (const [at, entry] of plan.items.entries()) {
             try {
                 await saves.save({
@@ -7382,6 +7383,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    ...planned,
                     ...replacesLiveFields(entry.type),
                     ...(userId ? { actor: userId } : {}),
                 });

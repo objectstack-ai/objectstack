@@ -138,6 +138,7 @@ const ORG_PARENT_FIELD = 'parent_organization_id';
  * | `team`                  | — | `sys_team` is a FLAT collaboration grouping (ADR-0090 D3 renamed `group` → `team`); `TeamGraphService`, not the BU graph. |
  * | `position`              | — | Flat holder expansion (ADR-0090 D3 finalized the retirement of the position hierarchy); `PositionGraphService`, not the BU graph. The BU *depth scopes* D6 ② also names are a SCOPE mechanism, not a sharing-rule recipient. |
  * | `field`                 | — | RECORD-RELATIVE (#14103, maintainer ruling 2026-09-02): the user or users a user-typed column on the matched record names — read off the row itself, no tree walked, so no organization needed to resolve one in. Per-record expansion is `plugin-sharing`'s (#15072). |
+ * | `field` with `expandAs` | ✅ | The column names a BUSINESS UNIT (ADR-0172), by one of the two words above. ADR-0169 D5 holds it to this line as it holds them: the object has no organization to resolve the unit in. |
  * | `queue`                 | — | Re-decided here as ADR-0142 D7 directs: a work-distribution list, not a BU node. A DECLARED queue's members are positions (D1), a flat kind this table already admits. An organization's own queue (`sys_queue_member`) is not readable at lint time; one whose members include a BU kind expands them through the same org-predicated BU graph a direct BU recipient does, so on a global object (no organization) the runtime refuses them by that predicate, read through the queue. |
  *
  * The five allowed recipients are the sanctioned way to share a
@@ -152,6 +153,10 @@ const ORG_PARENT_FIELD = 'parent_organization_id';
  * ADR-0142 D7 made `queue` authorable.
  */
 const BU_TREE_RECIPIENT_TYPES = new Set(['business_unit', 'unit_and_subordinates']);
+
+/** The word by which a recipient reaches a business unit: its type, or the `expandAs` of a `field` one. */
+const reachWord = (sharedWith: AnyRec | undefined): string =>
+  str(sharedWith?.type) === 'field' ? str(sharedWith?.expandAs) : str(sharedWith?.type);
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -312,15 +317,16 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
     // `sharedWith` is the declared recipient key; `sharedTo` / `recipient` are
     // spelt out only in the schema's rejection message (#4984).
     const sharedWith = rule.sharedWith as AnyRec | undefined;
-    const recipientType = str(sharedWith?.type);
+    const recipientType = reachWord(sharedWith);
     if (!BU_TREE_RECIPIENT_TYPES.has(recipientType)) return;
+    const spelled = str(sharedWith?.type) === 'field' ? `expandAs: '${recipientType}'` : recipientType;
     // `unit_and_subordinates` is the strictly wider of the two — it is the BU
     // named plus every descendant unit — so say which one was written rather
     // than a generic "business-unit rule" the author has to go look up.
     const reach =
       recipientType === 'unit_and_subordinates'
-        ? 'a business unit AND every descendant unit'
-        : 'a business unit';
+        ? 'a unit AND every descendant unit'
+        : 'a unit';
     findings.push({
       severity: 'error',
       rule: ORG_AXIS_CROSS_ORG_BU_GRANT,
@@ -331,7 +337,7 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
       // tree in, and which recipients are sanctioned instead, are
       // `os explain org-axis-cross-org-bu-grant`.
       message:
-        `Recipient \`${recipientType}\` (${reach}) on an object that opted out of tenancy spans ` +
+        `Recipient \`${spelled}\` (${reach}) on an object that opted out of tenancy spans ` +
         `EVERY organization: a cross-org business-unit grant ADR-0105 D6 forbids`,
       // [#22161] One remedy line; the `public_read` route for a catalog
       // everyone reads is the explanation's.

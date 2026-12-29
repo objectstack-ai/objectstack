@@ -13,7 +13,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 
@@ -156,7 +156,7 @@ describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
     mount(TEXT, server);
     expect(await screen.findByText('the words of the file')).toBeInTheDocument();
     expect(button('Download')).not.toBeNull();
-    expect(asked(server)).toContain(`${FILE}/url`);
+    expect(asked(server)).toContain(`${FILE}/url?purpose=view`);
   });
 
   it.each([
@@ -173,7 +173,7 @@ describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
     expect(await screen.findByText('The preview could not be loaded.')).toBeInTheDocument();
     expect(button('Download')).toBeNull();
     expect(button('Print')).toBeNull();
-    expect(asked(server)).toEqual([`${FILE}/url`]);
+    expect(asked(server)).toEqual([`${FILE}/url?purpose=view`]);
 
     up = true;
     fireEvent.click(button('Try again')!);
@@ -185,10 +185,46 @@ describe('FilePreviewDialog — who may download (objectstack#46121)', () => {
     const server = served();
     mount(TEXT, server);
     expect(await screen.findByText('the words of the file')).toBeInTheDocument();
-    expect(asked(server)).not.toContain(`${FILE}/url`);
+    expect(asked(server)).not.toContainEqual(expect.stringContaining('/url'));
     expect(button('Download')).not.toBeNull();
     fireEvent.click(button('Open in new tab')!);
-    await waitFor(() => expect(open).toHaveBeenCalledWith(FILE, '_blank', 'noopener,noreferrer'));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(`${FILE}?purpose=view`, '_blank', 'noopener,noreferrer'));
+  });
+
+  it('tells the server what each link is for: a view, a copy, a tab that saves the file (objectstack#46318)', async () => {
+    state.restricted = undefined;
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      mount(TEXT, served());
+      await screen.findByText('the words of the file');
+      fireEvent.click(button('Download')!);
+      await waitFor(() => expect(clicked).toEqual([`${FILE}?purpose=download`]));
+      cleanup();
+      // A tab saves a zip, so its link is asked for as `open` and the server records the copy.
+      mount(ZIP, served());
+      await waitFor(() => expect(button('Open in new tab')).not.toBeNull());
+      fireEvent.click(button('Open in new tab')!);
+      await waitFor(() => expect(open).toHaveBeenCalledWith(`${FILE}?purpose=open`, '_blank', 'noopener,noreferrer'));
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('hands a caller that mints its own links the purpose, and never reuses the view\'s link for a copy (objectstack#46318)', async () => {
+    state.restricted = undefined;
+    const resolveUrl = vi.fn(async (_file: unknown, _index: number, purpose?: string) => `https://bucket.test/${purpose}`);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      mount(TEXT, served(), { resolveUrl });
+      await screen.findByText('the words of the file');
+      fireEvent.click(button('Download')!);
+      await waitFor(() => expect(resolveUrl.mock.calls.map((call) => call[2])).toEqual(['view', 'download']));
+    } finally {
+      click.mockRestore();
+    }
   });
 
   it('with the screen marked, the new tab is the host\'s own page for everyone', async () => {

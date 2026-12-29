@@ -62,9 +62,9 @@ const CUSTOMERS = columnsOf({
 const SHAPES = {
   customers: {
     draft: {
-      primaryKey: ['customer_id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
-      fields: { customer_id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
-      digits: { customer_id: { scale: 0 } },
+      primaryKey: ['id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
+      fields: { id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_customers_source', label: 'Customers (ERP)', datasource: 'erp', external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -350,6 +350,19 @@ describe('the four items', () => {
     const c = choices(ORDERS, ['order_no']);
     const { target } = judged({ ...c, fields: c.fields.map((f) => ({ ...f, include: false })) });
     expect(Object.keys(target.fields)).toEqual(['order_no', 'source_updated_at']);
+  });
+
+  it.each([
+    ['order_no', 'order_no'], ['OrderNo', 'order_no'], ['ORDER_NO', 'order_no'],
+  ])('are the same where the draft saves the key %s as `id`, and the synced field is %s', (remote, field) => {
+    const fields = { title: { type: 'text', label: 'Title' }, updated_at: { type: 'datetime', label: 'Updated At' } };
+    const key = { type: 'number', label: 'Order No', scale: 0 };
+    const over = { external: { remoteName: 'orders' } };
+    const columnMap = (name: string): Record<string, string> => (remote === name ? {} : { [remote]: name });
+    const before = columnMap('order_no');
+    const now = choices(columnsOf({ id: key, ...fields }, columnMap('id')), ['id'], over);
+    expect(now.fields.map((f) => f.field)).toEqual([field, 'title', 'source_updated_at']);
+    expect(syncItems(now)).toEqual(syncItems(choices(columnsOf({ order_no: key, ...fields }, before), ['order_no'], over)));
   });
 
   it('are named from the object', () => {
