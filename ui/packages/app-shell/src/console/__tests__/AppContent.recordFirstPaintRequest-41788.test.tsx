@@ -451,7 +451,6 @@ describe('objectstack#46990 — a record opened again draws the answer of that o
   it('(e) the shown record is not asked again while the list is still being drawn; opened again, it is read then', async () => {
     boot('/apps/ops/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '0'));
-    await settle();
     expect(stored.answers).toEqual([0]);
 
     // The reader leaves for the list. The list is not ready to draw, so the
@@ -465,7 +464,6 @@ describe('objectstack#46990 — a record opened again draws the answer of that o
     await act(async () => {
       again.current!();
     });
-    await settle();
 
     viewMount.holdList = null;
     await act(async () => {
@@ -481,12 +479,12 @@ describe('objectstack#46990 — a record opened again draws the answer of that o
     await waitFor(() => expect(screen.getByTestId('record-view')).not.toHaveAttribute('data-sent', 'null'));
     expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '15');
     expect(stored.answers).toEqual([0, 15]);
+    expect(prefetch).toHaveBeenCalledTimes(2);
   });
 
   it('(e) nor while another record is being opened from it', async () => {
     boot('/apps/ops/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '0'));
-    await settle();
     prefetch.mockClear();
 
     const pages = gate();
@@ -498,7 +496,6 @@ describe('objectstack#46990 — a record opened again draws the answer of that o
     await act(async () => {
       again.current!();
     });
-    await settle();
     expect(prefetch.mock.calls.map(([, id]) => id)).toEqual(['r2']);
 
     viewMount.holdRecord = null;
