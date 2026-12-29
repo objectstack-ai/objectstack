@@ -350,7 +350,7 @@ function refusedRead(source: string, masked: string, method: string, open: numbe
 
 /** Whether the value at `span` is written `{}`. */
 function isEmptyObject(masked: string, span: Span | undefined): boolean {
-  return span !== undefined && masked[span[0]] === '{' && isWholeBracket(masked, span) && masked.slice(span[0] + 1, span[1] - 1).trim() === '';
+  return span !== undefined && /^\{\s*\}$/.test(masked.slice(...span));
 }
 
 const DECLARES = /(?:^|[^\w$.])(?:const|let|var|using)$/;
