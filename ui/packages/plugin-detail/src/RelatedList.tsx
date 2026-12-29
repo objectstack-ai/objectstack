@@ -5196,8 +5196,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
           </div>
           {/* In a narrow column a document's lines keep their name whole: the
-              buttons take a row of their own. On a phone every list does. */}
-          <div className="ms-auto flex items-center gap-1 shrink-0">
+              buttons take a row of their own. On a phone every list does, and
+              buttons too wide for one row take the next. */}
+          <div className="ms-auto flex items-center gap-1 shrink-0 max-sm:shrink max-sm:flex-wrap max-sm:justify-end">
             {/* Child-object list actions (e.g. Invite User) — the
                 related-list equivalent of the object list's toolbar buttons.
                 Rendered before Add/New so the domain action leads. */}

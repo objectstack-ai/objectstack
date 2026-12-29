@@ -144,5 +144,7 @@ describe('RelatedList — the head on a phone', () => {
     const line = Array.from(head.querySelectorAll('*')).find((el) => el.className.includes?.('justify-between'))!;
     expect(line).toHaveClass('max-sm:flex-wrap');
     expect(line).not.toHaveClass('flex-wrap');
+    // More buttons than one row holds take the next, instead of leaving the screen.
+    expect(line.lastElementChild).toHaveClass('max-sm:flex-wrap', 'max-sm:shrink');
   });
 });
