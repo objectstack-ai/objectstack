@@ -39,7 +39,7 @@
 
 import type { Knex } from 'knex';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
-import { declaredOptionRank, type OptionOrderDirective } from './sql-driver-option-order.js';
+import { declaredOptionRank, orderedColumnSql, type OptionOrderDirective } from './sql-driver-option-order.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -92,6 +92,7 @@ export interface LatestPerHost {
   applyFilters: SqlDriver['applyFilters'];
   applyTenantScope: SqlDriver['applyTenantScope'];
   getBuilder: SqlDriver['getBuilder'];
+  isJsonColumn: SqlDriver['isJsonColumn'];
   readonly knex: SqlDriver['knex'];
   mapSortField: SqlDriver['mapSortField'];
   remoteColumn: SqlDriver['remoteColumn'];
@@ -105,7 +106,7 @@ export interface LatestPerHost {
  * ordered as its options are declared, as in the outer ORDER BY.
  */
 export function latestPerIdSubquery(
-  this: Pick<LatestPerHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'knex' | 'mapSortField' | 'remoteColumn'>,
+  this: Pick<LatestPerHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'isJsonColumn' | 'knex' | 'mapSortField' | 'remoteColumn'>,
   object: string,
   where: FilterCondition | undefined,
   directive: LatestPerDirective,
@@ -113,9 +114,10 @@ export function latestPerIdSubquery(
   optionOrder?: OptionOrderDirective,
 ): Knex.QueryBuilder {
   const column = (field: string): string => this.remoteColumn(object, field, this.mapSortField(field));
+  const stored = (field: string): string => orderedColumnSql(this.knex.client.dialect, this.isJsonColumn(object, field));
   const idColumn = this.remoteColumn(object, 'id', 'id');
   const bindings: string[] = [];
-  const partition = directive.by.map((field) => { bindings.push(column(field)); return '??'; }).join(', ');
+  const partition = directive.by.map((field) => { bindings.push(column(field)); return stored(field); }).join(', ');
   const order: string[] = [];
   for (const key of directive.orderBy) {
     const physical = column(key.field);
@@ -124,7 +126,7 @@ export function latestPerIdSubquery(
       ? { sql: 'CASE WHEN ?? IS NULL THEN 1 ELSE 0 END', bindings: [physical] }
       : declaredOptionRank(this.knex.client.dialect, physical, codes, key.order);
     bindings.push(...first.bindings, physical);
-    order.push(`${first.sql}, ?? ${key.order === 'desc' ? 'DESC' : 'ASC'}`);
+    order.push(`${first.sql}, ${stored(key.field)} ${key.order === 'desc' ? 'DESC' : 'ASC'}`);
   }
   const last = directive.orderBy[directive.orderBy.length - 1];
   bindings.push(idColumn);

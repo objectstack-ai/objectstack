@@ -94,7 +94,7 @@ const KEYS_MINT_BODY_KEYS: readonly string[] = ['name', 'expires_at'];
 
 /**
  * [#32281] Refuse a mint body that carries anything `POST /keys` does not read,
- * or that is not an object at all, with `400 VALIDATION_FAILED` and a
+ * a name that holds a NUL character, or a body that is not an object, with `400 VALIDATION_FAILED` and a
  * `fields[]` entry per key (the shared `validationFailure` shape every other
  * door answers). `undefined` when the body is acceptable: absent, `null`, or an
  * object whose keys all belong to {@link KEYS_MINT_BODY_KEYS}.
@@ -116,7 +116,14 @@ function refuseUnreadKeysBody(deps: DomainHandlerDeps, body: unknown): HttpDispa
         ]);
     }
     const unread = Object.keys(body).filter((k) => !KEYS_MINT_BODY_KEYS.includes(k));
-    if (unread.length === 0) return undefined;
+    if (unread.length === 0) {
+        // [#46607] PostgreSQL cannot store a NUL character: refused here, on every
+        // database alike, because the insert's own failure is never relayed.
+        const name = (body as { name?: unknown }).name;
+        if (typeof name !== 'string' || !name.includes('\u0000')) return undefined;
+        const message = 'name holds the NUL character (U+0000). Remove it.';
+        return refuse(`${message} Nothing was created.`, [{ field: 'name', code: 'invalid_format', message }]);
+    }
     return refuse(
         `Unknown key${unread.length > 1 ? 's' : ''} ${unread.map((k) => `\`${k}\``).join(', ')} in the API key request: `
         + 'POST /keys reads only `name` and `expires_at`. A key is always created for the signed-in caller, in their '

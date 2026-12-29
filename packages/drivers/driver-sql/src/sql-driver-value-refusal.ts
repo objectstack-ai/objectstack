@@ -139,9 +139,14 @@ function unreadableReason(type: string): Reason {
   return TYPE_REASON;
 }
 
-/** PostgreSQL's `character_not_in_repertoire` for the one byte a JS string can bring it: U+0000. */
+/**
+ * PostgreSQL's `character_not_in_repertoire` for the one byte a JS string can
+ * bring it, U+0000, and [#46607] its `untranslatable_character` for the same
+ * character escaped in a JSON value, which `jsonb` cannot hold.
+ */
 export function isNulCharacterRefusal(error: unknown): boolean {
   const e = error as DialectError | null | undefined;
+  if (e?.code === '22P05') return typeof e.detail === 'string' && e.detail.startsWith('\\u0000 ');
   return e?.code === '22021' && typeof e.message === 'string' && /0x00\s*$/.test(e.message);
 }
 
@@ -170,7 +175,9 @@ function refusedParameter(error: DialectError): number | undefined {
 export function predicateValueRefusal(error: unknown): Error | undefined {
   const e = error as DialectError | null | undefined;
   if (typeof e?.code !== 'string' || typeof e.message !== 'string') return undefined;
-  if (isNulCharacterRefusal(error)) {
+  // [#46607] The escaped character is the comparand's only when PostgreSQL says so:
+  // a statement of someone else's may cast a stored value that holds it.
+  if (isNulCharacterRefusal(error) && (e.code !== '22P05' || refusedParameter(e) !== undefined)) {
     return unreadableComparandError(
       'A text value this query compares against holds the NUL character (U+0000). PostgreSQL text ' +
         'cannot hold that character, so no stored value can match and the query was not run. Remove ' +
@@ -317,7 +324,7 @@ export function writeValueRefusal(
   }
 
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
-  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02)$/.test(code)) return undefined;
+  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02|22P05)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
   const parameter = refusedParameter(e);
   if (parameter !== undefined) {
