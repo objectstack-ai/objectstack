@@ -2136,6 +2136,19 @@ interface NavItemRendererProps {
   templateContext?: NavTemplateContext;
 }
 
+/**
+ * An entry's count stands at the row's end. A row with an action (pin, the
+ * host's menu) keeps its last 24 px free for it, and where that action shows
+ * only on hover (a pointer that hovers, from 768 px) the free space read as a
+ * gap beside the count. There the count stands in it at rest, and moves over
+ * whenever the action shows: hover, focus in the row, its menu open. It is
+ * offset, not laid out anew, so a long label beside it never reflows.
+ */
+const ENTRY_BADGE_CLASS = cn(
+  'ms-auto text-[10px] px-1.5 py-0 relative start-0 transition-[inset-inline-start] motion-reduce:transition-none',
+  '[@media(hover:hover)_and_(min-width:768px)]:group-has-[[data-sidebar=menu-action]:not([data-state=open])]/menu-item:group-[:not(:hover,:focus-within)]/menu-item:start-6',
+);
+
 function NavigationItemRow({
   item,
   basePath,
@@ -2303,7 +2316,7 @@ function NavigationItemRow({
           <NeutralIconTile glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
           <span>{actionLabel}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
+            <Badge variant={item.badgeVariant ?? 'default'} className={ENTRY_BADGE_CLASS}>
               {item.badge}
             </Badge>
           )}
@@ -2366,7 +2379,7 @@ function NavigationItemRow({
       )}
       <span>{itemLabel}</span>
       {item.badge != null && (
-        <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
+        <Badge variant={item.badgeVariant ?? 'default'} className={ENTRY_BADGE_CLASS}>
           {item.badge}
         </Badge>
       )}
