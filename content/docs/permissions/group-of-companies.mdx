@@ -39,7 +39,7 @@ too. When you are done, this is what everybody can do:
 
 | Person | Customer Acme | Acme's contacts | East's quotes | South's quotes |
 |:--|:--|:--|:--|:--|
-| Ann, Ben (sales, East) | read, edit | read | read; edit their own | not seen |
+| Ann, Ben (sales, East) | read, edit | read, edit | read; edit their own | not seen |
 | Sam (sales, South) | read | read | not seen | read; edit his own |
 | Mia (sales manager, South) | read | read | not seen | read, edit, delete |
 | Finn (finance, head office) | read | read | read | read |
@@ -86,7 +86,8 @@ about different people:
 So membership decides the first and the position decides the other two. Mia is a
 member of South. If she also held a position in East, she would get there what the
 position's sets give, and still not what East's own people see by default. A position
-held without a unit counts in the units the person is a member of.
+held without a unit counts in the units the person is a member of. The option of the
+sharing rule appears once there is a second company.
 
 **Set the default for the staff.** In **Access Overview**, choose **Change** on an
 object and answer the two questions:
@@ -107,8 +108,8 @@ another owner stay with the owner and with those a permission set allows it
 **Modify all**. Then set **Record scope (view)** and **Record scope (change)** to
 **Own company**. On **Positions → Sales manager → Members**, add Mia with the
 department **South**. She now works with every quote of South, whoever owns it, and
-with none of East's. The line under her department reads "Covers South". One set
-serves the managers of all companies: only the unit differs.
+with none of East's. From the second company on, the line under her department reads
+"Covers South". One set serves the managers of all companies: only the unit differs.
 
 **Give the head office the whole group.** A head-office department is in no company, so
 **Own company** gives Finn nothing while his position is held there. There are two ways:
@@ -123,14 +124,16 @@ The rules of the scope are in
 
 **Accounts in no unit get nothing from "Own company".** That is so for an account an
 integration or an AI assistant signs in with. Make it a member of the unit whose
-records it needs, or give it a set whose scope says what it may reach. External
+records it needs, or give it a set whose scope says what it may reach. An assistant that
+acts for a person has that person's companies. External
 members get nothing from an object's default of "Own company" either.
 
 ## 3. Share customers
 
 **All customers.** Set the object to **Everyone** / **Own company**, as above. Sam reads
-Acme and its contacts, writes quotes for it that belong to South, and cannot change
-Acme.
+Acme and its contacts, and cannot change them. The quotes he writes for Acme belong to
+South, where the app says which document a quote is made from
+([For authors](#9-for-the-people-who-build-the-app)).
 
 **Only some customers.** Leave the object at **Own company** for seeing, and add one
 sharing rule for the customers the group has in common. In **Access & Sharing →
@@ -212,7 +215,8 @@ unit. The company is worked out from where the owner is **today**. Read the coun
 you run it with `--apply`: the script fills only what is empty and never replaces a
 company, so running it again corrects nothing
 ([details](/docs/deployment/cli#os-migrate-owning-companies)). A record that got the
-wrong company is changed with **Move to Another Company** in its `⋯` menu.
+wrong company is changed with **Move to Another Company** in its `⋯` menu, by somebody with the transfer
+right.
 
 **Step 4. Make South a company.** Outside working hours: **Edit** South, the kind
 **Company**, save. This is the step that needs the
@@ -222,11 +226,13 @@ on.
 
 **Step 5. Run the script once more**, with `--apply`. South's people have a company now,
 so their old records get it. Between step 4 and this one, a record without a company is
-not reached through "Own company", except from the top of the group. Its owner, the people
+not reached through "Own company", except by a position held at the top of the group. Its owner, the people
 it is shared with and those with the scope **Whole organization** still see it, but Mia
 sees none of South's old quotes until the script has run.
 
-Then make the settings that open something, and check as in the next section.
+Then make the settings that open something. On each sharing rule for a position, decide on
+**Only within the record's company**, which is offered from now on: without it the rule
+gives a record to the holders in every company. Check the rest as in the next section.
 
 **Later changes ask first.** With several companies, a change of the tree that puts people
 into another company opens a dialog: it counts the records they own in the old one and
