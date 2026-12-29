@@ -142,15 +142,16 @@ export interface OwningCompanyBackfillOptions {
    * The objects whose records the caller writes, one by one, in this run's own
    * order: after the records each is made from. `write` is called on a dry run
    * too, to say what would become of the record, and stores nothing then. It
-   * answers `true` for a record it wrote or would write, and `false` for one it
-   * leaves as it is and reports itself. What it throws is counted and listed as
+   * answers `written` for a record it wrote or would write, `left` for one it
+   * leaves as it is and reports itself, and `changedMeanwhile` for one another
+   * write filled or deleted since it was read. What it throws is counted and listed as
    * a failed write of this run is. `os migrate owning-companies` hands over the
    * sealed objects (`lifecycle.seal`), whose write needs a signed amendment
    * first (ADR-0154 D7).
    */
   handOver?: {
     holds(object: string): boolean;
-    write(record: { object: string; recordId: string; companyId: string; organizationId: string | null }): Promise<boolean>;
+    write(record: { object: string; recordId: string; companyId: string; organizationId: string | null }): Promise<'written' | 'left' | 'changedMeanwhile'>;
     /** Whether what `write` threw ends the run, instead of failing the one record. */
     ends?(error: unknown): boolean;
   };
@@ -570,10 +571,11 @@ class OrganizationPass {
   ): Promise<boolean> {
     const { row, company } = one;
     try {
-      const stored = await handOver.write({ object, recordId: String(row.id), companyId: company, organizationId: this.organizationId });
-      if (!stored || !this.report.applied) this.remember(object, row, company);
+      const became = await handOver.write({ object, recordId: String(row.id), companyId: company, organizationId: this.organizationId });
+      if (became === 'changedMeanwhile') tally.changedMeanwhile += 1;
+      else if (became === 'left' || !this.report.applied) this.remember(object, row, company);
       else tally.written += 1;
-      return stored;
+      return became !== 'left';
     } catch (error) {
       if (handOver.ends?.(error)) throw error;
       if (isSummaryRecomputeRefusal(error)) {

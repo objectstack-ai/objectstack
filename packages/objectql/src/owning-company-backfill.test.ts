@@ -276,7 +276,7 @@ describe('[ADR-0117] the company of old records', () => {
   });
 
   describe('[#46314] records the caller writes', () => {
-    const elsewhere = (apply: boolean, object: string, write: (id: string, company: string) => Promise<boolean>) => backfillOwningCompanies(engine, silent, {
+    const elsewhere = (apply: boolean, object: string, write: (id: string, company: string) => Promise<'written' | 'left' | 'changedMeanwhile'>) => backfillOwningCompanies(engine, silent, {
       apply, handOver: { holds: (name) => name === object, write: ({ recordId, companyId }) => write(recordId, companyId), ends: (error) => String(error).includes('stop') },
     });
 
@@ -287,7 +287,7 @@ describe('[ADR-0117] the company of old records', () => {
       old('a_invoice', 'inv', { owner_id: 'zhang', account: 'acc', order: 'ord' });
       for (const apply of [false, true]) {
         const seen: unknown[] = [];
-        const report = await elsewhere(apply, 'b_order', async (id, company) => { seen.push([id, company, markOf('account', 'acc')]); return false; });
+        const report = await elsewhere(apply, 'b_order', async (id, company) => { seen.push([id, company, markOf('account', 'acc')]); return 'left'; });
         expect(seen).toEqual([['ord', 'south', apply ? 'east' : null]]);
         expect(report).toMatchObject({ empty: 4, decided: 3, undecided: 1, written: apply ? 2 : 0, failures: [] });
         expect(counts(report)).toContainEqual(['org_1', 'a_invoice', { south: 1 }, 0]);
@@ -296,13 +296,14 @@ describe('[ADR-0117] the company of old records', () => {
     });
 
     it('count as written, changed meanwhile or failed, as the run\'s own do, and no driver text is listed', async () => {
-      for (const id of ['ok', 'raced', 'bad']) old('account', id, { owner_id: 'zhang' });
+      for (const id of ['ok', 'raced', 'gone', 'bad']) old('account', id, { owner_id: 'zhang' });
       const report = await elsewhere(true, 'account', async (id) => {
         if (id === 'raced') throw Object.assign(new Error('changed'), { code: 'CONCURRENT_UPDATE' });
+        if (id === 'gone') return 'changedMeanwhile';
         if (id === 'bad') throw new Error('insert into "account" ("secret_column") values (1) - SQLITE_CONSTRAINT: NOT NULL constraint failed: account.secret_column');
-        return true;
+        return 'written';
       });
-      expect(report).toMatchObject({ decided: 3, written: 1, changedMeanwhile: 1, failures: [{ object: 'account', recordId: 'bad' }] });
+      expect(report).toMatchObject({ decided: 4, written: 1, changedMeanwhile: 2, failures: [{ object: 'account', recordId: 'bad' }] });
       expect(report.failures[0]!.error).not.toMatch(/insert into|SQLITE/);
       await expect(elsewhere(true, 'account', async () => { throw new Error('stop'); })).rejects.toThrow('stop');
     });
@@ -314,9 +315,9 @@ describe('[ADR-0117] the company of old records', () => {
         const asked: string[] = [];
         const report = await elsewhere(apply, 'bill', async (id, company) => {
           asked.push(id);
-          if (id === 'a') return false;
+          if (id === 'a') return 'left';
           if (apply) d.storeFor('bill').get(id)!.owning_company_id = company;
-          return true;
+          return 'written';
         });
         expect(asked).toEqual(['a', 'b']);
         expect(report).toMatchObject({ decided: 2, written: apply ? 1 : 0, failures: [], duplicates: [{ object: 'bill', recordId: 'c' }] });

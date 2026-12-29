@@ -43,7 +43,7 @@ export function fillWithSealedRecords(run: Omit<SealedObjectsBoot, 'objects'> & 
       holds: (object) => declaresSeal(pass.engine.getObject(object)),
       // The rehearsal on the command's own boot only learns which sealed objects have a record to write.
       write: async (record) => (pass.objects === undefined
-        ? pass.engine.update(record.object, { id: record.recordId, [COMPANY_FIELD]: record.companyId }).then(() => true)
+        ? pass.engine.update(record.object, { id: record.recordId, [COMPANY_FIELD]: record.companyId }).then(() => 'written' as const)
         : writeSealed(pass.engine, pass.objects, record)),
       ends: (error) => error instanceof SealedRunStopped,
     }),
@@ -51,22 +51,20 @@ export function fillWithSealedRecords(run: Omit<SealedObjectsBoot, 'objects'> & 
 }
 
 /** Write one sealed record its company, or on a dry run decide what would become of it. */
-async function writeSealed(engine: WritingEngine, objects: readonly string[], { object, recordId, companyId, organizationId }: Parameters<HandOver['write']>[0]): Promise<boolean> {
+async function writeSealed(engine: WritingEngine, objects: readonly string[], { object, recordId, companyId, organizationId }: Parameters<HandOver['write']>[0]): ReturnType<HandOver['write']> {
   // Neither its table nor the seal lock was made ready for an object the rehearsal found nothing in.
   if (!objects.includes(object)) throw new Error(SEALED_ROW_MOVED);
   const [row] = await (engine.getDriverForObject(object) as RowDriver).find(object, { where: { id: recordId }, limit: 1 });
   // Filled or deleted since it was read. `expect` says it of the moment between this read and the write.
-  if (row === undefined || (row[COMPANY_FIELD] ?? null) !== null) {
-    throw Object.assign(new Error('the record was filled or deleted meanwhile'), { code: 'CONCURRENT_UPDATE' });
-  }
+  if (row === undefined || (row[COMPANY_FIELD] ?? null) !== null) return 'changedMeanwhile';
   try {
     await engine.update(object, { id: recordId, [COMPANY_FIELD]: companyId }, {
       context: { isSystem: true, positions: [], permissions: [], ...(organizationId === null ? {} : { tenantId: organizationId }) },
       expect: { [COMPANY_FIELD]: null },
     });
-    return true;
+    return 'written';
   } catch (error) {
-    if (error instanceof SealedRowRefused) return false;
+    if (error instanceof SealedRowRefused) return 'left';
     throw error;
   }
 }

@@ -92,7 +92,7 @@ describe('fillWithSealedRecords', () => {
       },
     });
     expect(became).toEqual({
-      ok: true, clear: false, filled: 'CONCURRENT_UPDATE', gone: 'CONCURRENT_UPDATE', raced: 'CONCURRENT_UPDATE', late: expect.stringContaining('re-run'),
+      ok: 'written', clear: 'left', filled: 'changedMeanwhile', gone: 'changedMeanwhile', raced: 'CONCURRENT_UPDATE', late: expect.stringContaining('re-run'),
     });
     expect(report).toMatchObject({
       applied: true, sealed: { refused: [{ object: 'app_log', recordId: 'clear', fields: ['owning_company_id'], error: 'sealed in clear' }] },
