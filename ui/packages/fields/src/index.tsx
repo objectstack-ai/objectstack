@@ -5576,6 +5576,8 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
 export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
 export type { FilePreviewHost } from './widgets/filePreviewHost.js';
+export { fetchWatermarkedCopy, saveWatermarkedCopy, WatermarkedCopyRefusal } from './widgets/watermarkedCopy.js';
+export type { WatermarkedCopy } from './widgets/watermarkedCopy.js';
 export type { FileLinkPurpose, FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';

@@ -1484,6 +1484,7 @@
     "api/MePermissionsAuthenticatedResponse:tabPermissions",
     "api/MePermissionsAuthenticatedResponse:tenantId",
     "api/MePermissionsAuthenticatedResponse:userId",
+    "api/MePermissionsAuthenticatedResponse:watermarkedCopiesOffered",
     "api/MetadataAuthoringClient:id",
     "api/MetadataAuthoringClient:name",
     "api/MetadataBulkRegisterRequest:continueOnError",

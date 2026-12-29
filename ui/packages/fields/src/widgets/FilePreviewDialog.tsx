@@ -59,6 +59,11 @@
  * ask. The server decides per file. Where the caller's organization restricts
  * downloads (`fileDownloadsRestricted`) the download door is asked before
  * anything is drawn; elsewhere nothing more is asked.
+ *
+ * Where the organization offers watermarked copies (`watermarkedCopiesOffered`,
+ * objectstack#46319), everyone who sees a file may download one, that person
+ * too. It is made while they wait; a refusal says why over the file, which
+ * stays in sight.
  */
 
 import * as React from 'react';
@@ -74,13 +79,14 @@ import {
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, ExternalLink, FileX, Loader2, Lock, Printer, RotateCw } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, Droplet, ExternalLink, FileX, Loader2, Lock, Printer, RotateCw, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LightboxImageView } from './ImageLightbox.js';
 import { decodeSpreadsheetText, parseDelimited } from './delimitedText.js';
 import { FilePreviewHostContext, isViewOnlyAnswer, isViewOnlyRefusal } from './filePreviewHost.js';
 import { PdfView } from './PdfView.js';
 import { printPdf } from './pdfPrint.js';
+import { fetchWatermarkedCopy, saveWatermarkedCopy, type WatermarkedCopy } from './watermarkedCopy.js';
 
 /** What a link to a file's bytes is asked for: the storage doors' `purpose` parameter. */
 export type FileLinkPurpose = 'view' | 'download' | 'open';
@@ -137,6 +143,12 @@ export interface FilePreviewDialogProps {
   resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string | FilePreviewCopy | FilePreviewGenerating>;
   /** The download. Default: a link to the resolved URL with `download` set. */
   onDownload?: (file: FilePreviewItem, index: number) => void;
+  /**
+   * Reads the watermarked copy of a file (objectstack#46319), for a host whose
+   * requests need its own credentials. Rejects with the sentence to show as the
+   * error's `message`. Default: the file's own `…/watermarked` storage route.
+   */
+  resolveWatermarkedCopy?: (file: FilePreviewItem, signal: AbortSignal) => Promise<WatermarkedCopy>;
   /** The fetch used to read text and CSV, and to probe the default URL. */
   fetchImpl?: typeof fetch;
   /**
@@ -203,6 +215,13 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.previous': 'Previous file',
   'fields.filePreview.next': 'Next file',
   'fields.filePreview.download': 'Download',
+  'fields.filePreview.downloadOriginal': 'Download original',
+  'fields.filePreview.downloadWatermarked': 'Download watermarked copy',
+  'fields.filePreview.watermarking': 'Adding the watermark…',
+  'fields.filePreview.watermarkedFailed': 'The watermarked copy could not be downloaded. Try again in a moment.',
+  'fields.filePreview.watermarkedPages': 'The watermarked copy holds only the first {{limit}} pages of this file.',
+  'fields.filePreview.watermarkedSheets': 'The watermarked copy holds only the first {{limit}} rows of each sheet.',
+  'fields.filePreview.dismiss': 'Dismiss',
   'fields.filePreview.openInNewTab': 'Open in new tab',
   'fields.filePreview.loading': 'Loading preview…',
   'fields.filePreview.tooLarge': 'This file is too large to preview. Please download it.',
@@ -222,6 +241,7 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.limitReached': "This month's online previews are used up. Please download the file.",
   'fields.filePreview.viewOnlyCannotShow':
     'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
+  'fields.filePreview.viewOnlyTryWatermarked': 'This file cannot be shown here. You can download a watermarked copy of it.',
   'fields.filePreview.viewOnlyBusy': 'The preview service is busy. Try again in a moment.',
   'fields.filePreview.viewOnlyLimitReached': "This month's online previews are used up.",
   'fields.filePreview.viewOnlySheets': 'Showing the first {{limit}} rows of each sheet.',
@@ -394,7 +414,7 @@ function previewRouteOf(file: FilePreviewItem): string | undefined {
 }
 
 /** One of a stored file's JSON routes, as {@link previewRouteOf} finds it. */
-function storageRouteOf(file: FilePreviewItem, door: '/url' | '/preview/url'): string | undefined {
+function storageRouteOf(file: FilePreviewItem, door: '/url' | '/preview/url' | '/watermarked'): string | undefined {
   const url = file.url?.trim();
   if (url && isStoredFileAddress(url)) return `${url.replace(/\/+$/, '')}${door}`;
   if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}${door}`;
@@ -627,6 +647,7 @@ export function FilePreviewDialog({
   resolveUrl,
   resolvePreviewUrl,
   onDownload,
+  resolveWatermarkedCopy,
   fetchImpl,
   panel,
   fileControl,
@@ -650,7 +671,8 @@ export function FilePreviewDialog({
   // draws the unsupported state at once, without asking again.
   const [doorAbsent, setDoorAbsent] = React.useState(false);
   // Whether this person may download each file asked about so far, by key.
-  const restricted = usePermissions().fileDownloadsRestricted === true;
+  const { fileDownloadsRestricted, watermarkedCopiesOffered } = usePermissions();
+  const restricted = fileDownloadsRestricted === true;
   const host = React.useContext(FilePreviewHostContext);
   const key = file ? fileKey(file, index) : '';
   const [viewOnly, setViewOnly] = React.useState<Record<string, boolean>>({});
@@ -897,6 +919,49 @@ export function FilePreviewDialog({
     }
   }, [file, index, key, onDownload, resolve, setState, settleAccess, tr]);
 
+  // The watermarked copy (objectstack#46319): one at a time, for the file it was
+  // asked for. Its answer never takes the place of the view.
+  const watermarkedRoute = file && watermarkedCopiesOffered === true ? storageRouteOf(file, '/watermarked') : undefined;
+  const offersWatermarked = access !== 'checking' && (!!watermarkedRoute || (watermarkedCopiesOffered === true && !!resolveWatermarkedCopy));
+  const [marking, setMarking] = React.useState<{ key: string; busy?: boolean; refusal?: string; notes?: string[] } | null>(null);
+  const markingRun = React.useRef<AbortController | null>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    return () => {
+      markingRun.current?.abort();
+      markingRun.current = null;
+      setMarking(null);
+    };
+  }, [open]);
+  const downloadWatermarked = React.useCallback(async () => {
+    if (!file || markingRun.current) return;
+    const run = new AbortController();
+    markingRun.current = run;
+    setMarking({ key, busy: true });
+    try {
+      const copy = await (resolveWatermarkedCopy
+        ? resolveWatermarkedCopy(file, run.signal)
+        : fetchWatermarkedCopy(watermarkedRoute!, doFetch, run.signal));
+      if (run.signal.aborted) return;
+      await saveWatermarkedCopy(copy, file.name);
+      const { pages, sheetRows } = copy.incomplete ?? {};
+      const notes = [
+        pages ? tr('fields.filePreview.watermarkedPages', { limit: pages }) : '',
+        sheetRows ? tr('fields.filePreview.watermarkedSheets', { limit: sheetRows }) : '',
+      ].filter(Boolean);
+      if (!run.signal.aborted) setMarking(notes.length > 0 ? { key, notes } : null);
+    } catch (err) {
+      if (run.signal.aborted) return;
+      setMarking({ key, refusal: (err instanceof Error && err.message) || tr('fields.filePreview.watermarkedFailed') });
+    } finally {
+      if (markingRun.current === run) markingRun.current = null;
+    }
+    // Keyed on the file's primitives; `doFetch` is read through the run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, watermarkedRoute, resolveWatermarkedCopy, tr]);
+  const markingNow = marking?.busy === true;
+  const markingSays = marking?.key === key ? marking : null;
+
   const retry = React.useCallback(() => {
     setState({ status: 'loading' });
     setAttempt((n) => n + 1);
@@ -979,7 +1044,11 @@ export function FilePreviewDialog({
   } else if (access === 'checking') {
     body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.loading'), 'loading');
   } else if (access === 'view' && outOfReach) {
-    body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.viewOnlyCannotShow'), 'view-only');
+    body = notice(
+      <Lock className="size-10" aria-hidden="true" />,
+      t(offersWatermarked ? 'fields.filePreview.viewOnlyTryWatermarked' : 'fields.filePreview.viewOnlyCannotShow'),
+      'view-only',
+    );
   } else if (kind === 'unsupported' || doorRefusal === 'unsupported') {
     body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.unsupported'), 'unsupported', downloadButton);
   } else if (tooLargeByDeclaration || state.status === 'tooLarge' || doorRefusal === 'tooLarge') {
@@ -1169,7 +1238,31 @@ export function FilePreviewDialog({
   const next = headerButton(t('fields.filePreview.next'), <ChevronRight className="size-4" aria-hidden="true" />, () => go(1));
   const about = [sizeText(file.size), file.detail].filter(Boolean).join(' · ');
   const downloadIcon =
-    access === 'full' && headerButton(t('fields.filePreview.download'), <Download className="size-4" aria-hidden="true" />, () => void download());
+    access === 'full' &&
+    headerButton(
+      t(offersWatermarked ? 'fields.filePreview.downloadOriginal' : 'fields.filePreview.download'),
+      <Download className="size-4" aria-hidden="true" />,
+      () => void download(),
+    );
+  // The only download of a person who may not have the original says its name on
+  // a computer; beside the original's it is an icon, as everywhere on a phone.
+  const watermarkedLabel = t(markingNow ? 'fields.filePreview.watermarking' : 'fields.filePreview.downloadWatermarked');
+  const WatermarkedMark = markingNow ? Loader2 : access === 'full' ? Droplet : Download;
+  const watermarkedButton = offersWatermarked && (
+    <Button
+      type="button"
+      variant="ghost"
+      className={isMobile || (access === 'full' && !markingNow) ? cn(iconButton, 'px-0') : 'h-8 shrink-0 gap-1.5 px-2 text-xs'}
+      onClick={() => void downloadWatermarked()}
+      aria-label={watermarkedLabel}
+      title={watermarkedLabel}
+      disabled={markingNow}
+      data-preview-watermarked=""
+    >
+      <WatermarkedMark className={cn('size-4', markingNow && 'animate-spin')} aria-hidden="true" />
+      {!isMobile && (access !== 'full' || markingNow) && <span>{watermarkedLabel}</span>}
+    </Button>
+  );
   const offersNewTab = !page && (access === 'full' || !!ownPage);
   const showsPdf = kind === 'pdf' || kind === 'office';
   // React events bubble out of a portal along the React TREE: a click in the
@@ -1236,6 +1329,7 @@ export function FilePreviewDialog({
           )}
           {!isMobile && panelToggle}
           {!isMobile && downloadIcon}
+          {!isMobile && watermarkedButton}
           {!isMobile &&
             access === 'full' &&
             showsPdf &&
@@ -1256,12 +1350,35 @@ export function FilePreviewDialog({
         )}
         <div className="flex min-h-0 flex-1">
           <div
-            className="flex min-w-0 flex-1 flex-col bg-muted"
+            className="relative flex min-w-0 flex-1 flex-col bg-muted"
             // No print and no "save as" for a person who may not download: the
             // print stylesheet takes a marked element off paper.
             {...(access === 'view' ? { 'data-print-hide': '', onContextMenu: (e: React.MouseEvent) => e.preventDefault() } : {})}
           >
             {fileNotice}
+            {markingSays && (markingSays.refusal || markingSays.notes) && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
+                <div
+                  role={markingSays.refusal ? 'alert' : 'status'}
+                  className={cn(
+                    'pointer-events-auto flex max-w-xl items-start gap-2 rounded-lg border bg-background py-2 pe-1.5 ps-3 text-sm shadow-lg',
+                    markingSays.refusal && 'border-destructive/40 text-destructive',
+                  )}
+                  data-preview-watermarked-says={markingSays.refusal ? 'refusal' : 'incomplete'}
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p className="min-w-0 flex-1">{markingSays.refusal ?? markingSays.notes!.join(' ')}</p>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-sm p-0.5 opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t('fields.filePreview.dismiss')}
+                    onClick={() => setMarking(null)}
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="min-h-0 flex-1">{body}</div>
           </div>
           {panel?.open && (
@@ -1286,6 +1403,7 @@ export function FilePreviewDialog({
             {count > 1 && counter}
             {panelToggle}
             {downloadIcon}
+            {watermarkedButton}
             {count > 1 && next}
           </div>
         )}

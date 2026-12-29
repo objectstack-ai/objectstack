@@ -135,14 +135,14 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
  * the metadata reads answer, which a cached read sends back as `If-None-Match`
  * and a save can pin as `If-Match` — without it here cross-origin JS reads it
  * as `null` (#28970). `Idempotent-Replayed` marks the answer to a batch that
- * was stored before (#44544).
+ * was stored before (#44544). `Content-Disposition` names a watermarked copy and
+ * `x-objectstack-incomplete-copy` says what it leaves out (#46319).
  */
 export const DEFAULT_CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
     'set-auth-token',
     'x-objectstack-dropped-fields',
     'ETag',
     'idempotent-replayed',
-    // A watermarked copy (objectstack#46319): its file name, and what it leaves out.
     'Content-Disposition',
     'x-objectstack-incomplete-copy',
 ]);

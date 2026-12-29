@@ -51,6 +51,8 @@ const NO_PROVIDER_PERMISSIONS: PermissionsWithHelpers = Object.freeze({
   hasSeveralCompanies: undefined,
   // [objectstack#46121] No provider → no answer about downloads.
   fileDownloadsRestricted: undefined,
+  // [objectstack#46319] No provider → no answer about watermarked copies.
+  watermarkedCopiesOffered: undefined,
   isLoaded: false,
   can: () => true,
   cannot: () => false,
