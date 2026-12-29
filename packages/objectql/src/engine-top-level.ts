@@ -3602,9 +3602,10 @@ async function computeStoredExpressions(
   stored?: ReadonlyArray<Record<string, unknown> | null | undefined>,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
+  const copyOf = (row: Record<string, unknown>) => materializeDeclaredFields({ ...row }, serving.blanks);
+  const scratch = images.map(copyOf);
   const labels = serving.optionLabelsFor?.(plan);
-  await computeRounded(plan, scratch, stored, await serving.currencyDigitsFor(plan, scratch), async (rows, rounding, again) => applyFormulaPlan(
+  await computeRounded(plan, scratch, stored, copyOf, await serving.currencyDigitsFor(plan, scratch), async (rows, rounding, again) => applyFormulaPlan(
     plan, rows, execCtx, await serving.permissionsFor(plan, rows), again ? undefined : serving.onFault,
     await serving.relatedFor?.(plan, rows, images), labels, await serving.workCalendarsFor?.(plan, rows), rounding,
   ));

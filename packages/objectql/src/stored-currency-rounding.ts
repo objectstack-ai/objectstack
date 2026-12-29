@@ -22,7 +22,8 @@
  * A parent the writer's read door does not return is not a parent with no
  * code: its amount keeps the value the row stores while the write moves none of
  * its inputs ({@link computeRounded}), and a write that moves one is refused by
- * the currency guard, which reads the parent through the same serving.
+ * the currency guard, which reads the parent through the serving of the passes
+ * after the hooks.
  */
 
 import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/data';
@@ -126,7 +127,9 @@ export function roundingOf(digits: CurrencyDigits | undefined): AmountRounding {
 /**
  * Compute `plan` over `rows` in place through `apply`, each amount rounded.
  *
- * `stored[k]` is the stored row `rows[k]` updates, absent on an insert. An
+ * `stored[k]` is the stored row `rows[k]` updates by id, absent on an insert and
+ * on an update by condition; `copyOf` copies it in the shape of `rows`, a column
+ * it lacks read as `null` where theirs is. An
  * amount whose parent the writer may not read keeps the value it stores there
  * when the update computes what the stored row computes, so an edit of another
  * field neither stores a long value nor touches the amount. That answer takes
@@ -136,20 +139,21 @@ export async function computeRounded(
   plan: ReadonlyArray<CurrencyPlanEntry>,
   rows: Array<Record<string, unknown>>,
   stored: ReadonlyArray<Readonly<Record<string, unknown>> | null | undefined> | undefined,
+  copyOf: (row: Record<string, unknown>) => Record<string, unknown>,
   digits: CurrencyDigits | undefined,
   apply: (rows: Array<Record<string, unknown>>, rounding: AmountRounding, again: boolean) => Promise<void>,
 ): Promise<void> {
   const round = roundingOf(digits);
-  const asked = rows.map((row) => ({ ...row }));
+  const asked = stored ? rows.map((row) => ({ ...row })) : [];
   let unread = false;
   await apply(rows, (entry, record, value) => {
     if (digits?.(entry, record) === PARENT_CODE_UNREAD) unread = true;
     return round(entry, record, value);
   }, false);
   if (!unread || !stored) return;
-  // What each amount computes on the stored row, every other one read as it is stored.
+  // What each amount computes on the stored row, the other amounts read as they are stored.
   const at = new Map<Record<string, unknown>, number>();
-  const before = rows.map((_, k) => ({ ...stored[k] }));
+  const before = rows.map((_, k) => copyOf({ ...stored[k] }));
   before.forEach((row, k) => at.set(row, k));
   const computed = before.map(() => new Map<string, unknown>());
   await apply(before, (entry, record, value) => {

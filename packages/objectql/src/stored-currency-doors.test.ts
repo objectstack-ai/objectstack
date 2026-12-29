@@ -17,9 +17,10 @@ const LINE = {
     title: { type: 'text' },
     invoice: { type: 'master_detail', reference: 'sd_invoice' },
     qty: { type: 'number' },
+    taxed: { type: 'boolean' },
     // Declared before the amount it reads.
     twice: { type: 'number', expression: 'record.amount * 2.0' },
-    amount: { type: 'currency', expression: 'record.qty * 1.05', currencyConfig: { currencyMode: 'record', currencyField: 'invoice.code' } },
+    amount: { type: 'currency', expression: 'record.qty * (record.taxed == true ? 1.1 : 1.05)', currencyConfig: { currencyMode: 'record', currencyField: 'invoice.code' } },
   },
 };
 const PLAIN = {
@@ -82,6 +83,8 @@ describe('a stored computed amount and what a write may read (#46822)', () => {
 
   it('an edit of another field by a writer who may not read the parent leaves the amount, and what reads it, as stored', async () => {
     expect(stored()).toEqual({ title: 'a', amount: 1.1, twice: 2.2, qty: 1.05 });
+    // The driver returns the row without `taxed`, which nobody wrote.
+    expect('taxed' in t.storeFor('sd_line').get('l1')).toBe(false);
     await t.engine.update('sd_line', { id: 'l1', title: 'b' }, BOB as any);
     expect(stored()).toEqual({ title: 'b', amount: 1.1, twice: 2.2, qty: 1.05 });
   });

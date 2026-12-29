@@ -572,7 +572,7 @@ function storedValue(
   columnCurrencies?: ColumnCurrencies,
 ): number {
   if (c.type !== 'currency') return c.scale == null ? value : Number(value.toFixed(c.scale));
-  const code = currencyOfColumn(c, tenantCurrency, columnCurrencies) ?? '';
+  const code = (currencyOfColumn(c, tenantCurrency, columnCurrencies) ?? '').trim();
   const exact = toScaledDecimal(value);
   if (!exact || !Object.prototype.hasOwnProperty.call(CURRENCY_FRACTION_DIGITS, code)) return value;
   return Number(formatScaledDecimal(divideToPlaces(exact, { digits: 1n, scale: 0 }, CURRENCY_FRACTION_DIGITS[code]!)));
