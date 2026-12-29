@@ -5,7 +5,7 @@
 //
 // The keys are secrets on GitHub, which only its Actions can read. `ask` runs on the machine with the
 // film: it sends the list of links it needs as one `repository_dispatch`, which GitHub accepts only from an account
-// that can write to this repository. `.github/workflows/film-storage.yml` starts this file on the runner, which
+// that can write to this repository. `.github/workflows/video-library.yml` starts this file on the runner, which
 // signs them. The film itself never passes through GitHub: the machine sends it straight to the storage.
 //
 // This repository is public, and so are its run logs. The answer is therefore sealed to a key pair made for this
@@ -25,7 +25,7 @@ import { Refusal } from './refusal.mjs';
 import { KEYS, PRODUCTS, WEEK, sign } from './storage-sign.mjs';
 
 const REPO = 'objectstack-ai/objectstack';
-const EVENT = 'film-storage';
+const EVENT = 'video-library';
 const HOUR = 3600;
 const MOST_LINKS = 500; // in one request: their signatures fit the ten notices that a step may print
 const MOST_BYTES = 48_000; // of one request: GitHub refuses a payload over 64 KB
@@ -63,7 +63,7 @@ function answer(env) {
     if (why) throw new Refusal(2, `request ${at + 1} ${why}`);
   });
   const missing = KEYS.filter((name) => !env[name]);
-  if (missing.length) throw new Refusal(2, `GitHub has no secret named ${missing.map((name) => `FILM_LIBRARY_${name}`).join(', ')}`);
+  if (missing.length) throw new Refusal(2, `GitHub has no secret named ${missing.map((name) => `VIDEO_LIBRARY_${name}`).join(', ')}`);
   // Only the signature is new to the other side: it builds the rest of each link from its own request.
   const now = new Date();
   const signatures = requests.map((request) => Buffer.from(sign({ ...request, env, now }).slice(-64), 'hex').toString('base64url'));
@@ -98,7 +98,7 @@ function askOnce(requests) {
   while (run?.status !== 'completed') {
     if (Date.now() > until) throw new Refusal(6, `GitHub did not sign the links within ${PATIENCE / 60_000} minutes: ${run?.html_url ?? `no run named ${EVENT} ${id}`}`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
-    run = github(`repos/${REPO}/actions/workflows/film-storage.yml/runs?event=repository_dispatch&per_page=50`).workflow_runs.find((one) => one.display_title === `${EVENT} ${id}`);
+    run = github(`repos/${REPO}/actions/workflows/video-library.yml/runs?event=repository_dispatch&per_page=50`).workflow_runs.find((one) => one.display_title === `${EVENT} ${id}`);
   }
   const notes = annotations(run);
   if (run.conclusion !== 'success') throw new Refusal(6, `GitHub did not sign the links: ${notes.find((note) => note.title === EVENT)?.message ?? run.conclusion} (${run.html_url})`);

@@ -1,4 +1,4 @@
-# Signed links to the private film library, for a machine that holds no storage key.
+# Signed links to the private video library, for a machine that holds no storage key.
 #
 # docs/screenshots/product-demo/upload.mjs asks for them on a machine without the keys, and
 # docs/screenshots/product-demo/storage-relay.mjs answers here. That file's header says what is signed, what is
@@ -8,16 +8,16 @@
 # ⛔ The request never rides a step's `env:` or a `run:` line: this repository is public, and so are its logs. The
 # script reads it from the event file. The run name reads the request id alone, by which the asker finds its run.
 #
-# The three secrets are the maintainer's. They belong in the environment `film-storage`, whose deployment branches are
+# The three secrets are the maintainer's. They belong in the environment `video-library`, whose deployment branches are
 # limited to `main`: that rule keeps a branch's own copy of a workflow away from them. Secrets of the repository with
 # the same names work too, without that protection. The best key reaches the library's bucket and no other.
-name: Film Storage
+name: Video Library
 
-run-name: 'film-storage ${{ github.event.client_payload.request_id }}'
+run-name: 'video-library ${{ github.event.client_payload.request_id }}'
 
 on:
   repository_dispatch:
-    types: [film-storage]
+    types: [video-library]
 
 permissions: {}
 
@@ -27,10 +27,10 @@ env:
 
 jobs:
   sign:
-    name: Sign film storage links
+    name: Sign video library links
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: film-storage
+    environment: video-library
     permissions:
       contents: read
     steps:
@@ -46,7 +46,7 @@ jobs:
 
       - name: Sign the links and seal the answer
         env:
-          R2_ACCOUNT_ID: ${{ secrets.FILM_LIBRARY_R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.FILM_LIBRARY_R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.FILM_LIBRARY_R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.VIDEO_LIBRARY_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.VIDEO_LIBRARY_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.VIDEO_LIBRARY_R2_SECRET_ACCESS_KEY }}
         run: node docs/screenshots/product-demo/storage-relay.mjs
