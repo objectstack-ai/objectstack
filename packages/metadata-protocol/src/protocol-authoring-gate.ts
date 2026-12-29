@@ -883,6 +883,13 @@ export async function judgeRuntimeAuthoringRules(
         typeof this.engine.judgeFilter === 'function'
             ? (objectName, where, options) => this.engine.judgeFilter(objectName, where, options)
             : undefined;
+    // [#45489] The same engine's answer to why it does not compute a roll-up,
+    // probed the same way: an object save that hides a column a roll-up reads
+    // is stored, and its answer names the roll-up.
+    const summaryJudge: ObjectStackProtocolImplementation['engine']['summaryReadRefusal'] =
+        typeof this.engine.summaryReadRefusal === 'function'
+            ? (parent, field, operations, declared) => this.engine.summaryReadRefusal!(parent, field, operations, declared)
+            : undefined;
 
     // [#46713] …and those fields, a host fact of the same kind: the registry
     // folds this write's drafted layers among the ones it holds. Asked on the
@@ -1059,6 +1066,7 @@ export async function judgeRuntimeAuthoringRules(
         ...(servedApps !== undefined ? { servedApps } : {}),
         ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
+        ...(summaryJudge !== undefined ? { summaryReadRefusal: summaryJudge } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
         // advisory — a separate input from the requested one above, on

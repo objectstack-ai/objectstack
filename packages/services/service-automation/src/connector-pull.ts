@@ -141,6 +141,7 @@ import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type Syn
 import { addBatch, emptySummary, fieldOf, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
     SYNC_RUN_OBJECT,
+    pullDegradedReason,
     type SyncRunCounts,
     type SyncRunDescription,
     type SyncRunLedger,
@@ -371,6 +372,10 @@ export interface ConnectorSourcePullOutcome {
     drift: SyncDriftNote;
     /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
     openRefused?: { rows: number; atLeast: boolean };
+    /** [ADR-0153 D7] Why the run ended `degraded`; absent when it ended `completed`. */
+    degradedReason?: string;
+    /** [ADR-0153 D7] The pull's `sys_sync_run` row; absent when no ledger keeps one. */
+    syncRunId?: string;
 }
 
 /** `connectorSource` as a stored mapping carries it (raw; the spec shape is `MappingSchema.connectorSource`). */
@@ -569,7 +574,10 @@ async function pullHeld(
     // pull reads to its end without refusing it.
     const left = run.refused.left;
     if (left) result.openRefused = left;
-    const status = Number(result.summary?.errors ?? 0) > 0 || left || run.markerMissingAt !== undefined ? 'degraded' : 'completed';
+    const degradedReason = pullDegradedReason({ pulled: result.pulled, summary: result.summary, left, markerMissingAt: run.markerMissingAt });
+    if (degradedReason !== undefined) result.degradedReason = degradedReason;
+    if (run.id) result.syncRunId = run.id;
+    const status = degradedReason !== undefined ? 'degraded' : 'completed';
     const counts = countsOf(result);
     const deletes = result.deletes;
     if (deps.runs && run.id) {
@@ -582,6 +590,7 @@ async function pullHeld(
                 ...(deletes?.skippedNullWatermark !== undefined ? { skippedNullWatermark: deletes.skippedNullWatermark } : {}),
                 refusedRows: run.refused.own,
                 openRefusedCount: run.refused.openCount,
+                ...(degradedReason !== undefined ? { degradedReason } : {}),
             });
         } catch (closeErr) {
             // The rows and the committed position are right; only the record of
