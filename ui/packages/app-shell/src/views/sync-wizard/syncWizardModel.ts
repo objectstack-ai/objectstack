@@ -118,7 +118,7 @@ function asciiName(remote: string): string {
 /**
  * The name a column would have if the draft did not save it as `id`, the field of a table's key (objectstack#46593): the
  * synced object is keyed by the platform, so there the column is `order_no` again. The server names every other column of
- * the table, so this is its rule, which the console cannot load; `syncWizardModel.test.ts` compares the two. `''` where
+ * the table, so this is its rule, which the console cannot load; a test on each side pins the same names. `''` where
  * nothing can be spelled.
  */
 function ownName(remote: string): string {

@@ -9,9 +9,10 @@
 /**
  * A New form asks for the `id` of an external object that declares it required,
  * and sends it (objectstack#46593). The key of a table that is not ours can be
- * an order number, which nobody but the person knows. Every other form shows
- * and sends no id, as before: an edit, an object of the platform's own, and an
- * external object that does not require one.
+ * an order number, which nobody but the person knows. Every other generated
+ * form shows and sends no id, as before: an edit, an object of the platform's
+ * own, and an external object that does not require one. An edit whose own
+ * sections list the id shows it locked.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
@@ -103,6 +104,27 @@ describe.each(FORMS)('%s, on a create', (_, Form) => {
     await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
     expect(ds.update.mock.calls[0]!.slice(1, 3)).toEqual(['A-1', { title: 'second' }]);
   });
+
+  const SECTIONS = { sections: [{ label: 'Main', fields: ['id', 'title'] }] };
+
+  it('sections that list it: a create asks for it, an edit shows it locked', async () => {
+    const made = await open(Form, ORDERS, SECTIONS);
+    expect(input('id')!.disabled).toBe(false);
+    await type('id', 'A-7');
+    await type('title', 'made here');
+    await submit();
+    await waitFor(() => expect(made.create).toHaveBeenCalledTimes(1));
+    expect(made.create.mock.calls[0]![1]).toEqual({ id: 'A-7', title: 'made here' });
+    cleanup();
+
+    const ds = await open(Form, ORDERS, { ...SECTIONS, mode: 'edit', recordId: 'A-1' });
+    await waitFor(() => expect(input('id')!.value).toBe('A-1'));
+    expect(input('id')!.disabled).toBe(true);
+    await type('title', 'second');
+    await submit();
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    expect(ds.update.mock.calls[0]!.slice(1, 3)).toEqual(['A-1', { title: 'second' }]);
+  });
 });
 
 describe('what a create sends', () => {
@@ -125,6 +147,11 @@ describe('what a create sends', () => {
 
   it('the id beside fields a form defines itself', () => {
     expect(save({ id: 'A-7', note: 'b' }, { form: { customFields: [{ name: 'note', type: 'input' }] } })).toEqual({ id: 'A-7', note: 'b' });
+  });
+
+  it('and a readonly id is asked of nobody', () => {
+    expect(createAsksForId(ORDERS)).toBe(true);
+    expect(createAsksForId(withId({ ...ORDERS.fields.id, readonly: true }))).toBe(false);
   });
 
   it('and an object that cannot be read asks for none', () => {

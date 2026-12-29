@@ -13,9 +13,6 @@ import { injectedSystemColumnDefs, MappingSchema, ObjectSchema } from '@objectst
 import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '@objectstack/spec/system';
 import { loadHanRomanizer } from '@object-ui/react';
 
-// The server's rule, read from its source: the console has no dependency on this server package.
-import { remoteColumnNames, toFieldName } from '../../../../../../packages/services/service-datasource/src/remote-names';
-
 import {
   canSync,
   deletedChoices,
@@ -400,12 +397,16 @@ describe('the items for the tables the dogfood run pulls', () => {
     expect(made.map((m) => m.item)).toEqual(items);
   });
 
+  // The server's own answers. `service-datasource` pins the same pairs on its side (`key-own-name-46593.test.ts`), so a
+  // change of either rule turns a test red: change both rules and both lists together.
   it.each([
-    'order_no', 'OrderNo', 'ORDER_NO', 'customerID', 'ERPCode', 'Order No', 'order-no', '1st_no', '2024 No', '_key', '_Key', 'order__no', 'Order__No', 'no_',
-    `k${'_long'.repeat(16)}`, `K${'Long'.repeat(20)}`, 'Größe', '订单编号', '订单No', '1号订单', 'ＫＥＹ', '订单编号'.repeat(12),
-  ])('the key %s gets back the name the server gives that column where it is no key', async (remote) => {
+    ['order_no', 'order_no'], ['OrderNo', 'order_no'], ['ORDER_NO', 'order_no'], ['customerID', 'customer_id'], ['ERPCode', 'erp_code'],
+    ['Order No', 'order_no'], ['order-no', 'order_no'], ['1st_no', '_1st_no'], ['2024 No', '_2024_no'], ['_key', '_key'], ['_Key', 'key'],
+    ['order__no', 'order__no'], ['Order__No', 'order_no'], ['no_', 'no_'], [`k${'_long'.repeat(16)}`, `k${'_long'.repeat(16)}`],
+    [`K${'Long'.repeat(20)}`, `k${'_long'.repeat(20)}`], ['Größe', 'gr_e'], ['订单编号', 'dingdan_bianhao'], ['订单No', 'dingdan_no'],
+    ['1号订单', 'n_1_hao_dingdan'], ['ＫＥＹ', 'key'], ['订单编号'.repeat(12), Array(4).fill('dingdan_bianhao').join('_')],
+  ])('the key %s gets back the name the server gives that column where it is no key', async (remote, name) => {
     await loadHanRomanizer();
-    const server = (await remoteColumnNames([remote])).get(remote)?.name ?? toFieldName(remote);
-    expect(proposeSource(columnsOf({ id: { type: 'text' } }, { [remote]: 'id' }), ['id']).fields[0].field).toBe(server);
+    expect(proposeSource(columnsOf({ id: { type: 'text' } }, { [remote]: 'id' }), ['id']).fields[0].field).toBe(name);
   });
 });

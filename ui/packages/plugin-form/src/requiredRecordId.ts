@@ -13,9 +13,11 @@
  * one (`SERVER_OWNED_FIELD_NAMES`). An external object maps the key of somebody
  * else's table, and that key can be a value only the person knows, such as an
  * order number. Such an object declares its `id` required, and then a CREATE
- * form asks for it. An edit never does: there the id addresses the record.
+ * form asks for it. An edit cannot change it: there the id addresses the
+ * record. A form that lays out its own sections shows what they list, so an
+ * edit draws a listed `id` locked ({@link editKeepsId}).
  *
- * Both halves of the form ask {@link createAsksForId}, so what is drawn and what
+ * Both halves of a create ask {@link createAsksForId}, so what is drawn and what
  * is sent cannot disagree: `filterSystemFields` and {@link withRequiredRecordId}.
  */
 
@@ -28,6 +30,11 @@ const RECORD_ID = 'id';
 export function createAsksForId(objectSchema: unknown): boolean {
   const def = (objectSchema as { fields?: Record<string, { required?: unknown } | undefined> } | null | undefined)?.fields?.[RECORD_ID];
   return def?.required === true && !fieldStaticallyReadOnlyByHand(def as never) && !platformProvisionsStorage(objectSchema);
+}
+
+/** Is this field the key of an external record that is being edited? No update sends it, so nobody may type in it. */
+export function editKeepsId(fieldName: string, mode: string | undefined, objectSchema: unknown): boolean {
+  return fieldName === RECORD_ID && mode === 'edit' && !platformProvisionsStorage(objectSchema);
 }
 
 /**

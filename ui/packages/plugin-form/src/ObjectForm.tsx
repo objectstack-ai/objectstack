@@ -65,6 +65,7 @@ import {
   type LoadedRecordSnapshot,
 } from './sanitize';
 import { formWritePayload } from './writePayload';
+import { editKeepsId } from './requiredRecordId';
 import { applyFieldPermissions, closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { RecordFieldAccessForForm } from './recordFieldAccess';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
@@ -1023,7 +1024,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           // `_draftOnly`: a field only the draft declares, under the console's
           // draft preview — drawn, never fillable (see `fromObjectSchema`).
           // `uiReadonly` is the hand lock: drawn, never filled by a person.
-          disabled: schema.readOnly || schema.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true,
+          disabled: schema.readOnly || schema.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true
+            || editKeepsId(name, schema.mode, objectSchema),
           placeholder: field.placeholder,
           // The help line under the control: the spec's `inlineHelpText`,
           // else `description`, through the one read `fromObjectSchema`
