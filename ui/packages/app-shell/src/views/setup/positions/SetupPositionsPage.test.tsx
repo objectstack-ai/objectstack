@@ -1873,3 +1873,71 @@ describe('giving a position a set whose holder counts as an administrator', () =
     expect(within(form).getByTestId('position-form-submit')).toBeEnabled();
   });
 });
+
+/**
+ * objectstack#46683 — a set whose organization adjustment cannot be applied
+ * grants nothing (ADR-0168 D4.7), and the server still lists it among the sets
+ * the position grants. Its card says so and links to the set's page; every
+ * card's summary reads the set as it is in force.
+ */
+describe('[#46683] a permission set its adjustment closed, on the position that uses it', () => {
+  const adjusted = (over: Record<string, unknown>) =>
+    SETS.map((s) => (s.name === 'crm_sales_user' ? { ...s, _adjustment: { adjusted: true, packageId: CUSTOM, cells: [], ...over } } : s));
+  const POSITION: ServedPosition = {
+    name: 'sales_lead',
+    label: '销售主管',
+    _packageId: CRM,
+    _holderCount: 2,
+    permissionSets: ['crm_sales_user', 'crm_export'],
+    _grantedPermissionSets: ['crm_sales_user', 'crm_export'].map((name) => ({ name, via: 'definition' })),
+  };
+  const card = (set: string) => screen.getAllByTestId('position-set-card').find((el) => el.getAttribute('data-set') === set)!;
+  const summary = (set: string) => within(card(set)).getByTestId('position-set-summary').textContent;
+  beforeEach(() => {
+    catalog.positions = [...POSITIONS, POSITION];
+  });
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+
+    it(`says the set grants nothing and links to its page; CONTROL — the set in force beside it is not marked (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = adjusted({ status: 'unreadable', reason: 'objects.crm_account: no such object', composed: { objects: {} } });
+      await mount('/sales_lead/sets');
+
+      const closed = card('crm_sales_user');
+      expect(closed).toHaveAttribute('data-in-force', 'false');
+      expect(within(closed).getByTestId('position-set-closed')).toHaveTextContent(copy['sets.state.closed']);
+      expect(within(closed).getByTestId('position-set-closed-open')).toHaveAttribute(
+        'href',
+        BASE.replace(/position$/, 'permission/crm_sales_user'),
+      );
+      // Not the "switched off" sentence: the set is on, its adjustment is what closed it.
+      expect(within(closed).queryByTestId('position-set-not-in-force')).toBeNull();
+      expect(summary('crm_sales_user')).toBe(copy['sets.summaryNone']);
+      // No grant to unfold; the set can still be removed or repaired.
+      expect(within(closed).queryByTestId('position-set-view')).toBeNull();
+
+      expect(card('crm_export')).not.toHaveAttribute('data-in-force');
+      expect(within(card('crm_export')).queryByTestId('position-set-closed')).toBeNull();
+      expect(within(card('crm_export')).getByTestId('position-set-view')).toBeInTheDocument();
+    });
+  }
+
+  it('a caller who may only read sees the same mark and link', async () => {
+    held.canWrite = false;
+    catalog.sets = adjusted({ status: 'unreadable', composed: { objects: {} } });
+    await mount('/sales_lead/sets');
+    expect(within(card('crm_sales_user')).getByTestId('position-set-closed-open')).toBeInTheDocument();
+  });
+
+  it('an adjustment that applies is not marked, and the summary is what the set grants now, not the app\'s original', async () => {
+    catalog.sets = adjusted({ status: 'adjusted', composed: { objects: { crm_account: { allowRead: true, allowEdit: true } } } });
+    await mount('/sales_lead/sets');
+    expect(screen.queryByTestId('position-set-closed')).toBeNull();
+    expect(card('crm_sales_user')).not.toHaveAttribute('data-in-force');
+    expect(summary('crm_sales_user')).toBe(
+      'crm_account' + ZH['ops.colon'] + ZH['ops.read'] + ZH['ops.sep'] + ZH['ops.edit'],
+    );
+  });
+});

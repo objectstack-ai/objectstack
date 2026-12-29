@@ -131,6 +131,8 @@ const de = {
           declared: "Im Code des Projekts deklariert",
           accepted: "Von einer App für alle vorgeschlagen, angenommen",
           notInForce: "Nicht wirksam: Inhaber erhalten ihn derzeit nicht, weil der Berechtigungssatz oder diese Position ausgeschaltet ist",
+          closed: "Nicht wirksam: Die Anpassung dieses Satzes durch Ihre Organisation kann nicht angewendet werden. Bis sie gelöscht oder repariert ist, gewährt der Satz nichts.",
+          closedOpen: "Diesen Berechtigungssatz öffnen",
           added: "Von Ihrer Organisation hinzugefügt",
           supplemental: "Nur von dieser Position verwendet · von Ihrer Organisation hinzugefügt",
         },

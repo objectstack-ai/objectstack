@@ -133,6 +133,8 @@ const fr = {
           declared: "Déclaré dans le code du projet",
           accepted: "Suggéré par une application pour tous, accepté",
           notInForce: "Sans effet : les titulaires ne le reçoivent pas actuellement, car l’ensemble ou ce poste est désactivé",
+          closed: "Sans effet : l’ajustement de cet ensemble par votre organisation ne peut pas être appliqué ; l’ensemble n’accorde donc rien tant que l’ajustement n’est pas supprimé ou réparé.",
+          closedOpen: "Ouvrir cet ensemble d’autorisations",
           added: "Ajouté par votre organisation",
           supplemental: "Utilisé uniquement par ce poste · ajouté par votre organisation",
         },
