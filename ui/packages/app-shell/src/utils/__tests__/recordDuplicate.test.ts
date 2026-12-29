@@ -179,6 +179,40 @@ describe('buildRecordDuplicate', () => {
     expect(values).toHaveProperty('name');
   });
 
+  // objectstack#46271: the form does not list the option, and a copy without it shares with more people.
+  it('carries the option of a sharing rule that keeps it within the record\'s company, and only when it is on', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'position' }] },
+      within_record_company: { type: 'boolean', hidden: true, defaultValue: false },
+      other_switch: { type: 'boolean', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'position', within_record_company: true, other_switch: true };
+    const rule = { object: { name: 'sys_sharing_rule', fields }, source };
+    expect(build(rule).values).toEqual({ label: 'Deals', recipient_type: 'position', within_record_company: true });
+    expect(build({ ...rule, source: { ...source, within_record_company: false } }).values)
+      .toEqual({ label: 'Deals', recipient_type: 'position' });
+    // Any other object keeps the rule: what the form does not list is not copied.
+    expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
+  });
+
+  // The same loss on a webhook: a copy without its company sends the changes of every record.
+  it('carries the company a webhook is limited to, whether or not the form lists it', () => {
+    // `packages/plugins/plugin-webhooks/src/sys-webhook.object.ts` serves it hidden; the Console shows it from the second company on.
+    const shown = (hidden: boolean): DuplicableObject => ({
+      name: 'sys_webhook',
+      fields: { label: { type: 'text' }, record_company_id: { type: 'lookup', reference: 'sys_business_unit', hidden } },
+    });
+    const source = { id: 'w1', label: 'Orders', record_company_id: 'bu_east' };
+    for (const hidden of [true, false]) {
+      expect(build({ object: shown(hidden), source }).values).toMatchObject({ label: 'Orders', record_company_id: 'bu_east' });
+      // A read that expands the lookup, and a webhook for every company.
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: { id: 'bu_east', name: 'East' } } }).values)
+        .toHaveProperty('record_company_id', 'bu_east');
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: null } }).values).not.toHaveProperty('record_company_id');
+    }
+  });
+
   it('reads fields served as an array', () => {
     const fields = Object.entries(ORDER.fields as Record<string, object>).map(([name, def]) => ({ name, ...def }));
     expect(build({ object: { ...ORDER, fields } })).toEqual(build());
