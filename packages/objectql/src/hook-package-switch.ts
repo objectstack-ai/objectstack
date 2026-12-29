@@ -20,11 +20,11 @@
  * package holds always runs, and so does one a plugin registers in code: that
  * one never passes the binder.
  *
- * [#39769] The engine asks about its hooks ahead of the dispatch too: whether a
- * bulk write needs its rows and its ceiling, whether a read may be planned
- * around `afterFind`, whether a hook may fill a blank. {@link isWithheldNow} is
- * the dispatch's own answer, for them: a hook counted there and withheld here
- * would refuse something after all.
+ * [#39769] The engine asks about its hooks ahead of the dispatch too.
+ * {@link isWithheldNow} is the dispatch's own answer, for `hasHooksFor` (a bulk
+ * write's rows and ceiling, a read planned around `afterFind`, a restore) and
+ * for the import preview: a hook counted there and withheld here would refuse
+ * something after all. An asker that reads the hook list itself still counts it.
  */
 
 import type { Hook, HookContext } from '@objectstack/spec/data';
@@ -94,7 +94,9 @@ const withheld = new WeakMap<HookHandler, () => boolean>();
  * and the dispatch of the same read or write drops no hook that was to run:
  * switched OFF, the dispatch withholds the hook itself, and the asker did more
  * than it needed; switched ON, the operation began while the package was off, and
- * an enable holds from the next one on ({@link isWholeBulkWrite}).
+ * an enable holds from the next one on ({@link isWholeBulkWrite}). ⛔ After the
+ * dispatch it does not say what ran: a step that checks on the hooks asks on both
+ * sides, as an `increment` does (`engine-update.ts`).
  */
 export function isWithheldNow(entry: Pick<HookEntry, 'handler'>): boolean {
   return withheld.get(entry.handler)?.() === true;

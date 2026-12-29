@@ -173,11 +173,11 @@ describe('the hooks of a switched-off package (#45495)', () => {
 
 /**
  * [#39769] The engine also ASKS about its hooks, to size the work ahead of a
- * dispatch: the per-row ceiling of a bulk write, one row per group, the import
- * preview, the relation semi-join, a restore. Each asks what the dispatch would
- * run, so a hook that is withheld is not counted, and nothing is refused over it.
+ * dispatch. These ask what the dispatch would run, so a withheld hook is not
+ * counted and nothing is refused over it: the per-row ceiling of a bulk write,
+ * one row per group, the import preview, the relation semi-join, a restore.
  */
-describe('what the engine asks before a dispatch does not count the hooks of a switched-off package', () => {
+describe('hasHooksFor and the import preview do not count the hooks of a switched-off package', () => {
   /** One matched row more than the per-row ceiling of a bulk write admits. */
   const MANY = Array.from({ length: ObjectQL.MAX_BULK_PER_ROW_HOOK_ROWS + 1 }, (_, i) => ({ id: `a${i}`, region: 'NA' }));
   const FEW = MANY.slice(0, 2);
@@ -270,4 +270,64 @@ describe('what the engine asks before a dispatch does not count the hooks of a s
       await ask();
       expect(marks).toEqual([`${MODULE}:a0`, `${MODULE}:a1`]);
     });
+});
+
+/**
+ * [#39769] One asker stands AFTER its dispatch: did a `beforeUpdate` hook write
+ * the row an `increment` adds to? The switch may flip while that hook runs, so
+ * the question is asked on both sides. A store with a transaction and the
+ * driver's one statement shows the number that stays; the real databases are in
+ * `packages/rest/src/update-increment-dialects.test.ts`.
+ */
+describe('an increment is refused when a hook moved its row, whenever the package was switched', () => {
+  /** The one stored row, the way a transaction leaves it. */
+  let row: Record<string, any>;
+  const boot = async (moves: (ctx: any) => Promise<unknown>) => {
+    row = { id: 'a1', qty: 10 };
+    engine.registerDriver({
+      name: 'stock', version: '0.0.0', supports: { lockRows: true, atomicIncrement: true },
+      connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true,
+      beginTransaction: async () => ({ undo: { ...row } }), commit: async () => {}, rollback: async (trx: { undo: typeof row }) => { row = trx.undo; },
+      find: async () => [{ ...row }], findOne: async () => ({ ...row }),
+      update: async (_object: string, _id: string, data: object) => ({ ...(row = { ...row, ...data }) }),
+      incrementById: async (_object: string, _id: string, { increment, set }: { increment: { qty: { by: number } }; set: object }) =>
+        ({ ...(row = { ...row, ...set, qty: row.qty + increment.qty.by }) }),
+    } as never, true);
+    await engine.init();
+    engine.registry.registerObject({ name: 'account', fields: { id: { type: 'text', primaryKey: true }, qty: { type: 'number' } } } as never, APP);
+    engine.bindHooks([hook(MODULE, {
+      events: ['beforeUpdate'],
+      handler: (async (ctx: any) => {
+        if (ctx.input.data.qty === 100) return; // the hook's own write below
+        marks.push(MODULE);
+        await moves(ctx);
+      }) as never,
+    } as never)], { packageId: `app:${MODULE}` });
+  };
+  const moveRow = (ctx: any) => ctx.api.object('account').update({ id: 'a1', qty: 100 });
+  const take3 = () => engine.update('account', { id: 'a1' }, { increment: { qty: { by: -3 } } } as never);
+
+  it.each([
+    ['stays on', () => {}, async (ctx: any) => { await moveRow(ctx); }],
+    ['is switched off while its hook runs', () => {}, async (ctx: any) => { await moveRow(ctx); engine.registry.disablePackage(MODULE); }],
+    ['is switched on just before its hook runs', () => {
+      engine.registry.disablePackage(MODULE);
+      const dispatch = engine.triggerHooks.bind(engine);
+      vi.spyOn(engine, 'triggerHooks').mockImplementation(async (...args) => { engine.registry.enablePackage(MODULE); await dispatch(...args); });
+    }, async (ctx: any) => { await moveRow(ctx); }],
+  ])('the package %s: refused, and the stored number stays', async (_when, before, moves) => {
+    await boot(moves);
+    before();
+    await expect(take3()).rejects.toMatchObject({ code: 'ERR_HOOK_MOVED_INCREMENT' });
+    expect(marks, 'the hook ran').toEqual([MODULE]);
+    expect(row.qty).toBe(10);
+  });
+
+  it('a hook that leaves the row alone refuses nothing, and neither does one that is off', async () => {
+    await boot(async () => { engine.registry.disablePackage(MODULE); });
+    await take3();
+    expect([row.qty, marks]).toEqual([7, [MODULE]]);
+    await take3();
+    expect([row.qty, marks], 'off, so not run').toEqual([4, [MODULE]]);
+  });
 });

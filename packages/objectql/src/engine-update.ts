@@ -1137,6 +1137,9 @@ export class UpdateFacet {
                for (const name of Object.keys(readonlyHiddenFromHooks ?? {})) delete computed[name];
                applyStoredExpressionsToPatch(raw, computed, priorRecord);
            }
+           // [#39769] Asked again after the dispatch: a hook that ran may belong to a
+           // package switched off since, or to one that was still off here.
+           const hookedBefore = this.hasHooksFor('beforeUpdate', object);
            // [commit 706ad0fcc] All three `beforeUpdate` dispatch sites inside the hide
            // window share one wrapper, so a hook that faults reaching THROUGH a
            // key this pass withheld names that key instead of surfacing the
@@ -1144,7 +1147,7 @@ export class UpdateFacet {
            // rethrows the original error untouched on every other path.
            await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
              () => this.triggerHooks('beforeUpdate', hookContext));
-           if (increment && guard!.by !== 'compare' && this.hasHooksFor('beforeUpdate', object)) {
+           if (increment && guard!.by !== 'compare' && (hookedBefore || this.hasHooksFor('beforeUpdate', object))) {
              assertSameTransaction(object, lockedIn, this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction);
              assertRowNotMovedByHook(object, increment, lockedRow!, await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck));
            }
