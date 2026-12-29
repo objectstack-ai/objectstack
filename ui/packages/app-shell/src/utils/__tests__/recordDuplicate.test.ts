@@ -18,7 +18,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
+import { applyOwningCompanyOffer, setSeveralCompanies } from '@object-ui/core';
 import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
+import { recordFormFieldNames } from '../recordFormFields';
 // The source's own dynamic imports, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 
@@ -209,6 +211,24 @@ describe('buildRecordDuplicate', () => {
       label: 'Deals', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'business_unit',
     });
     expect(build({ object, source: { ...source, recipient_expand_as: null } }).values).not.toHaveProperty('recipient_expand_as');
+  });
+
+  it('and carries it whether or not the session has a second company, which decides if the form lists it', () => {
+    const object = {
+      name: 'sys_sharing_rule',
+      fields: { label: { type: 'text' }, within_record_company: { type: 'boolean', hidden: true, defaultValue: false } },
+    };
+    const source = { id: 's1', label: 'Deals', within_record_company: true };
+    try {
+      for (const several of [false, true]) {
+        setSeveralCompanies(several);
+        applyOwningCompanyOffer(object);
+        expect(recordFormFieldNames(object.fields, 'create').includes('within_record_company')).toBe(several);
+        expect(build({ object, source }).values).toEqual({ label: 'Deals', within_record_company: true });
+      }
+    } finally {
+      setSeveralCompanies(undefined);
+    }
   });
 
   // The same loss on a webhook: a copy without its company sends the changes of every record.

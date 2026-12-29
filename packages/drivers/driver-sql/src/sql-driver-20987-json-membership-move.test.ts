@@ -29,6 +29,7 @@
 
 import { describe, it, expect, afterAll } from 'vitest';
 import type { Knex } from 'knex';
+import { postgresStoredJsonbSql } from '@objectstack/core';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { SqlDriver, type SqlDriverConfig } from './sql-driver.js';
 import { UNMODELLED_CLIENT_CONFIG } from './unmodelled-knex-client.testkit.js';
@@ -97,7 +98,7 @@ const CELLS: readonly Cell[] = [
     dialect: 'postgres',
     config: { client: 'pg', connection: {} } as SqlDriverConfig,
     from: 'select * from "t" where ',
-    member: '"tags"::jsonb @> ?::jsonb',
+    member: `${postgresStoredJsonbSql('"tags"')} @> ?::jsonb`,
     nullTest: '"tags" is null',
     bound: (candidate) => `[${candidate}]`,
     scalar: { sql: 'select * from "t" where "label" LIKE ? ESCAPE ?', bindings: ['%u1%', '\\'] },

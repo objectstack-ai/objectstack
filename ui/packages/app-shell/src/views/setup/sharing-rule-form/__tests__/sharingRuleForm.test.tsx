@@ -39,10 +39,10 @@ const RULE = {
     recipient_type: { type: 'select', label: 'Recipient Type', required: true, defaultValue: 'business_unit', options: KINDS, widget: 'recipient-kind' },
     recipient_id: {
       type: 'text', label: 'Recipient', required: true, widget: 'recipient-picker',
-      dependsOn: ['recipient_type', 'object_name', 'recipient_expand_as'], description: 'Who receives access.',
+      dependsOn: ['recipient_type', 'object_name', 'recipient_expand_as', 'within_record_company'], description: 'Who receives access.',
     },
     recipient_expand_as: { type: 'text', label: 'Business unit reach', hidden: true },
-    within_record_company: { type: 'boolean', label: 'Within the company', hidden: true, defaultValue: false },
+    within_record_company: { type: 'boolean', label: 'Within the company', hidden: true, defaultValue: false, visibleWhen: "record.recipient_type == 'position'" },
     access_level: {
       type: 'select', label: 'Access Level', required: true, defaultValue: 'read', widget: 'sharing-access-level',
       options: [{ value: 'read', label: 'Read' }, { value: 'edit', label: 'Edit' }],

@@ -42,11 +42,16 @@ function selectValues(field: FieldDef): string[] {
 
 /**
  * The siblings the `recipient-picker` face reads for an object whose
- * `recipient_type` offers `kinds`: the kind itself always, and the shared
- * object's name and the width only when the `field` kind can be stored.
+ * `recipient_type` offers `kinds`: the kind itself always, the shared object's
+ * name and the width only when the `field` kind can be stored, and the rule's
+ * option that narrows a position to the record's company where the object has it (#46271).
  */
-function siblingsTheFaceReads(kinds: readonly string[]): string[] {
-  return ['recipient_type', ...(kinds.includes('field') ? ['object_name', 'recipient_expand_as'] : [])];
+function siblingsTheFaceReads(kinds: readonly string[], fields: Record<string, FieldDef>): string[] {
+  return [
+    'recipient_type',
+    ...(kinds.includes('field') ? ['object_name', 'recipient_expand_as'] : []),
+    ...('within_record_company' in fields ? ['within_record_company'] : []),
+  ];
 }
 
 describe('sys_record_share.recipient_id — drawn through the recipient-picker face (#24701)', () => {
@@ -58,7 +63,7 @@ describe('sys_record_share.recipient_id — drawn through the recipient-picker f
   it('dependsOn names exactly the siblings the face reads for the kinds this object stores', () => {
     const kinds = selectValues(shareFields.recipient_type);
     expect(kinds).not.toContain('field');
-    expect(shareFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds));
+    expect(shareFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds, shareFields));
     for (const sibling of shareFields.recipient_id.dependsOn as string[]) {
       expect(shareFields[sibling], `dependsOn names '${sibling}', a field this object does not declare`).toBeDefined();
     }
@@ -67,7 +72,7 @@ describe('sys_record_share.recipient_id — drawn through the recipient-picker f
   it('control: the same rule gives sys_sharing_rule its object_name and recipient_expand_as siblings, because it stores the field kind', () => {
     const kinds = selectValues(ruleFields.recipient_type);
     expect(kinds).toContain('field');
-    expect(ruleFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds));
+    expect(ruleFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds, ruleFields));
   });
 
   it('the declaration opens no write path: the stored column is unchanged and the data API stays read-only', () => {

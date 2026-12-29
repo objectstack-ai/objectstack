@@ -31,12 +31,12 @@ import {
   coerceToSafeValue,
   type CellRendererProps,
 } from '@object-ui/fields';
-import { EmptyValue, LazyIcon } from '@object-ui/components';
+import { EmptyValue, LazyIcon, cn } from '@object-ui/components';
 import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { useFieldRefLabel, useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
 import { SetupAccessInlineFrame, useSetupAccessWords } from '../setup/positions/setupAccessWords.js';
 import { choiceOfRow, isRecordUnitChoice, type RecordUnitChoice } from '../setup/sharing-rule-form/recipientChoice.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
@@ -92,6 +92,11 @@ export function ObjectRefCellFace({ value, field }: CellRendererProps) {
  * the face draws {@link RecipientNoObjectAccessMark} beside the name
  * (`./recipientObjectAccess.ts` says which rows ask and what counts). Any other
  * answer, or none, draws the face exactly as without it.
+ *
+ * A sharing rule by position that shares each record only within its company
+ * says so after the name ({@link WithinRecordCompanyNote}): the name alone reads
+ * as every holder of the position. Where the two do not fit side by side the
+ * note goes on a line of its own, so it never costs the name.
  */
 export function RecipientCellFace({ value, field, dependentValues }: CellRendererProps) {
   const ref = useRecipientLabel(value, dependentValues);
@@ -105,11 +110,35 @@ export function RecipientCellFace({ value, field, dependentValues }: CellRendere
     : ref.state === 'unresolved'
       ? <Unresolved text={String(safe)} />
       : <TextCellRenderer value={value} field={field} />;
-  if (!denied) return face;
+  const withinCompany = dependentValues?.recipient_type === 'position'
+    && (dependentValues.within_record_company === true || dependentValues.within_record_company === 1);
+  if (!denied && !withinCompany) return face;
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5">
-      <span className="min-w-0 truncate">{face}</span>
-      <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />
+    <span className={cn('inline-flex max-w-full items-center gap-x-1.5', withinCompany && 'flex-wrap')}>
+      <span className="min-w-0 max-w-full truncate">{face}</span>
+      {withinCompany && <WithinRecordCompanyNote />}
+      {denied && <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />}
+    </span>
+  );
+}
+
+const SHARING_RULE_OBJECT = 'sys_sharing_rule';
+const WITHIN_RECORD_COMPANY = 'within_record_company';
+
+/**
+ * What a sharing rule's option adds to its recipient (objectstack#46271), in the
+ * words of the option itself, so the list and the rule's form say the same.
+ * Where those words cannot be read it draws nothing, never the column's name.
+ */
+function WithinRecordCompanyNote() {
+  const ref = useFieldRefLabel(SHARING_RULE_OBJECT, WITHIN_RECORD_COMPANY);
+  const { fieldLabel } = useObjectLabel();
+  if (ref.state === 'pending') return null;
+  const label = fieldLabel(SHARING_RULE_OBJECT, WITHIN_RECORD_COMPANY, ref.state === 'resolved' ? ref.label : '');
+  if (!label) return null;
+  return (
+    <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground" title={label} data-slot="recipient-within-company">
+      {label}
     </span>
   );
 }

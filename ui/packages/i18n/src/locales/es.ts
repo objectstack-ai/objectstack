@@ -3135,7 +3135,7 @@ const es = {
     },
     moveCompany: {
       title: 'Mover a otra empresa',
-      access: 'Cambia la empresa a la que pertenecen los registros. Para quien tiene el alcance de registros «Empresa propia», cuenta desde entonces la nueva empresa. Para los demás no cambia nada.',
+      access: 'Cambia la empresa a la que pertenecen los registros. Donde el acceso está definido como «Empresa propia», cuenta desde entonces la nueva empresa. También para las reglas de compartición y las reglas de fila que se basan en la empresa. El resto del acceso no cambia.',
       selected: '{{count}} registros seleccionados.',
       selected_one: '{{count}} registro seleccionado.',
       selected_many: '{{count}} registros seleccionados.',
