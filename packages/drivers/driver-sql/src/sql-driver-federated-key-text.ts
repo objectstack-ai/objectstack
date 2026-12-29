@@ -126,9 +126,15 @@
  * casts doubt on the reading, as it does on that of an instant. A column that was
  * changed to text on the remote system would be refused for as long as the
  * connection pool lives. So the catalog is asked again before a refusal is made
- * from a reading {@link GUID_READING_TRUSTED_MS} old or older, and the value is
- * refused only if the column still has that type. A caller who repeats a bad value
- * costs one read in that time, however often it is sent.
+ * from a reading {@link GUID_READING_TRUSTED_MS} old or older, whichever reader
+ * made it, and the value is refused only if the column still has that type. A
+ * caller who repeats a bad value costs one read in that time, however often it is
+ * sent.
+ *
+ * That ends the refusal, and nothing else. Until the datasource is reconnected, a
+ * text operator used on the object before the change compares the column as a uuid
+ * (`SqlDriver.mssqlGuidColumnsByObject` is filled once), and a refused write is
+ * traced by the types read before it.
  *
  * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
  * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
@@ -530,7 +536,9 @@ async function tableColumns(
     for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' || kind === 'guid' ? undefined : kind);
     const columns: KeyColumns = { numbers, uuids, guids, bits };
     byTable.set(key, columns);
-    return columns;
+    // [#46598] The instant order and the instant filter make this reading too, so
+    // it can be hours old here: asked once more as a held one, with the age limit.
+    return held === undefined && refuses?.(columns) ? await tableColumns(host, builder, byTable, options, refuses) : columns;
   } catch (err) {
     // A concurrent request may have read the table meanwhile. Its reading stands:
     // answering none would take it from that request before its filter compiles.

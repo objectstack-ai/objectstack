@@ -20,6 +20,7 @@ import { isUniqueViolationError, mapDataError, notNullViolationSite } from '@obj
 import { forObject } from './builder-object.js';
 import { SqlDriver } from './sql-driver.js';
 import { assertExactKeyText, assertExactKeys, assertExactRowKeys, primeKeyColumnTypes, type KeyTextFilterHost } from './sql-driver-federated-key-text.js';
+import { presentedInstantColumns, type InstantOrderHost } from './sql-driver-instant-order.js';
 import { predicateValueRefusal, writeValueRefusal, type ValueRefusalHost } from './sql-driver-value-refusal.js';
 import {
   EXPECT_MSSQL_FEDERATION, LIVE_CELL_TIMEOUT_MS, MSSQL_FEDERATION_CELL, MYSQL_CELL, ORACLE_CELL, PG_CELL, declareDialectCell,
@@ -30,6 +31,7 @@ const UUIDS = 'os46598_uuids';
 const TEXTS = 'os46598_texts';
 const TRIGGERED = 'os46598_triggered';
 const RETYPED = 'os46598_retyped';
+const RETYPED_DATED = 'os46598_retyped_dated';
 const CORNERS = 'os46598_corners';
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const SECRET = 'zq-secret';
@@ -57,7 +59,9 @@ interface Corners {
 }
 
 const WHOLE_STORED = ['', ' ', '+', '-', ' - ', '- ', ' 5 ', '+ 5', '00', '-0', 5.9];
-const WHOLE_REFUSED = ['\t5', '5\n', '\u00a05', '1.5', '1.0', '.', '1e0', '$5', '1,000', '5-', '--5', 'true', 'yes', '5\0'];
+const WHOLE_REFUSED = ['\t5', '5\n', '\u00a05', '1.5', '1.0', '.', '1e0', '$5', '1,000', '5-', '--5', 'true', 'yes', '5\0', '\0', '\u00005'];
+/** A blank to a `float` before its number and to a `money`, and to no date type. */
+const NO_BLANKS = ['\u0085', '\u180e'];
 const MSSQL_CORNERS: readonly Corners[] = [
   { type: 'tinyint', catalog: { type: 'tinyint', precision: 3 }, stored: [...WHOLE_STORED, '- 0', 255.5, -0.5], refused: [...WHOLE_REFUSED, 256, -1, '- 5'] },
   { type: 'smallint', catalog: { type: 'smallint', precision: 5 }, stored: [...WHOLE_STORED, 32767.5], refused: [...WHOLE_REFUSED, 32768] },
@@ -65,7 +69,7 @@ const MSSQL_CORNERS: readonly Corners[] = [
   { type: 'bigint', catalog: { type: 'bigint', precision: 19 }, stored: [...WHOLE_STORED, '- 5', '9223372036854775807'], refused: [...WHOLE_REFUSED, '99999999999999999999'] },
   {
     type: 'bit', catalog: { type: 'bit', precision: 1 }, stored: [...WHOLE_STORED, '- 5', '2', '99999999999999999999', ' TRUE ', 'false', 'tr\u200due', '\0true', 1.5],
-    refused: ['yes', 'no', 'on', 'T', '\u662f', 'true x', 'true.', '\ttrue', '1.0', '1e0', '.', '\t', '1\0'],
+    refused: ['yes', 'no', 'on', 'T', '\u662f', 'true x', 'true.', '\ttrue', '1.0', '1e0', '.', '\t', '1\0', '\0', '\u00001'],
   },
   {
     type: 'decimal(5,2)', catalog: { type: 'decimal', digits: 2, precision: 5 },
@@ -90,18 +94,18 @@ const MSSQL_CORNERS: readonly Corners[] = [
   {
     type: 'date', catalog: { type: 'date' },
     stored: ['', '  ', '\t', '2024', '20240229', '240229', '200101', '13:45', '5AM', '5 PM', '2/29/2024', '29 Feb 2024', 'Feb 2024', '2024-2-9', '2024-02-29Z', '2024-02-29T10:00:00.12345678Z'],
-    refused: ['abc', 'Feb', 'T', '-', '2024-02-30', '2024/02/30', '2024-13-01', '20240230', '2024-02-29 25:00', '2024-02-30T10:00:00Z', '0000-01-01', 5, true],
+    refused: ['abc', 'Feb', 'T', '-', '2024-02-30', '2024/02/30', '2024-13-01', '20240230', '2024-02-29 25:00', '2024-02-30T10:00:00Z', '0000-01-01', ...NO_BLANKS, 5, true],
     bySession: ['13/01/2024', '31-12-24'],
   },
   ...['datetime', 'smalldatetime'].map((type): Corners => ({
     type, catalog: { type },
-    stored: ['', ' ', '20240229', '13:45', '5 PM', 5, 1.5, true, false], refused: ['abc', '2024-02-30', '2024-13-45', '20241301', '2024-13-01T10:00:00', 99_999_999],
+    stored: ['', ' ', '20240229', '13:45', '5 PM', 5, 1.5, true, false], refused: ['abc', '2024-02-30', '2024-13-45', '20241301', '2024-13-01T10:00:00', ...NO_BLANKS, 99_999_999],
     bySession: ['2024-13-01', '2024/13/01', '13/01/2024'],
   })),
   ...['datetime2', 'datetimeoffset'].map((type): Corners => ({
-    type, catalog: { type }, stored: ['', '20240229', '13:45', '5AM', '2024-02-29T10:00:00+02:00'], refused: ['abc', '2024-02-30', '2024-13-01', 5, true], bySession: ['13/01/2024'],
+    type, catalog: { type }, stored: ['', '20240229', '13:45', '5AM', '2024-02-29T10:00:00+02:00'], refused: ['abc', '2024-02-30', '2024-13-01', ...NO_BLANKS, 5, true], bySession: ['13/01/2024'],
   })),
-  { type: 'time', catalog: { type: 'time' }, stored: ['', '\t', '5AM', '10:00 AM', '2024-02-29'], refused: ['abc', 'AM', ':', '2024-02-30', 5, true] },
+  { type: 'time', catalog: { type: 'time' }, stored: ['', '\t', '5AM', '10:00 AM', '2024-02-29'], refused: ['abc', 'AM', ':', '2024-02-30', ...NO_BLANKS, 5, true] },
 ];
 const ORACLE_CORNERS: readonly Corners[] = [
   {
@@ -145,7 +149,7 @@ function declareServer(label: string, server: Server): void {
     const run = (sql: string) => driver.getKnex().raw(sql);
     const drop = async () => {
       if (dialect === 'mssql') await run('drop trigger if exists os46598_trigger');
-      for (const table of [UUIDS, TEXTS, TRIGGERED, RETYPED, CORNERS, 'os46598_audit']) await driver.getKnex().schema.dropTableIfExists(table);
+      for (const table of [UUIDS, TEXTS, TRIGGERED, RETYPED, RETYPED_DATED, CORNERS, 'os46598_audit']) await driver.getKnex().schema.dropTableIfExists(table);
     };
 
     beforeAll(async () => {
@@ -255,20 +259,24 @@ function declareServer(label: string, server: Server): void {
       }
     });
 
-    it.skipIf(dialect !== 'mssql')('a key that was changed from a uuid to a text is found again without a new connection pool', async () => {
-      await run(`create table [${RETYPED}] ([id] uniqueidentifier, [title] nvarchar(5))`);
-      driver.registerExternalObject({ name: RETYPED, external: { remoteName: RETYPED }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
-      const read = () => driver.find(RETYPED, { where: { id: 'abc' } } as never, BYPASS);
-      expect(await caught(read)).toMatchObject(refusedFilter);
-      await run(`alter table [${RETYPED}] alter column [id] nvarchar(50)`);
+    it.skipIf(dialect !== 'mssql').each([
+      ['a value it refused', RETYPED],
+      ['a read ordered by a date', RETYPED_DATED],
+    ])('a key that was changed from a uuid to a text is found again without a new connection pool, where its type was read for %s', async (_first, table) => {
+      await run(`create table [${table}] ([id] uniqueidentifier, [title] nvarchar(5), [at] datetime2)`);
+      driver.registerExternalObject({ name: table, external: { remoteName: table }, fields: { id: { type: 'text' }, title: { type: 'text' }, at: { type: 'datetime' } } } as never);
+      const read = () => driver.find(table, { where: { id: 'abc' } } as never, BYPASS);
+      if (table === RETYPED) expect(await caught(read)).toMatchObject(refusedFilter);
+      else expect(await driver.find(table, { orderBy: [{ field: 'at', order: 'desc' }], limit: 5 } as never, BYPASS)).toEqual([]);
+      await run(`alter table [${table}] alter column [id] nvarchar(50)`);
       const now = Date.now.bind(Date);
       const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 10_000);
       try {
         expect(await read()).toEqual([]);
-        await driver.create(RETYPED, { id: 'abc', title: 'a' }, BYPASS);
+        await driver.create(table, { id: 'abc', title: 'a' }, BYPASS);
         expect(await read()).toHaveLength(1);
-        expect(await driver.update(RETYPED, 'abc', { title: 'b' }, BYPASS)).toMatchObject({ title: 'b' });
-        expect(await driver.delete(RETYPED, 'abc', BYPASS)).toBe(true);
+        expect(await driver.update(table, 'abc', { title: 'b' }, BYPASS)).toMatchObject({ title: 'b' });
+        expect(await driver.delete(table, 'abc', BYPASS)).toBe(true);
       } finally {
         later.mockRestore();
       }
@@ -448,6 +456,53 @@ describe('[#46598] a uuid key of SQL Server, with no server', () => {
         at += 10_000;
         await expect(filter('ref', 'abc')).rejects.toMatchObject({ status: 400 });
         expect(raw, door).toHaveBeenCalledTimes(3 * index + 3);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('asks again before its first refusal too, where a read ordered by a date made the reading', async () => {
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      for (const [door, call] of [
+        ['filter', ({ filter }) => filter('id', 'abc')],
+        ['id', ({ host }) => assertExactKeys(host, 'ext', ['abc'])],
+        ['stored id', ({ host }) => assertExactRowKeys(host, 'ext', [{ id: 'abc' }])],
+      ] as ReadonlyArray<[string, (table: ReturnType<typeof over>) => Promise<unknown>]>) {
+        const listed = async () => {
+          const columns = { id: { type: 'uniqueidentifier' }, n: { type: 'int' }, at: { type: 'datetime2', digits: 7 } };
+          const table = over('mssql', columns);
+          const ordered = { getBuilder: table.host.getBuilder, temporalFieldKind: () => 'datetime' } as unknown as InstantOrderHost;
+          expect((await presentedInstantColumns(ordered, 'ext', [{ field: 'at', column: 'at', direction: 'desc' }])).size).toBe(1);
+          expect(table.raw).toHaveBeenCalledTimes(1);
+          return { columns, table };
+        };
+        const retyped = await listed();
+        retyped.columns.id.type = 'nvarchar';
+        at += 10_000;
+        await expect(call(retyped.table), door).resolves.toBeUndefined();
+        await expect(call(retyped.table), door).resolves.toBeUndefined();
+        expect(retyped.table.raw, door).toHaveBeenCalledTimes(2);
+
+        // Still a uuid: one question more, however often the value is sent.
+        const kept = await listed();
+        at += 10_000;
+        for (let i = 0; i < 20; i += 1) await expect(call(kept.table), door).rejects.toMatchObject({ status: 400 });
+        expect(kept.table.raw, door).toHaveBeenCalledTimes(2);
+
+        // A reading that is not ten seconds old is taken at its word, and so is an older one for a value it does not refuse.
+        const recent = await listed();
+        at += 9_999;
+        await expect(call(recent.table), door).rejects.toMatchObject({ status: 400 });
+        expect(recent.table.raw, door).toHaveBeenCalledTimes(1);
+        const ordinary = await listed();
+        at += 60_000;
+        await expect(ordinary.table.filter('n', 'abc')).resolves.toBeUndefined();
+        await expect(ordinary.table.filter('id', A)).resolves.toBeUndefined();
+        await expect(assertExactRowKeys(ordinary.table.host, 'ext', [{ id: A }])).resolves.toBeUndefined();
+        expect(ordinary.table.raw, door).toHaveBeenCalledTimes(1);
       }
     } finally {
       clock.mockRestore();

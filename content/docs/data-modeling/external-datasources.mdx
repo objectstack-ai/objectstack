@@ -153,20 +153,34 @@ refused with a `400` when it is not a UUID, before the statement is sent. A Post
 a MySQL `BINARY(16)` and an Oracle `RAW(16)` column answer the same `400`; on PostgreSQL the
 statement is sent, and the refusal is read from the server's error. A UUID with other
 characters after it is refused too: SQL Server drops them, so it would reach the record of the
-shorter one. If the column is changed to a text type in the remote database, no reconnect is
-needed: before the driver refuses a value by a reading ten seconds old or older, it reads the
-catalog again.
+shorter one. If the column is changed to a text type in the remote database, the refusal ends
+without a reconnect: before the driver refuses a value by a reading ten seconds old or older, it
+reads the catalog again. Reconnect the datasource after such a change all the same, because two
+other things keep the old type until then. A text operator such as `$startsWith` that was used on
+the object before the change still compares the column as a UUID, in lower case and by its first
+36 characters, so it can miss records without an error. And the answer to a write that the
+database refused can name a field whose value the changed column would store.
 
 **A value you write that the remote table refuses is a client error on every database.** A
 duplicate key answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one
 too long for its column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and
 Oracle before 23ai do not say which column a duplicate is in, so that answer names no field
 there. A value that a trigger of the remote table could not store is not one you sent, and
-stays a `500`. So does, on SQL Server and Oracle, a text that may be a date or a number under
-other regional settings, such as the date `13/01/2024`, or `1,5` on Oracle: send an ISO 8601
-date, and a number with a point. A value that is only compared is another matter. Over a UUID
-column it is refused as above, but a word in a filter on a number column ends in the database's
-own error, a `500`, on PostgreSQL, SQL Server and Oracle.
+stays a `500`.
+
+SQL Server and Oracle do not say which column refused a value of the wrong type, so the driver
+names a field only when its value cannot be stored under any regional setting. A text sent for a
+date or time column is named when it has no digit, or when it begins with a date written year
+first, such as `2024-02-30`, whose day, or the hour and minute after it, exists under none of
+them. Any other text the database refuses there stays a `500`, whether it is a date in another
+spelling (`13/01/2024`) or no date at all (`ref 17`). The same holds on Oracle for a number with a
+comma for its point, such as `1,5`: send it with a point. To a field declared as a `date` or a
+`datetime`, send an ISO 8601 date. A field declared as text over a date column passes its text on
+as it is written, and there Oracle can refuse an ISO 8601 date too.
+
+A value that is only compared is another matter. Over a UUID column it is refused as above, but a
+word in a filter on a number column ends in the database's own error, a `500`, on PostgreSQL, SQL
+Server and Oracle.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
