@@ -36,7 +36,7 @@ import {
 import { gradeAfterTenantCurrencyReadFault } from './builtin/template.js';
 import { attachCarriedRefusal, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { withDroppedFields } from './run-dropped-fields.js';
+import { foldRefusedWrites, withWriteReports, type WriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // The values below (`AutomationEngine` for its public static
 // `MAX_NODE_REENTRIES`, `activeMsAtPause` and `MAX_STEP_CHILD_RUN_IDS`) are read only inside the function bodies, at call time,
@@ -166,12 +166,13 @@ function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[];
  * (`foldDropEvents`), so the step and the answer agree on which events were
  * well-typed. They part on one shape only: a well-typed event with
  * `fields: []` stays on the step, while the fold drops it from the answer
- * (no in-tree producer emits one). `warnings` keeps its string entries. A member with
+ * (no in-tree producer emits one). `refusedWrites` is copied by the answer's own
+ * fold (`foldRefusedWrites`). `warnings` keeps its string entries. A member with
  * nothing well-typed left is omitted, never `[]`. Total, never throwing: it
  * runs inside the step's `try`, where a throw would read as a node failure.
  */
-function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } {
-    const out: { warnings?: string[]; droppedFields?: DroppedFieldsEvent[] } = {};
+function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[] } & WriteReports {
+    const out: { warnings?: string[] } & WriteReports = {};
     const rawWarnings: unknown = result.warnings;
     if (Array.isArray(rawWarnings)) {
         const warnings = rawWarnings.filter((w): w is string => typeof w === 'string');
@@ -186,6 +187,8 @@ function stepAdvisoriesOf(result: NodeExecutionResult): { warnings?: string[]; d
         }
         if (droppedFields.length > 0) out.droppedFields = droppedFields;
     }
+    const refusedWrites = foldRefusedWrites([result.refusedWrites]);
+    if (refusedWrites) out.refusedWrites = refusedWrites;
     return out;
 }
 
@@ -1716,7 +1719,7 @@ export async function executeWithoutRetry(
             flowName, 'successMessage', flow.successMessage, variables, runContext,
         );
         // #32861 — same fold as `execute()`'s terminal exit, over this attempt's steps.
-        return { success: true, output, durationMs, successMessage, flowLabel: flow.label, summary, ...withDroppedFields(steps) };
+        return { success: true, output, durationMs, successMessage, flowLabel: flow.label, summary, ...withWriteReports(steps) };
     } catch (err: unknown) {
         // [#15788] The THIRD producer: an attempt that reached a refusing
         // `end`. A flow under `errorHandling.strategy: 'retry'` is handed

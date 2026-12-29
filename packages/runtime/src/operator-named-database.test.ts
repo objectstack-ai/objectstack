@@ -215,7 +215,7 @@ describe('[#46604] a boot keeps its objects in the database the operator named',
     expect(notices()).toBe(0);
   }, BOOT_TIMEOUT);
 
-  it('refuses, before it makes a file or a table, when rules by name leave the named database nothing', async () => {
+  it('refuses, with no table made, when rules by name leave the named database nothing', async () => {
     await expect(boot([{ objectPattern: '*', datasource: 'qa_home' }], { databaseUrl: `file:${file('named')}` }))
       .rejects.toThrow(/would hold none of this project's objects.*'qa_home'/s);
     expect(await appTables('qa_home')).toBeNull();

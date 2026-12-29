@@ -18,7 +18,9 @@
  *    On a deployment started from a code project, a package Studio created
  *    (`source: 'authored'`) also says, under the description, that it lives
  *    in this environment's database and leaves only through
- *    `os package export` (objectstack#41119, `PackageEnvironmentNote`).
+ *    `os package export` (objectstack#41119, `PackageEnvironmentNote`). A
+ *    syncable package says instead, on every deployment, that `os pull` and
+ *    `os push` keep it in step with its files (objectstack#46783).
  *  - **信息 Info**: the business fields, read-only — name, description,
  *    source, version, the package's app — with the technical ones (id,
  *    namespace, type) folded away.
@@ -274,6 +276,7 @@ export function StudioPackageOverviewPage({
   // environment. Read here too, not only inside the note, so a header with no
   // description draws no empty note line.
   const createdInStudio = row?.source === 'authored' && isCodeProjectRuntime();
+  const synced = row?.syncedTypes !== undefined;
   const notSet = t('engine.studio.overview.notSet', locale);
   const readOnly = writable === false;
   const shownPending = typeof pendingCount === 'number' && pendingCount > 0 ? pendingCount : null;
@@ -639,12 +642,17 @@ export function StudioPackageOverviewPage({
         titleProps={{ 'data-testid': 'studio-overview-title' }}
         chips={chips}
         note={
-          description || createdInStudio ? (
+          description || createdInStudio || synced ? (
             <>
               {description ? <span data-testid="studio-overview-description">{description}</span> : null}
               {/* objectstack#41119 — a package created in Studio, on a
                   code-project deployment, lives in this database only. */}
-              {createdInStudio ? (
+              {synced ? (
+                // objectstack#46783 — a synced package has files in a project.
+                <span data-testid="studio-overview-synced-note" className="block whitespace-normal">
+                  {tFormat('engine.studio.synced.note', locale, { id: packageId })}
+                </span>
+              ) : createdInStudio ? (
                 // `whitespace-normal`: the header's note line truncates to one
                 // line, and this sentence must be read whole on a phone too.
                 <PackageEnvironmentNote testId="studio-overview-environment-note" className="block whitespace-normal" />

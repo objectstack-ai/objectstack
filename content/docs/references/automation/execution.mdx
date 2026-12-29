@@ -21,8 +21,8 @@ AWS Step Functions execution logs.
 ## TypeScript Usage
 
 ```typescript
-import { CheckpointSchema, ConcurrencyPolicySchema, ExecutionErrorSchema, ExecutionErrorSeverity, ExecutionLogSchema, ExecutionStatus, ExecutionStepLogSchema, ExecutionStepMetricsSchema, ExecutionStepSkipReasonSchema, FlowRunGateSummarySchema, FlowRunNodeSummarySchema, FlowRunSummarySchema } from '@objectstack/spec/automation';
-import type { Checkpoint, ConcurrencyPolicy, ExecutionError, ExecutionErrorSeverity, ExecutionLog, ExecutionStatus, ExecutionStepLog, ExecutionStepMetrics, ExecutionStepSkipReason, FlowRunGateSummary, FlowRunNodeSummary, FlowRunSummary } from '@objectstack/spec/automation';
+import { CheckpointSchema, ConcurrencyPolicySchema, ExecutionErrorSchema, ExecutionErrorSeverity, ExecutionLogSchema, ExecutionStatus, ExecutionStepLogSchema, ExecutionStepMetricsSchema, ExecutionStepSkipReasonSchema, FlowRefusedWritesSchema, FlowRunGateSummarySchema, FlowRunNodeSummarySchema, FlowRunSummarySchema } from '@objectstack/spec/automation';
+import type { Checkpoint, ConcurrencyPolicy, ExecutionError, ExecutionErrorSeverity, ExecutionLog, ExecutionStatus, ExecutionStepLog, ExecutionStepMetrics, ExecutionStepSkipReason, FlowRefusedWrites, FlowRunGateSummary, FlowRunNodeSummary, FlowRunSummary } from '@objectstack/spec/automation';
 
 // Validate data
 const result = CheckpointSchema.parse(data);
@@ -150,6 +150,7 @@ const result = CheckpointSchema.parse(data);
 | **skippedBy** | `{ nodeId: string; edgeId?: string; label?: string }` | optional | The gate that closed, when `status` is `skipped` |
 | **warnings** | `string[]` | optional | Advisory warnings from the node executor. A `success` step may carry them — e.g. a write whose requested fields the data engine legally stripped — so a step that partially did not land never reads as a clean success. Absent when the executor raised none |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | The data engine's own drop events behind those warnings: which caller-supplied fields of which object the write did not store, and why. Absent when the step dropped nothing |
+| **refusedWrites** | `{ object: string; total: integer; written: integer; refused: integer; … }[]` | optional | The records this step was given and the platform refused to store, one entry per object: a `create_record` step with a list that goes on past a refused record, or a `subflow` or `map` step whose child runs did. A step that failed on a refusal says so in `error` instead. Absent when no record was refused |
 | **childRunIds** | `string[]` | optional | Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started, at most 200, the first ones started. Absent for a step that started none, and where `childRunIdsTruncated` says the links were shed |
 | **childRunIdsTruncated** | `true` | optional | Set when this step started more child runs than `childRunIds` names: its execution started more than 200, or the run's history row shed the step's links to fit its size limit, leaving `childRunIds` absent. Absent when `childRunIds` names every child run the step started |
 
@@ -212,6 +213,7 @@ const result = CheckpointSchema.parse(data);
 | **skippedBy** | `{ nodeId: string; edgeId?: string; label?: string }` | optional | The gate that closed, when `status` is `skipped` |
 | **warnings** | `string[]` | optional | Advisory warnings from the node executor. A `success` step may carry them — e.g. a write whose requested fields the data engine legally stripped — so a step that partially did not land never reads as a clean success. Absent when the executor raised none |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | The data engine's own drop events behind those warnings: which caller-supplied fields of which object the write did not store, and why. Absent when the step dropped nothing |
+| **refusedWrites** | `{ object: string; total: integer; written: integer; refused: integer; … }[]` | optional | The records this step was given and the platform refused to store, one entry per object: a `create_record` step with a list that goes on past a refused record, or a `subflow` or `map` step whose child runs did. A step that failed on a refusal says so in `error` instead. Absent when no record was refused |
 | **childRunIds** | `string[]` | optional | Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started, at most 200, the first ones started. Absent for a step that started none, and where `childRunIdsTruncated` says the links were shed |
 | **childRunIdsTruncated** | `true` | optional | Set when this step started more child runs than `childRunIds` names: its execution started more than 200, or the run's history row shed the step's links to fit its size limit, leaving `childRunIds` absent. Absent when `childRunIds` names every child run the step started |
 
@@ -250,6 +252,16 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **fields** | `string[]` | ✅ | Caller-supplied field names whose value the engine did not store: removed from the write payload, or (`stored_expression`) written with the computed value in place of the caller's |
 | **reason** | `Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'>` | ✅ | Why the fields were dropped: static readonly, a TRUE readonlyWhen predicate, the primary-key strip of a payload id the engine ruled is not an identifier, a computed (formula) field no driver has a column for, or a stored field whose declared expression the engine computes on every write, so the caller's different value was replaced by the computed one |
 
+### Nested Shape: `ExecutionStepLog.refusedWrites[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Object the records were for |
+| **total** | `integer` | ✅ | Records the steps were given for this object. A step that ran more than once counts each time |
+| **written** | `integer` | ✅ | Records stored. For `create_record` this is the step's own `created` |
+| **refused** | `integer` | ✅ | Records refused, at least 1. `written + refused` is at most `total` |
+| **first** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; message: string; userMessage?: string }` | optional | The first refusal of this object that carries a code. Absent when none does (a hook that crashed, for instance); never made up from a message text |
+
 
 ---
 
@@ -276,6 +288,29 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **nodeId** | `string` | ✅ | Node whose out-edge did not open (the gate) |
 | **edgeId** | `string` | optional | Edge whose condition evaluated false |
 | **label** | `string` | optional | Edge label, when the flow names its branches |
+
+
+---
+
+## FlowRefusedWrites
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Object the records were for |
+| **total** | `integer` | ✅ | Records the steps were given for this object. A step that ran more than once counts each time |
+| **written** | `integer` | ✅ | Records stored. For `create_record` this is the step's own `created` |
+| **refused** | `integer` | ✅ | Records refused, at least 1. `written + refused` is at most `total` |
+| **first** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; message: string; userMessage?: string }` | optional | The first refusal of this object that carries a code. Absent when none does (a hook that crashed, for instance); never made up from a message text |
+
+### Nested Shape: `FlowRefusedWrites.first`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>` | ✅ | The refusal's code in its wire spelling, the one a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`) |
+| **message** | `string` | ✅ | The refusal's own diagnostic text, verbatim, without a node or operation prefix |
+| **userMessage** | `string` | optional | The text the refusal's producer marked for an end user, verbatim. Absent when it marked none; where present, show it in place of `message` |
 
 
 ---

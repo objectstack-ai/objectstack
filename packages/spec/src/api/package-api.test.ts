@@ -781,6 +781,17 @@ describe('the served installed-package row may declare `admittedTypes`', () => {
   });
 });
 
+// [#46783, ADR-0171 D2] The types the sync commands carry, served only on a syncable package.
+describe('the served installed-package row may declare `syncedTypes`', () => {
+  it('is optional on either stage, an array of type names when present, and never part of the record', () => {
+    for (const row of [GLOB_ROW, ASSEMBLED_ROW]) {
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, syncedTypes: ['object', 'translation'] }).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, syncedTypes: ['objects'] }).success).toBe(false);
+    }
+    expect(InstalledPackageSchema.parse({ ...GLOB_ROW, syncedTypes: ['object'] })).not.toHaveProperty('syncedTypes');
+  });
+});
+
 describe('`InstalledPackageAtEitherStageSchema` admits both stages and NOTHING else', () => {
   it('parses the authoring row', () => {
     expect(InstalledPackageAtEitherStageSchema.safeParse(GLOB_ROW).success).toBe(true);
