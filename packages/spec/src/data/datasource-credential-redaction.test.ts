@@ -32,6 +32,7 @@ import {
   BUILTIN_DRIVER_IDS,
   CREDENTIAL_KEY_SPELLINGS,
   CREDENTIAL_URL_QUERY_PARAM_NAMES,
+  HIDDEN_URL_QUERY_PARAM_NAMES,
   DRIVER_ID_ALIASES,
   getDriverConfigSchema,
   resolveDriverId,
@@ -376,11 +377,36 @@ describe('redactUrlCredentialQueryParams — the read half: a credential query p
   });
 
   it('is name-based and driver-independent — a `?password=` in ANY served string is a leak', () => {
-    // The write door refuses only what a measured client reads (mysql's
-    // client ignores `?password=`), but the read door strips it anyway: the
-    // same asymmetry the module documents for unknown drivers' inline keys.
-    expect(redactUrlCredentialQueryParams('mysql://svc@db:3306/app?password=x'))
-      .toBe('mysql://svc@db:3306/app');
+    // The write door refuses only what a measured client reads (mongodb has no
+    // `password` option), but the read door strips it anyway: the same
+    // asymmetry the module documents for unknown drivers' inline keys.
+    expect(redactUrlCredentialQueryParams('mongodb://svc@db:27017/app?password=x'))
+      .toBe('mongodb://svc@db:27017/app');
+  });
+
+  it.each([
+    ['mysql', 'password'], ['mysql', 'password1'], ['mysql', 'passwordSha1'], ['mysql', 'password2'], ['mysql', 'password3'],
+    ['mongodb', 'proxyPassword'], ['mongodb', 'tlsCertificateKeyFilePassword'], ['mongodb', 'key'], ['mongodb', 'passphrase'],
+  ])('%s: a stored `?%s=` is not served, in any letter case, and the rest of the query is', (driver, param) => {
+    for (const name of [param, param.toLowerCase()]) {
+      expect(redactDatasourceConfig(driver, { url: `${driver}://svc@db/app?a=1&${name}=x&b=2` }))
+        .toEqual({ config: { url: `${driver}://svc@db/app?a=1&b=2` }, redactedKeys: ['url'], redactedPaths: [['url']] });
+    }
+  });
+
+  it('mongodb: `authMechanismProperties` is hidden when its list holds the session token, and served otherwise', () => {
+    const url = (list: string) => `mongodb://svc@db/app?authMechanismProperties=${list}&w=1`;
+    for (const list of ['AWS_SESSION_TOKEN:x', 'SERVICE_NAME:s,AWS_SESSION_TOKEN:x', 'SERVICE_NAME%3As%2CAWS_SESSION_TOKEN%3Ax']) {
+      expect(redactUrlCredentials(url(list)), list).toBe('mongodb://svc@db/app?w=1');
+    }
+    expect(redactUrlCredentials(url('SERVICE_NAME:mongodb'))).toBe(url('SERVICE_NAME:mongodb'));
+  });
+
+  it('a name hidden on read only is not one of the refused names, which other lists build on', () => {
+    const readOnly = HIDDEN_URL_QUERY_PARAM_NAMES.filter((name) => !CREDENTIAL_URL_QUERY_PARAM_NAMES.includes(name));
+    expect(readOnly.sort()).toEqual([
+      'authMechanismProperties', 'key', 'passphrase', 'password2', 'password3', 'proxyPassword', 'tlsCertificateKeyFilePassword',
+    ]);
   });
 });
 

@@ -179,7 +179,8 @@ describe.each([
 
     await waitFor(() => expect(control()).toBeEnabled());
     expect(within(row()).queryByTestId('settings-in-use-lock-badge')).toBeNull();
-    expect(within(row()).queryByTestId('settings-field-note')).toBeNull();
+    // The lock's note is gone; the line of a currency that can still change stands (objectstack#46460).
+    expect(within(row()).getByTestId('settings-field-note')).toHaveTextContent(COPY.currencyChangeableNote);
     expect(within(row()).getByRole('button', { name: COPY.resetToDefault })).toBeEnabled();
   });
 

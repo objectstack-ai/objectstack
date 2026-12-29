@@ -18,8 +18,8 @@
  *    enqueuer's cache and is not delivered. It was skipped before this gate
  *    too, with nothing said at the save.
  *
- * `object_name` left empty ("any object") is accepted: such a webhook receives
- * every other object's events.
+ * `object_name` left empty is accepted: such a webhook receives the events of
+ * every app object (`webhook-platform-objects.ts`).
  */
 
 import { HttpDelivery } from '@objectstack/service-messaging';
@@ -65,8 +65,8 @@ export class WebhookTargetError extends Error {
   constructor(target: string, reason: string) {
     super(
       `A webhook cannot send changes of '${target}': ${reason}. `
-        + `Choose another object in ${WEBHOOK_TARGET_FIELD}, or leave it empty to receive every other object's `
-        + 'changes. To turn off a webhook already saved on this object, set only active to false, or delete it.',
+        + `Choose another object in ${WEBHOOK_TARGET_FIELD}, or leave it empty to receive the changes of every app `
+        + 'object. To turn off a webhook already saved on this object, set only active to false, or delete it.',
     );
     this.name = 'WebhookTargetError';
     this.target = target;
