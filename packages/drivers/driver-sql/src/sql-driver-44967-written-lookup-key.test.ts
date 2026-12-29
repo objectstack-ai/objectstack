@@ -190,9 +190,9 @@ function declareWrites(label: string, config: () => Record<string, unknown>, col
       const good = { title: 'new', parent: '12', other: null };
       await driver.create(ORDERS, { id: 'n1', ...good }, BYPASS);
       await driver.update(ORDERS, 'n1', good, BYPASS);
-      // On MySQL the door already asked which columns are `BINARY(16)`.
-      const mysql = (driver.getKnex().client as { dialect: string }).dialect === 'mysql';
-      expect(catalogReads()).toBe(mysql ? 1 : 0);
+      // On MySQL the door already asked which columns are `BINARY(16)`, and on SQL Server what each column takes ([#46598]).
+      const asked = ['mysql', 'mssql'].includes((driver.getKnex().client as { dialect: string }).dialect);
+      expect(catalogReads()).toBe(asked ? 1 : 0);
       const value = refused[refused.length - 1]!;
       for (let i = 0; i < 3; i += 1) {
         await expect(driver.create(ORDERS, { id: 'n2', parent: value, other: value }, BYPASS)).rejects.toMatchObject(refusing('parent', 'other'));
