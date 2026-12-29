@@ -35,10 +35,12 @@
  * with `notifyDataChanged`, which also re-reads this grid.
  *
  * Clearing a cell deletes its whole record, so the delete carries the
- * `updated_at` the row was read with, or the one this grid's last write to it
- * was answered with. A record somebody else has changed since is kept: the
- * week is read again and the cell says so over the value it now holds. A typed
- * number carries no version, it is the person's own value.
+ * `updated_at` of the record the cell showed when the person began to edit it:
+ * as it was read, or as this grid's last write to it was answered. A read that
+ * lands under the typed text does not renew it. A record somebody else has
+ * changed since is kept: the week is read again and the cell says so over the
+ * value it now holds. A typed number carries no version, it is the person's
+ * own value.
  *
  * ## Strings
  *
@@ -157,6 +159,8 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 interface CellDraft {
   /** Absent on `overtaken`: the cell shows what the record holds. */
   text?: string;
+  /** The record the cell showed when the typing began; absent on an empty cell. */
+  seen?: Record<string, unknown>;
   saving?: boolean;
   error?: string;
   /**
@@ -386,24 +390,28 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
 
   const writeCell = async (row: TimesheetRow, day: string, cell: TimesheetCell, text: string) => {
     const id = cellId(row.key, day);
+    const seen = drafts[id]?.seen;
     const parsed = parseCellInput(text, locale);
     if (parsed === 'invalid') {
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.invalidNumber') } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.invalidNumber') } }));
       return;
     }
     const write = planCellWrite(binding, row, day, cell, parsed, fieldDef(binding.dateField)?.type);
     // The cell drew its input before this record was locked: judged again at
     // the commit, over the record the write changes.
     const lockedNow = (write.kind === 'update' || write.kind === 'delete') && valueLockedByHand(cell.records[0]);
-    if (write.kind === 'none' || write.kind === 'readonly' || lockedNow || !dataSource) {
+    // A record that came into the cell while text was typed over it was never
+    // shown to the person, so emptying the text again does not delete it.
+    const unseen = write.kind === 'delete' && (!seen || recordIdOf(seen) !== write.id);
+    if (write.kind === 'none' || write.kind === 'readonly' || lockedNow || unseen || !dataSource) {
       setDrafts(({ [id]: _dropped, ...rest }) => rest);
       return;
     }
     if (!writeGranted(write, grants)) {
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.notAllowed') } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.notAllowed') } }));
       return;
     }
-    setDrafts((d) => ({ ...d, [id]: { text, saving: true } }));
+    setDrafts((d) => ({ ...d, [id]: { text, seen, saving: true } }));
     try {
       let recordId: string | undefined;
       if (write.kind === 'create') {
@@ -418,7 +426,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
         const written = { ...write.data, updated_at: versionOf(saved) };
         setRecords((rs) => (rs ?? []).map((r) => (recordIdOf(r) === write.id ? { ...r, ...written } : r)));
       } else {
-        const version = versionOf(cell.records[0]);
+        const version = versionOf(seen);
         await dataSource.delete(objectName, write.id, ...(version ? [{ ifMatch: version }] : []));
         recordId = write.id;
         setRecords((rs) => (rs ?? []).filter((r) => recordIdOf(r) !== write.id));
@@ -433,7 +441,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
         return;
       }
       const message = error instanceof Error ? error.message : String(error);
-      setDrafts((d) => ({ ...d, [id]: { text, error: t('timesheet.saveFailed', { message }) } }));
+      setDrafts((d) => ({ ...d, [id]: { text, seen, error: t('timesheet.saveFailed', { message }) } }));
     }
   };
 
@@ -563,7 +571,12 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
                           label={label}
                           value={cell.records.length === 1 ? numberFormat.format(cell.sum) : ''}
                           draft={drafts[id]}
-                          onDraft={(text) => setDrafts((d) => ({ ...d, [id]: { text } }))}
+                          onDraft={(text) =>
+                            setDrafts((d) => ({
+                              ...d,
+                              [id]: { text, seen: d[id]?.text === undefined ? cell.records[0] : d[id].seen },
+                            }))
+                          }
                           onCommit={(text) => writeCell(row, day, cell, text)}
                           onRevert={() => setDrafts(({ [id]: _reverted, ...rest }) => rest)}
                         />

@@ -67,6 +67,8 @@ function makeServer(rows: Row[], { versioned = true } = {}) {
     ds,
     /** Somebody else's save, which this page has not read. */
     colleague: write,
+    /** Somebody else's new entry, which this page has not read. */
+    add: (row: Row) => void store.push(stamp(row)),
     has: (id: string) => store.some((r) => r.id === id),
   };
 }
@@ -155,6 +157,34 @@ describe('ObjectTimesheet: clearing a cell somebody else has changed (objectstac
     expect(screen.getAllByTestId('timesheet-row')).toHaveLength(1);
     expect(screen.getByTestId('timesheet-cell-error').textContent).toContain('modified by someone else');
     expect(has('r1')).toBe(true);
+  });
+
+  it('judges the value the person saw, not one read again under the emptied cell', async () => {
+    const { ds, colleague, has } = makeServer([monday, tuesday]);
+    await open(ds);
+    fireEvent.change(cellAt(TUE), { target: { value: '' } });
+    colleague('r2', { hours: 4 });
+    // Any write in the grid reads the week again; the other cell is still being edited.
+    type(MON, '6');
+    await waitFor(() => expect(screen.getByTestId('timesheet-week-total').textContent).toBe('10'));
+    expect(cellAt(TUE).value).toBe('');
+    fireEvent.blur(cellAt(TUE));
+    await waitFor(() => expect(cellAt(TUE).value).toBe('4'));
+    expect(screen.getByTestId('timesheet-cell-error').textContent).toContain('modified by someone else');
+    expect(has('r2')).toBe(true);
+  });
+
+  it('does not delete an entry that came into an empty cell under the typing', async () => {
+    const { ds, add, has } = makeServer([monday]);
+    await open(ds);
+    fireEvent.change(cellAt(TUE), { target: { value: '7' } });
+    add(tuesday);
+    type(MON, '6');
+    await waitFor(() => expect(screen.getByTestId('timesheet-week-total').textContent).toBe('9'));
+    type(TUE, '');
+    await waitFor(() => expect(cellAt(TUE).value).toBe('3'));
+    expect(ds.delete).not.toHaveBeenCalled();
+    expect(has('r2')).toBe(true);
   });
 });
 
