@@ -145,6 +145,18 @@ shows; each one still names its own row. The type is all the driver goes by, so 
 column that holds something else, such as a digest or an address, reads and is written as a
 UUID too. `VARBINARY(16)` is left as it is.
 
+**A SQL Server `uniqueidentifier` column takes UUIDs only.** The driver reads which columns
+have that type from the catalog, once per table. A filter value, a record id or a stored key
+that is not a UUID is refused with a `400` before the statement is sent, as over a PostgreSQL
+`uuid`, a MySQL `BINARY(16)` and an Oracle `RAW(16)` column. A UUID with other characters after
+it is refused too: SQL Server drops them, so it would reach the record of the shorter one.
+
+**A value the remote table refuses is a client error on every database.** A duplicate key
+answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one too long for its
+column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and Oracle before 23ai
+do not say which column a duplicate is in, so that answer names no field there. A value that a trigger
+of the remote table could not store is not one you sent, and stays a `500`.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
