@@ -4328,8 +4328,9 @@ A flow on a `record-after-*` token runs once the write that triggered it is
 **committed**, and the save answers when the run has returned or paused. So:
 
 - **Other requests do not wait for the flow.** A slow outside call in it holds
-  up the save that started it, not the database connection the save used. A
-  bulk create runs one flow per row, one after another, in row order.
+  up the save that started it, not the database connection the save used.
+- **A bulk write starts one flow per row, and they take turns.** See
+  [below](#bulk-write-flows).
 - **A flow cannot undo the save.** A step that fails is recorded in the run
   history; the record stays stored.
 - **A save that is rolled back starts no flow.** Inside a larger unit of work
@@ -4360,6 +4361,55 @@ runs before the row is stored, inside any unit that is open. And when plugin
 code opened the transaction on the driver itself, not through
 `engine.transaction()`, the engine is never told when it commits, so an
 after-trigger flow runs inside it.
+
+### The flows of a bulk write take turns [#bulk-write-flows]
+
+A bulk create, update or delete starts one run per row for each after-trigger
+flow, and answers when all of them have returned or paused. One run works at a
+time. While it waits for an outside service in an `http` or `connector_action`
+step, the next row's run goes on, so 50 rows do not wait for 50 answers one by
+one. At most 10 rows have a run under way at once, which is also the most calls
+a flow with one such step sends to the service at the same time.
+
+- **Runs start in row order,** after the hooks of the last row. A flow without
+  an outside call finishes each row before it starts the next.
+- **After an outside call, the order is the order of the answers.** Do not count
+  on row 1 to have written before row 2, or on which row's `save_notice` comes
+  last.
+- **Read a value after the outside call, not before it.** While one run waits,
+  another may change the record it has read. A flow that reads a total, calls a
+  service and then writes the total plus one can overwrite what another row
+  added.
+- **Two kinds of work do not wait for the turn,** and can fall between another
+  row's read and write. A step given up at its `timeoutMs` goes on in the
+  background. And a connector of a plugin that reads or writes records in its
+  own action does so while other rows' runs work.
+- **The flows of one record keep their order,** and the second starts when the
+  first has returned. So do the flows of different objects or events in one
+  atomic batch: the lines' flows find what the order's flow wrote.
+- **A run holds its turn** while another branch of it still works, and while it
+  waits inside a transaction.
+- **Waiting for its turn does not count against a step's `timeoutMs`.** The
+  limit covers the time the service takes to answer and the step's own work. For
+  a step that writes several records, that work includes the flows of those
+  records.
+
+### A flow that starts itself [#self-triggering-flow]
+
+A record-change flow that writes the record it runs for does not start again for
+that write: the second run is skipped, with a warning in the server log. The
+same holds when it comes back to the record through other records' runs. A write
+made by someone else at that moment starts its run as usual.
+
+Two limits apply to one flow and one record:
+
+- **A loop that leaves the server is not seen as a loop.** When an `http` step
+  calls this server and that call saves the record again, a new run starts each
+  time, until 16 are under way. Every step of the flow runs that often. Give
+  such a flow a start condition that is false once its work is done.
+- **At most 16 runs are under way at once.** After that, saves of the record are
+  stored but start no run, with a warning in the log, until all of those runs
+  have ended.
 
 ### A chain of record-change flows has a limit [#record-change-chain-limit]
 

@@ -77,9 +77,13 @@ const childWithList = (list: unknown) => ({
   ...(list === undefined ? {} : { list }),
   fields: {
     seq_no: { type: 'number', label: 'Seq No' },
+    stage: { type: 'text', label: 'Stage' },
     task_version: { type: 'master_detail', reference: 'task_version', label: 'Task Version' },
   },
 });
+
+/** objectstack#46624 — the order of lines nobody declared one for: this child has no date of creation in its definition. */
+const UNDECLARED = [{ field: 'id', order: 'asc' }];
 
 const derive = (child: unknown) =>
   deriveRelatedLists(PARENT, [PARENT, child as any])[0];
@@ -115,10 +119,10 @@ describe('deriveRelatedLists — inherited default list-view sort (objectui#5795
     try {
       const entry = derive(childWithList({ sort: 'seq_no desc' }));
 
-      // Nothing is inherited: the key is ABSENT, exactly as for a child that
-      // declared no order at all.
-      expect('sort' in entry).toBe(false);
-      // The list itself is still derived — so the missing key means "this
+      // Nothing is inherited: the lines come in their own order, exactly as
+      // for a child that declared no order at all.
+      expect(entry.sort).toEqual(UNDECLARED);
+      // The list itself is still derived — so the missing order means "this
       // order was refused", not "this derivation collapsed".
       expect(entry.childObject).toBe('check_item');
 
@@ -142,7 +146,7 @@ describe('deriveRelatedLists — inherited default list-view sort (objectui#5795
       resetRetiredSortSpellingReports();
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        expect('sort' in derive(childWithList({ sort: spelling }))).toBe(false);
+        expect(derive(childWithList({ sort: spelling })).sort).toEqual(UNDECLARED);
         expect(errorSpy).toHaveBeenCalledTimes(1);
       } finally {
         errorSpy.mockRestore();
@@ -156,7 +160,7 @@ describe('deriveRelatedLists — inherited default list-view sort (objectui#5795
     ]);
   });
 
-  it('COUNTER-PROBE — a child with no list-view sort gains no `sort` key at all', () => {
+  it('COUNTER-PROBE — a child with no list-view sort inherits none', () => {
     // Not `[]`, not `undefined`-valued: the key is ABSENT, so the synthesized
     // node stays byte-identical to what it was before this inheritance
     // existed. Were it present-and-empty, "inherited nothing" and "inherited
@@ -165,13 +169,13 @@ describe('deriveRelatedLists — inherited default list-view sort (objectui#5795
     for (const list of [undefined, {}, { sort: undefined }, { sort: '' }, { sort: [] }]) {
       const entry = derive(childWithList(list));
       expect(entry.childObject).toBe('check_item');
-      expect('sort' in entry).toBe(false);
+      expect(entry.sort).toEqual(UNDECLARED);
     }
   });
 
   it('COUNTER-PROBE — an unusable `sort` is dropped, never guessed at', () => {
     for (const sort of [42, { field: 'seq_no' }, ['seq_no'], [{ order: 'desc' }], null]) {
-      expect('sort' in derive(childWithList({ sort }))).toBe(false);
+      expect(derive(childWithList({ sort })).sort).toEqual(UNDECLARED);
     }
   });
 
@@ -209,5 +213,31 @@ describe('deriveRelatedLists — inherited default list-view sort (objectui#5795
     const byObject = Object.fromEntries(entries.map((e) => [e.childObject, e]));
     expect(byObject.check_item.sort).toEqual([{ field: 'seq_no', order: 'asc' }]);
     expect('sort' in byObject.attachment_note).toBe(false);
+  });
+
+  describe('the lines of a document (objectstack#46624)', () => {
+    const child = (type: string, fields: Record<string, unknown>, list?: unknown) => ({
+      name: 'invoice_line',
+      ...(list ? { list } : {}),
+      fields: { ...fields, invoice: { type, reference: 'task_version' } },
+    });
+    const created = { created_at: { type: 'datetime' }, amount: { type: 'currency' } };
+    const byAmount = { sort: [{ field: 'amount', order: 'desc' }] };
+
+    it('come by the list view order, position field or not', () => {
+      expect(derive(child('master_detail', { ...created, line_no: { type: 'number' } }, byAmount)).sort).toEqual(byAmount.sort);
+      expect(derive(child('master_detail', created, byAmount)).sort).toEqual(byAmount.sort);
+    });
+
+    it('come by their position field without one, and else in the order they were created in', () => {
+      expect(derive(child('master_detail', { ...created, line_no: { type: 'number' } })).sort).toEqual([{ field: 'line_no', order: 'asc' }, { field: 'id', order: 'asc' }]);
+      expect(derive(child('master_detail', created)).sort).toEqual([{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }]);
+    });
+
+    it('CONTROL — a `lookup` child keeps the list view order, position field or not, and gains none', () => {
+      const fields = { ...created, line_no: { type: 'number' } };
+      expect(derive(child('lookup', fields, byAmount)).sort).toEqual(byAmount.sort);
+      expect('sort' in derive(child('lookup', fields))).toBe(false);
+    });
   });
 });

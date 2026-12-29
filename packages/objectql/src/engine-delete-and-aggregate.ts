@@ -110,6 +110,8 @@ import {
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { refuseOrganizationUnitDelete } from './validation/unit-code-membership.js';
+import { withRowRuns } from './unit-row-runs.js';
+import { openTransactionKind } from './open-transaction.js';
 import { isOrganizationUnitRemoval } from './engine-cascade-planning.js';
 import { judgeOwnDeleteSet } from './own-delete-set-judge.js';
 
@@ -1043,11 +1045,10 @@ export class DeleteAndAggregateFacet {
             // consumer (hook `condition`, the record-change trigger, the audit
             // diff) already falls back to the pre-image for `record` on a
             // delete-shaped context.
-            for (const rowCtx of this.buildPerRowAfterContexts(
-              object, 'afterDelete', bulkPerRowRows, hookContext,
-            )) {
-              await this.triggerHooks('afterDelete', rowCtx);
-            }
+            const rowContexts = this.buildPerRowAfterContexts(object, 'afterDelete', bulkPerRowRows, hookContext);
+            await withRowRuns(rowContexts, openTransactionKind(this, opCtx.context?.transaction) !== 'none', async () => {
+              for (const rowCtx of rowContexts) await this.triggerHooks('afterDelete', rowCtx);
+            });
           } else {
             await this.triggerHooks('afterDelete', hookContext);
           }

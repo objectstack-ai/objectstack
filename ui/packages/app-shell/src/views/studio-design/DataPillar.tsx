@@ -1425,6 +1425,9 @@ export function DataPillar({
         return { kind: 'refused', reason: refusal.message };
       }
       extLiveRef.current = body;
+      // objectstack#46634 — nothing else on this page reads the object the way
+      // the console does, and the labels it shows come from that read.
+      void adapter?.getObjectSchema(name).catch(() => undefined);
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
@@ -1437,7 +1440,7 @@ export function DataPillar({
     } finally {
       setSaving(false);
     }
-  }, [extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale]);
+  }, [extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale, adapter]);
   // An edit of the folded object's fields, written into the extension: an
   // extension field whole, a base field's whitelisted change as its patch.
   const onExtFieldsPatch = React.useCallback(
@@ -1691,6 +1694,7 @@ export function DataPillar({
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
     client,
     locale,
+    savedFields: objDraft.fields,
   });
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.

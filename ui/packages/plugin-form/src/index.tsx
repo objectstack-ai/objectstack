@@ -849,7 +849,7 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
       type: 'array',
       of: 'object',
       description:
-        'Load order for the lines, as `[{ field, order }]` entries applied in list order; `order` is `asc` or `desc`. Without it the lines arrive in storage order.',
+        'Load order for the lines, as `[{ field, order }]` entries applied in list order; `order` is `asc` or `desc`. Without it they come by the sort of the child\'s default list view, else by their position field, the one the line grid stamps, else in the order they were created in.',
     },
     {
       name: 'limit',
