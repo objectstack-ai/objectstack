@@ -4028,6 +4028,14 @@ export class AnalyticsService implements IAnalyticsService {
     // and the evaluator — read one query.
     const bound = bindDatasetFiltersToObjectFields(resolved.compiled, resolved.selection, this.getObjectFieldNames?.(dataset.object));
 
+    // [#46033] What an instant bound of a compared window names on its column.
+    const isDateColumn = (dimension: string): boolean => {
+      const field = dataset.dimensions?.find((d) => d.name === dimension)?.field;
+      if (field === undefined) return false;
+      // A column reached through a relationship has its type on the related object.
+      const object = columnObjectOf(resolved.compiled.cube, dataset.object, field, this.hopReference);
+      return this.sourceFieldMeta?.(object, field.slice(field.lastIndexOf('.') + 1))?.type === 'date';
+    };
     // ── ADR-0037 P3 — draft data preview ────────────────────────────────────
     // When the request renders the as-if-published world AND the base object
     // has a PENDING seed draft, evaluate the selection over the seed's rows in
@@ -4212,7 +4220,7 @@ export class AnalyticsService implements IAnalyticsService {
         } as IAnalyticsService;
         const previewResult = await new DatasetExecutor(
           previewService, undefined, this.zeroDecimals(dataset, selection, context), this.notAddedReason,
-        ).execute(previewed, bound.selection, context);
+        ).execute(previewed, bound.selection, context, { comparison: { isDateColumn } });
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -4312,7 +4320,7 @@ export class AnalyticsService implements IAnalyticsService {
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
     let result: AnalyticsResult;
     // [#45463] Told by the executor which records each row's comparison counted.
-    const comparison: ComparisonReadRequest = {};
+    const comparison: ComparisonReadRequest = { isDateColumn };
     // [#46444] …and the bounds each balance number was read under.
     const balances: BalanceReadRequest = {};
     try {
@@ -4512,18 +4520,45 @@ export class AnalyticsService implements IAnalyticsService {
     // row's ranges above do not state its records; these do, per column.
     // A balance with no such range gets no `drillScopes` entry below either,
     // so a host offers no click on it.
+    // [#46472] A balance per bucket has a range per line, and a total one of its own.
     const undrillable = new Set<string>();
     if (balances.reads && result.rows.length) {
-      const ranges: Record<string, Record<string, { field: string; lt?: string }>> = {};
-      for (const [column, read] of Object.entries(balances.reads)) {
-        const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
-        const instant = field ? instantOf(field) : undefined;
-        const bounds = balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date');
-        if (!field || !bounds) { undrillable.add(column); continue; }
-        const { dated, lt } = bounds;
-        ranges[column] = lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+      const rangesOfRows = (reads: BalanceReadRequest['reads'] = {}, rows: Record<string, unknown>[]) => {
+        const rangeOf = Object.entries(reads).map(([column, read]) => {
+          const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
+          const instant = field ? instantOf(field) : undefined;
+          const answer = (bucket?: { start: string; end: string }) => {
+            const bounds = field ? balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date', bucket) : undefined;
+            if (!field || !bounds) return undefined;
+            const { dated, lt } = bounds;
+            return lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+          };
+          const { buckets } = read;
+          if (!buckets) {
+            const whole = answer();
+            return [column, () => whole] as const;
+          }
+          const byKey = new Map<unknown, ReturnType<typeof answer>>();
+          return [column, (row: Record<string, unknown>) => {
+            const key = buckets.keyOf(row);
+            if (!byKey.has(key)) {
+              const span = bucketKeyToCalendarRange(key as string | null, buckets.granularity);
+              byKey.set(key, span ? answer(span) : undefined);
+            }
+            return byKey.get(key);
+          }] as const;
+        });
+        return rows.map((row) => Object.fromEntries(rangeOf.flatMap(([column, of]) => {
+          const range = of(row);
+          return range ? [[column, range]] : [];
+        })));
+      };
+      const ranges = rangesOfRows(balances.reads, result.rows);
+      for (const column of Object.keys(balances.reads)) if (!ranges.some((row) => column in row)) undrillable.add(column);
+      result.balanceDrillRanges = ranges;
+      if (result.totals && balances.totals) {
+        result.balanceDrillTotals = result.totals.map((total, i) => rangesOfRows(balances.totals![i]?.reads, total.rows));
       }
-      result.balanceDrillRanges = result.rows.map(() => ranges);
     }
 
     // [#30526] The MEASURE drill scope: what each number counted beyond the

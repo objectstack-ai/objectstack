@@ -33,6 +33,7 @@ interface HookEntry {
     handler: (ctx: any) => any;
     object?: string;
     packageId?: string;
+    priority: number;
 }
 
 function declaredWebhook(over: Record<string, any> = {}): any {
@@ -51,7 +52,7 @@ function declaredWebhook(over: Record<string, any> = {}): any {
 /**
  * The engine surface the guard and the reader touch: the hook registry, a
  * `find` over an in-memory ledger, and a registry of declared items. `fire`
- * runs the bound hooks the way the engine's write path does.
+ * runs the bound hooks the way the engine's write path does, by priority.
  */
 function makeEngine(declared: any[], ledger: any[] = []) {
     let hooks: HookEntry[] = [];
@@ -71,7 +72,8 @@ function makeEngine(declared: any[], ledger: any[] = []) {
                 .map((r) => ({ ...r }));
         },
         registerHook(event: string, handler: (ctx: any) => any, options?: Record<string, any>): void {
-            hooks.push({ event, handler, object: options?.object, packageId: options?.packageId });
+            hooks.push({ event, handler, object: options?.object, packageId: options?.packageId, priority: options?.priority ?? 100 });
+            hooks.sort((a, b) => a.priority - b.priority);
         },
         unregisterHooksByPackage(packageId: string): number {
             const before = hooks.length;

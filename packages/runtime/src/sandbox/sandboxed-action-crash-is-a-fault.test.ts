@@ -37,6 +37,13 @@ import '@objectstack/metadata';
 const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000, actionTimeoutMs: 10_000 });
 const actionOpts: ScriptRunOptions = { origin: { kind: 'action', name: 'submit_signoff' } };
 
+/** [#46713] What both action doors say of a crash that stored nothing: whose code failed, what was saved, what helps. */
+const crashSentence = (stored: boolean) => "Action 'submit_signoff' did not finish: an error in its own code stopped it. "
+    + (stored ? 'What it wrote before the error may be stored, so look at the record. ' : 'Nothing it wrote was saved. ')
+    + 'Do not send the same call again. Check the record and the parameters it gave: the action may need one that was missing or empty. '
+    + 'If nothing is missing, the action itself needs a fix. The error is in the server log.';
+const CRASH_SENTENCE = crashSentence(false);
+
 /** The crash from the `isScriptFaultMessage` docblock, run for real. */
 async function realCrash(): Promise<SandboxError> {
     const e = await runner
@@ -107,7 +114,7 @@ describe('[#17273] a body that crashes in QuickJS reaches the door as a crash', 
 });
 
 describe('[#17273] and the door answers it as one', () => {
-    it('the real crash gets the sanitised 500, not a 400 carrying its own TypeError text', async () => {
+    it('the real crash gets a 500 saying that the action\'s own code failed, not a 400 carrying its own TypeError text', async () => {
         const err = await realCrash();
         const response = await throughActionsDoor(err);
 
@@ -115,9 +122,11 @@ describe('[#17273] and the door answers it as one', () => {
         // `error.message === err.innerMessage` — the native text on the wire.
         expect(response.status).toBe(500);
         expect(response.body.error.code).toBe('INTERNAL_ERROR');
-        expect(response.body.error.message).toBe('Internal server error');
-        expect(response.body.error.message).not.toBe(err.innerMessage);
-        expect(String(response.body.error.message)).not.toContain('TypeError');
+        expect(response.body.error.message).toBe(CRASH_SENTENCE);
+        // The whole answer: neither the native text nor the wrapper that holds it.
+        expect(JSON.stringify(response.body)).not.toContain('TypeError');
+        expect(JSON.stringify(response.body)).not.toContain(err.innerMessage!);
+        expect(JSON.stringify(response.body)).not.toContain('threw:');
     });
 
     it('negative control: a body that REJECTS on purpose still answers 400 with its own sentence', async () => {
@@ -136,6 +145,137 @@ describe('[#17273] and the door answers it as one', () => {
         const response = await throughActionsDoor(refusal);
         expect(response.status).toBe(400);
         expect(response.body.error.message).toBe('Contact has no phone');
+    });
+});
+
+/**
+ * [#46713] The mark says "the action's own code": it is on every crash of the
+ * body, however the engine reports it, and on nothing a platform call raised.
+ */
+describe('[#46713] which crashes are the action\'s own', () => {
+    type Origin = ScriptRunOptions['origin'];
+    async function outcome(source: string, ctx: Record<string, unknown> = {}, origin: Origin = actionOpts.origin!, body: object = {}) {
+        const err = await runner
+            .runScript({ language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction'], ...body } as never, { input: {}, ...ctx } as never, { origin })
+            .then(() => null, (e: unknown) => e);
+        expect(err, 'expected the body to fail, but the script resolved').not.toBeNull();
+        const { operatorLines, ...wire } = actionsDoorAnswerOf(err, 'crm_invoice');
+        return { wire, log: operatorLines.join('\n') };
+    }
+    const own = { status: 500, code: 'INTERNAL_ERROR', message: CRASH_SENTENCE };
+    const ownStored = { ...own, message: crashSentence(true) };
+    const bare = { status: 500, code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE };
+    const failing = (error: unknown) => ({ api: { object: () => ({ find: async () => { throw error; } }) } });
+
+    it.each([
+        ['a call to a method that is not there', "return await ctx.api.findOne('crm_invoice', {});"],
+        ['a read off undefined', 'const o = {}; return o.MARKER7741.name;'],
+        ['a name that is not declared', 'return MARKER7741;'],
+        ['a TypeError thrown by hand, with a status and a sentence of its own', "throw Object.assign(new TypeError('MARKER7741'), { status: 409, code: 'RECORD_LOCKED', userMessage: 'MARKER7741' });"],
+        ['a TypeError with no text', 'throw new TypeError();'],
+        ['a crash after an await', "await Promise.resolve(); throw new RangeError('MARKER7741');"],
+        ['endless recursion', 'function f() { return f() + 1; } return f();'],
+    ])('%s', async (_name, source) => {
+        const { wire, log } = await outcome(source, { api: {} });
+        expect(wire).toEqual(own);
+        expect(log).not.toBe('');
+    });
+
+    it('a body that runs out of memory', async () => {
+        const { wire } = await outcome("const a = []; while (true) { a.push('MARKER7741'.repeat(1000) + a.length); }", {}, actionOpts.origin, { memoryMb: 16 });
+        expect(wire).toEqual(own);
+    });
+
+    it('control: a record too large for the memory limit, so that the body never starts, is not the action\'s crash', async () => {
+        const { wire, log } = await outcome('return 1;', { record: { id: 'r', text: 'MARKER7741'.repeat(4_000_000) } }, actionOpts.origin, { memoryMb: 16 });
+        expect(wire).toEqual(bare);
+        expect(log).toContain('its memory limit is 16 MB');
+    });
+
+    /**
+     * What counts as "may be stored": each case asks for one thing outside a
+     * transaction of its own, and then crashes. The seam that is asked answers,
+     * or refuses, or is not waited for: what was asked for may be stored.
+     */
+    describe('after which the crash says that something may be stored', () => {
+        const CRASH = 'const o = {}; o.MARKER7741.name;';
+        const asked: string[] = [];
+        const note = (what: string, fail?: boolean) => async () => {
+            asked.push(what);
+            if (fail) throw Object.assign(new Error('refused'), { code: 'RECORD_LOCKED', status: 409 });
+            return { id: 'r' };
+        };
+        const repository = { insert: note('insert'), update: note('update', true), find: async () => [] };
+        const api = {
+            object: () => repository,
+            beginTransaction: async () => ({ ctx: { object: () => repository }, handle: 'tx', owned: true }),
+            commitTransaction: note('commit'),
+            rollbackTransaction: note('rollback'),
+        };
+        const seams = { api, email: { send: note('mail') }, activity: { append: note('timeline') } };
+        const capabilities = ['api.read', 'api.write', 'api.transaction', 'email.send', 'activity.append'];
+        const crashAfter = async (source: string, over: object = {}) => {
+            asked.length = 0;
+            const { wire } = await outcome(source, { ...seams, ...over }, actionOpts.origin, { capabilities });
+            return { wire, asked: [...asked] };
+        };
+
+        it.each([
+            ['a write it waited for', `await ctx.api.object('x').insert({}); ${CRASH}`, ['insert']],
+            ['a write it did not wait for', `ctx.api.object('x').insert({}); ${CRASH}`, ['insert']],
+            ['a write that was refused', `try { await ctx.api.object('x').update({}); } catch (_) {} ${CRASH}`, ['update']],
+            ['a committed transaction', `await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); }); ${CRASH}`, ['insert', 'commit']],
+            ['a mail', `await ctx.email.send({ to: 'a@example.com', subject: 's', text: 't' }); ${CRASH}`, ['mail']],
+            ['a mail it did not wait for', `ctx.email.send({ to: 'a@example.com', subject: 's', text: 't' }); ${CRASH}`, ['mail']],
+            ['a timeline entry', `await ctx.activity.append({ type: 'note', summary: 's' }); ${CRASH}`, ['timeline']],
+        ])('%s', async (_name, source, expected) => {
+            const got = await crashAfter(source);
+            expect(got.asked).toEqual(expected);
+            expect(got.wire).toEqual(ownStored);
+        });
+
+        it('a write in a transaction of somebody else, which that one commits', async () => {
+            const joined = { ...api, beginTransaction: async () => ({ ctx: { object: () => repository }, handle: 'tx', owned: false }) };
+            const got = await crashAfter(`return await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); ${CRASH} });`, { api: joined });
+            expect(got).toEqual({ wire: ownStored, asked: ['insert'] });
+        });
+
+        it.each([
+            ['a read', `await ctx.api.object('x').find({}); ${CRASH}`, []],
+            ['a transaction of its own that is rolled back', `return await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); ${CRASH} });`, ['insert', 'rollback']],
+        ])('control: %s: nothing was saved', async (_name, source, expected) => {
+            expect(await crashAfter(source)).toEqual({ wire: own, asked: expected });
+        });
+    });
+
+    it('control: a TypeError a platform call raised is not the action\'s, and stays the bare fault', async () => {
+        const { wire, log } = await outcome("return await ctx.api.object('crm_invoice').find({});", failing(new TypeError('MARKER7741')));
+        expect(wire).toEqual(bare);
+        expect(log).toContain('MARKER7741');
+    });
+
+    it.each([
+        ['caught and thrown on', "try { return await ctx.api.object('crm_invoice').find({}); } catch (e) { throw e; }"],
+        ['met after a write that is stored', "await ctx.api.object('crm_invoice').insert({}); return await ctx.api.object('crm_invoice').find({});"],
+        ['met in a transaction', "return await ctx.api.transaction(async () => ctx.api.object('crm_invoice').find({}));"],
+    ])('control: nor is one %s', async (_name, source) => {
+        const object = () => ({ find: async () => { throw new RangeError('MARKER7741'); }, insert: async () => ({ id: 'r' }) });
+        const api = { object, beginTransaction: async () => ({ ctx: { object }, handle: 'tx', owned: true }), commitTransaction: async () => {}, rollbackTransaction: async () => {} };
+        const { wire, log } = await outcome(source, { api });
+        expect(wire).toEqual(bare);
+        expect(log).toContain('RangeError: MARKER7741');
+    });
+
+    it('control: a refusal a platform call raised keeps its own answer', async () => {
+        const refusal = Object.assign(new Error('Locked.'), { code: 'RECORD_LOCKED', status: 409 });
+        const { wire } = await outcome("return await ctx.api.object('crm_invoice').find({});", failing(refusal));
+        expect(wire).toMatchObject({ status: 409, code: 'RECORD_LOCKED', message: 'Locked.' });
+    });
+
+    it('control: a hook and a job that crash are not an action, and get no such sentence', async () => {
+        for (const kind of ['hook', 'job'] as const) {
+            expect((await outcome('const o = {}; return o.MARKER7741.name;', {}, { kind, name: 'submit_signoff' })).wire).toEqual(bare);
+        }
     });
 });
 
@@ -170,19 +310,20 @@ describe('an action body that does not compile answers naming the action and the
         expect(response.body.error.message).toContain('invalid redefinition of parameter name');
     });
 
-    it('control: a body that throws a SyntaxError while RUNNING is still a crash, answered with the sanitised 500', async () => {
+    it('control: a body that throws a SyntaxError while RUNNING is still a crash, answered as one', async () => {
         const err = await compileFailure("JSON.parse('{'); return 1;");
         expect(err.message).toContain("action 'submit_signoff' threw:");
         const response = await throughActionsDoor(err);
         expect(response.status).toBe(500);
-        expect(response.body.error.message).toBe('Internal server error');
+        expect(response.body.error.message).toBe(CRASH_SENTENCE);
+        expect(JSON.stringify(response.body)).not.toContain('SyntaxError');
     });
 });
 
 /**
  * An action body that runs out of time answers a sentence naming the action and
- * the limit it hit, at `500 ACTION_TIMED_OUT`; a crash keeps
- * the sanitised sentence; a hook's or a job's timeout is unchanged.
+ * the limit it hit, at `500 ACTION_TIMED_OUT`; a crash answers
+ * its own sentence at `INTERNAL_ERROR`; a hook's or a job's timeout is unchanged.
  *
  * Both doors are measured on a REAL timeout, produced by running the body: the
  * `/actions` HTTP door through the real dispatcher, and the MCP `run_action`
@@ -244,14 +385,14 @@ describe('an action body that times out answers naming the action and its limit'
         }
     });
 
-    it('control: a crash beside it keeps the sanitised 500 on both doors, naming nothing', async () => {
+    it('control: a crash beside it keeps INTERNAL_ERROR, with one sentence on both doors', async () => {
         const response = await throughActionsDoor(await realCrash());
         const mcp = actionsDoorAnswerOf(await realCrash(), 'crm_invoice');
         for (const answer of [
             { status: response.status, code: response.body.error.code, message: response.body.error.message },
             { status: mcp.status, code: mcp.code, message: mcp.message },
         ]) {
-            expect(answer).toEqual({ status: 500, code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE });
+            expect(answer).toEqual({ status: 500, code: 'INTERNAL_ERROR', message: CRASH_SENTENCE });
         }
     });
 

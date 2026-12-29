@@ -113,7 +113,7 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
  * serves them to the length it serves `rows`, so a truncated answer holds no
  * drill bucket for the probe row it asked for past the cap. The others are not
  * row-indexed and are served as answered: `fields` (columns), `totals` and
- * `drillRawTotals` (aligned to `totals`), `dimensionFields` and `drillScopes`
+ * `drillRawTotals` / `balanceDrillTotals` (aligned to `totals`), `dimensionFields` and `drillScopes`
  * (keyed by member name), `object`.
  */
 const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];

@@ -349,9 +349,14 @@ const TIMELINE_STREAM_FILTERS_WITHOUT_HISTORY: readonly TimelineStreamFilter[] =
  */
 export const RecordFieldHistoryContext = React.createContext<boolean>(true);
 
-/** The stream's chips, given whether the record's field history is shown. */
-export function timelineStreamFilters(fieldHistory: boolean): readonly TimelineStreamFilter[] {
-  return fieldHistory ? TIMELINE_STREAM_FILTERS : TIMELINE_STREAM_FILTERS_WITHOUT_HISTORY;
+/**
+ * The stream's chips, given whether the record's field history is shown and
+ * whether the object takes comments at all (`enable.feeds`): without them the
+ * 讨论 chip would only ever show an empty list (objectstack#46632).
+ */
+export function timelineStreamFilters(fieldHistory: boolean, discussion = true): readonly TimelineStreamFilter[] {
+  const offered = fieldHistory ? TIMELINE_STREAM_FILTERS : TIMELINE_STREAM_FILTERS_WITHOUT_HISTORY;
+  return discussion ? offered : offered.filter((filter) => filter !== 'discussion');
 }
 
 /** Whether an item is a system entry — drawn as one compact muted line. */

@@ -286,6 +286,35 @@ describe('revertCommit: the type gate in the restore limb (N2)', () => {
         expect(labelOf('dashboard', 'left_board')).toEqual(['Second']);
     });
 
+    it('[ADR-0146 D3, 2026-12-29] a translation is restored by its keys: one of Users alone comes back, one naming another object does not', async () => {
+        const { protocol, manifest, labelOf } = makeProtocol();
+        const publish = async (label: string) => {
+            tick();
+            for (const [name, objects] of [
+                ['users_zh_cn', { sys_user: { label } }],
+                ['more_zh_cn', { sys_user: { label }, crm_lead: { label } }],
+            ] as const) {
+                await protocol.saveMetaItem({ type: 'translation', name, item: { name, label, locale: 'zh-CN', objects }, packageId: ID, mode: 'draft' });
+            }
+            return (await protocol.publishPackageDrafts({ packageId: ID })).commitId;
+        };
+        await publish('First');
+        const edit = await publish('Second');
+        manifest.namespace = NS;
+
+        tick();
+        const result = await protocol.revertCommit({ commitId: edit, packageId: ID, actor: 'admin' });
+        expect(result.reverted).toEqual([expect.objectContaining({ type: 'translation', name: 'users_zh_cn', action: 'restored' })]);
+        expect(result.failed).toEqual([expect.objectContaining({ type: 'translation', name: 'more_zh_cn', code: 'WRITABLE_PACKAGE_REQUIRED' })]);
+        expect(result.failed[0].error).toMatch(/^Cannot roll back translation 'more_zh_cn' .*`objects\.crm_lead`.*Nothing was restored\.$/);
+        expect(labelOf('translation', 'users_zh_cn')).toEqual(['First']);
+
+        const rolled = await protocol.rollbackMetaItem({ type: 'translation', name: 'more_zh_cn', packageId: ID, toVersion: 1 })
+            .then(() => 'restored', (e: unknown) => e as any);
+        expect({ code: rolled?.code, status: rolled?.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        expect(labelOf('translation', 'more_zh_cn')).toEqual(['Second']);
+    });
+
     it('CONTROL: while the package under the id is an author\'s, the same revert restores both', async () => {
         const { protocol, labelOf } = makeProtocol();
         await commit(protocol, 'First');
