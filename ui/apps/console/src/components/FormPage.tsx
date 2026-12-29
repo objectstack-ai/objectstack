@@ -139,6 +139,7 @@ import {
   planObjectFormulas,
   resolveAffordance,
   resolveFieldRuleState,
+  servedFieldTest,
   servedObjectLabel,
   type FieldRuleFaults,
   type ObjectFormulaPlan,
@@ -687,6 +688,12 @@ interface RenderableSection {
    */
   visibleWhenFault?: ObjectFormSection['visibleWhenFault'];
   fields: RenderableField[];
+  /**
+   * Every field the section names was left out by {@link withoutUnservedFields}.
+   * A stacked page then draws no card for it. A section its author wrote with
+   * no fields does not carry this, and draws as it always did.
+   */
+  emptied?: boolean;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -2527,6 +2534,30 @@ function findSubmitRefusals(
   return { faultedVisibleWhen, missing };
 }
 
+/**
+ * `sections` without the fields the object definition given to this page does
+ * not have (objectstack#46942). {@link buildSections} has nothing to draw such
+ * a name from and falls back to a text input under the raw name.
+ *
+ * `isServed` is the verdict of `servedFieldTest`, the rule page blocks ask, and
+ * what that rule keeps is drawn as before: every field when no definition was
+ * loaded, on the public route, and for an author, so a mistyped name still
+ * shows itself. An entry's own `label` or `type` does not make a field exist.
+ * An entry that names no field is not judged.
+ *
+ * Sections keep their place, an emptied one included: a tab and a wizard step
+ * are drawn per section.
+ */
+function withoutUnservedFields(
+  sections: RenderableSection[],
+  isServed: (name: string) => boolean,
+): RenderableSection[] {
+  return sections.map((sec) => {
+    const fields = sec.fields.filter((f) => typeof f.name !== 'string' || isServed(f.name));
+    return fields.length === sec.fields.length ? sec : { ...sec, fields, emptied: fields.length === 0 };
+  });
+}
+
 const warnedUnservableRules = new Set<string>();
 
 /**
@@ -2945,12 +2976,18 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     () => (formulaPlan ? formulaPlan.compute(values) : values),
     [formulaPlan, values],
   );
-  const sections = useMemo<RenderableSection[]>(
+  /** Every section as the form declares it: what the values are seeded from. */
+  const declaredSections = useMemo<RenderableSection[]>(
     () =>
       loaded
         ? withoutUnservableRuleVisibleWhen(buildSections(loaded.form, loaded.objectSchema, language), formulaPlan)
         : [],
     [loaded, language, formulaPlan],
+  );
+  /** The sections this page draws, checks and submits: see {@link withoutUnservedFields}. */
+  const sections = useMemo<RenderableSection[]>(
+    () => withoutUnservedFields(declaredSections, servedFieldTest(loaded?.objectSchema, perms)),
+    [declaredSections, loaded, perms],
   );
 
   /**
@@ -3221,9 +3258,16 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       // was honouring (objectui#5883). Both routes, because `/f/:slug` is a
       // create by construction and its payload reaches the same insert path.
       const allFields = sections.flatMap((s) => s.fields);
+      // A field left out of the page may hold a value nobody saw: a default the
+      // form declares, or one the link staged. It stays readable to the rules
+      // of the other fields and does not travel.
+      const drawnNames = new Set(allFields.map((f) => f.name));
+      const drawnValues = Object.fromEntries(
+        Object.entries(values).filter(([name]) => drawnNames.has(name)),
+      );
       const payload = editingId && loaded.record
-        ? changedEditValues(values, allFields, loaded.record)
-        : omitServerOwnedBlanks(values, allFields, isCreateForm);
+        ? changedEditValues(drawnValues, allFields, loaded.record)
+        : omitServerOwnedBlanks(drawnValues, allFields, isCreateForm);
       let result: unknown;
       let wrote = true;
       if (mode === 'public') {
@@ -3404,7 +3448,10 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // Reset values so the user can submit again. An edit form already
           // draws the record as this submit left it; the link's `prefill_`
           // values were staged once and are not staged again.
-          if (!editingId) setValues(readPrefill(allFields, search, null, loaded.form?.defaults));
+          if (!editingId) {
+            const declared = declaredSections.flatMap((s) => s.fields);
+            setValues(readPrefill(declared, search, null, loaded.form?.defaults));
+          }
           // A wizard starts over from its first step, as the app's wizard does.
           setWizardStep(0);
           setCompletedSteps(new Set());
@@ -3964,7 +4011,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // would renumber every later section the moment one hid, remounting
           // their inputs and taking the caret with them. `null` keeps each
           // surviving section on the key it already had.
-          if (!isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
+          if (sec.emptied || !isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
           return (
           <section key={i} className="rounded-md border bg-card p-4 sm:p-5">
             {sec.label && (

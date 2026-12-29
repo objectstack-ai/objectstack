@@ -194,8 +194,8 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
     for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
       for (const [path, name] of namesAt(doc.value, at.split('.'))) {
         if (type === 'platform') {
-          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It reads the object '${name}', which is neither in this package nor one of the platform's.`);
-        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It reads the ${type} '${name}', which is not in this package.`);
+          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It names the object '${name}', which is neither in this package nor one of the platform's.`);
+        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It names the ${type} '${name}', which is not in this package.`);
       }
     }
   }

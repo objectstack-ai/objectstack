@@ -70,10 +70,10 @@ describe('the small supervisor of `os start`', () => {
     expect(await exited).toEqual({ code: 7, signal: null });
   });
 
-  it('exits 0, not with the signal, when `serve` is killed', async () => {
+  it('exits 137 when `serve` is killed with SIGKILL and nobody asked for a stop', async () => {
     const { exited, serve } = await supervise('stay');
     process.kill(serve.pid, 'SIGKILL');
-    expect(await exited).toEqual({ code: 0, signal: null });
+    expect(await exited).toEqual({ code: 137, signal: null });
   });
 
   it.each([['SIGTERM', 3], ['SIGINT', 4]] as const)('hands %s on to `serve` and exits with its answer', async (signal, code) => {

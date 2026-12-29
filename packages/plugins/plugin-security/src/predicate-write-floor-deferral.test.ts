@@ -638,20 +638,23 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
     }
   });
 
-  describe("a write on another user's behalf keeps both principals' floors, as its by-id write does (ADR-0090 D10)", () => {
+  describe("a write on another user's behalf: the caller's own floor stays, the delegator's half is the delegator's own write, as by id (ADR-0090 D10)", () => {
     // CAROL, the delegator, is an ordinary member (the floor binds her) with
     // Modify All (her sharing write scope is the organization); ERIN is an
-    // admin with Modify All, whom no floor binds. Not one verdict is asked
-    // for a delegated predicate write: its by-id write keeps both floors too.
-    for (const verb of ['update', 'delete'] as const) {
+    // admin with Modify All, whom no floor binds. The caller here is another
+    // PERSON holding the member baseline, which no OAuth ceiling carries, so
+    // the caller's half keeps that floor. [#46791, ruling of record
+    // 5578140650] CAROL's half asks what CAROL's own write is given: her
+    // `allow` replaces her floor per row, asked once for each row she did not create.
+    for (const [verb, ask] of [['update', 'edit'], ['delete', 'delete']] as const) {
       it(`BOB on behalf of CAROL, ${verb}: nothing — r4 (his, created by her) is refused by his own floor alone`, async () => {
         const asked = await expectPredicateMatchesById(verb, onBehalfOf(memberOf(BOB, REP_SET.name), CAROL), []);
-        expect(asked).toEqual([]);
+        expect(asked).toEqual([`${ask}:r1`, `${ask}:r3`]);
       });
     }
-    it("ALICE on behalf of CAROL, update: nothing — r1 is refused by CAROL's floor alone, r2 by ALICE's alone", async () => {
-      const asked = await expectPredicateMatchesById('update', onBehalfOf(memberOf(ALICE, REP_SET.name), CAROL), []);
-      expect(asked).toEqual([]);
+    it("ALICE on behalf of CAROL, update: r1 and r3, the rows ALICE created — CAROL's Modify All admits every row, ALICE's own floor holds back r2 and r4", async () => {
+      const asked = await expectPredicateMatchesById('update', onBehalfOf(memberOf(ALICE, REP_SET.name), CAROL), ['r1', 'r3']);
+      expect(asked).toEqual(['edit:r1', 'edit:r3']);
     });
     // The positive case. ERIN's Modify All is the depth her agent leg acts
     // at (ADR-0090 D10, ruled 2026-09-08: a ceiling that declares no depth
@@ -1426,7 +1429,7 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
         await expectLinesMatchById(LINE_OPTIONAL, verb, memberOf(MANAGER, MANAGER_SET.name), ALL, { noOrder: ALL });
       });
 
-      it("a write on another user's behalf keeps both floors (ADR-0090 D10): ALICE for ERIN writes only the rows ALICE created", async () => {
+      it("a write on another user's behalf keeps the floor the caller's own sets carry (ADR-0090 D10): ALICE for ERIN writes only the rows ALICE created", async () => {
         await expectLinesMatchById(LINE, verb, onBehalfOf(memberOf(ALICE, REP_SET.name), ERIN), ['r1', 'r3']);
       });
     });
