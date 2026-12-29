@@ -71,7 +71,7 @@ export const FORM_TOTAL_SEVERAL_CURRENCIES_EXPLANATION: RuleExplanation = {
       '`currencyMode: \'dynamic\'` that receives the converted amount; `rateDate`, the `date` or `datetime` ' +
       'field whose day picks the rate; and `rateField`, a `number` field that receives the rate used. Declare ' +
       '`field` and `rateField` with `readonly: true`: the server alone writes them. ' +
-      'Give the home amount and its rate the same field permissions as the amount.',
+      'Give `rateField` the same field permissions as the amount; the home amount follows the amount by itself.',
     'If a document and its lines are always in one currency, keep the code on the document alone and let the ' +
       'amount follow it: `currencyField: \'MASTER_DETAIL_FIELD.CODE_FIELD\'`. Let the total follow it too, with ' +
       '`currencyConfig: { currencyMode: \'record\', currencyField: \'CODE_FIELD\' }`: a total that stays in the ' +

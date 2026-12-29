@@ -326,7 +326,8 @@ describe('security-rollup-source-row-scoped: the source copies a value of a link
   });
 });
 
-// [ADR-0144 D5, ADR-0158 U7 R2; maintainer ruling of 2026-12-29] A stored home
+// [ADR-0144 D5, the maintainer's ruling of 2026-12-29 for the home amount;
+// ADR-0158 U7 R2, the same rule extended to the base quantity] A stored home
 // amount and a stored base quantity follow the field permission of the amount
 // or quantity that declares them, as a computed field follows its inputs. The
 // runtime's half of this pair is

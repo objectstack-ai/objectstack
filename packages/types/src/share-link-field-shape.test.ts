@@ -261,7 +261,7 @@ describe('the share-link field shape from the declarations: a home amount and a 
     }), { ...LINE, ...inherited })).toEqual([...without('amount', 'weight'), 'constructor', 'toString'].sort());
   });
 
-  it('CONTROL: where a security service answers, its answer decides and nothing is added to it', async () => {
+  it('CONTROL: where a security service answers, a converted value is withheld only if the service withholds it: the declared conversions add nothing', async () => {
     const schema = schemaOf({ amount: amount({ maskingRule: MASK }), weight: quantity(GATE) });
     const all = Object.keys(schema.fields);
     const security: ShareLinkShapeSecurity = {

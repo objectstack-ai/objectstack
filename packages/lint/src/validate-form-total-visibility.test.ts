@@ -295,7 +295,7 @@ describe('validateFormTotalVisibility · amounts in several currencies', () => {
       expect(hints).toHaveLength(2);
       for (const hint of hints) expect(hint).toContain(`field: '${field}', relationshipField: 'invoice' }, currencyConfig: { currencyMode: 'dynamic' }`);
       expect(hints[1]).toContain(says);
-      for (const hint of hints) expect(hint).toContain('Give the home amount and its rate the same field permissions as the amount. Then delete totalField');
+      for (const hint of hints) expect(hint).toContain('Give the rate field the same field permissions as the amount; the home amount follows the amount by itself. Then delete totalField');
     }
   });
 
@@ -425,9 +425,10 @@ describe('validateFormTotalVisibility · registry, publish door and user text', 
 });
 
 // A stored home amount and a stored base quantity follow the field permission
-// of the amount or quantity that declares them (ADR-0144 D5, ADR-0158 U7 R2;
-// maintainer ruling of 2026-12-29), so a form that adds one up is judged by
-// that field too.
+// of the amount or quantity that declares them (ADR-0144 D5, the maintainer's
+// ruling of 2026-12-29 for the home amount; ADR-0158 U7 R2, the same rule
+// extended to the base quantity), so a form that adds one up is judged by that
+// field too.
 describe('validateFormTotalVisibility · an amount that is a stored home amount or base quantity', () => {
   const converted = line({
     currency_code: { type: 'text' },

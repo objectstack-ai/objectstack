@@ -118,7 +118,8 @@
  *
  * A stored home amount (`currencyConfig.homeAmount.field`, ADR-0144 D5) and a
  * stored base quantity (`unitConfig.baseQuantity.field`, ADR-0158 U7 R2) are
- * computed fields in the same sense (maintainer ruling of 2026-12-29; the
+ * computed fields in the same sense (the maintainer's ruling of 2026-12-29
+ * for the home amount, and the same rule extended to the base quantity; the
  * runtime's reader is `readComputedFieldInputs` in plugin-security): each is
  * the engine's conversion of the amount or quantity that declares it, so it
  * reads that field ({@link convertedSourcesOf}). A roll-up over line home

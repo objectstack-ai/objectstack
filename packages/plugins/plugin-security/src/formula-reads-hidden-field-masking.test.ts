@@ -1064,7 +1064,8 @@ describe('what a computed field reads, as the masker names it', () => {
   });
 });
 
-// [ADR-0144 D5, ADR-0158 U7 R2; maintainer ruling of 2026-12-29] A stored home
+// [ADR-0144 D5, the maintainer's ruling of 2026-12-29 for the home amount;
+// ADR-0158 U7 R2, the same rule extended to the base quantity] A stored home
 // amount and a stored base quantity are computed from the amount or quantity
 // that declares them. Through the real engine and plugin:
 // `converted-value-field-permissions.integration.test.ts`.

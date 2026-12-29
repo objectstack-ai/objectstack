@@ -272,7 +272,7 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
     const via = relationshipField && child.fields.get(relationshipField)?.type === 'master_detail'
       ? relationshipField
       : 'MASTER_DETAIL_FIELD';
-    const likeAmount = 'Give the home amount and its rate the same field permissions as the amount. ';
+    const likeAmount = 'Give the rate field the same field permissions as the amount; the home amount follows the amount by itself. ';
     const storeHome = `store each line's home amount (currencyConfig.homeAmount on "${amountPath}")`;
     if (code) {
       verdicts.push({

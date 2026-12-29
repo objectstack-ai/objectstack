@@ -5,7 +5,9 @@
  * stored base quantity (`unitConfig.baseQuantity.field`, ADR-0158 U7 R2)
  * follow the field permission of the amount or quantity that declares them, as
  * a computed field follows its inputs: a caller who is not served the source
- * whole is not served its converted value.
+ * whole is not served its converted value. The maintainer ruled the amount
+ * half on 2026-12-29; the quantity half is the security seat's extension of
+ * the same rule (ADR-0158 U7, note of that day).
  *
  * The stack is the real `ObjectKernel`, `ObjectQLPlugin`, `SecurityPlugin` and
  * caller resolution over an in-memory SQLite database, with the platform's own
@@ -21,6 +23,10 @@
  * | `gated_amount`, `gated_weight`  | a caller without the capability they require     |
  * | `masked_amount`, `masked_weight`| a caller without the capability that unmasks them |
  * | `derived_amount`, `derived_weight` | a caller who may not read the field they are computed from |
+ *
+ * A fifth pair, `open_masked_amount` and `open_masked_weight`, declares a
+ * `maskingRule` and no `requiredPermissions`: it is served masked to every
+ * caller, so its converted values are served to none.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -94,6 +100,8 @@ const LINE_FIELDS = {
     { readonly: true, expression: 'record.cost * 2.0' },
     { readonly: true, expression: 'record.crates * 500.0' },
   ),
+  // A mask no capability lifts: served masked to every caller.
+  ...pair('open_masked_', { maskingRule: { keepHead: 1, keepTail: 0 } }, { maskingRule: { keepHead: 1, keepTail: 0 } }),
   // Stored computed fields over a converted value.
   fee: { type: 'number', label: 'Fee', scale: 2, expression: 'coalesce(record.amount_home, 0) * 2.0' },
   freight: { type: 'number', label: 'Freight', scale: 3, expression: 'coalesce(record.weight_kg, 0) * 3.0' },
@@ -108,6 +116,8 @@ const PREFIXES = ['', 'gated_', 'masked_', 'derived_'];
 const hide = (...names: string[]) =>
   Object.fromEntries(names.map((n) => [`${LINE}.${n}`, { readable: false, editable: true }]));
 const GRANT = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false };
+/** Every object-wide bit a set can carry on an object. */
+const EVERY_BIT = { ...GRANT, allowDelete: true, viewAllRecords: true, modifyAllRecords: true, viewAllFields: true };
 const set = (name: string, over: Row = {}) => PermissionSetSchema.parse({
   name,
   label: name,
@@ -122,6 +132,7 @@ const BASE = set('cvf_base', { systemPermissions: [] });
 /** Each caller, its permission set, and the prefixes whose source it is not served whole. */
 const CALLERS = {
   full: { set: set('cvf_full'), withheld: [] as string[] },
+  everything: { set: set('cvf_everything', { objects: { [INVOICE]: EVERY_BIT, [LINE]: EVERY_BIT, [NOTE]: EVERY_BIT, [PLAIN]: EVERY_BIT } }), withheld: [] as string[] },
   by_set: { set: set('cvf_by_set', { fields: hide('amount', 'weight') }), withheld: [''] },
   no_capability: { set: set('cvf_no_capability', { systemPermissions: [UNMASK] }), withheld: ['gated_'] },
   masked: { set: set('cvf_masked', { systemPermissions: [COST] }), withheld: ['masked_'] },
@@ -227,7 +238,7 @@ describe('a home amount and a base quantity follow the field permission of their
   const line = (id: string, over: Row = {}): Row => ({
     id, title: id, invoice: 'inv1', currency_code: 'EUR', doc_date: '2026-03-20', weight_unit: 'GRM',
     amount: 100, weight: 1500, gated_amount: 100, gated_weight: 1500, masked_amount: 100, masked_weight: 1500,
-    cost: 50, crates: 3, ...over,
+    open_masked_amount: 100, open_masked_weight: 1500, cost: 50, crates: 3, ...over,
   });
   const stored = async (id: string): Promise<Row> =>
     (await ql.find(LINE, { where: { id }, context: SYS } as never))[0] as Row;
@@ -283,6 +294,7 @@ describe('a home amount and a base quantity follow the field permission of their
       amount_home: 125, amount_rate: 0.8, weight_kg: 1.5, weight_factor: 0.001,
       gated_amount_home: 125, gated_weight_kg: 1.5, masked_amount_home: 125, masked_weight_kg: 1.5,
       derived_amount: 100, derived_amount_home: 125, derived_weight: 1500, derived_weight_kg: 1.5,
+      open_masked_amount: 100, open_masked_amount_home: 125, open_masked_weight: 1500, open_masked_weight_kg: 1.5,
       fee: 250, freight: 4.5,
     });
   });
@@ -352,11 +364,24 @@ describe('a home amount and a base quantity follow the field permission of their
       }
     });
 
-    it('a payload naming one is refused', async () => {
+    it('a save that names one is refused, and the same save without it is accepted', async () => {
+      const context = as[caller];
+      const id = `named_${caller}`;
+      await ql.insert(LINE, line(id, { amount: 20, weight: 500 }), { context: SYS } as never);
       for (const field of withheldFrom(caller)) {
-        expect(await outcome(ql.update(LINE, { [field]: 1 }, { where: { id: 'l1' }, context: as[caller] } as never)), field)
+        expect(await outcome(ql.update(LINE, { [field]: 1 }, { where: { id }, context } as never)), field)
           .toMatchObject({ ...REFUSED, forbiddenFields: [field] });
+        expect(await outcome(ql.update(LINE, { title: `${id} ${field}`, [field]: 1 }, { where: { id }, context } as never)), `update ${field}`)
+          .toMatchObject({ ...REFUSED, forbiddenFields: [field] });
+        expect(await outcome(ql.update(LINE, { title: `${id} ${field}` }, { where: { id }, context } as never)), `update without ${field}`)
+          .toHaveProperty('landed');
+        const row = { id: `${id}_${field}`, title: id, invoice: 'inv1', currency_code: 'EUR', doc_date: '2026-03-20', weight_unit: 'GRM', cost: 50, crates: 3 };
+        expect(await outcome(ql.insert(LINE, { ...row, [field]: 1 }, { context } as never)), `insert ${field}`)
+          .toMatchObject({ ...REFUSED, forbiddenFields: [field] });
+        expect(await outcome(ql.insert(LINE, row, { context } as never)), `insert without ${field}`).toHaveProperty('landed');
       }
+      // Nothing of the refused saves was stored.
+      expect(await stored(id)).toMatchObject({ amount_home: 25, weight_kg: 0.5, gated_amount_home: 125, masked_weight_kg: 1.5, derived_amount_home: 125 });
     });
 
     it('the rate, the factor used, the currency, the unit and the date stay served', async () => {
@@ -379,6 +404,32 @@ describe('a home amount and a base quantity follow the field permission of their
     const row = await find('masked');
     expect(row).toMatchObject({ masked_amount: '1**', masked_weight: '1***' });
     for (const field of converted('masked_')) expect(row, field).not.toHaveProperty(field);
+  });
+
+  it('a source masked with no capability to lift the mask: its converted value is served to no caller, whatever they hold', async () => {
+    for (const caller of ['full', 'everything'] as const) {
+      const context = as[caller];
+      const row = await find(caller);
+      expect(row, caller).toMatchObject({ open_masked_amount: '1**', open_masked_weight: '1***', open_masked_amount_rate: 0.8, open_masked_weight_factor: 0.001 });
+      const readable = new Set(await plugin.getReadableFields(LINE, context));
+      for (const field of converted('open_masked_')) {
+        expect(row, `${caller} ${field}`).not.toHaveProperty(field);
+        expect(readable.has(field), `${caller} readable ${field}`).toBe(false);
+        expect(await outcome((ql as any).aggregate(LINE, { aggregations: [{ function: 'sum', field, alias: 's' }], context })), `${caller} total ${field}`)
+          .toMatchObject({ ...REFUSED, forbiddenFields: [field] });
+        expect(await outcome(ql.find(LINE, { where: { [field]: { $gt: 1 } }, fields: ['id'], context } as never)), `${caller} filter ${field}`)
+          .toMatchObject(REFUSED);
+      }
+      // Every other converted value is served to them.
+      for (const field of PREFIXES.flatMap(converted)) expect(row, `${caller} ${field}`).toHaveProperty(field);
+    }
+  });
+
+  it('CONTROL: a save that names a converted value, by a caller served its source whole, is accepted and the engine stores its own conversion', async () => {
+    await ql.insert(LINE, line('named_full', { amount: 20, weight: 500 }), { context: SYS } as never);
+    expect(await outcome(ql.update(LINE, { title: 'named_full again', amount_home: 1, weight_kg: 1 }, { where: { id: 'named_full' }, context: as.full } as never)))
+      .toHaveProperty('landed');
+    expect(await stored('named_full')).toMatchObject({ title: 'named_full again', amount_home: 25, weight_kg: 0.5 });
   });
 
   it('CONTROL: a caller served every source whole gets each converted value, the rates and the totals', async () => {

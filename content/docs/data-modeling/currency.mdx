@@ -508,7 +508,13 @@ it is served to them masked, or it is itself computed from a field they may not 
 them the home amount is absent from records and from the answer of a write, refused as a
 filter, a sort, a group and an aggregate (so a dashboard or a dataset that totals it is
 refused for them), and left out of the object's fields as they are served them. A stored
-computed field that reads the home amount follows it in turn.
+computed field that reads the home amount follows it in turn. The refusal of a filter or a
+total names the home amount; the grant belongs on the amount.
+
+An amount that declares a `maskingRule` and no `requiredPermissions` is served masked to
+every caller, administrators included, so its home amount is served to nobody and no grant
+brings it back: give the amount `requiredPermissions`, or take the mask off. `os validate`
+does not report this case.
 
 There is no switch for this. To let a set's holders read the home amount, grant the set read
 on the amount. The rate field, the currency code and the document date are fields of their
@@ -518,7 +524,9 @@ permissions, as every roll-up does: hide it on its own where a set must not see 
 (`os validate` reports the pair as `security-rollup-source-unreadable`).
 
 Whoever saves a record still stores the right home amount: the engine converts the stored
-amount, whatever the writer may read.
+amount, whatever the writer may read. A save that names the home amount, by a person who is
+not served it, is refused with `PERMISSION_DENIED`: leave the field out of the payload or
+the import file.
 
 ### Reversals and corrections
 

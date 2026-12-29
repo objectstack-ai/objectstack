@@ -157,7 +157,8 @@ function convertedResultFieldOf(def: unknown): string | undefined {
  * Two kinds of field are computed:
  *
  * - a field declaring an `expression` ({@link readComputedFieldExpression});
- * - [ADR-0144 D5, ADR-0158 U7 R2, maintainer ruling of 2026-12-29] a stored
+ * - [ADR-0144 D5, the maintainer's ruling of 2026-12-29 for the home amount;
+ *   ADR-0158 U7 R2, the same rule extended to the base quantity] a stored
  *   home amount and a stored base quantity. Each is the engine's conversion of
  *   the amount or quantity that declares it, so it reads that field, and
  *   follows its field-level security as any computed field follows its
