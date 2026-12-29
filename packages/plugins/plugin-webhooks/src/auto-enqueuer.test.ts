@@ -28,7 +28,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, type HttpEnqueueFn } from './auto-enqueuer.js';
-import { currentRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, currentRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
 // ---------------------------------------------------------------------------
@@ -498,7 +498,10 @@ describe('AutoEnqueuer', () => {
             const engine = new FakeEngine({ sys_webhook: [] });
             const realtime = new FakeRealtime();
             const { enqueue, calls } = makeRecorder();
-            const ae = new AutoEnqueuer(engine, realtime, enqueue, { refreshIntervalMs: 0 });
+            const ae = new AutoEnqueuer(engine, realtime, enqueue, {
+                refreshIntervalMs: 0,
+                declaredWebhooks: { list: async () => [] } as any,
+            });
             await ae.start();
 
             const gates: Array<() => void> = [];
@@ -525,7 +528,7 @@ describe('AutoEnqueuer', () => {
                 await flush();
                 return calls.map((c) => c.refId).sort();
             };
-            return { ae, save, release, selected, reads: () => reads, waiting: () => gates.length, fail: () => { failNext = true; } };
+            return { ae, realtime, save, release, selected, reads: () => reads, waiting: () => gates.length, fail: () => { failNext = true; } };
         }
 
         it('two webhooks saved back to back both fire: the second save is read after the first read', async () => {
@@ -555,6 +558,19 @@ describe('AutoEnqueuer', () => {
             expect(reads()).toBe(3);
             await release();
             expect(await selected()).toEqual(['wh-1', 'wh-2', 'wh-3', 'wh-4', 'wh-5']);
+            expect(waiting()).toBe(0);
+            await ae.stop();
+        });
+
+        it('an activation switched during a running read is followed by one more read', async () => {
+            const { ae, realtime, save, release, reads, waiting } = await heldReads();
+            await save('wh-1');
+            await realtime.publish(event('updated', METADATA_ACTIVATION_TABLE, { id: 'switch-1' }));
+            await flush();
+            expect(reads()).toBe(1);
+            await release();
+            expect(reads()).toBe(2);
+            await release();
             expect(waiting()).toBe(0);
             await ae.stop();
         });
