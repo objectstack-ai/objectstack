@@ -277,6 +277,10 @@ const screenProgressSpecShape = () => z.object({
 const screenSpecShape = () => z.object({
   nodeId: z.string()
     .describe('The screen node\'s id (correlates the resume back to this pause point)'),
+  visitId: z.string().optional().describe(
+    'This one showing of the screen: two screens with the same `nodeId` differ in it. Send it back '
+    + 'as `screenVisitId` with the answer. Absent on a run paused before the engine made one',
+  ),
   title: z.string().optional(),
   description: z.string().optional(),
   fields: z.array(screenFieldSpecShape()),
