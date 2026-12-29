@@ -244,7 +244,7 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **record** | `{ id: string; name: string \| null } \| null` | ✅ | The company the record is marked with (owning_company_id). A mark that names a group is every company of that group. Null: the record names no company. |
 | **counted** | `{ through: Enum<'membership' \| 'scope'>; permissionSets?: string[]; position?: string; companies: object[]; … }[]` | ✅ | The ways a company counts for the person: one entry for membership, then one for each post with the record scope 'company'. |
-| **reason** | `{ kind: Enum<'owner' \| 'default_everyone' \| 'default_own_company' \| 'scope' \| 'view_all' \| …>; permissionSets?: string[]; scope?: Enum<'company' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>; rule?: string; … }` | optional | Absent where another layer decided, which record.decidedBy names. |
+| **reason** | `{ kind: Enum<'owner' \| 'default_everyone' \| 'default_own_company' \| 'scope' \| 'view_all' \| …>; permissionSets?: string[]; scope?: Enum<'company' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>; rule?: object }` | optional | Absent where another layer decided, which record.decidedBy names. |
 
 ---
 

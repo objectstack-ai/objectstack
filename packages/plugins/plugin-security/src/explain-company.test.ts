@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import type { ExplainMatchedRule, PermissionSet } from '@objectstack/spec/security';
 import { CompanyDepth } from './company-depth.js';
 import { explainCompanies, openingShares, type RecordStory } from './explain-company.js';
@@ -35,7 +36,11 @@ function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null,
   const find = vi.fn(async (object: string, query: Row) => (tables[object] ?? [])
     .filter((row) => !(query.context?.asker && hidden.includes(row.id)))
     .filter((row) => Object.entries<any>(query.where).every(([key, want]) => (Array.isArray(want?.$in) ? want.$in.includes(row[key]) : row[key] === want))));
-  const ql = { find, findOne: vi.fn(async () => rule), getSchema: () => schema };
+  const findOne = vi.fn(async (object: string, query: Row) => {
+    assertEngineFindOnePredicate(object, query);
+    return rule;
+  });
+  const ql = { find, findOne, getSchema: () => schema };
   const companyDepth = new CompanyDepth({ ql, epoch: { current: 1 }, tenancyPosture: 'group', resolveKernelService: null });
   return { find, ql, companyDepth };
 }

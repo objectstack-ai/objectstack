@@ -4,9 +4,10 @@
  * objectstack#44101 — about one record, "check a person's access" says in one
  * sentence which company the record belongs to and why the person can or cannot.
  *
- * `explainCompanies.fixture.json` holds the reports the server answered:
- * `explain-names-company-44101.dogfood.test.ts` (`@objectstack/dogfood`) asks
- * for them over HTTP and holds this file equal to the answers.
+ * `explainCompanies.fixture.json` holds the reports the server answered. It is
+ * a byte-identical copy of `explain-names-company-44101.recorded.json`
+ * (`@objectstack/dogfood`), which that package's test asks for over HTTP and
+ * holds equal to the answers; the two change together.
  */
 
 import '@testing-library/jest-dom/vitest';

@@ -14,8 +14,10 @@
 // Customer: everyone reads, own company changes. Contact: follows its customer.
 // Quote: own company reads, the owner changes.
 //
-// The reports are recorded in the Console's `explainCompanies.fixture.json`,
-// where the dialog says each in one sentence. This test holds the two equal.
+// The reports are recorded in `explain-names-company-44101.recorded.json`, held
+// equal to the answers here. The Console's `explainCompanies.fixture.json` is a
+// byte-identical copy, and its dialog says each in one sentence: the two change
+// together.
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -28,7 +30,7 @@ import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema, type ExplainDecision } from '@objectstack/spec/security';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const RECORDED = JSON.parse(readFileSync(resolve(HERE, '../../../../ui/packages/app-shell/src/views/setup/accessOverview/explainCompanies.fixture.json'), 'utf8')) as Record<string, ExplainDecision>;
+const RECORDED = JSON.parse(readFileSync(resolve(HERE, 'explain-names-company-44101.recorded.json'), 'utf8')) as Record<string, ExplainDecision>;
 
 const SYS = { context: { isSystem: true } } as const;
 const CUSTOMER = 'enc_customer';
@@ -209,7 +211,7 @@ describe('[#44101] the explain report names the company', () => {
     expect(await explain(admin, { object: QUOTE, operation: 'read', userId: id.chen })).not.toHaveProperty('companies');
   });
 
-  it('⭐ the reports the Console draws are the ones answered here', async () => {
+  it('⭐ the recorded reports, which the Console draws, are the ones answered here', async () => {
     const recorded: Record<string, unknown> = {};
     const keep = async (who: Person, operation: string, of: string, as = `${who} ${operation} ${of}`) => {
       // The dialog reads structured fields only: the English prose, the per-layer trace and the field story stay out.

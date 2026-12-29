@@ -1442,8 +1442,6 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/services/service-print/src/**',
       // print-service-render.dogfood.test.ts runs only where the Console bundle is built.
       'packages/console/dist/index.html',
-      // explain-names-company-44101.dogfood.test.ts holds these recorded reports equal to what the door answers.
-      'ui/packages/app-shell/src/views/setup/accessOverview/explainCompanies.fixture.json',
       'packages/services/service-realtime/src/**',
       'packages/services/service-cache/src/**',
       'packages/services/service-i18n/src/**',
