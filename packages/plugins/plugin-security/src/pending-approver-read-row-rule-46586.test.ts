@@ -18,6 +18,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { SysRecordShare } from '@objectstack/plugin-sharing';
+import { AuditPlugin } from '@objectstack/plugin-audit';
 import * as IdentityObjects from '@objectstack/platform-objects/identity';
 import { platformRulesRowsOf } from './platform-row-rules.js';
 import { SysAccount, SysMember, SysOrganization, SysSession, SysUser } from '@objectstack/platform-objects/identity';
@@ -317,12 +318,34 @@ describe('[#46586] a row rule of another set does not take the record under revi
     const RULES = { name: 'qa_rr_on_tables', label: 'On tables', objects: {}, rowLevelSecurity: [...TABLES, 'sys_organization'].map((object) => ({ name: `on_${object}`, object, operation: 'select', using: "id == 'nobody'" })) };
     /** An approver, an administrator who may decide any request, and one whose other set rules these tables too. */
     const READERS = [['member_default'], ['member_default', 'organization_admin'], ['member_default', RULES.name], [RULES.name]];
-    it('every table the platform gives a row scope is told as its own, and an object of an app is not', () => {
-      const scoped = Object.values(IdentityObjects).filter((o: any) => o?.name && o.defaultRowScope) as unknown as Array<{ name: string }>;
-      expect(scoped.length).toBeGreaterThan(15);
+    it('every table the platform gives a row rule or a row scope is told as its own, and an object of an app is not', async () => {
+      const scope = { name: 'own', operation: 'select', using: 'user_id == current_user.id' };
+      const register = vi.fn();
+      await new AuditPlugin().init({ logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }, hook: vi.fn(), registerService: vi.fn(), getService: () => ({ register }) } as any);
+      const audit = register.mock.calls.flatMap(([manifest]) => manifest.objects ?? []);
+      expect(audit.filter((o: any) => o.defaultRowScope).map((o: any) => o.name)).toContain('sys_audit_checkpoint');
+      const scoped = [...Object.values(IdentityObjects), ...audit]
+        .filter((o: any) => o?.name && o.defaultRowScope) as unknown as Array<{ name: string }>;
+      expect(scoped.length).toBeGreaterThan(20);
       expect(scoped.filter((o) => !platformRulesRowsOf(o.name, o)).map((o) => o.name)).toEqual([]);
-      for (const name of ['sys_member', 'sys_invitation', 'sys_team', 'sys_audit_log']) expect(platformRulesRowsOf(name, null), name).toBe(true);
+      // By a rule of a shipped set alone, one written for `select` and one for `all`.
+      for (const name of ['sys_member', 'sys_invitation', 'sys_team', 'sys_audit_log', 'sys_inbox_message', 'sys_notification_preference']) {
+        expect(platformRulesRowsOf(name, null), name).toBe(true);
+      }
+      // A platform table without a rule or a scope of the platform's has nothing to keep.
+      expect(platformRulesRowsOf('sys_example', { name: 'sys_example', isSystem: true })).toBe(false);
+      expect(platformRulesRowsOf('sys_example', { name: 'sys_example', isSystem: true, defaultRowScope: scope })).toBe(true);
       for (const object of BUSINESS) expect(platformRulesRowsOf(object.name, object), object.name).toBe(false);
+      for (const managedBy of ['platform', 'config', 'system-data', 'synced', 'engine-owned', 'append-only']) {
+        expect(platformRulesRowsOf('crm_order', { name: 'crm_order', managedBy, defaultRowScope: scope }), managedBy).toBe(false);
+      }
+    });
+
+    it("an app's own object that a job fills opens to its approver beside its default row scope", async () => {
+      const h = await boot({ objects: [SysRecordShare, ...BUSINESS.map((o) => (o.name === SCOPED ? { ...o, managedBy: 'synced', fields: { ...o.fields, owner_id: textField('owner_id') } } : o))] });
+      expect(await doors(h, SCOPED, holding([HOLDER.name]))).toEqual(reads('mine', 'review'));
+      h.vouched[SCOPED] = new Map();
+      expect(await doors(h, SCOPED, holding([HOLDER.name]))).toEqual(reads('mine'));
     });
 
     for (const posture of ['single', 'isolated'] as const) {
