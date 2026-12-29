@@ -112,8 +112,8 @@ describe('LocaleSchema', () => {
     const result = LocaleSchema.safeParse(locale);
     expect(result.error!.issues.map((i) => i.code)).toEqual(['invalid_format']);
     const text = result.error!.issues[0]!.message;
-    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases in translations and in ');
-    expect(text).toContain('you write the rest, such as the `locale` of a `defineSeed` dataset or a language name, by hand.');
+    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases in translations, in ');
+    expect(text).toContain('and in the `locale` of a seed dataset; `--write` applies the ones it can prove, and you write the rest, such as a language name, by hand.');
 
     const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
     const edits: unknown[] = [];
@@ -126,6 +126,16 @@ describe('LocaleSchema', () => {
     expect(edits).toEqual(written === undefined ? [] : [JSON.stringify(written)]);
     expect(todos).toEqual(written === undefined ? ['translations[0].locale'] : []);
     expect(out.translations).toEqual([{ name: 'qa_locale', locale: written ?? locale, messages: { x: 'y' } }]);
+
+    // The seed half of the sentence, read from the same conversion.
+    const seeded: string[] = [];
+    const seeds = conversion.apply(
+      { data: [{ object: 'qa_plan', locale: [locale], records: [] }] },
+      (n) => seeded.push(n.path),
+      { reportTodo: () => {} },
+    );
+    expect(seeded).toEqual(written === undefined ? [] : ['data[0].locale[0]']);
+    expect(seeds.data).toEqual([{ object: 'qa_plan', locale: [written ?? locale], records: [] }]);
   });
 
   it('the refusal names the `i18n` keys the conversion edits, and no other', () => {

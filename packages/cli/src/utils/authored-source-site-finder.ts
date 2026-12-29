@@ -34,6 +34,7 @@
 
 import type TS from 'typescript';
 import type { Segment } from './authored-source-codemod.js';
+import { documentArgument } from './authored-source-seed-helper.js';
 
 type Ts = typeof TS;
 
@@ -119,10 +120,12 @@ export class SiteFinder<M extends FinderModule> {
       let e = value;
       while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)
         || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e)) e = e.expression;
-      // A `define*(…)` / `.create(…)` call around a literal hands it through.
-      if (ts.isCallExpression(e) && e.arguments.length >= 1) {
-        const arg = e.arguments[0]!;
-        if (ts.isObjectLiteralExpression(arg) || ts.isArrayLiteralExpression(arg)) e = arg;
+      // A `define*(…)` / `.create(…)` call around a literal hands it through:
+      // its first argument, or the dataset of `defineSeed(object, dataset)`.
+      if (ts.isCallExpression(e)) {
+        const callee = ts.isPropertyAccessExpression(e.expression) ? e.expression.name : e.expression;
+        const arg = e.arguments[ts.isIdentifier(callee) ? documentArgument(callee.text) : 0];
+        if (arg && (ts.isObjectLiteralExpression(arg) || ts.isArrayLiteralExpression(arg))) e = arg;
       }
       if (typeof seg === 'string' && ts.isObjectLiteralExpression(e)) {
         const prop = [...e.properties].reverse().find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))

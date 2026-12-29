@@ -38,7 +38,8 @@
  *    of its own, as the `create-objectstack` template's `exportsOf(…)` does
  *    (`authored-source-wrappers.ts` holds the exact shape) — and the
  *    `@objectstack/spec` `define*` helpers and `.create` factories, which the
- *    authored-source load hands their argument through, and the `Field.*`
+ *    authored-source load hands their document through (the first argument, and
+ *    the second of `defineSeed(object, dataset)`), and the `Field.*`
  *    helpers that spread their config over what they add
  *    (`authored-source-field-helpers.ts`), save the removal of a key such a
  *    helper writes itself;
@@ -115,7 +116,7 @@ import { forwardingWrapper } from './authored-source-wrappers.js';
 import { SiteFinder, type FoundSite } from './authored-source-site-finder.js';
 import { entryKey, heldPairs, type HeldPair } from './authored-source-write-units.js';
 import { fieldConfigArgument, fieldHelperKeys } from './authored-source-field-helpers.js';
-import { SEED_HELPER, seedHelperReads } from './authored-source-seed-helper.js';
+import { SEED_HELPER, documentArgument, seedHelperReads } from './authored-source-seed-helper.js';
 import { moveSource, readPathText, resolvePathSteps } from './authored-source-move-paths.js';
 import { spreadCarries } from './authored-source-spread-keys.js';
 import { arrangeMembers, commentInside, type ArrangedMember } from './authored-source-arrange.js';
@@ -632,7 +633,7 @@ type SNode =
   /**
    * `helperKeys`: for the config of a followed `Field.*` call, each key that
    * call writes ahead of the spread, by the call as the source spells it.
-   * `parsedBy`: the `define*` or `.create` call the literal is the argument of,
+   * `parsedBy`: the `define*` or `.create` call the literal is the document of,
    * whose parse may add keys the literal does not write.
    */
   | { k: 'object'; file: SourceFileRec; node: TS.ObjectLiteralExpression; helperKeys?: ReadonlyMap<string, string>; parsedBy?: string }
@@ -677,8 +678,9 @@ class Trail {
  * `utils/config.ts`) wraps by: an `@objectstack/spec` entrypoint, and a
  * `define*` export of it. A call the shim makes tolerant hands its argument
  * through when the current schema refuses it, so the walk may follow the
- * argument; when the schema accepts it, the subset check below catches any
- * default or transform the real helper applied.
+ * argument (which one: `documentArgument`, `authored-source-seed-helper.ts`);
+ * when the schema accepts it, the subset check below catches any default or
+ * transform the real helper applied.
  *
  * `<spec export>.create(…)` is followed on the same terms: every `create` an
  * `@objectstack/spec` entrypoint exports either validates (and is wrapped by
@@ -989,10 +991,13 @@ class SourceGraph {
       const builder = `${this.snippet(file, callee)}(…)`;
       refuse('helper', `the value is built by \`${builder}\`, not written as a literal`, builder);
     }
-    if (args.length < 1 || ts.isSpreadElement(args[0]!)) {
+    // `defineSeed(object, dataset)` takes its document second. By the export the
+    // import names, so an alias reads the same.
+    const at = target?.k === 'spec' ? documentArgument(target.name) : 0;
+    if (args.length <= at || args.slice(0, at + 1).some((a) => ts.isSpreadElement(a))) {
       refuse('helper', `\`${this.snippet(file, callee)}(…)\` is not called with a literal argument`);
     }
-    const built = this.resolveExpr(file, args[0]!, trail);
+    const built = this.resolveExpr(file, args[at]!, trail);
     return built.k === 'object' ? { ...built, parsedBy: `${this.snippet(file, callee)}(…)` } : built;
   }
 
