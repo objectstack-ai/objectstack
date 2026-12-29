@@ -80,6 +80,8 @@ export interface WrapDeclarativeOptions {
    * could not establish it.
    */
   owner?: AppAutomationOwner;
+  /** [#46908] Runs one attempt of the handler as a roll-up scope of its own (`summary-hook-scope.ts`), so that a parent refused at its end counts as the handler's own error. */
+  asRollUpScope?: (attempt: () => Promise<void>) => Promise<void>;
 }
 
 const noopLogger: HookDiagnosticsLogger = {
@@ -481,7 +483,7 @@ export function wrapDeclarativeHook(
     // attempts = 1 + retryMax
     while (attempt <= retryMax) {
       try {
-        await runWithTimeout(ctx);
+        await (opts.asRollUpScope ? opts.asRollUpScope(() => runWithTimeout(ctx)) : runWithTimeout(ctx));
         return;
       } catch (err) {
         if (isResultNotCarried(err, ctx)) throw err;

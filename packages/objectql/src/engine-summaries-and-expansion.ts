@@ -54,7 +54,8 @@ import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './inser
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
 import { heldUnmoved, NEWLY_INSERTED, seemUnmoved, sumsMovedByNewLines, type ComputedParent } from './summary-unmoved-parent.js';
-import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
+import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, pendingRollUps, runAsEngineWork, runAsHookScope, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
+import { holderIsHooked, hookCouldTell, hookScope } from './summary-hook-scope.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
@@ -118,6 +119,8 @@ export interface SummaryBatchScope {
    * operation that could read the pre-batch value (`summary-batch-current-reads.ts`).
    */
   readsCurrent: boolean;
+  /** [#46908] Opened by one run of an app's hook (`summary-hook-scope.ts`), inside the scope `outer`, if one is open. */
+  hook?: { outer: SummaryBatchScope | undefined };
   /** [#32500] While one insert stores rows its caller would send one by one: their object, whether anything can be pending for them, and whether a read has told the two apart. */
   together?: { object: string; watched: boolean; told: boolean };
   /**
@@ -334,6 +337,7 @@ const isConversionInput = (object: string): boolean => object === EXCHANGE_RATE_
 /** [#44307] End what {@link SummaryBatchScope.converted} holds: one row's, whichever tenant's context proved it ({@link convertedRowPrefix}), or everything. */
 function endConversions(scope: SummaryBatchScope, row?: string): void {
   scope.conversionsEnded += 1;
+  if (scope.hook?.outer) endConversions(scope.hook.outer, row);
   if (row === undefined) scope.converted.clear();
   else for (const key of scope.converted.keys()) if (key.startsWith(row)) scope.converted.delete(key);
 }
@@ -406,7 +410,10 @@ async function runRecorded(
 /** [#44239] In a `readsCurrent` scope, could `op` tell what is pending from what is stored ({@link needsPendingRollUps})? */
 function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'txStore'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean | Promise<boolean> {
   if (!scope.readsCurrent) return false;
-  return needsPendingRollUps(op, owedNow(host, scope).pending().map((owed) => owed.childObject), rollUpReadsOf(host, scope));
+  const children = owedNow(host, scope).pending().map((owed) => owed.childObject);
+  const reads = rollUpReadsOf(host, scope);
+  if (scope.hook && hookCouldTell(host as never, op, children, reads)) return true;
+  return needsPendingRollUps(op, children, reads);
 }
 
 /** What {@link needsPendingRollUps} reads, from this engine and `scope`. */
@@ -908,6 +915,7 @@ export class SummariesAndExpansionFacet {
     const scope = this.summaryBatchStore.getStore();
     const owes = scope?.owed.get(writeTransactionOf(this, execCtx));
     if (scope && !scope.closed && owes?.records && !rollUpReadByARule(this, descriptors)
+      && !(scope.hook && hookScope.mode === 'no-parent-hooks' && holderIsHooked(pendingRollUps([childObject], rollUpReadsOf(this, scope)).keys(), rollUpReadsOf(this, scope)))
       && !awaitsConversion(this, scope, descriptors, [records, previous].flat(), execCtx)) {
       // [#44239] A child a hook wrote recomputes at once, after what is
       // pending: the rest of the operation the hook belongs to reads the total.
@@ -1273,16 +1281,20 @@ export class SummariesAndExpansionFacet {
    * ({@link SummariesAndExpansionFacet.runInSummaryBatch}). The outermost
    * call's option is the scope's.
    */
-  static async deferSummaryRecompute<T>(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getOwnedSummaryDescriptors' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T> {
+  static async deferSummaryRecompute<T>(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getOwnedSummaryDescriptors' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, callback: () => Promise<T>, options?: { readsCurrent?: boolean; hook?: boolean }): Promise<T> {
     // A nested call joins the open scope: the outermost one runs the recompute.
     const open = this.summaryBatchStore.getStore();
-    if (open && !open.closed) return await callback();
-
+    const outer = open && !open.closed ? open : undefined;
     const transaction = writeTransactionOf(this, undefined);
+    // [#46908] A hook joins a scope that reads the values from before it (rulings
+    // 6922040858, 6928862195). Outside a transaction each write commits by itself, with its totals.
+    if (options?.hook ? transaction === undefined || outer?.readsCurrent === false : outer) return await callback();
+
     const owes = new OwedRollUps(true);
     const scope: SummaryBatchScope = {
       closed: false, transaction, owed: new Map([[transaction, owes]]),
-      readsCurrent: options?.readsCurrent === true,
+      readsCurrent: options?.readsCurrent === true || options?.hook === true,
+      ...(options?.hook ? { hook: { outer } } : {}),
       converted: new Map(), conversionsEnded: 0, accessReads: new Map(),
       storingTogether: async (object, insert) => {
         const together = scope.together = { object, watched: scope.readsCurrent && this.getSummaryDescriptors(object).length > 0, told: false };
@@ -1300,17 +1312,20 @@ export class SummariesAndExpansionFacet {
         }
       },
       inSavepoint: (open, nested) => {
+        const beside = outer?.inSavepoint(open, nested);
         const around = scope.owed.get(open);
         const own = new OwedRollUps(around?.records === true, around ?? owes);
         scope.owed.set(nested, own);
         return {
           released: async () => {
+            await beside?.released();
             scope.owed.delete(nested);
             own.release();
             // Work nobody waited for: the scope's own run is over.
             if (scope.closed) await runRecorded(this, owes);
           },
           undone: () => {
+            beside?.undone();
             scope.owed.delete(nested);
             // What the scope learned of rows and rules written in there is not so.
             endConversions(scope);
@@ -1318,8 +1333,12 @@ export class SummariesAndExpansionFacet {
           },
         };
       },
-      settle: () => settleEarly(this, scope, () => scope.readsCurrent),
+      settle: async () => {
+        await outer?.settle();
+        await settleEarly(this, scope, () => scope.readsCurrent);
+      },
       beforeRawCommand: async () => {
+        await outer?.beforeRawCommand();
         if (scope.together?.watched) { scope.together.told = true; throw new RowsToldApartError(scope.together.object); }
         await settleEarly(this, scope, () => scope.readsCurrent || pendingConverts(this, scope));
         endConversions(scope);
@@ -1331,8 +1350,14 @@ export class SummariesAndExpansionFacet {
         for (const amount of convertingAmountsOf(this, object)) if (conversionsPassed(amount, image, filled)) passed.add(amount.amountField);
         if (passed.size > 0) scope.converted.set(convertedRowKey(object, id, execCtx), passed);
       },
-      around: (op, executor) => SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, executor),
+      around: async (op, executor) => {
+        if (!outer || outer.closed) return await SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, executor);
+        // The scope around it first: what it holds is older.
+        await outer.beforeDriverRead(op);
+        return await SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, () => outer.around(op, executor));
+      },
       beforeDriverRead: async (op) => {
+        await outer?.beforeDriverRead(op);
         await refuseToldApart(this, scope, op);
         await settleEarly(this, scope, () => readsPending(this, scope, op));
       },
@@ -1344,14 +1369,17 @@ export class SummariesAndExpansionFacet {
     // caller's commit.
     const recompute = async (): Promise<SummaryRecomputeFailure[]> => {
       scope.closed = true;
-      await runRecorded(this, owes);
+      // [#46908] As a write by a hook inside that scope: what it holds first, then this, outside both.
+      if (outer && owes.pending().length > 0 && outer.owed.has(transaction)) await outer.settle();
+      if (options?.hook) await outsideScope(this, scope, () => runRecorded(this, owes));
+      else await runRecorded(this, owes);
       return owes.failures;
     };
 
     const release = scope.readsCurrent ? countReadsCurrentScope() : undefined;
     let result: T;
     try {
-      result = await this.summaryBatchStore.run(scope, () => (scope.readsCurrent ? runOutsideHookBody(callback) : callback()));
+      result = await this.summaryBatchStore.run(scope, () => (options?.hook ? runAsHookScope(callback) : scope.readsCurrent ? runOutsideHookBody(callback) : callback()));
     } catch (err) {
       // Every way out recomputes: rows written before the throw keep their
       // writes, so their parents are recomputed; each failure is already

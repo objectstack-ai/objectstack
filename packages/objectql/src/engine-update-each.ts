@@ -234,7 +234,7 @@ function ownData(entry: EngineUpdateEachEntry): Row {
  *    same reason, asked of the plan it is computed by;
  *  - a platform object, whose own package judges its writes in hooks.
  */
-function judgedOnOtherRecords(host: UpdateHost, rollUps: RollUps, object: string): boolean {
+export function judgedOnOtherRecords(host: UpdateHost, rollUps: RollUps, object: string): boolean {
   const schema = host.getSchema(object);
   const fields: Record<string, unknown> = schema?.fields ?? {};
   return isPlatformObjectSchema(schema)

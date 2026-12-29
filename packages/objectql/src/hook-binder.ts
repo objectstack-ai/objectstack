@@ -24,6 +24,7 @@
 import type { Hook, HookContext } from '@objectstack/spec/data';
 import { normalizeFlowFunctionEntry, type FlowFunctionEntry } from '@objectstack/spec/automation';
 import type { ObjectQL, HookHandler } from './engine.js';
+import { runHookScope } from './summary-hook-scope-run.js';
 import { wrapDeclarativeHook, type HookDiagnosticsLogger } from './hook-wrappers.js';
 import type { HookMetricsRecorder } from './hook-metrics.js';
 import { appAutomationOwnerOf, shippedByPackage, type AppAutomationOwner } from '@objectstack/core';
@@ -396,6 +397,7 @@ export function bindHooksToEngine(
         metrics: opts.metrics,
         appAuthored: true,
         owner: hookOwner(hook, opts.packageId),
+        asRollUpScope: (attempt) => runHookScope(engine, attempt),
       });
       // [#45495] Outermost: while its package is switched off, the hook does not run.
       const wrapped = withheldWhilePackageIsOff(engine, hook, opts.packageId, declared, logger);
