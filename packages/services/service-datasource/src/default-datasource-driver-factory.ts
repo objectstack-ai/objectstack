@@ -470,6 +470,20 @@ function postgresDsnFields(url: string, datasource?: string): Record<string, unk
   );
 }
 
+/**
+ * Whether a postgres url sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=` and
+ * its siblings), by `pg`'s own parser. `pg` then takes the url's setting whole and
+ * never sees the datasource's. A url the parser rejects sets nothing here: it is
+ * refused, or fails, where it is read for the connection.
+ */
+function postgresUrlSetsTls(url: string): boolean {
+  try {
+    return 'ssl' in parsePostgresConnectionString(url);
+  } catch {
+    return false;
+  }
+}
+
 /** Connection values `pg` has no default for: `null` tells the driver there is none (`pg-connect-attempt.ts`). */
 const POSTGRES_NO_DEFAULT = ['options', 'application_name', 'client_encoding', 'replication', 'binary'] as const;
 
@@ -522,8 +536,10 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
 
   // pg — accept either a connection string (`url`) or discrete fields. The
   // secret is the password and is never part of `config`.
-  const ssl = resolveSslOption(spec);
   const url = cfg.url as string | undefined;
+  // Not resolved where the url sets TLS itself: `pg` would drop the value, so a
+  // certificate in it is not judged either.
+  const ssl = url && postgresUrlSetsTls(url) ? undefined : resolveSslOption(spec);
   if (url) {
     // The sibling keys, in the order they have always been layered. `pg` lets
     // a DSN's own `sslmode` override the datasource's `ssl` block and a DSN's

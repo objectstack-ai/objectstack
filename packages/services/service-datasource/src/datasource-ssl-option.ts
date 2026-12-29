@@ -14,14 +14,26 @@ import type { DatasourceConnectionSpec } from './contracts/index.js';
 const PEM_TEXT_KEYS = { ca: 'CERTIFICATE', cert: 'CERTIFICATE', key: 'PRIVATE KEY' } as const;
 
 /**
- * A whole PEM block: BEGIN and END on lines of their own, under one label. Text
- * around it is allowed, and a leading byte order mark, as OpenSSL reads both.
+ * Whether `text` is read as PEM: its first BEGIN line is closed by the END line
+ * of the same label before another marker. Text around the block is allowed, and
+ * a leading byte order mark, as OpenSSL reads both. One pass over the lines: the
+ * text can come from a request, and one expression over the whole of it takes
+ * quadratic time on BEGIN lines that nothing closes.
  */
-const PEM_BLOCK = /^\uFEFF?-----BEGIN ([A-Z0-9 ]+)-----[^\S\n]*$[\s\S]*^-----END \1-----/m;
+function holdsPemBlock(text: string): boolean {
+  let end: string | undefined;
+  for (const line of text.replace(/^\uFEFF/, '').split('\n')) {
+    if (!line.startsWith('-----')) continue;
+    if (end !== undefined) return line.trimEnd() === end;
+    const label = /^-----BEGIN ([A-Z0-9 ]+)-----\s*$/.exec(line)?.[1];
+    if (label !== undefined) end = `-----END ${label}-----`;
+  }
+  return false;
+}
 
 /**
  * Refuse a `ca`, `cert` or `key` that is not PEM text, a file path above all.
- * No code reads a certificate file, and the clients do not say so: Node drops
+ * No code reads a file these keys name, and the clients do not say so: Node drops
  * a `ca` it cannot read in silence, so with `rejectUnauthorized: false` the
  * connection opens on an authority nobody loaded, and a `cert` or `key` fails
  * as an OpenSSL parser error that names no setting.
@@ -31,15 +43,15 @@ const PEM_BLOCK = /^\uFEFF?-----BEGIN ([A-Z0-9 ]+)-----[^\S\n]*$[\s\S]*^-----END
 function assertPemText(spec: DatasourceConnectionSpec, slot: 'ssl' | 'config.ssl', values: object): void {
   const refused = (Object.keys(PEM_TEXT_KEYS) as (keyof typeof PEM_TEXT_KEYS)[]).filter((name) => {
     const value = (values as Record<string, unknown>)[name];
-    return typeof value === 'string' && value !== '' && !PEM_BLOCK.test(value);
+    return typeof value === 'string' && value !== '' && !holdsPemBlock(value);
   });
   if (refused.length === 0) return;
   const labels = [...new Set(refused.map((name) => PEM_TEXT_KEYS[name]))];
   throw new Error(
-    `datasource '${spec.name ?? 'default'}': ${refused.map((name) => `\`${slot}.${name}\``).join(', ')} `
+    `${spec.name ? `datasource '${spec.name}'` : 'this datasource'}: ${refused.map((name) => `\`${slot}.${name}\``).join(', ')} `
       + `${refused.length === 1 ? 'is' : 'are'} not PEM text. Paste the content of the file, from its `
       + `${labels.map((label) => `\`-----BEGIN ${label}-----\``).join(' or ')} line to its END line, with the line `
-      + 'breaks kept. A file path does not work: the server reads no certificate file.',
+      + 'breaks kept. A file path does not work: the file is not read.',
   );
 }
 

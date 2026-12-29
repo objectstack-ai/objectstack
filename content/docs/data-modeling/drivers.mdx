@@ -159,7 +159,8 @@ Two things live **outside** `config`, because they are not driver-specific:
 - **TLS certificates** — the `ssl` block on the datasource (`enabled`,
   `rejectUnauthorized`, `ca`, `cert`, `key`). `ca`, `cert` and `key` take the
   content of the file as PEM text, line breaks kept; with TLS on, a connection to
-  PostgreSQL, MySQL or SQL Server is refused while one holds a file path. Inside
+  PostgreSQL, MySQL or SQL Server is refused while one holds a file path. A
+  PostgreSQL `url` with its own `sslmode` or `ssl` replaces the block. Inside
   `config`, `ssl` is the on/off boolean shorthand. A datasource created or edited in Setup
   (`POST` / `PATCH /api/v1/datasources`) stores the block, and its connection
   test probes with it, but `key` is refused there: that door seals only the
