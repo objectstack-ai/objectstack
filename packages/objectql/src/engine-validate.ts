@@ -57,6 +57,7 @@ import {
   planStoredExpressions, replacedStoredExpressionFields, storedExpressionsReading,
 } from './engine-top-level.js';
 import type { FormulaPlanEntry, StoredExpressionServing } from './engine-top-level.js';
+import { isWithheldNow } from './hook-package-switch.js';
 import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
 import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { insertRowBlanks, storedRowBlanks } from './declared-fields.js';
@@ -148,8 +149,9 @@ const BLANK_FINDING_CODES: ReadonlySet<string> = new Set(['required', UNIT_CODE_
  * Yes when a hook the app declares runs before this write validates: a
  * metadata-bound `before*` hook of the write's verb (`meta`, the line
  * `triggerHooks` draws for `skipAutomations`) that covers the object, on a
- * write that skips no automations. What such a hook itself refuses stays
- * unknown to the preview, which runs none.
+ * write that skips no automations. One of a switched-off package would not run
+ * ({@link isWithheldNow}, #39769) and does not count. What such a hook itself
+ * refuses stays unknown to the preview, which runs none.
  *
  * ⛔ A code-registered hook does not count. The platform's stamps and guards
  * and the flow triggers register there, several of them on every object, and
@@ -164,7 +166,7 @@ function appMayFillBlanks(
 ): boolean {
   if (context?.skipAutomations) return false;
   return (host.hooks.get(mode === 'insert' ? 'beforeInsert' : 'beforeUpdate') ?? [])
-    .some((entry) => entry.meta && hookMatchesObject(entry, object));
+    .some((entry) => entry.meta && hookMatchesObject(entry, object) && !isWithheldNow(entry));
 }
 
 /**

@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import type { Hook, HookContext } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
+import { LATEST_PER } from './latest-per.js';
 
 const APP = 'com.qa.app';
 const MODULE = 'com.qa.module';
@@ -167,5 +168,166 @@ describe('the hooks of a switched-off package (#45495)', () => {
       engine.registry.disablePackage(MODULE);
       expect(await run()).toEqual(['shared']);
     });
+  });
+});
+
+/**
+ * [#39769] The engine also ASKS about its hooks, to size the work ahead of a
+ * dispatch. These ask what the dispatch would run, so a withheld hook is not
+ * counted and nothing is refused over it: the per-row ceiling of a bulk write,
+ * one row per group, the import preview, the relation semi-join, a restore.
+ */
+describe('hasHooksFor and the import preview do not count the hooks of a switched-off package', () => {
+  /** One matched row more than the per-row ceiling of a bulk write admits. */
+  const MANY = Array.from({ length: ObjectQL.MAX_BULK_PER_ROW_HOOK_ROWS + 1 }, (_, i) => ({ id: `a${i}`, region: 'NA' }));
+  const FEW = MANY.slice(0, 2);
+  /** Runs inside the driver's own write: the switch may flip there. */
+  let whileWriting: () => void;
+  /** An engine over `stored`, by a driver the one-row-per-group read is served by. */
+  const boot = async (stored: Array<Record<string, unknown>>) => {
+    whileWriting = () => {};
+    const write = async () => { whileWriting(); return stored.length; };
+    engine.registerDriver({
+      name: 'com.objectstack.driver.sql', version: '0.0.0', supports: {}, connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true,
+      find: async () => stored.map((row) => ({ ...row })), findOne: async () => ({ ...stored[0] }),
+      create: async (_object: string, row: object) => row, updateMany: write, deleteMany: write,
+    } as never, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'account', fields: { id: { type: 'text', primaryKey: true }, title: { type: 'text', required: true }, region: { type: 'text' } },
+    } as never, APP);
+  };
+  const bind = (id: string, event: string) =>
+    engine.bindHooks([hook(id, { events: [event], handler: (async (ctx: any) => { marks.push(`${id}:${ctx.input.id}`); }) as never } as never)], { packageId: `app:${id}` });
+  const refusalOf = (asked: Promise<unknown>) => asked.then(() => undefined, (e: { code?: string }) => e.code ?? String(e));
+
+  const updateAll = () => engine.update('account', { region: 'EU' }, { multi: true, where: { region: 'NA' } } as never);
+  const deleteAll = () => engine.delete('account', { multi: true, where: { region: 'NA' } } as never);
+  const newestPerRegion = () => engine.find('account', {}, { [LATEST_PER]: { by: ['region'], orderBy: [{ field: 'id', order: 'desc' }] } } as never);
+
+  it.each([
+    ['a bulk update over the ceiling', 'beforeUpdate', 'ERR_BULK_PER_ROW_HOOK_LIMIT', updateAll],
+    ['a bulk update over the ceiling', 'afterUpdate', 'ERR_BULK_PER_ROW_HOOK_LIMIT', updateAll],
+    ['a bulk delete over the ceiling', 'beforeDelete', 'ERR_BULK_PER_ROW_HOOK_LIMIT', deleteAll],
+    ['a bulk delete over the ceiling', 'afterDelete', 'ERR_BULK_PER_ROW_HOOK_LIMIT', deleteAll],
+    ['one row per group', 'afterFind', 'INVALID_QUERY', newestPerRegion],
+  ])('%s is refused for a %s hook only while something would run it', async (_what, event, code, ask) => {
+    await boot(MANY);
+    bind(MODULE, event);
+    expect(await refusalOf(ask()), 'on').toBe(code);
+    engine.registry.disablePackage(MODULE);
+    expect(await refusalOf(ask()), 'off').toBeUndefined();
+    expect(marks, 'and the hook did not run').toEqual([]);
+    engine.registry.enablePackage(MODULE);
+    expect(await refusalOf(ask()), 'on again, from the next one').toBe(code);
+
+    engine.registry.disablePackage(MODULE);
+    bind(OTHER, event);
+    expect(await refusalOf(ask()), 'another package\'s hook still counts').toBe(code);
+    engine.registry.disablePackage(OTHER);
+    expect(await refusalOf(ask()), 'both off').toBeUndefined();
+    engine.registerHook(event, async () => {}, { object: 'account', packageId: MODULE });
+    expect(await refusalOf(ask()), 'a hook registered in code still counts').toBe(code);
+  });
+
+  it('the import preview calls a blank fillable only while a hook could fill it, as the write then judges', async () => {
+    await boot([]);
+    const fill = hook('fill', { handler: (async (ctx: any) => { ctx.input.data.title = 'filled'; }) as never });
+    engine.bindHooks([fill], { packageId: `app:${MODULE}` });
+    const preview = async () => (await engine.validate('account', { region: 'NA' })).valid;
+    const write = () => refusalOf(engine.insert('account', { region: 'NA' }));
+
+    expect([await preview(), await write()]).toEqual([true, undefined]);
+    engine.registry.disablePackage(MODULE);
+    expect([await preview(), await write()]).toEqual([false, 'VALIDATION_FAILED']);
+    engine.bindHooks([fill], { packageId: `app:${OTHER}` });
+    expect([await preview(), await write()], 'another package\'s hook still counts').toEqual([true, undefined]);
+    engine.registry.disablePackage(OTHER);
+    engine.registry.enablePackage(MODULE);
+    expect([await preview(), await write()]).toEqual([true, undefined]);
+  });
+
+  it('the shared answer is what the dispatch runs, on every event an asker names', async () => {
+    const asks = (event: string) => (engine as unknown as { hasHooksFor(event: string, object: string): boolean }).hasHooksFor(event, 'account');
+    for (const event of ['beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete', 'afterFind', 'beforeRestore', 'afterRestore']) {
+      for (const id of [MODULE, OTHER]) engine.bindHooks([hook(id, { events: [event] } as never)], { packageId: `app:${id}` });
+      for (const off of [[], [MODULE], [OTHER], [MODULE, OTHER]]) {
+        for (const id of off) engine.registry.disablePackage(id);
+        expect(asks(event), `${event}, off: ${off}`).toBe((await run(event)).length > 0);
+        for (const id of off) engine.registry.enablePackage(id);
+      }
+    }
+  });
+
+  it.each([['afterUpdate', updateAll], ['afterDelete', deleteAll]])(
+    'a package switched on while a bulk write runs: its %s hook starts with the next write, once per row', async (event, ask) => {
+      await boot(FEW);
+      bind(MODULE, event);
+      engine.registry.disablePackage(MODULE);
+      whileWriting = () => { engine.registry.enablePackage(MODULE); };
+      await ask();
+      expect(marks, 'never once for the whole write, with no record named').toEqual([]);
+      await ask();
+      expect(marks).toEqual([`${MODULE}:a0`, `${MODULE}:a1`]);
+    });
+});
+
+/**
+ * [#39769] One asker stands AFTER its dispatch: did a `beforeUpdate` hook write
+ * the row an `increment` adds to? The switch may flip while that hook runs, so
+ * the question is asked on both sides. A store with a transaction and the
+ * driver's one statement shows the number that stays; the real databases are in
+ * `packages/rest/src/update-increment-dialects.test.ts`.
+ */
+describe('an increment is refused when a hook moved its row, whenever the package was switched', () => {
+  /** The one stored row, the way a transaction leaves it. */
+  let row: Record<string, any>;
+  const boot = async (moves: (ctx: any) => Promise<unknown>) => {
+    row = { id: 'a1', qty: 10 };
+    engine.registerDriver({
+      name: 'stock', version: '0.0.0', supports: { lockRows: true, atomicIncrement: true },
+      connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true,
+      beginTransaction: async () => ({ undo: { ...row } }), commit: async () => {}, rollback: async (trx: { undo: typeof row }) => { row = trx.undo; },
+      find: async () => [{ ...row }], findOne: async () => ({ ...row }),
+      update: async (_object: string, _id: string, data: object) => ({ ...(row = { ...row, ...data }) }),
+      incrementById: async (_object: string, _id: string, { increment, set }: { increment: { qty: { by: number } }; set: object }) =>
+        ({ ...(row = { ...row, ...set, qty: row.qty + increment.qty.by }) }),
+    } as never, true);
+    await engine.init();
+    engine.registry.registerObject({ name: 'account', fields: { id: { type: 'text', primaryKey: true }, qty: { type: 'number' } } } as never, APP);
+    engine.bindHooks([hook(MODULE, {
+      events: ['beforeUpdate'],
+      handler: (async (ctx: any) => {
+        if (ctx.input.data.qty === 100) return; // the hook's own write below
+        marks.push(MODULE);
+        await moves(ctx);
+      }) as never,
+    } as never)], { packageId: `app:${MODULE}` });
+  };
+  const moveRow = (ctx: any) => ctx.api.object('account').update({ id: 'a1', qty: 100 });
+  const take3 = () => engine.update('account', { id: 'a1' }, { increment: { qty: { by: -3 } } } as never);
+
+  it.each([
+    ['stays on', () => {}, async (ctx: any) => { await moveRow(ctx); }],
+    ['is switched off while its hook runs', () => {}, async (ctx: any) => { await moveRow(ctx); engine.registry.disablePackage(MODULE); }],
+    ['is switched on just before its hook runs', () => {
+      engine.registry.disablePackage(MODULE);
+      const dispatch = engine.triggerHooks.bind(engine);
+      vi.spyOn(engine, 'triggerHooks').mockImplementation(async (...args) => { engine.registry.enablePackage(MODULE); await dispatch(...args); });
+    }, async (ctx: any) => { await moveRow(ctx); }],
+  ])('the package %s: refused, and the stored number stays', async (_when, before, moves) => {
+    await boot(moves);
+    before();
+    await expect(take3()).rejects.toMatchObject({ code: 'ERR_HOOK_MOVED_INCREMENT' });
+    expect(marks, 'the hook ran').toEqual([MODULE]);
+    expect(row.qty).toBe(10);
+  });
+
+  it('a hook that leaves the row alone refuses nothing, and neither does one that is off', async () => {
+    await boot(async () => { engine.registry.disablePackage(MODULE); });
+    await take3();
+    expect([row.qty, marks]).toEqual([7, [MODULE]]);
+    await take3();
+    expect([row.qty, marks], 'off, so not run').toEqual([4, [MODULE]]);
   });
 });
