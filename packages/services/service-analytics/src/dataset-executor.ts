@@ -38,6 +38,7 @@ import { measureFilterKey, withMeasureFilterInWhere } from './measure-filter-in-
 import { balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
 import { storedOrder, withReverseSignApplied, withSignsReversed } from './reverse-sign-measure.js';
 import { projectedDimensions } from './order-key-door.js';
+import { KeptLines } from './total-from-lines.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -1313,6 +1314,12 @@ export interface ComparisonReadRequest {
   };
 }
 
+/** [#47027] The lines' reads: a pass of the lines keeps them, and a pass of a total adds them up. */
+interface LinesOfTotals {
+  readonly kept: KeptLines;
+  readonly adding: boolean;
+}
+
 export class DatasetExecutor {
   /**
    * @param service - The analytics service the executor issues its queries to.
@@ -1370,14 +1377,21 @@ export class DatasetExecutor {
     // that was never served.
     const counted: GroupCountRequest | undefined = options?.groupCount ? {} : undefined;
     const comparison: ComparisonReadRequest = options?.comparison ?? {};
-    const result = await this.executeSelection(compiled, selection, context, counted, comparison, options?.balances);
+    // [#47027] Kept for the totals below. Without `notAddedReason` the doors
+    // judge a total, so then it is always read.
+    const kept = selection.totals?.groupings?.length && this.notAddedReason ? new KeptLines() : undefined;
+    const result = await this.executeSelection(
+      compiled, selection, context, counted, comparison, options?.balances, undefined, kept && { kept, adding: false },
+    );
 
     // Server-side totals (#1753) — re-run the selection grouped by each
     // requested dimension subset, so a subtotal/grand total is the measure's
     // TRUE aggregate over the underlying rows (an avg total is the average of
     // all rows, not of bucket averages). Re-running the full pipeline keeps
     // measure-scoped filters, derived measures, and compareTo consistent with
-    // the primary grid. order/limit/offset are dropped: totals cover the whole
+    // the primary grid. A query of that pass whose measures are sums and counts
+    // is answered from the lines where that is the same number
+    // (`total-from-lines.ts`). order/limit/offset are dropped: totals cover the whole
     // selection, and an order key may reference a dimension the grouping drops.
     // So is hideZeroRowsBy: a total does not change with the rows listed.
     const groupings = selection.totals?.groupings;
@@ -1408,7 +1422,8 @@ export class DatasetExecutor {
           limit: undefined,
           offset: undefined,
           hideZeroRowsBy: undefined,
-        }, context, undefined, { isDateColumn: comparison.isDateColumn, bucketed: comparison.bucketed }, undefined, notAdded);
+        }, context, undefined, { isDateColumn: comparison.isDateColumn, bucketed: comparison.bucketed }, undefined, notAdded,
+        kept && { kept, adding: true });
         // A derived measure has no comparison column in the rows either.
         const isDerived = (m: string) => compiled.derived.some((d) => d.name === m);
         emptyNotAdded(sub.rows, notAdded, selection.measures.flatMap(
@@ -1452,6 +1467,7 @@ export class DatasetExecutor {
     comparison?: ComparisonReadRequest,
     balances?: BalanceReadRequest,
     notAdded?: ReadonlyMap<string, NotAddedReason>,
+    lines?: LinesOfTotals,
   ): Promise<AnalyticsResult> {
     // Base measures = selected non-derived + the aggregated measures the
     // selected derived ones reach through `of`, at any depth (#28127).
@@ -1519,12 +1535,13 @@ export class DatasetExecutor {
       context,
       balances,
       notAdded,
+      lines,
     });
 
     // compareTo — run the SAME pass over the shifted window and attach.
     let comparedAxis: ComparedAxis | undefined;
     if (selection.compareTo) {
-      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison, balances, notAdded);
+      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison, balances, notAdded, lines);
       result.rows = mergeByDimensions(
         result.rows,
         compared.rows,
@@ -1689,13 +1706,19 @@ export class DatasetExecutor {
        * measure still runs, without it, because its groups are lines of the total.
        */
       notAdded?: ReadonlyMap<string, NotAddedReason>;
+      lines?: LinesOfTotals;
     },
   ): Promise<AnalyticsResult> {
-    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '', notAdded } = opts;
+    const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '', notAdded, lines } = opts;
     const asked = (of: string[]) => (notAdded?.size ? of.filter((m) => !notAdded.has(m)) : of);
-    // Every query of this pass goes through here. [#46445] So a reverse-sign measure
-    // carries its shown sign before anything reads its number.
+    // Every query of this pass goes through here.
     const read = async (query: AnalyticsQuery): Promise<AnalyticsResult> => {
+      if (!lines) return readTable(query);
+      return lines.adding ? lines.kept.total(query) ?? readTable(query) : lines.kept.keep(query, readTable);
+    };
+    // [#46445] So a reverse-sign measure
+    // carries its shown sign before anything reads its number.
+    const readTable = async (query: AnalyticsQuery): Promise<AnalyticsResult> => {
       // A grand total with nothing left to ask for is one line and no read.
       if (notAdded?.size && query.measures.length === 0 && !query.dimensions?.length) return { rows: [{}], fields: [] };
       if (!query.measures.some((m) => compiled.reversedSigns?.[m])) return this.service.query(query, context);
@@ -2038,6 +2061,7 @@ export class DatasetExecutor {
     comparison?: ComparisonReadRequest,
     balances?: BalanceReadRequest,
     notAdded?: ReadonlyMap<string, NotAddedReason>,
+    lines?: LinesOfTotals,
   ): Promise<{ rows: Record<string, unknown>[]; axis?: ComparedAxis }> {
     const cmp = selection.compareTo!;
     // `dimension` is optional since #5011; resolve it (or fail loudly) before
@@ -2103,7 +2127,7 @@ export class DatasetExecutor {
     const sub = await this.runMeasurePass(
       compiled,
       { ...selection, timeDimensions: shiftedTd },
-      { measures, dimensions, baseFilter, wholeness, context, balances, suffix: '__compare', notAdded },
+      { measures, dimensions, baseFilter, wholeness, context, balances, suffix: '__compare', notAdded, lines },
     );
 
     // #6007 — when the anchor is ALSO a grid dimension, the comparison rows key
