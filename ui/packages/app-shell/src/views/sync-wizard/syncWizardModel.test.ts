@@ -11,6 +11,10 @@ import { describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { injectedSystemColumnDefs, MappingSchema, ObjectSchema } from '@objectstack/spec/data';
 import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '@objectstack/spec/system';
+import { loadHanRomanizer } from '@object-ui/react';
+
+// The server's rule, read from its source: the console has no dependency on this server package.
+import { remoteColumnNames, toFieldName } from '../../../../../../packages/services/service-datasource/src/remote-names';
 
 import {
   canSync,
@@ -394,5 +398,14 @@ describe('the items for the tables the dogfood run pulls', () => {
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });
     expect(made.map((m) => m.type)).toEqual(['object', 'object', 'mapping', 'job']);
     expect(made.map((m) => m.item)).toEqual(items);
+  });
+
+  it.each([
+    'order_no', 'OrderNo', 'ORDER_NO', 'customerID', 'ERPCode', 'Order No', 'order-no', '1st_no', '2024 No', '_key', '_Key', 'order__no', 'Order__No', 'no_',
+    `k${'_long'.repeat(16)}`, `K${'Long'.repeat(20)}`, 'Größe', '订单编号', '订单No', '1号订单', 'ＫＥＹ', '订单编号'.repeat(12),
+  ])('the key %s gets back the name the server gives that column where it is no key', async (remote) => {
+    await loadHanRomanizer();
+    const server = (await remoteColumnNames([remote])).get(remote)?.name ?? toFieldName(remote);
+    expect(proposeSource(columnsOf({ id: { type: 'text' } }, { [remote]: 'id' }), ['id']).fields[0].field).toBe(server);
   });
 });
