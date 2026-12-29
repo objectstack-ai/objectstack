@@ -178,6 +178,17 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         });
     });
 
+    it('[ADR-0153 D7] the service\'s own reason is the job run\'s, not one read from the counts, and a datasource pull names its object beside the sync run', () => {
+        const answered = { ...result({ errors: 1 }), degradedReason: 'as the service says it', syncRunId: 'sync_1' };
+        expect(pullRunOutcomeOf(answered)).toEqual({
+            outcome: 'degraded', reason: "mapping 'orders_pull' (sys_sync_run sync_1): as the service says it",
+        });
+        const { connector: _c, action: _a, ...base } = answered;
+        expect(pullRunOutcomeOf({
+            ...base, source: 'datasource', object: 'erp_order', datasource: 'erp', readPath: 'builtin', watermark: { field: 'updated_at', from: 1 },
+        })).toEqual({ outcome: 'degraded', reason: "mapping 'orders_pull' (from 'erp_order', sys_sync_run sync_1): as the service says it" });
+    });
+
     it('a pull that carried no records completes — nothing new is not degraded', async () => {
         const h = harness();
         h.defaultAutomation.pullConnectorSource.mockResolvedValueOnce(result({ total: 0, processed: 0, created: 0, ok: 0 }, 0));

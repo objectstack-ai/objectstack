@@ -170,6 +170,10 @@ export interface DatasourcePullResult {
     drift: SyncDriftNote;
     /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
     openRefused?: { rows: number; atLeast: boolean };
+    /** [ADR-0153 D7] Why the run ended `degraded`; absent when it ended `completed`. */
+    degradedReason?: string;
+    /** [ADR-0153 D7] The pull's `sys_sync_run` row; absent when no ledger keeps one. */
+    syncRunId?: string;
     /**
      * The import runner's counters for every batch, summed. `results` holds at
      * most {@link REFUSED_ROW_SAMPLE} refused rows, never one result per row read.

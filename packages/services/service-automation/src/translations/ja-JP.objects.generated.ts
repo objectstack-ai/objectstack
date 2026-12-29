@@ -526,6 +526,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "読み取り位置を保持",
         help: "組織とマッピング（提供元アプリと名前）ごとに 1 つの実行だけが「はい」になります。次の同期は、その実行が確定した位置から始まります。古い記録を整理しても、この記録は削除されません。"
       },
+      degraded_reason: {
+        label: "縮退の理由",
+        help: "同期が `degraded` で終わった理由。拒否した行の数、まだ書き込まれていない拒否行の数、またはソースの応答に何もなかった `paging.nextPath` を示します。ほかの状態では空です。この項目が追加される前に記録された実行でも空です。"
+      },
       failure_reason: {
         label: "失敗理由",
         help: "失敗した実行が終わった理由。同期が拒否された場合はその拒否のコード、実行中にサーバーが止まった場合は `interrupted`、それ以外は `failed` です。"

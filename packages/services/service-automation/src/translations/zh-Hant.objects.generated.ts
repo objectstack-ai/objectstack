@@ -526,6 +526,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "持有讀取位置",
         help: "每個組織的每個對應（按所屬應用和名稱區分）只有一次執行為「是」：下次同步從它保存的位置開始。清理過期記錄時不會刪除這筆記錄。"
       },
+      degraded_reason: {
+        label: "降級原因",
+        help: "同步為什麼以 `degraded` 結束：拒絕了多少列、還有多少被拒絕的列沒有寫入，或者來源的回應在哪個 `paging.nextPath` 處沒有任何內容。其他狀態下為空；新增此欄位之前記錄的執行也為空。"
+      },
       failure_reason: {
         label: "失敗原因",
         help: "失敗的執行為什麼結束：同步被拒絕時是拒絕的代碼；`interrupted` 表示伺服器停止時執行還沒有結束；其他情況為 `failed`。"

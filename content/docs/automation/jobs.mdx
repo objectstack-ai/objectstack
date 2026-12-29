@@ -322,7 +322,8 @@ export const OrdersPullJob = defineJob({
     every endpoint that pages, and `style: 'none'` for one that does not. When
     the first page of a read from the source's start has records and nothing at
     all at `paging.nextPath`, the path may be misspelt: the rows are written, and
-    the `sys_sync_run` row reads `degraded` (the job run itself does not say so).
+    the run is `degraded`, in the job's history and on the `sys_sync_run` row, and
+    names the path.
     A run that reads on from a stored position is not judged this way, so its
     `completed` does not prove the path right. See
     [Data sync is defined on the target](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/SYNC_ARCHITECTURE.md#data-sync-is-defined-on-the-target)
@@ -683,7 +684,8 @@ export const OrdersPullJob = defineJob({
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
   would refuse the same rows. So does a pull that refused none while a row an
-  earlier pull refused is still not written (below), and a pull that was skipped
+  earlier pull refused is still not written (below), one whose source may have more
+  records than it read (nothing at `paging.nextPath`, above), and a pull that was skipped
   because another run was in its way (above). Otherwise the run is `success`, including a pull
   that found nothing new. Every pull that started also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
@@ -697,7 +699,9 @@ export const OrdersPullJob = defineJob({
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` with why in
+  `degraded_reason`, or `failed` with the refusal's reason). The job run of a `degraded` pull gives the same
+  reason and names the `sys_sync_run` row.
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. In a cluster, a server that starts leaves the
   pulls and purges the other servers are running, by the lock each of them holds

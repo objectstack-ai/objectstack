@@ -326,9 +326,10 @@ Complete, production-grade integration with external systems. Includes authentic
 >   `os validate`) refuses a `pull` naming a mapping the stack does not declare, or one
 >   with no `connectorSource`. Each run calls the `automation` service's
 >   `pullConnectorSource`; a refused pull records the run `failed` (retried per the
->   job's `retryPolicy`); one whose rows the import runner refused, or that leaves
->   rows an earlier pull refused still not written, records it `degraded` with the
->   counts.
+>   job's `retryPolicy`); one whose rows the import runner refused, that leaves
+>   rows an earlier pull refused still not written, or that found nothing at
+>   `paging.nextPath`, records it `degraded` with the reason, naming the
+>   `sys_sync_run` row.
 > - **The organization it writes as.** The pull runs as the job's declared
 >   `organization` (`{ isSystem: true, tenantId }`). Under the `isolated` and `group`
 >   tenancy postures a pull job must declare one: a boot with packaged scheduled work

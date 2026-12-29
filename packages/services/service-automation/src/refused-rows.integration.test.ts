@@ -125,11 +125,17 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         expect(first.open).toEqual({ rows: [{ ...first.run.refused_rows[0], run: first.run.id, at: expect.any(String) }] });
         // This run's own refusal is in its counts; nothing is left from an earlier one.
         expect(first.result.openRefused).toBeUndefined();
+        // [ADR-0153 D7] One reason, on the row and in the answer: the counts, never the row's key.
+        expect(first.result.degradedReason).toContain('1 of 2 pulled record(s) were refused');
+        expect(first.result.degradedReason).not.toContain('old');
+        expect([first.run.degraded_reason, first.run.id]).toEqual([first.result.degradedReason, first.result.syncRunId]);
 
         const second = await e.pull();
         // The source was not asked for the old row again, and this run refused none.
         expect(second.run).toMatchObject({ status: 'degraded', read_count: 1, refused_count: 0, open_refused_count: 1, refused_rows: null });
         expect(second.result.openRefused).toEqual({ rows: 1, atLeast: false });
+        expect(second.result.degradedReason).toMatch(/^1 row\(s\) an earlier pull refused are still not written/);
+        expect(second.run.degraded_reason).toBe(second.result.degradedReason);
         expect(keysOf(second.open)).toEqual(['old']);
         expect(e.lines[e.lines.length - 1]).toContain('1 row(s) an earlier pull refused are still not written. '
             + 'Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)');

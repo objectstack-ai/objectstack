@@ -526,6 +526,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "持有读取位置",
         help: "每个组织的每个映射（按所属应用和名称区分）只有一次运行为“是”：下次同步从它保存的位置开始。清理过期记录时不会删除这条记录。"
       },
+      degraded_reason: {
+        label: "降级原因",
+        help: "同步为什么以 `degraded` 结束：拒绝了多少行、还有多少被拒绝的行没有写入，或者来源的响应在哪个 `paging.nextPath` 处没有任何内容。其他状态下为空；增加此字段之前记录的运行也为空。"
+      },
       failure_reason: {
         label: "失败原因",
         help: "失败的运行为什么结束：同步被拒绝时是拒绝的代码；`interrupted` 表示服务器停止时运行还没有结束；其他情况为 `failed`。"

@@ -437,7 +437,8 @@ export const JobSchema = lazySchema(() => strictObject({
    * mapping M" is a metadata query, and the run's outcome is mapped once, by
    * the binder — a refused pull is a `failed` run (retried per `retryPolicy`);
    * a pull is `degraded` when the import runner refused some of its rows, or
-   * when rows an earlier pull refused are still not written.
+   * when rows an earlier pull refused are still not written, or when the
+   * source's answer held no next-page marker, so it may have more records.
    *
    * A third run form beside `body` and `handler`, exclusive with both
    * ({@link JOB_PULL_EXCLUSIVE}). It is data, so it travels with the artifact

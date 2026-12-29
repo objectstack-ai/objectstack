@@ -526,6 +526,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Tem a posição de leitura",
         help: "Sim em uma única execução por mapeamento (aplicativo e nome) e organização: a próxima sincronização começa na posição salva por ela. A limpeza de entradas antigas nunca a exclui."
       },
+      degraded_reason: {
+        label: "Motivo do estado degradado",
+        help: "Por que a sincronização terminou em `degraded`: quantas linhas ela recusou, quantas linhas recusadas ainda não foram gravadas ou o `paging.nextPath` em que a resposta da fonte não continha nada. Vazio em qualquer outro status e em execuções registradas antes de este campo existir."
+      },
       failure_reason: {
         label: "Motivo da falha",
         help: "Por que uma execução com falha terminou: o código da recusa se a sincronização foi recusada, `interrupted` se o servidor parou durante a execução e, nos demais casos, `failed`."

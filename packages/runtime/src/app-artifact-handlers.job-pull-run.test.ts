@@ -18,7 +18,9 @@
  *     `schedule` / `manual`) is not forwarded;
  *   - on the REAL `DbJobAdapter`, a manual run and a scheduled fire each hand
  *     the pull the id of the `sys_job_run` row the adapter wrote for it, with
- *     its trigger.
+ *     its trigger;
+ *   - that row then reads how the pull's own run ended: `degraded`, with the
+ *     service's reason and the `sys_sync_run` row's id, or `success`.
  *
  * Its own file, beside `app-artifact-handlers.job-pull.test.ts`, whose
  * harness it restates in small.
@@ -90,7 +92,7 @@ function fakeJobStore() {
     };
 }
 
-function harness(jobService?: unknown) {
+function harness(jobService?: unknown, pulled: unknown = answer()) {
     const scheduled = new Map<string, (c: any) => Promise<unknown>>();
     const pulls: unknown[] = [];
     const services: Record<string, unknown> = {
@@ -99,7 +101,7 @@ function harness(jobService?: unknown) {
             cancel: async (name: string) => { scheduled.delete(name); },
             trigger: async () => undefined,
         },
-        automation: { pullConnectorSource: vi.fn(async (request: unknown) => { pulls.push(request); return answer(); }) },
+        automation: { pullConnectorSource: vi.fn(async (request: unknown) => { pulls.push(request); return pulled; }) },
     };
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const ctx = {
@@ -164,11 +166,11 @@ describe('[ADR-0153 D7] on the real DbJobAdapter, a pull is handed the sys_job_r
         vi.useRealTimers();
         while (adapters.length) await adapters.pop()!.destroy();
     });
-    const build = () => {
+    const build = (pulled?: unknown) => {
         const store = fakeJobStore();
         const adapter = new DbJobAdapter({ engine: store });
         adapters.push(adapter);
-        return { store, adapter, h: harness(adapter) };
+        return { store, adapter, h: harness(adapter, pulled) };
     };
     const runRows = (store: ReturnType<typeof fakeJobStore>) => store.tables.get('sys_job_run') ?? [];
 
@@ -194,5 +196,31 @@ describe('[ADR-0153 D7] on the real DbJobAdapter, a pull is handed the sys_job_r
         const rows = runRows(store);
         expect(rows).toHaveLength(1);
         expect(h.pulls).toEqual([{ ...ASKED, jobRunId: rows[0].id, trigger: 'schedule' }]);
+    });
+
+    it.each([
+        // The pull refused nothing: only `degradedReason` says that it may not have read everything.
+        ['a missing next-page marker', { degradedReason: 'nothing at paging.nextPath "body.nxt"' }, {}],
+        ['refused rows', { degradedReason: '1 of 3 pulled record(s) were refused' }, { errors: 1 }],
+    ])('a scheduled fire whose pull ended degraded by %s: the row is degraded, with the reason and the sync run', async (_name, ends, counts) => {
+        vi.useFakeTimers();
+        const { store, h } = build({ ...answer(), ...ends, syncRunId: 'sync_1', summary: { ...answer().summary, ...counts } });
+        await h.schedule();
+
+        await vi.advanceTimersByTimeAsync(TICK);
+        expect(runRows(store)).toEqual([expect.objectContaining({
+            status: 'degraded', error: `mapping 'orders_pull' (sys_sync_run sync_1): ${ends.degradedReason}`,
+        })]);
+    });
+
+    it('a scheduled fire whose pull completed: the row is success, with no reason', async () => {
+        vi.useFakeTimers();
+        const { store, h } = build({ ...answer(), syncRunId: 'sync_1' });
+        await h.schedule();
+
+        await vi.advanceTimersByTimeAsync(TICK);
+        expect(runRows(store)).toHaveLength(1);
+        expect(runRows(store)[0]).toMatchObject({ status: 'success' });
+        expect(runRows(store)[0].error ?? null).toBeNull();
     });
 });

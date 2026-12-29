@@ -1673,12 +1673,14 @@ export function servesPulls(ctx: PluginContext): boolean {
 
 /**
  * The run outcome of a pull that RESOLVED, mapped once here rather than left to
- * each author: rows the import runner refused make the run `degraded` — it ran
- * to completion and part (or all) of its work did not happen, and a retry
- * would refuse the same rows — with the counts as the reason. So do rows an
- * earlier pull refused that are still not written (ADR-0153 D2): the source is
- * not asked for them again, so only the reason says they are missing. Otherwise
- * the run `completed`, including a pull that carried no records. A pull that was
+ * each author. The service says how its run ended (ADR-0153 D7): a
+ * `degradedReason` makes the job run `degraded` with that reason — it ran to
+ * completion and part (or all) of its work did not happen, and a retry would
+ * meet the same rows and the same answer. The reason names the `sys_sync_run`
+ * row where the pull left one. From a service that sends no `degradedReason`,
+ * the counts say it: rows the import runner refused, or rows an earlier pull
+ * refused that are still not written (ADR-0153 D2). Otherwise the run
+ * `completed`, including a pull that carried no records. A pull that was
  * REFUSED never reaches here: the service rejected, which is the job's
  * `failed` (and the retry policy's trigger).
  */
@@ -1686,22 +1688,27 @@ export function pullRunOutcomeOf(result: ConnectorSourcePullResult): JobRunOutco
     const summary = result?.summary;
     const errors = Number(summary?.errors ?? 0);
     const left = result?.openRefused;
-    if (errors === 0 && !left) return { outcome: 'completed' };
-    // [ADR-0153 D1] A datasource pull names the federated object it read.
-    const from = result.source === 'datasource' ? ` (from '${result.object}')` : '';
+    if (result?.degradedReason === undefined && errors === 0 && !left) return { outcome: 'completed' };
+    const about = [
+        // [ADR-0153 D1] A datasource pull names the federated object it read.
+        ...(result.source === 'datasource' ? [`from '${result.object}'`] : []),
+        ...(result.syncRunId !== undefined ? [`sys_sync_run ${result.syncRunId}`] : []),
+    ];
+    const pull = `mapping '${result.mapping}'${about.length > 0 ? ` (${about.join(', ')})` : ''}`;
+    if (result.degradedReason !== undefined) return { outcome: 'degraded', reason: `${pull}: ${result.degradedReason}` };
     const reasons: string[] = [];
     if (errors > 0) {
         reasons.push(`${errors} of ${result.pulled} pulled record(s) were refused by the import runner `
             + `(${Number(summary?.created ?? 0)} created, ${Number(summary?.updated ?? 0)} updated, ${Number(summary?.skipped ?? 0)} skipped)`);
     }
     if (left) {
-        // The pull's log line says the same (`leftRefusedSentence`, service-automation).
+        // `@objectstack/service-automation` says the same (`leftRefusedSentence`).
         reasons.push((left.rows === 0
             ? 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'
             : `${left.atLeast ? 'at least ' : ''}${left.rows} row(s) an earlier pull refused are still not written`)
             + '. Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)');
     }
-    return { outcome: 'degraded', reason: `mapping '${result.mapping}'${from}: ${reasons.join('; ')}` };
+    return { outcome: 'degraded', reason: `${pull}: ${reasons.join('; ')}` };
 }
 
 /**

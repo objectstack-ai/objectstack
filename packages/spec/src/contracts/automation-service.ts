@@ -1807,6 +1807,22 @@ export interface ConnectorSourcePullResultBase {
      * from an implementation that does not keep them.
      */
     openRefused?: { rows: number; atLeast: boolean };
+    /**
+     * [ADR-0153 D7] Why the run ended `degraded`, in one sentence for an
+     * operator: rows refused, refused rows still not written, or a source whose
+     * answer held no next-page marker, which may have more records than were
+     * read. Present exactly when the run is `degraded`, so a caller that records
+     * the outcome (a job run) reads it here and never derives it from the
+     * counts. Consumers render it and never parse it. Absent on a `completed`
+     * run, and from an implementation written before it: only then do
+     * `summary.errors` and `openRefused` say it.
+     */
+    degradedReason?: string;
+    /**
+     * [ADR-0153 D7] The pull's `sys_sync_run` row, so a job run can name it.
+     * Absent from an implementation that keeps no run record.
+     */
+    syncRunId?: string;
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
