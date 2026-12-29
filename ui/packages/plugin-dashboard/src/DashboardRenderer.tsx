@@ -1241,6 +1241,25 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         // description is the caption under it in place of the measure label
         // (objectstack#27430). Every other widget keeps the frame as it was.
         const datasetMetric = datasetBound && entryType === 'metric';
+        // objectstack#46818 — a dataset table or cross-tab takes `layout.h` as
+        // its real height and scrolls its rows inside, where a chart or a
+        // number takes it as a minimum. Size containment is what does it: the
+        // grid's rows grow to a tile's content, and a contained tile reports
+        // none, so its rows stay at their floor (or at what a taller neighbour
+        // needs) and the tile fills them. The minimum is that same floor,
+        // spelled out for the flow layout, whose rows have none. A phone stacks
+        // the tiles at their own height, so there `layout.h` is the most a long
+        // table takes, and never more than most of the screen. Paper lifts the
+        // limit: every row prints.
+        const datasetTable = datasetBound && (entryType === 'table' || entryType === 'pivot');
+        const tableHeight = datasetTable && effectiveLayout && effectiveLayout.h > 0
+            ? `${effectiveLayout.h * 5 + (effectiveLayout.h - 1) * gap * 0.25}rem`
+            : undefined;
+        const tableTileClasses = tableHeight === undefined
+            ? undefined
+            : isMobile
+              ? 'flex flex-col max-h-[min(var(--table-tile-height),70dvh)] print:block print:max-h-none'
+              : 'flex h-full min-h-[var(--table-tile-height)] flex-col [contain:size] print:block print:h-auto print:min-h-0 print:[contain:none]';
         const resolvedTitle = tWidgetTitle(widget);
         const resolvedDescription = tWidgetDescription(widget);
         const widgetKey = widget.id || resolvedTitle || `widget-${index}`;
@@ -1311,13 +1330,16 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                     "bg-card/50 backdrop-blur-sm",
                     forceMobileFullWidth && "w-full",
                     designMode && "relative",
+                    tableTileClasses,
                     selectionClasses
                 )}
-                style={innerGridSpanStyle}
+                style={tableHeight === undefined
+                    ? innerGridSpanStyle
+                    : { ...innerGridSpanStyle, '--table-tile-height': tableHeight } as React.CSSProperties}
                 {...designModeProps}
             >
                 {resolvedTitle && !datasetMetric && (
-                    <CardHeader className="pb-2 border-b border-border/40 bg-muted/20 px-3 sm:px-6">
+                    <CardHeader className={cn("pb-2 border-b border-border/40 bg-muted/20 px-3 sm:px-6", tableTileClasses && "shrink-0")}>
                         <CardTitle className="text-sm sm:text-base font-medium tracking-tight truncate" title={resolvedTitle}>
                             {resolvedTitle}
                         </CardTitle>
@@ -1327,8 +1349,17 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                         {filterMark && <div className="mt-1">{filterMark}</div>}
                     </CardHeader>
                 )}
-                <CardContent className="p-0">
-                    <div className={cn("h-full w-full", datasetMetric ? "p-3 sm:p-4" : "p-3 sm:p-4 md:p-6", designMode && "pointer-events-none")}>
+                <CardContent className={cn("p-0", tableTileClasses && "flex min-h-0 flex-auto flex-col print:block")}>
+                    <div className={cn(
+                        "h-full w-full",
+                        datasetMetric ? "p-3 sm:p-4" : "p-3 sm:p-4 md:p-6",
+                        // A drawn table runs to the card's edges, its cells carry
+                        // their own padding; a skeleton or a message keeps the
+                        // body's (objectstack#46818).
+                        datasetTable && "has-[>[data-dataset-table]]:p-0",
+                        tableTileClasses && "flex min-h-0 flex-col overflow-auto print:block print:overflow-visible",
+                        designMode && "pointer-events-none"
+                    )}>
                         {holdForFieldFacts
                           ? <div className="h-full w-full" aria-busy="true" data-testid="dashboard-widget-filter-pending">
                               {/* The face the widget's own loading state draws, so the
@@ -1345,7 +1376,11 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                             </div>
                           : datasetWidget
                           ? <DatasetWidget
-                              widget={tWidgetEmptyState(datasetWidget)}
+                              // A table names its scroll area after the title the card
+                              // shows, so it takes the translated one.
+                              widget={datasetTable && resolvedTitle
+                                ? { ...tWidgetEmptyState(datasetWidget), title: resolvedTitle }
+                                : tWidgetEmptyState(datasetWidget)}
                               dataSource={dataSource}
                               packageId={dashboardPackageId}
                               onForbidden={refusedTileKey ? () => markTileRefused(refusedTileKey) : undefined}
@@ -1356,7 +1391,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                           : <SchemaRenderer schema={componentSchema} dataSource={dataSource} />}
                         {/* A dataset metric tile draws no card header: its mark
                             sits under the tile instead (objectstack#36372). */}
-                        {filterMark && (datasetMetric || !resolvedTitle) && <div className="mt-1">{filterMark}</div>}
+                        {filterMark && (datasetMetric || !resolvedTitle) && <div className={cn("mt-1", datasetTable && "shrink-0 px-3 pb-2")}>{filterMark}</div>}
                     </div>
                 </CardContent>
                 {designMode && <div className="absolute inset-0 z-10" aria-hidden="true" data-testid="widget-click-overlay" />}
