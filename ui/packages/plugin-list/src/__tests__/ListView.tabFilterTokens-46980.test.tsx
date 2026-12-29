@@ -139,9 +139,9 @@ describe('a preset tab resolves the placeholders of its filter (objectstack#4698
   });
 
   it('the filter of an export', async () => {
-    URL.createObjectURL = vi.fn(() => 'blob:x');
-    URL.revokeObjectURL = vi.fn();
-    const list = mount({ userFilters: tabs(mine()), exportOptions: { formats: ['csv'] } });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const list = mount({ userFilters: tabs(mine()), exportOptions: { formats: ['csv'] }, compactToolbar: false });
     await open();
     await waitFor(() => expect(list.last()).toEqual(['owner', 'equals', USER]));
     fireEvent.click(screen.getByRole('button', { name: /export/i }));
