@@ -150,7 +150,9 @@ export class MiddlewareAndContextFacet {
       // [#44290] Every handle the write can run in is counted: one too many only
       // makes `updateEach` read a row again.
       const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction, ...handlesAround(this.txStore)]);
-      for (const handle of handles) countWriteInTransaction(handle);
+      // [#46908] By object too; a restore writes rows of others, so it names none.
+      const written = ctx.operation === 'restore' ? undefined : ctx.object;
+      for (const handle of handles) countWriteInTransaction(handle, written);
     }
 
     const applicable = this.middlewares.filter(m =>

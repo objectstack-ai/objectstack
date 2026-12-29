@@ -72,6 +72,14 @@
  * then ONE such error is thrown, with every failure and this call's answer as
  * its `written`.
  *
+ * ## A parent's total is summed once
+ *
+ * All rows are written before the first after hook runs, so the recompute of
+ * the first entry of a parent sums them all. The recompute of each later entry
+ * would find that total and leave the parent alone. It is not asked for, until a
+ * write in this transaction may have moved it (`update-each-roll-ups.ts`). What
+ * is written, in what order, and what a hook reads are the same without it.
+ *
  * ## Where the statements cannot be joined
  *
  * A locked read needs `supports.lockRows` and an open transaction. Without
@@ -110,13 +118,13 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { planStoredExpressions } from './engine-top-level.js';
 import { UpdateFacet, type UpdateHost } from './engine-update.js';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
-import type { SummariesAndExpansionHost } from './engine-summaries-and-expansion.js';
 import type { ObjectQL } from './engine.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { copyValue } from './hook-stored-row.js';
 import { isNoOperatorObject } from './no-operator-object-door.js';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { collectPredicateRelationships, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen } from './validation/rule-validator.js';
+import { StandingRollUps, type RollUpsAsked } from './update-each-roll-ups.js';
 import { writesInTransaction } from './write-epoch.js';
 
 type Row = Record<string, unknown>;
@@ -126,7 +134,7 @@ export interface UpdateEachUnit
   extends Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'isClosedUnitHandle' | 'txStore'> {}
 
 /** The engine's index of its roll-ups. */
-type RollUps = Pick<SummariesAndExpansionHost, 'getSummaryDescriptors'>;
+type RollUps = RollUpsAsked;
 
 /** Entries read by one locked read, at most: a longer list saves no measurable time. */
 const ENTRIES_PER_READ = 500;
@@ -320,7 +328,7 @@ export async function updateEach(
   let refused: { error: unknown } | undefined;
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
-    if (inTransaction && joins && entries.length > 1) await runJoined(entryHost, driver, object, entries, inContext, outcome);
+    if (inTransaction && joins && entries.length > 1) await runJoined(entryHost, rollUps, driver, object, entries, inContext, outcome);
     else await runOneByOne(entryHost, object, entries, inContext, outcome);
     if (refused) throw refused.error;
     return outcome;
@@ -399,6 +407,7 @@ async function runOneByOne(
 /** Cut the list where a row is named again, and run part after part. */
 async function runJoined(
   host: UpdateHost,
+  rollUps: RollUps,
   driver: IDataDriver,
   object: string,
   entries: readonly EngineUpdateEachEntry[],
@@ -415,7 +424,7 @@ async function runJoined(
       ids.add(id);
     }
     const part = entries.slice(from, to);
-    if (!(await new Part(host, driver, object, context).run(part, from, outcome))) {
+    if (!(await new Part(host, rollUps, driver, object, context).run(part, from, outcome))) {
       await runOneByOne(host, object, part, context, outcome, from);
     }
     from = to;
@@ -455,13 +464,18 @@ class Part {
   /** The transaction the driver runs these entries in, and what had been written in it when the rows were read. */
   private transaction: unknown;
   private seenWrites: number | undefined;
+  /** The totals recomputed since these entries were written. */
+  private readonly standing: StandingRollUps;
 
   constructor(
     private readonly host: UpdateHost,
+    rollUps: RollUps,
     private readonly driver: IDataDriver,
     private readonly object: string,
     private readonly context: ExecutionContext | undefined,
-  ) {}
+  ) {
+    this.standing = new StandingRollUps(rollUps, object, host.getSchema(object)?.fields ?? {});
+  }
 
   /** `first` is the position of `entries[0]` in the call. False when the entries must run one by one: then none has run a hook. */
   async run(entries: readonly EngineUpdateEachEntry[], first: number, { unchanged, stale }: Outcome): Promise<boolean> {
@@ -577,6 +591,11 @@ class Part {
           run.op = op as EntryRun['op'];
           return host.executeWithMiddleware(op, body);
         },
+      },
+      // Every row of the part is written by now: only after hooks and the recompute follow the write.
+      recomputeSummaries: {
+        value: (...asked: Parameters<UpdateHost['recomputeSummaries']>) =>
+          this.standing.recompute(this.transaction, asked, (...left) => host.recomputeSummaries(...left)),
       },
       logger: { get: () => (run.ended ? SILENT : host.logger) },
     });

@@ -157,12 +157,19 @@ function isCountable(transaction: unknown): transaction is object {
 /** Writes that entered the engine, by the open transaction they run in. */
 const WRITES_BY_TRANSACTION = new WeakMap<object, number>();
 
+/** The same, by the object written; under `ANY_OBJECT`, writes that name none. */
+const WRITES_BY_OBJECT = new WeakMap<object, Map<string, number>>();
+const ANY_OBJECT = '*';
+
 /**
  * [#44290] Count a write against the transaction it runs in, for
  * {@link writesInTransaction}. Called at the same seam as the epoch.
  */
-export function countWriteInTransaction(transaction: unknown): void {
+export function countWriteInTransaction(transaction: unknown, object: string = ANY_OBJECT): void {
   if (!isCountable(transaction)) return;
+  const byObject = WRITES_BY_OBJECT.get(transaction) ?? new Map<string, number>();
+  byObject.set(object, (byObject.get(object) ?? 0) + 1);
+  WRITES_BY_OBJECT.set(transaction, byObject);
   WRITES_BY_TRANSACTION.set(transaction, (WRITES_BY_TRANSACTION.get(transaction) ?? 0) + 1);
 }
 
@@ -177,4 +184,17 @@ export function countWriteInTransaction(transaction: unknown): void {
 export function writesInTransaction(transaction: unknown): number | undefined {
   if (!isCountable(transaction)) return undefined;
   return WRITES_BY_TRANSACTION.get(transaction) ?? 0;
+}
+
+/**
+ * [#46908] {@link writesInTransaction}, of `objects` alone: a write of another
+ * object leaves the answer as it was, one that names no object (a raw command, a
+ * restore) does not.
+ */
+export function writesOfObjectsInTransaction(transaction: unknown, objects: Iterable<string>): number | undefined {
+  if (!isCountable(transaction)) return undefined;
+  const byObject = WRITES_BY_OBJECT.get(transaction);
+  let count = byObject?.get(ANY_OBJECT) ?? 0;
+  for (const object of objects) count += byObject?.get(object) ?? 0;
+  return count;
 }
