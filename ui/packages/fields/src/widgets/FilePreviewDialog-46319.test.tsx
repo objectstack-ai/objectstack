@@ -117,7 +117,7 @@ describe('FilePreviewDialog — the watermarked copy (objectstack#46319)', () =>
     mount(fetchImpl);
     await screen.findByText('the words of the file');
     fireEvent.click(button(COPY)!);
-    expect(await screen.findByRole('button', { name: 'Adding the watermark…' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Adding the watermark…' })).toBeDisabled());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(asked(fetchImpl)).toHaveLength(2);
   });
@@ -126,7 +126,7 @@ describe('FilePreviewDialog — the watermarked copy (objectstack#46319)', () =>
     mount(server(() => json({ success: false, error: { code: 'WATERMARKED_COPY_TOO_LARGE', userMessage: 'Larger than 10 MB.' } }, 413)));
     await screen.findByText('the words of the file');
     fireEvent.click(button(COPY)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Larger than 10 MB.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Larger than 10 MB.'));
     expect(screen.getByText('the words of the file')).toBeInTheDocument();
     expect(saved).toEqual([]);
     fireEvent.click(button('Dismiss')!);
@@ -137,7 +137,7 @@ describe('FilePreviewDialog — the watermarked copy (objectstack#46319)', () =>
     mount(server(() => new Response('<html>', { status: 502 })));
     await screen.findByText('the words of the file');
     fireEvent.click(button(COPY)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be downloaded');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not be downloaded'));
     expect(saved).toEqual([]);
   });
 
@@ -179,6 +179,8 @@ describe('FilePreviewDialog — the watermarked copy (objectstack#46319)', () =>
     unmount();
     expect(resolveWatermarkedCopy.mock.calls[0]![1].aborted).toBe(true);
     answer({ blob: new Blob(['x']) });
+    // One macrotask: nothing is to happen, so there is nothing to wait for.
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is saved
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saved).toEqual([]);
   });
