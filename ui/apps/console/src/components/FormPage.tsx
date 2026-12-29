@@ -132,6 +132,7 @@ import {
   CASCADE_OPTION_WIDGET_TYPES,
   EXPANDABLE_FIELD_TYPES,
   evalFieldPredicate,
+  getRecordDisplayName,
   isMissingForRequired,
   isRuntimeDefault,
   isServerOwnedValue,
@@ -3254,10 +3255,14 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         // "Keep editing": nothing was written, and the form keeps every value.
         if (outcome.status === 'cancelled') {
           // The form that would show it is gone, so say that the save did not happen.
+          // It names the record: "this record" alone would read as the one now
+          // on screen. Without its id a record with no name gives '' here.
           if (left()) {
+            const said = t('detail.concurrentUpdateTitle');
+            const title = getRecordDisplayName(loaded.objectSchema, { ...loaded.record, id: undefined, _id: undefined }, { fallback: '' });
             toast.error(t('form.submitFailed'), {
               id: outcomeToastId,
-              description: t('detail.concurrentUpdateTitle'),
+              description: title ? `${title} · ${said}` : said,
             });
           }
           return;
@@ -3375,6 +3380,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             ...(written && typeof written === 'object' ? (written as Record<string, unknown>) : {}),
             ...(writtenId ? { id: writtenId } : {}),
           });
+          // The reader may have left while the target was being checked.
+          if (left()) return;
           if (!verdict.ok) {
             // The write SUCCEEDED and only the destination is out of contract.
             // So: confirm the submit, and put the refusal on screen — dropping
@@ -3410,12 +3417,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // The record is saved whatever happens here: a schema that fails
             // to load fills the panel's tokens as empty, as an answer with no
             // `fields` does, and says so — it never reads as a refused submit.
-            setThankYouFields(
-              await readThankYouAnswerFields(result).catch((err: unknown) => {
-                console.warn('[FormPage] the thank-you panel cannot read the submit answer:', err);
-                return undefined;
-              }),
-            );
+            const fields = await readThankYouAnswerFields(result).catch((err: unknown) => {
+              console.warn('[FormPage] the thank-you panel cannot read the submit answer:', err);
+              return undefined;
+            });
+            // The visitor may have left while the answer was being read.
+            if (left()) return;
+            setThankYouFields(fields);
           }
           confirmHere();
           break;

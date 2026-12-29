@@ -19,9 +19,23 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage, type FormPageMode } from './FormPage';
+import { resolveSubmitRedirect } from './submitRedirect';
 // `readThankYouAnswerFields` loads this module with `import()`; importing it
 // here pays that load at collection, outside every case's wait.
 import '../specApiSchemas';
+
+/** Holds the check of a redirect's target while a case sets it. */
+let redirectCheck: Promise<void> | undefined;
+vi.mock('./submitRedirect', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./submitRedirect')>();
+  return {
+    ...real,
+    resolveSubmitRedirect: vi.fn(async (...args: Parameters<typeof real.resolveSubmitRedirect>) => {
+      await redirectCheck;
+      return real.resolveSubmitRedirect(...args);
+    }),
+  };
+});
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
 
@@ -128,7 +142,7 @@ beforeEach(() => {
   vi.mocked(toast.info).mockClear();
   vi.mocked(toast.error).mockClear();
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); redirectCheck = undefined; });
 
 describe('objectstack#46618: a stale save from the form page', () => {
   it('is refused, writes nothing and opens the conflict dialog', async () => {
@@ -466,7 +480,7 @@ describe('objectstack#46618: the address changes around a save', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith('Could not save. Please try again.', expect.objectContaining({
-      description: 'This record was modified by someone else',
+      description: 'Theirs · This record was modified by someone else',
     }));
     await settled();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -486,6 +500,25 @@ describe('objectstack#46618: the address changes around a save', () => {
     expect(screen.getByLabelText(/Title/)).not.toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('a redirect whose target is checked after the move leaves the other form open', async () => {
+    let checked: () => void = () => {};
+    redirectCheck = new Promise<void>((resolve) => { checked = resolve; });
+    vi.mocked(resolveSubmitRedirect).mockClear();
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind: 'redirect', url: '/elsewhere' } }));
+    await edit();
+    await submit();
+    await waitFor(() => expect(resolveSubmitRedirect).toHaveBeenCalledTimes(1));
+    act(() => go(at('?recordId=task-43')));
+    await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Mine'));
+    await waitFor(() => expect(screen.getByLabelText(/Hours/)).toHaveValue('1'));
+    checked();
+
+    await settled();
+    expect(screen.queryByText(/Redirecting/)).toBeNull();
+    expect(screen.queryByTestId('elsewhere')).toBeNull();
+    expect(screen.getByLabelText(/Title/)).toBeInTheDocument();
+  });
+
   it('left altogether: a late conflict says that nothing was saved', async () => {
     const release = hold();
     await edit();
@@ -496,7 +529,7 @@ describe('objectstack#46618: the address changes around a save', () => {
     release();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not save. Please try again.', expect.objectContaining({
-      description: 'This record was modified by someone else',
+      description: 'Theirs · This record was modified by someone else',
     })));
     expect(writes).toHaveLength(1);
     expect(row).toMatchObject({ title: 'Theirs', priority: 'high' });

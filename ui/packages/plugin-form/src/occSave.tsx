@@ -169,7 +169,10 @@ function pendingOperations(
 export type OccSaveOutcome =
   /** The write landed (guarded, or deliberately overwritten). */
   | { status: 'saved'; result: any }
-  /** The user chose to keep editing after a conflict — nothing was written. */
+  /**
+   * A conflict, and nothing was written: the user chose to keep editing, or
+   * the host had left the record by then and nobody was asked.
+   */
   | { status: 'cancelled' };
 
 export interface OccSaveArgs {
@@ -203,7 +206,7 @@ export interface OccBatchArgs {
   options?: BatchTransactionOptions;
 }
 
-/** The batch committed, or the user kept editing after a conflict. */
+/** The batch committed, or it ended on a conflict as `cancelled` does in {@link OccSaveOutcome}. */
 export type OccBatchOutcome =
   | { status: 'saved'; result: { results: any[] } }
   | { status: 'cancelled' };
@@ -288,8 +291,10 @@ function formatVersionTime(raw: string | undefined, locale: string): string | nu
  *
  * Returns `{ saveWithOcc, conflictDialog }`: call `saveWithOcc` where the
  * variant issued its raw `dataSource.update`, and render `conflictDialog`
- * anywhere in the variant's tree (it portals). A `cancelled` outcome means the
- * user kept editing — skip the success path and leave the form open.
+ * anywhere in the variant's tree (it portals). A `cancelled` outcome means a
+ * conflict after which nothing was written, because the user kept editing or
+ * because the host had left the record by then — skip the success path and
+ * leave the form open.
  *
  * `subject` names what the host is editing. A host that can move to another
  * record without unmounting passes it: when it changes, a dialog still open is
