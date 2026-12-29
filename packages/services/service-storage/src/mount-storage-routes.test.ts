@@ -83,6 +83,8 @@ const LEDGERED_ROUTES = [
   // The Office preview pair.
   `GET:${BASE}/files/:fileId/preview/url`,
   `GET:${BASE}/files/:fileId/preview`,
+  // The watermarked copy (#46319).
+  `GET:${BASE}/files/:fileId/watermarked`,
 ];
 
 // ---------------------------------------------------------------------------
