@@ -15,7 +15,7 @@ perf(objectql): a hook that changes the lines of a document one by one stores th
 
 An app's hook that cancels the lines of a document in a loop had the total of the customer, and every total above it, added up and stored again after each line. Each is now stored once, when the hook ends, or earlier when something reads a total. The app does not change. On PostgreSQL such a save of 200 lines went from about 2.5 to 0.6 seconds.
 
-It applies only where no record above the lines has a hook on its update: an app's hook, a hook or a middleware that a plugin registers, or a flow that starts on the update, a sharing rule included. Where there is one, each line updates the parent as before. The same holds where a rule or a stored computed field reads the total. An app that needs the speed there uses `updateEach`.
+It applies only where no record above the lines has a hook on its update: an app's hook, a hook or a middleware that a plugin registers, or a flow that starts on the update, a sharing rule included. Where there is one, each line updates the parent as before. The same holds where a rule reads the total, and where such a record has a stored computed field or an amount converted from a total. An app that needs the speed there uses `updateEach`.
 
 The hook reads the same totals as before, wherever in the loop it asks. Three things to know:
 

@@ -1,23 +1,24 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [#46908] An app's hook that cancels the lines of an order in a loop, on a booted
-// kernel with the audit, approvals and search plugins on:
+// kernel with the audit plugin on:
 //
 // - the platform's own hooks are on every object and do not count, so the order is
 //   updated once, and one event tells of it;
 // - the history leaves a roll-up out, so it holds nothing of such an update, as
-//   before. An order that stores a value computed from its total is updated for
-//   each line, and its history has an entry for each, as before;
+//   before. An order that stores a value computed from its total, rounded or not,
+//   is updated for each line, and its history has an entry for each, as before;
 // - a flow that starts on the order's update counts as a hook of the order: it
 //   starts for each line, with the totals between them.
+//
+// What each of the platform's hooks leaves on the order is compared in
+// `hook-loop-roll-up-platform-hooks-46908.dogfood.test.ts`.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { AuditPlugin } from '@objectstack/plugin-audit';
-import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
-import { PinyinSearchPlugin } from '@objectstack/plugin-pinyin-search';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 
 const SYS = { isSystem: true } as const;
@@ -36,6 +37,7 @@ const app = defineStack({
     parent('hloop_order', 'hloop_line'), child('hloop_line', 'hloop_order'),
     parent('hloop_watched', 'hloop_part'), child('hloop_part', 'hloop_watched'),
     parent('hloop_bill', 'hloop_item', { due: Field.number({ label: 'Due', expression: { dialect: 'cel', source: 'record.total * 2' } }) }), child('hloop_item', 'hloop_bill'),
+    parent('hloop_whole', 'hloop_piece', { due: Field.number({ label: 'Due', expression: { dialect: 'cel', source: 'double(round(record.total * 2.0))' } }) }), child('hloop_piece', 'hloop_whole'),
     ObjectSchema.create({ name: 'hloop_doc', label: 'Doc', pluralLabel: 'Docs', sharingModel, fields: { target: Field.text({ label: 'Lines of' }), parent_id: Field.text({ label: 'Parent' }) } }),
     ObjectSchema.create({ name: 'hloop_log', label: 'Log', pluralLabel: 'Logs', sharingModel, fields: { total: Field.number({ label: 'Total' }) } }),
   ],
@@ -69,7 +71,7 @@ describe("[#46908] a hook's loop over the lines of an order, on a booted kernel"
   beforeAll(async () => {
     stack = await bootStack(app, {
       automation: true,
-      extraPlugins: [bus, new AuditPlugin(), new ApprovalsServicePlugin(), new PinyinSearchPlugin(), new RecordChangeTriggerPlugin()],
+      extraPlugins: [bus, new AuditPlugin(), new RecordChangeTriggerPlugin()],
     });
     token = await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -104,20 +106,13 @@ describe("[#46908] a hook's loop over the lines of an order, on a booted kernel"
     } finally { ql.unregisterHooksByPackage('each-line'); }
   });
 
-  it('an order that stores a value computed from its total: one update and one entry for each line', async () => {
-    expect(await cancelAll('hloop_bill', 'hloop_item')).toEqual({ total: 0, told: 3, history: [[120, 100], [100, 60], [60, 0]] });
+  it.each([['computed', 'hloop_bill', 'hloop_item'], ['computed and rounded', 'hloop_whole', 'hloop_piece']])('an order that stores a value %s from its total: one update and one entry for each line', async (_how, order, line) => {
+    expect(await cancelAll(order, line)).toEqual({ total: 0, told: 3, history: [[120, 100], [100, 60], [60, 0]] });
   });
 
   it('an order a flow starts on: one run for each line, with the totals between them', async () => {
     expect(await cancelAll('hloop_watched', 'hloop_part')).toEqual({ total: 0, told: 3, history: [] });
     const runs = (await stack.rows('hloop_log', {})).map((row: any) => Number(row.total));
     expect(runs.sort((a, b) => b - a)).toEqual([50, 30, 0]);
-  });
-
-  it("the platform's hooks on every object all say that they need no run for each recompute", () => {
-    const open = ['beforeUpdate', 'afterUpdate'].flatMap((event) => (ql.hooks.get(event) as any[])
-      .filter((entry) => (entry.object === undefined || entry.object === '*') && entry.settledRollUps !== true)
-      .map((entry) => `${event} of ${entry.packageId}`));
-    expect(open).toEqual([]);
   });
 });

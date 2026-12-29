@@ -25,6 +25,11 @@
  *   number of formulas;
  * - a write runs an `after*` hook registered in code for that object by name.
  *
+ * Nor where such an object stores more than totals on that write
+ * ({@link storesBesideTotals}): the history would keep one entry of the computed
+ * value where it kept one for each line, and a lock that lets a recompute pass
+ * because it writes totals alone could refuse it.
+ *
  * What differs from a recompute after every line: the parent has one update, so
  * one event; a failure to store a total names the parent and
  * not the line; and a line the hook changes through a driver it holds itself is
@@ -34,6 +39,7 @@
 import type { SummariesAndExpansionHost } from './engine-summaries-and-expansion.js';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { hookMatchesObject, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { convertedFields } from './summary-computed-values.js';
 import { AFTER_EVENT_OF, inEngineWork, namesOneOf, pendingRollUps, withComputed, type RollUpReads } from './summary-batch-current-reads.js';
 
 const byName = (entry: HookEntry, object: string): boolean => (Array.isArray(entry.object) ? entry.object.includes(object) : entry.object === object);
@@ -49,6 +55,17 @@ export function holderIsHooked(holders: Iterable<string>, reads: Pick<RollUpRead
   if (entries.length === 0) return false;
   for (const holder of holders) if (entries.some((entry) => hookMatchesObject(entry, holder))) return true;
   return false;
+}
+
+/**
+ * Does a recompute of a total on an object declaring `fields` store more than
+ * totals: a stored computed field, or an amount converted from a total? Whether
+ * the total moves that field is not asked: one too many costs only time.
+ */
+export function storesBesideTotals(fields: ReturnType<RollUpReads['fieldsOf']>): boolean {
+  const declared = (fields ?? {}) as Record<string, { type?: unknown; expression?: unknown } | null | undefined>;
+  if (Object.values(declared).some((def) => def?.expression !== undefined && def.expression !== null && def.type !== 'formula')) return true;
+  return [...convertedFields(declared)].some(([amount, filled]) => declared[amount]?.type === 'summary' && filled.length > 0);
 }
 
 /** Every name of a value that comes from one of `held`, and the objects with a field that does. */
