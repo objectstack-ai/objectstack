@@ -189,7 +189,7 @@ describe('[#46586] a row rule of another set does not take the record under revi
         await seedRows(engine);
       },
     });
-    // The person on the slate holds the rule set; their own row shows that they resolve.
+    // Their own row shows that they resolve.
     const acting = holding([HOLDER.name], 'u_agent', { onBehalfOf: { userId: 'u_approver' } });
     for (const object of OBJECTS) expect(await doors(h, object, acting), object).toEqual(reads('mine'));
     for (const object of OBJECTS) h.vouched[object] = new Map();
