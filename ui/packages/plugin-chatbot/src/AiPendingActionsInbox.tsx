@@ -84,6 +84,7 @@ import {
   isPendingActionLapsedConflict,
   PENDING_ACTION_SESSION_REQUIRED_REASON,
 } from './pendingActionLapse';
+import { useActionName } from './chat/actionTitles';
 
 export interface AiPendingActionsInboxProps {
   /**
@@ -316,6 +317,9 @@ export function AiPendingActionsInbox({
 
   const { items, isLoading, error, refresh, approve, reject } = usePendingActions(hookOptions);
 
+  // The action's own label, as the chat's approval card titles it.
+  const actionNameOf = useActionName(items);
+
   const rows = React.useMemo(() => {
     if (tab !== 'decided') return items;
     return items.filter(r => r.status !== 'pending');
@@ -510,7 +514,7 @@ export function AiPendingActionsInbox({
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="font-mono text-xs">{row.tool_name}</TableCell>
-                    <TableCell className="text-sm">{row.action_name}</TableCell>
+                    <TableCell className="text-sm">{actionNameOf(row)}</TableCell>
                     <TableCell className="text-sm">{row.object_name}</TableCell>
                     <TableCell><StatusBadge row={row} t={t} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">
@@ -568,7 +572,7 @@ export function AiPendingActionsInbox({
             return (
               <div key={row.id} className="rounded-md border p-3 space-y-2" data-testid={`ai-inbox-card-${row.id}`}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{row.action_name}</div>
+                  <div className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{actionNameOf(row)}</div>
                   <div className="shrink-0"><StatusBadge row={row} t={t} /></div>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
@@ -662,7 +666,7 @@ export function AiPendingActionsInbox({
             */}
             <SheetTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">
               <Bot className="h-4 w-4 shrink-0" />
-              {selected ? selected.action_name : t('aiApprovals.drawerFallbackTitle')}
+              {selected ? actionNameOf(selected) : t('aiApprovals.drawerFallbackTitle')}
             </SheetTitle>
             <SheetDescription className="[overflow-wrap:anywhere]">
               {/*
