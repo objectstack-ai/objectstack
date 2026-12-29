@@ -26,19 +26,12 @@ skipped such entries counts them in one line, `… first shipped after 18.0
 may have been missed`, and names the rerun: run it unless the app was on the
 latest 18.x. `--json` omits the line.
 
-Several majors late is the designed-for case: `os migrate meta --from 16`
-replays every later step in one run, down to the chain's support floor, 16
-today.
-
 ### Make the work reviewable before you change anything
 
 ```bash
 git checkout -b upgrade/protocol-19
 mkdir -p .upgrade
 ```
-
-Keeping `.upgrade/` in the repo for the review and deleting it on merge is
-usual; decide it with the owner.
 
 ### Re-install the skills from the moved catalog
 
@@ -62,15 +55,8 @@ npx skills@1.7.2 experimental_sync --agent claude-code --copy -y
 
 It loads the stack config, normalizes it **without** applying the load-time
 conversion pass, replays each major's conversions as a chain hop, and then
-parses the result against the current schema to prove the output is valid. What
-it prints:
-
-- **`Applied N mechanical change(s)`** — one line per rewritten site.
-- **`N manual change(s) require your judgment`** — the chain's semantic entries
-  for the majors you crossed, each with a `why` and a `verify` line: Layer
-  2's input.
-- **`Migrated stack is schema-valid`** — or the warning that it is not yet,
-  which means a residue item is still blocking the parse.
+parses the result against the current schema to prove the output is valid. Its
+`manual change(s)` lines, each with a `why` and a `verify`, are Layer 2's input.
 
 ### The 18 → 19 run, as it ships
 
@@ -118,16 +104,26 @@ metadata loader and the ObjectQL plugin pass each stored row through
 `applyConversionsToStoredItem`, which replays every conversion the release still
 carries, **including entries retired from the load path**.
 
-The rows on disk keep their old shape. The stored pass is read-only by default:
-
-```bash
-os migrate meta --stored                     # preview, writes nothing
-os migrate meta --stored --type view --type object   # narrow the pass
-os migrate meta --stored --apply --yes       # rewrite the rows
-```
+The rows on disk keep their old shape. The stored pass is read-only by
+default; `--type view --type object` narrows it.
 
 `--stored` takes no `--from`: a stored row carries its own history, so the
 pass replays the whole chain.
+
+### A withdrawn field
+
+The stored pass lists each place in a stored row rule, view or flow that names
+a system field the platform no longer adds (`owning_business_unit_id`) on an
+object without it (`--json`: `retiredFieldReferences`), and exits `1` while one
+is left. No run rewrites them, and which field each meant is the owner's call:
+
+- **Row rules first**: one matches no record, so its people see none of
+  theirs. Say who, and ask: the unit field the app declares, or this field
+  declared on the object.
+- **`NOT judged`, object not served** (a removed package left the row):
+  red until somebody edits or deletes it.
+- **A flow expression on a record whose object the flow does not name** is
+  listed, never red: check it.
 
 ## 2 · Semantic residue
 
