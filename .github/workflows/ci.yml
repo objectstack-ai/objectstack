@@ -271,7 +271,7 @@ concurrency:
 # carries the rules). Only when EVERY commit is covered does the push borrow:
 #
 #   still runs   filter, the probe and its record (`Borrowed queue verdict`),
-#                the three main-only jobs above, Test Core and Test UI with
+#                the main-only and live-database jobs above, Test Core and Test UI with
 #                their plans and aggregates (the queue ran one package of the
 #                first and none of the second, #43502),
 #                Type Check UI and Lint UI (wider on push; Lint UI also seeds
@@ -566,7 +566,7 @@ jobs:
       # `merge_group` joined the list for the ui outputs (#25867; the
       # three core-side outputs above ignore the step on that event), and
       # `temporal_live` reads it there too since ruling record 7146156389
-      # (#37095: `temporal-conformance` runs on a queue entry that hits it). Its
+      # (#37095: the two legs of `temporal-conformance` run on a queue entry that hits it). Its
       # `continue-on-error` is the fail-open half there: a queue build whose
       # base cannot be fetched reads as "run every ui job", never as a red
       # `filter` job. On pull_request and push a failure stays red, as before.
@@ -3197,8 +3197,8 @@ jobs:
       # TEXT and executed NOWHERE: this package had no live-PG harness and this
       # step supplied `OS_TEST_MYSQL_URL` alone, so the one arm whose failure
       # mode is a SILENTLY skipped data repair was the one arm no server ever
-      # ran. The postgres service this job already provisions for the driver-sql
-      # leg is what makes closing that wiring rather than infrastructure.
+      # ran. The postgres service this job provisions is what makes closing
+      # that wiring rather than infrastructure.
       #
       # Multiple positionals are OR-ed, and each is still a substring: measured,
       # `live-mysql live-postgres` selects the three `live-mysql*` files the
@@ -3216,11 +3216,11 @@ jobs:
       - name: Run the metadata-protocol migration statements against live MySQL and PostgreSQL
         env:
           OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
-          # [#17621] The same URL the driver-sql leg above already receives, for
-          # the postgres service this job already runs. One line, and the
+          # [#17621] The same URL the driver-sql step of the other leg receives,
+          # for this job's own postgres service. One line, and the
           # read-probe's Postgres arm stops being the only one nothing executes.
           OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
-          # Same vacuous-pass guard as the driver-sql leg: this runner
+          # Same vacuous-pass guard as the driver-sql step: this runner
           # provisioned the server, so a missing URL is a defect in the runner
           # and must be a red rather than a skip. It now covers BOTH URLs: each
           # live file above turns its own missing URL into a named failure.
@@ -3258,11 +3258,12 @@ jobs:
       # says which variable would run it — a report, NOT coverage, and the
       # shape that reads as "already fixed" in every review.
       #
-      # `OS_EXPECT_LIVE_DIALECT_MATRIX` is scoped to the STEP, like the two
-      # legs above and deliberately not to the job: it asserts "the runner
-      # provisioned what THIS step needs", so it stays honest if a later step's
+      # `OS_EXPECT_LIVE_DIALECT_MATRIX` is scoped to the STEP, like every
+      # other step that sets it, and deliberately not to the job: it asserts "the
+      # runner provisioned what THIS step needs", so it stays honest if a later step's
       # server is ever dropped. No stall guard, matching the metadata-protocol
-      # leg — the two legs that carry one are the two that actually hit #4331.
+      # step — the two steps that carry one are in `temporal-conformance-drivers`,
+      # and are the two that actually hit #4331.
       #
       # ⛔ EACH POSITIONAL IS A SUBSTRING, NOT A GLOB — the same reading the
       # metadata-protocol step records above, where the glob form matched zero
@@ -3352,7 +3353,7 @@ jobs:
       # the card's acceptance cases (a 3072-wide model, two organizations, no
       # re-embedding, a refused fingerprint) and a complete reindex over a real
       # ObjectQL + SqlDriver, each in a schema of its own. Without a URL these
-      # files are a named skip; the flag turns that into a red, as on the legs
+      # files are a named skip; the flag turns that into a red, as on the steps
       # above. The positional is a SUBSTRING, not a glob (see the
       # metadata-protocol step): it selects the three `*.live-postgres.test.ts`
       # files; the unit file runs in Test Core.
@@ -3398,20 +3399,23 @@ jobs:
 
   temporal-conformance:
     # The one required context over the two legs above, which were one job until
-    # it came to 29.7 of its 30 minutes and was cancelled there with no test red
+    # it reached its 30-minute limit and was cancelled there with no test red
     # (#46814). In the form of `test-gate` and `dogfood-gate`, so a leg can be added
     # or cut without touching the name branch protection reads.
     #
-    # ⛔ `if: always()` stays: under `!cancelled()`, or no `if:`, a red leg skips
-    # this job, and a skipped required context counts as passed.
+    # ⛔ `if: always()` stays: with no `if:` a red leg skips this job, under
+    # `!cancelled()` a cancelled run does, and a skipped required context counts
+    # as passed.
     #
     # It reads each leg's own `result`, where those two count credentials: a leg
     # here is one job, so its result is its own verdict and hides no sibling's.
-    # Only `success` passes. `failure`, `cancelled` (a leg's own time limit reads
-    # so) and `skipped` are red, with one exception: on a run that owes the legs
+    # Where the run owes the legs, only `success` passes: `failure`, `cancelled`
+    # (a leg's own time limit reads so) and `skipped` are red. Where it owes them
     # nothing, by the legs' own `if:`, `skipped` is the path filter's answer and
-    # passes, as the skip of the one job did. A `filter` job that did not succeed
-    # judged no path, so there the legs are owed (#4928).
+    # passes, as the skip of the one job did, and so does `cancelled`: a replaced
+    # run ends a leg it would have skipped that way. `failure` is red there too.
+    # Off a pull request, a `filter` job that did not succeed judged no path, so
+    # there the legs are owed (#4928).
     #
     # The legs' names open with this one plus ` (`, and the step is a
     # `Verify … results`: merge-queue-triage.yml knows an aggregate's own family
@@ -3445,8 +3449,8 @@ jobs:
             result="$(jq -r --arg leg "$leg" '.[$leg].result // "missing"' <<< "$OS_NEEDS")"
             if [ "$result" = success ]; then
               echo "ok       $leg"
-            elif [ "$result" = skipped ] && [ "$OS_LEGS_OWED" = false ]; then
-              echo "skipped  $leg (this run does not owe it)"
+            elif [ "$OS_LEGS_OWED" = false ] && { [ "$result" = skipped ] || [ "$result" = cancelled ]; }; then
+              echo "$result  $leg (this run does not owe it)"
             else
               echo "::error::leg $leg concluded '$result', expected 'success'."
               bad=1
