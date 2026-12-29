@@ -13,7 +13,7 @@ Metadata-protocol: narrowed
 
 **BREAKING** accept-set narrowing. No switch restores the old behaviour.
 
-But for one shape named below, these validated clean at every site and then faulted on every row that reached them, whether the row held the date as text, as an instant or as null:
+These validated clean at every site and then faulted on every row that reached them, whether the row held the date as text, as an instant or as null:
 
 - a length of time ordered against a moment: `now() - record.start_at < now()`
 - a sum of two date fields ordered against a number, a moment or a length of time: `record.start_at + record.end_at > 5`. The evaluator holds a date field as its text, so `+` joins the two texts
@@ -24,8 +24,6 @@ But for one shape named below, these validated clean at every site and then faul
 They are now an error at every site the type check reads: a formula field, a validation rule, a field's or option's condition, an action's `visible` / `disabled` / `pressed`, a hook condition, a sharing rule condition and a flow condition (a warning on a flow node condition that nothing reads). The refusal's message names the operand types (`google.protobuf.Duration < google.protobuf.Timestamp`), and its code says what the fault does at that site: `date-operand-mismatch`, `-fail-closed`, `-fail-open`, `-run-fails` or `-run-may-fail`. These five codes join `EXPRESSION_REFUSAL_CODES`.
 
 The shape is refused behind a guard and in a branch too (`record.done && now() - record.start_at < now()`): no row that reaches the operator gets an answer. A condition where `&&`, `||` or `? :` decided without that operator answered on those rows until now, and is refused.
-
-One shape is refused though some rows answered it: a `? :` whose branches are both dates, one of them a sum, plus or minus a length of time, such as `(record.done ? record.start_at + record.end_at : record.start_at) + duration('1h')`. A row that holds the date as an instant (a MongoDB read, a server-side write) answered in the other branch.
 
 **Unchanged:** a length of time against a length of time, a date against a date, equality and `in` between any two types, and an operand whose type is not known (`dyn(...)`, a lookup, a flow variable). A shape another date check already refused keeps its code and message. A flow already stored still registers at boot, with the finding logged.
 

@@ -26,14 +26,11 @@
  * formula field, a flow variable, `cond ? now() : null`) faults neither, so it
  * is accepted, and so is one it types a map or a list: a flow's `event` or
  * `result` is typed a map whatever the run binds there. Two numbers are not
- * judged either: this typing lacks the runtime's `int` beside `double`. One
- * shape goes further than "no row": two branches that are both dates are read
- * as text together, `(c ? record.a + record.b : record.a) + duration('1h')`,
- * which a row holding a `Date` answers in its second branch. Equality is never judged: the checks of `cel-engine.ts` leave
- * it alone too, and a row that holds a `Date` answers it.
+ * judged either: this typing lacks the runtime's `int` beside `double`.
+ * Equality is never judged: the checks of `cel-engine.ts` leave it alone too,
+ * and a row that holds a `Date` answers it.
  */
 
-import { serialize } from '@marcbachmann/cel-js';
 import {
   buildTypedEnv,
   DATE_CEL_TYPES,
@@ -45,6 +42,7 @@ import {
   type CelAstNode,
   type FieldCelType,
 } from './cel-engine';
+import { printCel } from './cel-printer';
 
 /** The operator {@link firstTemporalOperandMismatch} found, and what it was handed. */
 export interface TemporalOperandMismatch {
@@ -93,7 +91,7 @@ function isLabel(node: unknown): boolean {
  * the brackets beside it until it reads as this node; else the node is printed.
  */
 function asWritten(node: unknown, parsed: string, env: ReturnType<typeof buildTypedEnv>): string {
-  const printed = printNode(node);
+  const printed = printCel(node);
   const { start, end } = node as { start?: unknown; end?: unknown };
   if (typeof start !== 'number' || typeof end !== 'number') return printed;
   const before = /[(\s]*$/.exec(parsed.slice(0, start))![0].length;
@@ -102,7 +100,7 @@ function asWritten(node: unknown, parsed: string, env: ReturnType<typeof buildTy
     for (let right = 0; right <= after; right += 1) {
       const cut = parsed.slice(start - left, end + right);
       try {
-        if (printNode(env.parse(cut).ast) === printed) return cut.trim();
+        if (printCel(env.parse(cut).ast) === printed) return cut.trim();
       } catch { /* a bracket is still open: grow the cut */ }
       if (left + right > 16) return printed;
     }
@@ -125,30 +123,9 @@ function joinedToLabel(
   return asWritten(args[1 - text], parsed, env);
 }
 
-/** The operators that take two operands. */
-const BINARY_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', 'in', '&&', '||']);
-
-/**
- * `node` as source, each operand in its own parentheses. cel-js's `serialize`
- * drops the ones around a right operand of the same precedence: it prints
- * `now() - (a + b)` as `now() - a + b`, which is another expression with other
- * operand types.
- */
-function printNode(node: unknown): string {
-  const { op, args } = node as CelAstNode;
-  if (Array.isArray(args)) {
-    if (BINARY_OPS.has(op) && args.length === 2) return `(${printNode(args[0])}) ${op} (${printNode(args[1])})`;
-    if (op === 'call' && Array.isArray(args[1])) return `${String(args[0])}(${args[1].map(printNode).join(', ')})`;
-    if (op === 'rcall' && Array.isArray(args[2])) {
-      return `(${printNode(args[1])}).${String(args[0])}(${args[2].map(printNode).join(', ')})`;
-    }
-  }
-  return serialize(node as Parameters<typeof serialize>[0]);
-}
-
 /** One node of a parsed expression, checked on its own in `env`. */
 function checkNode(env: ReturnType<typeof buildTypedEnv>, node: unknown): CheckResult | undefined {
-  return env.parse(printNode(node)).check?.() as CheckResult | undefined;
+  return env.parse(printCel(node)).check?.() as CheckResult | undefined;
 }
 
 const ARITHMETIC_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%']);
@@ -182,22 +159,33 @@ function operandTypeGuessed(node: CelAstNode, ast: unknown): boolean {
   return holdsUntypedArithmetic(inMacro(ast, false) ? ast : node.args);
 }
 
-/** A `timestamp()` call over a date field typed as a Timestamp: there is no such overload, so a row that holds a `Date` faults there. */
-const TIMESTAMP_OF_MOMENT_RE = /found no matching overload for 'timestamp\(google\.protobuf\.Timestamp\)'/;
-
 /**
  * Whether `node` faults on a moment or a length of time with its date fields
  * typed as Timestamps too: checked alone, or as the first fault of the whole
- * `parsed` source, which is where a macro's variable has a type. A
- * `timestamp(<date field>)` inside `node` is such a fault by itself.
+ * `parsed` source, which is where a macro's variable has a type. An operand
+ * that is a `? :` must fault in both its branches: a row takes one of them, and
+ * a sum of dates in the other says nothing about it.
+ *
+ * `timestamp()` faults over a `Date`, but its field can hold text on a row
+ * where another holds a `Date` (a server-side write of one field), and there
+ * `(timestamp(record.a) - now()) + record.b` evaluates. So it is typed as a
+ * moment here, on a clone: a built env is shared and takes no declaration.
  */
-function faultsOnMoments(timestampEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string): boolean {
+function faultsOnMoments(sharedEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string): boolean {
+  const args = (node as CelAstNode).args;
+  const branching = Array.isArray(args) ? args.findIndex((arg) => (arg as CelAstNode | null)?.op === '?:') : -1;
+  if (Array.isArray(args) && branching >= 0) {
+    const branches = ((args[branching] as CelAstNode).args as unknown[]).slice(1);
+    return branches.every((branch) =>
+      faultsOnMoments(sharedEnv, { ...(node as CelAstNode), args: args.map((arg, i) => (i === branching ? branch : arg)) }, parsed));
+  }
+  const timestampEnv = sharedEnv.clone()
+    .registerFunction('timestamp(google.protobuf.Timestamp): google.protobuf.Timestamp', (moment: unknown) => moment);
   const onMoment = (r: CheckResult | undefined): boolean => {
     const m = r?.valid === false ? UNSOUND_OVERLOAD_RE.exec(r.error?.message ?? '') : null;
     return m !== null && (DATE_CEL_TYPES.has(m[1]) || DATE_CEL_TYPES.has(m[3]));
   };
-  const alone = checkNode(timestampEnv, node);
-  if (onMoment(alone) || TIMESTAMP_OF_MOMENT_RE.test(alone?.error?.message ?? '')) return true;
+  if (onMoment(checkNode(timestampEnv, node))) return true;
   const whole = timestampEnv.parse(parsed).check?.() as CheckResult | undefined;
   const [at, here] = [whole?.error?.node, node as { start?: unknown; end?: unknown }];
   return onMoment(whole) && typeof here.start === 'number' && at?.start === here.start && at?.end === here.end;
@@ -268,7 +256,7 @@ export function firstTemporalOperandMismatch(
       [name, kind === 'date' ? 'timestamp' : kind === 'number' ? number : 'dyn']),
   );
   try {
-    const parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    const parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
     const envOf = (types: Types, roots: Types | undefined, temporal: 'text' | 'timestamp') =>
       buildTypedEnv(types, scope, temporal, roots, true);
     const found = (types: Types, roots: Types | undefined, operands: string, node: { start?: unknown; end?: unknown }) => {

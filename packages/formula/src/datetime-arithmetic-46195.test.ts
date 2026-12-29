@@ -86,24 +86,51 @@ describe('#46195 the check and the engine, one table', () => {
     // `%` and a number against a number are no date's.
     const dated = (c: Cell): boolean => /now|start_at|due|duration/.test(c.source);
     const passed = CELLS.filter((c) => c.typed && dated(c) && !c.evaluates && !EQUALITIES.includes(c.operator) && c.found.length === 0);
-    // A moment plus or minus a length of time is a pairing CEL has: these fault on
-    // the VALUES (`timestamp()` over a `Date`, the nested subtraction over text).
-    const lengths = ['(now() - record.start_at)', '(record.start_at - now())', '(today() - record.due)'];
-    expect(passed.map((c) => c.source).sort())
-      .toEqual(lengths.flatMap((l) => ['+', '-'].map((o) => `timestamp(record.start_at) ${o} ${l}`)).sort());
+    expect(passed.map((c) => c.source)).toEqual([]);
+  });
+
+  it('reads the brackets the engine keeps, under a condition too: a moment plus or minus a length of time stays accepted (#46951)', () => {
+    for (const source of [
+      'timestamp(record.start_at) + (now() - timestamp(record.start_at))',
+      'timestamp(record.start_at) - (timestamp(record.start_at) - now())',
+      'now() - (today() - date(record.due))',
+    ]) {
+      for (const written of [source, `record.done ? ${source} : null`]) {
+        expect(evaluate(written, TEXT_ROW), written).toMatchObject({ ok: true });
+        expect(codes(written, RECORD, 'value'), written).toEqual([]);
+      }
+      expect(evaluate(`record.done ? ${source} : null`, TEXT_ROW)).toEqual(evaluate(source, TEXT_ROW));
+    }
+    // And a mismatch inside such brackets is found under a condition as it is without one.
+    const bad = 'now() - (now() + record.start_at)';
+    expect(codes(bad, RECORD, 'value')).toEqual(codes(`record.done ? ${bad} : null`, RECORD, 'value'));
+    expect(codes(bad, RECORD, 'value')).toHaveLength(1);
+  });
+
+  it('a row can hold one date as text and another as a `Date`: what it evaluates is accepted', () => {
+    const mixed = { ...TEXT_ROW, closed: new Date(TEXT_ROW.closed) };
+    for (const source of ['(timestamp(record.start_at) - now()) + record.closed', 'record.closed - (now() - timestamp(record.start_at))']) {
+      expect(evaluate(source, mixed), source).toMatchObject({ ok: true });
+      expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+    }
   });
 
   it('leaves equality and `in` alone', () => {
     expect(CELLS.filter((c) => EQUALITIES.includes(c.operator) && mismatched(c)).map((c) => c.source)).toEqual([]);
   });
 
-  it('refuses one shape a row holding a `Date` answers: two date branches, one of them a sum, beside a length of time', () => {
+  it('asks each branch of a `? :`: accepted where one of them evaluates on a row, refused where neither does', () => {
     for (const operator of ['+', '-']) {
-      const source = `(record.done ? record.start_at + record.end_at : record.start_at) ${operator} duration('1h')`;
-      expect(evaluate(source, { ...DATE_ROW, done: false }), source).toMatchObject({ ok: true });
-      expect(evaluate(source, DATE_ROW).ok, source).toBe(false);
-      for (const done of [true, false]) expect(evaluate(source, { ...TEXT_ROW, done }).ok, source).toBe(false);
-      expect(codes(source, RECORD, 'value'), source).toEqual(['date-operand-mismatch']);
+      for (const source of [
+        `(record.done ? record.start_at + record.end_at : record.start_at) ${operator} duration('1h')`,
+        `(record.done ? record.start_at + record.end_at : record.start_at) - record.end_at`,
+      ]) {
+        expect(evaluate(source, { ...DATE_ROW, done: false }), source).toMatchObject({ ok: true });
+        expect(codes(source, RECORD, 'value').filter((c) => c === 'date-operand-mismatch'), source).toEqual([]);
+      }
+      const never = `(record.done ? record.start_at + record.end_at : record.due + record.closed) ${operator} duration('1h')`;
+      for (const row of ROWS) expect(evaluate(never, row).ok, never).toBe(false);
+      expect(codes(never, RECORD, 'value'), never).toEqual(['date-operand-mismatch']);
     }
   });
 
