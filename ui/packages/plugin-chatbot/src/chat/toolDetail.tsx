@@ -16,7 +16,7 @@
  */
 import * as React from 'react';
 import { Hourglass, Table2, Trash2, Sparkles, XCircle, Loader2, CheckCircle2, Clock } from 'lucide-react';
-import { humanizeToolName, unwrapToolResult, type ToolTitleTranslator } from '../tool-display';
+import { unwrapToolResult, type ToolTitleTranslator } from '../tool-display';
 import {
   Tool,
   ToolHeader,
@@ -25,6 +25,7 @@ import {
   type ToolStatusLabels,
 } from '../elements/tool';
 import type { detectPackageRemovedResult } from '../mapMessages';
+import type { ToolTitle } from './actionTitles';
 import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation, ToolDecisionState } from './types';
 import { DecisionWords, ParametersHeading } from '../chatWords';
 import { PENDING_ACTION_SESSION_REQUIRED_REASON } from '../pendingActionLapse';
@@ -119,6 +120,7 @@ export type ToolDetailContext = Required<
     | 'onOpenRecord'
   > & {
     tt: ToolTitleTranslator;
+    toolTitle: ToolTitle;
     L: { connectionOfflineLabel: string };
     toolStatusLabels: ToolStatusLabels;
     heldForApprovalLabel: string;
@@ -154,6 +156,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     onToolApprove,
     processVisibility,
     tt,
+    toolTitle,
     L,
     toolStatusLabels,
     heldForApprovalLabel,
@@ -212,17 +215,34 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   // three buttons; the generic Approve / Deny strip, its decision line and
   // the raw payload stay out of the way.
   const isRecordWriteCard = Boolean(tool.recordWrite);
-  // The record-write card's decision, read once: its body line and its header
-  // badge both say this, so the two can never disagree.
-  const recordWriteOutcome = isRecordWriteCard ? recordWriteOutcomeOf(decision) : undefined;
-  // Each outcome as a badge: the AI-SDK state whose icon fits it, and the word
-  // the body uses for it. Absent outcome → the badge follows the part's state.
-  const recordWriteBadge: Record<RecordWriteOutcome, { state: keyof ToolStatusLabels; label?: string }> = {
-    submitting: { state: 'input-available', label: recordWriteSubmittingLabel },
-    written: { state: 'output-available', label: recordWriteWrittenLabel },
-    cancelled: { state: 'output-denied', label: recordWriteCancelledLabel },
+  // The part's own answer is later than any decision on it: once the part has
+  // one, the badge says it and the decision is not drawn beside it.
+  const partAnswered =
+    state === 'output-available' || state === 'output-error' || state === 'output-denied';
+  // The person's decision, read once: the card's line and its header badge both
+  // say this, so the two can never disagree (objectstack#46794). Absent → the
+  // badge follows the part's state.
+  const decided = partAnswered ? undefined : recordWriteOutcomeOf(decision);
+  // Each outcome as a badge: the AI-SDK state whose icon fits it, and its word.
+  // A record-write card has its own words for the write; every other card reads
+  // the AI Approvals inbox's.
+  const outcomeBadge: Record<RecordWriteOutcome, { state: keyof ToolStatusLabels; label?: string }> = {
+    submitting: {
+      state: 'input-available',
+      label: isRecordWriteCard ? recordWriteSubmittingLabel : tt('aiApprovals.working', 'Working…'),
+    },
+    written: {
+      state: 'output-available',
+      label: isRecordWriteCard ? recordWriteWrittenLabel : tt('aiApprovals.statusExecuted', 'Executed'),
+    },
+    cancelled: {
+      state: 'output-denied',
+      label: isRecordWriteCard ? recordWriteCancelledLabel : tt('aiApprovals.statusRejected', 'Rejected'),
+    },
     held: { state: 'approval-requested', label: heldForApprovalLabel },
     expired: { state: 'output-denied', label: expiredLabel },
+    // A run that failed and a press the server refused alike; the line says which.
+    // Not the inbox's "Failed": after a refused press the action has not run.
     error: { state: 'output-error', label: toolStatusLabels['output-error'] },
   };
   // objectstack#41702 — a call that answered with a flow run paused on a form
@@ -235,16 +255,13 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
           label: tt('chatbot.toolState.awaitingForm', 'Waiting on a form'),
         }
       : undefined;
-  const badge = recordWriteOutcome ? recordWriteBadge[recordWriteOutcome] : pausedRunBadge;
+  const badge = decided ? outcomeBadge[decided] : pausedRunBadge;
   const hidePendingPayload =
     state === 'approval-requested' && Boolean(tool.pendingActionId);
-  // objectui#7254 / cloud#1658 — `humanizeToolName`'s translator seam has
-  // existed since the tool titles were found untranslatable, but no call
-  // site ever passed one, so every card header read English
-  // ("Propose blueprint", "Apply edit", "Verify build") inside an otherwise
-  // Chinese conversation. Unknown/custom tools still fall back to the same
-  // English title-caser.
-  const friendlyTitle = humanizeToolName(tool.toolName, tt);
+  // An action's own label, else the tool's pack title or its English one.
+  // The object goes with the label in every state of the card, so the title
+  // does not change when the decision lands.
+  const { title: friendlyTitle, object: actionObject } = toolTitle(tool.toolName);
   const renderableResult = unwrapToolResult(tool.result);
   const showRawName =
     processVisibility === 'debug' &&
@@ -261,7 +278,10 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   const isRunning = state === 'input-streaming' || state === 'input-available';
   const titleNode = (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <span>{friendlyTitle || tool.toolName}</span>
+      {/* A machine name is one long word: it breaks, so the badge stays in the card. */}
+      <span className="text-start [overflow-wrap:anywhere]">
+        {[friendlyTitle || tool.toolName, actionObject].filter(Boolean).join(' · ')}
+      </span>
       {showRawName ? (
         <code className="rounded bg-muted px-1 py-px text-[10px] font-mono text-muted-foreground">
           {tool.toolName}
@@ -298,13 +318,13 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
             errorText={tool.errorText}
           />
         ) : null}
-        {decision && !isRecordWriteCard ? (
+        {decision && decided && !isRecordWriteCard ? (
           <div
             className={
               'flex items-center gap-2 p-3 border-t text-xs ' +
               (decision.state === 'error'
                 ? 'bg-destructive/10 text-destructive'
-                : decision.state === 'success'
+                : decided === 'written'
                   ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                   : decision.state === 'held'
                     ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
@@ -321,7 +341,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               <span aria-hidden="true">
                 {decision.state === 'pending'
                   ? '...'
-                  : decision.state === 'success'
+                  : decided === 'written'
                     ? 'OK'
                     : 'X'}
               </span>
@@ -571,7 +591,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                   .join(', ')}
               </p>
             ) : null}
-            {decision && recordWriteOutcome ? (
+            {decision && decided ? (
               <p
                 data-testid="record-write-decision"
                 data-state={decision.state}
@@ -586,27 +606,27 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                         : 'text-muted-foreground')
                 }
               >
-                {recordWriteOutcome === 'error' ? (
+                {decided === 'error' ? (
                   <>
                     <XCircle className="size-3.5" />
                     {decision ? decisionText(decision, sessionRequiredLabel) : null}
                   </>
-                ) : recordWriteOutcome === 'held' ? (
+                ) : decided === 'held' ? (
                   <>
                     <Hourglass className="size-3.5" />
                     {heldForApprovalLabel}
                   </>
-                ) : recordWriteOutcome === 'expired' ? (
+                ) : decided === 'expired' ? (
                   <>
                     <Clock className="size-3.5" />
                     {`${expiredLabel} · ${expiredDetailLabel}`}
                   </>
-                ) : recordWriteOutcome === 'submitting' ? (
+                ) : decided === 'submitting' ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
                     {recordWriteSubmittingLabel}
                   </>
-                ) : recordWriteOutcome === 'cancelled' ? (
+                ) : decided === 'cancelled' ? (
                   recordWriteCancelledLabel
                 ) : (
                   <>

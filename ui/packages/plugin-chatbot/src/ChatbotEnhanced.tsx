@@ -104,6 +104,7 @@ import {
   layoutAnswer,
 } from './chat/answerLayout';
 import { renderToolDetail, type ToolDetailContext } from './chat/toolDetail';
+import { useToolTitle } from './chat/actionTitles';
 import {
   CreditExhaustedTurnNotice,
   ErrorBanner,
@@ -392,6 +393,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // standalone hosts) each call returns the English fallback passed beside
     // it, so nothing below can render a raw key.
     const tt = useSafeTranslate();
+    // A tool made from an action is titled with the action's own label.
+    const toolTitle = useToolTitle(
+      messages.flatMap((message) => (message.toolInvocations ?? []).map((tool) => tool.toolName)),
+      tt,
+    );
     // A confirmed write a host policy holds for an approver outside the
     // conversation (decision state `held`): both approval cards read this,
     // never success wording. Borrowed from the inbox's status label so the
@@ -752,6 +758,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onToolApprove,
       processVisibility,
       tt,
+      toolTitle,
       L,
       toolStatusLabels,
       heldForApprovalLabel,
@@ -1094,7 +1101,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                           phaseTools={tools}
                           summaryTools={summaryTools}
                           narration={message.narration}
-                          translateToolTitle={tt}
+                          toolTitle={toolTitle}
                           labels={L}
                         />
                       ) : null}
