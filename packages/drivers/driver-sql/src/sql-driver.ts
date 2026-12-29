@@ -1445,17 +1445,14 @@ export class SqlDriver implements IDataDriver {
    * While it is open, every other concurrent build is deferred to the next sync
    * with one log line each and does not wait: `CREATE INDEX CONCURRENTLY` waits
    * for every older transaction in the whole database, so one long read would
-   * otherwise hold the boot for the full wait once per missing index. The
-   * window closes itself when its time has passed, so the process waits at
-   * most once per window; {@link flushDeferredSchemaDdl} and
-   * {@link applyMigrationEntries} close it at entry, unless a boot called the
-   * latter (`bootRun`).
+   * otherwise hold the boot once per missing index. The window closes itself;
+   * {@link flushDeferredSchemaDdl} and {@link applyMigrationEntries} close it at
+   * entry, the latter not when a boot calls it (`bootRun`).
    *
-   * `lockWaitMs` is the window's length, and the `lock_timeout` an operator's
-   * build arms. A boot's build arms 30 seconds (`BOOT_LOCK_WAIT_MS`, #46946), or
-   * `lockWaitMs` where that is less. It is the driver's DDL lock-wait bound
-   * (`DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS`) and is not configuration: it is a
-   * field only so a test can wait seconds, not minutes.
+   * `lockWaitMs` is also the `lock_timeout` an operator's build arms; a boot's
+   * arms 30 seconds (`BOOT_LOCK_WAIT_MS`, #46946) or this, whichever is less. It
+   * is the driver's DDL lock-wait bound (`DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS`)
+   * and no configuration: a field only so a test can wait seconds, not minutes.
    */
   protected readonly concurrentIndexState: ConcurrentIndexDeferral = {
     deferredBy: null,
