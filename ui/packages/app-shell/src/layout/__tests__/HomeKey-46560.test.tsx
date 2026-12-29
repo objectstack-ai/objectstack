@@ -85,6 +85,7 @@ import { OpenAppAreasProvider } from '../OpenAppAreasContext';
 import { PageHeader } from '../PageHeader';
 import { ShellCollapsedBar, ShellPageActionsScope, ShellSidebarExpandFallback } from '../ShellPageActions';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 import { SkeletonGrid } from '../../skeletons/SkeletonGrid';
 import { SkeletonPage } from '../../skeletons/SkeletonPage';
 
@@ -186,6 +187,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetRuntimeConfigForTesting();
   vi.unstubAllGlobals();
   setViewportWidth(1024);
 });
@@ -195,6 +197,21 @@ describe('the top left of an app (objectstack#46560)', () => {
     open('/apps/crm/ticket');
     await userEvent.click(screen.getByRole('link', { name: 'Home' }));
     expect(at()).toBe(HOME);
+  });
+
+  it('the key draws the product’s mark in one tone', () => {
+    open('/apps/crm/ticket');
+    const mark = screen.getByTestId('home-key').querySelector('[data-objectos-mark="small"]')!;
+    expect(mark.outerHTML).not.toContain('#');
+  });
+
+  it('where the deployment set a logo of its own the key draws a plain grid, not our mark', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ branding: { logoUrl: '/acme.svg' } }) })));
+    await initRuntimeConfig();
+    open('/apps/crm/ticket');
+    const key = screen.getByTestId('home-key');
+    expect(key.querySelector('svg')).toBeInTheDocument();
+    expect(key.querySelector('[data-objectos-mark]')).toBeNull();
   });
 
   it('an app with areas reads the open area alone, its tooltip both; an app without reads its own name', () => {
