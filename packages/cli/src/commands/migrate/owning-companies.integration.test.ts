@@ -15,6 +15,8 @@
  * - A plugin `os plugin install` installed is not composed: the answer names it
  *   and calls itself incomplete, and `--apply` still writes, but says so before
  *   the prompt and the first write.
+ * - A company source points to an object that is not loaded: it is passed over,
+ *   and the answer names the lookup, whatever left the object out.
  * - A database that the new release has not booted on yet has no column: the dry
  *   run reads its records as empty.
  * - A record whose number its company already has (`unique: 'company'`) stays
@@ -84,6 +86,9 @@ const hostManifest = {
     { name: 'ocbh_contract', label: 'Contract', owningCompany: { inheritFrom: ['order'] }, fields: {
       title: text('title'), order: lookup('order', 'ocbh_order') } },
     { name: 'ocbh_account', label: 'Account', fields: { title: text('title') } },
+    // Its first source is an object of the installed app: not there where that app does not load.
+    { name: 'ocbh_parcel', label: 'Parcel', owningCompany: { inheritFrom: ['visit', 'order'] }, fields: {
+      title: text('title'), visit: lookup('visit', 'ocbi_visit'), order: lookup('order', 'ocbh_order') } },
   ],
 };
 const instManifest = {
@@ -336,6 +341,55 @@ describe('owning-companies over an installed app the release does not load', () 
     expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read', message: expect.stringContaining(INST) });
     expect(refused.exitCode).toBe(1);
     expect(await stored()).toEqual(EMPTY);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('[#47057] owning-companies where a company source points to an object that is not loaded', () => {
+  const PASSED_OVER = 'ocbh_parcel.visit (ocbi_visit)';
+  const parcels = async () => Object.fromEntries((await sql(db, 'SELECT id, owning_company_id FROM ocbh_parcel')).map((row) => [row.id, row.owning_company_id]));
+  const PARCELS = { by_order: 'south', by_owner: 'east', by_none: null };
+  /** Without the visits, which no run reaches here. */
+  const WALKED = [['ocbh_account', { EAST: 1 }, 1], ['ocbh_contract', { SOUTH: 1 }, 0], ['ocbh_order', { SOUTH: 1 }, 0],
+    ['ocbh_invoice', { SOUTH: 1 }, 0], ['ocbh_parcel', { EAST: 1, SOUTH: 1 }, 1]];
+  beforeEach(async () => {
+    for (const [id, owner, order] of [['by_order', "'zhang'", "'ord'"], ['by_owner', "'zhang'", 'NULL'], ['by_none', 'NULL', 'NULL']]) {
+      await sql(db, `INSERT INTO ocbh_parcel (id, title, owner_id, organization_id, visit, "order") VALUES ('${id}', '${id}', ${owner}, '${ORG}', 'vis', ${order})`);
+    }
+  });
+
+  it('and nothing else left it out: both runs end normally, take the next source or the owner, and name the lookup', async () => {
+    const dry = await run('--json');
+    expect(dry.exitCode).toBe(0);
+    expect(counts(dry.payload)).toEqual(WALKED);
+    expect(dry.payload.report.notes.at(-1)).toContain(PASSED_OVER);
+    expect(await stored()).toEqual(EMPTY);
+    expect((await run()).printed).toContain(PASSED_OVER);
+
+    const applied = await run('--apply', '--yes');
+    expect(applied.exitCode).toBe(0);
+    expect(applied.printed).toContain(PASSED_OVER);
+    expect(await stored()).toEqual({ ...FILLED, vis: EMPTY.vis });
+    expect(await parcels()).toEqual(PARCELS);
+  }, CASE_TIMEOUT_MS);
+
+  it('and its app could not be read: the dry run goes on, --apply is refused as before', async () => {
+    install({ loads: false });
+    const dry = await run('--json');
+    expect(dry.payload).toMatchObject({ incomplete: 'installed_packages_not_read' });
+    expect(counts(dry.payload)).toEqual(WALKED);
+    expect(dry.exitCode).toBe(0);
+    const refused = await run('--apply', '--yes', '--json');
+    expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read' });
+    expect(refused.exitCode).toBe(1);
+    expect(await parcels()).toEqual({ by_order: null, by_owner: null, by_none: null });
+  }, CASE_TIMEOUT_MS);
+
+  it('with the object loaded, its records decide and nothing is named', async () => {
+    install({ loads: true });
+    const applied = await run('--apply', '--yes');
+    expect(applied.exitCode).toBe(0);
+    expect(applied.printed).not.toContain(PASSED_OVER);
+    expect(await parcels()).toEqual({ by_order: 'south', by_owner: 'south', by_none: 'south' });
   }, CASE_TIMEOUT_MS);
 });
 

@@ -185,6 +185,27 @@ describe('[ADR-0117] the company of a new record', () => {
     expect(await quote({})).toBeNull();
   });
 
+  describe('[#47057] a source whose object is not registered', () => {
+    it('is passed over: the next source decides, else the owner, else nothing', async () => {
+      define({ name: 'parcel', owningCompany: { inheritFrom: ['visit', 'order'] }, fields: { name, visit: lookup('of_a_plugin'), order: lookup('order') } });
+      const order = await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
+      const unmarked = await create('order', { name: 'so2', owner_id: 'head' }, as('head'));
+      for (const context of [as('zhang'), { ...SYSTEM, userId: 'zhang' }]) {
+        const parcel = (row: Row) => markedAsAsked('parcel', { name: 'p', visit: 'v1', ...row }, context);
+        expect(await parcel({ order: order.id, owner_id: 'zhang' })).toBe('south');
+        expect(await parcel({ order: unmarked.id, owner_id: 'zhang' })).toBe('east');
+        expect(await parcel({ owner_id: 'chen' })).toBe('south');
+        expect(await parcel({ owner_id: 'head' })).toBeNull();
+      }
+      expect(await markedAsAsked('parcel', { name: 'p', visit: 'v1' }, SYSTEM)).toBeNull();
+    });
+
+    it('is passed over as a master too', async () => {
+      define({ name: 'stop', fields: { name, visit: { ...lookup('of_a_plugin'), type: 'master_detail' } } });
+      expect(await markedAsAsked('stop', { name: 's', visit: 'v1', owner_id: 'chen' }, SYSTEM)).toBe('south');
+    });
+  });
+
   it('a body registered unparsed: a listed field that is no single-value lookup is no source', async () => {
     const account = (await create('account', { name: 'A', owner_id: 'chen' }, as('chen'))).id;
     const { reference } = lookup('account');
@@ -931,8 +952,8 @@ describe('[ADR-0117] the company of a new record', () => {
     define({ name: 'stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { name } });
     define({ name: 'code', ownership: 'none', sharingModel: 'public_read', fields: { name } });
     define({ name: 'remote', external: { remoteName: 'remote' }, fields: { name } });
-    expect(['opportunity', 'stock', 'code', 'remote', 'sys_user'].map((o) => carriesOwningCompany(engine.registry.getObject(o))))
-      .toEqual([true, false, false, false, false]);
+    expect(['opportunity', 'stock', 'code', 'remote', 'sys_user', 'not_registered'].map((o) => carriesOwningCompany(engine.registry.getObject(o))))
+      .toEqual([true, false, false, false, false, false]);
     expect(await markedAsAsked('stock', { name: 's' }, as('zhang'))).toBeNull();
     // No such field there, so a caller who names it is told so.
     await expect(create('stock', { name: 's', owning_company_id: 'east' }, as('zhang'))).rejects.toThrow("Unknown field 'owning_company_id'");
