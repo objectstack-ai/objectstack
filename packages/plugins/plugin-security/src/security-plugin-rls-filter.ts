@@ -582,13 +582,16 @@ export async function computeLayeredRlsFilter(
   //
   // ⛔ The record opens inside the reader's own organization, on every object:
   // under a posture with a wall the ids join only where Layer 0 holds this read.
+  // ⛔ The platform's own rules on accounts and sign-ins are no rule of a set the
+  // person holds: they stay as they are, in every posture.
   //
   // A Layer 1 that failed closed is no exception. A sound rule over a value this
   // person does not carry answers the deny sentinel too, and failing closed
   // protects the rows whose answer depends on the rule that could not be judged:
   // this record's does not depend on the row rules. Every other row stays shut.
   let rowRulesBesidePendingStep: Record<string, unknown> | undefined;
-  if (layer1 !== null && opts?.pendingApproverReads && (layer0 !== null || !postureEnforcesWall(this.tenancyPosture))) {
+  const theStepMayOpen = !meta.platformRulesRows && (layer0 !== null || !postureEnforcesWall(this.tenancyPosture));
+  if (layer1 !== null && opts?.pendingApproverReads && theStepMayOpen) {
     const admission = await this.pendingApproverReadAdmission(object, operation, context, null);
     if (admission !== null) {
       rowRulesBesidePendingStep = layer1;

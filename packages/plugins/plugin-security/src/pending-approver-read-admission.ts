@@ -74,6 +74,8 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * (Layer 0) stays ANDed, every other row stays under the rules, and so do the
  * fields. The record opens inside the reader's own organization, on every
  * object: under a posture with a wall the ids join only where Layer 0 holds.
+ * The platform's own rules on accounts and sign-ins stay as they are
+ * (`platform-row-rules.ts`).
  *
  * ⛔ READ only. A write asks the read door too, and each of these questions is
  * asked under `askedByAWrite` (`@objectstack/core`), where every read of this

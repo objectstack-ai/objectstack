@@ -18,7 +18,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { SysRecordShare } from '@objectstack/plugin-sharing';
-import { SysMember, SysOrganization, SysSession, SysUser } from '@objectstack/platform-objects/identity';
+import { SysAccount, SysMember, SysOrganization, SysSession, SysUser } from '@objectstack/platform-objects/identity';
 import { defaultPermissionSets } from './objects/index.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
@@ -214,14 +214,16 @@ describe('[#46586] a row rule of another set does not take the record under revi
     h.approvals.pendingApproverReadGrants.mockImplementation(async () => grantsOf([['review', ['req_1']], ['there', ['req_2']]]));
     for (const object of OBJECTS) {
       for (const sets of [[NO_GRANT.name, EAST.name], [HOLDER.name, EAST.name], ['organization_admin', EAST.name]]) {
-        const read = async (tenantId: string) => (await doors(h, object, holding(sets, 'u_approver', { tenantId }))).list;
-        expect(await read(DEFAULT_ORGANIZATION_ID), `${object}: ${sets}`).toEqual({ status: 200, value: ['review'] });
-        expect(await read(OTHER_ORG), `${object}: ${sets}, in the other organization`).toEqual({ status: 200, value: ['there'] });
+        const read = (tenantId: string) => doors(h, object, holding(sets, 'u_approver', { tenantId }));
+        expect(await read(DEFAULT_ORGANIZATION_ID), `${object}: ${sets}`).toEqual(reads('review'));
+        // At every door, also where the door is handed the filter and runs the read itself.
+        expect(await read(OTHER_ORG), `${object}: ${sets}, in the other organization`)
+          .toMatchObject({ byId: { status: 200, value: null }, list: { value: ['there'] }, count: { value: 1 }, underFilter: ['there'], explained: [false, false] });
       }
     }
     // A platform administrator, on an object that lets nobody cross the wall. Their override crosses it to decide, never to read.
     const operator = holding(['admin_full_access', EAST.name], 'u_approver', { posture: 'PLATFORM_ADMIN' });
-    expect((await doors(h, objectOf('public_read'), operator)).list).toEqual({ status: 200, value: ['review'] });
+    expect(await doors(h, objectOf('public_read'), operator)).toEqual(reads('review'));
   });
 
   describe('the record opens inside the reader\'s own organization, on every object', () => {
@@ -235,29 +237,26 @@ describe('[#46586] a row rule of another set does not take the record under revi
     const BARE = [bare(RULED), bare(DEFAULTED, { defaultRowScope: { name: 'own_company', operation: 'select', using: OWN_COMPANY } })];
     const READER = { name: 'qa_rr_bare_reader', label: 'Reader', objects: { [RULED]: { allowRead: true }, [DEFAULTED]: { allowRead: true } } };
     const OWN = { name: 'qa_rr_bare_own', label: 'Own', objects: {}, rowLevelSecurity: [{ name: 'own', object: RULED, operation: 'select', using: OWN_COMPANY }] };
-    const PEOPLE = ['sys_user', 'sys_session'];
     const setup = (posture: 'single' | 'isolated') => boot({
       posture,
       permissions: [...PERMISSIONS, READER, OWN],
-      objects: [SysRecordShare, SysUser, SysSession, ...BARE, ...BUSINESS],
+      objects: [SysRecordShare, ...BARE, ...BUSINESS],
       seed: async (engine) => {
         const put = (object: string, row: Record<string, unknown>) => engine.getDriverForObject(object)!.create(object, row);
         for (const object of [RULED, DEFAULTED]) {
           await put(object, { id: 'here', name: 'here', company: DEFAULT_ORGANIZATION_ID });
           await put(object, { id: 'review', name: 'review', company: OTHER_ORG });
         }
-        await put('sys_user', { id: 'review', name: 'Somebody', email: 'somebody@example.test' });
-        await put('sys_session', { id: 'review', user_id: 'review', token: 'secret', expires_at: '2099-01-01T00:00:00.000Z' });
       },
     });
     const reader = holding(['member_default', READER.name, OWN.name]);
 
     it('where organizations are kept apart, a step adds no record of another one', async () => {
       const h = await setup('isolated');
-      for (const object of [RULED, DEFAULTED, ...PEOPLE]) {
+      for (const object of [RULED, DEFAULTED]) {
         const before = await doors(h, object, reader);
         expect(before.byId.value, `${object}: the control`).toBeNull();
-        expect(before.list.value, `${object}: the control`).toEqual(PEOPLE.includes(object) ? [] : ['here']);
+        expect(before.list.value, `${object}: the control`).toEqual(['here']);
         h.vouched[object] = grantsOf([['review', ['req_1']]]);
         expect(await doors(h, object, reader), object).toEqual(before);
       }
@@ -265,7 +264,7 @@ describe('[#46586] a row rule of another set does not take the record under revi
 
     it('in a deployment of one organization the record opens there as on any object', async () => {
       const h = await setup('single');
-      for (const object of [DEFAULTED, ...PEOPLE]) {
+      for (const object of [RULED, DEFAULTED]) {
         h.vouched[object] = grantsOf([['review', ['req_1']]]);
         expect((await doors(h, object, reader)).byId, object).toEqual({ status: 200, value: 'review' });
       }
@@ -311,21 +310,42 @@ describe('[#46586] a row rule of another set does not take the record under revi
     }
   });
 
-  it('a sign-in table whose rule serves people their own rows opens the one row too, and none of its secrets', async () => {
-    const h = await boot({
-      objects: [SysRecordShare, SysSession, ...BUSINESS],
-      seed: async (engine) => {
-        for (const id of ['review', 'other']) {
-          await engine.getDriverForObject('sys_session')!.create('sys_session', { id, user_id: 'u_submitter', token: `secret_${id}`, expires_at: '2099-01-01T00:00:00.000Z', ip_address: '10.0.0.1' });
+  describe("the platform's own rules on accounts and sign-ins stay as they are", () => {
+    const TABLES = ['sys_user', 'sys_session', 'sys_account'];
+    const RULES = { name: 'qa_rr_on_tables', label: 'On tables', objects: {}, rowLevelSecurity: [...TABLES, 'sys_organization'].map((object) => ({ name: `on_${object}`, object, operation: 'select', using: "id == 'nobody'" })) };
+    /** An approver, an administrator who may decide any request, and one whose other set rules these tables too. */
+    const READERS = [['member_default'], ['member_default', 'organization_admin'], ['member_default', RULES.name], [RULES.name]];
+    for (const posture of ['single', 'isolated'] as const) {
+      it(`${posture}: a step on another person's row opens nothing there`, async () => {
+        const h = await boot({
+          posture,
+          permissions: [...PERMISSIONS, RULES],
+          objects: [SysRecordShare, SysUser, SysSession, SysAccount, SysOrganization, ...BUSINESS],
+          seed: async (engine) => {
+            const put = (object: string, row: Record<string, unknown>) => engine.getDriverForObject(object)!.create(object, row);
+            await put('sys_organization', { id: 'review', name: 'Other', slug: 'other' });
+            for (const [id, user_id] of [['review', 'u_submitter'], ['mine', 'u_approver']]) {
+              await put('sys_user', { id: id === 'mine' ? user_id : id, name: id, email: `${id}@example.test` });
+              await put('sys_session', { id, user_id, token: `secret_${id}`, expires_at: '2099-01-01T00:00:00.000Z' });
+              await put('sys_account', { id, user_id, provider_id: 'credential', account_id: id });
+            }
+          },
+        });
+        for (const sets of READERS) {
+          // Without a wall between organizations, the organizations themselves are open to read.
+          for (const object of posture === 'single' ? TABLES : [...TABLES, 'sys_organization']) {
+            const context = holding(sets);
+            h.vouched[object] = new Map();
+            const before = await doors(h, object, context);
+            expect(before.byId.value ?? null, `${object}: ${sets}, the control`).toBeNull();
+            h.vouched[object] = grantsOf([['review', ['req_1']]]);
+            expect(await doors(h, object, context), `${object}: ${sets}`).toEqual(before);
+          }
         }
-      },
-    });
-    const read = async (): Promise<any[]> => h.engine.find('sys_session', { context: holding(['member_default']) });
-    expect(await read()).toEqual([]);
-    h.vouched.sys_session = grantsOf([['review', ['req_1']]]);
-    const rows = await read();
-    expect(rows.map((r) => [r.id, r.user_id, r.ip_address])).toEqual([['review', 'u_submitter', '10.0.0.1']]);
-    expect(JSON.stringify(rows)).not.toContain('secret_');
+        h.vouched.sys_session = grantsOf([['review', ['req_1']]]);
+        expect((await doors(h, 'sys_session', holding(['member_default']))).list, 'their own is still theirs').toEqual({ status: 200, value: ['mine'] });
+      });
+    }
   });
 });
 

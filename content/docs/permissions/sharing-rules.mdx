@@ -305,9 +305,10 @@ export const PortalCatalogue = definePermissionSet({
   object still leaves out the details it leaves out. The record opens inside the
   reader's own organization, on every object: where a deployment keeps
   organizations apart, an object whose records carry no organization keeps its
-  row rules for the approver too. The fields hidden from the approver stay as
-  they are. The step lets nobody export the record: a person who holds the
-  export right exports what they read.
+  row rules for the approver too. The platform's own rules on accounts and
+  sign-ins, and the fields hidden from the approver, stay as they are. The step
+  lets nobody export the record: a person who holds the export right exports what
+  they read.
   An administrator who may decide any request reads this way every record a
   request is pending on in their organization, also where the step waits on
   others, until that request ends.

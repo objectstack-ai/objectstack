@@ -321,6 +321,7 @@ import {
   owdDeclaresOpenRowWrites,
   owdOpenWritesCoversOperation,
 } from './platform-ownership-policies.js';
+import { platformRulesRowsOf } from './platform-row-rules.js';
 import { OwnershipFloorAlternates } from './ownership-floor-alternates.js';
 import { PlatformBaselineSets, readPlatformBaselineOverridesOption, type PlatformBaselineOverrides } from './platform-baseline-sets.js';
 import {
@@ -577,6 +578,8 @@ interface ObjectSecurityMeta {
    * not resolve, which every access decision refuses on its own.
    */
   unownedBusinessObject: boolean;
+  /** [#46586] The platform's own rules decide this object's rows (`platformRulesRowsOf`): no approval step sets them aside. */
+  platformRulesRows: boolean;
   requiredPermissions: NormalizedRequiredPermissions;
   fieldRequiredPermissions: Record<string, string[]>;
   /**
@@ -6677,6 +6680,7 @@ export class SecurityPlugin implements Plugin {
       // [#8023] The author's DECLARED OWD, not the effective sharing bucket.
       owdOpensRowWrites: owdDeclaresOpenRowWrites(obj),
       unownedBusinessObject: isUnownedBusinessObject(obj),
+      platformRulesRows: platformRulesRowsOf(object, obj),
       requiredPermissions: normalizeRequiredPermissions((obj as any)?.requiredPermissions),
       fieldRequiredPermissions,
       fieldMaskingRules,
