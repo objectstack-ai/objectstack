@@ -104,7 +104,7 @@ describe('a preset filter that cannot be read is refused aloud, never left out (
     ['a hole', [null], null],
   ])('%s', (_what, filter, written) => {
     expect(specAccepts(filter)).toBe(false);
-    const conditions = [[null, [written]]];
+    const conditions = [[{ filter: written }]];
     expect(readersOf(filter)).toEqual(inEveryReader(conditions));
     const query = queryOf(conditions);
     expect(query).toEqual(conditions[0]);
@@ -113,13 +113,13 @@ describe('a preset filter that cannot be read is refused aloud, never left out (
 
   it('beside a rule that can be read, the rule does not hide it', () => {
     const conditions = readersOf([urgent, { and: [overdue] }]).opened as unknown[];
-    expect(queryOf(conditions)).toEqual(['and', URGENT, [null, [{ and: [overdue] }]]]);
+    expect(queryOf(conditions)).toEqual(['and', URGENT, [{ filter: { and: [overdue] } }]]);
     expect(isFilterAST(queryOf(conditions))).toBe(false);
   });
 });
 
 describe('the list ANDs the tab with its other filters (objectstack#46927)', () => {
-  it('the view\'s filter stays outside the group, and a search beside it', async () => {
+  it('the view\'s filter stays outside the group, with a search beside it', async () => {
     const dataSource = {
       find: vi.fn().mockResolvedValue({ data: [], total: 0 }),
       getObjectSchema: vi.fn().mockResolvedValue({
@@ -147,12 +147,15 @@ describe('the list ANDs the tab with its other filters (objectstack#46927)', () 
     await waitFor(() => expect(asked()?.$filter).toEqual(VIEW));
     fireEvent.click(await screen.findByTestId('filter-tab-preset'));
     await waitFor(() => expect(asked()?.$filter).toEqual(['and', VIEW, ['or', URGENT, OVERDUE]]));
+    if (!screen.queryByPlaceholderText(/search/i)) fireEvent.click(screen.getByTestId('search-icon-button'));
+    fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'roof' } });
+    await waitFor(() => expect(asked()).toMatchObject({ $search: 'roof', $filter: ['and', VIEW, ['or', URGENT, OVERDUE]] }));
     fireEvent.click(screen.getByTestId('filter-tab-__all__'));
     await waitFor(() => expect(asked()?.$filter).toEqual(VIEW));
   });
 
   it('the Filter panel\'s own rows stay outside the group', () => {
-    const panel = { id: 'root', logic: 'and' as const, conditions: [{ id: 'a', field: 'status', operator: 'equals', value: 'open' }] };
+    const panel = { id: 'root', logic: 'and' as const, conditions: [{ id: 'a', field: 'status', operator: 'equals' as const, value: 'open' }] };
     const conditions = readersOf([{ or: [urgent, overdue] }]).opened as unknown[];
     expect(buildEffectiveFilter(undefined, panel, conditions)).toEqual(['and', ['status', '=', 'open'], ['or', URGENT, OVERDUE]]);
   });

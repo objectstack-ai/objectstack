@@ -235,13 +235,13 @@ export interface UserFiltersHandle {
 }
 
 /**
- * A part of a preset's `filter` that cannot be read, as written, inside a node
- * that is no condition (objectstack#46927). The list's own normalizing keeps
- * the node, no reader on the way lowers what it holds, and the server answers
- * it with a `400` that quotes it. Left out instead, the tab would list every
- * record.
+ * A part of a preset's `filter` that cannot be read, as the author wrote it,
+ * inside a node that is no condition (objectstack#46927). The list's own
+ * normalizing keeps the node, no reader on the way lowers what it holds, and
+ * the server refuses it with a `400`. Left out instead, the tab would list
+ * every record.
  */
-const unreadableCondition = (written: unknown): any[] => [null, [written]];
+const unreadableCondition = (filter: unknown): any[] => [{ filter }];
 
 /**
  * One entry of a spec preset's `filter` as one condition of the list's AND
