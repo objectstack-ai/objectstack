@@ -2543,23 +2543,28 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   approvalsRef.current = approvals;
 
   // Approval-lock preflight (objectui#2572 item 2): re-read the approval
-  // state whenever this record is invalidated on the bus — a saved edit can
-  // TRIGGER an approval flow (e.g. a budget change), and without this
-  // re-fetch the page kept the pre-save snapshot: the user could re-enter
-  // inline edit, fill a whole draft, and only learn about the lock when Save
-  // came back RECORD_LOCKED. Reads only when the nonce MOVED (the hook reads
-  // on mount itself); the ref keeps the effect off the approvals identity.
+  // state whenever the record is read again: a saved edit can TRIGGER an
+  // approval flow (e.g. a budget change), and so can a write to one of its
+  // related children, through an amount rolled up from them
+  // (objectstack#46859). Without this re-fetch the page kept the pre-save
+  // snapshot: the user could re-enter inline edit, fill a whole draft, and
+  // only learn about the lock when Save came back RECORD_LOCKED. Reads only
+  // when the generation MOVED (the hook reads on mount itself), and once for a
+  // change that bumps both nonces; the ref keeps the effect off the approvals
+  // identity. A record deleted from its own page is not asked about, also
+  // where its object is a child of itself.
   //
-  // objectui#12701 — keyed on the last nonce seen, not on "skip the first
+  // objectui#12701 — keyed on the last generation seen, not on "skip the first
   // run": StrictMode replays a mount's effects, and the replay was a second
   // run with nothing invalidated, so the old first-run flag sent a third
   // approvals read on every record open in the console.
-  const lastApprovalsNonce = useRef(recordInvalidationNonce);
+  const approvalsGeneration = recordInvalidationNonce + childInvalidationNonce;
+  const lastApprovalsGeneration = useRef(approvalsGeneration);
   useEffect(() => {
-    if (lastApprovalsNonce.current === recordInvalidationNonce) return;
-    lastApprovalsNonce.current = recordInvalidationNonce;
-    void approvalsRef.current.refresh();
-  }, [recordInvalidationNonce]);
+    if (lastApprovalsGeneration.current === approvalsGeneration) return;
+    lastApprovalsGeneration.current = approvalsGeneration;
+    if (!recordDeleted) void approvalsRef.current.refresh();
+  }, [approvalsGeneration, recordDeleted]);
 
   // Approval state is TWO signals, not one (objectui#2902).
   //
