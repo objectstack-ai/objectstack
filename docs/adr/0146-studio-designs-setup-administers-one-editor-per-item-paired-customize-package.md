@@ -902,7 +902,10 @@ merges.
   > (`packages/metadata-protocol/src/protocol-organization-customization-package.ts#organizationCustomizationTypeRefusal`;
   > merge question 18) will ask that judge wherever it holds the item's body: at a save, whether the save names the
   > package or inherits it; at the publish; at the move-in; at an install of the package's export; at a rollback of the
-  > item; and at a revert of a commit. An import from outside will come to the judge through the save. A door that holds
+  > item; and at a revert of a commit. An install also asks
+  > `packages/metadata-core/src/organization-customization-package.ts#organizationCustomizationTypeRefusalMessage`
+  > itself, in its own check of the types before it asks the save door
+  > (`packages/cloud-connection/src/marketplace-install-local-plugin.ts`). A door that holds
   > no body will judge the type alone: the list of packages that a create may name is one. A refusal will name keys that
   > are not taken, and nothing will be written.
   >
@@ -913,10 +916,13 @@ merges.
   > other platform object.
   >
   > **What an administrator meets.** Studio will treat a rename on Users or Organizations as it treats one on an App's
-  > object today. A field or an option renamed in a language that is not the deployment's source language will be stored
-  > as that language's translation, in this package. The save will name the package and raise no ask, as the save of an
-  > added field does. Renamed in the source language, the name stays the field's own text, in the extension's
-  > `fieldPatches`, as today. Every other language will keep what it had. Studio has no control that renames an
+  > object today. A field that the platform ships on them, or an option of one, renamed in a language that is not the
+  > deployment's source language will be stored as that language's translation, in this package. Every other language
+  > will keep what it had. The save will name the package and raise no ask, as the save of an added field does. Renamed
+  > in the source language, the name stays the field's own text, in the extension's `fieldPatches`, as today, unless
+  > Studio shows a translation in that language that differs from the saved text: the edit is then that translation, as
+  > on an App's object. A field that the customer added keeps its name as its own text, whatever language it is typed
+  > in, as today. Studio has no control that renames an
   > installed object or a platform object, so the name of Users or of Organizations will reach the package through its
   > other doors only. A translation will be exported and installed with the package (merge question 29), and a rollback
   > or a revert will restore it through the gate.
