@@ -13,10 +13,11 @@
  *    third-party plugins can't ship runaway predicates.
  */
 
-import { Environment, EvaluationError, ParseError, TypeError as CelTypeError, serialize } from '@marcbachmann/cel-js';
+import { Environment, EvaluationError, ParseError, TypeError as CelTypeError } from '@marcbachmann/cel-js';
 import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
+import { printCel } from './cel-printer';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
@@ -576,13 +577,13 @@ export function parseCelToAst(source: string): CelAstNode | null {
  * slot in the spec now composes `EvaluatedExpressionInputSchema`, so an
  * `{ dialect: 'cel', ast }` envelope carrying no `source` is refused at the
  * door — and the author of such an envelope needs a `source` back. For CEL the
- * platform HAS a printer (cel-js `serialize`, which this package already uses
- * for its own scope rewrites), so that recovery is mechanical rather than a
+ * platform HAS a printer (`printCel` in `cel-printer.ts`, which this package
+ * uses for its own rewrites too), so that recovery is mechanical rather than a
  * re-authoring job. `cron` and `template` have no AST at all, so the question
  * does not arise for them; ADR-0087's structured TODO covers every case this
  * function answers `null` to.
  *
- * ⚠️ Lossless is claimed about MEANING, not bytes. `serialize` re-renders from
+ * ⚠️ Lossless is claimed about MEANING, not bytes. `printCel` re-renders from
  * the parse tree, so it normalises what the grammar does not distinguish —
  * measured: single-quoted string literals come back double-quoted
  * (`record.p == 'x'` → `record.p == "x"`), and redundant parentheses that the
@@ -593,7 +594,7 @@ export function parseCelToAst(source: string): CelAstNode | null {
  * Returns `null` — never throws — on anything that is not a CEL AST this
  * platform can round-trip, so a caller can fall back to the hand-migration path
  * in one line. Three ways to earn that `null`, and the third is the one that
- * matters: `serialize` refuses the value (it throws `Unknown AST operation` on
+ * matters: `printCel` refuses the value (it throws `Unknown AST operation` on
  * a non-AST, which is how an opaque `ast` an author hand-wrote is caught); the
  * printed text is blank; or the printed text does not parse back through
  * {@link parseCelToAst} — the platform's own bounded parser, the same one every
@@ -605,7 +606,7 @@ export function printCelAst(ast: unknown): string | null {
   if (ast === null || typeof ast !== 'object') return null;
   let printed: unknown;
   try {
-    printed = serialize(ast as Parameters<typeof serialize>[0]);
+    printed = printCel(ast);
   } catch {
     return null;
   }
@@ -1127,7 +1128,7 @@ function comparesDateTextAgainstUndeclared(
   /** The CEL type `node` checks to on its own, or `undefined` when it does not check. */
   const typeOf = (node: unknown): string | undefined => {
     try {
-      const r = env.parse(serialize(node as Parameters<typeof serialize>[0])).check?.() as
+      const r = env.parse(printCel(node)).check?.() as
         | { valid?: boolean; type?: unknown }
         | undefined;
       return r && r.valid !== false && typeof r.type === 'string' ? r.type : undefined;
@@ -2224,7 +2225,7 @@ export function firstDateTextCall(
     if (!wholeFaulted && !anyDateOnly) return null;
     /** The check of one printed sub-expression: `true` clean, else the fault's code. */
     const checkOf = (node: unknown): true | string | undefined => {
-      const r = env.parse(serialize(node as Parameters<typeof serialize>[0])).check?.() as
+      const r = env.parse(printCel(node)).check?.() as
         | { valid?: boolean; error?: { code?: unknown } }
         | undefined;
       if (!r) return undefined;
@@ -2253,9 +2254,9 @@ export function firstDateTextCall(
           const rewrite = wrapInDate(operands[0] as CelNode);
           if (checkOf(rewrite) === true) {
             verdict = {
-              call: serialize(v as Parameters<typeof serialize>[0]),
+              call: printCel(v),
               reference: ref.written,
-              rewrite: serialize(rewrite as Parameters<typeof serialize>[0]),
+              rewrite: printCel(rewrite),
               shift: `isoDate(addDays(${ref.written}, N))`,
             };
             return;
@@ -2272,9 +2273,9 @@ export function firstDateTextCall(
           : { op: 'call', args: [list[0], (list[1] as unknown[]).map(wrap)] };
         if (checkOf(copy) === true) {
           verdict = {
-            call: serialize(v as Parameters<typeof serialize>[0]),
+            call: printCel(v),
             reference,
-            rewrite: serialize(copy as Parameters<typeof serialize>[0]),
+            rewrite: printCel(copy),
           };
           return;
         }
@@ -2425,7 +2426,7 @@ function rewriteTemporalCallEquality(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? serialize(ast as Parameters<typeof serialize>[0]) : source;
+  const out = changed ? printCel(ast) : source;
   rememberRewrite(source, out);
   return out;
 }
@@ -2567,7 +2568,7 @@ function rewriteDateBindingEquality(source: string, scope: Record<string, unknow
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  return changed ? serialize(ast as Parameters<typeof serialize>[0]) : null;
+  return changed ? printCel(ast) : null;
 }
 
 /**
@@ -2675,7 +2676,7 @@ export function rewriteNullableTernary(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? serialize(ast as Parameters<typeof serialize>[0]) : source;
+  const out = changed ? printCel(ast) : source;
   rememberNullableRewrite(source, out);
   return out;
 }
@@ -2759,7 +2760,7 @@ export function rewriteIndexedHas(source: string): string {
     return { op: 'rcall', args: ['hasValue', { op: '.?', args: selection.args }, []] };
   };
   const lowered = lower(ast);
-  const out = changed ? serialize(lowered as Parameters<typeof serialize>[0]) : source;
+  const out = changed ? printCel(lowered) : source;
   rememberIndexedHasRewrite(source, out);
   return out;
 }
@@ -3105,7 +3106,7 @@ function rewriteFaultedOperands(
     }
   };
   visit(ast);
-  return changed ? serialize(ast as Parameters<typeof serialize>[0]) : null;
+  return changed ? printCel(ast) : null;
 }
 
 /**
@@ -3414,7 +3415,7 @@ export const celEngine: DialectEngine = {
           // #39104 — a counterpart the AST cannot name a Timestamp is read off
           // its own value, in this scope and binding (uncached: a sub-tree).
           const coercedSource = rewriteFaultedOperands(evalSource, scope, (node) =>
-            env.parse(serialize(node as Parameters<typeof serialize>[0]))(scope));
+            env.parse(printCel(node))(scope));
           if (coercedSource === null) throw err;
           try {
             const raw = runProgram(env, coercedSource, scope);

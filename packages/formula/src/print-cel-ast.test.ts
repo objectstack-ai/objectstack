@@ -32,7 +32,7 @@ describe('printCelAst', () => {
     const printed = printCelAst(ast);
     expect(printed).toBeTypeOf('string');
 
-    // The claim is about MEANING, not bytes: `serialize` re-renders from the
+    // The claim is about MEANING, not bytes: the printer re-renders from the
     // parse tree, so single quotes come back double-quoted. What must hold is
     // that the recovered source evaluates to the same value on the same scope.
     const ctx = {
