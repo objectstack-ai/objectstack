@@ -3820,6 +3820,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.deselect': '取消选择',
   'engine.studio.toggleRail': '切换侧栏',
   'engine.studio.desktopHint': '应用搭建专为桌面屏幕设计。',
+  'engine.studio.synced.note': '这个软件包和项目里的文件保持同步：os pull 把这里的修改写进 packages/{id}，os push 把那些文件发布到这里。',
+  'engine.studio.synced.otherType': '这个软件包和项目里的文件保持同步，但「{type}」不能同步。软件包里只要有一个，os pull 和 os push 就会停下。请把它建在另一个软件包里。',
   'engine.studio.notFound.package': '未找到包。本部署没有安装 ID 为“{id}”的包，因此无处可构建。',
   'engine.studio.notFound.packageList': '打开软件包列表',
   'engine.studio.notFound.allMetadata': '打开散落的流程',
@@ -4389,6 +4391,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packageAsk.loadFailed': '读取软件包列表失败：{error}',
   'engine.packageAsk.none': '还没有能放它的软件包。新建一个软件包后继续。',
   'engine.packageAsk.listLabel': '你的软件包',
+  'engine.packageAsk.synced': '「{package}」和项目里的文件保持同步，但「{type}」不能同步。它里面只要有一个，os pull 和 os push 就会停下。请选择或新建另一个软件包。',
   'engine.packageAsk.createNew': '新建软件包…',
   'engine.packageAsk.cancel': '取消',
   'engine.packageAsk.continue': '继续',
@@ -4535,6 +4538,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': '组织规则',
   'engine.catalog.declaredOnly.switchReadOnly':
     '您的账号只能查看：启用或停用已声明的条目需要「管理元数据」权限。',
+  'engine.sharingRule.withinCompany': '只给记录所属公司的人',
   'engine.sharingRule.clone.action': '克隆',
   'engine.sharingRule.clone.title': '克隆共享规则',
   'engine.sharingRule.clone.body':

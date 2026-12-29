@@ -16,7 +16,7 @@ FROM `config: { host: 'db.internal', port: 0, database: 'app' }` TO `config: { h
 
 Also **BREAKING**: with a bound secret, an option of the `pg` client itself (`keepAlive`, `keepAliveInitialDelayMillis`, `connectionTimeoutMillis`, `binary`, `enableChannelBinding`, `scramMaxIterations`, `pipeline`) is no longer read from a PostgreSQL `config.url`. A stored datasource has no replacement for it. A host that relies on one builds the `SqlDriver` itself and sets it in the driver's `connection` object, where it is read as before.
 
-A stored datasource is not rewritten and does not stop a start: it is listed, opened, corrected and deleted as before. One stored with `port: 0` still opens the default port on PostgreSQL (`PGPORT` when that is set), MySQL and SQL Server, as before, and like any other is refused at its next save until the port is corrected or taken out.
+A stored datasource is not rewritten and does not stop a start: it is listed, opened, corrected and deleted as before. One stored with `port: 0` still opens the default port on PostgreSQL, MySQL and SQL Server, as before, and like any other is refused at its next save until the port is corrected or taken out.
 
 In `@objectstack/driver-sql`:
 

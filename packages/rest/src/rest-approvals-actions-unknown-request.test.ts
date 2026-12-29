@@ -19,6 +19,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded at module top, so no case pays the first load inside its own time limit.
+import '@objectstack/objectql';
 // `.js` on purpose — NodeNext resolution requires the extension (#7248).
 import { RestServer } from './rest-server.js';
 
@@ -124,6 +126,17 @@ describe('GET /approvals/requests/:id/actions answers an unreadable parent as th
         expect({ status: unknown.status, code: unknown.body?.code }).toEqual({ status: actions.status, code: actions.body?.code });
         expect(unknown.body?.error).toBe(String(actions.body?.error).replace(REQUEST.id, 'areq_does-not-exist'));
         expect(svc.listActions).not.toHaveBeenCalled();
+    });
+
+    it('an id the database cannot compare is its declared 400 on both doors, and a fault stays 500 (#46607)', async () => {
+        const refusal = Object.assign(new Error('holds the NUL character (U+0000)'), { code: 'INVALID_FILTER', status: 400 });
+        for (const path of [REQ, `${REQ}/actions`]) {
+            const refused = await get(boot({ ...approvalsStub(), getRequest: async () => { throw refusal; } }, 'u1'), path, 'a\u0000b');
+            expect(refused.status, path).toBe(400);
+            expect(refused.body?.error?.code, path).toBe('INVALID_FILTER');
+            const broken = await get(boot({ ...approvalsStub(), getRequest: async () => { throw new Error('down'); } }, 'u1'), path, 'x');
+            expect(broken.status, path).toBe(500);
+        }
     });
 
     it('a visible request with actions is still 200 with its rows unchanged, and the parent door still answers its row', async () => {

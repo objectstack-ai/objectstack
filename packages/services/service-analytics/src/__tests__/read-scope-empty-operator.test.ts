@@ -19,6 +19,7 @@
  * (Postgres, MySQL): what those strings DO is not measured here.
  */
 
+import { postgresStoredJsonbSql } from '@objectstack/core';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FilterCondition, ValueShapeFieldDef } from '@objectstack/spec/data';
 
@@ -197,10 +198,10 @@ describe('[#20445] the SQL each dialect is handed (Postgres / MySQL: compiled, n
 
   it('Postgres compares the JSON column as jsonb', () => {
     expect(sqlOf('postgres', { tags: { $empty: true } }).sql).toBe(
-      `("t"."tags" IS NULL OR (CAST("t"."tags" AS jsonb) = CAST('[]' AS jsonb)))`,
+      `("t"."tags" IS NULL OR (${postgresStoredJsonbSql('"t"."tags"')} = CAST('[]' AS jsonb)))`,
     );
     expect(sqlOf('postgres', { tags: { $empty: false } }).sql).toBe(
-      `("t"."tags" IS NOT NULL AND NOT (CAST("t"."tags" AS jsonb) = CAST('[]' AS jsonb)))`,
+      `("t"."tags" IS NOT NULL AND NOT (${postgresStoredJsonbSql('"t"."tags"')} = CAST('[]' AS jsonb)))`,
     );
   });
 
