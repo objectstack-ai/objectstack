@@ -91,6 +91,7 @@ const MAXIMAL: Record<string, unknown> = {
   runtimeFilter: { stage: 'won' },
   order: [{ by: 'total_amount' }],
   hideZeroRows: true,
+  hideSubtotals: true,
   drilldown: false,
   chart: { type: 'bar', xAxis: 'stage', yAxis: 'total_amount' },
   dateRange: { dimension: 'close_quarter', defaultRange: 'this_quarter', allowCustomRange: false },

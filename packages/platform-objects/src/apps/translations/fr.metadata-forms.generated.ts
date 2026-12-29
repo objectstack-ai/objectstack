@@ -3499,6 +3499,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Décroissant"
         }
       },
+      hideSubtotals: {
+        label: "Masquer les sous-totaux",
+        helpText: "Dans un rapport récapitulatif à deux regroupements ou plus, affiche une ligne par groupe et le total, sans titre ni sous-total pour chaque regroupement extérieur. Utile lorsque les regroupements suivants ne font que décrire le premier."
+      },
       hideZeroRows: {
         label: "Masquer les lignes à zéro",
         helpText: "Omet les lignes dont tous les nombres sont à 0. Les totaux ne changent pas."
@@ -3549,6 +3553,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Ordre"
+      },
+      "blocks.hideSubtotals": {
+        label: "Masquer les sous-totaux",
+        helpText: "Dans un bloc récapitulatif à deux regroupements ou plus, affiche une ligne par groupe et le total, sans titre ni sous-total pour chaque regroupement extérieur."
       },
       "blocks.hideZeroRows": {
         label: "Masquer les lignes à zéro",

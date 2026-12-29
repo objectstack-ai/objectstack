@@ -3499,6 +3499,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideSubtotals: {
+        label: "不顯示小計",
+        helpText: "彙總報表有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計。適合後面的分組只是補充說明第一個分組的報表"
+      },
       hideZeroRows: {
         label: "不列全為 0 的行",
         helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
@@ -3549,6 +3553,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideSubtotals": {
+        label: "不顯示小計",
+        helpText: "彙總分塊有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計"
       },
       "blocks.hideZeroRows": {
         label: "不列全為 0 的行",

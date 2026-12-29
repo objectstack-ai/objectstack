@@ -44,6 +44,13 @@
       "evidence": "packages/spec/src/ui/report.zod.ts (reportSelectionOrder), packages/services/service-analytics/src/dataset-executor.ts (resolveOrdering/applyOrdering)",
       "note": "framework#3916. Authored ordering, most significant key first; each `by` names a `rows`/`columns` dimension or a `values` measure the report selects (validated by the schema's superRefine; a `joined` report orders per block). `reportSelectionOrder` lowers the list to `DatasetSelection.order` and the executor applies it over the ASSEMBLED grid — after measure-scoped filters merge, `__compare` columns attach and derived measures evaluate — so a derived measure is a valid sort key. objectui: `DatasetReportRenderer`'s `useDatasetRows` (the single fetch choke point) carries it onto the posted selection across all four paths — grouped table, embedded chart, matrix cross-tab, per joined block — with `readOrder` lowering and `scopeOrder` narrowing it to each sub-selection, plus the ordering in the refetch signature (objectui#2964). Flipped from `planned` + authorWarn once that landed. Separate and independently live: a selected TIME dimension defaults to ascending server-side, so month/quarter matrix columns are chronological with no `order` declared at all."
     },
+    "hideSubtotals": {
+      "status": "live",
+      "verifiedAt": "2026-12-29",
+      "evidenceScope": "in-repo",
+      "evidence": "ui/packages/plugin-report/src/DatasetReportRenderer.tsx#DatasetReportTable (`withSubtotals`: no prefix grouping is posted in `DatasetSelection.totals`, and the flat table is drawn above the grand total); ui/packages/plugin-report/src/__tests__/DatasetReportRenderer.summarySubtotals-27975.test.tsx (describe `hideSubtotals`)",
+      "note": "#46774. LIVE: a `summary` with two or more `rows` asks for the grand total alone and draws one line per group. Read on a `summary` only; the export and the phone lines draw the same table, so they follow. `true` is refused on a `joined` container; a block carries its own (`blocks[].hideSubtotals`, read by the joined branch the same way). The Studio form offers it."
+    },
     "hideZeroRows": {
       "status": "live",
       "verifiedAt": "2026-12-24",

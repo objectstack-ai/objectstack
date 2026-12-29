@@ -550,3 +550,40 @@ describe('two records of one name stay two groups (objectstack#44356)', () => {
     expect(bodyCells()[3]).toEqual(['Total', '156', '60', '536']);
   });
 });
+
+describe('hideSubtotals (objectstack-ai/objectstack#46774)', () => {
+  const STOCK = {
+    name: 'stock', type: 'summary', dataset: 'stock', rows: ['item', 'item_code', 'unit'], values: ['quantity', 'value'], hideSubtotals: true,
+  };
+  const answer: Result = {
+    rows: [
+      { item: 'Desk', item_code: 'DESK', unit: 'piece', quantity: 15, value: 1500 },
+      { item: 'Glue', item_code: 'GLUE', unit: 'kg', quantity: 2, value: 30 },
+    ],
+    totals: [{ dimensions: [], rows: [{ quantity: null, value: 1530 }] }],
+  };
+
+  it('draws one line for each item and one total, and asks for no other grouping', async () => {
+    const src = makeSource(answer);
+    render(<DatasetReportRenderer report={STOCK as never} dataSource={src} />);
+    await screen.findByTestId('dataset-report-total-row');
+    expect(src.selections.map((s) => s.totals)).toEqual([{ groupings: [[]] }]);
+    const cells = bodyCells();
+    expect(cells.slice(0, 2)).toEqual([['Desk', 'DESK', 'piece', '15', '1500'], ['Glue', 'GLUE', 'kg', '2', '30']]);
+    expect(cells).toHaveLength(3);
+    expect([cells[2][0], cells[2][4]]).toEqual(['Total', '1530']);
+    expect(screen.queryByTestId('dataset-report-group-header')).toBeNull();
+    expect(screen.queryByTestId('dataset-report-subtotal-row')).toBeNull();
+  });
+
+  it('a joined block sets its own', async () => {
+    const src = makeSource(answer);
+    const { name, ...block } = STOCK;
+    const report = { name: 'joined', type: 'joined', blocks: [{ ...block, name }, { ...block, name: 'with', hideSubtotals: undefined }] };
+    render(<DatasetReportRenderer report={report as never} dataSource={src} />);
+    await screen.findAllByTestId('dataset-report-total-row');
+    expect(src.selections.map((s) => s.totals)).toEqual([
+      { groupings: [[]] }, { groupings: [['item'], ['item', 'item_code'], []] },
+    ]);
+  });
+});

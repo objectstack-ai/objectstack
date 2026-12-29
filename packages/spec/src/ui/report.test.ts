@@ -653,6 +653,36 @@ describe('hideZeroRows', () => {
 });
 
 /**
+ * `hideSubtotals` (objectstack#46774): a summary keeps its grand total and
+ * leaves out the heading and the subtotal of each outer level.
+ */
+describe('hideSubtotals', () => {
+  const STOCK = {
+    name: 'stock', label: 'Stock', type: 'summary', dataset: 'moves', rows: ['item', 'item_code', 'unit'], values: ['quantity', 'value'],
+  } as const;
+  const BLOCK = { name: 'east', type: 'summary', dataset: 'moves', rows: ['item', 'item_code'], values: ['value'] } as const;
+  const issuesOf = (doc: unknown) =>
+    (ReportSchema.safeParse(doc).error?.issues ?? []).map((i) => ({ code: i.code, path: i.path.join('.'), message: i.message }));
+
+  it('is a boolean on a report and on a block, and absent stays absent', () => {
+    expect('hideSubtotals' in ReportSchema.parse(STOCK)).toBe(false);
+    expect(ReportSchema.parse({ ...STOCK, hideSubtotals: true }).hideSubtotals).toBe(true);
+    expect(issuesOf({ ...STOCK, hideSubtotals: 'yes' }).map((i) => i.path)).toEqual(['hideSubtotals']);
+    const joined = ReportSchema.parse({ name: 'stock_by_site', label: 'Stock by site', type: 'joined', blocks: [{ ...BLOCK, hideSubtotals: true }] });
+    expect(joined.blocks![0].hideSubtotals).toBe(true);
+  });
+
+  it('on a joined container it is refused toward `blocks[]`; `false` says what the container does anyway', () => {
+    const joined = { name: 'stock_by_site', label: 'Stock by site', type: 'joined', blocks: [BLOCK] };
+    expect(issuesOf({ ...joined, hideSubtotals: true })).toEqual([{
+      code: 'custom', path: 'hideSubtotals',
+      message: 'a `joined` report leaves out subtotals per block — move `hideSubtotals` onto `blocks[]`.',
+    }]);
+    expect(issuesOf({ ...joined, hideSubtotals: false })).toEqual([]);
+  });
+});
+
+/**
  * A `chart.seriesBy` split that cannot split is refused at authoring time, on
  * the report, at `chart.seriesBy` — not drawn as a refusal panel on the page.
  * Two arms: a single-series `type` (the dashboard's `SINGLE_SERIES_CHART_TYPES`,
