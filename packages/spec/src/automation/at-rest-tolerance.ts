@@ -30,12 +30,20 @@
  * refused at publish, not at load; and, added by ruling record 7859140568
  * (#41940, option A), the dashboard widget-id rule (two widgets of one
  * dashboard under one `id`), refused at save, publish, `os validate` and
- * `os build`, not at load. Each id is the id of the rule's D3
+ * `os build`, not at load; and, added by #45641 (record 8142856587, option A,
+ * chosen by the maintainer of the lane that built it, in force with
+ * os-zhuang's approval of PR #46373), the retired value
+ * `ownership: 'business_unit'` of an object (ADR-0117 D1), which the conversion
+ * leaves on a private object, and on one that declares its own `owner_id`,
+ * because a person has to choose what replaces it.
+ * Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through
  * {@link reportAtRestToleratedRule} under its own entry's id and adding that id
  * here; ⛔ nothing joins without a ruling. A structural error (an unknown key,
- * a wrong type) is never in it: such a body has no meaning to load.
+ * a wrong type) is never in it: such a body has no meaning to load. A retired
+ * value is not one while the platform still reads it: `'business_unit'` still
+ * answers "no owner the platform can read" (`data/private-object-owner.ts`).
  *
  * ## The posture is the caller's, and explicit
  *
@@ -86,11 +94,19 @@ export const FLOW_CONCURRENT_PAUSE_RULE_ID = 'flow-concurrent-branch-durable-pau
 export const BOOK_INCLUDE_QUESTION_MARK_RULE_ID = 'book-include-question-mark-refused' as const;
 
 /**
+ * The retired object ownership value (#45641): `ownership: 'business_unit'`,
+ * which left the vocabulary because it did the same as `'org'`. Its D3 entry's
+ * id.
+ */
+export const OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID = 'object-ownership-business-unit-retired' as const;
+
+/**
  * The tightening rules a body at rest is loaded past with a finding — exactly
  * these: the two flow rules the ruling's implementing order named, the book
- * `include` pattern rule, and the dashboard widget-id rule, whose id
+ * `include` pattern rule, the dashboard widget-id rule, whose id
  * (`ui-dashboard-widget-duplicate-id-refused`) is declared beside its
- * predicate in `ui/duplicate-widget-ids.ts` (see the module header). Each is a
+ * predicate in `ui/duplicate-widget-ids.ts` (see the module header), and the
+ * retired object ownership value. Each is a
  * D3 semantic migration entry's id.
  */
 export const AT_REST_TOLERATED_RULES = Object.freeze([
@@ -98,6 +114,7 @@ export const AT_REST_TOLERATED_RULES = Object.freeze([
   FLOW_CONCURRENT_PAUSE_RULE_ID,
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
+  OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID,
 ] as const);
 
 /** One rule of {@link AT_REST_TOLERATED_RULES}. */
@@ -228,7 +245,8 @@ export function parseWithPosture<S extends z.ZodType>(
  * run-time guard does: the sequential shape is judged at the pause itself,
  * the concurrent one by a watch on the branches still running, which holds
  * only in process memory. For a book, that it loads. For a dashboard, that it
- * loads with both widgets and what the shared id leaves ambiguous.
+ * loads with both widgets and what the shared id leaves ambiguous. For an
+ * object, that its records have no owner.
  */
 const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]:
@@ -244,6 +262,9 @@ const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]:
     'The dashboard is loaded and both widgets render, but everything that names a widget by its id (a global '
     + 'filter\'s `targetWidgets`, the translation keys, the designer\'s selection) cannot tell them apart.',
+  [OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID]:
+    'The object is loaded and works as before: the platform adds no `owner_id` to it, so on a private object '
+    + 'no member is the owner of a record.',
 };
 
 /** What a finding's warning tells its author to rewrite, by the body the rule judges. */
@@ -252,6 +273,7 @@ const REWRITE: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_CONCURRENT_PAUSE_RULE_ID]: 'Rewrite the flow',
   [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'Rewrite the pattern',
   [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]: 'Rename the repeated widget id',
+  [OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID]: 'Change `ownership`',
 };
 
 /**

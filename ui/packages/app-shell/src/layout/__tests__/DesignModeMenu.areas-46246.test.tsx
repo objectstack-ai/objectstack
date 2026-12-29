@@ -291,7 +291,7 @@ afterEach(() => {
 describe('the menu of an app with areas under the design mode (objectstack#46246)', () => {
   it('edits the area of the page on screen, and names it', async () => {
     await design('/apps/com.acme.erp/order');
-    expect(head()).toHaveTextContent('ERP/Sales');
+    expect(head()).toHaveAttribute('title', 'ERP / Sales');
     expect(rows()).toEqual(['order']);
     expect(screen.getByTestId('design-menu-add-top')).toBeInTheDocument();
   });
@@ -299,7 +299,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
   it('on a page of an area the app does not store, edits the first one and names it', async () => {
     const other = { id: 'platform:other', label: 'Other', navigation: [object('extra', 'Extra')] };
     await design('/apps/com.acme.erp/extra', { areas: [...AREAS.slice(0, 2), other] });
-    expect(head()).toHaveTextContent('ERP/Stock');
+    expect(head()).toHaveAttribute('title', 'ERP / Stock');
     expect(rows()).toEqual(['item', 'move']);
     await moveToArea('move', 'sales');
     await save();
@@ -317,7 +317,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
     expect(screen.queryByText('HR')).toBeNull();
     fireEvent.click(screen.getByTestId('design-area-spare'));
     await flush();
-    expect(head()).toHaveTextContent('ERP/Spare');
+    expect(head()).toHaveAttribute('title', 'ERP / Spare');
     expect(rows()).toEqual([]);
     expect(screen.getByTestId('design-menu-area-note')).toHaveTextContent('This area is empty.');
     expect(where.path).toBe('/apps/com.acme.erp/item');
@@ -381,7 +381,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
 
   it('an app none of whose areas is served is edited from its stored ones', async () => {
     await design('/apps/com.acme.erp', { areas: [] });
-    expect(head()).toHaveTextContent('ERP/Stock');
+    expect(head()).toHaveAttribute('title', 'ERP / Stock');
     expect(rows()).toEqual([]);
     expect(screen.getByTestId('design-menu-area-note')).toHaveTextContent('may not open');
     await pickArea('Spare');
@@ -405,7 +405,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
       </MemoryRouter>,
     );
     expect(await screen.findByTestId('design-menu-placeholder')).toBeInTheDocument();
-    expect(head()).toHaveTextContent('ERP/Sales');
+    expect(head()).toHaveAttribute('title', 'ERP / Sales');
   });
 
   it('is read-only, and says why, while the stored app cannot be read', async () => {
@@ -465,7 +465,7 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
     const dialog = await screen.findByTestId('design-area-name');
     expect(within(dialog).getByRole('button', { name: 'Done' })).toBeDisabled();
     await nameArea('Quality', 'badge-check');
-    expect(head()).toHaveTextContent('ERP/Quality');
+    expect(head()).toHaveAttribute('title', 'ERP / Quality');
     await waitFor(() => expect(head()).toHaveFocus());
     expect(where.path).toBe('/apps/com.acme.erp/item');
     await save();
@@ -477,7 +477,7 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
     await design('/apps/com.acme.erp/item');
     await areaAct('stock', 'Name and icon');
     await nameArea('Warehouse');
-    expect(head()).toHaveTextContent('ERP/Warehouse');
+    expect(head()).toHaveAttribute('title', 'ERP / Warehouse');
     await areaAct('stock', 'Move later');
     expect(await names()).toEqual(['sales', 'stock', 'books', 'spare']);
     await save();
@@ -598,7 +598,7 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
     expect(screen.getByTestId('design-area-delete-landing')).toHaveTextContent('opens on one of these');
     fireEvent.click(within(dialog).getByTestId('design-area-delete-confirm'));
     await flush();
-    expect(head()).toHaveTextContent('ERP/Sales');
+    expect(head()).toHaveAttribute('title', 'ERP / Sales');
     await save();
     expect(savedApp().areas).toEqual(AREAS.slice(1));
     expect(savedApp()).not.toHaveProperty('landing');
@@ -618,7 +618,7 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
     expect(within(dialog).getByLabelText('Name for the current menu')).toHaveValue('ERP');
     await nameArea('Quality');
     // The menu there was stays on screen, under the app's name.
-    expect(head()).toHaveTextContent('ERP/ERP');
+    expect(head()).toHaveAttribute('title', 'ERP / ERP');
     expect(rows()).toEqual(['item', 'move']);
     expect(screen.queryByTestId('design-menu-add-area')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('design-menu-add-top')).toHaveFocus());
@@ -650,7 +650,7 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
   it('what is in no area is one more area at the end, shown and not changed', async () => {
     await design('/apps/com.acme.erp/extra', { areas: AREAS.slice(0, 2), navigation: [object('extra', 'Extra')] });
     // The page on screen is one of it (objectstack#46266).
-    expect(head()).toHaveTextContent('ERP/Other');
+    expect(head()).toHaveAttribute('title', 'ERP / Other');
     expect(rows()).toEqual(['extra']);
     expect(screen.getByTestId('design-menu-area-note')).toHaveTextContent('They cannot be changed here.');
     expect(within(screen.getByTestId('design-mode-menu')).queryByTestId('design-menu-actions')).toBeNull();

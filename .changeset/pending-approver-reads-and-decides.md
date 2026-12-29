@@ -29,6 +29,6 @@ While an approval step waits on a person, they read the one record the request i
 
 The approval's own verbs do not change: approve, reject, send back, ask for information, reassign and reply, with their comments and files. A row that names the record already takes an edit as before.
 
-Two entries of this release say that whoever reads a record may comment: the one on comments on an attachment, and the one on the details of the record under review. For this approver, this change replaces both sentences: they read those comments.
+The entry of this release on comments on an attachment says that whoever reads a record may comment. For this approver, this change replaces that sentence: they read those comments.
 
 **BREAKING** for an app where approvers comment on the record, run its actions or point other rows at it with no right to it beyond the waiting step. Fix: share the record with the approvers, by hand or by a sharing rule, or grant them read on it. Whoever reads the record by another right (its owner, a share, a sharing rule, View All, a public sharing model) keeps all of these.

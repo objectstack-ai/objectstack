@@ -50,7 +50,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           restore: "استعادة",
           identity_linked: "ربط هوية",
           identity_unlinked: "إلغاء ربط هوية",
-          purge: "حذف نهائي من سلة المحذوفات"
+          purge: "حذف نهائي من سلة المحذوفات",
+          download: "تنزيل"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "السجل",
         help: "معرّف السجل المتأثّر"
+      },
+      file_name: {
+        label: "الملف",
+        help: "اسم الملف الذي تم تنزيله"
       },
       old_value: {
         label: "القيمة القديمة",
@@ -114,6 +119,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "لا توجد عمليات عرض سجلات مسجّلة",
           message: "تدقيق عرض السجلات اختياري لكل كائن. تظهر الصفوف هنا بعد إضافة كائن إلى قائمة readAudit.objects في إضافة التدقيق وفتح أحدهم أحد سجلاته."
+        }
+      },
+      downloads: {
+        label: "التنزيلات",
+        emptyState: {
+          title: "لا توجد تنزيلات بعد",
+          message: "يظهر صف هنا في كل مرة يقوم فيها شخص بتنزيل ملف. فتح ملف لعرضه لا يضيف أي صف."
         }
       },
       config_changes: {

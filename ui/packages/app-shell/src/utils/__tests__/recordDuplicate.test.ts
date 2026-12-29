@@ -18,7 +18,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
+import { applyOwningCompanyOffer, setSeveralCompanies } from '@object-ui/core';
 import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
+import { recordFormFieldNames } from '../recordFormFields';
 // The source's own dynamic imports, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 
@@ -179,6 +181,73 @@ describe('buildRecordDuplicate', () => {
     expect(values).toHaveProperty('name');
   });
 
+  // objectstack#46271: the form does not list the option, and a copy without it shares with more people.
+  it('carries the option of a sharing rule that keeps it within the record\'s company, and only when it is on', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'position' }] },
+      within_record_company: { type: 'boolean', hidden: true, defaultValue: false },
+      other_switch: { type: 'boolean', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'position', within_record_company: true, other_switch: true };
+    const rule = { object: { name: 'sys_sharing_rule', fields }, source };
+    expect(build(rule).values).toEqual({ label: 'Deals', recipient_type: 'position', within_record_company: true });
+    expect(build({ ...rule, source: { ...source, within_record_company: false } }).values)
+      .toEqual({ label: 'Deals', recipient_type: 'position' });
+    // Any other object keeps the rule: what the form does not list is not copied.
+    expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
+  });
+
+  it('carries how far a sharing rule reaches into the business unit a record names', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'field' }] },
+      recipient_id: { type: 'text' },
+      recipient_expand_as: { type: 'text', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'business_unit' };
+    const object = { name: 'sys_sharing_rule', fields };
+    expect(build({ object, source }).values).toEqual({
+      label: 'Deals', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'business_unit',
+    });
+    expect(build({ object, source: { ...source, recipient_expand_as: null } }).values).not.toHaveProperty('recipient_expand_as');
+  });
+
+  it('and carries it whether or not the session has a second company, which decides if the form lists it', () => {
+    const object = {
+      name: 'sys_sharing_rule',
+      fields: { label: { type: 'text' }, within_record_company: { type: 'boolean', hidden: true, defaultValue: false } },
+    };
+    const source = { id: 's1', label: 'Deals', within_record_company: true };
+    try {
+      for (const several of [false, true]) {
+        setSeveralCompanies(several);
+        applyOwningCompanyOffer(object);
+        expect(recordFormFieldNames(object.fields, 'create').includes('within_record_company')).toBe(several);
+        expect(build({ object, source }).values).toEqual({ label: 'Deals', within_record_company: true });
+      }
+    } finally {
+      setSeveralCompanies(undefined);
+    }
+  });
+
+  // The same loss on a webhook: a copy without its company sends the changes of every record.
+  it('carries the company a webhook is limited to, whether or not the form lists it', () => {
+    // `packages/plugins/plugin-webhooks/src/sys-webhook.object.ts` serves it hidden; the Console shows it from the second company on.
+    const shown = (hidden: boolean): DuplicableObject => ({
+      name: 'sys_webhook',
+      fields: { label: { type: 'text' }, record_company_id: { type: 'lookup', reference: 'sys_business_unit', hidden } },
+    });
+    const source = { id: 'w1', label: 'Orders', record_company_id: 'bu_east' };
+    for (const hidden of [true, false]) {
+      expect(build({ object: shown(hidden), source }).values).toMatchObject({ label: 'Orders', record_company_id: 'bu_east' });
+      // A read that expands the lookup, and a webhook for every company.
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: { id: 'bu_east', name: 'East' } } }).values)
+        .toHaveProperty('record_company_id', 'bu_east');
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: null } }).values).not.toHaveProperty('record_company_id');
+    }
+  });
+
   it('reads fields served as an array', () => {
     const fields = Object.entries(ORDER.fields as Record<string, object>).map(([name, def]) => ({ name, ...def }));
     expect(build({ object: { ...ORDER, fields } })).toEqual(build());
@@ -228,9 +297,9 @@ describe('parity with the server copy (cloneData)', () => {
   });
 
   it('differs from the server copy on a text \'\' it carries, and on a blank number it leaves out', () => {
-    // Open product question, not settled here: the server copy keeps a plain
-    // optional text column's `''` (its write door stores it as written), the
-    // form leaves it out, so the form's default fills it.
+    // The form leaves a text `''` out by its documented rule, so the form's
+    // default fills it, while the server copy keeps a plain optional text
+    // column's `''` as written (its write door stores it so).
     expect(carries('f', { type: 'text' }, '')).toBe(false);
     // And the server reads a whitespace-only value of a non-text column as a
     // blank and leaves it out; the form carries it, and the write door then

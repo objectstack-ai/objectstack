@@ -10,7 +10,7 @@
  *    candidate read, the claiming UPDATE and the read-back, each;
  *  - the emit FAN-OUT — `writeEvent`'s `sys_notification` row,
  *    `RecipientResolver.resolveEmail`'s `sys_user` read,
- *    `PreferenceResolver.loadRows`' two `sys_notification_preference` reads, and
+ *    `PreferenceResolver.loadRows`' one `sys_notification_preference` read, and
  *    the inbox channel's `send`: its recipient-locale read, the
  *    `sys_inbox_message` row and the delivered receipt.
  *
@@ -139,7 +139,7 @@ describe('[#21913] the dispatcher claim path carries the explicit system opt-in'
 });
 
 describe('[#21913] the emit fan-out carries the explicit system opt-in', () => {
-    it('writeEvent, resolveEmail, the preference reads and the inbox send (locale read, row, receipt)', async () => {
+    it('writeEvent, resolveEmail, the preference read and the inbox send (locale read, row, receipt)', async () => {
         const { engine, calls } = recordingEngine((verb, object, query) => {
             if (verb === 'findOne' && object === 'sys_user' && query?.where?.email) return { id: 'usr_ada' };
             if (verb === 'findOne' && object === 'sys_user') return { locale: 'ja-JP' };
@@ -173,7 +173,7 @@ describe('[#21913] the emit fan-out carries the explicit system opt-in', () => {
             'insert:sys_notification_receipt',
         ]));
         expect(calls.filter((c) => c.object === 'sys_user')).toHaveLength(2); // address + locale
-        expect(calls.filter((c) => c.object === 'sys_notification_preference')).toHaveLength(2);
+        expect(calls.filter((c) => c.object === 'sys_notification_preference')).toHaveLength(1);
         expectAllSystem(calls);
     });
 });

@@ -77,12 +77,15 @@ import { StorageMetadataStore, releasingRecordOf } from './metadata-store.js';
 import type { FileRecord } from './metadata-store.js';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { registerStorageFamily, DEFAULT_DOWNLOAD_TTL } from './storage-routes.js';
+import type { WatermarkedCopySource } from './watermarked-copy.js';
+import { isDownload, type DownloadVia, type FileDownloadAuditSurface, type ServedFileRecorder } from './file-download-record.js';
 import type {
   FileReadVerdict,
   StorageGatedSessionReader,
   StorageUploadAttacher,
   StorageUploadSession,
   UploadLinkWorkspaceLocale,
+  StorageRoutesOptions,
 } from './storage-routes.js';
 import type { RecordFileAccessDeps, UploadLinkDoor } from './record-file-access.js';
 import { isUploaderOnlyFile } from './pre-record-upload.js';
@@ -1431,7 +1434,10 @@ export function composeStorageRoutes(
   const store = new StorageMetadataStore(engine);
   const resolveSession = buildAuthSessionResolver(registry);
   const readGatedSessionUser = buildAuthGateSessionReader(registry, engine);
-  const authorizeFileRead = buildFileReadAuthorizer(registry, engine);
+  // Who each request was, as the download gate resolved it: the ledger's
+  // `download` row names the same caller, without resolving them twice.
+  const callers = new WeakMap<object, DownloadCaller>();
+  const authorizeFileRead = buildFileReadAuthorizer(registry, engine, (req, caller) => callers.set(req, caller));
   const attachUpload = buildUploadAttacher(registry, engine);
   const resolveFileHolder =
     engine && typeof (engine as any).find === 'function'
@@ -1475,6 +1481,9 @@ export function composeStorageRoutes(
     resolveUploadLinkDoor(registry),
     // [#32712] The workspace default those doors' page falls back to.
     buildUploadLinkWorkspaceLocale(registry, engine),
+    buildServedFileRecorder(registry, engine, (req) => callers.get(req), resolveSession),
+    // [#46319] The watermarked copy's door.
+    buildWatermarkedCopySource(registry, (req) => callers.get(req), composition.logger),
   );
 
   return {
@@ -1539,7 +1548,7 @@ function bindRecordFileAccess(
   basePath: string,
 ): Pick<
   RecordFileAccessDeps,
-  'judgeFileRead' | 'isServable' | 'resolveUserContext' | 'getDownloadTtl' | 'getBasePath' | 'getI18n'
+  'judgeFileRead' | 'recordDownload' | 'isServable' | 'resolveUserContext' | 'getDownloadTtl' | 'getBasePath' | 'getI18n'
 > {
   return {
     judgeFileRead: async (file, context) => {
@@ -1548,6 +1557,8 @@ function bindRecordFileAccess(
       if (!resolveGateAuthService(registry)) return 'allow';
       return judgeFileAccess(registry, engine, file, context);
     },
+    recordDownload: (file, context) =>
+      recordFileDownload(registry, getEngine(), file, context, { via: 'record_file_read' }),
     isServable: async (file) => {
       if (file.status === 'committed') return true;
       const engine = getEngine();
@@ -1984,6 +1995,7 @@ function mountAttachmentRemovalDoor(
 function buildFileReadAuthorizer(
   registry: StorageGateRegistry,
   engine: IDataEngine | null,
+  onCaller?: (req: object, caller: DownloadCaller) => void,
 ): ((file: FileRecord, req: { headers?: unknown; remoteAddress?: unknown }) => Promise<FileReadVerdict>) | undefined {
   // The door's wiring fact: no `auth` service or no data engine binds no gate
   // at all, and parent-governed downloads stay open (the declared bare-kernel
@@ -2032,8 +2044,10 @@ function buildFileReadAuthorizer(
       //    and a file-access delegate as the caller's, and it has always
       //    carried the session bearer there (a hook reads it as
       //    `session.accessToken`).
-      //  - `oauth`, `onAdmission`: none; this door accepts no OAuth access
-      //    token and its gate needs no word about the credential.
+      //  - `oauth`: none; this door accepts no OAuth access token.
+      //  - `onAdmission`: which credential admitted the caller, for the
+      //    ledger's `download` row alone. No verdict reads it.
+      let credential: 'api_key' | 'session' | undefined;
       const context = await resolveRequestExecutionContext({
         headers,
         ql: engine,
@@ -2048,12 +2062,15 @@ function buildFileReadAuthorizer(
         requestLocale: undefined,
         accessToken: 'carry',
         oauth: undefined,
-        onAdmission: undefined,
+        onAdmission: (admission) => {
+          credential = admission.credential;
+        },
         // [#31898] The transport's own peer address, for the `credential_use` row
         // an admitted API key writes; the auth service applies the trust rule.
         transport: { remoteAddress: peerAddressOf(req) },
       });
       if (!context?.userId) return 'unauthenticated';
+      onCaller?.(req, { context, byKey: credential === 'api_key' });
 
       return await judgeFileAccess(registry, engine, file, context);
     } catch (err) {
@@ -2233,6 +2250,157 @@ async function attachmentParentsOf(engine: IDataEngine, file: FileRecord): Promi
   return new Map([...byObject].map(([object, ids]) => [object, [...ids]]));
 }
 
+/**
+ * The record a downloaded file belongs to, for the ledger's `download` row, by
+ * the arms of {@link judgeFileRead}: the record whose field holds the file, the
+ * record that let it go, or a record it is attached to. Of several, the first
+ * one the caller reads, since that is how they reached the file; `recordCount`
+ * says that there are more. A file no record holds names none.
+ */
+async function recordHoldingFile(
+  engine: IDataEngine,
+  file: FileRecord,
+  caller: ExecutionContext,
+): Promise<{ record?: { object: string; id: string; field?: string }; recordCount?: number }> {
+  if (file.ref_object && file.ref_id != null && file.ref_id !== '') {
+    return {
+      record: { object: String(file.ref_object), id: String(file.ref_id), ...(file.ref_field ? { field: String(file.ref_field) } : {}) },
+    };
+  }
+  const releasing = releasingRecordOf(file);
+  if (releasing) return { record: releasing };
+  if (file.scope !== 'attachments') return {};
+  // In one fixed order, so two downloads of a file name the same record.
+  const parents = [...(await attachmentParentsOf(engine, file))]
+    .map(([object, ids]) => [object, [...ids].sort()] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const recordCount = parents.reduce((n, [, ids]) => n + ids.length, 0);
+  if (recordCount > 1) {
+    for (const [object, ids] of parents) {
+      const read = new Set(await recordsReadOf(engine, object, ids, caller));
+      const id = ids.find((one) => read.has(one));
+      if (id !== undefined) return { record: { object, id }, recordCount };
+    }
+  }
+  const first = parents[0];
+  return first ? { record: { object: first[0], id: first[1][0]! }, recordCount } : {};
+}
+
+/**
+ * Hand the ledger one download, through the `audit` slot's `recordFileDownload`
+ * (`@objectstack/plugin-audit`), read per call: the plugin may register after
+ * this one, and a kernel without it has no ledger. Never throws.
+ */
+async function recordFileDownload(
+  registry: StorageGateRegistry,
+  engine: IDataEngine | null,
+  file: FileRecord,
+  caller: ExecutionContext,
+  how: { via: DownloadVia; rendition?: 'pdf' | 'watermarked' },
+): Promise<void> {
+  try {
+    const audit = registry.getService<Partial<FileDownloadAuditSurface>>('audit');
+    if (typeof audit?.recordFileDownload !== 'function' || !engine) return;
+    // A record that cannot be looked up costs the row its record, not the row.
+    const held = await recordHoldingFile(engine, file, caller).catch(() => ({}));
+    await audit.recordFileDownload({
+      context: caller,
+      file: {
+        id: String(file.id),
+        name: file.name,
+        mimeType: file.mime_type,
+        size: file.size,
+        organizationId: file.organization_id ?? undefined,
+      },
+      ...held,
+      ...how,
+    });
+  } catch {
+    // No `audit` service on this kernel, or a host's own that throws: the
+    // download is answered either way, and plugin-audit reports its lost rows.
+  }
+}
+
+/** Who the download gate resolved a request to, and whether an API key admitted them. */
+interface DownloadCaller {
+  context: ExecutionContext;
+  byKey: boolean;
+}
+
+/**
+ * The storage doors' half of the ledger's `download` row: who was handed which
+ * file, when that was a download (`file-download-record.ts`). The caller is the
+ * one the download gate resolved. A `public_read` file is served without that
+ * gate, so its caller is the request's session; a request with none is
+ * anonymous, on a file anyone may fetch, and leaves no row.
+ */
+function buildServedFileRecorder(
+  registry: StorageGateRegistry,
+  engine: IDataEngine | null,
+  callerOf: (req: object) => DownloadCaller | undefined,
+  resolveSession: StorageRoutesOptions['resolveSession'],
+): ServedFileRecorder {
+  return async (req, file, served) => {
+    try {
+      const resolved = callerOf(req);
+      const byKey = resolved?.byKey === true;
+      if (!byKey && served.door !== 'watermarked') {
+        if (served.door === 'preview' || !isDownload(served.door, served.purpose, file)) return;
+      }
+      let caller = resolved?.context;
+      if (!caller) {
+        const session = await resolveSession?.(req);
+        if (!session?.userId) return;
+        caller = { userId: session.userId, tenantId: session.organizationId } as ExecutionContext;
+      }
+      await recordFileDownload(registry, engine, file, caller, {
+        via: byKey ? 'api_key' : 'session',
+        ...('rendition' in served ? { rendition: served.rendition } : {}),
+      });
+    } catch {
+      // The answer is already on its way; a caller that cannot be named leaves no row.
+    }
+  };
+}
+
+/**
+ * [#46319] Who makes the watermarked copy of `file` for the caller the download
+ * gate resolved, or `undefined` when nobody does: no service offers it, the
+ * organization has not turned it on or the setting cannot be read, or the
+ * caller is not a person signed in, whom the mark could name.
+ */
+function buildWatermarkedCopySource(
+  registry: StorageGateRegistry,
+  callerOf: (req: object) => DownloadCaller | undefined,
+  logger: StorageRoutesComposition['logger'],
+): WatermarkedCopySource {
+  return async (req, file) => {
+    const caller = callerOf(req);
+    if (!caller || caller.byKey || !caller.context.userId) return undefined;
+    const provider = fileDownloadControlOf(registry)?.watermarkedCopy;
+    if (!provider) return undefined;
+    const organizationId = file.organization_id ?? caller.context.tenantId;
+    const query = organizationId ? { organizationId } : {};
+    try {
+      if (!(await provider.isOffered(query))) return undefined;
+    } catch (err) {
+      logger?.warn(
+        `[storage] whether watermarked copies are offered could not be read, so none is: ${(err as Error)?.message ?? err}`,
+      );
+      return undefined;
+    }
+    const { userId, impersonatedBy } = caller.context;
+    return (source) =>
+      provider.make({
+        ...query,
+        userId: String(userId),
+        ...(impersonatedBy ? { impersonatedBy: String(impersonatedBy) } : {}),
+        fileId: String(file.id),
+        ...source,
+      });
+  };
+}
+
 /** Those of these records the caller reads. An unknown or failing object is read by nobody. */
 async function recordsReadOf(
   engine: IDataEngine,
@@ -2272,6 +2440,15 @@ async function judgeFileAccess(
   return (await mayDownloadReadableFile(registry, engine, file, context)) ? 'allow' : 'view';
 }
 
+/** The kernel's file-download-control service, read per call; `undefined` where none is registered. */
+function fileDownloadControlOf(registry: StorageGateRegistry): IFileDownloadControlService | undefined {
+  try {
+    return registry.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * [#46121] Whether the organization `file` belongs to restricts downloads: the
  * file's own, since a caller may read files of several, else the caller's
@@ -2283,13 +2460,8 @@ async function downloadsAreRestricted(
   file: FileRecord,
   context: ExecutionContext,
 ): Promise<boolean> {
-  let control: IFileDownloadControlService | undefined;
-  try {
-    control = registry.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE) ?? undefined;
-  } catch {
-    return false; // not registered: this distribution does not offer the restriction
-  }
-  if (!control) return false;
+  const control = fileDownloadControlOf(registry);
+  if (!control) return false; // this distribution does not offer the restriction
   const organizationId = file.organization_id ?? context.tenantId;
   return control.isRestricted(organizationId ? { organizationId } : {});
 }

@@ -99,7 +99,7 @@ driver ships that contract as a zod schema, exported from `@objectstack/spec/dat
 | `driver` | Contract | Keys |
 | :--- | :--- | :--- |
 | `postgres` \| `postgresql` \| `pg` | `PostgresConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `schema`, `applicationName`, `statementTimeout`, `autoMigrate` |
-| `mysql` \| `mysql2` \| `mariadb` | `MysqlConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `autoMigrate` |
+| `mysql` \| `mysql2` \| `mariadb` | `MysqlConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `allowPublicKeyRetrieval`, `autoMigrate` |
 | `sqlite` \| `sqlite3` | `SqliteConfigSchema` | `filename`, `autoMigrate` |
 | `sqlite-wasm` \| `wasm-sqlite` | `SqliteWasmConfigSchema` | `filename`, `persist` |
 | `mongodb` | `MongoConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `authSource`, `options` |
@@ -124,6 +124,33 @@ This matters more than a typical typo check, because the failure it replaces was
 silent: a misspelled key was dropped, the driver fell back to its own defaults,
 and the datasource connected to `localhost` while every signal — the parse, the
 save, the connection probe — reported success.
+
+### Which file a datasource may name
+
+Four settings name a file on the server: `config.filename` of `sqlite` and
+`sqlite-wasm`, a `file:` `config.url` of `turso`, and `config.persistence.path`
+of `memory`. Which file is accepted depends on who declares the datasource:
+
+| Declared in | The file it may name |
+| :--- | :--- |
+| The configuration of the project the server runs | Any file |
+| Setup, or the API | Any file except the ones the server keeps for itself |
+| An installed package | A relative path inside the server's data directory, such as `.objectstack/data/my_app.db`, whose file name does not begin with a dot |
+
+The server keeps for itself the platform's own database, the databases the
+project declares in its configuration, the files kept beside each of them
+(`-wal`, `-shm`, `-journal` and `<name>.telemetry.<ext>`), and the environment
+files `.env` and `.env.*`. A `memory` datasource writes only to a new file or to one it wrote
+before. The data directory is `.objectstack/data` under the directory the
+server runs in, and `$OS_HOME/data` as well when `OS_HOME` is set. A path is judged where it leads, symbolic
+links and `..` included. Write the path itself: a SQLite `filename` does
+not begin with `file:`, and a turso `url` has it once. `:memory:` names no file and is always accepted.
+
+Test connection and Save refuse another file and name the setting. A datasource
+that is already stored, or that an installed package declares, is left
+unconnected: the start goes on, and the datasource list shows the reason. When a
+package needs a file elsewhere, declare the datasource in the configuration of
+the project instead.
 
 Two things live **outside** `config`, because they are not driver-specific:
 
@@ -405,6 +432,41 @@ new SqlDriver({
 MySQL is a **supported deployment target**, and everything on this page's
 PostgreSQL section applies unchanged — the same `SqlDriver`, the same
 connect-timeout defaults, the same tenant scoping.
+
+### Signing in to MySQL 8: use TLS
+
+A new user on MySQL 8 signs in with `caching_sha2_password`. Over a connection
+without TLS the client refuses that sign-in, and the server does not start. Turn
+on TLS in the connection URL, or in the datasource:
+
+```bash
+export OS_DATABASE_URL='mysql://app:secret@db.example.com:3306/myapp?ssl={"rejectUnauthorized":true}'
+```
+
+```typescript
+defineDatasource({
+  name: 'warehouse',
+  driver: 'mysql',
+  config: { host: 'db.example.com', database: 'warehouse', username: 'app', ssl: true },
+});
+```
+
+A MySQL server that made its own certificate is refused with `self-signed certificate
+in certificate chain`. Give the platform the server's `ca.pem`: start it with
+`NODE_EXTRA_CA_CERTS=/path/to/ca.pem`, or set `ca` in the datasource's `ssl` block to
+the text of that certificate, not its path.
+
+MySQL remembers a user after one full sign-in, and then signs that user in without TLS
+until it restarts. So a connection without TLS can work for weeks and be refused after
+a restart.
+
+On a network you trust, such as a database on the same machine, you can sign in
+without TLS: add `?allowPublicKeyRetrieval=true` to the URL, or set
+`allowPublicKeyRetrieval: true` in the datasource's `config`. The client then asks
+the server for its public key and cannot check whose key it gets, so anyone on the
+network path can offer their own and read the password. It is never on by itself.
+
+In a URL that already has a parameter, write `&` instead of `?`.
 
 ### MySQL dialect caveats
 

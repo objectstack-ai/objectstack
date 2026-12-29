@@ -21,8 +21,8 @@
  * sqlite `:memory:` driver; nothing below the routes is a double.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ObjectQL, SystemWriteOrganizationRequiredError } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
@@ -214,5 +214,35 @@ describe('[#27729 item 2] a legacy ns__short object is the object behind its sho
     }
     expect(await h.count('exl__vault')).toBe(0);
     expect(await h.count('sys_import_job')).toBe(0);
+  });
+});
+
+describe('[#46591] the import job door tells an outage from a session with no active organization', () => {
+  it('an outage stays 500 IMPORT_JOB_CREATE_FAILED with its log line; the walled refusal is a 403 and logs no fault', async () => {
+    const h = await boot();
+    const insert = h.engine.insert.bind(h.engine);
+    let failure: unknown;
+    vi.spyOn(h.engine, 'insert').mockImplementation(async (object: string, ...rest: any[]) => {
+      if (object === 'sys_import_job') throw failure;
+      return (insert as any)(object, ...rest);
+    });
+    vi.stubEnv('OS_REST_LOG', 'info');
+    const faults = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      failure = new Error('ECONNREFUSED');
+      const outage = await h.call('jobs', 'ex_task', rowsBody('n1'));
+      expect(outage).toMatchObject({ status: 500, body: { code: 'IMPORT_JOB_CREATE_FAILED' } });
+      expect(faults).toHaveBeenCalled();
+
+      faults.mockClear();
+      failure = new SystemWriteOrganizationRequiredError('sys_import_job', 'isolated', 'walled-posture');
+      const refused = await h.call('jobs', 'ex_task', rowsBody('n2'));
+      expect(refused).toMatchObject({ status: 403, body: { code: 'PERMISSION_DENIED' } });
+      expect(refused.body.error).toContain('this session has no active organization');
+      expect(faults).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+    }
   });
 });

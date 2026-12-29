@@ -54,7 +54,7 @@ import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ChoicePrompt } from './ChoicePrompt.js';
-import { useMetadataLocale, t, tFormat } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
 import { defaultOnOptions, fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
 import { isKnownViewType, viewTypeLabel } from './viewTypeLabels.js';
@@ -1863,6 +1863,7 @@ function MasterDetailWidget({
                 {cols.map((c) => (
                   <td key={c} className="p-1">
                     <RowCell
+                      column={c}
                       schema={itemProps[c]}
                       value={(row ?? {})[c]}
                       readOnly={readOnly}
@@ -1903,18 +1904,22 @@ function MasterDetailWidget({
 }
 
 function RowCell({
+  column,
   schema,
   value,
   readOnly,
   context,
   onChange,
 }: {
+  /** The row's key this cell writes, by which an enum value finds its name. */
+  column: string;
   schema: Record<string, any>;
   value: unknown;
   readOnly?: boolean;
   context?: WidgetContext;
   onChange: (v: unknown) => void;
 }) {
+  const locale = useMetadataLocale();
   // ref:object hint inside a row cell
   if (schema?.widget === 'ref:object') {
     return (
@@ -1948,13 +1953,15 @@ function RowCell({
         onValueChange={(v) => onChange(v || undefined)}
         disabled={readOnly}
       >
-        <SelectTrigger className="h-8 text-xs">
+        {/* One line: Chinese breaks between any two characters, and the table
+            would squeeze the column to the first one. */}
+        <SelectTrigger className="h-8 text-xs [&>span]:whitespace-nowrap">
           <SelectValue placeholder="—" />
         </SelectTrigger>
         <SelectContent>
           {enumVals.map((o) => (
             <SelectItem key={String(o)} value={String(o)}>
-              {String(o)}
+              {translateEnumOption(column, String(o), locale, enumVals)}
             </SelectItem>
           ))}
         </SelectContent>

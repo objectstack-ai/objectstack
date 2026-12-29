@@ -84,4 +84,13 @@ describe('sharing list views — no grouping on a field that stores an object AP
     const fields = SysSharingRule.fields as Record<string, { widget?: unknown }>;
     expect(fields.object_name.widget).toBe('shareable-object-ref');
   });
+
+  it('every view that shows the recipient type also fetches the width that tells its two "on the record" kinds apart', () => {
+    const fields = SysSharingRule.fields as Record<string, { dependsOn?: readonly string[] }>;
+    expect(fields.recipient_id.dependsOn).toContain('recipient_expand_as');
+    const views = Object.entries((SysSharingRule.listViews ?? {}) as Record<string, ViewDef>)
+      .filter(([, view]) => view.columns?.includes('recipient_type'));
+    expect(views.length).toBeGreaterThan(1);
+    for (const [name, view] of views) expect(view.columns, name).toContain('recipient_id');
+  });
 });

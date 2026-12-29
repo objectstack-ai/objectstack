@@ -105,6 +105,8 @@ describe('what a restore hook is handed', () => {
     });
     expect((await app.restore(READING, entry)).status).toBe(200);
     const said = app.logs.filter((l) => l.includes('"event"')).map((l) => JSON.parse(l.slice(l.indexOf('{'))));
+    // The body's input is the record without its id: `toMatchObject` below cannot tell that a key is absent.
+    expect(said.map((line) => 'id' in line)).toEqual([false, false]);
     const both = { value: 900, checked: true, by: stored.created_by, previous: true, notice: 'undefined', user: 'u_admin' };
     expect(said).toMatchObject([{ event: 'beforeRestore', ...both }, { event: 'afterRestore', ...both, result: { id, checked: true, twice: 1800 } }]);
   });

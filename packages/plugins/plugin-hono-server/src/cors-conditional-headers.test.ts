@@ -156,6 +156,9 @@ describe('controls: what the two entries leave unchanged', () => {
         const exposed = listOf(read, 'access-control-expose-headers');
         expect(exposed).toContain('set-auth-token');
         expect(exposed).toContain('x-objectstack-dropped-fields');
+        // [#46319] What a watermarked copy is called, and what it leaves out.
+        expect(exposed).toContain('content-disposition');
+        expect(exposed).toContain('x-objectstack-incomplete-copy');
     });
 
     it('lets a custom allowHeaders still replace the default (If-None-Match then only if listed)', async () => {

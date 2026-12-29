@@ -91,6 +91,6 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
   it('views/studio-design/PackageOwdOverviewPanel.tsx: the heads carry their own side', () => {
     const src = code('views/studio-design/PackageOwdOverviewPanel.tsx');
     expect(src).not.toMatch(/<(?:thead|tr) className="[^"]*text-start/);
-    expect(src.match(/<th className="[^"]*text-start/g)).toHaveLength(2);
+    expect(src.match(/<th className="[^"]*text-start/g)).toHaveLength(3);
   });
 });

@@ -171,7 +171,7 @@ describe('ComponentConfig — the registry-only keys were rehomed, not dropped',
     // by construction.
     const registryOnlyKeys: Exact<
       Exclude<keyof RegistryComponentConfig, keyof ComponentConfig>,
-      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace'
+      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace' | 'captionFor'
     > = true;
     const extrasSupplyThem: Exact<
       Exclude<keyof RegistryComponentConfig, keyof ComponentConfig>,

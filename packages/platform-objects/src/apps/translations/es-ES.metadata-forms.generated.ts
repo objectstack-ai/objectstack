@@ -554,7 +554,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Modelo de propiedad del registro. Si se omite, se resuelve como user.",
         options: {
           user: "Usuario — owner_id reasignable más owning_company_id",
-          business_unit: "Unidad de negocio — sin owner_id",
           org: "Organización",
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }
@@ -572,7 +571,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Visibilidad predeterminada de la organización (OWD) para usuarios internos. Un objeto personalizado que lo omita se resuelve como private en tiempo de ejecución (ADR-0090 D1).",
         options: {
           private: "Privado — solo el propietario",
+          company_read: "Lectura de la propia empresa — la propia empresa lee, el propietario escribe",
+          company_read_write: "Lectura/escritura de la propia empresa — la propia empresa lee y escribe",
           public_read: "Lectura pública — todos leen, el propietario escribe",
+          public_read_company_write: "Lectura pública, escritura de la propia empresa — todos leen, la propia empresa escribe",
           public_read_write: "Lectura/escritura pública — todos leen y escriben",
           controlled_by_parent: "Controlado por el padre — derivado del registro maestro"
         }
@@ -3497,6 +3499,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Descendente"
         }
       },
+      hideSubtotals: {
+        label: "Ocultar subtotales",
+        helpText: "En un informe de resumen con dos o más agrupaciones, muestra una fila por grupo y el total, sin encabezado ni subtotal para cada agrupación exterior. Es útil cuando las demás agrupaciones solo describen la primera."
+      },
       hideZeroRows: {
         label: "Ocultar filas en cero",
         helpText: "Omite las filas cuyos números son todos 0. Los totales no cambian."
@@ -3547,6 +3553,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.hideSubtotals": {
+        label: "Ocultar subtotales",
+        helpText: "En un bloque de resumen con dos o más agrupaciones, muestra una fila por grupo y el total, sin encabezado ni subtotal para cada agrupación exterior."
       },
       "blocks.hideZeroRows": {
         label: "Ocultar filas en cero",
@@ -5317,7 +5327,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "Nombre del secreto",
-        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno con ese nombre."
+        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno del servidor con ese nombre que el operador haya incluido en la lista."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nombre de la clave pública de Alipay",

@@ -297,6 +297,9 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // the text cell's face for it, exactly as `text` does.
   ['object-ref', '[Object]', false],
   ['recipient-picker', '[Object]', false],
+  // A sharing rule's recipient type: a select, read with its sibling width by
+  // the host's face; the default face is the select's own.
+  ['recipient-kind', '[Object]', false],
   // A queue member's queue: the recipient face's queue kind, fixed — `{}`
   // names no queue, so it draws the text cell's face too.
   ['queue-ref', '[Object]', false],
@@ -384,6 +387,7 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['object-ref', 'crm_account'],
   ['shareable-object-ref', 'crm_account'],
   ['recipient-picker', 'sales_manager'],
+  ['recipient-kind', 'business_unit'],
   ['queue-ref', 'weixiu_zu'],
   ['sharing-rule-ref', 'srule_eu_accounts'],
   ['setting-ref', 'fiscal_year_start'],

@@ -1317,7 +1317,7 @@ export interface GridFieldMetadata extends BaseFieldMetadata {
    * order they were entered in when it is unset.
    *
    * Its producer is `deriveDetail` in `@object-ui/plugin-form`, through
-   * `MasterDetailForm`: the first of the child object's fields named
+   * `MasterDetailForm`: the first of the child object's `number` fields named
    * `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`.
    * There is no authored master-detail key for it (objectui#11070 round 9
    * retired the detail's `sortField` override, which nothing wrote), and the

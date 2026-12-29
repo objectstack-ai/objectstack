@@ -387,6 +387,35 @@ describe('what is refused, with the definition, the file and the reason', () => 
     expect(named(config.hooks, 'large').body.source.length).toBeGreaterThan(10_000);
   });
 
+  it('an action or a job over 192 KB, and none below it', async () => {
+    const text = (name: string, kilobytes: number) =>
+      `export const ${name} = () => ${JSON.stringify('x'.repeat(kilobytes * 1024))};`;
+    const { config, handlerBundling: { refusals, warnings } } = await load({
+      'src/logic/size.ts': [text('fits', 150), text('huge', 193)].join('\n'),
+      'objectstack.config.ts': `import { fits, huge } from './src/logic/size.js';
+        const every = { type: 'interval', intervalMs: 60000 };
+        export default {
+          actions: [
+            { name: 'fits', type: 'script', handler: fits, capabilities: [] },
+            { name: 'huge', type: 'script', handler: huge, capabilities: [] },
+          ],
+          jobs: [
+            { name: 'fits', schedule: every, handler: fits, capabilities: [] },
+            { name: 'huge', schedule: every, handler: huge, capabilities: [] },
+          ],
+        };`,
+    });
+    expect(warnings).toEqual([]);
+    for (const items of [config.actions, config.jobs]) {
+      expect(named(items, 'fits').body.source.length).toBeGreaterThan(150 * 1024);
+      expect(named(items, 'huge')).not.toHaveProperty('body');
+    }
+    expect(refusals.map((r) => r.message)).toEqual([
+      expect.stringMatching(/^action "huge" .*: the bundle is 193\.\d KB, and an action may have 192 KB\. The largest files: src\/logic\/size\.ts \(193 KB\)/),
+      expect.stringMatching(/^job "huge" .*: the bundle is 193\.\d KB, and a job may have 192 KB\. The largest files: src\/logic\/size\.ts \(193 KB\)/),
+    ]);
+  });
+
   it('leaves two scripts for one definition to the schema, which needs both keys to say so', async () => {
     const { config, handlerBundling } = await load({
       'src/logic/a.ts': 'export const run = () => 1;',

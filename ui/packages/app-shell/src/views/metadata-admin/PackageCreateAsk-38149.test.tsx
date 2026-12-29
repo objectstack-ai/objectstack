@@ -42,6 +42,7 @@ vi.mock('./PackagesPage.js', () => ({
     ) : null,
 }));
 
+import { tFormat } from './i18n';
 import { PackageCreateAskDialog, packageAskOptions, usePackageCreateAsk } from './PackageCreateAsk';
 // Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
 import '@objectstack/metadata-core';
@@ -100,6 +101,35 @@ describe('packageAskOptions: a package serving admittedTypes (objectstack#40333,
     );
     await screen.findByTestId('package-create-ask-option-app.alpha');
     expect(screen.queryByTestId(`package-create-ask-option-${ORG.id}`)).toBeNull();
+  });
+});
+
+describe('a package that is synced with files (objectstack#46783)', () => {
+  const SYNCED = entry('app.synced', 'Synced', { syncedTypes: ['object', 'view'] });
+  const note = () => screen.queryByTestId('package-ask-synced-note');
+
+  it('stays on offer for a type it cannot sync, and picking it says what happens', async () => {
+    const onAnswer = open({ type: 'flow', readPackages: async () => [...LIST, SYNCED] });
+    const option = await screen.findByTestId('package-create-ask-option-app.synced');
+    expect(note()).toBeNull();
+    fireEvent.click(option);
+    expect(note()).toHaveTextContent(tFormat('engine.packageAsk.synced', 'en', { package: 'Synced', type: 'Flow' }));
+    fireEvent.click(screen.getByTestId('package-create-ask-option-app.alpha'));
+    expect(note()).toBeNull();
+    fireEvent.click(option);
+    fireEvent.click(screen.getByTestId('package-create-ask-continue'));
+    expect(onAnswer).toHaveBeenCalledWith('app.synced');
+  });
+
+  it('says it for a pre-selected package too', async () => {
+    open({ type: 'flow', preselect: 'app.synced', readPackages: async () => [SYNCED] });
+    await waitFor(() => expect(screen.getByTestId('package-ask-synced-note')).toBeVisible());
+  });
+
+  it('and says nothing for a type it can sync', async () => {
+    open({ type: 'object', preselect: 'app.synced', readPackages: async () => [SYNCED] });
+    await screen.findByTestId('package-create-ask-option-app.synced');
+    expect(note()).toBeNull();
   });
 });
 

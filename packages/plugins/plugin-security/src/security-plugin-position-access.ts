@@ -156,7 +156,8 @@ export interface PositionAccessSetResolved {
  * The sets each of `positions` grants a holder of it ALONE, in force, resolved
  * as `describePositionGrants` resolves them: per position, in resolution
  * order, each name once. A switched-off position, and a name that names no
- * position, grant nothing. A read that fails throws.
+ * position, grant nothing; a name with a NUL character is never one, and is not
+ * asked of the database (PostgreSQL refuses to compare it, #46607). A read that fails throws.
  *
  * The activation ledger is read once for all of `positions`, so a caller that
  * describes several passes them together: the answer for one position does not
@@ -167,7 +168,7 @@ export async function resolvePositionSetsInForce(
   positions: readonly string[],
   context?: any,
 ): Promise<Map<string, PermissionSet[]>> {
-  const names = [...new Set(positions.filter((n): n is string => typeof n === 'string' && n !== ''))];
+  const names = [...new Set(positions.filter((n): n is string => typeof n === 'string' && n !== '' && !n.includes('\u0000')))];
   const { inForce, addresses, disabledPositions } = await readPositionGrantsInForce(this.ql, names);
   const out = new Map<string, PermissionSet[]>();
   for (const position of names) {

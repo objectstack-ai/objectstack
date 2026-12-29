@@ -463,6 +463,17 @@
         "must_contain_any": [["imageSize: 'large'", "imageSize: \"large\"", "\"imageSize\": \"large\""], ["hideEmpty: true", "\"hideEmpty\": true"], ["readonly: true", "\"readonly\": true"]],
         "must_not_contain_in_code": ["element:image", "element:repeater", "visibleWhen"]
       }
+    },
+    {
+      "id": 46,
+      "prompt": "`erp_create_draft_bills` is a `type: 'script'` action on `erp_purchase_order`. Its body creates one draft `erp_purchase_bill` per supplier and returns `{ bills: [{ id, number, supplier }] }`. Today the user gets a toast and then hunts for the new bills in the list. Show what was created instead, one row per bill with its supplier and its number, and let the user open a bill straight from its number. Emit only the part of the action that declares this.",
+      "expected_output": "A `resultDialog` whose one field draws the array as a table, the number column opening the bill: `resultDialog: { title: 'Draft bills created', fields: [{ path: 'bills', label: 'Bills', format: 'table', columns: [{ path: 'supplier', label: 'Supplier' }, { path: 'number', label: 'Bill', recordLink: { object: 'erp_purchase_bill', recordId: 'id' } }] }] }`. `recordLink` carries both members: `object`, the name of the bill object, and `recordId`, the dot path of the id in the row (`id`), never a template and never an address built by hand. It stands on the column, not on the `table` field, and the column keeps its default `text` format. The dialog replaces the success toast, so there is no `successMessage`, and no `onSuccess.navigate` sends the user to one of the bills. May add that the result stays in a small panel while a bill is open.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["resultDialog", "columns", "recordLink"],
+        "must_contain_any": [["format: 'table'", "format: \"table\"", "\"format\": \"table\""], ["object: 'erp_purchase_bill'", "object: \"erp_purchase_bill\"", "\"object\": \"erp_purchase_bill\""], ["recordId: 'id'", "recordId: \"id\"", "\"recordId\": \"id\""]],
+        "must_not_contain_in_code": ["${row.id}", "${result.", "successMessage", "/record/"]
+      }
     }
   ]
 }

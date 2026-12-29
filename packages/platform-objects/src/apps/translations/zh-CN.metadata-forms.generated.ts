@@ -554,7 +554,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "记录归属模型。留空按 user 处理。",
         options: {
           user: "用户 — 可改派的 owner_id 加 owning_company_id",
-          business_unit: "业务单元 — 无 owner_id",
           org: "组织",
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
@@ -572,7 +571,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "面向内部用户的组织级默认记录可见性（OWD）。自定义对象若不声明，运行时按 private 处理（ADR-0090 D1）。",
         options: {
           private: "私有 — 仅所有者",
+          company_read: "本公司只读 — 本公司可读，所有者可写",
+          company_read_write: "本公司读写 — 本公司可读可写",
           public_read: "公开只读 — 所有人可读，所有者可写",
+          public_read_company_write: "公开只读，本公司可写 — 所有人可读，本公司可写",
           public_read_write: "公开读写 — 所有人可读可写",
           controlled_by_parent: "由父记录控制 — 继承自主记录"
         }
@@ -3497,6 +3499,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降序"
         }
       },
+      hideSubtotals: {
+        label: "不显示小计",
+        helpText: "汇总报表有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计。适合后面的分组只是补充说明第一个分组的报表"
+      },
       hideZeroRows: {
         label: "不列全为 0 的行",
         helpText: "一行里所有数字都是 0 时不列出这一行，合计不变"
@@ -3547,6 +3553,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideSubtotals": {
+        label: "不显示小计",
+        helpText: "汇总分块有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计"
       },
       "blocks.hideZeroRows": {
         label: "不列全为 0 的行",
@@ -5317,7 +5327,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "密钥名称",
-        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用运维人员列入名单的同名服务器环境变量提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付宝公钥名称",
