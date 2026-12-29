@@ -302,6 +302,20 @@ interface CurrencyLockCopy {
   pinnedText(usage: string): string;
   unsetLabel: string;
   unsetText(usage: string): string;
+  /**
+   * Where the default currency is chosen, as the Setup menu and the page name
+   * it in this language: app, group, page, field. One literal on one line, so
+   * `setup-paths-in-runtime-text.pin.test.ts` holds it to the live menu.
+   */
+  settingPath: string;
+  /**
+   * A record whose amount could not be converted because no default currency
+   * is chosen (`ERR_HOME_CURRENCY_UNSET`, objectstack#46460): said to the
+   * person who saved it, who is often not the administrator who can choose.
+   */
+  amountUnset(path: string): string;
+  /** The same refusal where the setting holds `held`, which is not a currency code. */
+  amountHeldInvalid(path: string, held: string): string;
 }
 
 /**
@@ -342,6 +356,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'Exchange rates and home-currency amounts need a default currency, and none is set. ' +
       `In use: ${usage}. Choose it below; it can be changed until the first exchange rate or the first record with a home-currency amount is stored.`,
+    settingPath: 'Setup → Company Settings → Language & Region → Default currency',
+    amountUnset: (path) =>
+      `This record was not saved: it holds an amount that is converted into the organization's default currency, and no default currency is chosen yet. An administrator chooses it under ${path}. Then save again.`,
+    amountHeldInvalid: (path, held) =>
+      `This record was not saved: it holds an amount that is converted into the organization's default currency, and that setting holds '${held}', which is not a currency code. An administrator corrects it under ${path}. Then save again.`,
   },
   'zh-CN': {
     objects: (n, labels) => `${n} 个对象（${labels}）`,
@@ -368,6 +387,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: '尚未设置默认币种',
     unsetText: (usage) =>
       `汇率和本位币金额都需要默认币种，但目前尚未设置。使用情况：${usage}。请在下方选择；在存入第一条汇率或第一条带本位币金额的记录之前，还可以修改。`,
+    settingPath: '系统设置 → 公司设置 → 语言与区域 → 默认货币',
+    amountUnset: (path) =>
+      `此记录未保存：其中的金额需要换算成组织的默认货币，但目前尚未选择默认货币。请管理员在「${path}」中选择，然后重新保存。`,
+    amountHeldInvalid: (path, held) =>
+      `此记录未保存：其中的金额需要换算成组织的默认货币，但该设置的值“${held}”不是有效的币种代码。请管理员在「${path}」中更正，然后重新保存。`,
   },
   'ja-JP': {
     objects: (n, labels) => `${n} 件のオブジェクト（${labels}）`,
@@ -398,6 +422,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       '為替レートと基準通貨の金額には既定の通貨が必要ですが、まだ設定されていません。' +
       `使用状況: ${usage}。下で選択してください。最初の為替レート、または基準通貨の金額を持つ最初のレコードが保存されるまでは変更できます。`,
+    settingPath: 'セットアップ → 会社設定 → 言語と地域 → 既定の通貨',
+    amountUnset: (path) =>
+      `このレコードは保存されませんでした。金額を組織の既定の通貨に換算する必要がありますが、既定の通貨がまだ選択されていません。管理者が「${path}」で選択してから、もう一度保存してください。`,
+    amountHeldInvalid: (path, held) =>
+      `このレコードは保存されませんでした。金額を組織の既定の通貨に換算する必要がありますが、その設定の値「${held}」は通貨コードではありません。管理者が「${path}」で修正してから、もう一度保存してください。`,
   },
   'es-ES': {
     objects: (n, labels) => `${n} ${n === 1 ? 'objeto' : 'objetos'} (${labels})`,
@@ -429,6 +458,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'Los tipos de cambio y los importes en la moneda principal necesitan una moneda predeterminada, ' +
       `y no hay ninguna. En uso: ${usage}. Elíjala abajo; podrá cambiarla hasta que se guarde el primer tipo de cambio o el primer registro con un importe en la moneda principal.`,
+    settingPath: 'Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada',
+    amountUnset: (path) =>
+      `Este registro no se guardó: contiene un importe que se convierte a la moneda predeterminada de la organización, y aún no se ha elegido ninguna. Un administrador la elige en ${path}. Después, guarde de nuevo.`,
+    amountHeldInvalid: (path, held) =>
+      `Este registro no se guardó: contiene un importe que se convierte a la moneda predeterminada de la organización, y ese ajuste contiene «${held}», que no es un código de moneda. Un administrador lo corrige en ${path}. Después, guarde de nuevo.`,
   },
   'zh-Hant': {
     objects: (n, labels) => `${n} 個物件（${labels}）`,
@@ -455,6 +489,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetLabel: '尚未設定預設幣別',
     unsetText: (usage) =>
       `匯率和本位幣金額都需要預設幣別，但目前尚未設定。使用情況：${usage}。請在下方選擇；在存入第一筆匯率或第一筆帶本位幣金額的紀錄之前，還可以修改。`,
+    settingPath: '系統設定 → 公司設定 → 語言與地區 → 預設貨幣',
+    amountUnset: (path) =>
+      `此記錄未儲存：其中的金額需要換算為組織的預設貨幣，但目前尚未選擇預設貨幣。請管理員在「${path}」中選擇，然後重新儲存。`,
+    amountHeldInvalid: (path, held) =>
+      `此記錄未儲存：其中的金額需要換算為組織的預設貨幣，但該設定的值「${held}」不是有效的貨幣代碼。請管理員在「${path}」中更正，然後重新儲存。`,
   },
   ar: {
     objects: (n, labels) =>
@@ -488,6 +527,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'تحتاج أسعار الصرف والمبالغ بالعملة الأساسية إلى عملة افتراضية، ولم تُضبط أي عملة. ' +
       `الاستخدام: ${usage}. اخترها أدناه؛ ويمكن تغييرها إلى أن يُخزَّن أول سعر صرف أو أول سجل له مبلغ بالعملة الأساسية.`,
+    settingPath: 'الإعداد ← إعدادات الشركة ← اللغة والمنطقة ← العملة الافتراضية',
+    amountUnset: (path) =>
+      `لم يُحفظ هذا السجل: فيه مبلغ يُحوَّل إلى العملة الافتراضية للمؤسسة، ولم تُختَر عملة افتراضية بعد. يختارها المسؤول من ${path}. ثم احفظ مرة أخرى.`,
+    amountHeldInvalid: (path, held) =>
+      `لم يُحفظ هذا السجل: فيه مبلغ يُحوَّل إلى العملة الافتراضية للمؤسسة، وقيمة هذا الإعداد «${held}» ليست رمز عملة. يصحّحها المسؤول من ${path}. ثم احفظ مرة أخرى.`,
   },
   fr: {
     objects: (n, labels) => `${n} ${n === 1 ? 'objet' : 'objets'} (${labels})`,
@@ -522,6 +566,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       'Les taux de change et les montants en devise principale nécessitent une devise par défaut, et aucune ' +
       `n’est définie. Utilisation : ${usage}. Choisissez-la ci-dessous ; elle pourra être modifiée jusqu’à ` +
       'l’enregistrement du premier taux de change ou du premier enregistrement comportant un montant en devise principale.',
+    settingPath: 'Configuration → Paramètres de l’entreprise → Langue et région → Devise par défaut',
+    amountUnset: (path) =>
+      `Cet enregistrement n’a pas été enregistré : il contient un montant converti dans la devise par défaut de l’organisation, et aucune devise par défaut n’est encore choisie. Un administrateur la choisit dans ${path}. Enregistrez ensuite à nouveau.`,
+    amountHeldInvalid: (path, held) =>
+      `Cet enregistrement n’a pas été enregistré : il contient un montant converti dans la devise par défaut de l’organisation, et ce paramètre contient « ${held} », qui n’est pas un code de devise. Un administrateur le corrige dans ${path}. Enregistrez ensuite à nouveau.`,
   },
   'pt-BR': {
     objects: (n, labels) => `${n} ${n === 1 ? 'objeto' : 'objetos'} (${labels})`,
@@ -555,6 +604,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'As taxas de câmbio e os valores na moeda principal precisam de uma moeda padrão, e nenhuma está ' +
       `definida. Em uso: ${usage}. Escolha-a abaixo; ela poderá ser alterada até que a primeira taxa de câmbio ou o primeiro registro com valor na moeda principal seja armazenado.`,
+    settingPath: 'Configuração → Configurações da empresa → Idioma e região → Moeda padrão',
+    amountUnset: (path) =>
+      `Este registro não foi salvo: ele contém um valor que é convertido para a moeda padrão da organização, e nenhuma moeda padrão foi escolhida ainda. Um administrador a escolhe em ${path}. Depois, salve novamente.`,
+    amountHeldInvalid: (path, held) =>
+      `Este registro não foi salvo: ele contém um valor que é convertido para a moeda padrão da organização, e essa configuração contém “${held}”, que não é um código de moeda. Um administrador a corrige em ${path}. Depois, salve novamente.`,
   },
   ru: {
     objects: (n, labels) =>
@@ -588,6 +642,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'Обменным курсам и суммам в базовой валюте нужна валюта по умолчанию, а она не задана. ' +
       `Используется: ${usage}. Выберите её ниже; её можно будет изменить, пока не сохранён первый обменный курс или первая запись с суммой в базовой валюте.`,
+    settingPath: 'Настройка → Настройки компании → Язык и регион → Валюта по умолчанию',
+    amountUnset: (path) =>
+      `Запись не сохранена: в ней есть сумма, которая пересчитывается в валюту организации по умолчанию, а валюта по умолчанию ещё не выбрана. Администратор выбирает её в разделе ${path}. Затем сохраните ещё раз.`,
+    amountHeldInvalid: (path, held) =>
+      `Запись не сохранена: в ней есть сумма, которая пересчитывается в валюту организации по умолчанию, а эта настройка содержит «${held}», что не является кодом валюты. Администратор исправляет её в разделе ${path}. Затем сохраните ещё раз.`,
   },
   de: {
     objects: (n, labels) => `${n} ${n === 1 ? 'Objekt' : 'Objekte'} (${labels})`,
@@ -621,6 +680,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       'Wechselkurse und Beträge in der Hauswährung benötigen eine Standardwährung, und es ist keine festgelegt. ' +
       `In Gebrauch: ${usage}. Wählen Sie sie unten aus; sie kann geändert werden, bis der erste Wechselkurs oder der erste Datensatz mit einem Betrag in der Hauswährung gespeichert ist.`,
+    settingPath: 'Setup → Unternehmenseinstellungen → Sprache und Region → Standardwährung',
+    amountUnset: (path) =>
+      `Dieser Datensatz wurde nicht gespeichert: Er enthält einen Betrag, der in die Standardwährung der Organisation umgerechnet wird, und es ist noch keine Standardwährung gewählt. Ein Administrator wählt sie unter ${path}. Speichern Sie danach erneut.`,
+    amountHeldInvalid: (path, held) =>
+      `Dieser Datensatz wurde nicht gespeichert: Er enthält einen Betrag, der in die Standardwährung der Organisation umgerechnet wird, und diese Einstellung enthält „${held}“, was kein Währungscode ist. Ein Administrator korrigiert sie unter ${path}. Speichern Sie danach erneut.`,
   },
   ko: {
     objects: (n, labels) => `오브젝트 ${n}개(${labels})`,
@@ -650,6 +714,11 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     unsetText: (usage) =>
       `환율과 기본 통화 금액에는 기본 통화가 필요하지만 설정되어 있지 않습니다. 사용 현황: ${usage}. ` +
       '아래에서 선택하세요. 첫 환율이나 기본 통화 금액이 있는 첫 레코드가 저장되기 전까지는 변경할 수 있습니다.',
+    settingPath: '설정 → 회사 설정 → 언어 및 지역 → 기본 통화',
+    amountUnset: (path) =>
+      `이 레코드는 저장되지 않았습니다. 조직의 기본 통화로 환산되는 금액이 들어 있는데, 기본 통화가 아직 선택되지 않았습니다. 관리자가 ${path}에서 선택한 다음 다시 저장하세요.`,
+    amountHeldInvalid: (path, held) =>
+      `이 레코드는 저장되지 않았습니다. 조직의 기본 통화로 환산되는 금액이 들어 있는데, 해당 설정의 값 ‘${held}’은(는) 통화 코드가 아닙니다. 관리자가 ${path}에서 수정한 다음 다시 저장하세요.`,
   },
 };
 
@@ -659,6 +728,17 @@ const COPY_LOCALES = Object.keys(CURRENCY_LOCK_COPY);
 export function currencyLockCopy(locale: string | undefined): CurrencyLockCopy {
   const picked = locale ? resolveLocale(locale, COPY_LOCALES) : undefined;
   return CURRENCY_LOCK_COPY[(picked ?? 'en') as keyof typeof CURRENCY_LOCK_COPY];
+}
+
+/**
+ * The sentence of an `ERR_HOME_CURRENCY_UNSET` refusal in `locale`
+ * (objectstack#46460): the record was not saved, why, and where the default
+ * currency is chosen, by the menu's and the page's own labels. `held` is what
+ * the setting holds when that is not a currency code.
+ */
+export function homeCurrencyUnsetSentence(locale: string | undefined, held: string | undefined): string {
+  const copy = currencyLockCopy(locale);
+  return held === undefined ? copy.amountUnset(copy.settingPath) : copy.amountHeldInvalid(copy.settingPath, held);
 }
 
 /**

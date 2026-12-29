@@ -62,6 +62,7 @@ export * from './metadata-type-schemas';
 // Per-type read-path redaction seam (#8300) — the registry #8154's metadata
 // read exits consume, beside the schema/actions registries it mirrors.
 export * from './metadata-type-redaction';
+export * from './own-read-name-objects';
 // The `package` redactor's served key lists, and the way back for a served
 // package that is saved.
 export {

@@ -66,6 +66,8 @@
     "NormalizeStackInputOptions (interface)",
     "ObjectStackRawIssue (type)",
     "P (const)",
+    "PLATFORM_ENV_OLDER_NAMES (const)",
+    "PLATFORM_ENV_PREFIXES (const)",
     "PLURAL_TO_SINGULAR (const)",
     "PROTOCOL_UPGRADE_GUIDE_URL (const)",
     "Predicate (type)",
@@ -117,6 +119,7 @@
     "formatSuggestion (function)",
     "formatZodError (function)",
     "formatZodIssue (function)",
+    "isPlatformEnvName (function)",
     "isSnakeCaseIdentifier (function)",
     "isValueDomainMember (function)",
     "keySetMatches (function)",
@@ -127,6 +130,7 @@
     "normalizePluginMetadata (function)",
     "normalizeStackInput (function)",
     "objectStackErrorMap (const)",
+    "platformEnvNameReason (function)",
     "pluralToSingular (function)",
     "previousWindow (function)",
     "renderDiffMessage (function)",
@@ -136,6 +140,7 @@
     "strictUnknownKeyError (function)",
     "suggestFieldType (function)",
     "tmpl (function)",
+    "unreadEnvReferenceReason (function)",
     "unrecognisedMetaTypeRefusal (function)"
   ]
 }

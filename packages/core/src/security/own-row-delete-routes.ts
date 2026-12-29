@@ -10,6 +10,7 @@ import type { TenancyServiceResolver } from './admission-tenancy-posture.js';
 import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, ANONYMOUS_DENY_STATUS, shouldDenyAnonymous } from './anonymous-deny.js';
 import { isApiKeyLifecycleRefusalError } from './api-key.js';
 import { evaluateAuthGate } from './auth-gate.js';
+import { askedByAWrite } from './asked-by-a-write.js';
 import { isAuthzStoreUnavailableError } from './authz-store-unavailable.js';
 import { resolveRequestExecutionContext, type RequestAuthService } from './request-execution-context.js';
 
@@ -57,6 +58,8 @@ import { resolveRequestExecutionContext, type RequestAuthService } from './reque
  *     own read rules. A row the caller cannot read and an id that names no row
  *     get the same answer, `RECORD_NOT_FOUND` / `404`, the answer the data door
  *     gives both, so the door says nothing about a row the caller cannot see.
+ *     The read decides the removal, so it is asked on its behalf
+ *     (`askedByAWrite`): a read granted for reading alone removes nothing.
  *  6. **The owner.** A row the caller CAN read whose owner column names anyone
  *     else is refused loudly, `PERMISSION_DENIED` / `403`, and stays.
  *  7. **The object's own refusal**, for a door whose object declares one
@@ -225,7 +228,7 @@ export async function removeOwnRow(
   if (!callerId) throw new Error(`removeOwnRow(${door.object}): the caller context names no user`);
 
   // Step 5: read the row as the caller, so every read gate decides.
-  const row = (await engine.findOne(door.object, { where: { id }, context })) as
+  const row = (await askedByAWrite(() => engine.findOne(door.object, { where: { id }, context }))) as
     | Record<string, unknown>
     | null
     | undefined;

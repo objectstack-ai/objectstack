@@ -13,6 +13,8 @@ import {
   aiProviderState,
   browserRegion,
   checklistCompletion,
+  currencySuggestion,
+  unsetCurrencySuggestion,
   dismissRecordKey,
   drawsOneLine,
   hasInvitedColleagues,
@@ -135,6 +137,55 @@ describe('the browser offer: one language decides language, country and currency
     const set = organizationBasics(manifest(), { ...FRESH, timezone: fromTenant('Europe/Berlin') }, { zone: 'Asia/Shanghai' }, 'Acme');
     expect(set.fields.find((f) => f.key === 'timezone')).toMatchObject({ set: true });
     expect(set.fields.find((f) => f.key === 'timezone')?.offer).toBeUndefined();
+  });
+});
+
+describe('the currency suggestion: the stored language first, then the browser (objectstack#46460)', () => {
+  it('with no language stored, the browser language decides when it names a country', () => {
+    expect(currencySuggestion(FRESH, { language: 'zh-CN' })).toBe('CNY');
+    expect(currencySuggestion(FRESH, { language: 'en-GB' })).toBe('GBP');
+    expect(currencySuggestion(FRESH, { language: 'es-419' })).toBeUndefined();
+    expect(currencySuggestion(FRESH, {})).toBeUndefined();
+  });
+
+  it('a stored language decides before the browser: an environment built with its creator\'s language and no currency', () => {
+    const built = { ...FRESH, locale: fromTenant('de-DE') };
+    expect(currencySuggestion(built, { language: 'zh-CN' })).toBe('EUR');
+    expect(currencySuggestion(built, {})).toBe('EUR');
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('de-CH') }, { language: 'de-DE' })).toBe('CHF');
+  });
+
+  it('the platform default language is not a stored one', () => {
+    expect(currencySuggestion({ ...FRESH, locale: fromDefault('en-US') }, { language: 'ja-JP' })).toBe('JPY');
+  });
+
+  it('a stored language without a country takes the browser\'s when that speaks the same language with one', () => {
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('en') }, { language: 'en-GB' })).toBe('GBP');
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('es-419') }, { language: 'es-MX' })).toBe('MXN');
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('de') }, { language: 'de-CH' })).toBe('CHF');
+    // Another language's browser says nothing about this organization.
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('es') }, { language: 'ja-JP' })).toBeUndefined();
+  });
+
+  it('with no country on either side nothing is suggested, unless the language is one country\'s', () => {
+    for (const bare of ['en', 'es', 'de', 'fr', 'pt', 'ar', 'ru']) {
+      expect(currencySuggestion({ ...FRESH, locale: fromTenant(bare) }, { language: bare }), bare).toBeUndefined();
+      expect(currencySuggestion({ ...FRESH, locale: fromTenant(bare) }, {}), bare).toBeUndefined();
+      expect(currencySuggestion(FRESH, { language: bare }), bare).toBeUndefined();
+    }
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('ja') }, {})).toBe('JPY');
+    expect(currencySuggestion({ ...FRESH, locale: fromTenant('zh') }, { language: 'en' })).toBe('CNY');
+    expect(currencySuggestion(FRESH, { language: 'ko' })).toBe('KRW');
+    expect(currencySuggestion(FRESH, { language: 'not a tag' })).toBeUndefined();
+  });
+
+  it('the Localization page is offered it only for an unset, unpinned currency the write door would take', () => {
+    expect(unsetCurrencySuggestion(manifest(), FRESH, { language: 'zh-CN' })).toBe('CNY');
+    expect(unsetCurrencySuggestion(manifest(), { ...FRESH, currency: fromTenant('USD') }, { language: 'zh-CN' })).toBeUndefined();
+    const pinned = { ...FRESH, currency: { ...fromDefault(null), locked: true } as ResolvedSettingValue };
+    expect(unsetCurrencySuggestion(manifest(), pinned, { language: 'zh-CN' })).toBeUndefined();
+    expect(unsetCurrencySuggestion(manifest(), FRESH, { language: 'es-419' })).toBeUndefined();
+    expect(unsetCurrencySuggestion(manifest([LOCALE_SPEC]), FRESH, { language: 'zh-CN' })).toBeUndefined();
   });
 });
 

@@ -177,4 +177,4 @@ generateElement(code, scope)     // transpile + eval → ReactElement | null (th
 
 ## License
 
-MIT
+Apache-2.0
