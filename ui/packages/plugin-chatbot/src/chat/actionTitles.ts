@@ -111,8 +111,12 @@ function useServedActions(objects: readonly string[], language: string): Readonl
     let cancelled = false;
     void Promise.all(
       names.map(async (name) => {
-        const schema: unknown = await adapter.getObjectSchema(name).catch(() => null);
-        return [name, servedActionsOf(schema)] as const;
+        try {
+          return [name, servedActionsOf(await adapter.getObjectSchema(name))] as const;
+        } catch {
+          // Refused or unknown to this viewer: the title stays as it was.
+          return [name, servedActionsOf(null)] as const;
+        }
       }),
     ).then((entries) => {
       if (!cancelled) setServed(new Map(entries));

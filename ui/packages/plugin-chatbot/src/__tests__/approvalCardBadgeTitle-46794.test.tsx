@@ -116,7 +116,6 @@ const header = () => {
   if (!trigger) throw new Error('no tool card header');
   return trigger as HTMLElement;
 };
-/** The badge is the header's last word: what is left of it after the title. */
 const badge = () => header().querySelector('.rounded-full')?.textContent;
 const title = () => header().querySelector('.font-medium')?.textContent;
 
@@ -283,7 +282,7 @@ describe('the part’s own answer is later than the decision on it', () => {
     expect(screen.queryByTestId('tool-decision')).not.toBeInTheDocument();
   });
 
-  it('a step that waits on the decision keeps the decision’s word', () => {
+  it('a part with no answer yet keeps the decision’s word', () => {
     renderZh(
       <ChatbotEnhanced
         messages={answered({ state: 'approval-responded' })}
@@ -293,6 +292,8 @@ describe('the part’s own answer is later than the decision on it', () => {
       />,
     );
     expect(badge()).toBe('已执行');
+    // Such a card starts closed; opened, its line says the same.
+    fireEvent.click(header());
     expect(screen.getByTestId('tool-decision')).toBeInTheDocument();
   });
 });
@@ -347,7 +348,7 @@ describe('the title of a tool made from an action is the action’s own label', 
   it('splits a name with two separators only where one object declares the action', async () => {
     stubServer({});
     const toolName = 'action_crm__lead__convert';
-    const today = 'Action crm lead convert';
+    const today = 'Action CRM lead convert';
     const { unmount } = renderZh(<Chat messages={waitingCall(toolName)} />, {
       getObjectSchema: served({ crm__lead: [{ name: 'convert', label: '转化' }] }),
     });
@@ -370,7 +371,7 @@ describe('the title of a tool made from an action is the action’s own label', 
     unmount();
 
     renderZh(<Chat messages={waitingCall('describe_object')} />, { bundle: BUNDLE });
-    expect(title()).toBe('查看对象结构');
+    expect(title()).toBe('查看对象的结构');
   });
 
   it('names a finished step the same way', () => {
