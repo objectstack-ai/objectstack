@@ -100,8 +100,9 @@ and the Console read.
 
 - A bare day (`2026-03-01`) is a day of the workspace.
 - Bounds written with a time cover days of the workspace when the start is the
-  first moment of one. In Shanghai, `2026-02-28T16:00:00Z` up to
-  `2026-03-31T16:00:00Z` is March, compared with February.
+  first moment of one. In Shanghai, `2026-02-28T16:00:00Z` to
+  `2026-03-31T15:59:59.999Z` is March, compared with February. With `$lt` the end is
+  `2026-03-31T16:00:00Z`; as an inclusive end that is the first moment of 1 April.
 - Bounds that are the ends of days in UTC, and not in the workspace, cover UTC
   days, and are compared with the UTC days before them. London in winter opens a day
   with UTC, so there the end decides.

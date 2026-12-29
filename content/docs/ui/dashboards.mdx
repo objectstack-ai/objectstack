@@ -648,6 +648,10 @@ one on an object:
 A window whose start opens a day in both calendars, as in London in winter, is read
 on the one where its end closes a day too.
 
+A window of UTC days cut into days, weeks or longer in another zone can add up to
+less than its total: the first or last hours of the earlier window can fall in a
+bucket that the widget's own window does not have.
+
 With `previousYear`, a window of date words that starts partway through a day is
 compared with the same hours one year earlier, on a dataset and on an object.
 
