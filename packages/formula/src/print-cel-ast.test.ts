@@ -69,6 +69,12 @@ describe('printCelAst', () => {
     expect(printCelAst(value)).toBeNull();
   });
 
+  // A bytes literal of a stored tree. `\\x1f4` would read back as two bytes (#46951).
+  it.each([[500], [-1], [1.5], ['97'], [null]])('answers null for a stored byte of %s', (byte) => {
+    expect(printCelAst({ op: 'value', args: { 0: 97, 1: byte } })).toBeNull();
+    expect(printCelAst({ op: 'value', args: { 0: 97, 1: 255 } })).toBe('b"a\\xff"');
+  });
+
   it('refuses a printed source the platform parser cannot take back', () => {
     // The round-trip leg, exercised through the one input that reaches it: a
     // CEL AST is only accepted when `parseCelToAst` re-accepts what was

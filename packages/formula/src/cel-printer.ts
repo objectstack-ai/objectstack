@@ -161,7 +161,7 @@ function printLiteral(value: unknown): Printed {
     // An empty object is refused: a stored `5u` reads as `{}` too.
     const bytes = Object.entries(value);
     if (bytes.length > 0 && bytes.every(([key]) => /^\d+$/.test(key))) {
-      return primary(printBytes(bytes.map(([, byte]) => Number(byte))));
+      return primary(printBytes(bytes.map(([, byte]) => byte as number)));
     }
   }
   throw new Error(`No CEL literal for ${String(value)}`);
@@ -203,6 +203,8 @@ function printString(value: string): string {
 function printBytes(bytes: Iterable<number>): string {
   let text = '';
   for (const byte of bytes) {
+    // A stored tree can hold any number, or no number: two hex digits spell 0 to 255.
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255) throw new Error(`Not a byte: ${String(byte)}`);
     if (byte === 0x5c) text += '\\\\';
     else if (byte === 0x22) text += '\\"';
     else if (byte === 0x0a) text += '\\n';

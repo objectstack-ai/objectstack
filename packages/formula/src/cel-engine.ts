@@ -2384,20 +2384,21 @@ function wrapInDate(node: CelNode): CelNode {
  * {@link warnKeptText} says so. `authored` is the formula to name there: the
  * rewrites run one after another, and only the first reads the author's text.
  *
- * Accepted means that the text parses, bounds included, and type-checks, which
- * is what `compile` asks at publish. A fault that only a row raises is NOT asked:
- * the author's formula is then accepted, and answering a faulting row with
- * another formula's value is the defect this closes. For the same reason
- * {@link rewriteFaultedOperands}, which runs only after such a fault, prints
- * with `printCel`.
+ * Accepted is what `compile` asks at publish, see {@link isAcceptedCel}. A fault
+ * that only a row raises is NOT asked: the author's formula is then accepted, and
+ * answering a faulting row with another formula's value is the defect this closes.
+ * For the same reason {@link rewriteFaultedOperands}, which runs only after such a
+ * fault, prints with `printCel`.
  */
 function printRewrite(ast: unknown, authored: string): string {
   const printed = printCel(ast);
   const unbracketed = serialize(ast as Parameters<typeof serialize>[0]);
   // The same text needs no verdict, and the date-binding rewrite asks per row.
   if (printed === unbracketed || isAcceptedCel(printed)) return printed;
-  if (!isAcceptedCel(unbracketed)) return printed;
-  warnKeptText(authored, unbracketed);
+  // The null-branch rewrite prints the kept text again, and can drop more brackets.
+  const ran = rewriteNullableTernary(unbracketed, authored);
+  if (!isAcceptedCel(ran)) return printed;
+  warnKeptText(authored, ran);
   return unbracketed;
 }
 
@@ -2428,15 +2429,32 @@ function warnKeptText(authored: string, ran: string): void {
   );
 }
 
-/** True when `source` parses and type-checks in the environment `compile` uses. */
+/**
+ * True when `source`, its null branches relaxed ({@link relaxNullBranches}),
+ * parses within the bounds and type-checks in the environment `compile` uses.
+ *
+ * Relaxed, because the rewrites run one after another and that one runs last: a
+ * text another rewrite printed can still have a typed branch beside `null`, which
+ * the checker refuses whatever its brackets are.
+ *
+ * Remembered per text, oldest out first: the date-binding rewrite asks per row.
+ */
 function isAcceptedCel(source: string): boolean {
+  const known = acceptedCel.get(source);
+  if (known !== undefined) return known;
+  let accepted = false;
   try {
-    const checked = (canonicalParseEnv ??= buildEnv(() => new Date(0))).parse(source).check?.();
-    return checked?.valid !== false;
-  } catch {
-    return false;
-  }
+    const env = (canonicalParseEnv ??= buildEnv(() => new Date(0)));
+    const parsed = env.parse(source);
+    const last = relaxNullBranches(parsed.ast) ? env.parse(printCel(parsed.ast)) : parsed;
+    accepted = last.check?.()?.valid !== false;
+  } catch { /* It does not parse: refused. */ }
+  if (acceptedCel.size >= ACCEPTED_CEL_MAX) acceptedCel.delete(acceptedCel.keys().next().value as string);
+  acceptedCel.set(source, accepted);
+  return accepted;
 }
+const acceptedCel = new Map<string, boolean>();
+const ACCEPTED_CEL_MAX = 500;
 
 /**
  * #3183 — rewrite each `<field> ==/!= <temporal>()` (either operand order) so the
@@ -2730,6 +2748,13 @@ export function rewriteNullableTernary(source: string, authored = source): strin
     rememberNullableRewrite(source, source);
     return source;
   }
+  const out = relaxNullBranches(ast) ? printRewrite(ast, authored) : source;
+  rememberNullableRewrite(source, out);
+  return out;
+}
+
+/** The tree step of {@link rewriteNullableTernary}, in place; true when it wrapped a branch. */
+function relaxNullBranches(ast: unknown): boolean {
   let changed = false;
   const visit = (node: unknown): void => {
     if (!isCelNode(node)) return;
@@ -2748,9 +2773,7 @@ export function rewriteNullableTernary(source: string, authored = source): strin
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? printRewrite(ast, authored) : source;
-  rememberNullableRewrite(source, out);
-  return out;
+  return changed;
 }
 
 /** Bounded memo of source → null-guard-rewritten source (#3306). */

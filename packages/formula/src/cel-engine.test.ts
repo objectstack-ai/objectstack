@@ -1066,6 +1066,52 @@ describe('celEngine: a rewritten formula answers what its author wrote (#46951)'
   });
 });
 
+// #46951: the rewrites run one after another, and a text the first one printed was
+// judged while its branch still stood typed beside `null`: refused, although the
+// last rewrite makes it valid. The text without brackets ran instead, with a warning.
+describe('celEngine: a formula that needs two rewrites keeps its brackets (#46951)', () => {
+  const now = new Date('2026-06-20T10:00:00Z');
+  // A Duration as the engine holds one; `evaluate` hands out plain values only.
+  const threeQuarters = buildEnv(() => now).parse('duration("45m")')({});
+  const ctx = {
+    now,
+    record: {
+      d: '2026-06-20', due: '2026-06-20', list: [{ k: 1 }], none: null, x: threeQuarters,
+      start_at: new Date('2026-06-20T08:00:00Z'), end_at: new Date('2026-06-20T09:30:00Z'),
+    },
+    previous: { due: new Date('2026-06-20T00:00:00Z') },
+  };
+  const FORMULAS = [
+    ['now() + (record.end_at - record.start_at)', '2026-06-20T11:30:00.000Z'],
+    ['now() - (duration("3h") - record.x)', '2026-06-20T07:45:00.000Z'],
+  ] as const;
+  const WRAPS = [
+    ['a date condition', 'record.d == today() ? @ : null'],
+    ['a date condition the driver bound', 'record.due == previous.due ? @ : null'],
+    ['has() over an indexed receiver', 'has(record.list[0].k) ? @ : null'],
+    ['has() with null first', 'has(record.list[0].k) == false ? null : @'],
+    ['three rewrites', 'has(record.list[0].k) && record.d == today() ? @ : null'],
+    ['four rewrites', 'has(record.list[0].k) && record.d == today() && record.due == previous.due ? @ : null'],
+    ['two rewrites and no null branch', 'has(record.list[0].k) && record.d == today() ? @ : record.none'],
+  ] as const;
+
+  it.each(FORMULAS.flatMap(([formula, value]) => WRAPS.map(([label, wrap]) => [formula, label, wrap, value] as const)))(
+    '%s under %s', (formula, _label, wrap, value) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const plain = celEngine.evaluate(cel(formula), ctx);
+        expect(JSON.stringify(plain)).toContain(value);
+        const source = wrap.replace('@', () => formula);
+        expect(celEngine.compile(source).ok).toBe(true);
+        expect(celEngine.evaluate(cel(source), ctx)).toEqual(plain);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+});
+
 // #46951, for a time: two kinds of formula were accepted only because the old
 // printer dropped their brackets. They keep the text they ran as, whole.
 describe('celEngine: a formula accepted only without its brackets keeps its text (#46951)', () => {
