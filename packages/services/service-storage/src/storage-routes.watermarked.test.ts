@@ -207,7 +207,7 @@ describe('the watermarked copy of an Office file', () => {
         return { ok: true, bytes: MARKED, contentType: 'application/pdf', pageCount: 3 };
       },
     });
-    await d.seed({ name: 'Plan.docx', mime_type: DOCX });
+    await d.seed({ name: 'Plan.docx', mime_type: DOCX }, Buffer.from('PK\u0003\u0004 a pretend office document'));
     const answer = await d.settle();
     expect(answer.sent).toEqual(MARKED);
     expect(Buffer.from(read!).toString()).toBe(String(FAKE_PDF));
@@ -217,7 +217,7 @@ describe('the watermarked copy of an Office file', () => {
 
   it('says what the copy leaves out: pages at the converter\'s cap, and rows of a cut workbook', async () => {
     const d = await door({ converter: await converterWith(), maxPages: 3 });
-    await d.seed({ name: 'Plan.docx', mime_type: DOCX });
+    await d.seed({ name: 'Plan.docx', mime_type: DOCX }, Buffer.from('PK\u0003\u0004 a pretend office document'));
     const answer = await d.settle();
     expect(answer.headers['x-objectstack-incomplete-copy']).toBe('pages=3');
     expect(answer.headers['content-disposition']).toContain('Plan (watermarked, incomplete).pdf');

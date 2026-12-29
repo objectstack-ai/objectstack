@@ -2,16 +2,18 @@
 
 import { isCustomizationPackage } from './customization-package';
 import type { MetadataType } from './metadata-plugin.zod';
+import { isExtensibleIdentityObject } from '../system/constants/system-names';
 
 /**
  * # The organization customization package (ADR-0146 D3, as amended 2026-12-09)
  *
  * The deployment has ONE fixed package that holds the positions and the
- * permission sets an administrator creates in Setup, and the shared views and
- * the added fields of the platform's own objects, shown as 「组织定制」. The maintainer's rulings
+ * permission sets an administrator creates in Setup, the shared views and
+ * the added fields of the platform's own objects, and the translations of
+ * Users and Organizations, shown as 「组织定制」. The maintainer's rulings
  * fix that it exists, that it is a dedicated package taking the types listed in
  * {@link ORGANIZATION_CUSTOMIZATION_METADATA_TYPES} and no other (ruling
- * records 7541385016, choices A and B, and 8013899317), and its id (ruling record 7549422592); its namespace and its English
+ * records 7541385016, choices A and B, 8013899317 and 8170649865), and its id (ruling record 7549422592); its namespace and its English
  * name are the ADR's own choices (merge question 17). This module is the ONE
  * spelling of those constants, for the doors the ADR asks of the package:
  * its ensure door creates the package from them (merge question 20), its
@@ -19,7 +21,8 @@ import type { MetadataType } from './metadata-plugin.zod';
  * its manifest (merge question 21), and its type gate — at the save door, the
  * publish promotion, move-in, the local install of its export, an item
  * rollback and a commit revert — asks
- * {@link isOrganizationCustomizationMetadataType} (merge question 18). The
+ * {@link isOrganizationCustomizationMetadataType} (merge question 18), and of a
+ * translation {@link strayOrganizationTranslationKeys}. The
  * doors hold the package that carries this id AND declares
  * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} (`@objectstack/metadata-core`'s
  * `isOrganizationCustomizationManifest`): {@link isOrganizationCustomizationPackage}
@@ -59,10 +62,12 @@ export const ORGANIZATION_CUSTOMIZATION_NAMESPACE = 'org_customization';
 export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customization';
 
 /**
- * The metadata types the package takes: positions, permission sets, views and
- * object extensions, and no other type (ruling record 7541385016, choice A, and
+ * The metadata types the package takes: positions, permission sets, views,
+ * object extensions and translations, and no other type (ruling record 7541385016, choice A, and
  * merge question 18 for the first two; ruling record 8013899317 and ADR-0146
- * D3, "The interface stage", for a view and an extension). An extension is
+ * D3, "The interface stage", for a view and an extension; ruling record
+ * 8170649865 and the note of 2026-12-29 there for a translation, which names
+ * those same objects only: {@link strayOrganizationTranslationKeys}). An extension is
  * taken of the objects `EXTENSIBLE_IDENTITY_OBJECTS` lists
  * (`@objectstack/spec/system`), which the extension gate judges. No door judges
  * a view's object for this package: the dependency closure and the override
@@ -73,13 +78,13 @@ export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customizati
  * never by a client reading this constant.
  */
 export const ORGANIZATION_CUSTOMIZATION_METADATA_TYPES = Object.freeze(
-  ['position', 'permission', 'view', 'object_extension'] as const satisfies readonly MetadataType[],
+  ['position', 'permission', 'view', 'object_extension', 'translation'] as const satisfies readonly MetadataType[],
 );
 
 /**
  * The types whose create names the package ahead of the other writable ones
- * (ADR-0146 merge question 25). For a view or an extension it is listed in its
- * ordinary place: it is their home only when their object is the platform's.
+ * (ADR-0146 merge question 25). For a view, an extension or a translation it is
+ * listed in its ordinary place: it is their home only when their object is the platform's.
  */
 const NAMED_FIRST_TYPES: readonly MetadataType[] = Object.freeze(['position', 'permission']);
 
@@ -92,6 +97,36 @@ export function isOrganizationCustomizationPackage(id: unknown): boolean {
 export function isOrganizationCustomizationMetadataType(type: unknown): boolean {
   return typeof type === 'string'
     && (ORGANIZATION_CUSTOMIZATION_METADATA_TYPES as readonly string[]).includes(type);
+}
+
+/** The keys of a `translation` item beside its `objects` that translate nothing: what it is, and what it declares of itself. */
+const TRANSLATION_ITEM_OWN_KEYS: readonly string[] = Object.freeze(['locale', 'name', 'label', 'overrides']);
+
+/**
+ * [ADR-0146 D3, the note of 2026-12-29] The keys of the `translation` item
+ * `body` that the organization customization package does not take: every one
+ * but its own ({@link TRANSLATION_ITEM_OWN_KEYS}, and the `_` keys the platform
+ * stamps) and `objects.<object>` of the objects `EXTENSIBLE_IDENTITY_OBJECTS`
+ * lists. As paths (`apps`, `objects.crm_lead`), in the body's order; empty when
+ * the package takes it. The one judge of a translation's keys: the type gate's
+ * sentence is built on it, so every door that asks the gate with a body asks
+ * this. A body that is no object, or whose `objects` is none, is left to the
+ * type's own schema.
+ */
+export function strayOrganizationTranslationKeys(body: unknown): string[] {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return [];
+  const stray: string[] = [];
+  for (const [key, value] of Object.entries(body)) {
+    if (key === 'objects') {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+      for (const object of Object.keys(value)) {
+        if (!isExtensibleIdentityObject(object)) stray.push(`objects.${object}`);
+      }
+    } else if (!key.startsWith('_') && !TRANSLATION_ITEM_OWN_KEYS.includes(key)) {
+      stray.push(key);
+    }
+  }
+  return stray;
 }
 
 /**

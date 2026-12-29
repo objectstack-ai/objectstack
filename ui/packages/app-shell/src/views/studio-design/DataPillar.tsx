@@ -382,7 +382,8 @@ export function DataPillar({
   // arranged in its pair's extension: the 「字段布局」 tab is editable where
   // that extension is (not walled), and stays read-only where it is not.
   // objectstack#44452 — of what a pair takes, the organization customization
-  // package takes the extension alone: no layout, action or translation.
+  // package takes the extension and a translation of its objects
+  // (objectstack#46672): no layout and no action.
   const intoPair = extendsBase && customization.organization !== true;
   const layoutWritable = intoPair && extWritable;
   const shownDraft = React.useMemo(
@@ -1689,7 +1690,7 @@ export function DataPillar({
   // language, staged as that language's translation in the pair and written
   // by the same Save, after the extension.
   const fieldTranslations = useFieldDisplayTranslationBuffer({
-    active: !!current && intoPair && extWritable,
+    active: !!current && extWritable,
     label: current ? current.label || current.name : '',
     order: 2,
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),

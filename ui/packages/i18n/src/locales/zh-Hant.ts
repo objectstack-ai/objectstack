@@ -297,6 +297,8 @@ const zhHant = {
       loadFailed: '明細行載入失敗',
       saveFailed: '明細行儲存失敗',
       totalNotSaved: '明細已儲存，但合計未能更新',
+      noTotalSeveralCurrencies: '不儲存合計：明細的幣種不一致',
+      noTotalOtherCurrency: '不儲存合計：明細的幣種是 {{lines}}，合計的幣種是 {{total}}',
       untouchedNotSaved: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_one: '{{count}} 行空白明細未儲存',
       untouchedNotSaved_other: '{{count}} 行空白明細未儲存',

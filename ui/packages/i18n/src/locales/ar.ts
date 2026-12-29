@@ -299,6 +299,8 @@ const ar = {
       loadFailed: "تعذّر تحميل البنود",
       saveFailed: "تعذّر حفظ البنود",
       totalNotSaved: "تم حفظ البنود، لكن تعذّر تحديث الإجمالي",
+      noTotalSeveralCurrencies: "لا يُحفظ إجمالي: البنود بعملات مختلفة",
+      noTotalOtherCurrency: "لا يُحفظ إجمالي: البنود بعملة {{lines}} والإجمالي بعملة {{total}}",
       untouchedNotSaved: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_zero: "لم يُحفظ {{count}} سطر فارغ",
       untouchedNotSaved_one: "لم يُحفظ {{count}} سطر فارغ",

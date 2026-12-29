@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { lockWaitLimit } from '@objectstack/core';
+import { markCalledByOther } from './action-crash-mark.js';
 import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
 import type { ScriptOrigin } from './script-runner.js';
 import { markStoredWriteRefusal } from './stored-write-mark.js';
@@ -19,12 +20,15 @@ const PERSON_SENTENCE = 'Somebody else is working on the same records. Nothing w
 const lost = () => Object.assign(new Error(DRIVER_SENTENCE), { code: 'LOCK_CONFLICT', status: 409 });
 const forever = () => new Promise<never>(() => {});
 
-const run = (source: string, api: unknown, over: { kind?: ScriptOrigin['kind']; wallCeilingMs?: number; timeoutMs?: number; seams?: object } = {}) =>
-  new QuickJSScriptRunner({ wallCeilingMs: over.wallCeilingMs ?? 20_000 }).runScript(
+const run = (source: string, api: unknown, over: { kind?: ScriptOrigin['kind']; wallCeilingMs?: number; timeoutMs?: number; seams?: object; calledByOther?: boolean } = {}) => {
+  const ctx = { input: undefined, api, ...over.seams };
+  if (over.calledByOther) markCalledByOther(ctx);
+  return new QuickJSScriptRunner({ wallCeilingMs: over.wallCeilingMs ?? 20_000 }).runScript(
     { language: 'js', source, capabilities: ['api.read', 'api.write', 'api.transaction', 'activity.append'] as never, timeoutMs: over.timeoutMs ?? 5_000 },
-    { input: undefined, api, ...over.seams } as never,
+    ctx as never,
     { origin: { kind: over.kind ?? 'action', name: 'post', object: 'stock' } as ScriptOrigin },
   );
+};
 const refusalOf = async (outcome: Promise<unknown>): Promise<SandboxError> => {
   const error = await outcome.then(() => undefined, (e: unknown) => e);
   expect(error).toBeInstanceOf(SandboxError);
@@ -107,6 +111,12 @@ describe('the sentence of an action that lost a lock', () => {
     ['an entry on a timeline', `await ctx.activity.append({}); ${LOSE}`, {}, { activity: { append: async () => ({}) } }],
   ])('does not say so after %s', async (_, source, over, seams) => {
     const error = await refusalOf(run(source, makeApi(over).api, { seams }));
+    expect({ code: error.code, status: error.status }).toEqual({ code: 'LOCK_CONFLICT', status: 409 });
+    expect(error.innerMessage).toContain(DRIVER_SENTENCE);
+  });
+
+  it('does not say so for an action that a handler or a hook runs, which may have written before', async () => {
+    const error = await refusalOf(run(LOSE, makeApi().api, { calledByOther: true }));
     expect({ code: error.code, status: error.status }).toEqual({ code: 'LOCK_CONFLICT', status: 409 });
     expect(error.innerMessage).toContain(DRIVER_SENTENCE);
   });

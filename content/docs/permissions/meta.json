@@ -2,6 +2,7 @@
   "title": "Permissions & Identity",
   "pages": [
     "administrator-guide",
+    "group-of-companies",
     "adjusting-installed-apps",
     "locked-items",
     "authentication",

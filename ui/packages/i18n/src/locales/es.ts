@@ -292,6 +292,8 @@ const es = {
       loadFailed: "No se pudieron cargar las líneas de detalle",
       saveFailed: "No se pudieron guardar las líneas de detalle",
       totalNotSaved: "Las líneas de detalle se guardaron, pero no se pudo actualizar el total",
+      noTotalSeveralCurrencies: "No se guarda ningún total: las líneas de detalle están en varias monedas",
+      noTotalOtherCurrency: "No se guarda ningún total: las líneas de detalle están en {{lines}} y el total en {{total}}",
       untouchedNotSaved: "{{count}} línea vacía no se guardó",
       untouchedNotSaved_one: "{{count}} línea vacía no se guardó",
       untouchedNotSaved_many: "{{count}} de líneas vacías no se guardaron",
