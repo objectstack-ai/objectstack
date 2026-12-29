@@ -150,9 +150,11 @@ describe('[#46717] list_actions with no arguments: one short row per action', ()
   });
 
   it('a full stop is a sentence\'s end only before a capital and after no abbreviation; a CJK one always is', async () => {
-    const rest = sentence(299);
-    expect(await shortTexts(`Locks it, e.g. Meyer's. then waits. ${rest}`)).toEqual([`Locks it, e.g. Meyer's. then waits.${CUT_MARK}`]);
-    expect(await shortTexts(`Locks it at 3.5 V. ending it, i.e. Off. ${rest}`)).toEqual([`Locks it at 3.5 V. ending it, i.e. Off.${CUT_MARK}`]);
+    // Only the first sentence ends within the limit; the stop inside the second is none.
+    const long = sentence(300);
+    for (const inside of ['At 3.5 V. and more it stops', "It takes a name, e.g. Meyer's", 'It wants one, i.e. Any']) {
+      expect(await shortTexts(`Locks it. ${inside} ${long}`), inside).toEqual([`Locks it.${CUT_MARK}`]);
+    }
     const cjk = '字'.repeat(150);
     expect(await shortTexts(`${cjk}。${cjk}`, `${cjk}。${cjk}。`, `${cjk}${cjk}。`)).toEqual([`${cjk}。${CUT_MARK}`, `${cjk}。${CUT_MARK}`, `${cjk}${cjk}。`]);
   });
