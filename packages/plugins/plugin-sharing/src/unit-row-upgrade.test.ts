@@ -6,6 +6,7 @@
  * server of this one that stores rows of people: that is all it knows of a unit.
  */
 
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   declaredRuleVersion, prepareDeclaredRuleBackfill, recordDeclaredRuleVersion, recordedDeclaredRuleVersions, runDeclaredRuleBackfill,
@@ -271,6 +272,36 @@ for (const database of DATABASES.filter(({ url }) => url)) {
         expect(await kinds(DECLARED)).toEqual({});
         await upkeepOn(later).run();
         expect(await kinds(DECLARED)).toEqual({ business_unit: 3 });
+      });
+
+      const DAY = '2026-12-31';
+      it.each([
+        { names: 'an id', criteria: { id: { $ne: 'none' } }, readings: '' },
+        { names: 'a day', criteria: { stage: { $gt: DAY } }, readings: '' },
+        { names: 'an id and a day', criteria: { id: { $ne: 'none' }, stage: { $gt: DAY } }, readings: '' },
+        { names: 'an id and a day, read as this release reads the day', criteria: { id: { $ne: 'none' }, stage: { $gt: DAY } }, readings: '"day":"organization",' },
+      ])('a declared rule that names $names is run after its start, by the version that release records', async ({ criteria, readings }) => {
+        for (const [recipientId, left] of [[UNIT, { user: 3 * PEOPLE }], ['bu_empty', {}]] as const) {
+          const rule = declaredRule({ recipientId, criteria });
+          await before({ declared: [rule] });
+          await t.unit(0, 'bu_empty');
+          await t.deals(3);
+          const later = await boot({ unitRows: true });
+          await startDeclared(later);
+          await startDeclared(t.one);
+          expect(await kinds(DECLARED)).toEqual(left);
+          // Written out, and not asked of this release.
+          await recordDeclaredRuleVersion(t.one.ql as never, DECLARED, createHash('sha256').update(
+            `{"accessLevel":"read","active":true,"criteria":${JSON.stringify(criteria)},${readings}"object":"${DEAL}",`
+              + `"recipientId":"${recipientId}","recipientType":"business_unit"}`,
+          ).digest('hex'));
+          const upkeep = upkeepOn(later);
+          expect(await upkeep.run()).toEqual({ ...NOTHING, passed: [DECLARED] });
+          expect(await kinds(DECLARED)).toEqual({ business_unit: 3 });
+          expect(await version()).toBe(declaredRuleVersion(rule, true));
+          expect(await upkeep.run()).toEqual(NOTHING);
+          if (recipientId === UNIT) await t.close();
+        }
       });
 
       it('a declared rule another release of the app changed is left to that release', async () => {

@@ -70,7 +70,7 @@
 
 import type { IDataDriver, IDataEngine, IJobService, JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
 import {
-  declaredRuleVersion, recordDeclaredRuleVersion, recordedDeclaredRuleVersions, versionToRecord,
+  declaredRuleVersion, personRowVersions, recordDeclaredRuleVersion, recordedDeclaredRuleVersions, versionToRecord,
 } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
@@ -269,7 +269,8 @@ export class UnitRowUpkeep {
     if (pass?.owed && pass.begun) return false;
     if (namesUnitOnRecord(rule) && pass?.version !== this.deps.rules.unitPassVersion(rule)) return true;
     const declared = standing.declared.get(rule.id);
-    if (declared && isDeclaredSharingRule(rule) && standing.versions.get(rule.id) === declaredRuleVersion(declared)) return true;
+    const version = standing.versions.get(rule.id);
+    if (declared && version !== undefined && isDeclaredSharingRule(rule) && personRowVersions(declared).has(version)) return true;
     return standing.held.get(rule.id)?.people === true;
   }
 
@@ -317,7 +318,7 @@ export class UnitRowUpkeep {
     const version = versions.get(name);
     if (version === undefined) return false;
     const rule = declared.get(name);
-    return !rule || (version !== declaredRuleVersion(rule) && version !== declaredRuleVersion(rule, true));
+    return !rule || (!personRowVersions(rule).has(version) && version !== declaredRuleVersion(rule, true));
   }
 
   /**

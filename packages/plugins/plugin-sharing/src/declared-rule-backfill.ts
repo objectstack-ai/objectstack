@@ -163,6 +163,24 @@ const namesRecordsById = (criteria: unknown): boolean =>
  * the rule and builds its own grants, and so does this one the other way round.
  */
 export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
+  return versionHash(rule, {
+    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
+    ...(!unitRows && namesRecordsById(rule.criteria) ? { id: ID_READING } : {}),
+    ...(unitRows ? { rows: 'unit' } : {}),
+  });
+}
+
+/**
+ * Every version recorded for `rule` where its grants name people: the one of this
+ * release, of one from before {@link ID_READING}, and of one from before
+ * {@link DAY_READING} as well.
+ */
+export function personRowVersions(rule: DeclaredSharingRule): ReadonlySet<string> {
+  const day: Record<string, string> = criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {};
+  return new Set([declaredRuleVersion(rule), versionHash(rule, day), versionHash(rule, {})]);
+}
+
+function versionHash(rule: DeclaredSharingRule, readings: Record<string, string>): string {
   return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
@@ -172,9 +190,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false)
     ...(rule.expandAs ? { expandAs: rule.expandAs } : {}),
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
-    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
-    ...(!unitRows && namesRecordsById(rule.criteria) ? { id: ID_READING } : {}),
-    ...(unitRows ? { rows: 'unit' } : {}),
+    ...readings,
     ...(rule.withinRecordCompany ? { withinRecordCompany: true } : {}),
   });
 }

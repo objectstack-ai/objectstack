@@ -35,7 +35,7 @@ const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 
 interface Booted { kernel: ObjectKernel; ql: ObjectQL; sharing: SharingServicePlugin }
 
-async function boot(file: string, condition?: string): Promise<Booted> {
+async function boot(file: string, condition?: string, sharedWith = { type: 'user', value: READER }): Promise<Booted> {
   const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
   await kernel.use({
     name: 'test.named.driver', type: 'standard', version: '1.0.0',
@@ -62,7 +62,7 @@ async function boot(file: string, condition?: string): Promise<Booted> {
         }],
         sharingRules: condition === undefined ? [] : [{
           name: DECLARED, label: 'Named task', object: TASK, type: 'criteria', condition,
-          sharedWith: { type: 'user', value: READER }, accessLevel: 'read',
+          sharedWith, accessLevel: 'read',
         }],
       });
     },
@@ -162,14 +162,14 @@ describe('a start leaves a rule the grants its criteria name', () => {
     expect(await recordsOf(ql, rule)).toEqual(['named', 'other']);
   };
 
-  it('for a declared rule whose pass an earlier release has completed, and once', async () => {
+  it.each(RECIPIENTS)('for a declared rule for $kind whose pass an earlier release has completed, and once', async ({ recipient_type, recipient_id }) => {
     const file = databaseFile();
     const condition = "record.id == 'named'";
     const earlier = createHash('sha256').update(
-      `{"accessLevel":"read","active":true,"criteria":{"id":"named"},"object":"${TASK}","recipientId":"${READER}","recipientType":"user"}`,
+      `{"accessLevel":"read","active":true,"criteria":{"id":"named"},"object":"${TASK}","recipientId":"${recipient_id}","recipientType":"${recipient_type}"}`,
     ).digest('hex');
     const during = async (body: (booted: Booted) => Promise<void>) => {
-      const booted = await boot(file, condition);
+      const booted = await boot(file, condition, { type: recipient_type, value: recipient_id });
       try {
         await body(booted);
       } finally {
