@@ -230,7 +230,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "Recall",
-        description: "Recall this request? Approvers can no longer act on it and the record is unlocked.",
+        description: "Recall this request? Approvers can no longer act on it and the record is unlocked. The record may go back to the values it had before the request.",
         successMessage: "Recalled \"{{ result.request.record_title }}\"",
         params: {
           comment: {
