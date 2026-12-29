@@ -1,0 +1,131 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #46822, the doors around the rounding of a stored computed amount: a writer
+ * who may not read the parent that says the currency, what a write reads, the
+ * validate preview, and the fill a published change of the currency owes.
+ */
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ObjectQL } from './engine.js';
+import { captureStoredExpressions } from './stored-expression-backfill.js';
+
+const INVOICE = { name: 'sd_invoice', fields: { title: { type: 'text' }, code: { type: 'text', valueDomain: 'iso_4217_currency' } } };
+const LINE = {
+  name: 'sd_line',
+  fields: {
+    title: { type: 'text' },
+    invoice: { type: 'master_detail', reference: 'sd_invoice' },
+    qty: { type: 'number' },
+    // Declared before the amount it reads.
+    twice: { type: 'number', expression: 'record.amount * 2.0' },
+    amount: { type: 'currency', expression: 'record.qty * 1.05', currencyConfig: { currencyMode: 'record', currencyField: 'invoice.code' } },
+  },
+};
+const PLAIN = {
+  name: 'sd_plain',
+  fields: { raw: { type: 'number' }, amount: { type: 'currency', expression: 'record.raw * 1.0' } },
+};
+
+function boot() {
+  const stores = new Map<string, Map<string, any>>();
+  const storeFor = (o: string) => stores.get(o) ?? stores.set(o, new Map()).get(o)!;
+  const matches = (row: any, where: any): boolean => Object.entries(where ?? {}).every(([k, v]: [string, any]) => {
+    if (k === '$and') return v.every((w: any) => matches(row, w));
+    if (v !== null && typeof v === 'object' && '$in' in v) return v.$in.includes(row[k]);
+    return row[k] === (v !== null && typeof v === 'object' && '$eq' in v ? v.$eq : v);
+  });
+  let n = 0;
+  const driver: any = {
+    name: 'memory', version: '0.0.0', supports: {},
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
+    async find(o: string, ast: any) { return [...storeFor(o).values()].filter((r) => matches(r, ast?.where)).slice(0, ast?.limit).map((r) => ({ ...r })); },
+    async findOne(o: string, ast: any) { return (await driver.find(o, ast))[0] ?? null; },
+    async create(o: string, data: any) { const row = { ...data, id: data.id ?? `r${n += 1}` }; storeFor(o).set(row.id, row); return row; },
+    async update(o: string, id: string, data: any) { const row = { ...storeFor(o).get(id), ...data, id }; storeFor(o).set(id, row); return row; },
+    async bulkCreate(o: string, rows: any[]) { return Promise.all(rows.map((r) => driver.create(o, r))); },
+    async updateMany() { return 0; }, async delete() { return true; }, async deleteMany() { return 0; }, async count() { return 0; },
+    async bulkUpdate() { return []; }, async bulkDelete() {},
+    async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; }, async commit() {}, async rollback() {},
+  };
+  const engine = new ObjectQL();
+  engine.registerDriver(driver, true);
+  return { engine, storeFor };
+}
+
+const SYSTEM = { context: { isSystem: true } } as const;
+/** A writer whose read of the invoices returns none. */
+const BOB = { context: { userId: 'bob' } } as const;
+
+describe('a stored computed amount and what a write may read (#46822)', () => {
+  let t: ReturnType<typeof boot>;
+  let settingsReads = 0;
+  beforeEach(async () => {
+    t = boot();
+    await t.engine.init();
+    for (const object of [INVOICE, LINE, PLAIN]) t.engine.registry.registerObject(object as any);
+    settingsReads = 0;
+    t.engine.setHomeLocalizationResolver(async () => { settingsReads += 1; return { currency: 'USD' }; });
+    t.engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      if (ctx.object === 'sd_invoice' && ['find', 'findOne'].includes(ctx.operation) && ctx.context?.isSystem !== true) {
+        const none = { id: 'none' };
+        ctx.ast = { ...(ctx.ast ?? { object: ctx.object }), where: ctx.ast?.where ? { $and: [ctx.ast.where, none] } : none };
+      }
+      await next();
+    });
+    t.storeFor('sd_invoice').set('i1', { id: 'i1', title: 'one', code: 'USD' });
+    await t.engine.insert('sd_line', { id: 'l1', title: 'a', invoice: 'i1', qty: 1.05 }, SYSTEM as any);
+  });
+  const stored = () => { const { title, amount, twice, qty } = t.storeFor('sd_line').get('l1'); return { title, amount, twice, qty }; };
+
+  it('an edit of another field by a writer who may not read the parent leaves the amount, and what reads it, as stored', async () => {
+    expect(stored()).toEqual({ title: 'a', amount: 1.1, twice: 2.2, qty: 1.05 });
+    await t.engine.update('sd_line', { id: 'l1', title: 'b' }, BOB as any);
+    expect(stored()).toEqual({ title: 'b', amount: 1.1, twice: 2.2, qty: 1.05 });
+  });
+
+  it('that writer\'s edit of an input is refused on the parent, as before, and stores nothing', async () => {
+    const err: any = await t.engine.update('sd_line', { id: 'l1', qty: 3.05 }, BOB as any).then(() => null, (e) => e);
+    expect(err?.fields?.map((f: any) => [f.field, f.code])).toEqual([['invoice', 'reference_not_found']]);
+    expect(stored()).toEqual({ title: 'a', amount: 1.1, twice: 2.2, qty: 1.05 });
+  });
+
+  it('one write reads the organization\'s currency once, for the passes before and after the hooks together', async () => {
+    const row = await t.engine.insert('sd_plain', { raw: 1.005 }, SYSTEM as any);
+    expect([row.amount, settingsReads]).toEqual([1.01, 1]);
+    await t.engine.update('sd_plain', { id: row.id, raw: 2.005 }, SYSTEM as any);
+    expect([t.storeFor('sd_plain').get(row.id).amount, settingsReads]).toEqual([2.01, 2]);
+  });
+
+  it('a code a hook writes on the parent before the row lands is the one the amount is rounded to', async () => {
+    t.engine.registerHook('beforeInsert', async () => { t.storeFor('sd_invoice').get('i2').code = 'JPY'; }, { object: 'sd_line' } as any);
+    t.storeFor('sd_invoice').set('i2', { id: 'i2', code: 'KWD' });
+    const row = await t.engine.insert('sd_line', { title: 'c', invoice: 'i2', qty: 2.345 }, SYSTEM as any);
+    expect(row.amount).toBe(2);
+  });
+
+  it('the validate preview judges the rounded amount', async () => {
+    t.engine.registry.registerObject({
+      ...PLAIN, name: 'sd_ruled',
+      validations: [{ name: 'cap', type: 'script', severity: 'error', message: 'over the cap', condition: 'record.amount > 1.1' }],
+    } as any);
+    const preview = async (raw: number) => ((await t.engine.validate('sd_ruled', { raw }, { mode: 'insert', ...SYSTEM } as any)) as any).results[0].valid;
+    expect([await preview(1.1025), await preview(1.106)]).toEqual([true, false]);
+  });
+
+  it('a published change of the currency fills the stored rows', async () => {
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} } as never;
+    const { id } = await t.engine.insert('sd_plain', { raw: 1.2345 }, SYSTEM as any);
+    const publish = async (currencyConfig: object) => {
+      const capture = captureStoredExpressions(t.engine as never, quiet, 'sd_plain');
+      t.engine.registry.registerObject({ ...PLAIN, fields: { ...PLAIN.fields, amount: { ...PLAIN.fields.amount, currencyConfig } } } as any);
+      const report = await capture.fillChanged();
+      return [report?.fields.map((f) => f.field), t.storeFor('sd_plain').get(id).amount];
+    };
+    expect(t.storeFor('sd_plain').get(id).amount).toBe(1.23);
+    expect(await publish({ currencyMode: 'fixed', defaultCurrency: 'KWD' })).toEqual([['amount'], 1.235]);
+    expect(await publish({ currencyMode: 'fixed', defaultCurrency: 'JPY' })).toEqual([['amount'], 1]);
+    // The same currency declared again fills nothing.
+    expect(await publish({ currencyMode: 'fixed', defaultCurrency: 'JPY' })).toEqual([undefined, 1]);
+  });
+});

@@ -66,6 +66,34 @@ const APP = {
         btc: { type: 'currency', label: 'Bitcoin', expression: 'record.raw * 1.0', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'BTC' } },
       },
     },
+    {
+      // A header amount computed from a roll-up, which a rule of its lines reads.
+      name: 'tinvoice', label: 'Taxed invoice', sharingModel: 'public_read_write',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        net: { type: 'summary', label: 'Net', summaryOperations: { object: 'tline', field: 'amount', function: 'sum', relationshipField: 'invoice' } },
+        tax: { type: 'currency', label: 'Tax', expression: 'record.net * 0.0825', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } },
+      },
+    },
+    {
+      name: 'tline', label: 'Taxed line', sharingModel: 'controlled_by_parent',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        invoice: { type: 'master_detail', label: 'Invoice', reference: 'tinvoice', required: true },
+        amount: { type: 'number', label: 'Amount' },
+        capped: { type: 'boolean', label: 'Capped' },
+      },
+      validations: [{ name: 'tax_cap', type: 'script', severity: 'error', message: 'tax over the cap', condition: 'record.capped == true && record.invoice.tax > 0.08' }],
+    },
+    {
+      // A code that is itself computed, declared after the amount it decides.
+      name: 'cderived', label: 'Derived code', sharingModel: 'public_read_write',
+      fields: {
+        region: { type: 'text', label: 'Region' },
+        amount: { type: 'currency', label: 'Amount', expression: '1.0 * 1.2345', currencyConfig: { currencyMode: 'record', currencyField: 'code' } },
+        code: { type: 'text', label: 'Code', valueDomain: 'iso_4217_currency', expression: "record.region == 'jp' ? 'JPY' : 'KWD'" },
+      },
+    },
   ],
 } as never;
 
@@ -186,6 +214,53 @@ describe('a stored computed amount keeps the decimals of its currency (#46822)',
     await call('POST', '/data/cmodes/createMany', [1, 2].map(() => ({ name: 'many', code: 'USD', raw: 1 })));
     await engine.update('cmodes', { raw: 1.1025 }, { where: { name: 'many' }, multi: true, context: { isSystem: true } } as never);
     expect(inFile('SELECT own, org, yen, btc FROM cmodes WHERE name = ?', 'many')).toEqual([1, 2].map(() => ({ own: 1.1, org: 1.1, yen: 1, btc: 1.1025 })));
+  });
+
+  it('an update by condition that changes the code alone stores one amount for every row, or is refused', async () => {
+    const byName = (name: string) => ({ where: { name }, multi: true, context: { isSystem: true } }) as never;
+    await call('POST', '/data/cmodes/createMany', [1.5, 1.5].map((raw) => ({ name: 'same', code: 'USD', raw })));
+    await engine.update('cmodes', { code: 'JPY' }, byName('same'));
+    expect(inFile('SELECT code, own FROM cmodes WHERE name = ?', 'same')).toEqual([1, 2].map(() => ({ code: 'JPY', own: 2 })));
+    // Rows of different amounts go through while no stored amount changes: another code with the same decimals…
+    await call('POST', '/data/cmodes/createMany', [1.5, 2.25].map((raw) => ({ name: 'euro', code: 'USD', raw })));
+    await engine.update('cmodes', { code: 'EUR' }, byName('euro'));
+    expect(inFile('SELECT code, own FROM cmodes WHERE name = ? ORDER BY raw', 'euro')).toEqual([{ code: 'EUR', own: 1.5 }, { code: 'EUR', own: 2.25 }]);
+    // …and lines moved to another invoice of the same currency.
+    const [from, to] = [await invoiceIn('USD'), await invoiceIn('USD')];
+    await call('POST', '/data/cline/createMany', [line(from, 1), line(from, 2, { qty: 2.05 })]);
+    await engine.update('cline', { invoice: to }, { where: { invoice: from }, multi: true, context: { isSystem: true } } as never);
+    expect([amounts(from), amounts(to)]).toEqual([[], [1.1, 2.15]]);
+    // Two amounts cannot be one statement: refused as for any other input, and nothing is written.
+    const { records } = await call('POST', '/data/cmodes/createMany', [1.5, 2.5].map((raw) => ({ name: 'differ', code: 'USD', raw })));
+    await expect(engine.update('cmodes', { code: 'JPY' }, byName('differ'))).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED', fields: expect.arrayContaining([expect.objectContaining({ field: 'own', code: 'invalid_value', message: expect.stringContaining('by id') })]),
+    });
+    expect(inFile('SELECT code, own FROM cmodes WHERE name = ? ORDER BY raw', 'differ')).toEqual([{ code: 'USD', own: 1.5 }, { code: 'USD', own: 2.5 }]);
+    // The remedy the refusal names.
+    for (const { id } of records) await call('PATCH', `/data/cmodes/${id}`, { code: 'JPY' });
+    expect(inFile('SELECT own FROM cmodes WHERE name = ? ORDER BY raw', 'differ')).toEqual([{ own: 2 }, { own: 3 }]);
+  });
+
+  it('a rule that reads a header amount judges a batch as it judges the lines one by one', async () => {
+    const lineOf = (invoice: string, capped: boolean) => ({ name: 'x', invoice, amount: 1, capped });
+    const taxed = async () => (await call('POST', '/data/tinvoice', { name: 't' })).record.id as string;
+    // One line of 1.00: the header stores a tax of 0.08, not 0.0825, so the next line is admitted.
+    const single = await taxed();
+    await call('POST', '/data/tline', lineOf(single, false));
+    await call('POST', '/data/tline', lineOf(single, true));
+    const batch = await taxed();
+    const made = await call('POST', '/data/tline/createMany', [lineOf(batch, false), lineOf(batch, true)]);
+    expect(made.records).toHaveLength(2);
+    for (const id of [single, batch]) expect(inFile('SELECT tax FROM tinvoice WHERE id = ?', id)).toEqual([{ tax: 0.17 }]);
+    // The control: the rule does refuse a line once the stored tax is over the cap.
+    await expect(call('POST', '/data/tline', lineOf(batch, true))).rejects.toThrow(/tax over the cap/);
+  });
+
+  it('a code that is itself computed is computed before the amount it decides', async () => {
+    const { record } = await call('POST', '/data/cderived', { region: 'jp' });
+    expect([record.code, record.amount]).toEqual(['JPY', 1]);
+    const { record: moved } = await call('PATCH', `/data/cderived/${record.id}`, { region: 'kw' });
+    expect([moved.code, moved.amount]).toEqual(['KWD', 1.235]);
   });
 
   it('a row stored before keeps its long amount until it is saved again, or the repair is run', async () => {

@@ -40,7 +40,7 @@ import { SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES } from './search-filter
 import { ExpressionEngine, analyzeRelationshipTraversals, formulaReadOrder, isUnparseableDate } from '@objectstack/formula';
 import type { EvalError, EvalOptionLabels, EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels, planCallsOptionLabel } from './formula-option-labels.js';
-import { roundToCurrency, storedCurrencyInputOf, storedCurrencySourceOf, type CurrencyDigits, type StoredCurrencySource } from './stored-currency-rounding.js';
+import { computeRounded, storedCurrencyInputOf, storedCurrencySourceOf, type AmountRounding, type CurrencyDigits, type StoredCurrencySource } from './stored-currency-rounding.js';
 import { planWorkCalendarNeeds, type FormulaWorkCalendars } from './formula-work-calendars.js';
 import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, isAggregatedViewContainer, isViewContainerShaped } from '@objectstack/spec';
 import type { Expression } from '@objectstack/spec';
@@ -3152,8 +3152,8 @@ function applyFormulaPlan(
    * evaluation), where such a formula then reads `null` and says why.
    */
   workCalendars?: FormulaWorkCalendars,
-  /** [#46822] The decimal places a stored amount is rounded to; absent on a read, which rounds no amount. */
-  currencyDigits?: CurrencyDigits,
+  /** [#46822] What a stored amount holds; absent on a read, which rounds no amount. */
+  rounding?: AmountRounding,
 ): void {
   if (!plan.length) return;
   const now = new Date();
@@ -3199,7 +3199,7 @@ function applyFormulaPlan(
         ? { ok: false as const, error: { kind: 'runtime' as const, message: UNPARSEABLE_DATE_FAULT } }
         : evaluated;
       if (r.ok) {
-        rec[fp.name] = roundToCurrency(roundFormulaValue(r.value, fp.scale), currencyDigits?.(fp, rec));
+        rec[fp.name] = fp.currency && rounding ? rounding(fp, rec, r.value) : roundFormulaValue(r.value, fp.scale);
         continue;
       }
       // [#22019] The answer stays `null` — a formula that cannot be computed
@@ -3451,7 +3451,7 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
 function inReadOrder(plan: FormulaPlanEntry[]): FormulaPlanEntry[] {
   const byName = new Map(plan.map((entry) => [entry.name, entry] as const));
   const reads = new Map(plan.map((entry) => [
-    entry.name, [...(storedExpressionReads(entry) ?? [])].filter((name) => name !== entry.name && byName.has(name)),
+    entry.name, [...(storedExpressionInputs(entry) ?? [])].filter((name) => name !== entry.name && byName.has(name)),
   ] as const));
   if ([...reads.values()].every((names) => names.length === 0)) return plan;
   let { order, cycles } = formulaReadOrder(reads);
@@ -3478,16 +3478,16 @@ const STORED_EXPRESSION_READS_CACHE_CAP = 512;
 /**
  * The names of the record's fields one plan entry's value depends on, or `null`
  * when the platform's member reader cannot say: the ones its expression reads
- * and [#46822] the one that says which currency an amount is rounded to.
+ * ({@link storedExpressionReads}) and [#46822] the one that says which currency an amount is rounded to.
  */
-function storedExpressionReads(entry: FormulaPlanEntry): ReadonlySet<string> | null {
-  const reads = expressionReads(entry);
+function storedExpressionInputs(entry: FormulaPlanEntry): ReadonlySet<string> | null {
+  const reads = storedExpressionReads(entry);
   const code = storedCurrencyInputOf(entry.currency);
   return reads === null || code === undefined ? reads : new Set([...reads, code]);
 }
 
 /** The `record.<field>` names an entry's expression reads, or `null` when the platform's member reader cannot say. */
-function expressionReads(entry: FormulaPlanEntry): ReadonlySet<string> | null {
+function storedExpressionReads(entry: FormulaPlanEntry): ReadonlySet<string> | null {
   const expr = entry.expression as { dialect?: string; source?: unknown } | undefined;
   if (!expr || (expr.dialect !== undefined && expr.dialect !== 'cel') || typeof expr.source !== 'string') return null;
   const hit = storedExpressionReadsCache.get(expr.source);
@@ -3519,7 +3519,7 @@ function storedExpressionsReading(plan: FormulaPlanEntry[], fields: ReadonlySet<
     grew = false;
     for (const entry of plan) {
       if (readers.has(entry)) continue;
-      const reads = storedExpressionReads(entry);
+      const reads = storedExpressionInputs(entry);
       if (reads !== null && ![...reads].some((name) => moved.has(name))) continue;
       readers.add(entry);
       moved.add(entry.name);
@@ -3590,20 +3590,24 @@ interface StoredExpressionServing {
  *
  * An expression that does not evaluate computes `null`, the formula read
  * path's answer, with the fault reported once through `onFault`.
+ *
+ * [#46822] `stored[k]` is the stored row an update by id lays `images[k]` over
+ * ({@link computeRounded}).
  */
 async function computeStoredExpressions(
   plan: FormulaPlanEntry[],
   images: ReadonlyArray<Record<string, unknown>>,
   execCtx: ExecutionContext | undefined,
   serving: StoredExpressionServing,
+  stored?: ReadonlyArray<Record<string, unknown> | null | undefined>,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
   const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
-  applyFormulaPlan(
-    plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
-    await serving.relatedFor?.(plan, scratch, images), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
-    await serving.currencyDigitsFor(plan, scratch),
-  );
+  const labels = serving.optionLabelsFor?.(plan);
+  await computeRounded(plan, scratch, stored, await serving.currencyDigitsFor(plan, scratch), async (rows, rounding, again) => applyFormulaPlan(
+    plan, rows, execCtx, await serving.permissionsFor(plan, rows), again ? undefined : serving.onFault,
+    await serving.relatedFor?.(plan, rows, images), labels, await serving.workCalendarsFor?.(plan, rows), rounding,
+  ));
   return scratch.map((row) => {
     const values: Record<string, unknown> = {};
     for (const entry of plan) values[entry.name] = row[entry.name];

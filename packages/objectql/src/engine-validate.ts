@@ -288,7 +288,7 @@ async function computePreviewedExpressions(
     const computed = await computeStoredExpressions(part, at.map(image), context, {
       ...serving, onFault,
       relatedFor: async (plan, records) => host.resolveFormulaRelated(schema, plan, await namedReferences.over(plan, records, (k) => writes[k]), context),
-    });
+    }, mode === 'update' ? at.map((i) => storedRows[i]) : undefined);
     at.forEach((i, k) => {
       if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
       else Object.assign(rows[i]!, computed[k]);

@@ -2996,9 +2996,11 @@ export const FieldSchema = lazySchema(() => {
    * the column up and a client-sent value never stands: on every insert and every update by id (the
    * stored row merged with the patch), and on a predicate update only when the patch moves one of the
    * expression's inputs — the one value is stored when it is the same on every matched row, and the
-   * update is refused when it would differ between rows.
+   * update is refused when it would differ between rows. On a stored `currency` field the value is
+   * rounded once, half away from zero, to its currency's decimal places before it is stored (none
+   * known: not rounded), and the field that says the currency is an input too.
    */
-  expression: EvaluatedExpressionInputSchema.optional().describe('CEL expression the field\'s value is computed from, e.g. F`record.amount * 0.1`. On a `formula` field: computed on read, no column. On any other (stored) field: computed by the engine from the row the write stores and stored, so a client-sent value never stands and a `summary` can roll the column up — on every insert and every update by id (the stored row merged with the patch), and on a predicate update only when the patch moves an input (one value for every matched row, else the update is refused).'),
+  expression: EvaluatedExpressionInputSchema.optional().describe('CEL expression the field\'s value is computed from, e.g. F`record.amount * 0.1`. On a `formula` field: computed on read, no column. On any other (stored) field: computed by the engine from the row the write stores and stored, so a client-sent value never stands and a `summary` can roll the column up — on every insert and every update by id (the stored row merged with the patch), and on a predicate update only when the patch moves an input (one value for every matched row, else the update is refused). On a stored `currency` field the value is rounded to its currency\'s decimal places before it is stored, and the field that says the currency is an input too.'),
   /**
    * The value type a `formula` field computes, declared at authoring (the way
    * Salesforce/Airtable carry a formula's result type). Lets consumers — dataset

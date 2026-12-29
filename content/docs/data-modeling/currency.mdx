@@ -48,21 +48,36 @@ applies.
 ## Computed amounts
 
 A `currency` field that declares an
-[`expression`](/docs/data-modeling/field-types#expression-on-a-stored-field) is computed and
-stored on every write. The value is rounded once, half away from zero, to its currency's
+[`expression`](/docs/data-modeling/field-types#expression-on-a-stored-field) is computed by the
+server and stored: on every insert and every update by id, and on an update by condition that
+moves one of its inputs. The value is rounded once, half away from zero, to its currency's
 decimal places as CLDR gives them, the same rule as [the home amount](#what-a-write-stores),
-and then stored: a line of 1.05 × 1.05 in USD stores `1.1`, not `1.1025`. What is stored,
-shown, summed by a roll-up and exported is one amount, so a total is the sum of the printed
-lines.
+and then stored: a line of 1.05 × 1.05 in USD stores `1.1`, not `1.1025`. The amount
+stored is the amount shown and exported, and a roll-up adds up those amounts, so a total is the
+sum of the printed lines. The total itself is the database's sum and is not rounded again: a
+database that adds binary numbers can answer `3.3000000000000003` for three lines of `1.1`.
 
 - The currency is the field's own: its `fixed` code, the code on the record (or on the parent
   it follows), or the organization's currency for `dynamic`.
 - With no currency known, nothing is rounded. A `fixed` code outside the CLDR list, such as
   `BTC`, has no known decimal places, so its amounts are stored as computed too.
-- An amount a person or a client sends is not rounded. Only a computed one is.
+- The code field, or the `master_detail` the amount follows, is an input of the amount: when it
+  changes, the amount is computed again in the new currency's decimals.
+- An update by condition stores one value on every matched row. When it changes the code, or
+  moves lines to a parent in a currency with other decimals, and the rows would then store
+  different amounts, it is refused (`VALIDATION_FAILED`, an `invalid_value` error on the amount)
+  and nothing is written. Update those rows by id. A new code with the same number of decimals
+  changes no amount and goes through.
+- An amount a person or a client types is not rounded; only a computed one is. A client that
+  sends its own unrounded product (`1.1025`) for a computed amount is told the value did not
+  stand (`droppedFields`, reason `stored_expression`). Send the rounded amount, or none.
+- Publishing another `currencyConfig` for the field computes its stored rows again. Changing the
+  organization's currency does not: a `dynamic` amount keeps its decimals until its record is
+  saved again.
 - A record stored before this rule keeps its longer value until it is saved again.
   [`os migrate stored-expressions`](/docs/deployment/cli) with
-  `--changed` counts such records, and with `--changed --apply` it rewrites them.
+  `--changed` counts such records, those of a changed organization currency included, and with
+  `--changed --apply` it rewrites them.
 
 ## The record mode
 

@@ -9,7 +9,7 @@
  * under a printed 1.10, a roll-up added up the long values, and a save that
  * sent the 1.1 the line grid shows was reported as replaced.
  *
- * The rule and the arithmetic are the home amount's (ADR-0144 D7 parameter 3):
+ * The rule and the arithmetic are the home amount's (ADR-0144, Open item 3):
  * `divideToPlaces` over the decimal the number spells, to the digits of
  * `CURRENCY_FRACTION_DIGITS`. The line grid rounds the value it sends with the
  * same two (`GridField.ts`).
@@ -18,12 +18,18 @@
  * on the parent it follows (`record`), or the organization's (`dynamic`). With
  * no currency known, or one the table does not list (a `fixed` business code),
  * nothing is rounded: there are no decimal places to round to.
+ *
+ * A parent the writer's read door does not return is not a parent with no
+ * code: its amount keeps the value the row stores while the write moves none of
+ * its inputs ({@link computeRounded}), and a write that moves one is refused by
+ * the currency guard, which reads the parent through the same serving.
  */
 
 import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/data';
 import { divideToPlaces, formatScaledDecimal, toScaledDecimal } from '@objectstack/formula';
 import type { HomeAmountServing } from './home-amount-projection.js';
 import {
+  PARENT_CODE_UNREAD,
   followParentCurrencyCodes,
   recordCurrencyFieldOf,
   recordCurrencyInputOf,
@@ -39,11 +45,15 @@ export type StoredCurrencySource =
 
 /** One amount of a write plan, as this module reads it. */
 interface CurrencyPlanEntry {
+  readonly name: string;
   readonly currency?: StoredCurrencySource;
 }
 
-/** The decimal places of `entry`'s currency on `record`; `undefined` when none are known. */
-export type CurrencyDigits = (entry: CurrencyPlanEntry, record: Readonly<Record<string, unknown>>) => number | undefined;
+/** The decimal places of `entry`'s currency on `record`; `undefined` when none are known, {@link PARENT_CODE_UNREAD} when the writer may not read the parent that says. */
+export type CurrencyDigits = (entry: CurrencyPlanEntry, record: Readonly<Record<string, unknown>>) => number | undefined | typeof PARENT_CODE_UNREAD;
+
+/** What a stored amount holds, given the value its expression computed on `record`. */
+export type AmountRounding = (entry: CurrencyPlanEntry, record: Record<string, unknown>, value: unknown) => unknown;
 
 /** The currency of a `currency` field; `undefined` for any other field, and for a `record` amount that names no code field. */
 export function storedCurrencySourceOf(def: unknown, fields: unknown): StoredCurrencySource | undefined {
@@ -93,7 +103,8 @@ export async function currencyDigitsOver(
     if (currency === undefined) return undefined;
     if (currency.mode === 'fixed') return digitsOf(currency.code);
     if (currency.mode === 'organization') return digitsOf(home.get(organizationOf(record as Record<string, unknown>)));
-    return digitsOf((currency.path ? follow(record as Record<string, unknown>) : record)[currency.codeField]);
+    const code: unknown = (currency.path ? follow(record as Record<string, unknown>) : record)[currency.codeField];
+    return code === PARENT_CODE_UNREAD ? PARENT_CODE_UNREAD : digitsOf(code);
   };
 }
 
@@ -102,4 +113,60 @@ export function roundToCurrency(value: unknown, digits: number | undefined): unk
   if (digits === undefined || typeof value !== 'number') return value;
   const exact = toScaledDecimal(value);
   return exact === undefined ? value : Number(formatScaledDecimal(divideToPlaces(exact, { digits: 1n, scale: 0 }, digits)));
+}
+
+/** The rounding `digits` gives; an amount whose parent the writer may not read is left as computed. */
+export function roundingOf(digits: CurrencyDigits | undefined): AmountRounding {
+  return (entry, record, value) => {
+    const places = digits?.(entry, record);
+    return places === PARENT_CODE_UNREAD ? value : roundToCurrency(value, places);
+  };
+}
+
+/**
+ * Compute `plan` over `rows` in place through `apply`, each amount rounded.
+ *
+ * `stored[k]` is the stored row `rows[k]` updates, absent on an insert. An
+ * amount whose parent the writer may not read keeps the value it stores there
+ * when the update computes what the stored row computes, so an edit of another
+ * field neither stores a long value nor touches the amount. That answer takes
+ * one more pass over the stored rows, made only for such an amount.
+ */
+export async function computeRounded(
+  plan: ReadonlyArray<CurrencyPlanEntry>,
+  rows: Array<Record<string, unknown>>,
+  stored: ReadonlyArray<Readonly<Record<string, unknown>> | null | undefined> | undefined,
+  digits: CurrencyDigits | undefined,
+  apply: (rows: Array<Record<string, unknown>>, rounding: AmountRounding, again: boolean) => Promise<void>,
+): Promise<void> {
+  const round = roundingOf(digits);
+  const asked = rows.map((row) => ({ ...row }));
+  let unread = false;
+  await apply(rows, (entry, record, value) => {
+    if (digits?.(entry, record) === PARENT_CODE_UNREAD) unread = true;
+    return round(entry, record, value);
+  }, false);
+  if (!unread || !stored) return;
+  // What each amount computes on the stored row, every other one read as it is stored.
+  const at = new Map<Record<string, unknown>, number>();
+  const before = rows.map((_, k) => ({ ...stored[k] }));
+  before.forEach((row, k) => at.set(row, k));
+  const computed = before.map(() => new Map<string, unknown>());
+  await apply(before, (entry, record, value) => {
+    const k = at.get(record)!;
+    computed[k]!.set(entry.name, value);
+    return stored[k]?.[entry.name];
+  }, true);
+  rows.forEach((row, k) => {
+    at.set(row, k);
+    for (const { name } of plan) {
+      if (name in asked[k]!) row[name] = asked[k]![name];
+      else delete row[name];
+    }
+  });
+  await apply(rows, (entry, record, value) => {
+    const k = at.get(record)!;
+    const unmoved = stored[k] != null && Object.is(computed[k]!.get(entry.name), value);
+    return unmoved && digits?.(entry, record) === PARENT_CODE_UNREAD ? stored[k]![entry.name] : round(entry, record, value);
+  }, true);
 }

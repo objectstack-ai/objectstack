@@ -69,7 +69,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touches
 import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
-import { currencyDigitsOver } from './stored-currency-rounding.js';
+import { currencyDigitsOver, roundingOf } from './stored-currency-rounding.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -718,6 +718,8 @@ export class UpdateFacet {
          data: hookContext.input.data as Record<string, unknown>, supplied: opCtx.data as Record<string, unknown>,
          storedRows: isByIdWrite ? async () => [priorRecord] : () => readPriorRows(),
        });
+       // [#46822] The organizations' currencies, read once for the passes before and after the hooks.
+       const { homeCurrency } = this.homeAmountServing(opCtx.context);
        const storedExpressionServing: StoredExpressionServing = {
          permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
          onFault: this.formulaFaultSink(object),
@@ -727,8 +729,8 @@ export class UpdateFacet {
          },
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
-         // [#46822] Before the hooks. The passes after them read through the write's one serving (`storedServing`).
-         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+         // [#46822] Before the hooks. The passes after them read a parent again (`storedServing`): a hook may have written it.
+         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
@@ -1136,7 +1138,7 @@ export class UpdateFacet {
            // `strictReadonlyWrites`, refusing it as they always have.
            if (storedExpressionPlan.length > 0 && opCtx.data && typeof opCtx.data === 'object') {
                const raw = opCtx.data as Record<string, unknown>;
-               const [computed] = await computeStoredExpressions(storedExpressionPlan, [{ ...priorRecord, ...raw }], opCtx.context, storedExpressionServing);
+               const [computed] = await computeStoredExpressions(storedExpressionPlan, [{ ...priorRecord, ...raw }], opCtx.context, storedExpressionServing, [priorRecord]);
                for (const name of Object.keys(readonlyHiddenFromHooks ?? {})) delete computed[name];
                applyStoredExpressionsToPatch(raw, computed, priorRecord);
            }
@@ -1926,11 +1928,11 @@ export class UpdateFacet {
                let homeServing: HomeAmountServing | undefined;
                const storedServing: StoredExpressionServing = {
                  ...storedExpressionServing,
-                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
                };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    if (homeAmounts.length > 0) {
-                       homeServing ??= this.homeAmountServing(opCtx.context);
+                       homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency };
                        Object.assign(converted, await this.projectHomeAmountsOntoPatch(
                          object, homeAmounts, priorRecord, hookContext.input.data as Record<string, unknown>, opCtx.context, hookContext.input.id, homeServing,
                        ));
@@ -1948,7 +1950,7 @@ export class UpdateFacet {
                const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
                    if (plan.length === 0) return;
                    const patch = hookContext.input.data as Record<string, unknown>;
-                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedServing);
+                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedServing, [priorRecord]);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, [computed!]));
                    applyStoredExpressionsToPatch(patch, computed!, priorRecord);
                };
@@ -1989,7 +1991,7 @@ export class UpdateFacet {
                  const currencyPayload = hookContext.input.data as Record<string, unknown>;
                  const currencyImage = { ...(priorRecord ?? {}), ...currencyPayload };
                  const followCodes = touchesRecordCurrency(currencyFields, currencyPayload)
-                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], this.homeAmountServing(opCtx.context).parentRows)
+                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }).parentRows)
                    : undefined;
                  assertRecordCurrencyCodes(
                    object, currencyFields, followCodes ? followCodes(currencyImage) : currencyImage,
@@ -2481,14 +2483,14 @@ export class UpdateFacet {
                let homeServing: HomeAmountServing | undefined;
                const storedServing: StoredExpressionServing = {
                  ...storedExpressionServing,
-                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
                };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    const homePatch = hookContext.input.data as Record<string, unknown>;
                    const touched = homeAmountsTouched(homeAmounts, homePatch);
                    if (touched.length > 0) {
                        const matched = await matchedRows();
-                       const serving = homeServing ??= this.homeAmountServing(opCtx.context);
+                       const serving = homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency };
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const followCodes = await followParentCurrencyCodes(touched, matched.map((row) => ({ ...row, ...homePatch })), serving.parentRows);
                        const projected: Array<Record<string, unknown>> = [];
@@ -2551,7 +2553,7 @@ export class UpdateFacet {
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const images = ((await readPriorRows()) ?? []).map((row) => ({ row, image: { ...row, ...currencyPayload } }));
                        const followCodes = await followParentCurrencyCodes(
-                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), this.homeAmountServing(opCtx.context).parentRows,
+                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }).parentRows,
                        );
                        for (const { row, image } of images) {
                            assertRecordCurrencyCodes(object, currencyFields, followCodes(image), 'update', currencyPayload, row?.id, updateMsgCtx, parentCodeFieldServingOf(this._registry));
@@ -3162,6 +3164,7 @@ export async function loadSummaryFoldDependents(
     storedLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     formulaLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     calendars: Awaited<ReturnType<typeof formulaWorkCalendarsFor>>;
+    currencyDigits: Awaited<ReturnType<typeof currencyDigitsOver>>;
   }>();
   // [#44419] The recompute writes a parent that names a day as a system write,
   // on the organization's day; the values judged here name the same one.
@@ -3170,6 +3173,8 @@ export async function loadSummaryFoldDependents(
     ? await withContextTimezone(host.facade, asSystem)
     : asSystem;
   const systemResolution = host.permissionResolution(systemCtx);
+  // [#46822] The recompute's write rounds a computed amount to its currency; the value judged here is that one.
+  const home = host.facade.homeAmountReadsFor(systemCtx);
   for (const [object, { fields, parentIds }] of folded) {
     const schema = host.getSchema(object) as any;
     if (!schema) continue;
@@ -3199,6 +3204,7 @@ export async function loadSummaryFoldDependents(
       storedLabels: declaredOptionLabels(schema, storedPlan),
       formulaLabels: host.formulaOptionLabels(schema, formulaPlan, systemCtx),
       calendars: await formulaWorkCalendarsFor(host.facade, plan, storedRows, systemCtx),
+      currencyDigits: await currencyDigitsOver(storedPlan, storedRows, home.serving, home.organizationOf),
     });
   }
   type Served = NonNullable<ReturnType<typeof served.get>>;
@@ -3208,7 +3214,7 @@ export async function loadSummaryFoldDependents(
     for (const name of entry.formulaFields) delete scratch[name];
     // Twice, as the write computes them: before its hooks, then over the row with the moved values.
     for (let pass = 0; pass < 2 && entry.storedPlan.length > 0; pass += 1) {
-      applyFormulaPlan(entry.storedPlan, [scratch], systemCtx, entry.permissions, undefined, entry.related, entry.storedLabels, entry.calendars);
+      applyFormulaPlan(entry.storedPlan, [scratch], systemCtx, entry.permissions, undefined, entry.related, entry.storedLabels, entry.calendars, roundingOf(entry.currencyDigits));
     }
     return scratch;
   };
