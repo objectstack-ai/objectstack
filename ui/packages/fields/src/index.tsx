@@ -1956,7 +1956,7 @@ export function EmailCellRenderer({ value }: CellRendererProps): React.ReactElem
     <span className="inline-flex max-w-full items-center gap-1 group/email">
       <Button
         variant="link"
-        className="block min-w-0 truncate p-0 h-auto font-normal text-blue-600 hover:text-blue-800"
+        className="block min-w-0 truncate p-0 h-auto font-normal text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
         asChild
       >
         <a
@@ -2015,7 +2015,7 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
   return (
     <Button
       variant="link"
-      className="inline-block max-w-full truncate align-top p-0 h-auto font-normal text-blue-600 hover:text-blue-800"
+      className="inline-block max-w-full truncate align-top p-0 h-auto font-normal text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
       asChild
     >
       <a
@@ -2065,7 +2065,7 @@ export function PhoneCellRenderer({ value }: CellRendererProps): React.ReactElem
     <span className="inline-flex max-w-full items-center gap-1 group/phone">
       <a
         href={`tel:${safe}`}
-        className="inline-flex min-w-0 items-center gap-1 text-blue-600 hover:text-blue-800"
+        className="inline-flex min-w-0 items-center gap-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
         onClick={(e) => e.stopPropagation()}
       >
         <PhoneIcon className="h-3 w-3 shrink-0" />
