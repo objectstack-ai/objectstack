@@ -7350,7 +7350,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let declared: DeclaredFileDependencies;
         try {
             declared = await declareFileDependencies(facade, manifestId,
-                (getInstalled(manifestId) as { manifest?: unknown } | undefined)?.manifest, declaredPackageManifest(converted));
+                () => (getInstalled(manifestId) as { manifest?: unknown } | undefined)?.manifest, declaredPackageManifest(converted));
         } catch (err: any) {
             const resolved = resolveThrownHttpError(err, 500);
             ctx.logger?.error?.(`[MarketplaceInstallLocal] declaring the dependencies of ${manifestId} for its install failed: ${err?.message ?? err}`);
@@ -7427,12 +7427,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     + `${created ? ', and the pair this install created is removed again' : ''}. Correct the item and install the `
                     + 'package again.',
                 );
-                const answer = await this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
-                    manifestId, baseId, created, userId, err, failed: entry, written, notWritten, saves,
-                    ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
-                });
-                await takeBackDependencies();
-                return answer;
+                try {
+                    return await this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
+                        manifestId, baseId, created, userId, err, failed: entry, written, notWritten, saves,
+                        ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
+                    });
+                } finally {
+                    await takeBackDependencies();
+                }
             }
         }
         if (replacedAdjustments.length > 0) {

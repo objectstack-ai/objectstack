@@ -7,8 +7,8 @@
  * dependencies, a record trigger's object picker, and a showcase object the
  * publish gate would refuse after the save.
  *
- * The closure is computed by the real `@objectstack/lint` functions the gate
- * runs (`resolvePackageClosure`, `narrowObjectsToPackageClosure`); only the
+ * The closure is computed by the real functions the gate runs
+ * (`packageDependencyClosure`, `narrowObjectsToPackageClosure`); only the
  * two reads are doubled — the object list and `GET /api/v1/packages`.
  */
 

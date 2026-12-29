@@ -367,18 +367,44 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
     }, CASE);
 
-    it('[#46731] a new package that stays keeps none of the dependencies the refused file declared', async () => {
+    it('[#46731] a new package that stays keeps none of the dependencies the refused file declared, and what somebody else declared', async () => {
       const OTHER = 'com.example.depots46731';
-      expect((await call('POST', '/packages', { manifest: { id: OTHER, name: 'Depots', version: '1.0.0', type: 'app', namespace: 'dep' } })).status).toBe(201);
+      const THEIRS = 'com.example.yards46731';
+      for (const [id, namespace] of [[OTHER, 'dep'], [THEIRS, 'yrd']]) {
+        expect((await call('POST', '/packages', { manifest: { id, name: id, version: '1.0.0', type: 'app', namespace } })).status).toBe(201);
+      }
+      const dependencies = (): Record<string, string> => ql.registry.getPackage(PAIR).manifest.dependencies;
+      const installDeclaring = (items: Record<string, Item[]>) =>
+        call('POST', '/marketplace/install-local', { manifest: { ...file(items), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } } });
+      const removePair = async () => expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
+
+      // Refused at a write.
       const pages = [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)];
-      const stays = await whileSaving('showcase_custom_p2', async (save) => { await addTheirs(save); }, () => call('POST', '/marketplace/install-local', {
-        manifest: { ...file({ pages }), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } },
-      }));
-      expect(stays.status).toBe(422);
-      expect(stays.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
-      expect(Object.keys(ql.registry.getPackage(PAIR).manifest.dependencies)).toEqual([SHOWCASE]);
-      expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
-      expect((await call('DELETE', `/packages/${OTHER}`)).status).toBe(200);
+      const atWrite = await whileSaving('showcase_custom_p2', async (save) => {
+        await addTheirs(save);
+        expect(Object.keys(dependencies())).toEqual([SHOWCASE, OTHER]);
+        expect((await call('PATCH', `/packages/${PAIR}`, { dependencies: { ...dependencies(), [THEIRS]: '^1' } })).status).toBe(200);
+      }, () => installDeclaring({ pages }));
+      expect(atWrite.status).toBe(422);
+      expect(atWrite.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(Object.keys(dependencies())).toEqual([SHOWCASE, THEIRS]);
+      await removePair();
+
+      // Refused by the check, during which somebody adds their item.
+      const judged = protocol.unknownGrantObjectSaveRefusal;
+      const save = protocol.saveMetaItem.bind(protocol);
+      let once = true;
+      protocol.unknownGrantObjectSaveRefusal = async (...args: unknown[]) => {
+        if (once && args[0] === 'permission') { once = false; await addTheirs(save); }
+        return judged.apply(protocol, args);
+      };
+      let atCheck: Answer;
+      try { atCheck = await installDeclaring({ permissions: [refusedSet] }); } finally { delete protocol.unknownGrantObjectSaveRefusal; }
+      expect(atCheck.status).toBe(422);
+      expect(atCheck.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(Object.keys(dependencies())).toEqual([SHOWCASE]);
+      await removePair();
+      for (const id of [OTHER, THEIRS]) expect((await call('DELETE', `/packages/${id}`)).status).toBe(200);
     }, CASE);
 
     it('the table of a new object goes with a package that is removed whole', async () => {

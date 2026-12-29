@@ -11,7 +11,7 @@
  *    (`@objectstack/lint` `runtime`), which judge what a write by P may
  *    reference ({@link packageDependencyClosure}, {@link resolvePackageClosure});
  *  - Studio's object pickers, which offer what the gate admits
- *    ({@link resolvePackageClosure} over the served package list);
+ *    ({@link packageDependencyClosure} over the served package list);
  *  - the package-scoped resolution rule (`resolvePackageScopedHolders` in
  *    `./package-scoped-resolution.ts` beside this file, ADR-0150 D3 step 2;
  *    `@objectstack/core` re-exports it), which resolves a bare name in

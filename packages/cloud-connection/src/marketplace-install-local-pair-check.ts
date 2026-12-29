@@ -107,14 +107,17 @@ export interface DeclaredFileDependencies {
  * The install has checked that each is installed here (ADR-0141 D2). One the
  * pair declares already keeps its range, and none is removed: an install adds
  * to a pair. A host whose protocol cannot edit a manifest adds none.
+ *
+ * `pairManifest` reads the pair's manifest as it is now: the undo removes what
+ * this install added and keeps what somebody declared in the meantime.
  */
 export async function declareFileDependencies(
     protocol: Partial<Pick<ObjectStackProtocolImplementation, 'updatePackage'>>,
     packageId: string,
-    pairManifest: unknown,
+    pairManifest: () => unknown,
     fileManifest: unknown,
 ): Promise<DeclaredFileDependencies> {
-    const held = dependenciesOf(pairManifest);
+    const held = dependenciesOf(pairManifest());
     const missing = Object.entries(dependenciesOf(fileManifest)).filter(([id]) => held[id] === undefined);
     if (missing.length === 0 || typeof protocol.updatePackage !== 'function') return { added: [], undo: async () => undefined };
     const declare = (dependencies: Record<string, string>) => protocol.updatePackage!({ packageId, patch: { dependencies } });
@@ -123,7 +126,8 @@ export async function declareFileDependencies(
         added: missing.map(([id]) => id),
         undo: async () => {
             try {
-                await declare(held);
+                const now = Object.entries(dependenciesOf(pairManifest()));
+                await declare(Object.fromEntries(now.filter(([id, range]) => !missing.some(([added, as]) => added === id && as === range))));
                 return undefined;
             } catch (error) {
                 return clientFacingFailureText(error, 'the edit of the package failed');
