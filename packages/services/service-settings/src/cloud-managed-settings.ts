@@ -82,8 +82,8 @@
  *
  * Measured, a hosted kernel has no in-process writer of a hidden key: its
  * in-process writers are the locale seed (`localization`), the AI-builder
- * group step (`ai_builder`), the auth plugin (`auth`, `access_policy`,
- * `localization`), and the AI service's `ai/reset` handler, whose action the
+ * group step (`ai_builder`), the auth plugin (`auth`, `access_policy`; its
+ * write of `localization` went with #46460), and the AI service's `ai/reset` handler, whose action the
  * hosted door refuses before it runs. A writer added later that names a hidden key fails at the
  * write entry, loudly (`cloud-managed-write-entry.pin.test.ts`), instead of
  * recording the platform's value where the environment's administrators read.

@@ -11,8 +11,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   INTERNAL_DEFAULT_DATASOURCE_ENV,
+  INTERNAL_PROJECT_DATABASE_ENV,
   readDefaultDatasourceChannel,
+  readProjectDatabaseChannel,
   writeDefaultDatasourceChannel,
+  writeProjectDatabaseChannel,
 } from './internal-default-datasource-channel.js';
 
 const URL = 'mysql://app@db:3306/crm?allowPublicKeyRetrieval=true';
@@ -46,16 +49,37 @@ describe('the default-datasource channel to the serve child', () => {
   });
 });
 
+describe('[#46604] the channel that says the project itself resolved the URL', () => {
+  it('speaks for the project\'s own answers and never for an operator\'s', () => {
+    for (const [source, project] of [
+      ['explicit', false], ['env', false], ['config-datasource', true], ['legacy-file', true], ['unified-default', true],
+    ] as const) {
+      const env: NodeJS.ProcessEnv = { OS_DATABASE_URL: URL, [INTERNAL_PROJECT_DATABASE_ENV]: URL };
+      writeProjectDatabaseChannel(env, { url: URL, source });
+      expect(readProjectDatabaseChannel(env), source).toBe(project);
+      expect(INTERNAL_PROJECT_DATABASE_ENV in env, source).toBe(project);
+    }
+  });
+
+  it('is believed only for the URL it was written for', () => {
+    expect(readProjectDatabaseChannel({ [INTERNAL_PROJECT_DATABASE_ENV]: URL })).toBe(false);
+    expect(readProjectDatabaseChannel({ [INTERNAL_PROJECT_DATABASE_ENV]: '', OS_DATABASE_URL: '' })).toBe(false);
+    expect(readProjectDatabaseChannel({ [INTERNAL_PROJECT_DATABASE_ENV]: URL, OS_DATABASE_URL: 'mysql://app@elsewhere/crm' })).toBe(false);
+  });
+});
+
 describe('who speaks on it', () => {
   const source = (name: string): string => readFileSync(new globalThis.URL(`../commands/${name}`, import.meta.url), 'utf8');
 
   it('`os dev` and `os start` write their own resolution of it into the child env', () => {
     for (const name of ['dev.ts', 'start.ts']) {
       expect(source(name)).toContain('writeDefaultDatasourceChannel(localEnv, resolvedDb);');
+      expect(source(name)).toContain('writeProjectDatabaseChannel(localEnv, resolvedDb);');
     }
   });
 
   it('`os serve` reads it on each of the three routes that declare the `default` datasource', () => {
     expect(source('serve.ts').match(/readDefaultDatasourceChannel\(process\.env\)/g)).toHaveLength(3);
+    expect(source('serve.ts').match(/readProjectDatabaseChannel\(process\.env\)/g)).toHaveLength(3);
   });
 });

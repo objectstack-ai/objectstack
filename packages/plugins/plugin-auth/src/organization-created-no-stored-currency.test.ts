@@ -1,10 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#25495] A new organization gets its default currency from its creator's
- * language or region; with nothing to derive from it stays unset, and a value
- * an administrator has set is never overwritten. The dev admin seed stores no
- * currency at all, whatever the host's locale (ruling record 7359875657).
+ * [#46460, ruling record 8142681234] A new organization stores no currency.
+ * The server used to write one at creation, guessed from the creator's
+ * language or region (#25495, #25651); nobody was asked, and the guess could
+ * be locked before anyone saw it. Whatever the creator's stored language and
+ * the creating request's `Accept-Language`, `localization.currency` now
+ * resolves from the default until an administrator saves it. A deployment's
+ * pin, a host's own callback and a value already stored are untouched. The
+ * dev admin seed stores no currency either (ruling record 7359875657).
  *
  * ## What is read
  *
@@ -141,7 +145,7 @@ const cookiesFrom = (res: Response): string =>
     .filter(Boolean)
     .join('; ');
 
-describe('a new organization takes its creator\'s default currency (#25495)', () => {
+describe('a new organization stores no currency (#46460)', () => {
   let kernel: ObjectKernel | undefined;
   const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 
@@ -248,45 +252,28 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
       process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@example.com';
     });
 
-    it("1. a zh-CN creator's new organization stores localization.currency = 'CNY', as a value Setup → Localization shows", async () => {
-      const { currencyOf, currencyWrites, signUp, createOrganization } = await boot();
+    it("1. a zh-CN creator's new organization stores no currency: it resolves from the default, and nothing is written", async () => {
+      const { currencyOf, localizationWrites, signUp, createOrganization } = await boot();
       const { cookie } = await signUp('founder-cn@example.com');
       const orgId = await createOrganization(cookie, 'acme-cn', 'zh-CN,zh;q=0.9,en;q=0.8');
-
-      expect(await currencyOf(orgId)).toMatchObject({ value: 'CNY', source: 'tenant' });
-      expect(currencyWrites()).toEqual([['localization', 'currency', 'CNY', { tenantId: orgId }]]);
-    }, 30_000);
-
-    it('2. nothing to derive from (no stored language, no Accept-Language): nothing is stored', async () => {
-      const { currencyOf, currencyWrites, signUp, createOrganization } = await boot();
-      const { cookie } = await signUp('founder-none@example.com');
-      const orgId = await createOrganization(cookie, 'acme-none');
 
       const resolved = await currencyOf(orgId);
       expect(resolved).toMatchObject({ source: 'default' });
       expect(resolved?.value ?? null).toBeNull();
-      expect(currencyWrites()).toEqual([]);
+      expect(localizationWrites()).toEqual([]);
     }, 30_000);
 
-    it('3. a language with no country (es-419) is nothing to derive from: nothing is stored', async () => {
-      const { currencyOf, currencyWrites, signUp, createOrganization } = await boot();
-      const { cookie } = await signUp('founder-latam@example.com');
-      const orgId = await createOrganization(cookie, 'acme-latam', 'es-419,es;q=0.9');
-
-      expect(await currencyOf(orgId)).toMatchObject({ source: 'default' });
-      expect(currencyWrites()).toEqual([]);
-    }, 30_000);
-
-    it("4. the creator's stored sys_user.locale outranks the request: ja-JP stored, zh-CN browser ⇒ JPY", async () => {
-      const { ql, currencyOf, signUp, createOrganization } = await boot();
+    it("2. the creator's stored sys_user.locale writes nothing either: ja-JP stored, zh-CN browser", async () => {
+      const { ql, currencyOf, localizationWrites, signUp, createOrganization } = await boot();
       const { cookie, userId } = await signUp('founder-jp@example.com');
       await ql.update('sys_user', { id: userId, locale: 'ja-JP' }, { context: SYS });
       const orgId = await createOrganization(cookie, 'acme-jp', 'zh-CN');
 
-      expect(await currencyOf(orgId)).toMatchObject({ value: 'JPY', source: 'tenant' });
+      expect(await currencyOf(orgId)).toMatchObject({ source: 'default' });
+      expect(localizationWrites()).toEqual([]);
     }, 30_000);
 
-    it('5. never over an administrator\'s value: a deployment-wide OS_LOCALIZATION_CURRENCY is kept, nothing is written', async () => {
+    it('3. a deployment-wide OS_LOCALIZATION_CURRENCY still answers for the new organization, and nothing is written', async () => {
       process.env.OS_LOCALIZATION_CURRENCY = 'EUR';
       const { currencyOf, currencyWrites, signUp, createOrganization } = await boot();
       const { cookie } = await signUp('founder-env@example.com');
@@ -296,7 +283,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
       expect(currencyWrites()).toEqual([]);
     }, 30_000);
 
-    it("6. a host's own onOrganizationCreated still runs first, and a currency it sets is kept", async () => {
+    it("4. a host's own onOrganizationCreated still runs, and a currency it sets is the only one written", async () => {
       let settingsRef: SettingsService | undefined;
       const host = vi.fn(async ({ organizationId }: { organizationId: string }) => {
         await settingsRef!.set('localization', 'currency', 'GBP', { tenantId: organizationId });
@@ -314,36 +301,24 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     }, 30_000);
   });
 
-  describe("the single posture's Default Organization, from its first owner (#25651)", () => {
+  describe("the single posture's Default Organization and its first owner", () => {
     // No posture variable: the `single` posture, whose Default Organization is
     // created at boot with no creator. The first sign-up becomes its owner.
 
-    it("10. a zh-CN first sign-up leaves the Default Organization with localization.currency = 'CNY'", async () => {
-      const { ql, currencyOf, currencyWrites, signUp, defaultOrganization } = await boot();
+    it('10. a zh-CN first sign-up becomes the owner, and the Default Organization stores no currency', async () => {
+      const { ql, currencyOf, localizationWrites, signUp, defaultOrganization } = await boot();
       const orgId = await defaultOrganization();
-      expect(await currencyOf(orgId), 'no currency before the owner is bound').toMatchObject({ source: 'default' });
       const { userId } = await signUp('first-cn@example.com', 'zh-CN,zh;q=0.9,en;q=0.8');
-      const owner = await ql.findOne('sys_member', { where: { organization_id: orgId, role: 'owner' }, context: SYS });
-      expect(owner?.user_id, 'the first sign-up must be bound as the owner for this case to mean anything').toBe(userId);
-
-      expect(await currencyOf(orgId)).toMatchObject({ value: 'CNY', source: 'tenant' });
-      expect(currencyWrites()).toEqual([['localization', 'currency', 'CNY', { tenantId: orgId }]]);
-    }, 30_000);
-
-    it('11. a first sign-up with nothing to derive from (no stored language, no Accept-Language): nothing is stored', async () => {
-      const { ql, currencyOf, currencyWrites, signUp, defaultOrganization } = await boot();
-      const orgId = await defaultOrganization();
-      const { userId } = await signUp('first-none@example.com');
       const owner = await ql.findOne('sys_member', { where: { organization_id: orgId, role: 'owner' }, context: SYS });
       expect(owner?.user_id, 'the first sign-up must be bound as the owner for this case to mean anything').toBe(userId);
 
       const resolved = await currencyOf(orgId);
       expect(resolved).toMatchObject({ source: 'default' });
       expect(resolved?.value ?? null).toBeNull();
-      expect(currencyWrites()).toEqual([]);
+      expect(localizationWrites()).toEqual([]);
     }, 30_000);
 
-    it("12. never over an administrator's value: a currency already stored on the Default Organization is kept", async () => {
+    it('11. a currency already stored on the Default Organization is kept when its first owner signs up', async () => {
       const { ql, currencyOf, currencyWrites, signUp, defaultOrganization } = await boot({
         extra: [storedCurrencyAppPlugin('USD')],
       });
