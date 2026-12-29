@@ -1526,12 +1526,12 @@ function fixedAmountCurrencies(
  * rejection, a sandboxed or in-process crash the door's `500` fault with no
  * native text (it names the action only when that action's own body crashed),
  * and an unregistered code is demoted to `declaredCode` beside the closed
- * `code`, as the door serves it. The lines the door prints for the operator (the full wrapper, the fault line) are
- * printed here under `request`. A thrown `details` rides on a refusal (a
- * status below 500) as before, and never on a fault, whose answer is the
- * door's sanitised one; the context the door adds (`fields`, `issues`, the
- * unique arm's `object` / `field`) is not served, as on every other tool
- * ({@link errorResultWithCode} says why).
+ * `code`, as the door serves it. The lines the door prints for the operator
+ * (the full wrapper, the fault line) are printed here under `request`. A
+ * thrown `details` rides on a refusal (a status below 500) as before, and
+ * never on a fault, whose answer is the door's sanitised one; the context the
+ * door adds (`fields`, `issues`, the unique arm's `object` / `field`) is not
+ * served, as on every other tool ({@link errorResultWithCode} says why).
  *
  * [#31317] A driver string code (`SQLITE_BUSY`) answers what `/actions`
  * answers, which is the `/api/v1/data` door's fault: `500 DATABASE_ERROR`.

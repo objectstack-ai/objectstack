@@ -175,12 +175,12 @@ export function actionsDoorAnswerOf(err: unknown, objectName?: string): ActionsD
   // [#46713] The answer used to be `Internal server error` and no more, so a
   // caller could not tell the action's fault from the platform's, did not know
   // whether anything was saved, and sent the call again. The runner marks a
-  // crash of the action's own body and says what it knows of its writes; the
-  // two sentences are written from that mark, never from the error. A native
-  // error a host call raised under the body carries no mark and keeps the
-  // fixed sentence: that is not the action's code. The mark is asked for by
-  // itself as well, for a body that overflows the host's stack leaves as the
-  // host's bare `RangeError`, with no `innerMessage`.
+  // crash of the body of the action that was called, and says what it knows of
+  // its writes; the two sentences are written from that mark, never from the
+  // error. A native error a host call raised and the body let through carries
+  // no mark and keeps the fixed sentence: that is not the action's code. The
+  // mark is asked for by itself as well, for a body that overflows the host's
+  // stack leaves as the host's bare `RangeError`, with no `innerMessage`.
   const crash = actionBodyCrashSentences(err);
   if (crash || (typeof inner === 'string' && inner.length > 0 && isNativeErrorName(inner.trim()))) {
     operatorLines.push(`sandboxed body crashed: ${full}`);

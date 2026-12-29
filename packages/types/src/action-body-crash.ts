@@ -10,14 +10,15 @@ import { boundedDeclaredUserMessage } from './data-error-classification.js';
 /**
  * The mark the sandbox puts on such an error (`action-crash-mark.ts`,
  * `@objectstack/runtime`): the same registered symbol. It is set by the runner
- * alone, so nothing a body threw or declared can be taken for it.
+ * alone, for a body a door called, so nothing a body threw or declared can be
+ * taken for it, and it speaks for everything that call ran.
  */
 const ACTION_BODY_CRASH = Symbol.for('objectstack.actionBodyCrash');
 
 /**
  * The two sentences for the crash marked on `err`, or `undefined` when `err`
  * carries no mark: a crash of the platform, of a hook or of an in-process
- * handler, of which nobody can say that the action's body failed.
+ * handler, or of an action that one of those ran.
  *
  * `message` is for the developer or the agent that called the action, which
  * named it already. `userMessage` is for the person, in their language, and is

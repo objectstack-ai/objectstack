@@ -10,7 +10,7 @@ import type { ScriptOrigin } from './script-runner.js';
  * from the error alone it can only say "Internal server error": not whose fault
  * it is, not whether anything was saved. The runner knows both, so it says them
  * here, beside the error and never in it. The door reads them back
- * (`actionBodyCrashOf`, `packages/types/src/action-body-crash.ts`), and spells
+ * (`actionBodyCrashSentences`, `packages/types/src/action-body-crash.ts`), and spells
  * the same registered symbol, as the mark of a stored write does
  * (`stored-write-mark.ts`).
  *
