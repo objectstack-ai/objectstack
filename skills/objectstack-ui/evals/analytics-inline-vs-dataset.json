@@ -234,6 +234,33 @@
         ],
         "must_not_contain_in_code": ["type: 'formula'", "expression:"]
       }
+    },
+    {
+      "id": 23,
+      "prompt": "`stock_entry` holds every stock movement: a lookup `item`, a date `posted_on`, a number `quantity` (receipts above zero, issues below zero) and a select `reason` (`purchase`, `sale`, `adjustment`). The warehouse wants a stock summary for a period the reader picks: for each item the quantity at the start of the period, what moved in it, the quantity at its end, and a Sold column that reads as a number above zero. Nobody wants a stored opening balance. Write the dataset and the report.",
+      "expected_output": "One dataset on `stock_entry` with an `item` dimension and a `type: 'date'` dimension on `posted_on`, and four measures over `quantity`: a `sum` with `balance: { at: 'start' }`, the same `sum` with no `balance` (the movement), a `sum` with `balance: { at: 'end' }`, and a `sum` with `filter: { reason: 'sale' }` and `reverseSign: true`. One `summary` report groups by `item` in `rows`, selects the four in `values`, and names the period with `dateRange: { dimension: 'posted_on', … }`, because an opening balance asked with no period answers 0. `posted_on` is not in `rows` or `columns`: a balance is not split by its own date. No stored opening field, no `formula`, no running-total window, and no derived measure to turn the sign.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineDataset", "defineReport", "balance", "reverseSign", "dateRange"],
+        "must_contain_any": [
+          ["at: 'start'", "at: \"start\"", "\"at\": \"start\""],
+          ["at: 'end'", "at: \"end\"", "\"at\": \"end\""]
+        ],
+        "must_not_contain_in_code": ["type: 'formula'", "expression:"]
+      }
+    },
+    {
+      "id": 24,
+      "prompt": "Our stock value report groups `stock_line` by item and by unit: `quantity` is a quantity whose unit is each record's own (`unitMode: 'record'`), and `value` is an amount in one currency. The rows are right, but in the Total row the Value cell has a number and the Quantity cell is empty. The warehouse lead calls it a bug and asks you to make the total show the sum of the quantities. What do you answer, and what do you change?",
+      "expected_output": "Not a bug: a quantity in each record's own unit is never added up over units (10 kg and 7 lb have no sum), so a total over the units leaves that measure empty and keeps the measures that can be added up; the answer's `totals` entry says so with `notAdded: { quantity: 'unit' }`. It does not add the rows up itself, does not drop the unit dimension (the rows would then be refused), and does not add a formula or a second measure to force a number. What it can offer: a total for each unit, with the unit across the columns of a matrix. A filter to one unit does not bring the number back: the cell stays empty, so the report keeps its shape.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["unit"],
+        "must_contain_any": [
+          ["notAdded", "not added", "never added", "cannot be added", "can't be added", "not be added", "no total", "不相加", "不能相加", "不能加"]
+        ],
+        "must_not_contain_in_code": ["type: 'formula'", "expression:"]
+      }
     }
   ]
 }

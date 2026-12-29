@@ -228,9 +228,9 @@ describe('parity with the server copy (cloneData)', () => {
   });
 
   it('differs from the server copy on a text \'\' it carries, and on a blank number it leaves out', () => {
-    // Open product question, not settled here: the server copy keeps a plain
-    // optional text column's `''` (its write door stores it as written), the
-    // form leaves it out, so the form's default fills it.
+    // The form leaves a text `''` out by its documented rule, so the form's
+    // default fills it, while the server copy keeps a plain optional text
+    // column's `''` as written (its write door stores it so).
     expect(carries('f', { type: 'text' }, '')).toBe(false);
     // And the server reads a whitespace-only value of a non-text column as a
     // blank and leaves it out; the form carries it, and the write door then

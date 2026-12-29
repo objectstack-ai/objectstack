@@ -42,8 +42,7 @@ Every persisted chart is **dataset-backed**: a
 dashboard widget, a report, and a list `type:'chart'` view all **bind a `dataset`
 and select named `dimensions` + `values`**; the dataset owns the base object,
 allowed joins, intrinsic filter, dimensions, and certified measures. A widget
-**requires `dataset` + `values`**; the closed schema rejects `object` /
-`categoryField` / `valueField` / `aggregate` by name, and one lacking `dataset`,
+**requires `dataset` + `values`**; one lacking `dataset`,
 or naming a `dataset` / `dimensions` / `values` that resolves to nothing
 declared (an empty chart), fails `os validate`.
 
@@ -67,9 +66,6 @@ const widget: DashboardWidget = {
 };
 ```
 
-**The real decision is not "inline vs dataset" — it is "can a dataset express
-this?"**
-
 **Level A — the dataset envelope:**
 
 | Fits a dataset → author one | Beyond the envelope → escalate |
@@ -79,11 +75,9 @@ this?"**
 | measures `count/sum/avg/min/max/count_distinct`, `duration` | list aggregation (collect-into-array / concatenate — retired in protocol 17, no spelling exists) |
 | **derived measures** — `ratio/sum/difference/product` of other measures | scalar math on raw fields (`amount*0.8`), aggregate-of-aggregate |
 | WHERE (`$and/$or/$not` on the base object) + measure-scoped filters | **HAVING** (filtering the aggregate result) |
-| `compareTo` (previous period/year) + `totals` (matrix subtotals) | **window** (rank, running total, lag/lead, %-of-total); **union**; reshaping params |
+| `compareTo` (previous period/year), `totals` (matrix subtotals), `balance` (opening, closing) | **window** (rank, running total or balance per bucket, lag/lead, %-of-total); **union**; reshaping params |
 
-> **The iron rule:** a dataset is a governed, *narrow* semantic layer — NOT a
-> general analytics escape hatch (no raw SQL, no hand-authored joins, no
-> window/having). If the need is in the right column, a dataset **cannot** express
+> **The iron rule:** if the need is in the right column, a dataset **cannot** express
 > it — escalate to a **stored field** on the object (a `summary` rollup, or a field
 > holding the computed value or bucket) or app code, not to a **Cube**: a cube
 > member's `sql` is a column reference. Do not force it into a dataset: it fails to
@@ -109,6 +103,25 @@ Standardized answers to the recurring ambiguous cases:
   not fill: `os migrate stored-expressions --apply`) or title the widget the `count` it is.
   Leave days (`date` fields: no `duration`): the `formula` `days_requested` ⇒ a
   `readonly` `number` `days_count` with its `expression`, then `{ name: 'days_sum', aggregate: 'sum', field: 'days_count' }`.
+- **Opening, movement, closing** (stock summary, account statement) → three
+  measures of one field: `{ name: 'opening_qty', aggregate: 'sum', field:
+  'quantity', balance: { at: 'start' } }`, the bare `sum`, and `balance: { at:
+  'end' }`; start + movement = end. `sum` or `count` only (a `derived` may
+  name balances in `of`). The period is the reader's, on the dataset's
+  `type: 'date'` dimension (`balance.dimension` when it has several): ⛔ always
+  give one (report `dateRange`, a dashboard or widget date condition); with no
+  start, `at: 'start'` is `0`. Refused (`DATASET_INVALID`): grouping by that
+  date (no balance per month), a condition on it that is no plain bound
+  (`$or`, `$not`, one day).
+- **An outflow shown above zero** (*Sold* from negative quantities) →
+  `reverseSign: true` on a `sum` (no other aggregate, `derived` or
+  `duration`). Totals, order, `compareTo` and derived measures go by the
+  number shown; a click lists the stored values.
+- **Total of a quantity beside an amount.** Grouped by its unit, a
+  `unitMode: 'record'` quantity has no total over the units (by its code, a
+  `currencyMode: 'record'` amount): that cell is empty (`null`; `totals` says
+  `notAdded: { quantity: 'unit' }`, or `'currency'`), a derived measure over
+  it too; the other measures keep theirs. Say so; never add the rows up.
 - **Breakdown by a multi-value field.** `multiselect`/`checkboxes`/`tags` and
   any `multiple: true` field is refused as a dataset or cube dimension and as
   `groupBy` (`INVALID_FIELD`; no per-member buckets); so is a `formula` (at a
@@ -170,9 +183,7 @@ export const SalesDashboard: Dashboard = {
   header: {
     showTitle: true,
     actions: [
-      { label: 'New Opportunity', icon: 'Plus', actionType: 'modal', actionUrl: 'crm_create_opportunity' },
-      { label: 'Forecast', icon: 'TrendingUp', actionType: 'url', actionUrl: '/reports/forecast' },
-      { label: 'Export', icon: 'Download', actionType: 'script', actionUrl: 'crm_export_dashboard_pdf' },
+      { label: 'New Opportunity', icon: 'Plus', actionType: 'modal', actionUrl: 'crm_create_opportunity' }, // or `url`, `script`
     ],
   },
 
@@ -279,7 +290,7 @@ category.
 
 <!-- os:check -->
 ```typescript
-import { defineDataset, type DashboardWidget } from '@objectstack/spec/ui';
+import { defineDataset } from '@objectstack/spec/ui';
 
 // In the dataset (Guides → Analytics Datasets):
 defineDataset({
@@ -326,28 +337,15 @@ defineDataset({
 // `currency` (delete it, the column takes that code; restating is fine); a
 // derived measure refuses operands in two `fixed` codes (derive from one
 // currency or drop one).
-
-const signedByMonth: DashboardWidget = { id: 'signed_by_month', type: 'line',
-  dataset: 'crm_contract_metrics', dimensions: ['signed_date'], values: ['signed_count'],
-  filter: { signed_date: { $gte: '{12_months_ago}' } },
-  compareTo: { kind: 'previousYear' } };
 ```
 
-| `dateGranularity` | Rendered bucket label |
-|:--|:--|
-| `'day'` | `YYYY-MM-DD` |
-| `'week'` | ISO week `YYYY-Www` |
-| `'month'` | `YYYY-MM` |
-| `'quarter'` | `YYYY-Qn` |
-| `'year'` | `YYYY` |
+Bucket labels: `YYYY-MM-DD`, ISO week `YYYY-Www`, `YYYY-MM`, `YYYY-Qn`, `YYYY`.
 
 * **Human labels are automatic** — the analytics layer formats the bucket value
   to the label above, and resolves `select`/`lookup` dimension values to their
   option label / related-record name. Measures carry their `label` + `format`
   (e.g. `$0,0`) into KPIs and legends; decimals in brackets show only where the
   number has them (`0,0.[00000]`: 12 reads `12`, 10.785 `10.785`).
-* **Combines with `compareTo`** — the comparison query is issued with the same
-  granularity, so the muted overlay aligns bucket-for-bucket.
 
 ### Widget `options` — the five declared keys
 
@@ -363,14 +361,6 @@ These five change the dataset SQL; a typo (`sortDirection`) parses too, and draw
 | `sortOrder` | `'asc'` \| `'desc'` | Direction for `sortBy` (default ascending). |
 | `limit` | positive integer | Max rows, applied **after** ordering — so "top 10 accounts" is `limit` **plus** `sortBy`. Without `sortBy` the runtime orders by the selected dimensions: deterministic, but not the top of anything. |
 | `stageOrder` | array of **stored** values | Explicit stage order for `funnel`; no other type reads it. Stored values, not display labels; omit to inherit the field's picklist order. |
-
-<!-- os:check -->
-```typescript
-import type { DashboardWidget } from '@objectstack/spec/ui';
-
-// Top 10 accounts by revenue, bucketed monthly
-const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 'desc', limit: 10, dateGranularity: 'month' };
-```
 
 ### Drilldown
 
@@ -444,10 +434,8 @@ export const PipelineCoverageReport = defineReport({
 
 ## Analytics Cubes — Semantic Layer
 
-`Cube` definitions sit between objects and dashboards/reports — they expose
-named **measures** (aggregates) and **dimensions** (groupings) that BI
-widgets can compose without hand-rolling each query. Register under
-`defineStack({ analyticsCubes: [...] })`.
+A `Cube` exposes named **measures** (aggregates) and **dimensions**
+(groupings). Register under `defineStack({ analyticsCubes: [...] })`.
 
 <!-- os:check -->
 ```typescript
