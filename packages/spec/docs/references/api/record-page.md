@@ -64,8 +64,8 @@ no part discloses a record the caller could not open.
 ## TypeScript Usage
 
 ```typescript
-import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainFormSchema, RecordPageExplainOperationSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
-import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainForm, RecordPageExplainOperation, RecordPageExplainVerdict, RecordPagePartError, RecordPagePartRefusal, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
+import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainFormSchema, RecordPageExplainOperationSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageReadBasisSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
+import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainForm, RecordPageExplainOperation, RecordPageExplainVerdict, RecordPagePartError, RecordPagePartRefusal, RecordPageReadBasis, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
 
 // Validate data
 const result = RecordPageActivityRequestSchema.parse(data);
@@ -358,6 +358,16 @@ This schema accepts one of the following structures:
 
 ---
 
+## RecordPageReadBasis
+
+### Allowed Values
+
+* `own`
+* `approval_step`
+
+
+---
+
 ## RecordPageRelatedAnswer
 
 ### Union Options
@@ -471,6 +481,7 @@ This schema accepts one of the following structures:
 | **fieldAccess** | `boolean` | optional | Return the caller's field projection of the record, as `GET /data/{object}/{id}/field-access` does. |
 | **approvals** | `boolean` | optional | Return the record's approval requests and its approval lock. |
 | **dataLock** | `boolean` | optional | Return the record's data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a closed state or an approval locks the record for this caller, and which. |
+| **readBasis** | `boolean` | optional | Return what lets the caller read the record (`RecordPageReadBasisSchema`): a right of their own, or only a pending approval step that waits on them. |
 | **discussion** | `boolean` | optional | Return the record's discussion: its comment thread and those comments' reactions (`RecordPageDiscussionSchema`). |
 | **activity** | `{ top: integer }` | optional | Return the record's newest activity rows and their count (`RecordPageStreamRowsSchema`). |
 | **attachments** | `{ top: integer }` | optional | Return the record's newest attachments and their count (`RecordPageStreamRowsSchema`). |
@@ -524,6 +535,7 @@ This schema accepts one of the following structures:
 | **explain** | `{ update?: object \| object \| object; delete?: object \| object \| object; transfer?: object \| object \| object }` | optional | One access decision per requested operation, keyed by operation, when the request asked for any: the whole decision, or its verdict when the request asked `explainForm: 'verdict'`. |
 | **approvals** | `{ requests: Record<string, any>[]; lock: object \| null } \| { error: object }` | optional | The approval part, when the request asked for it. |
 | **dataLock** | `{ locked: true; lockSource: Enum<'record' \| 'master'>; lockReason: Enum<'closed_state' \| 'approval'> } \| { locked: false } \| { error: object }` | optional | The data lock part, when the request asked for it: the record's lock exactly as `GET /data/{object}/{id}/lock` answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. The approval part's own `lock` is a different read and is unchanged. |
+| **readBasis** | `Enum<'own' \| 'approval_step'> \| { error: object }` | optional | What lets the caller read the record, when the request asked for it: `own`, or `approval_step` where only a pending approval step that waits on the caller does, so every write on the record is refused; or the refusal of that read. |
 | **discussion** | `{ comments: Record<string, any>[]; reactions: object \| object } \| { error: object }` | optional | The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read. |
 | **activity** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The activity part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
 | **attachments** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The attachments part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
@@ -590,6 +602,12 @@ This schema accepts one of the following structures:
 | **locked** | `false` | ✅ | No lock refuses a caller's write of the record. |
 
 ### Nested Shape: `RecordPageResponse.dataLock[option 2]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **error** | `{ code: string; status: integer; message: string }` | ✅ | The refusal the replaced read answers, in place of this part's answer. |
+
+### Nested Shape: `RecordPageResponse.readBasis`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |

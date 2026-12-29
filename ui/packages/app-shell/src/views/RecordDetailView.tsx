@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, RecordWritesWithheldContext, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, relatedLineOrder, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -54,6 +54,8 @@ import { RecordPageShortcuts } from './RecordPageShortcuts.js';
 import { RecordChangesScope } from './RecordChangesScope.js';
 import { useRecordPageReread } from './recordPageReread.js';
 import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
+import { RecordReadBasisNote } from './RecordReadBasisNote.js';
+import { readsByApprovalStepOnly, withRecordWritesWithheld } from './recordReadBasis.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -73,6 +75,7 @@ import {
   recordPageRecordExpandOf,
   recordPageRelatedLists,
   recordPageRelatedWithOpenTab,
+  recordPageRequestOf,
   rememberRecordPageShownTab,
   askRecordPageFollowUp,
   openRecordPageTab,
@@ -1395,6 +1398,12 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // inherits it. Cleared by a read that answers the record (a viewer with
   // standing access keeps reading it).
   const decidedRecordRef = useRef<string | null>(null);
+  // objectstack#46763 — the record this reader reads only because an approval
+  // step waits on them, as the server answered with it (`recordReadBasis.ts`):
+  // the page draws no write of it but the decision.
+  const [stepOnlyRecord, setStepOnlyRecord] = useState<string | null>(null);
+  const readBasisRef = useRef<{ record: string; stepOnly: boolean } | null>(null);
+  const writesWithheld = stepOnlyRecord !== null && stepOnlyRecord === `${objectName}:${pureRecordId}`;
 
   // Permissions context.
   //
@@ -1538,10 +1547,25 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     const reread = takeRereadRecord(objectName, pureRecordId, pageRecordExpand);
     const loadRecord = (fresh = false) => {
       setPageRecordStatus('loading');
-      const findOnePromise = !fresh && reread
+      // objectstack#46763 — what lets this reader read the record comes with it,
+      // so the page takes both in one step. While only a waiting approval step
+      // does, or no answer has said yet, a later read asks again: somebody may
+      // share the record since. A right of their own is not asked about twice.
+      const known = readBasisRef.current?.record === decidedKey ? readBasisRef.current : null;
+      let stepOnly = false;
+      const takePage = (page: RecordPagePayload | null) => {
+        stepOnly = readsByApprovalStepOnly(page);
+        return page?.record ?? null;
+      };
+      const asksBasis = (known ? known.stepOnly : !!recordPagePlanRef.current) && typeof dataSource.getRecordPage === 'function';
+      const findOnePromise = !fresh && reread && !asksBasis
         ? Promise.resolve(reread)
         : !fresh && openPayload
-        ? openPayload.then((page) => page?.record ?? null)
+        ? openPayload.then(takePage)
+        : asksBasis
+        ? dataSource.getRecordPage!(objectName, pureRecordId, recordPageRequestOf({
+            expand: expandFields, related: [], explain: [], fieldAccess: false, approvals: false, readBasis: true,
+          })).then(takePage)
         : params
           ? dataSource.findOne(objectName, pureRecordId, params)
           : dataSource.findOne(objectName, pureRecordId);
@@ -1553,6 +1577,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             setPageRecord(rec);
             setPageRecordFor(decidedKey);
             setPageRecordStatus('loaded');
+            readBasisRef.current = { record: decidedKey, stepOnly };
+            setStepOnlyRecord(stepOnly ? decidedKey : null);
           } else {
             setPageRecord(null);
             setPageRecordStatus(decidedRecordRef.current === decidedKey ? 'accessEnded' : 'missing');
@@ -2914,8 +2940,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // takes the record from it. Keyed on the plan's CONTENT (AGENTS.md #10).
   // An adapter without `getRecordPage` leaves every reader asking on its own.
   // objectstack#41788 — the read is two requests of that route: the first
-  // carries the record, its field projection and its data lock, which is all
-  // the first paint waits on; the follow-up, sent once the first answered,
+  // carries the record, its field projection, its data lock and its read basis,
+  // which is all the first paint waits on; the follow-up, sent once the first answered,
   // carries every other part (`recordPagePayload.ts` says which reader joins
   // which answer).
   //
@@ -2990,6 +3016,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       // request: Edit and Delete read it, and a closed record is known without
       // a second read.
       dataLock: true,
+      // objectstack#46763 — and so does what lets this reader read the record.
+      readBasis: true,
     });
   }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, moveCompanyOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
   recordPagePlanRef.current = recordPagePlan;
@@ -3055,8 +3083,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       ...recordPageStreamsRef.current,
     };
     // objectstack#41788 — the first paint waits on the first request alone:
-    // the record, its field projection and its data lock, the three cheapest
-    // reads on the server. Every other part is the follow-up's, sent once the
+    // the record, its field projection, its data lock and its read basis, the
+    // cheapest reads on the server. Every other part is the follow-up's, sent once the
     // first answered, so the first has the server and the link to itself (a
     // page answer sent beside other requests on a slow link took several times
     // as long). A record the first answers no row for (`null`, the record
@@ -3733,6 +3761,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     authFetch,
     mentionRosterFor,
     verdictsWanted: commentsOpen || commentsPageOpen,
+    readOnly: writesWithheld,
   });
   const feedItems = discussion.items;
   const activityVerdict = feedRecordKey ? activityVerdictByRecord[feedRecordKey] : undefined;
@@ -4780,13 +4809,14 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // button the bucket closed or the user may not press. It only ever
     // subtracts.
     const affordances = {
-      edit: objectAffordances.edit && recordWriteAllowed && editVisible,
+      // objectstack#46763: a reader who may only read the record is offered neither.
+      edit: !writesWithheld && objectAffordances.edit && recordWriteAllowed && editVisible,
       // objectstack#37195 / ADR-0162 D6: a closed record (either source), and a
       // line held by its MASTER's approval, offer no Delete — the server
       // refuses it — as the grid's row menu does.
       // objectstack#40996: through the owner's delete door, on the caller's own record.
       // ADR-0148 D2: on the `allowDeleteOwn` grant, on the caller's own record.
-      delete: (ownDelete ? ownDelete.owns(pageRecord as Record<string, unknown> | null) : objectAffordances.delete)
+      delete: !writesWithheld && (ownDelete ? ownDelete.owns(pageRecord as Record<string, unknown> | null) : objectAffordances.delete)
         && (deletesThroughOwnDoor || recordDeleteAllowed)
         && deleteVisible && !recordDeleteRefusedByLock(approvals),
     };
@@ -4794,7 +4824,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // [objectstack ADR-0142 D4] Claim, ahead of Edit: on a record sitting in a
     // queue it is the gesture a queue member came for. Offered only on the
     // server's `queue_claim` admission (see `useQueueClaimOffered` above).
-    if (sittingInQueue !== null && claimOffered && perms.userId) {
+    if (!writesWithheld && sittingInQueue !== null && claimOffered && perms.userId) {
       items.push({
         name: 'sys_claim',
         label: t('detail.claim', { defaultValue: 'Claim' }),
@@ -4962,7 +4992,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // objectstack#43804 — Duplicate, just ahead of Share: the object's create
     // form, filled from this record. A closed or approval-locked record offers
     // it too, since the copy is a new record and this one is only read.
-    if (recordDuplicate.offered && readablePageRecord) {
+    // Not to a reader who may only read it: the server refuses them the copy (objectstack#46763).
+    if (!writesWithheld && recordDuplicate.offered && readablePageRecord) {
       items.push({
         name: 'sys_duplicate',
         label: t('detail.duplicate', { defaultValue: 'Duplicate' }),
@@ -5034,7 +5065,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // entries: offered only where the object offers it and the explain engine
     // allows this caller to transfer this record (`useRecordChangeOwnerOffer`).
     // The title is fixed; the dialog names the object's own owner field.
-    if (changeOwnerOffer.offered) {
+    if (!writesWithheld && changeOwnerOffer.offered) {
       items.push({
         name: 'sys_change_owner',
         label: t('console.changeOwner.title', { defaultValue: 'Change Owner' }),
@@ -5049,7 +5080,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       } as any);
     }
     // objectstack#44086 — after Change Owner, by the same verdict.
-    if (moveCompanyOffer.offered) {
+    if (!writesWithheld && moveCompanyOffer.offered) {
       items.push({
         name: 'sys_move_company',
         label: t('console.moveCompany.title', { defaultValue: 'Move to Another Company' }),
@@ -5861,6 +5892,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </div>
       )}
       <SyncedRecordNote managedBy={(objectDef as any)?.managedBy} />
+      {writesWithheld && <RecordReadBasisNote />}
 
       <RecordContextProvider
         objectName={objectName!}
@@ -5914,6 +5946,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             same reason `approvalLocked` does — a draft Save would reject.
             `editLockedByState` (objectstack#32756) joins for the same
             mirror: a record whose state locks every field has no pencil. */}
+        <RecordWritesWithheldContext.Provider value={writesWithheld}>
         <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <OpenRowEditsContext.Provider value={rowEdits}>
         <RelatedReadersContext.Provider value={relatedReaders}>
@@ -5928,6 +5961,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             && !editDisabledByPredicate
             && !editLockedByState
             && designModeRefusal === null
+            && !writesWithheld
           }
           // ADR-0162 — a record both closed and held reads as closed: the band
           // keeps the approval's status, and the closed chip names the lock.
@@ -5947,7 +5981,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <AttachmentLinkContext.Provider value={attachmentLink}>
-        <RecordNotEditableContext.Provider value={recordWriteAllowed ? null : recordRef(objectName!, pureRecordId!)}>
+        <RecordNotEditableContext.Provider value={recordWriteAllowed && !writesWithheld ? null : recordRef(objectName!, pureRecordId!)}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6159,8 +6193,14 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                    record's master-detail lines are closed with it), its
                    master-detail children draw no New, Edit or Delete: the
                    server refuses each RECORD_LOCKED. */
-                serve={approvalLocked || recordClosed
-                  ? (bridge) => withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
+                serve={approvalLocked || recordClosed || writesWithheld
+                  ? (bridge) => {
+                    const served = approvalLocked || recordClosed
+                      ? withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
+                      : bridge;
+                    // objectstack#46763 — for a reader who may only read this record.
+                    return writesWithheld ? withRecordWritesWithheld(served, objects, objectName) : served;
+                  }
                   : undefined}
               >
                 <RecordPageShortcuts
@@ -6383,6 +6423,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </RelatedReadersContext.Provider>
         </OpenRowEditsContext.Provider>
         </RecordChangesScope>
+        </RecordWritesWithheldContext.Provider>
       </RecordContextProvider>
 
       {/* Action Confirm Dialog */}

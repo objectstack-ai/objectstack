@@ -129,6 +129,18 @@ export interface RelatedRecordHandlers {
   /** Execute one of {@link toolbarActions} (no row context). */
   onToolbarAction?: (action: RelatedRowActionDef) => void | Promise<void>;
   /**
+   * The reader may only read the parent record (objectstack#46763): the list
+   * draws no `add` picker, which links a row to it, and no toolbar action that
+   * runs on it. The host omits {@link onCreate} and {@link onImport} itself.
+   */
+  parentWritesWithheld?: boolean;
+  /**
+   * …and the rows are written by the right to the parent: the list draws no row
+   * action that runs on a row. The host omits {@link onEdit} and
+   * {@link onDelete} itself.
+   */
+  rowWritesWithheld?: boolean;
+  /**
    * Open the child object's full list page, scoped to THIS parent on the
    * relationship `resolve` was handed (objectui#12741) AND by the list's own
    * `filter` (objectstack#25888): the rows the list showed, every one of them

@@ -46,6 +46,7 @@ import {
   useAction,
   useActionTextLocalizer,
   useRecordActionHold,
+  useRecordActionWithheld,
   useDataInvalidation,
   useElementDataSource,
   useFilterScope,
@@ -512,7 +513,9 @@ function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: st
   // On a record page the button's action waits while the page holds unsaved
   // changes or a save is under way (objectstack#44855).
   const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
-  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
+  // It is not drawn where the reader may only read the record (objectstack#46763).
+  const withheld = useRecordActionWithheld()(declaredAction);
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held && !withheld, runAddressed);
 
   // This button may be the trigger of a menu, popover, tooltip or hover card:
   // what that block puts on its trigger goes on the element drawn here.
@@ -520,6 +523,7 @@ function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: st
   const pressHandlers = usePressHandlers(declaredAction && !props.disabled && !held ? handleClick : undefined, hostClick);
   // The button's own `aria` stands over what a host put on its trigger.
   const ariaProps: Record<string, unknown> = { ...elementProps, ...resolveInlineAriaProps(props.aria, locale) };
+  if (withheld) return null;
 
   const button = (
     <Button

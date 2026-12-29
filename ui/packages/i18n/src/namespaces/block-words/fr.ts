@@ -97,6 +97,9 @@ const fr = {
     sameName_many: "{{count}} de fichiers portent le nom d'une pièce jointe existante",
     sameName_other: "{{count}} fichiers portent le nom d'une pièce jointe existante",
   },
+  recordReadBasis: {
+    approvalStep: "Cet enregistrement ne vous est ouvert que tant que votre approbation est attendue. Vous pouvez le lire et décider.",
+  },
 };
 
 export default fr;

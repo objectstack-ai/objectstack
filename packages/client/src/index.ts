@@ -9451,6 +9451,8 @@ export class ObjectStackClient {
      * state and its data lock (`request.dataLock`, the answer of
      * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
+     * `request.readBasis` asks what lets the caller read the record at all: a
+     * right of their own, or only a pending approval step that waits on them.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
      */

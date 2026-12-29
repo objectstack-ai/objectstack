@@ -28,9 +28,11 @@ import {
   controlledByParentReadFilter,
   pendingApproverReadAdmission,
   pendingApproverUngrantedRead,
+  recordReadBasis,
   type ControlledByParentReadHost,
   type PendingApproverReadAdmission,
   type PendingApproverUngrantedReadHost,
+  type RecordReadBasisHost,
 } from './pending-approver-read-admission.js';
 import {
   INVITATION_PLACEMENT_SERVICE,
@@ -2466,7 +2468,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getRecordReadBasis' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
@@ -2497,6 +2499,7 @@ export class SecurityPlugin implements Plugin {
         getReadFilter: (...a) => this.getReadFilter(...a),
         getReadableFields: (...a) => this.getReadableFields(...a),
         getRecordFieldAccess: (...a) => this.getRecordFieldAccess(...a),
+        getRecordReadBasis: (...a) => this.getRecordReadBasis(...a),
         getWritableFields: (...a) => this.getWritableFields(...a),
         get logger() { return readLogger(); },
         ownershipFloorAlternates: this.ownershipFloorAlternates,
@@ -3981,6 +3984,21 @@ export class SecurityPlugin implements Plugin {
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
     };
     return pendingApproverUngrantedRead.call(host, object, operation, context, delegatorSets);
+  }
+
+  /**
+   * [#46763] What lets the caller read a record they read: a right of their own,
+   * or only the pending approval step that waits on them. The rule, its cost and
+   * its bounds are in `pending-approver-read-admission.ts` ({@link recordReadBasis}).
+   */
+  async getRecordReadBasis(object: string, recordId: string, context?: any): Promise<'own' | 'approval_step'> {
+    const host: RecordReadBasisHost = {
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      readRowById: (...a) => this.readRowById(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+    };
+    return recordReadBasis.call(host, String(object ?? ''), String(recordId ?? ''), context);
   }
 
   /**

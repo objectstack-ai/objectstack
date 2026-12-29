@@ -25,7 +25,7 @@ import { actionRendersAt } from '@object-ui/types';
 // from (`z.enum(PAGE_COMPONENT_ACTION_LOCATIONS)`), so the input's option list
 // is the enum's own values without loading the schema graph (#40029).
 import { PAGE_COMPONENT_ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
-import { useAction, useRecordActionHold } from '@object-ui/react';
+import { useAction, useRecordActionHold, useRecordActionWithheld } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -367,8 +367,10 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
     // read. The local restates the declared type; both `.map()` callbacks
     // below still infer from it.
     const declaredActions: UIActionSchema[] = schema.actions || [];
+    // Not the ones on a record its reader may only read (objectstack#46763).
+    const actionWithheld = useRecordActionWithheld();
     const actions = declaredActions
-      .filter(a => actionRendersAt(a, schema.location))
+      .filter(a => actionRendersAt(a, schema.location) && !actionWithheld(a))
       .map((action, index) =>
         withRenderableLabel(localizeMember(action), action.name ?? `${groupKey}#${index}`, 'action:group'),
       );

@@ -16,7 +16,7 @@ import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useRecordActionHold } from '@object-ui/react';
+import { useAction, useRecordActionHold, useRecordActionWithheld } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../ui';
@@ -138,6 +138,8 @@ const ActionIconRenderer = forwardRef<
     // earns it. See `./disabled-reason`.
     // The page's hold, as on `action:button` (objectstack#44855).
     const heldReason = useRecordActionHold()(schema);
+    // Not drawn where the reader may only read the record (objectstack#46763).
+    const withheld = useRecordActionWithheld()(schema);
     const disabledReason = useDisabledReason(
       hasDeclaredVisibilityGate(schema.disabled) && isDisabledPred,
       schema.disabledReason,
@@ -311,7 +313,7 @@ const ActionIconRenderer = forwardRef<
       schema,
       isVisible,
       openFromAddress,
-      Boolean(hostDisabled) || heldReason !== undefined || (
+      Boolean(hostDisabled) || withheld || heldReason !== undefined || (
         hasDeclaredVisibilityGate(schema.disabled)
           ? isDisabledPred
           : hasDeclaredVisibilityGate(schema.enabled)
@@ -325,6 +327,7 @@ const ActionIconRenderer = forwardRef<
     // spread onto its own schema, and truthiness read a declared `false` as
     // "no gate". See `hasDeclaredVisibilityGate`.
     if (hasDeclaredVisibilityGate(schema.visible) && !isVisible) return null;
+    if (withheld) return null;
 
     const button = (
       <Button

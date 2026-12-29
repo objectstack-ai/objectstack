@@ -24,7 +24,7 @@ import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredName
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
-import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
+import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useRecordActionWithheld, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
 // On a line of its own, so the list above stays out of other cards' way.
 import { useRelatedReader } from '@object-ui/react';
 import { renderChildren, renderNodeSlot, cn } from '../../lib/utils';
@@ -2213,6 +2213,8 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // objectstack#44855 — an app's action waits while the page holds unsaved
   // changes or a save is under way: it would run on the record as it was.
   const recordActionHold = useRecordActionHold();
+  // …and is not drawn where the reader may only read the record (objectstack#46763).
+  const recordActionWithheld = useRecordActionWithheld();
   // Ambient host scope (signed-in user / app / features), fed by app-shell's
   // ExpressionProvider. Needed so header-action `visible` CEL predicates can
   // gate on `ctx.user.*` (e.g. sys_environment "Change Plan (admin)" →
@@ -2588,7 +2590,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     const placedOnHeader = (a: any): boolean => actionRendersAt(a, 'record_page');
     // `resolvedHeaderActions` — ids already resolved to defs, inline defs passed
     // through — so this chain is shape-uniform and unchanged by objectui#6252.
-    const authored = resolvedHeaderActions.filter(a => placedOnHeader(a) && filterAction(a));
+    const authored = resolvedHeaderActions.filter(a => placedOnHeader(a) && !recordActionWithheld(a) && filterAction(a));
     // Host-injected chrome (Edit / Share / Delete / Open-in-new-tab) is placed
     // by the HOST, not authored — so it is not location-filtered, matching
     // `action:bar`'s `systemActions` carve-out. Before #3142 this slot WAS
@@ -2643,7 +2645,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     // `evalHeaderPredicate` closes over `predicateScope` (via
     // `headerPredicateScope`) and the object's fields, so it replaces the raw
     // scope in this list rather than adding to it.
-  }, [resolvedHeaderActions, hostSystemActions, ctx?.data, evalHeaderPredicate]);
+  }, [resolvedHeaderActions, hostSystemActions, ctx?.data, evalHeaderPredicate, recordActionWithheld]);
   const headerActionsRaw = headerActionPlan.actions;
   const authoredHeaderActionKeys = headerActionPlan.authoredKeys;
 

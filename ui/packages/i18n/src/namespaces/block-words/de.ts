@@ -95,6 +95,9 @@ const de = {
     sameName_one: "{{count}} Datei heißt wie ein vorhandener Anhang",
     sameName_other: "{{count}} Dateien heißen wie ein vorhandener Anhang",
   },
+  recordReadBasis: {
+    approvalStep: "Dieser Datensatz ist für Sie nur geöffnet, solange Ihre Genehmigung aussteht. Sie können ihn lesen und entscheiden.",
+  },
 };
 
 export default de;

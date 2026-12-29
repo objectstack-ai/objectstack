@@ -65,6 +65,7 @@ const DECLARED_MEMBERS = {
   getQueryableFields: 'optional',
   getWritableFields: 'optional',
   getRecordFieldAccess: 'optional',
+  getRecordReadBasis: 'optional',
   resolvePermissionSetNames: 'required',
   resolvePermissionSetsForContext: 'optional',
   getEffectiveObjectPermissions: 'optional',

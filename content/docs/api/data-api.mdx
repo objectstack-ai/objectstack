@@ -1137,6 +1137,24 @@ part error (`501 NOT_IMPLEMENTED` included), so a record page learns that a
 record is closed without a second request. The payload's `approvals.lock` is
 the approvals-family answer, for a pending request only, and is unchanged.
 
+### Why the caller can read a record [#read-basis]
+
+A pending approval step lets the people it waits on read the record it is
+about, and the lines under it. It opens the read and the decision,
+[and nothing else](/docs/permissions/sharing-rules). The record page payload
+says which case the caller is in when its body asks `"readBasis": true`:
+
+| `readBasis` | The caller reads the record |
+| :--- | :--- |
+| `own` | by a right of their own: they own it, it is shared with them, a rule or their position gives it. A step may wait on them too. |
+| `approval_step` | only because a pending approval step waits on them. Offer no write: no edit, comment, file, action or copy. |
+
+The part can also carry the refusal of its read (`501 NOT_IMPLEMENTED` where the
+deployment's security service has no such answer). A page then offers what it
+would offer without asking; the write doors refuse as before. The answer
+changes with the step: once it is decided or handed to someone else, a record
+that only the step opened answers `404`.
+
 ---
 
 ## Comment threads

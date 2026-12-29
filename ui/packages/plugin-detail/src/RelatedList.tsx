@@ -187,6 +187,14 @@ export interface RelatedListProps {
   /** Callback when a row Delete action is clicked */
   onRowDelete?: (row: any) => void;
   /**
+   * The server refuses this reader any row put under the parent record
+   * (objectstack#46763), so the list derives no picker for it either. An
+   * authored `add` is its host's to leave out.
+   */
+  addWithheld?: boolean;
+  /** …and refuses them every edit of the rows, so no cell opens for editing. */
+  rowEditWithheld?: boolean;
+  /**
    * Add-existing-via-picker config (generic m2m/junction assignment). When set,
    * the toolbar shows an "Add" button that opens a record picker on
    * `picker.object`; selecting records creates link rows in this list's `api`
@@ -1468,6 +1476,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   toolbarActions,
   onToolbarAction,
   add: authoredAdd,
+  addWithheld = false,
+  rowEditWithheld = false,
   redactFields,
   maxColumns = 6,
   pageSize,
@@ -1640,8 +1650,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // when the page authored none (`derivedAddOf`). The rest of this component
   // reads `add` alone, so a derived add takes the authored one's path.
   const derivedAdd = React.useMemo(
-    () => (enlargedFace && !authoredAdd && !schema ? derivedAddOf(objectSchema?.fields, referenceField, api, parentRecord) : undefined),
-    [enlargedFace, authoredAdd, schema, objectSchema, referenceField, api, parentRecord],
+    () => (enlargedFace && !authoredAdd && !addWithheld && !schema ? derivedAddOf(objectSchema?.fields, referenceField, api, parentRecord) : undefined),
+    [enlargedFace, authoredAdd, addWithheld, schema, objectSchema, referenceField, api, parentRecord],
   );
   const add = authoredAdd ?? derivedAdd;
   const catalogLimit = authoredAdd ? undefined : derivedAdd?.picker.limit;
@@ -4157,7 +4167,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#35892 — the related tab edits cells where the list page
   // would: the `listInlineEdit` row of the affordance-to-grant map, asked of
   // the child object.
-  const tabInlineEdit = tabList
+  const tabInlineEdit = tabList && !rowEditWithheld
     && resolveAffordance('listInlineEdit', { objectSchema, objectName: api, perms }).allowed;
   // The bulk bar's delete is one batch call to the data source, so it reads
   // the child object's `relatedRowDelete` row itself, beside the row delete

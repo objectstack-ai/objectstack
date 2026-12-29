@@ -43,7 +43,7 @@ import {
   History,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { usePreviewMode } from '@object-ui/react';
+import { usePreviewMode, useRecordWritesWithheld } from '@object-ui/react';
 import { completeAttachmentVersion, createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -395,7 +395,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
   const inDesignMode = useDesignModeActive();
   const previewing = usePreviewMode() || inDesignMode;
-  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  // Nor to a reader who may only read the record: the server refuses each of
+  // these writes, their own upload's included (objectstack#46763).
+  const readOnly = useRecordWritesWithheld() || previewing;
+  const canUpload = !readOnly && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -413,8 +416,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
   /** Whether the caller uploaded the file `row` names: past the first version the row's uploader does not say. */
   const isOwnFile = (row: AttachmentRow): boolean => isOwnUpload(row) && versionOfRow(row) === 1;
-  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
-  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
+  const canDeleteRow = (row: AttachmentRow): boolean => !readOnly && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !readOnly && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL
@@ -1391,7 +1394,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 {t('detail.attachmentsChooseFile', { defaultValue: 'choose a file' })}
               </button>
             </>
-          ) : previewing ? (
+          ) : readOnly ? (
             t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })

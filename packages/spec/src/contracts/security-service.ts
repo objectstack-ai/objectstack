@@ -64,6 +64,7 @@
  */
 
 import type { GetRecordFieldAccessResponse } from '../api/protocol.zod.js';
+import type { RecordPageReadBasis } from '../api/record-page.zod.js';
 import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
 import type { CompanyCoverageRequest } from '../security/company-coverage.zod.js';
@@ -1397,6 +1398,27 @@ export interface ISecurityService {
     recordId: string,
     context?: SecurityContext,
   ): Promise<GetRecordFieldAccessResponse | null | undefined>;
+
+  /**
+   * [#46763] What lets `context` read a record it reads: `'own'` for a right of
+   * its own (ownership, a share, a rule, its position), whatever else lets it
+   * read the record too, and `'approval_step'` where only a pending approval
+   * step that waits on it does. The page of such a record offers no write.
+   *
+   * **The write doors' own read, ⛔ never a second evaluator.** The answer is
+   * the caller's by-id read asked on a write's behalf, where the pending
+   * approver's read stands down: the same read those doors refuse such a
+   * caller by, so the two cannot differ.
+   *
+   * **It answers how, not whether.** Ask it about a record the caller has just
+   * read. For any other record the answer says nothing: it is not evidence
+   * that the record exists. A store fault rejects.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * (`typeof svc.getRecordReadBasis === 'function'`) and, with no answer,
+   * withholds nothing: the doors refuse as before.
+   */
+  getRecordReadBasis?(object: string, recordId: string, context?: SecurityContext): Promise<RecordPageReadBasis>;
 
   /**
    * The effective permission-set NAMES for `context` — positions expanded and

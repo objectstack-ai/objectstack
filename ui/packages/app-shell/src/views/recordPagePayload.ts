@@ -28,6 +28,9 @@
  *   - the data layer's lock (`dataLock`, ADR-0162 D9) → `seedRecordApprovals`
  *     too, as the hook's `dataLock`, which the header's Edit and Delete read
  *     (objectstack#37773), so a closed record is known from the same request;
+ *   - what lets the caller read the record (`readBasis`) → the page itself,
+ *     which leaves out what a reader opened to by a waiting approval step alone
+ *     is refused (`useRecordReadBasis`, objectstack#46763);
  *   - the attachments' count and newest rows → `RelatedCountStore.seed`, under
  *     the key the Attachments tab badge counts and the panel takes its rows
  *     from (objectstack#28470);
@@ -41,7 +44,7 @@
  *
  * objectstack#41788 — the read goes out as two requests of the same route. The
  * first carries what the first paint waits on — the record, its field
- * projection and its data lock (`recordPageFirstPaintRequestOf`) — and the
+ * projection, its data lock and its read basis (`recordPageFirstPaintRequestOf`) — and the
  * fields draw from its answer alone. The follow-up carries every other part
  * (`recordPageFollowUpRequestOf`) and is sent once the first answered, so the
  * first has the server and the link to itself. Each reader above joins the
@@ -451,6 +454,8 @@ export function recordPageRequestOf(plan: {
   approvals: boolean;
   /** The record's data lock (ADR-0162 D9, objectstack#37773). */
   dataLock?: boolean;
+  /** What lets the caller read the record (objectstack#46763). */
+  readBasis?: boolean;
   /** The record's discussion (objectstack#28470). */
   discussion?: boolean;
   /** How many activity rows, when the page draws the feed's activity. */
@@ -478,6 +483,7 @@ export function recordPageRequestOf(plan: {
     ...(plan.fieldAccess ? { fieldAccess: true } : {}),
     ...(plan.approvals ? { approvals: true } : {}),
     ...(plan.dataLock ? { dataLock: true } : {}),
+    ...(plan.readBasis ? { readBasis: true } : {}),
     ...(plan.discussion ? { discussion: true } : {}),
     ...(plan.activity !== undefined ? { activity: { top: plan.activity } } : {}),
     ...(plan.attachments !== undefined ? { attachments: { top: plan.attachments } } : {}),
@@ -492,9 +498,9 @@ export type RecordPagePlan = Parameters<typeof recordPageRequestOf>[0];
  * objectstack#41788 — the open's FIRST request: what the page's first paint
  * waits on, and nothing else. The record with its `$expand`, the caller's
  * field projection of it (which fields the details block draws and which it
- * may edit in place) and its data lock (whether it is closed): on the server
- * the three cheapest reads, so the fields paint without waiting on the slower
- * parts. Every other part the plan asks is {@link recordPageFollowUpRequestOf}'s.
+ * may edit in place), its data lock (whether it is closed) and what lets the
+ * caller read it (objectstack#46763): on the server the cheapest reads, so the
+ * fields paint without waiting on the slower parts. Every other part the plan asks is {@link recordPageFollowUpRequestOf}'s.
  */
 export function recordPageFirstPaintRequestOf(plan: RecordPagePlan): RecordPageRequest {
   return recordPageRequestOf({
@@ -504,6 +510,7 @@ export function recordPageFirstPaintRequestOf(plan: RecordPagePlan): RecordPageR
     fieldAccess: plan.fieldAccess,
     approvals: false,
     ...(plan.dataLock ? { dataLock: true } : {}),
+    ...(plan.readBasis ? { readBasis: true } : {}),
   });
 }
 
@@ -540,8 +547,8 @@ export function recordPageAsksFieldAccess(dataSource: unknown): boolean {
 /**
  * objectstack#41788 — the open's first request as the RECORD ROUTE starts it,
  * before the page mounts: the same request the page sends
- * ({@link recordPageFirstPaintRequestOf} over the same expand, field projection
- * and data lock), so the adapter's `getRecordPage` joins the route's
+ * ({@link recordPageFirstPaintRequestOf} over the same expand, field projection,
+ * data lock and read basis), so the adapter's `getRecordPage` joins the route's
  * `prefetchRecordPage` and one request goes out. The route starts it once the
  * object's definition is in hand, without waiting for the page list the page
  * waits for. `null` where the page asks no payload: an approval request's
@@ -564,6 +571,7 @@ export function recordRouteFirstPaintRequestOf(args: {
     fieldAccess: recordPageAsksFieldAccess(dataSource),
     approvals: false,
     dataLock: true,
+    readBasis: true,
   });
 }
 

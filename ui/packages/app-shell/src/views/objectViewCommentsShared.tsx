@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
+import { DiscussionContextProvider, useRecordWritesWithheld, type DiscussionContextValue } from '@object-ui/react';
 import type { ConfirmationHandler } from '@object-ui/core';
 import type { TranslateFn } from '@object-ui/i18n';
 import type { DataSource } from '@object-ui/types';
@@ -142,6 +142,8 @@ export function ViewRecordDiscussion({
     authFetch,
     mentionRosterFor: roster.rosterFor,
     verdictsWanted: true,
+    // A file's comments on a record page follow the page's record (objectstack#46763).
+    readOnly: useRecordWritesWithheld(),
   });
   const { reactionStore, readComments } = discussion;
   const [reading, setReading] = useState(true);
