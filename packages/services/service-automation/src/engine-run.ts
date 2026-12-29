@@ -53,7 +53,7 @@ import { readRunOrganization, storedRunOrganization, type RunReadScope } from '.
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { withDroppedFields } from './run-dropped-fields.js';
+import { withWriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import {
     runRegion,
@@ -792,7 +792,7 @@ export class RunModule {
                 summary,
                 // #32861 — the values a write step did not store, so the door
                 // that started the run can tell its caller. Omitted when none.
-                ...withDroppedFields(steps),
+                ...withWriteReports(steps),
             };
         } catch (err: unknown) {
             // [#15788] The run REFUSED — an `end` node declaring
