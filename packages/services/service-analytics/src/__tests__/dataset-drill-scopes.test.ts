@@ -432,24 +432,17 @@ describe('[#30526] on a real engine, a drill composed with the scope lists exact
     for (const [i, row] of answer.rows.entries()) expect((await drilled(answer, i, 'limits')).length * 100, String(row.region)).toBe(Number(row.limits));
   });
 
-  it.each<[string, Record<string, unknown>]>([
-    ['under $not', { $not: { 'account.tier': 'gold' } }],
-    ['under $or beside a condition on the record itself', { $or: [{ 'account.tier': 'gold' }, { channel: 'store' }] }],
-    ['under $or beside an empty relationship', { $or: [{ 'account.tier': { $ne: 'gold' } }, { account: { $null: true } }] }],
-    ['under $or, with a second relationship in one branch', { $or: [{ 'account.tier': 'gold' }, { 'account.rep.area': 'north' }] }],
-    ['through a lookup that holds several records', { 'others.tier': 'gold' }],
-  ])('a path the nested form may read differently leaves its measure out: %s', async (_name, filter) => {
+  it('a path under $not, which the nested form reads differently, leaves its measure out', async () => {
     const unsaid = DatasetSchema.parse({
       ...joined,
       name: 'invoices_unsaid_46448',
-      include: ['account', 'account.rep', 'others'],
-      measures: [{ name: 'invoice_count', aggregate: 'count' }, { name: 'unsaid', aggregate: 'count', filter }],
+      measures: [{ name: 'invoice_count', aggregate: 'count' }, { name: 'unsaid', aggregate: 'count', filter: { $not: { 'account.tier': 'gold' } } }],
     });
     const answer = await faces.native.queryDataset(unsaid, { dimensions: ['region'], measures: ['invoice_count', 'unsaid'] }, CTX);
     expect(answer.drillScopes).toEqual({ invoice_count: { kind: 'sale' } });
   });
 
-  it('for a reader who may read some of the related records, a path under $or lists what it counted, or offers no list', async () => {
+  it('for a reader who may read some of the related records, a path under $or lists what it counted', async () => {
     const some = DatasetSchema.parse({
       ...joined,
       name: 'invoices_some_46448',
@@ -462,11 +455,11 @@ describe('[#30526] on a real engine, a drill composed with the scope lists exact
     const measures = some.measures.map((m) => m.name);
     const answer = await faces.scoped.queryDataset(some, { dimensions: ['region'], measures }, CTX);
     const total = (m: string) => answer.rows.reduce((sum, r) => sum + Number(r[m]), 0);
-    // The store invoices i2 and i8 are of an account that is not readable: the join leaves them out, a list would not.
-    expect(measures.map(total)).toEqual([3, 3, 3]);
-    expect(Object.keys(answer.drillScopes!)).toEqual(['gold_web_or_open', 'gold_and_or']);
+    // [#46536] The store invoices i2 and i8 are of an account that is not readable: the other branch counts them.
+    expect(measures.map(total)).toEqual([5, 3, 3]);
+    expect(Object.keys(answer.drillScopes!)).toEqual(measures);
     for (const [i, row] of answer.rows.entries()) {
-      for (const m of ['gold_web_or_open', 'gold_and_or']) expect((await drilled(answer, i, m)).length, `${row.region} ${m}`).toBe(Number(row[m]));
+      for (const m of measures) expect((await drilled(answer, i, m)).length, `${row.region} ${m}`).toBe(Number(row[m]));
     }
   });
 

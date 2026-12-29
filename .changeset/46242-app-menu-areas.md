@@ -13,7 +13,7 @@ Metadata-protocol: none
 - Pressing an area opens the page last open in it, in this browser, for this person and organization; else the first entry they can open. Before, it changed the menu and left the page.
 - Another app's areas open in place from the arrow at the end of its row, and pressing the row opens the area last used there. The menu's search finds areas by name.
 - Where the menu offers an app with areas, it also opens when a mouse rests on the first row. Not in the design mode, not while a field is typed in, and never by touch.
-- On a phone the sheet that switches apps does the same, and the app's home shows the area last used, else the area of the app's `landing`, else the first.
+- On a phone the sheet that switches apps lists the areas too, and pressing one opens the app's menu page in that area. The app's menu page shows the area last used, else the area of the app's `landing`, else the first.
 - The area of a page is judged by the entries the person sees, so a hidden entry with the same address no longer claims it.
 
 A host that draws `UnifiedSidebar` without `railOverlay` has no such menu and keeps the list above the menu.
