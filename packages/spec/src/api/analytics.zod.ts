@@ -99,6 +99,12 @@ const drillRangeRows = () => z.array(z.record(z.string(), z.object({
   lt: z.string().describe('Exclusive upper bound of the range'),
 })));
 
+/** One map per row: balance column to date dimension name to the range that number read. */
+const balanceRangeRows = () => z.array(z.record(z.string(), z.record(z.string(), z.object({
+  field: z.string().describe('The date dimension\'s own `field`'),
+  lt: z.string().optional().describe('Exclusive upper bound; left out for a period with no end, whose balance reads each record that has a date'),
+}))));
+
 /**
  * Query Response (JSON)
  *
@@ -276,10 +282,7 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer '
       + 'and on a draft-preview answer.',
     ),
-    balanceDrillRanges: z.array(z.record(z.string(), z.record(z.string(), z.object({
-      field: z.string().describe('The date dimension\'s own `field`'),
-      lt: z.string().optional().describe('Exclusive upper bound; left out for a period with no end, whose balance reads each record that has a date'),
-    })))).optional().describe(
+    balanceDrillRanges: balanceRangeRows().optional().describe(
       'Drill-through sidecar for balance measures (a dataset measure with `balance`), aligned to '
       + '`rows` by index: each balance column, its `__compare` column included, to the date '
       + 'dimension name and the range that number read, which has no lower bound. A drill on such '
@@ -288,9 +291,15 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'AND the equality dimensions AND the measure\'s `drillScopes` entry AND the rest of '
       + '`runtimeFilter`. An empty map means no period was chosen: every record of the row. A '
       + 'column left out of the map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
-      + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. Set only on a dataset '
+      + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. In a grid split by '
+      + 'the balance\'s own date each row reads to the end (or the start) of its own bucket, and the row of undated records has no entry. Set only on a dataset '
       + 'answer that has rows and selects a balance measure; absent on a cube query answer and on '
       + 'a draft-preview answer.',
+    ),
+    balanceDrillTotals: z.array(balanceRangeRows()).optional().describe(
+      '`balanceDrillRanges` for the totals: entry `[i][j]` aligns to `totals[i].rows[j]`. A total that '
+      + 'leaves out the balance\'s date reads to the end of the whole period, so a drill on a total lists by '
+      + 'this, never by the ranges of a row under it. Set when `balanceDrillRanges` is and the answer has `totals`.',
     ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(
       'Drill-through sidecar per measure: each selected measure name to the list filter, on '

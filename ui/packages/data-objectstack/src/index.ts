@@ -8701,6 +8701,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * bound. A drill on one lists by these in place of the period.
      */
     balanceDrillRanges?: AnalyticsResult['balanceDrillRanges'];
+    /** The same for `totals`, entry `[i][j]` to `totals[i].rows[j]` (objectstack#46472). */
+    balanceDrillTotals?: AnalyticsResult['balanceDrillTotals'];
     /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
@@ -8779,6 +8781,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
     // objectstack#46444 — the ranges behind a balance measure's numbers.
     const balanceDrillRanges = Array.isArray((data as any)?.balanceDrillRanges) ? (data as any).balanceDrillRanges : undefined;
+    // objectstack#46472 — and behind its totals.
+    const balanceDrillTotals = Array.isArray((data as any)?.balanceDrillTotals) ? (data as any).balanceDrillTotals : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8787,7 +8791,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, balanceDrillTotals, drillScopes, totals };
   }
 
   /**

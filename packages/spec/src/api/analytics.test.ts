@@ -404,6 +404,10 @@ describe('AnalyticsResultResponseSchema', () => {
     ],
     compareDrillRanges: [{ close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }, {}],
     balanceDrillRanges: [{ closing: { close_date: { field: 'close_date', lt: '2026-07-01' } }, dated: { close_date: { field: 'close_date' } }, all: {} }, {}],
+    balanceDrillTotals: [
+      [{ closing: { close_date: { field: 'close_date', lt: '2026-10-01' } } }],
+      [{ closing: { close_date: { field: 'close_date', lt: '2026-10-01' } } }, {}],
+    ],
   };
 
   it('should preserve all of the bucket\'s drill-through sidecars on a drillable dataset answer', () => {
@@ -414,10 +418,11 @@ describe('AnalyticsResultResponseSchema', () => {
     expect(resp.data.drillRanges).toEqual(drillable.drillRanges);
     expect(resp.data.compareDrillRanges).toEqual(drillable.compareDrillRanges);
     expect(resp.data.balanceDrillRanges).toEqual(drillable.balanceDrillRanges);
+    expect(resp.data.balanceDrillTotals).toEqual(drillable.balanceDrillTotals);
 
     // Optional: a cube query answer, and a non-drillable dataset answer, carry none.
     const bare = AnalyticsResultResponseSchema.parse({ success: true, data: { rows: [], fields: [] } });
-    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges', 'drillScopes']) {
+    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges', 'balanceDrillTotals', 'drillScopes']) {
       expect(key in bare.data).toBe(false);
     }
   });
@@ -456,6 +461,7 @@ describe('AnalyticsResultResponseSchema', () => {
     ['drillRawTotals', [{ account: 'acc_1' }], 'data.drillRawTotals.0'],
     ['drillRanges', [{ close_date: { field: 'close_date', gte: '2026-04-01' } }], 'data.drillRanges.0.close_date.lt'],
     ['compareDrillRanges', { close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }, 'data.compareDrillRanges'],
+    ['balanceDrillTotals', [{ closing: {} }], 'data.balanceDrillTotals.0'],
   ])('should refuse a malformed %s at its own path', (key, value, path) => {
     const bad = AnalyticsResultResponseSchema.safeParse({
       success: true,

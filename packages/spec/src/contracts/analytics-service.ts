@@ -231,12 +231,12 @@ export interface AnalyticsResult {
     object?: string;
 
     // ── Drill-through sidecars (ADR-0021 D2) ────────────────────────────────
-    // Seven keys a `queryDataset` answer carries so a host can drill a clicked
+    // Eight keys a `queryDataset` answer carries so a host can drill a clicked
     // number back to the records behind it: four for the bucket,
     // `compareDrillRanges` for the bucket's comparison, `balanceDrillRanges`
-    // for a balance measure, and `drillScopes` for the measure. Each is set only on a drillable
-    // answer, by the conditions stated per member; none is set on a `query`
-    // (cube) answer, on an answer with no rows, or on a draft-preview answer
+    // and `balanceDrillTotals` for a balance measure, and `drillScopes` for the
+    // measure. Each is set only on a drillable answer, by the conditions stated
+    // per member; none is set on a `query` (cube) answer, on an answer with no rows, or on a draft-preview answer
     // computed over pending seed rows (`previewDrafts`).
 
     /**
@@ -362,10 +362,22 @@ export interface AnalyticsResult {
      * number offers no drill: nothing lies before a period with no
      * start, the period starts after a bound (`$gt`) or ends at an instant, or
      * its date is on a related record.
+     *
+     * Where the grid is split by the balance's own date, each row reads to the
+     * end (or the start) of its own bucket, cut by the period, and its range
+     * says so. The row of undated records has no balance and no range.
      * Set only on a `queryDataset` answer that has rows and selects a balance
      * measure; absent on a draft-preview answer.
      */
     balanceDrillRanges?: Array<Record<string, Record<string, { field: string; lt?: string }>>>;
+    /**
+     * [#46472] {@link balanceDrillRanges} for `totals`: entry `[i][j]` aligns to
+     * `totals[i].rows[j]`. A total that leaves the balance's date out reads to
+     * the end of the whole period, which no row of a grid split by that date
+     * does, so a drill on a total lists by this and never by the ranges of a row
+     * under it. Set when `balanceDrillRanges` is and the answer carries `totals`.
+     */
+    balanceDrillTotals?: Array<Array<Record<string, Record<string, { field: string; lt?: string }>>>>;
     /**
      * [#30526] The per-MEASURE drill scope: each selected measure NAME → the
      * list filter, on `object`, that selects the records that measure

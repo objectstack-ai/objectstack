@@ -294,14 +294,37 @@ measures: [
 - A `compareTo` column and a total take the balance at the ends of their own
   period.
 - A click on a balance opens the records it read, not those of the period.
-- A balance cannot be split by its own date: a stock at the end of each month is
-  not offered yet. Such a selection, and a condition on that date which is not a
-  plain bound (inside `$or` or `$not`, a single day, or another field of the
-  record as the bound), is refused with
+- A condition on that date which is not a plain bound (inside `$or` or `$not`, a
+  single day, or another field of the record as the bound) is refused with
   `400 DATASET_INVALID` naming the measure.
 - Only a dataset query computes it. A query of the cube
   (`POST /analytics/query`) that names a balance measure is refused with
   `400 INVALID_FIELD`.
+
+#### A balance over time
+
+Group the balance by its own date with a bucket size, and it is taken at that end
+of every bucket: the stock at the end of each month, a bank balance by week. The
+measure stays as it is. The widget or the query sets `dateGranularity`:
+
+```ts
+{ dataset: 'stock', dimensions: ['posted_on'], values: ['closing_qty'], dateGranularity: 'month' }
+```
+
+- Every bucket of the period has its balance, and so does every item with a
+  record through the end of the period. A month without movement repeats the
+  balance before it. Sorting and the row limit apply to that whole grid.
+- The period cuts the first and the last bucket: with a period that ends on 15
+  March, the balance of March is the one on 15 March.
+- A side the period leaves open ends at the first or the last bucket with a
+  record. Records with no date are in no bucket: their line has no balance.
+- A total that leaves the date out takes the balance at the end of the whole
+  period, never the sum of the months.
+- One answer holds at most 250,000 lines, groups times buckets. A larger one is
+  refused with `400 DATASET_INVALID`: choose a larger bucket size, a shorter
+  period or fewer groups.
+- The date without a bucket size, or in two columns at once, is refused with
+  `400 DATASET_INVALID`.
 
 ### A sum with the opposite sign
 

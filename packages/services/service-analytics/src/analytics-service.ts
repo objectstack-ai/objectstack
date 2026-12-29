@@ -4512,18 +4512,45 @@ export class AnalyticsService implements IAnalyticsService {
     // row's ranges above do not state its records; these do, per column.
     // A balance with no such range gets no `drillScopes` entry below either,
     // so a host offers no click on it.
+    // [#46472] A balance per bucket has a range per line, and a total one of its own.
     const undrillable = new Set<string>();
     if (balances.reads && result.rows.length) {
-      const ranges: Record<string, Record<string, { field: string; lt?: string }>> = {};
-      for (const [column, read] of Object.entries(balances.reads)) {
-        const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
-        const instant = field ? instantOf(field) : undefined;
-        const bounds = balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date');
-        if (!field || !bounds) { undrillable.add(column); continue; }
-        const { dated, lt } = bounds;
-        ranges[column] = lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+      const rangesOfRows = (reads: BalanceReadRequest['reads'] = {}, rows: Record<string, unknown>[]) => {
+        const rangeOf = Object.entries(reads).map(([column, read]) => {
+          const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
+          const instant = field ? instantOf(field) : undefined;
+          const answer = (bucket?: { start: string; end: string }) => {
+            const bounds = field ? balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date', bucket) : undefined;
+            if (!field || !bounds) return undefined;
+            const { dated, lt } = bounds;
+            return lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+          };
+          const { buckets } = read;
+          if (!buckets) {
+            const whole = answer();
+            return [column, () => whole] as const;
+          }
+          const byKey = new Map<unknown, ReturnType<typeof answer>>();
+          return [column, (row: Record<string, unknown>) => {
+            const key = buckets.keyOf(row);
+            if (!byKey.has(key)) {
+              const span = bucketKeyToCalendarRange(key as string | null, buckets.granularity);
+              byKey.set(key, span ? answer(span) : undefined);
+            }
+            return byKey.get(key);
+          }] as const;
+        });
+        return rows.map((row) => Object.fromEntries(rangeOf.flatMap(([column, of]) => {
+          const range = of(row);
+          return range ? [[column, range]] : [];
+        })));
+      };
+      const ranges = rangesOfRows(balances.reads, result.rows);
+      for (const column of Object.keys(balances.reads)) if (!ranges.some((row) => column in row)) undrillable.add(column);
+      result.balanceDrillRanges = ranges;
+      if (result.totals && balances.totals) {
+        result.balanceDrillTotals = result.totals.map((total, i) => rangesOfRows(balances.totals![i]?.reads, total.rows));
       }
-      result.balanceDrillRanges = result.rows.map(() => ranges);
     }
 
     // [#30526] The MEASURE drill scope: what each number counted beyond the

@@ -472,6 +472,10 @@ const DATASET_BALANCE_AGGREGATES: readonly string[] = ['sum', 'count'];
  * or a widget filter on the same field. Every other filter and the grouping
  * hold as for any measure. A record with no date is in no period, so a balance
  * reads it only when no period is chosen.
+ *
+ * [#46472] Grouped by that date with a bucket size (`dateGranularity`), the
+ * balance is taken at that end of each bucket of the period: the stock at the end
+ * of each month. Every bucket and every group is there, moved in it or not.
  */
 export const DatasetMeasureBalanceSchema = lazySchema(() => strictObject({
   surface: 'this balance-measure spec',

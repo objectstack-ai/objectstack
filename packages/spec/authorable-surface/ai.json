@@ -454,6 +454,7 @@
     "ai/QueryDatasetInput:datasetName",
     "ai/QueryDatasetInput:selection",
     "ai/QueryDatasetOutput:balanceDrillRanges",
+    "ai/QueryDatasetOutput:balanceDrillTotals",
     "ai/QueryDatasetOutput:compareDrillRanges",
     "ai/QueryDatasetOutput:delegationNarrowed",
     "ai/QueryDatasetOutput:dimensionFields",
