@@ -1231,8 +1231,8 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
       });
 
       it('a count is held for 30 seconds and no longer, however long its request runs', async () => {
-        const clock = performance.now.bind(performance);
-        const start = clock();
+        // Whole milliseconds, so that adding and taking away the 30 seconds is exact.
+        const start = Math.ceil(performance.now());
         let passed = 0;
         // Stands still between the steps, so the boundary is exact.
         const now = vi.spyOn(performance, 'now').mockImplementation(() => start + passed);
