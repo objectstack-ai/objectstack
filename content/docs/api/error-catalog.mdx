@@ -689,7 +689,10 @@ runtime can actually emit.
 ### `INTERNAL_ERROR`
 **Cause:** An unexpected server-side error occurred.  
 **Fix:** Report the issue with the `requestId` and `traceId`. Retry may succeed.  
-**Retry:** `retry_backoff`
+**Retry:** `retry_backoff`  
+**Exception:** a call that ran an action. Do not send it again: what the action wrote before the crash may be
+stored, and a second call can write it twice. When the action's own `body` crashed, `message` says whether anything
+may be stored and what to check ([Action Errors](#action-errors-apiv1actions)).
 
 ### `DATABASE_ERROR`
 **Cause:** A database operation failed (connection, query, constraint).  
@@ -747,8 +750,8 @@ value directly (single wrap).
 | Type has no server dispatch (`url`/`modal`/`form`/`api`), or a param-contract violation | **400** | `{ success: false, error: { message, code } }` |
 | Data engine or automation service unavailable | **503** | `{ success: false, error: { message, code } }` |
 | Handler **crashed** (`TypeError`, driver error) | **500** | `{ success: false, error: { message, code } }` |
-| Sandboxed body **crashed** in its own code (a `TypeError`, a name that is not declared, a call to a method that does not exist) | **500** | `{ success: false, error: { message, code: 'INTERNAL_ERROR', userMessage } }` — `message` names the action and says that an error in its own code stopped it, whether what it wrote may be stored, and that the same call will not help until the action is fixed. `userMessage` says the same in the caller's language with the action's label. MCP `run_action` answers the same. The error's own text is in the server log only |
-| Sandboxed body **timed out** (its CPU-time limit, or the wall-clock ceiling while waiting on platform calls) | **500** | `{ success: false, error: { message, code, userMessage } }` — `code` says whether the action may be run again. `ACTION_TIMED_OUT`: nothing it wrote was saved, because every write it asked for was in a `ctx.api.transaction()` it had not committed, and it had sent no mail and no timeline entry. `ACTION_OUTCOME_UNKNOWN`: what it wrote may be stored, because it wrote outside a transaction of its own, its commit had gone out, or it had called `ctx.email.send` or `ctx.activity.append`, so look at the record first. `userMessage` says the same in the caller's language with the action's label; `message` is for the developer and names the action and its limit in milliseconds. MCP `run_action` answers the same. A hook's or a job's timeout keeps `Internal server error` |
+| Sandboxed body **crashed** in its own code (a `TypeError`, a name that is not declared, a call to a method that does not exist) | **500** | `{ success: false, error: { message, code: 'INTERNAL_ERROR', userMessage } }` — `message` names the action and says that an error in its own code stopped it, whether what it wrote may be stored, that the same call should not be sent again, and that the record and the parameters of the call should be checked first, for a value that was missing or empty ends the same way as a mistake in the code. `userMessage` says in the caller's language, with the action's label, that an error in the app stopped it and whether anything may have been saved, and sends the person to the administrator. MCP `run_action` answers the same. The error's own text is in the server log only |
+| Sandboxed body **timed out** (its CPU-time limit, or the wall-clock ceiling while waiting on platform calls) | **500** | `{ success: false, error: { message, code, userMessage } }` — `code` says whether the action may be run again. `ACTION_TIMED_OUT`: nothing it wrote was saved, because every write it asked for was in a `ctx.api.transaction()` it had not committed, and it had sent no mail and no timeline entry. `ACTION_OUTCOME_UNKNOWN`: what it wrote may be stored, because it wrote outside a transaction of its own, its commit had gone out, or it had called `ctx.email.send` or `ctx.activity.append`, so look at the record first. An action that a handler or a hook ran inside the action you called answers `ACTION_OUTCOME_UNKNOWN` as well, for what ran it may have written before. `userMessage` says the same in the caller's language with the action's label; `message` is for the developer and names the action and its limit in milliseconds. MCP `run_action` answers the same. A hook's or a job's timeout keeps `Internal server error` |
 | Sandboxed body **does not compile** in its `(async (input, ctx) => { … })` wrapper | **500** | `{ success: false, error: { message, code: 'INTERNAL_ERROR' } }` — `message` names the action and the compile error |
 
 A rejection and a crash are told apart by the thrown error: a plain
@@ -756,8 +759,9 @@ A rejection and a crash are told apart by the thrown error: a plain
 `ValidationError` is a rejection (400); a `TypeError` / `ReferenceError` / a
 driver's own error class is a crash (500). A crash's own text is never served:
 the server log has it. The answer to a crash names the action as the cause only
-when the action's own `body` crashed. When a record hook that the body's write
-set off crashed, or an in-process handler did, it says `Internal server error`.
+when the action the call named crashed in its own `body`. When a record hook that
+the body's write set off crashed, or an in-process handler did, or an action that
+such a handler or a hook ran, it says `Internal server error`.
 An error carrying its own `status` is served with it. A validation rejection carries `error.code:
 'VALIDATION_FAILED'` with the per-field list in `error.details.fields[]` — the
 same code and field entries `/data` reports (the envelope assembly promotes a

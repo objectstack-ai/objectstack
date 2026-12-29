@@ -35,7 +35,9 @@ export function actionBodyCrashSentences(err: unknown): { message: string; userM
       + (crash.mayBeStored === false
         ? 'Nothing it wrote was saved. '
         : 'What it wrote before the error may be stored, so look at the record. ')
-      + 'Do not send the same call again: it will not help until the app\'s author fixes the action. The error is in the server log.',
+      // A field, a parameter or a record the call left out ends here as well as a mistake in the code.
+      + 'Do not send the same call again. Check the record and the parameters it gave: the action may need one that was missing or empty. '
+      + 'If nothing is missing, the action itself needs a fix. The error is in the server log.',
     ...(userMessage !== undefined ? { userMessage } : {}),
   };
 }

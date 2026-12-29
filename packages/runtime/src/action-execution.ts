@@ -129,6 +129,7 @@ import { earnedAnswerOf, staleSummaryRefusalOrThrow, withEarnedAnswer, type Summ
 // [#28861] A landed write answers its success to the action handler's code.
 import { answerLandedWritesDespiteStaleSummary, landedWriteAnswer } from './landed-write-answer.js';
 import { handlerOwnerNames, routedObjectNames } from './action-door-listings.js';
+import { callForDoor } from './sandbox/action-crash-mark.js';
 
 // [ADR-0110] The addressing vocabulary and the D5 reconciliation moved to
 // @objectstack/objectql (the engine owns the map they describe, and its
@@ -6650,9 +6651,9 @@ export async function executeRegisteredAction(_deps: ActionExecutionDeps,
             try {
                 return {
                     dispatched: true,
-                    result: await (packageId === undefined
+                    result: await callForDoor(actionContext, `${obj}:${key}`, () => (packageId === undefined
                         ? ql.executeAction(obj, key, actionContext)
-                        : ql.executeAction(obj, key, actionContext, { packageId })),
+                        : ql.executeAction(obj, key, actionContext, { packageId }))),
                 };
             } catch (err: any) {
                 if (!isActionNotRegisteredError(err)) throw err; // real handler failure → surface
@@ -7342,9 +7343,9 @@ export function executeAttributedAction(
     const [obj, key] = [picked.entry.slice(0, at), picked.entry.slice(at + 1)];
     let run: Promise<any>;
     try {
-        run = Promise.resolve(picked.packageId === undefined
+        run = Promise.resolve(callForDoor(actionContext, picked.entry, () => (picked.packageId === undefined
             ? ql.executeAction(obj, key, actionContext)
-            : ql.executeAction(obj, key, actionContext, { packageId: picked.packageId }));
+            : ql.executeAction(obj, key, actionContext, { packageId: picked.packageId }))));
     } catch (err) {
         return Promise.reject(err);
     }

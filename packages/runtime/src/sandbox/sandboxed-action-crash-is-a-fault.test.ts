@@ -38,8 +38,11 @@ const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000, actionTimeoutMs:
 const actionOpts: ScriptRunOptions = { origin: { kind: 'action', name: 'submit_signoff' } };
 
 /** [#46713] What both action doors say of a crash that stored nothing: whose code failed, what was saved, what helps. */
-const CRASH_SENTENCE = "Action 'submit_signoff' did not finish: an error in its own code stopped it. Nothing it wrote was saved. "
-    + "Do not send the same call again: it will not help until the app's author fixes the action. The error is in the server log.";
+const crashSentence = (stored: boolean) => "Action 'submit_signoff' did not finish: an error in its own code stopped it. "
+    + (stored ? 'What it wrote before the error may be stored, so look at the record. ' : 'Nothing it wrote was saved. ')
+    + 'Do not send the same call again. Check the record and the parameters it gave: the action may need one that was missing or empty. '
+    + 'If nothing is missing, the action itself needs a fix. The error is in the server log.';
+const CRASH_SENTENCE = crashSentence(false);
 
 /** The crash from the `isScriptFaultMessage` docblock, run for real. */
 async function realCrash(): Promise<SandboxError> {
@@ -160,6 +163,7 @@ describe('[#46713] which crashes are the action\'s own', () => {
         return { wire, log: operatorLines.join('\n') };
     }
     const own = { status: 500, code: 'INTERNAL_ERROR', message: CRASH_SENTENCE };
+    const ownStored = { ...own, message: crashSentence(true) };
     const bare = { status: 500, code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE };
     const failing = (error: unknown) => ({ api: { object: () => ({ find: async () => { throw error; } }) } });
 
@@ -182,10 +186,84 @@ describe('[#46713] which crashes are the action\'s own', () => {
         expect(wire).toEqual(own);
     });
 
+    it('control: a record too large for the memory limit, so that the body never starts, is not the action\'s crash', async () => {
+        const { wire, log } = await outcome('return 1;', { record: { id: 'r', text: 'MARKER7741'.repeat(4_000_000) } }, actionOpts.origin, { memoryMb: 16 });
+        expect(wire).toEqual(bare);
+        expect(log).toContain('its memory limit is 16 MB');
+    });
+
+    /**
+     * What counts as "may be stored": each case asks for one thing outside a
+     * transaction of its own, and then crashes. The seam that is asked answers,
+     * or refuses, or is not waited for: what was asked for may be stored.
+     */
+    describe('after which the crash says that something may be stored', () => {
+        const CRASH = 'const o = {}; o.MARKER7741.name;';
+        const asked: string[] = [];
+        const note = (what: string, fail?: boolean) => async () => {
+            asked.push(what);
+            if (fail) throw Object.assign(new Error('refused'), { code: 'RECORD_LOCKED', status: 409 });
+            return { id: 'r' };
+        };
+        const repository = { insert: note('insert'), update: note('update', true), find: async () => [] };
+        const api = {
+            object: () => repository,
+            beginTransaction: async () => ({ ctx: { object: () => repository }, handle: 'tx', owned: true }),
+            commitTransaction: note('commit'),
+            rollbackTransaction: note('rollback'),
+        };
+        const seams = { api, email: { send: note('mail') }, activity: { append: note('timeline') } };
+        const capabilities = ['api.read', 'api.write', 'api.transaction', 'email.send', 'activity.append'];
+        const crashAfter = async (source: string, over: object = {}) => {
+            asked.length = 0;
+            const { wire } = await outcome(source, { ...seams, ...over }, actionOpts.origin, { capabilities });
+            return { wire, asked: [...asked] };
+        };
+
+        it.each([
+            ['a write it waited for', `await ctx.api.object('x').insert({}); ${CRASH}`, ['insert']],
+            ['a write it did not wait for', `ctx.api.object('x').insert({}); ${CRASH}`, ['insert']],
+            ['a write that was refused', `try { await ctx.api.object('x').update({}); } catch (_) {} ${CRASH}`, ['update']],
+            ['a committed transaction', `await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); }); ${CRASH}`, ['insert', 'commit']],
+            ['a mail', `await ctx.email.send({ to: 'a@example.com', subject: 's', text: 't' }); ${CRASH}`, ['mail']],
+            ['a mail it did not wait for', `ctx.email.send({ to: 'a@example.com', subject: 's', text: 't' }); ${CRASH}`, ['mail']],
+            ['a timeline entry', `await ctx.activity.append({ type: 'note', summary: 's' }); ${CRASH}`, ['timeline']],
+        ])('%s', async (_name, source, expected) => {
+            const got = await crashAfter(source);
+            expect(got.asked).toEqual(expected);
+            expect(got.wire).toEqual(ownStored);
+        });
+
+        it('a write in a transaction of somebody else, which that one commits', async () => {
+            const joined = { ...api, beginTransaction: async () => ({ ctx: { object: () => repository }, handle: 'tx', owned: false }) };
+            const got = await crashAfter(`return await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); ${CRASH} });`, { api: joined });
+            expect(got).toEqual({ wire: ownStored, asked: ['insert'] });
+        });
+
+        it.each([
+            ['a read', `await ctx.api.object('x').find({}); ${CRASH}`, []],
+            ['a transaction of its own that is rolled back', `return await ctx.api.transaction(async () => { await ctx.api.object('x').insert({}); ${CRASH} });`, ['insert', 'rollback']],
+        ])('control: %s: nothing was saved', async (_name, source, expected) => {
+            expect(await crashAfter(source)).toEqual({ wire: own, asked: expected });
+        });
+    });
+
     it('control: a TypeError a platform call raised is not the action\'s, and stays the bare fault', async () => {
         const { wire, log } = await outcome("return await ctx.api.object('crm_invoice').find({});", failing(new TypeError('MARKER7741')));
         expect(wire).toEqual(bare);
         expect(log).toContain('MARKER7741');
+    });
+
+    it.each([
+        ['caught and thrown on', "try { return await ctx.api.object('crm_invoice').find({}); } catch (e) { throw e; }"],
+        ['met after a write that is stored', "await ctx.api.object('crm_invoice').insert({}); return await ctx.api.object('crm_invoice').find({});"],
+        ['met in a transaction', "return await ctx.api.transaction(async () => ctx.api.object('crm_invoice').find({}));"],
+    ])('control: nor is one %s', async (_name, source) => {
+        const object = () => ({ find: async () => { throw new RangeError('MARKER7741'); }, insert: async () => ({ id: 'r' }) });
+        const api = { object, beginTransaction: async () => ({ ctx: { object }, handle: 'tx', owned: true }), commitTransaction: async () => {}, rollbackTransaction: async () => {} };
+        const { wire, log } = await outcome(source, { api });
+        expect(wire).toEqual(bare);
+        expect(log).toContain('RangeError: MARKER7741');
     });
 
     it('control: a refusal a platform call raised keeps its own answer', async () => {

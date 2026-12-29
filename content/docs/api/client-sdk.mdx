@@ -891,7 +891,7 @@ from.
 | `PERMISSION_DENIED` | standard | 403 | authorization | No | Insufficient permissions |
 | `RESOURCE_NOT_FOUND` | standard | 404 | not_found | No | Resource does not exist |
 | `RATE_LIMIT_EXCEEDED` | standard | 429 | rate_limit | Yes | Too many requests |
-| `INTERNAL_ERROR` | standard | 500 | server | Yes | Unexpected server error |
+| `INTERNAL_ERROR` | standard | 500 | server | Yes, except when an action crashed | Unexpected server error. Do not resend an action that crashed: what it wrote before the error [may be stored](/docs/api/error-catalog#internal_error) |
 | `SERVICE_UNAVAILABLE` | standard | 503 | server | Yes | Service temporarily unavailable |
 | `NOT_IMPLEMENTED` | standard | 501 | server | No | Service not installed (plugin missing) |
 

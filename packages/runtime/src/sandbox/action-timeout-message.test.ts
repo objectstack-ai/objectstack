@@ -6,6 +6,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { createMemoryI18n } from '@objectstack/core';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { actionsDoorAnswerOf } from '@objectstack/types';
+import { executeRegisteredAction } from '../action-execution.js';
 import { actionCrashMessage, actionTimeoutMessage } from './action-timeout-message.js';
 import { actionBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
@@ -28,7 +29,11 @@ describe('an action that ran out of time or crashed, through the engine, on a da
   let engine: ObjectQL | undefined;
   afterEach(async () => { await engine?.destroy(); });
 
-  async function press(source: string, executionContext: object, action: object = { label: 'Post receipt' }) {
+  /**
+   * Press `action`, or, `through` one of them, an action whose in-process
+   * handler, or an in-process hook on its write, runs it: each stores a row first.
+   */
+  async function press(source: string, executionContext: object, action: object = { label: 'Post receipt' }, through?: 'handler' | 'hook') {
     const ql = (engine = new ObjectQL());
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     ql.registerDriver(driver as never, true);
@@ -41,10 +46,18 @@ describe('an action that ran out of time or crashed, through the engine, on a da
       name: 'post', object: STOCK.name, type: 'script', ...action,
       body: { language: 'js', source, capabilities: ['api.write', 'api.transaction'], timeoutMs: 200 },
     } as never)!;
-    const error = await run({
+    ql.registerAction(STOCK.name, 'post', run as never);
+    const runs = (ctx: any) => ctx.api.object(STOCK.name).execute('post', {});
+    ql.registerAction(STOCK.name, 'wraps', async (ctx: any) => {
+      await ctx.api.object(STOCK.name).insert({ n: 7 });
+      return through === 'hook' ? ctx.api.object(STOCK.name).insert({ n: 8 }) : runs(ctx);
+    });
+    ql.registerHook('beforeInsert', async (ctx: any) => { if (ctx.input.data?.n === 8 || ctx.input.n === 8) await runs(ctx); }, { object: STOCK.name } as never);
+    // As every door runs one.
+    const error = await executeRegisteredAction({} as never, ql, STOCK.name, [through === undefined ? 'post' : 'wraps'], {
       input: {}, session: { isSystem: true }, api: ql.createContext({ isSystem: true } as never),
       executionContext: { isSystem: true, timezone: 'UTC', currency: 'USD', ...executionContext },
-    } as never).then(() => undefined, (e: unknown) => e);
+    }).then(() => undefined, (e: unknown) => e);
     const { operatorLines, ...wire } = actionsDoorAnswerOf(error, STOCK.name);
     // No answer of either door holds a word of what a body crashed on.
     expect(JSON.stringify(wire)).not.toMatch(/MARKER7741|TypeError/);
@@ -71,6 +84,13 @@ describe('an action that ran out of time or crashed, through the engine, on a da
     });
   });
 
+  it.each(['handler', 'hook'] as const)('run by a %s that had stored a row: the result is not known, and a crash is not put on the action', async (through) => {
+    // The action's own transaction is rolled back; the row of what ran it stays.
+    expect(await press(IN_TRANSACTION, { locale: 'en-US' }, undefined, through)).toMatchObject({ status: 500, code: 'ACTION_OUTCOME_UNKNOWN', rows: 1 });
+    await engine!.destroy();
+    expect(await press(CRASH, { locale: 'en-US' }, undefined, through)).toEqual({ status: 500, code: 'INTERNAL_ERROR', userMessage: undefined, rows: 1 });
+  });
+
   it('an action with a refusal catalogue answers the same', async () => {
     const answer = await press(IN_TRANSACTION, { locale: 'zh-CN' }, { label: 'Post receipt', refusals: { CLOSED: { message: 'Closed.' } } });
     expect(answer).toMatchObject({ code: 'ACTION_TIMED_OUT', userMessage: '「过账」用时过长，已被停止。没有保存任何内容，请重试。' });
@@ -95,6 +115,11 @@ describe('an action that ran out of time or crashed, through the engine, on a da
       expect(await press(`${before} ${CRASH}`, { locale: 'en-US' })).toEqual({ status: 500, code: 'INTERNAL_ERROR', userMessage: part, rows: 1 });
       await engine!.destroy();
     }
+  });
+
+  it('[#46713] crashed without waiting for its write: the row is stored a moment later, and the answer does not deny it', async () => {
+    const answer = await press(`ctx.api.object('stock').insert({ n: 1 }); ${CRASH}`, { locale: 'en-US' });
+    expect(answer.userMessage).toContain('part of its work may have been saved');
   });
 
   it('[#46713] what a body declares on its crash is not said for it', async () => {

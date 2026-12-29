@@ -14,13 +14,63 @@ import type { ScriptOrigin } from './script-runner.js';
  * the same registered symbol, as the mark of a stored write does
  * (`stored-write-mark.ts`).
  *
- * Only the runner sets it, and only for the body's own crash. An error a host
- * call raised and the body let through (a platform hook's `TypeError`, a
- * driver's error, a crashed hook body) gets none, so the door never blames the
- * action for the platform. No property of a thrown value is copied out of the
- * VM under a symbol, so a body cannot make one.
+ * Only the runner sets it, and only for the crash of a body a door called
+ * ({@link callForDoor}). An error a host call raised and the body let through
+ * unchanged (a platform hook's `TypeError`, a driver's error, a crashed hook
+ * body) gets none. No property of a thrown value is copied out of the VM under
+ * a symbol, so a body cannot make one.
+ *
+ * Its limit: past that one test the runner sees native error text and not where
+ * it came from. So the door still names the action where the platform failed
+ * first and the body or the engine made a new error of it. Measured: a body that
+ * catches a platform error and throws a new `TypeError` that quotes it, the
+ * `AggregateError` of a `Promise.any` over reads that all fail, and a failure of
+ * the host's logger or of its `randomUUID` under `ctx.log` or `ctx.crypto`. What
+ * it says of the writes is true there too.
  */
 const ACTION_BODY_CRASH = Symbol.for('objectstack.actionBodyCrash');
+
+/** The handler a door is having the engine enter: the call's own context, and the key it is registered under. */
+let entering: { readonly context: unknown; readonly key: string } | undefined;
+
+/**
+ * Have the engine run the handler under `key` (`OBJECT:NAME`) for a door that
+ * was asked for that action. What the runner knows is what ONE run wrote. A
+ * door may say "nothing was saved" only when that run is the whole of what it
+ * dispatched, so the body it enters here is told apart from one that a handler,
+ * or a hook a write set off, runs in turn ({@link isCalledByDoor}): those get
+ * a context of their own, or start after the first `await`, or go by another key.
+ *
+ * `enter` is synchronous on purpose: the engine enters the handler before it
+ * awaits anything, and nothing that starts later is taken for the door's call.
+ * What is left: a host handler that passes the very context it got to a body
+ * under the same key, before it awaits anything, is taken for that body.
+ */
+export function callForDoor<T>(context: unknown, key: string, enter: () => T): T {
+  const outer = entering;
+  entering = { context, key };
+  try {
+    return enter();
+  } finally {
+    entering = outer;
+  }
+}
+
+/** Is a door calling the body registered under `key` with `context`? Ask it before the first `await`. */
+export function isCalledByDoor(context: unknown, key: string): boolean {
+  return entering !== undefined && entering.context === context && entering.key === key;
+}
+
+const calledByOther = new WeakSet<object>();
+
+/** The run given `sandboxCtx` was started by a handler, a hook or other host code, and what that wrote is not known here. */
+export function markCalledByOther(sandboxCtx: object): void {
+  calledByOther.add(sandboxCtx);
+}
+
+export function isCalledByOther(sandboxCtx: object): boolean {
+  return calledByOther.has(sandboxCtx);
+}
 
 export interface ActionBodyCrash {
   /** The action's machine name. */
@@ -34,10 +84,11 @@ export interface ActionBodyCrash {
   userMessage?: string;
 }
 
-/** What a run of `origin` marks its body's crash with. For a hook or a job, nothing is marked. */
+/** What a run marks its body's crash with. Nothing is marked for a hook, a job, or an action no door called. */
 export interface ActionCrashMarker {
   /**
-   * Run the engine on the body. A body that recurses without end can use up the
+   * Run the engine on the body. A run that ended before this (a record too large
+   * for the memory limit) is no crash of the body's code, and is not marked. A body that recurses without end can use up the
    * HOST's stack before the engine's own limit, and then leaves as the host's
    * bare `RangeError`: {@link left} knows it by identity.
    */
@@ -48,16 +99,18 @@ export interface ActionCrashMarker {
   left(err: unknown): unknown;
 }
 
-/** `mayBeStored` is asked when the crash is marked: the run's writes up to there. */
-export function actionCrashMarker(origin: Pick<ScriptOrigin, 'kind' | 'name'>, mayBeStored: () => boolean): ActionCrashMarker {
+/** `mayBeStored` is asked when the crash is marked: the run's writes up to there. `forDoor`: a door called this run. */
+export function actionCrashMarker(origin: Pick<ScriptOrigin, 'kind' | 'name'>, forDoor: boolean, mayBeStored: () => boolean): ActionCrashMarker {
   let overflow: RangeError | undefined;
+  let started = false;
   const marked = <E extends object>(err: E): E => {
-    if (origin.kind !== 'action') return err;
+    if (origin.kind !== 'action' || !forDoor || !started) return err;
     const crash: ActionBodyCrash = { action: origin.name, mayBeStored: mayBeStored() };
     return Object.defineProperty(err, ACTION_BODY_CRASH, { value: crash, configurable: true });
   };
   return {
     watch(run) {
+      started = true;
       try {
         return run();
       } catch (err) {

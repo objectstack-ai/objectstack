@@ -938,7 +938,8 @@ or a stack trace to a client.
 header** — see [Debugging with Request IDs](#debugging-with-request-ids).
 
 **How to fix:**
-- Retry the request (it may be transient)
+- Retry the request (it may be transient), unless it ran an action: what a crashed action
+  wrote before the error may be stored
 - Check the server status page
 - Contact support with the `X-Request-Id` value from the response headers
 
@@ -1272,7 +1273,9 @@ async function fetchWithRetry(url, options = {}, maxRetries = 3) {
           continue;
         } else if (code === 'INTERNAL_ERROR' || code === 'SERVICE_UNAVAILABLE'
                    || code === 'ERR_DATASOURCE_UNAVAILABLE') {
-          // Exponential backoff
+          // Exponential backoff. ⛔ Not for a call that runs an action: one that
+          // crashed answers INTERNAL_ERROR too, and what it wrote before the
+          // error may be stored, so a resend can write it twice.
           await sleep(Math.pow(2, attempt) * 1000);
           continue;
         } else {

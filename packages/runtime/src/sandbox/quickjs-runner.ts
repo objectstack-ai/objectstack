@@ -69,7 +69,7 @@ import {
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
-import { actionCrashMarker } from './action-crash-mark.js';
+import { actionCrashMarker, isCalledByOther } from './action-crash-mark.js';
 import { limitBodyMemory } from './body-memory.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
@@ -478,7 +478,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // closes it on commit/rollback. The execute() finally consults it to roll
     // back a transaction the body left open (threw mid-tx, or timed out before
     // its commit/rollback settled).
-    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false, askedInside: false, mayBeStored: false };
+    // [#46713] An action that a handler or a hook runs cannot say "nothing was
+    // saved" to a door: its caller may have written before it.
+    const calledByOther = isCalledByOther(args.ctx);
+    const txState: TxState = {
+      api: null, handle: null, open: false, owned: true, wrote: false, stored: calledByOther, askedInside: false, mayBeStored: calledByOther,
+    };
 
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
@@ -550,7 +555,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
 
     // [#46713] An action whose own code crashed says so to the actions door, with
     // what is known of its writes (`action-crash-mark.ts`).
-    const crash = actionCrashMarker(args.origin, () => txState.mayBeStored);
+    const crash = actionCrashMarker(args.origin, !calledByOther, () => txState.mayBeStored);
 
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
@@ -615,7 +620,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
         sliceStart = Date.now();
-        const result = crash.watch(() => memory.runBody(() => vm.evalCode(wrapped)));
+        const result = memory.runBody(() => crash.watch(() => vm.evalCode(wrapped)));
         cpuMs += Date.now() - sliceStart;
         if (result.error) {
           const budget = budgetError(0);
@@ -762,7 +767,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       };
 
       sliceStart = Date.now();
-      const evalRes = crash.watch(() => memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME)));
+      const evalRes = memory.runBody(() => crash.watch(() => vm.evalCode(wrapped, BODY_FILENAME)));
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -821,7 +826,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
 
         sliceStart = Date.now();
-        const pending = crash.watch(() => memory.runBody(() => runtime.executePendingJobs()));
+        const pending = memory.runBody(() => crash.watch(() => runtime.executePendingJobs()));
         cpuMs += Date.now() - sliceStart;
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
@@ -1927,7 +1932,10 @@ interface TxState {
   owned: boolean;
   /** A write of the body succeeded inside the transaction now open. */
   wrote: boolean;
-  /** Something the body wrote is stored, or will be by whoever owns the transaction it joined. */
+  /**
+   * Something the body wrote is stored, or will be by whoever owns the transaction it joined.
+   * `true` from the start for an action no door called ({@link isCalledByOther}).
+   */
   stored: boolean;
   /** The body asked for a write inside the transaction now open, whatever became of it. */
   askedInside: boolean;
@@ -1938,6 +1946,7 @@ interface TxState {
    * any transaction. Set as the call is sent, before its answer, for a run
    * stopped at its time limit does not wait for the answer. `false` is what lets a timeout say that nothing was
    * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.
+   * `true` from the start for an action no door called ({@link isCalledByOther}).
    */
   mayBeStored: boolean;
 }

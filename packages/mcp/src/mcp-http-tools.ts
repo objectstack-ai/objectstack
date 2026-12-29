@@ -1524,9 +1524,9 @@ function fixedAmountCurrencies(
  * body's sentence (it answered the runner's `KIND 'NAME' threw: …` wrapper
  * naming the body), a plain `Error` the door's `400 VALIDATION_ERROR`
  * rejection, a sandboxed or in-process crash the door's `500` fault with no
- * body name and no native text, and an unregistered code is demoted to
- * `declaredCode` beside the closed `code`, as the door serves it. The lines
- * the door prints for the operator (the full wrapper, the fault line) are
+ * native text (it names the action only when that action's own body crashed),
+ * and an unregistered code is demoted to `declaredCode` beside the closed
+ * `code`, as the door serves it. The lines the door prints for the operator (the full wrapper, the fault line) are
  * printed here under `request`. A thrown `details` rides on a refusal (a
  * status below 500) as before, and never on a fault, whose answer is the
  * door's sanitised one; the context the door adds (`fields`, `issues`, the

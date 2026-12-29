@@ -67,7 +67,8 @@ describe('[#31271] the /actions door\'s answer to a thrown value', () => {
             status: 500,
             code: 'INTERNAL_ERROR',
             message: "Action 'post_receipt' did not finish: an error in its own code stopped it. Nothing it wrote was saved. "
-                + "Do not send the same call again: it will not help until the app's author fixes the action. The error is in the server log.",
+                + 'Do not send the same call again. Check the record and the parameters it gave: the action may need one that was missing or empty. '
+                + 'If nothing is missing, the action itself needs a fix. The error is in the server log.',
             userMessage: 'Nothing was saved.',
         });
         expect(operatorLines).toEqual([`sandboxed body crashed: ${wrapper}`]);

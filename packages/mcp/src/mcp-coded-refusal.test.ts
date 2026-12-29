@@ -1036,7 +1036,8 @@ describe('run_action / resume_run: a throw answers what the /actions door answer
       expect(error).toEqual({
         code: 'INTERNAL_ERROR',
         message: "Action 'demo_leave_body' did not finish: an error in its own code stopped it. Nothing it wrote was saved. "
-          + "Do not send the same call again: it will not help until the app's author fixes the action. The error is in the server log.",
+          + 'Do not send the same call again. Check the record and the parameters it gave: the action may need one that was missing or empty. '
+          + 'If nothing is missing, the action itself needs a fix. The error is in the server log.',
         status: 500,
         userMessage,
       });
