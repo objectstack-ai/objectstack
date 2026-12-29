@@ -373,7 +373,7 @@ export interface DatasourceAdminServiceConfig {
    * `undefined` when it may: the judgement the connect makes
    * (`DatasourceConnectionService.fileRefusal`), asked at Test and at Save.
    */
-  fileRefusal?: (ds: { driver: string; config?: unknown }) => string | undefined;
+  fileRefusal?: (ds: { name?: string; driver: string; config?: unknown }) => string | undefined;
   /** Read every datasource record (code + runtime). */
   listDatasourceRecords: () => Promise<StoredDatasource[]>;
   /** Read one datasource record by name. */
@@ -978,7 +978,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // report a green "Connection successful" for a datasource that points
     // somewhere else entirely — the wizard's version of #4410's core bug.
     try {
-      await this.assertValidConfig(input.driver, input.config);
+      await this.assertValidConfig(input.driver, input.config, input.name);
     } catch (err) {
       return { ok: false, error: thrownRefusalText(err) };
     }
@@ -1031,7 +1031,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     if (!input.driver) {
       throw datasourceAdminRefusal({ reason: 'driver_required', message: 'A driver is required to create a datasource.' });
     }
-    await this.assertValidConfig(input.driver, input.config);
+    await this.assertValidConfig(input.driver, input.config, input.name);
     // The wizard is a publish door for `pool` too (#5714). Rejected BEFORE the
     // record is persisted: `tryRegisterPool` swallows its failures into a
     // warning, so a datasource saved with an unhonourable pool would sit in the
@@ -1159,7 +1159,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // #4410 would otherwise become uneditable, including the `active: false`
     // that takes a misconfigured datasource out of service.
     if (patch.config !== undefined || patch.driver !== undefined) {
-      await this.assertValidConfig(merged.driver, merged.config);
+      await this.assertValidConfig(merged.driver, merged.config, name);
     }
     // Same judgement, same "only when this write touches the pairing" rule
     // (#5714): a new `pool`, or a new `driver` that reinterprets the stored
@@ -1620,14 +1620,14 @@ export class DatasourceAdminService implements IDatasourceAdminService {
    * types it as a string, and this is the one judgement the test, the create
    * and the update doors share (see {@link sqliteDatabaseFilenameIssue}).
    */
-  private async assertValidConfig(driver: string, config: unknown): Promise<void> {
+  private async assertValidConfig(driver: string, config: unknown, name: string | undefined): Promise<void> {
     const result = validateDriverConfig(driver, config);
     const issues = result.known
       ? result.issues.map((issue) => (issue.path.length ? `config.${issue.path.join('.')}: ${issue.message}` : issue.message))
       : [];
     if (issues.length === 0) {
       // Which file first: the next judgement says what is on the disk.
-      const filenameIssue = this.config.fileRefusal?.({ driver, config })
+      const filenameIssue = this.config.fileRefusal?.({ name, driver, config })
         ?? await sqliteDatabaseFilenameIssue(driver, config);
       if (filenameIssue) issues.push(filenameIssue);
     }

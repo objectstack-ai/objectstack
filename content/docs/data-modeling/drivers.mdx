@@ -137,12 +137,14 @@ of `memory`. Which file is accepted depends on who declares the datasource:
 | Setup, or the API | Any file except the ones the server keeps for itself |
 | An installed package | A relative path inside the server's data directory, such as `.objectstack/data/my_app.db`, whose file name does not begin with a dot |
 
-The server keeps for itself the platform's own database, the files SQLite keeps
-beside it (`-wal`, `-shm`, `-journal`), and the environment files `.env` and
-`.env.*`. A `memory` datasource writes only to a new file or to one it wrote
+The server keeps for itself the platform's own database, the databases the
+project declares in its configuration, the files kept beside each of them
+(`-wal`, `-shm`, `-journal` and `<name>.telemetry.<ext>`), and the environment
+files `.env` and `.env.*`. A `memory` datasource writes only to a new file or to one it wrote
 before. The data directory is `.objectstack/data` under the directory the
 server runs in, and `$OS_HOME/data` as well when `OS_HOME` is set. A path is judged where it leads, symbolic
-links and `..` included. `:memory:` names no file and is always accepted.
+links and `..` included. Write the path itself: a SQLite `filename` does
+not begin with `file:`, and a turso `url` has it once. `:memory:` names no file and is always accepted.
 
 Test connection and Save refuse another file and name the setting. A datasource
 that is already stored, or that an installed package declares, is left

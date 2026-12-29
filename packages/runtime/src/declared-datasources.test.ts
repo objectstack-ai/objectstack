@@ -117,7 +117,7 @@ describe('connectPackageDatasources — an installed package', () => {
             _packageVersion: '1.0.0',
         });
         expect(k.codeNames()).toEqual(['pkg_store']);
-        expect(k.connectCalls).toEqual([{ datasources: [STORE], objects: OBJECTS, mappedObjects: {}, installed: ['pkg_store'] }]);
+        expect(k.connectCalls).toEqual([{ datasources: [STORE], objects: OBJECTS, mappedObjects: {}, installed: [STORE] }]);
         expect([...k.cleanups.keys()]).toEqual(['runtime.package-datasources']);
     });
 

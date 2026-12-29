@@ -14,11 +14,12 @@ export const entry: SemanticMigration = {
     + 'package declares',
   replacement:
     'In a package: a relative path inside the server\'s data directory, such as `.objectstack/data/my_app.db`, whose '
-    + 'file name does not begin with a dot. In Setup: any file but the platform\'s own database, the files beside it, '
+    + 'file name does not begin with a dot. In Setup: any file but the platform\'s own database, one the project declares, the files beside them, '
     + 'and an environment file. A datasource that needs another file is declared in the configuration of the project '
     + 'the server runs, where any path is accepted',
   reason:
-    'A datasource never opens the platform\'s own database or an environment file (`.env`, `.env.*`), a memory '
+    'A datasource never opens the platform\'s own database, one the project declares or an environment file (`.env`, '
+    + '`.env.*`). It names its file by the path, with no `file:` in a SQLite `filename` and one in a turso `url`. A memory '
     + 'datasource writes only to a new file or to one it wrote before, and an installed package\'s file stays inside '
     + 'the server\'s data directory. The path is judged where it leads, links and `..` included. A connection test '
     + 'and a save in Setup are refused with the setting and what to write. A datasource already stored or installed '

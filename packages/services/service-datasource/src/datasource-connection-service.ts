@@ -46,7 +46,8 @@ import {
 import { connectFailureRemedy } from './connect-failure-remedy.js';
 import {
   datasourceFileRefusal,
-  openDatabaseFile,
+  hostDatabaseFiles,
+  openDatabaseFiles,
   PROJECT_DATA_DIRECTORY,
   type DatasourceProvenance,
 } from './datasource-file-place.js';
@@ -380,6 +381,10 @@ export class DatasourceConnectionService {
 
   /** The lenders whose `onLent` this service subscribed to, one subscription each, with their unsubscribes. */
   private readonly lendSubscriptions = new Map<IConnectorCredentialSource, () => void>();
+  /** The files of each datasource of the host this service was asked to connect, which no other datasource opens. */
+  private readonly hostFiles = new Map<string, readonly string[]>();
+  /** The connected datasources that are not the host's: stored ones and installed packages'. */
+  private readonly guests = new Set<string>();
   /**
    * [#27687] Which datasource each derived env-credential variable was read
    * for. Two code datasources deriving one variable would read one password
@@ -426,12 +431,13 @@ export class DatasourceConnectionService {
      */
     mappedObjects?: Readonly<Record<string, readonly string[]>>;
     /**
-     * The names among `datasources` that an INSTALLED package declares, as the
-     * caller knows it from the install; every other one is the host project's
-     * own. ⛔ Never read from a record. An installed package's datasource names
+     * The members of `datasources` (the very objects, not their names: a
+     * project and a package may declare one name) that an INSTALLED package
+     * declares, as the caller knows it from the install; every other one is the
+     * host project's own. ⛔ Never read from a record. An installed package's datasource names
      * its file inside the platform's data directory (`datasource-file-place.ts`).
      */
-    installed?: readonly string[];
+    installed?: readonly ConnectableDatasource[];
   }): Promise<ConnectResult[]> {
     const objects = input.objects ?? [];
     const mappedObjects = input.mappedObjects ?? {};
@@ -452,7 +458,7 @@ export class DatasourceConnectionService {
             objects: bound,
             mappedObjects: mapped,
             context: { origin: ds.origin ?? 'code', trigger: 'declared-auto' },
-            installed: input.installed?.includes(ds.name) === true,
+            installed: input.installed?.includes(ds) === true,
           }),
         );
       } catch (err) {
@@ -562,8 +568,16 @@ export class DatasourceConnectionService {
       installed?: boolean;
     } = {},
   ): Promise<ConnectResult> {
+    // Who declared it is the caller's to say: the host's own code
+    // (`declared-auto`, and the default), unless the caller names an installed
+    // package; every other connect is a stored datasource.
+    const provenance: DatasourceProvenance = opts.installed
+      ? 'package'
+      : opts.asDefault || opts.context?.trigger === 'declared-auto' ? 'host' : 'stored';
+    if (provenance === 'host') this.hostFiles.set(record.name, hostDatabaseFiles(record));
     try {
-      const result = await this.attemptConnect(record, opts);
+      const result = await this.attemptConnect(record, opts, provenance);
+      if (result.status === 'connected' && provenance !== 'host') this.guests.add(record.name);
       this.recordState(result, this.lastPublicDetail);
       return result;
     } catch (err) {
@@ -652,22 +666,22 @@ export class DatasourceConnectionService {
     if (provenance === 'host') return undefined;
     const engine = this.cfg.engine();
     const defaultDriver = engine?.getDefaultDriverName?.();
+    // The host registers these two as drivers; the rest of its databases it
+    // connects here.
     const own = [
       defaultDriver === undefined ? undefined : engine?.getDriverByName?.(defaultDriver),
-      // Registered by the host as a driver, so this service never connected it.
-      this.states.get(TELEMETRY_DATASOURCE_NAME)?.status === 'connected'
-        ? undefined
-        : engine?.getDriverByName?.(TELEMETRY_DATASOURCE_NAME),
+      this.guests.has(TELEMETRY_DATASOURCE_NAME) ? undefined : engine?.getDriverByName?.(TELEMETRY_DATASOURCE_NAME),
     ];
     return datasourceFileRefusal(ds, provenance, {
       dataDirectories: [PROJECT_DATA_DIRECTORY, ...(this.cfg.dataDirectory ? [this.cfg.dataDirectory] : [])],
-      storeFiles: own.map(openDatabaseFile).filter((file): file is string => file !== undefined),
+      storeFiles: [...own.flatMap(openDatabaseFiles), ...[...this.hostFiles.values()].flat()],
     });
   }
 
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean } = {},
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean },
+    provenance: DatasourceProvenance,
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -739,14 +753,9 @@ export class DatasourceConnectionService {
     // (`registerPool`) path and any host calling `connect()` directly.
     assertDatasourcePoolSupported({ driver: record.driver, pool: record.pool, name });
 
-    // The file it names. Who declared it is the caller's to say: the host's
-    // own code (`declared-auto`, and the default), unless the caller names an
-    // installed package; every other connect is a stored datasource. A refusal
-    // is a decision, not a fault, so the start goes on without the datasource.
-    const refusal = this.fileRefusal(
-      record,
-      opts.installed ? 'package' : opts.asDefault || opts.context?.trigger === 'declared-auto' ? 'host' : 'stored',
-    );
+    // The file it names. A refusal is a decision, not a fault, so the start
+    // goes on without the datasource.
+    const refusal = this.fileRefusal(record, provenance);
     if (refusal) {
       (this.cfg.refusalLogger ?? this.logger)?.warn?.(`datasource '${name}' is not connected: ${refusal}`);
       return { name, status: 'skipped-policy', reason: refusal };
@@ -1088,6 +1097,7 @@ export class DatasourceConnectionService {
     // behind would make the admin list — and the query-time error — describe a
     // datasource that no longer exists in that state.
     this.states.delete(name);
+    this.guests.delete(name);
     this.awaitingLend.delete(name);
     for (const [variable, owner] of this.envCredentialOwners) {
       if (owner === name) this.envCredentialOwners.delete(variable);

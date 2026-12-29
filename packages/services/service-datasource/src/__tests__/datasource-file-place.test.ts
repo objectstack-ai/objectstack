@@ -21,6 +21,7 @@ import type { DatasourceAdminService } from '../datasource-admin-service.js';
 import type { ConnectResult, DatasourceConnectionService } from '../datasource-connection-service.js';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
+import type { IDatasourceDriverFactory } from '../contracts/index.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 type Declared = { driver: string; config: Record<string, unknown> };
@@ -54,12 +55,27 @@ afterEach(async () => {
   rmSync(elsewhere, { recursive: true, force: true });
 });
 
+/**
+ * The default factory. The turso driver is an optional package this one does
+ * not install, so its local engine, SQLite on the path after `file:`, stands in.
+ */
+function driverFactory(): IDatasourceDriverFactory {
+  const real = createDefaultDatasourceDriverFactory({});
+  return {
+    ...real,
+    supports: (id) => real.supports(id),
+    create: (spec) => real.create(spec.driver === 'turso'
+      ? { ...spec, driver: 'sqlite', config: { filename: String((spec.config as { url?: string }).url).slice('file:'.length) } }
+      : spec),
+  };
+}
+
 /** A server whose own database is `store`, with `rows` stored in it. */
-async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?: string } = {}) {
+async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?: string; hostDriver?: unknown } = {}) {
   const ql = new ObjectQL();
   engines.push(ql);
   ql.registerDriver(
-    new SqlDriver({
+    (options.hostDriver as never) ?? new SqlDriver({
       client: 'better-sqlite3',
       connection: { filename: options.store ?? join(project, DATA, 'objectstack.db') },
       useNullAsDefault: true,
@@ -91,7 +107,7 @@ async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?:
     logger: { info() {}, warn: (m: string) => void warnings.push(m), error() {}, debug() {} },
   };
   const plugin = new DatasourceAdminServicePlugin({
-    driverFactory: createDefaultDatasourceDriverFactory({}),
+    driverFactory: driverFactory(),
     ...(options.dataDirectory ? { dataDirectory: options.dataDirectory } : {}),
   });
   await plugin.init(ctx as never);
@@ -108,10 +124,8 @@ async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?:
 /** What `declared` answers when a package that is installed, or the host's project, declares it. */
 async function declare(ds: Declared, by: 'package' | 'host', options?: Parameters<typeof boot>[1]): Promise<ConnectResult> {
   const { connection } = await boot([], options);
-  const [result] = await connection.connectDeclared({
-    datasources: [{ name: 'declared', autoConnect: true, ...ds }],
-    ...(by === 'package' ? { installed: ['declared'] } : {}),
-  });
+  const datasources = [{ name: 'declared', autoConnect: true, ...ds }];
+  const [result] = await connection.connectDeclared({ datasources, ...(by === 'package' ? { installed: datasources } : {}) });
   await connection.disconnect('declared');
   return result;
 }
@@ -127,9 +141,6 @@ async function refusalOf(save: Promise<unknown>): Promise<string> {
   return 'the save was accepted';
 }
 
-/** The turso driver is an optional package this one does not install, so its datasource is accepted, then fails to load. */
-const opens = (driver: string) => (driver === 'turso' ? expect.stringMatching(/^(connected|failed-degraded)$/) : 'connected');
-
 const KEPT = /names a file the server keeps for itself/;
 const OUTSIDE = /by a relative path inside the server's data directory/;
 
@@ -139,6 +150,7 @@ describe.each(KEYS)('%s: the file `%s` names', (driver, key, on) => {
       ['the default database', () => join(project, DATA, 'objectstack.db')],
       ['the default database, relative', () => join(DATA, 'objectstack.db')],
       ['an earlier default name', () => join(project, DATA, 'dev.db')],
+      ['its telemetry file', () => join(project, DATA, 'objectstack.telemetry.db')],
       ['a file SQLite keeps beside it', () => join(project, DATA, 'objectstack.db-wal')],
       ['an environment file', () => join(project, '.env')],
       ['an environment file of a mode', () => join(project, '.env.production')],
@@ -176,6 +188,18 @@ describe.each(KEYS)('%s: the file `%s` names', (driver, key, on) => {
       const store = join(elsewhere, 'main.db');
       const { admin } = await boot([], { store });
       expect(await admin.testConnection({ name: 'draft', ...on(store) })).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+    });
+
+    it('a database the project declares', async () => {
+      const file = join(elsewhere, 'platform.db');
+      const { admin, connection } = await boot();
+      await connection.connectDeclared({ datasources: [{ name: 'primary', autoConnect: true, ...on(file) }] });
+      expect(connection.getConnectionState('primary')).toMatchObject({ status: 'connected' });
+      expect(await admin.testConnection({ name: 'draft', ...on(file) })).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+      const [installed] = await connection.connectDeclared({
+        datasources: [{ name: 'telemetry', autoConnect: true, ...on(join(DATA, 'own.db')) }],
+      }).then(() => connection.connectDeclared(((ds) => ({ datasources: [ds], installed: [ds] }))({ name: 'other', autoConnect: true, ...on(join(DATA, 'own.db')) })));
+      expect(installed).toMatchObject({ status: 'skipped-policy', reason: expect.stringMatching(KEPT) });
     });
 
     it('the default database of a data directory the host keeps elsewhere', async () => {
@@ -235,25 +259,38 @@ describe.each(KEYS)('%s: the file `%s` names', (driver, key, on) => {
         .toMatchObject({ status: 'skipped-policy', reason: expect.stringMatching(OUTSIDE) });
     });
 
+    it('a data directory that is itself a link is that directory', async () => {
+      rmSync(join(project, '.objectstack'), { recursive: true });
+      mkdirSync(join(elsewhere, 'data'));
+      symlinkSync(elsewhere, join(project, '.objectstack'));
+      mkdirSync(join(project, 'other'));
+      symlinkSync(join(project, 'other'), join(elsewhere, 'data', 'out'));
+      expect(await declare(on(join(DATA, 'my_app.db')), 'package')).toMatchObject({ status: 'connected' });
+      expect(await declare(on(join(DATA, 'out', 'x.db')), 'package'))
+        .toMatchObject({ status: 'skipped-policy', reason: expect.stringMatching(OUTSIDE) });
+      expect(await declare(on(join(DATA, 'objectstack.db')), 'package'))
+        .toMatchObject({ status: 'skipped-policy', reason: expect.stringMatching(KEPT) });
+    });
+
     it("the platform's own database is not connected", async () => {
       expect(await declare(on(join(DATA, 'objectstack.db')), 'package'))
         .toMatchObject({ status: 'skipped-policy', reason: expect.stringMatching(KEPT) });
     });
 
     it('a relative path inside it connects', async () => {
-      expect(await declare(on(join(DATA, 'my_app.db')), 'package')).toMatchObject({ status: opens(driver) });
+      expect(await declare(on(join(DATA, 'my_app.db')), 'package')).toMatchObject({ status: 'connected' });
     });
   });
 
   describe('stays free', () => {
     it("the host project's own declaration, wherever the file is", async () => {
-      expect(await declare(on(join(DATA, 'showcase_external.db')), 'host')).toMatchObject({ status: opens(driver) });
-      expect(await declare(on(join(elsewhere, 'archive.db')), 'host')).toMatchObject({ status: opens(driver) });
+      expect(await declare(on(join(DATA, 'showcase_external.db')), 'host')).toMatchObject({ status: 'connected' });
+      expect(await declare(on(join(elsewhere, 'archive.db')), 'host')).toMatchObject({ status: 'connected' });
     });
 
     it('a stored datasource at an ordinary path outside the data directory', async () => {
       const { connection } = await boot([{ name: 'stored', ...on(join(elsewhere, 'archive.db')) }]);
-      expect(connection.getConnectionState('stored')).toMatchObject({ status: opens(driver) });
+      expect(connection.getConnectionState('stored')).toMatchObject({ status: 'connected' });
     });
   });
 });
@@ -279,6 +316,27 @@ describe('a memory datasource and a file that exists', () => {
     }
   });
 
+  it('nor a file it did not write under the name it saves through', async () => {
+    const file = join(elsewhere, 'state.json');
+    writeFileSync(`${file}.tmp`, 'plain text');
+    expect((await boot([{ name: 'stored', ...on(file) }])).ql.getDriverByName('stored')).toBeUndefined();
+    expect(readFileSync(`${file}.tmp`, 'utf-8')).toBe('plain text');
+    symlinkSync(join(project, '.env'), join(elsewhere, 'other.json.tmp'));
+    expect((await boot([{ name: 'stored', ...on(join(elsewhere, 'other.json')) }])).ql.getDriverByName('stored')).toBeUndefined();
+    // A save that was cut short is its own.
+    writeFileSync(`${file}.tmp`, '{\n  "task": [\n    {\n      "id"');
+    expect((await boot([{ name: 'stored', ...on(file) }])).ql.getDriverByName('stored')).toBeDefined();
+  });
+
+  it('is judged at Test by the default file its name gives it', async () => {
+    const { admin } = await boot();
+    const config = { persistence: 'file' };
+    mkdirSync(DATA, { recursive: true });
+    writeFileSync(join(DATA, 'memory-taken.json'), 'plain text');
+    expect(await admin.testConnection({ name: 'taken', driver: 'memory', config })).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+    expect(await admin.testConnection({ name: 'free', driver: 'memory', config })).toMatchObject({ ok: true });
+  });
+
   it('opens the file it wrote again, and its own default file', async () => {
     const file = join(elsewhere, 'state.json');
     writeFileSync(file, '{"task": [{"id": "1"}]}');
@@ -289,12 +347,61 @@ describe('a memory datasource and a file that exists', () => {
   });
 });
 
-describe('turso: every reading of the url is judged', () => {
+describe('two datasources of one name', () => {
+  it('each is judged by who declares it', async () => {
+    const { connection } = await boot([], { store: ':memory:' });
+    const own = { name: 'shared', driver: 'sqlite', autoConnect: true, config: { filename: join(elsewhere, 'own.db') } };
+    const packaged = { ...own, config: { filename: join(elsewhere, 'packaged.db') } };
+    const results = await connection.connectDeclared({ datasources: [packaged, own], installed: [packaged] });
+    expect(results.map((r) => r.status)).toEqual(['skipped-policy', 'connected']);
+    expect(existsSync(join(elsewhere, 'packaged.db'))).toBe(false);
+  });
+});
+
+describe('a file is named by its path', () => {
+  it.each([
+    ['sqlite', { filename: 'file:x.db' }],
+    ['sqlite', { filename: 'FILE:x.db' }],
+    ['sqlite-wasm', { filename: 'file:x.db' }],
+    ['turso', { url: 'file:file:x.db' }],
+    ['turso', { url: 'file:file%3Ax.db' }],
+  ])('%s: a second scheme or a URI is refused (%j)', async (driver, config) => {
+    const { admin, connection } = await boot([{ name: 'stored', driver, config }]);
+    expect(await admin.testConnection({ name: 'draft', driver, config }))
+      .toMatchObject({ ok: false, error: expect.stringMatching(/write the path itself/) });
+    expect(connection.getConnectionState('stored')).toMatchObject({ status: 'skipped-policy' });
+  });
+
+  it('the project writes it as it likes', async () => {
+    expect(await declare({ driver: 'sqlite', config: { filename: 'file:x.db' } }, 'host')).toMatchObject({ status: 'connected' });
+  });
+});
+
+describe('a default database of another engine', () => {
+  const draft = (file: string) => ({ name: 'draft', driver: 'sqlite', config: { filename: file } });
+
+  it('in memory with a file to save to: that file is kept', async () => {
+    const file = join(elsewhere, 'state.json');
+    const { InMemoryDriver } = await import('@objectstack/driver-memory');
+    const { admin } = await boot([], { hostDriver: new InMemoryDriver({ persistence: { type: 'file', path: file } }) });
+    expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+  });
+
+  it('over a `file:` url: the file it leads to is kept', async () => {
+    const file = join(elsewhere, 'main.db');
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    (driver as unknown as { config: { connection: unknown } }).config.connection = { filename: `//${file}` };
+    const { admin } = await boot([], { hostDriver: driver });
+    expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+  });
+});
+
+describe('turso: the url is judged by the file it leads to', () => {
   it.each<[string, (file: string) => string]>([
-    ['with a query', (f) => `file:${f}?mode=rwc`],
-    ['with an authority', (f) => `file://${f}`],
-    ['with an escape', (f) => `file:${f.replace('.env', '%2eenv')}`],
-    ['with the scheme in capitals', (f) => `FILE:${f}`],
+    ['form 1', (f) => `file:${f}?mode=rwc`],
+    ['form 2', (f) => `file://${f}`],
+    ['form 3', (f) => `file:${f.replace('.env', '%2eenv')}`],
+    ['form 4', (f) => `FILE:${f}`],
   ])('%s', async (_what, url) => {
     const { admin } = await boot();
     expect(await admin.testConnection({ name: 'draft', driver: 'turso', config: { url: url(join(project, '.env')) } }))

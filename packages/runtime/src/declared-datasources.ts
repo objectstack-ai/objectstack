@@ -109,11 +109,11 @@ export interface PackageDatasourceOptions {
      */
     installed?: boolean;
     /**
-     * On a boot, the names among {@link datasources} that an installed package
-     * of the composition declares (`AppPlugin#installedDatasourceNames`). An
-     * {@link installed} call names every one of its own.
+     * On a boot, the members of {@link datasources} that an installed package
+     * of the composition declares (`AppPlugin#installedDatasources`). An
+     * {@link installed} call declares every one of its own.
      */
-    installedNames?: readonly string[];
+    installedMembers?: readonly unknown[];
 }
 
 /** Each declared datasource with the package that declares it. */
@@ -131,7 +131,7 @@ interface ConnectionServiceLike {
         datasources: any[];
         objects?: ReadonlyArray<{ name?: string; datasource?: string }>;
         mappedObjects?: Readonly<Record<string, readonly string[]>>;
-        installed?: readonly string[];
+        installed?: readonly any[];
     }) => Promise<Array<{ name: string; status: string }>>;
     getConnectionState?: (name: string) => { name: string; status: string } | undefined;
     disconnect?: (name: string) => Promise<void>;
@@ -281,8 +281,8 @@ export async function connectPackageDatasources(
             mappedObjects: options.mappedObjects ?? {},
             // Who declares them, for the rule on the file a datasource names.
             ...(installed
-                ? { installed: taken.map((ds) => ds?.name) }
-                : options.installedNames?.length ? { installed: options.installedNames } : {}),
+                ? { installed: taken as any[] }
+                : options.installedMembers?.length ? { installed: options.installedMembers as any[] } : {}),
         });
         if (key) recordFound(key, appId, results);
         if (boot) settleBootNames(ctx, tag, boot, results);

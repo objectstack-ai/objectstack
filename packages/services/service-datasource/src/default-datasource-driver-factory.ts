@@ -955,15 +955,18 @@ function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unkno
  * of that file (`datasource-file-place.ts`) and the driver name the same one.
  */
 export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
-  const persistence = buildMemoryConfig(spec).persistence as
-    | { type?: unknown; path?: unknown; adapter?: unknown }
-    | false
-    | undefined;
-  if (!persistence || typeof persistence !== 'object' || persistence.adapter) return undefined;
-  if (persistence.type !== 'file' && persistence.type !== 'auto') return undefined;
-  return typeof persistence.path === 'string' && persistence.path
-    ? persistence.path
-    : join('.objectstack', 'data', 'memory-driver.json');
+  return persistenceFile(buildMemoryConfig(spec).persistence);
+}
+
+/** The file a memory driver built with this `persistence` saves to, by the driver's own reading of it. */
+export function persistenceFile(persistence: unknown): string | undefined {
+  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
+    type?: unknown;
+    path?: unknown;
+    adapter?: unknown;
+  };
+  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
+  return typeof path === 'string' && path ? path : join('.objectstack', 'data', 'memory-driver.json');
 }
 
 /**

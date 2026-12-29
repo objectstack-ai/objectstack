@@ -81,6 +81,21 @@ describe('the file a declared datasource names, by who declares it', () => {
         expect(existsSync('pkg.db')).toBe(false);
     }, BOOT_TIMEOUT);
 
+    it('on a boot: a package whose entry states no source is the project\'s, and one name declared twice is judged by each declarer', async () => {
+        const own = body('com.test.host', 'host', []);
+        const composed = body('com.test.part', 'part', [store('part_files', 'part.db'), store('shared', 'shared.db')]);
+        const installed = body('com.test.pkg', 'pkg', [store('shared', 'packaged.db')]);
+        const { connection } = await boot({
+            manifest: HOST,
+            datasources: [...installed.datasources, ...composed.datasources],
+            packages: [{ manifest: own }, { manifest: installed, source: 'marketplace' }, { manifest: composed }],
+        });
+        expect(connection.getConnectionState('part_files')).toMatchObject({ status: 'connected' });
+        expect(connection.getConnectionState('shared')).toMatchObject({ status: 'connected' });
+        expect(existsSync('shared.db')).toBe(true);
+        expect(existsSync('packaged.db')).toBe(false);
+    }, BOOT_TIMEOUT);
+
     it('at an install into a running server: what the declaration says of its origin changes nothing', async () => {
         const { kernel, connection } = await boot({ manifest: HOST });
         const outside = { ...store('pkg_outside', 'pkg.db'), origin: 'code' };
