@@ -7360,7 +7360,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + `declared (${clientFacingFailureText(err, 'the reason is in the server log')}). None of its items was written.`);
         }
         const takeBackDependencies = async () => {
-            const why = created || declared.added.length === 0 ? undefined : await declared.undo();
+            // A pair this install created is gone by now, unless something kept it.
+            const why = declared.added.length === 0 || getInstalled(manifestId) === undefined ? undefined : await declared.undo();
             if (why !== undefined) {
                 ctx.logger?.error?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and the dependencies it added stay `
                     + `declared (${declared.added.join(', ')}): ${why}. Remove them from the package's dependencies.`);
@@ -7370,12 +7371,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
         });
         if (check.outcome !== 'clean') {
-            await takeBackDependencies();
             // Nothing was written, so whatever the created pair holds is somebody else's.
             const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
             const residue = created && added.length === 0
                 ? unread ?? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
             if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            await takeBackDependencies();
             const pair = { ...(residue !== undefined ? { residue } : {}), added };
             if (check.outcome === 'refused') {
                 ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' was refused `

@@ -367,6 +367,20 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
     }, CASE);
 
+    it('[#46731] a new package that stays keeps none of the dependencies the refused file declared', async () => {
+      const OTHER = 'com.example.depots46731';
+      expect((await call('POST', '/packages', { manifest: { id: OTHER, name: 'Depots', version: '1.0.0', type: 'app', namespace: 'dep' } })).status).toBe(201);
+      const pages = [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)];
+      const stays = await whileSaving('showcase_custom_p2', async (save) => { await addTheirs(save); }, () => call('POST', '/marketplace/install-local', {
+        manifest: { ...file({ pages }), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } },
+      }));
+      expect(stays.status).toBe(422);
+      expect(stays.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(Object.keys(ql.registry.getPackage(PAIR).manifest.dependencies)).toEqual([SHOWCASE]);
+      expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
+      expect((await call('DELETE', `/packages/${OTHER}`)).status).toBe(200);
+    }, CASE);
+
     it('the table of a new object goes with a package that is removed whole', async () => {
       const res = await install({ objects: [HUT], pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)] });
       expect(res.body.error.message).toContain('removed again');

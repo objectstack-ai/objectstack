@@ -267,7 +267,7 @@ function refusedFieldTargets(
           `"${target.name}" does not exist.`,
         hint:
           `Add "${definedBy}" to the \`dependencies\` of "${at.packageId}"'s manifest, or point the field at an ` +
-          'object of the package itself, of a package it declares, or of the platform',
+          'object of the package itself, of a package it declares, or of the platform.',
       }];
     }
     if (deployment.has(target.name)) return [];

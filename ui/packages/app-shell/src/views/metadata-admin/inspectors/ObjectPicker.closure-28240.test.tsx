@@ -420,4 +420,23 @@ describe('loadPackageObjectClosure asks the gate\'s own rule about a field\'s ta
   it('a package the platform keeps fixed: every object is offered', async () => {
     expect(await targets({ disableable: false, uninstallable: false })).toEqual(['crm_customer', 'sys_user', 'overlay_note']);
   });
+
+  it('an App\'s customization package reaches the packages the App brings, as at the gate', async () => {
+    const APP = 'com.acme.suite', MODULE = 'com.acme.suite.repairs', PAIR = 'com.acme.suite.custom';
+    const row = (id: string, manifest: Record<string, unknown>) => ({ id, name: id, writable: id === PAIR, manifest: { id, version: '1.0.0', ...manifest } });
+    const rows = [
+      row(APP, { type: 'app', namespace: 'suite' }),
+      row(MODULE, { type: 'module', namespace: 'suite', dependencies: { [APP]: '*' } }),
+      row(PAIR, { type: 'app', dependencies: { [APP]: '*' } }),
+      row(CRM, { type: 'app', namespace: 'crm' }),
+    ];
+    const closure = await loadPackageObjectClosure(PAIR, { fetchManifests: async () => new Map(rows.map((r) => [r.id, r])) });
+    const objects = [
+      { name: 'suite_repair', isSystem: false, packageId: MODULE },
+      { name: 'suite_site', isSystem: false, packageId: APP },
+      { name: 'crm_customer', isSystem: false, packageId: CRM },
+    ];
+    expect([...closure!.admittedNames(objects, true)]).toEqual(['suite_repair', 'suite_site']);
+    expect([...closure!.admittedNames(objects)]).toEqual(['suite_repair', 'suite_site']);
+  });
 });
