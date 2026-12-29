@@ -18,6 +18,7 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/metadata';
 import { actionsDoorAnswerOf, mapDataError } from '@objectstack/types';
 
+import { callForDoor } from './action-crash-mark.js';
 import { actionBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
 import { DEFAULT_HOOK_REFUSAL_STATUS, resolveActionRefusal, type HookRefusalI18nService } from './hook-refusal-catalogue.js';
@@ -71,7 +72,8 @@ function boundAction(
         refusals: 'refusals' in opts ? opts.refusals : REFUSALS,
     } as any);
     expect(fn, 'the action body must bind').toBeTypeOf('function');
-    return fn!;
+    // As a door runs it, through the engine.
+    return (ctx: object) => callForDoor(ctx, `${objectName ?? 'global'}:submit_signoff`, () => fn!(ctx));
 }
 
 /** The context the action dispatch hands a handler — the caller's negotiated locale on `executionContext`. */

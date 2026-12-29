@@ -983,6 +983,11 @@ databases.
 | Externally sourced data | `'external_id'` |
 | Join / junction tables (no single natural key) | a composite list, e.g. `['team', 'project']` |
 
+The match does not count the company. A field that is
+[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company) may have the
+same value in two of them, so it is no `externalId` on its own: the seed would find the
+record of either company. Choose a key that is unique in the organization.
+
 ### Scope demo data with `env`
 
 Keep demo and test-only records out of production by setting `env: ['dev', 'test']`.

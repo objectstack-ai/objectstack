@@ -133,6 +133,15 @@ describe('the paging that is saved', () => {
     '%s shows no way to every page', (state) => expect(provenPaging(report({ paging: { state, ...way } }))).toBeNull(),
   );
 
+  it('a start the test could not check is taken on the word of the person, and nothing else is', () => {
+    const paging = { state: 'second_page_failed', ...marked, startUnchecked: true } as const;
+    expect(provenPaging(report({ paging }))).toBeNull();
+    expect(provenPaging(report({ paging }), true)).toEqual(marked);
+    for (const other of [{ ...paging, startUnchecked: undefined }, { ...paging, style: 'offset' }, { state: 'zero_based', ...way }] as const) {
+      expect(provenPaging(report({ paging: other }), true)).toBeNull();
+    }
+  });
+
   it('a way nobody tried is the one to test next', () => {
     expect(untriedWay(report({ paging: { state: 'complete', ...way }, calls: 1 }))).toEqual(way);
     // The page is sent before the place that says whether there is more is read.

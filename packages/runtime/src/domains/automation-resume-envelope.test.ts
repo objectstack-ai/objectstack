@@ -12,7 +12,8 @@
  * treated as EMPTY; the run completed and the submitted value never reached the
  * flow. Maintainer ruling 2026-08-15 (Option A, landed in commit a4331227b): an unknown top-level
  * key is refused, located, naming the offending key(s) and the accepted set —
- * exactly `inputs` / `variables` / `output` / `branchLabel` / `screenNodeId`.
+ * exactly `inputs` / `variables` / `output` / `branchLabel` / `screenNodeId` /
+ * `screenVisitId`.
  *
  * The refusal is thrown as the same duck-typed validation failure the toggle
  * arm's closed set throws; both HTTP error exits map it to `400
@@ -100,6 +101,7 @@ describe('#8796 — the resume body refuses an unknown top-level key', () => {
         expect(thrown.message).toMatch(/`output`/);
         expect(thrown.message).toMatch(/`branchLabel`/);
         expect(thrown.message).toMatch(/`screenNodeId`/);
+        expect(thrown.message).toMatch(/`screenVisitId`/);
         // The refusal pin's load-bearing half: the request never reached the
         // engine, so the suspension was not consumed and a corrected retry is
         // legitimate.

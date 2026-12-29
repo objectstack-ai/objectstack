@@ -68,7 +68,8 @@ company results are refused with `403 COMPANY_LIMIT_REACHED`, whether the change
 comes from this screen, the API, an import or a package. An organization that
 already has several companies keeps them: they can be renamed, moved, switched
 off and deleted, and only adding one is refused. The same holds after a licence
-has ended.
+has ended. [Set up a group of companies](/docs/permissions/group-of-companies) takes
+one example from the first unit to the last check.
 
 **Location.** Each unit has an optional **Location** field: the province and
 city where the unit is, such as `浙江省绍兴市`. The AI assistant reads it to
@@ -562,9 +563,9 @@ Content-Type: application/json
   with `company` open records to the people of
   [the record's own company](/docs/permissions/sharing-rules#own-company), and
   are refused `400 VALIDATION_FAILED` on an object whose records name none.
-- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` beside it.
-  Without it the door answers `400 VALIDATION_FAILED` naming
-  `confirmWidening`, and nothing is saved.
+- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` and a
+  `changeNote` that says why beside it. Without one of them the door answers
+  `400 VALIDATION_FAILED` naming what is missing, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the
   `reason` (`controlled_by_parent`, `no_owner_field` or `platform_object`).
   The one exception is `null` when a value is still stored from before the
@@ -712,6 +713,7 @@ place (Step 5).
 ## See also
 
 - [Permissions & Identity overview](/docs/permissions) — the full model
+- [Set up a group of companies](/docs/permissions/group-of-companies) — several companies in one organization
 - [Positions](/docs/permissions/positions) · [Permission Sets](/docs/permissions/permission-sets)
 - [Delegated Administration](/docs/permissions/delegated-administration) — scale yourself out
 - [Authentication](/docs/permissions/authentication) — hardening and sign-in flows

@@ -94,8 +94,8 @@ import { strictObject } from '../shared/strict-object';
 /**
  * Push vendors core delivers through: `apns` (Apple) and `fcm` (Firebase).
  *
- * Closed on purpose. `vendor` is the token type the sender routes on: the
- * direct transport today, the hosted relay (the default) once served (ADR-0012
+ * Closed on purpose. `vendor` is the token type the sender routes on, through
+ * the hosted relay (the default) and the direct transport alike (ADR-0012
  * §6.1). Phase 1 routes these two, and phase 2 adds the domestic Android
  * vendors (HMS / Honor / Xiaomi / OPPO / vivo) behind the relay, with no
  * per-vendor plugin and no per-vendor channel. So a new value here is

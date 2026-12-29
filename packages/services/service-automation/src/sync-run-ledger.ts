@@ -18,7 +18,7 @@
  */
 
 import type { JobRunTrigger, Logger } from '@objectstack/spec/contracts';
-import { readOpenRefusedRows, type OpenRefusedRows, type RefusedRow } from './refused-rows.js';
+import { leftRefusedSentence, readOpenRefusedRows, type OpenRefusedRows, type RefusedRow } from './refused-rows.js';
 
 export const SYNC_RUN_OBJECT = 'sys_sync_run';
 
@@ -82,6 +82,44 @@ export interface SyncRunEnd {
     refusedRows?: readonly RefusedRow[];
     /** [ADR-0153 D2] How many rows were refused and not written since when the run ended; absent on a failed run. */
     openRefusedCount?: number;
+    /** [ADR-0153 D7] Why the run is `degraded` ({@link pullDegradedReason}); absent on any other end. */
+    degradedReason?: string;
+}
+
+/** What {@link pullDegradedReason} reads of a pull that ended. */
+export interface PullEnd {
+    pulled: number;
+    summary?: { created?: number; updated?: number; skipped?: number; errors?: number };
+    /** Rows an earlier pull refused that are still not written; absent for none. */
+    left?: { rows: number; atLeast: boolean };
+    /** The `paging.nextPath` the source's first answer held nothing at; absent when a marker was found or not looked for. */
+    markerMissingAt?: string;
+}
+
+/**
+ * [ADR-0153 D7] Why a pull that ended is `degraded`: the one sentence its run
+ * row keeps (`degraded_reason`) and the pull answers
+ * (`ConnectorSourcePullResult.degradedReason`), which the job run that drove it
+ * records. `undefined` for a pull that ended `completed`: the status is read
+ * from here, so the two histories cannot disagree about how a pull ended.
+ *
+ * Counts and a declared path only, never a source key or a value: any reader of
+ * the run reads it.
+ */
+export function pullDegradedReason({ pulled, summary, left, markerMissingAt }: PullEnd): string | undefined {
+    const reasons: string[] = [];
+    const errors = Number(summary?.errors ?? 0);
+    if (errors > 0) {
+        reasons.push(`${errors} of ${pulled} pulled record(s) were refused by the import runner `
+            + `(${Number(summary?.created ?? 0)} created, ${Number(summary?.updated ?? 0)} updated, ${Number(summary?.skipped ?? 0)} skipped)`);
+    }
+    if (markerMissingAt !== undefined) {
+        reasons.push(`the source's answer held nothing at paging.nextPath "${markerMissingAt}", so the source may have more records than `
+            + 'were read (check the path: it starts at the action\'s result, so a key of the response body starts with "body.")');
+    }
+    // Last: it ends with what to do, in a sentence of its own.
+    if (left) reasons.push(leftRefusedSentence(left));
+    return reasons.length > 0 ? reasons.join('; ') : undefined;
 }
 
 /** The read position the latest committed run of a mapping stored. */
@@ -505,6 +543,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             drift: end.drift ?? null,
             refused_rows: end.refusedRows?.length ? [...end.refusedRows] : null,
             open_refused_count: end.openRefusedCount ?? null,
+            degraded_reason: end.degradedReason ?? null,
             failure_reason: end.failureReason ?? null,
             failure: end.failure ?? null,
             ...(this.opened.get(runId)?.purged ? LET_GO : {}),

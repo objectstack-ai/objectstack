@@ -344,7 +344,7 @@ export function fromObjectSchema(fieldName: string, ctx: SectionFieldsContext): 
     // rather than `readonly`, which `filterSystemFields` drops before render.
     // `uiReadonly` is the hand lock: the dialog draws the field, never fills it.
     disabled: ctx.readOnly || ctx.mode === 'view' || fieldStaticallyReadOnlyByHand(field) || field._draftOnly === true
-      || editKeepsId(fieldName, ctx.mode, ctx.objectSchema),
+      || editKeepsId(fieldName, ctx, ctx.objectSchema),
     placeholder: field.placeholder,
     // The help line under the control: the spec's `inlineHelpText`, else
     // `description`, through the one read `ObjectForm`'s field builder shares

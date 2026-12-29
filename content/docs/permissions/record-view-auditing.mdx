@@ -228,7 +228,9 @@ action, a view) carries that item's body, with the code of a handler in it,
 only for a holder of this capability or of an authoring capability
 (`manage_metadata`, `studio.access`); every other reader of the ledger is served
 the row without the body, and may query the ledger by `old_value` or
-`new_value` only when the query names the other objects it is about. Grant the
+`new_value` only when the query names the other objects it is about. A search
+that names no `searchFields` leaves the columns to the server and is not refused:
+where the reader may not query by those two, it looks only in the others. Grant the
 capability as you would grant the reading of that code. Platform administrators
 hold it by default;
 anyone else holds it only through a permission set whose `systemPermissions`

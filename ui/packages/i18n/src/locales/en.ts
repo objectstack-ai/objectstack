@@ -444,6 +444,8 @@ const en = {
       loadFailed: 'Failed to load line items',
       saveFailed: 'Failed to save line items',
       totalNotSaved: 'The lines were saved, but the total could not be updated',
+      noTotalSeveralCurrencies: 'No total is saved: the lines are in several currencies',
+      noTotalOtherCurrency: 'No total is saved: the lines are in {{lines}} and the total is in {{total}}',
       // The notice after a save that skipped lines Add started on their
       // defaults and nobody edited (objectstack#35940): the master-detail
       // form and the record page's edit state. `{{count}}` is how many.
@@ -7265,6 +7267,10 @@ const en = {
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
     // The run was restored and went on with the answers it already had (objectstack#45784).
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
+    // Beside the run's own toast: a step that creates a list of records was
+    // refused some of them (objectstack#46716), then why.
+    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",

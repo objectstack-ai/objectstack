@@ -227,6 +227,26 @@ describe('CalendarView drag-and-drop (TimeGridView move)', () => {
     expect(newEnd.getTime() - newStart.getTime()).toBe(60 * 60 * 1000);
   });
 
+  it.each(['move', 'resize'])('hands on the event as it was grabbed when a newer one is read during the %s', (gesture) => {
+    const onEventDrop = vi.fn();
+    const event = makeEvent({ start: new Date(2026, 0, 12, 9), end: new Date(2026, 0, 12, 10), allDay: false });
+    const view = (ev: CalendarViewEvent) => (
+      <CalendarView events={[ev]} view="week" currentDate={baseDate} onEventDrop={onEventDrop} />
+    );
+    const { rerender } = render(view(event));
+    const pill = screen.getAllByTitle('Sample Event')[0];
+    const column = pill.parentElement as HTMLElement;
+    column.getBoundingClientRect = () =>
+      ({ top: 0, left: 100, right: 200, bottom: 1152, width: 100, height: 1152, x: 100, y: 0, toJSON() {} } as DOMRect);
+    const grip = gesture === 'move' ? pill : within(pill).getByLabelText(/end/i);
+    fireEvent.pointerDown(grip, { clientX: 120, clientY: 9 * 48 + 5, button: 0 });
+    rerender(view({ ...event, start: new Date(2026, 0, 12, 14), end: new Date(2026, 0, 12, 15) }));
+    fireEvent.pointerMove(window, { clientX: 120, clientY: 12 * 48 });
+    fireEvent.pointerUp(window, { clientX: 120, clientY: 12 * 48 });
+    expect(onEventDrop).toHaveBeenCalledTimes(1);
+    expect(onEventDrop.mock.calls[0][0]).toBe(event);
+  });
+
   it('fires onTimeRangeSelect when drag-creating in an empty area', () => {
     const onTimeRangeSelect = vi.fn();
     render(

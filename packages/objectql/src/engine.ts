@@ -2232,7 +2232,7 @@ export class ObjectQL implements IObjectQLEngine {
     return resolveNavObjectNames(app, namespace);
   }
 
-  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string) {
+  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string, packageBody?: unknown) {
     // [#25522 cut 17] The body moved to `engine-package-registration.ts`, its docblock with it (see `PackageRegistrationHost`).
     const readLogger = () => this.logger;
     const readRegistry = () => this._registry;
@@ -2242,12 +2242,12 @@ export class ObjectQL implements IObjectQLEngine {
       resolveNavObjectNames: (...a) => this.resolveNavObjectNames(...a),
       registerMetadataCollections: (...a) => this.registerMetadataCollections(...a),
     };
-    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion);
+    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion, packageBody);
   }
 
-  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
+  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string, packageBody?: unknown) {
     // [#29986 codemod] The body moved to `engine-registration.ts`, its docblock with it (see `RegistrationHost`).
-    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion);
+    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion, packageBody);
   }
 
   /**

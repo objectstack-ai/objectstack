@@ -470,6 +470,21 @@ function postgresDsnFields(url: string, datasource?: string): Record<string, unk
   );
 }
 
+/**
+ * Whether a postgres url sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=` and
+ * its siblings, `?sslnegotiation=direct`), by `pg`'s own parser. The url's setting
+ * then replaces the datasource's whole. A url the parser rejects sets nothing here:
+ * the datasource's block is judged first, and a block that passes leaves the url to
+ * be refused, or to fail, where it is read for the connection.
+ */
+function postgresUrlSetsTls(url: string): boolean {
+  try {
+    return 'ssl' in parsePostgresConnectionString(url);
+  } catch {
+    return false;
+  }
+}
+
 /** Connection values `pg` has no default for: `null` tells the driver there is none (`pg-connect-attempt.ts`). */
 const POSTGRES_NO_DEFAULT = ['options', 'application_name', 'client_encoding', 'replication', 'binary'] as const;
 
@@ -522,8 +537,10 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
 
   // pg — accept either a connection string (`url`) or discrete fields. The
   // secret is the password and is never part of `config`.
-  const ssl = resolveSslOption(spec);
   const url = cfg.url as string | undefined;
+  // Not resolved where the url sets TLS itself: `pg` would drop the value, so a
+  // certificate in it is not judged either.
+  const ssl = url && postgresUrlSetsTls(url) ? undefined : resolveSslOption(spec);
   if (url) {
     // The sibling keys, in the order they have always been layered. `pg` lets
     // a DSN's own `sslmode` override the datasource's `ssl` block and a DSN's
@@ -993,6 +1010,26 @@ function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unkno
   for (const key of NON_MEMORY_CONFIG_KEYS) delete cfg[key];
   if (cfg.persistence === undefined) return { ...cfg, persistence: false };
   return { ...cfg, persistence: scopeMemoryPersistence(cfg.persistence, spec.name ?? 'default') };
+}
+
+/**
+ * The file a `memory` datasource saves its data to, or `undefined` when it
+ * saves to none. Read from the config the driver is built with, so the judge
+ * of that file (`datasource-file-place.ts`) and the driver name the same one.
+ */
+export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
+  return persistenceFile(buildMemoryConfig(spec).persistence);
+}
+
+/** The file a memory driver built with this `persistence` saves to, by the driver's own reading of it. */
+export function persistenceFile(persistence: unknown): string | undefined {
+  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
+    type?: unknown;
+    path?: unknown;
+    adapter?: unknown;
+  };
+  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
+  return typeof path === 'string' && path ? path : join('.objectstack', 'data', 'memory-driver.json');
 }
 
 /**

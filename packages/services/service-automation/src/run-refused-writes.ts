@@ -21,7 +21,9 @@ import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
  *
  * Total, never throwing, for the reason `foldDropEvents` gives: an entry that
  * is not well-typed is skipped, since a host-registered executor's reaches the
- * step unchecked. No input is mutated. `undefined`, never `[]`, when nothing
+ * step unchecked. An entry whose `first` alone is off the shape (a code outside
+ * the wire vocabulary) keeps its counts and goes without a reason. No input is
+ * mutated. `undefined`, never `[]`, when nothing
  * was refused.
  */
 export function foldRefusedWrites(lists: Iterable<unknown>): FlowRefusedWrites[] | undefined {
@@ -29,9 +31,8 @@ export function foldRefusedWrites(lists: Iterable<unknown>): FlowRefusedWrites[]
     for (const list of lists) {
         if (!Array.isArray(list)) continue;
         for (const raw of list) {
-            const parsed = FlowRefusedWritesSchema.safeParse(raw);
-            if (!parsed.success) continue;
-            const entry = parsed.data;
+            const entry = refusedWritesEntry(raw);
+            if (!entry) continue;
             const held = byObject.get(entry.object);
             if (!held) {
                 byObject.set(entry.object, entry);
@@ -44,6 +45,12 @@ export function foldRefusedWrites(lists: Iterable<unknown>): FlowRefusedWrites[]
         }
     }
     return byObject.size > 0 ? [...byObject.values()] : undefined;
+}
+
+function refusedWritesEntry(raw: unknown): FlowRefusedWrites | undefined {
+    const parsed = FlowRefusedWritesSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    return FlowRefusedWritesSchema.safeParse({ ...(raw as object | null), first: undefined }).data;
 }
 
 /** What a run's write steps report beside their success, on its terminal answer. */

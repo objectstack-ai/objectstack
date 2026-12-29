@@ -322,7 +322,8 @@ export const OrdersPullJob = defineJob({
     every endpoint that pages, and `style: 'none'` for one that does not. When
     the first page of a read from the source's start has records and nothing at
     all at `paging.nextPath`, the path may be misspelt: the rows are written, and
-    the `sys_sync_run` row reads `degraded` (the job run itself does not say so).
+    the run is `degraded`, in the job's history and on the `sys_sync_run` row, and
+    names the path.
     A run that reads on from a stored position is not judged this way, so its
     `completed` does not prove the path right. See
     [Data sync is defined on the target](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/SYNC_ARCHITECTURE.md#data-sync-is-defined-on-the-target)
@@ -683,7 +684,8 @@ export const OrdersPullJob = defineJob({
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
   would refuse the same rows. So does a pull that refused none while a row an
-  earlier pull refused is still not written (below), and a pull that was skipped
+  earlier pull refused is still not written (below), one whose source may have more
+  records than it read (nothing at `paging.nextPath`, above), and a pull that was skipped
   because another run was in its way (above). Otherwise the run is `success`, including a pull
   that found nothing new. Every pull that started also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
@@ -697,7 +699,9 @@ export const OrdersPullJob = defineJob({
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` with why in
+  `degraded_reason`, or `failed` with the refusal's reason). The job run of a `degraded` pull gives the same
+  reason and names the `sys_sync_run` row.
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. In a cluster, a server that starts leaves the
   pulls and purges the other servers are running, by the lock each of them holds
@@ -832,12 +836,19 @@ it does not say so. For such a source, check in its own documentation that it co
 pages from 1.
 
 Where that last call runs into a rate limit, a network failure, an error of the source or
-the time limit, `paging` answers `second_page_failed`: send the test again a little later. If the source
+the time limit, `paging` answers `second_page_failed` with `startUnchecked: true`: the pages were read,
+and only where they start is not known. Send the test again a little later. If the source
 always fails without the parameter, put page 0 in the fixed `query` too, such as
 `{ "page": 0 }` beside `param: "page"`: the test then compares page 1 with page 0. If
 page 0 fails as well, or the operation does not take 0, put page 1 there. The test then
 compares page 1 with itself, so check in the source's documentation that it counts its
 pages from 1. A pull sends its own page number in place of either.
+
+A source that pages by `page` and allows two calls in a short time, and not three, answers
+`startUnchecked` on every test, with a page in the fixed `query` or without. Check in its documentation that its first page is page 1, and
+then save the `style`, `param` and `nextPath` of the answer. If its first page is page 0, a
+pull by them leaves that page out every time. In Studio the wizard offers both ways: **Test
+with page 0**, also when a service answers nothing until a page is named, and a box to tick when the documentation names page 1 as the first.
 
 To test the parameter that asks for changed records, send `watermark` with the
 `field`, the parameter's name as `param`, and the `testFrom` of that field as
