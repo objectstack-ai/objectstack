@@ -8,7 +8,7 @@
 
 ## Dashboards
 
-Dashboards are a grid of widgets (`columns` × `rowHeight`) sharing a
+Dashboards are a grid of widgets (`columns` wide) sharing a
 `dateRange` scrubber and `globalFilters`. Each widget binds a `dataset`
 (below), picks a chart `type`, and sets a `layout: {x,y,w,h}` (omitted, the
 widget auto-flows; `position` is not a widget key).
@@ -66,6 +66,11 @@ const widget: DashboardWidget = {
 };
 ```
 
+`layout.h` counts rows of 5rem and is a minimum: a taller chart grows. A `table` or
+`pivot` keeps it and scrolls its rows inside: `h: 2` shows two or three, `h: 4` about
+ten, `h: 8` about 25. For more rows raise `h` (a `limit` drops them). On a phone `h`
+is the most it takes; print shows every row.
+
 **Level A — the dataset envelope:**
 
 | Fits a dataset → author one | Beyond the envelope → escalate |
@@ -75,15 +80,14 @@ const widget: DashboardWidget = {
 | measures `count/sum/avg/min/max/count_distinct`, `duration` | list aggregation (collect-into-array / concatenate — retired in protocol 17, no spelling exists) |
 | **derived measures** — `ratio/sum/difference/product` of other measures | scalar math on raw fields (`amount*0.8`), aggregate-of-aggregate |
 | WHERE (`$and/$or/$not` on the base object) + measure-scoped filters | **HAVING** (filtering the aggregate result) |
-| `compareTo` (previous period/year), `totals` (matrix subtotals), `balance` (opening, closing) | **window** (rank, running total or balance per bucket, lag/lead, %-of-total); **union**; reshaping params |
+| `compareTo` (previous period/year), `totals` (matrix subtotals), `balance` (opening, closing; one per date bucket) | **window** (rank, moving average, running total that restarts, lag/lead, %-of-total); **union**; reshaping params |
 
 > **The iron rule:** if the need is in the right column, a dataset **cannot** express
 > it — escalate to a **stored field** on the object (a `summary` rollup, or a field
 > holding the computed value or bucket) or app code, not to a **Cube**: a cube
-> member's `sql` is a column reference. Do not force it into a dataset: it fails to
-> compile or renders an empty series.
+> member's `sql` is a column reference.
 
-Standardized answers to the recurring ambiguous cases:
+Standard answers to recurring cases:
 
 - **Count of child tasks per project.** Base the dataset on the **child** (`task`)
   and group by the `project` lookup — grain = child. A rollup onto the **parent**
@@ -110,8 +114,12 @@ Standardized answers to the recurring ambiguous cases:
   name balances in `of`). The period is the reader's, on the dataset's
   `type: 'date'` dimension (`balance.dimension` when it has several): ⛔ always
   give one (report `dateRange`, a dashboard or widget date condition); with no
-  start, `at: 'start'` is `0`. Refused (`DATASET_INVALID`): grouping by that
-  date (no balance per month), a condition on it that is no plain bound
+  start, `at: 'start'` is `0`.
+- **Balance over time** (stock at each month's end) → the same measure, `at:
+  'end'` or `'start'`, grouped by its own date with a `dateGranularity`: one
+  balance per bucket, a month without movement included. Refused
+  (`DATASET_INVALID`): that date with no bucket size, or in two dimensions
+  at once (month beside year); a condition on it that is no plain bound
   (`$or`, `$not`, one day).
 - **An outflow shown above zero** (*Sold* from negative quantities) →
   `reverseSign: true` on a `sum` (no other aggregate, `derived` or
@@ -141,15 +149,14 @@ Standardized answers to the recurring ambiguous cases:
 - **A dashboard filter driving several charts** → **not** a dataset: `globalFilters`
   + per-widget `filterBindings` (below).
 
-**Level B — naming is governance, not expressibility.** An inline dataset draft
-(Studio Live Canvas) and a saved named dataset have **identical** expressibility;
-naming one is a reuse/governance call (canonical/shared metric, RLS, shared
-labels/formats → `defineDataset`). Level B only surfaces in Studio previews
-and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, or a named `dataset`).
+**Level B — naming is governance, not expressibility.** Name a dataset
+(`defineDataset`) for reuse: a canonical/shared metric, RLS, shared labels/formats.
+An inline draft (Studio Live Canvas) expresses the same. Level B only surfaces
+in Studio previews and hand-coded react-page `<ObjectChart>` blocks (a
+single-object inline `aggregate`, or a named `dataset`).
 
-- **The two paths key their result rows differently — this is the #1 way a
-  chart renders blank.** A DATASET returns rows keyed by the declared measure
+- **The two paths key their result rows differently: mix them up and
+  the chart is blank.** A DATASET returns rows keyed by the declared measure
   NAME (`sum_amount`), because a measure has an author-chosen `name`. An
   OBJECT-bound inline `aggregate` has no such name, so its rows are keyed by
   the RAW FIELD NAMES it was given: `groupBy` for the category column, `field`
@@ -164,8 +171,7 @@ and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
   `logarithmic`, `title`); a second `yAxis` entry plus `series[].yAxis: 'right'`
   gives a dual axis; `series[].stack` groups a stacked bar; `annotations` draw
   reference lines/bands.
-- The analytics runtime applies SecurityPlugin read scope via
-  `security.getReadFilter`, so dashboard/report datasets remain RLS-aware.
+- Datasets stay RLS-aware: the runtime applies each reader's read scope.
 
 ### KPI Widgets, Filters, Drilldown
 
@@ -266,10 +272,7 @@ query against a shifted time window.
   its own): `'lower'` (turnaround, cost) draws a rise red, `'neutral'`
   uncoloured; undeclared = rise green. `compareTo` is the trend.
 * **Cartesian charts** (`line` / `area` / `bar` / `horizontal-bar` /
-  `scatter`) — the comparison series follows the primary with
-  `variant: 'comparison'`, muted per family (dashed `'4 4'` on
-  line/area only; reduced opacity on all). That muting is the renderer's
-  default; `chartConfig.colors` is the one palette channel that remains.
+  `scatter`) — the comparison series follows the primary, drawn muted.
 * **Pie / donut / funnel** — `compareTo` is silently ignored.
 * **Requirements** — a comparison needs a **dated window** to shift. With none
   (no resolvable date macro in the widget `filter`, no dashboard `dateRange`),
@@ -283,8 +286,8 @@ query against a shifted time window.
 ### Server-side date bucketing — `dateGranularity` (ADR-0021)
 
 The **dataset dimension carries the default; a widget's
-`options.dateGranularity` overrides it for that widget only.** Give a date
-dimension a `dateGranularity` and any presentation that selects it groups by that
+`options.dateGranularity` overrides it.** Give a date dimension a
+`dateGranularity` and any presentation that selects it groups by that
 bucket server-side — without it every distinct timestamp becomes its own
 category.
 
@@ -341,9 +344,9 @@ defineDataset({
 
 Bucket labels: `YYYY-MM-DD`, ISO week `YYYY-Www`, `YYYY-MM`, `YYYY-Qn`, `YYYY`.
 
-* **Human labels are automatic** — the analytics layer formats the bucket value
-  to the label above, and resolves `select`/`lookup` dimension values to their
-  option label / related-record name. Measures carry their `label` + `format`
+* **Human labels are automatic** — the server formats buckets as above and
+  resolves `select`/`lookup` dimension values to their option label /
+  related-record name. Measures carry their `label` + `format`
   (e.g. `$0,0`) into KPIs and legends; decimals in brackets show only where the
   number has them (`0,0.[00000]`: 12 reads `12`, 10.785 `10.785`).
 
@@ -356,7 +359,7 @@ These five change the dataset SQL; a typo (`sortDirection`) parses too, and draw
 
 | Key | Value | Effect |
 |:--|:--|:--|
-| `dateGranularity` | `day` / `week` / `month` / `quarter` / `year` | Buckets this widget's selected DATE dimensions. |
+| `dateGranularity` | `day` / `week` / `month` / `quarter` / `year` | Buckets this widget's DATE dimensions. |
 | `sortBy` | one of this widget's own `dimensions` / `values` entries | Order by that dimension or measure. |
 | `sortOrder` | `'asc'` \| `'desc'` | Direction for `sortBy` (default ascending). |
 | `limit` | positive integer | Max rows, applied **after** ordering — so "top 10 accounts" is `limit` **plus** `sortBy`. Without `sortBy` the runtime orders by the selected dimensions: deterministic, but not the top of anything. |
@@ -462,7 +465,6 @@ export const opportunityCube = defineCube({
 
 ### Cube Rules
 
-1. **`sql` = object name** (e.g. `'opportunity'`). The ObjectQL strategy
-   reads it via `cube.sql.trim()` — do **not** put raw SQL there.
+1. **`sql` = object name** (e.g. `'opportunity'`), never raw SQL.
 2. **Always declare `granularities`** on `time` dimensions so dashboards can
    bucket by day / month / quarter without ad-hoc queries.
