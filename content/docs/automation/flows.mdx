@@ -176,6 +176,58 @@ warning and not left registered — including one refused only once a plugin's
 node type has registered, after the boot pull had registered it.
 </Callout>
 
+### Your own node type
+
+A plugin adds a node type with `registerNodeExecutor` on the `automation`
+service. When such a step calls an outside service, wrap the call in
+`waitOutside` from `@objectstack/core`:
+
+```typescript
+import { waitOutside, type Plugin, type PluginContext } from '@objectstack/core';
+import type { AutomationEngine } from '@objectstack/service-automation';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+
+export class CreditCheckPlugin implements Plugin {
+  name = 'com.acme.credit-check';
+  dependencies = ['com.objectstack.service-automation'];
+
+  async init() {}
+
+  async start(ctx: PluginContext) {
+    ctx.getService<AutomationEngine>('automation').registerNodeExecutor({
+      type: 'acme_credit_check',
+      descriptor: defineActionDescriptor({
+        type: 'acme_credit_check',
+        version: '1.0.0',
+        name: 'Credit check',
+      }),
+      async execute(_node, _variables, context) {
+        const taxId = String(context.record?.tax_id ?? '');
+        const { score } = await waitOutside(async () => {
+          const response = await fetch(
+            `https://credit.example.com/score/${encodeURIComponent(taxId)}`,
+            { signal: AbortSignal.timeout(10_000) },
+          );
+          if (!response.ok) throw new Error(`The credit service answered ${response.status}`);
+          return (await response.json()) as { score: number };
+        });
+        return { success: true, output: { score } };
+      },
+    });
+  }
+}
+```
+
+A save of many records starts one run per record, and those runs take turns: one
+works while the others wait. `waitOutside` lets the next run go on until the
+answer is there. Without it the result is the same, but the runs wait for each
+other's calls, and the save takes that much longer. The `http` and
+`connector_action` steps do this already.
+
+Put only the call inside. What runs in `waitOutside` is not kept apart from the
+other runs, and they may change a record in the meantime, so read what you need
+to write back after the call.
+
 ### Node Examples
 
 **Decision (branching):**
@@ -4094,6 +4146,17 @@ Exactly one of `offsetDays` (discrete T-minus days) or `withinDays` (a range) is
 required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
+
+**When the run for one record fails**, the other records still get theirs, and
+the sweep's job run is `failed`, with the first failure as its error. A later
+sweep on the same day leaves the failed record alone, since its run may already
+have sent something: that job run is `degraded` and names the record. Once the
+cause is fixed, repeat it with [Run Again](/docs/automation/jobs#running-a-failed-job-again)
+or the job service's `replay('flow-time-relative:<flow name>')`. Either one
+sweeps the window of today, runs the failed records again and leaves out those
+already done. A record with no result on record, because its run is still going
+or the server stopped during it, is only named. `replay(name, undefined,
+{ force: true })` runs that one too, so check first that it was not handled.
 
 Both modes count whole days from today, and **today is the day in the acting
 organization's time zone**: its own **Localization** setting, else the

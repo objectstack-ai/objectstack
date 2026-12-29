@@ -230,7 +230,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "سحب",
-        description: "هل تسحب هذا الطلب؟ لن يتمكن الموافِقون من التصرف فيه بعد ذلك، ويُفتح قفل السجل.",
+        description: "هل تسحب هذا الطلب؟ لن يتمكن الموافِقون من التصرف فيه بعد ذلك، ويُفتح قفل السجل. وقد يعود السجل إلى القيم التي كان يحملها قبل الطلب.",
         successMessage: "تم سحب «{{ result.request.record_title }}»",
         params: {
           comment: {
