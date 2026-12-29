@@ -1400,10 +1400,13 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   const decidedRecordRef = useRef<string | null>(null);
   // objectstack#46763 — the record this reader reads only because an approval
   // step waits on them, as the server answered with it (`recordReadBasis.ts`):
-  // the page draws no write of it but the decision.
+  // the page draws no write of it but the decision. It holds for as long as the
+  // page draws that record, which on the way to the next one is until the next
+  // one's answer is in.
   const [stepOnlyRecord, setStepOnlyRecord] = useState<string | null>(null);
   const readBasisRef = useRef<{ record: string; stepOnly: boolean } | null>(null);
-  const writesWithheld = stepOnlyRecord !== null && stepOnlyRecord === `${objectName}:${pureRecordId}`;
+  const writesWithheld = stepOnlyRecord !== null
+    && (stepOnlyRecord === `${objectName}:${pureRecordId}` || stepOnlyRecord === pageRecordFor);
 
   // Permissions context.
   //
@@ -1549,8 +1552,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       setPageRecordStatus('loading');
       // objectstack#46763 — what lets this reader read the record comes with it,
       // so the page takes both in one step. While only a waiting approval step
-      // does, or no answer has said yet, a later read asks again: somebody may
-      // share the record since. A right of their own is not asked about twice.
+      // does, every later read of the page asks again: somebody may share the
+      // record since. A right of their own is not asked about twice, and neither
+      // is a server that did not say (it refused the part, or has none).
       const known = readBasisRef.current?.record === decidedKey ? readBasisRef.current : null;
       let stepOnly = false;
       const takePage = (page: RecordPagePayload | null) => {
@@ -6199,7 +6203,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                       ? withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
                       : bridge;
                     // objectstack#46763 — for a reader who may only read this record.
-                    return writesWithheld ? withRecordWritesWithheld(served, objects, objectName) : served;
+                    return writesWithheld ? withRecordWritesWithheld(served, objects, objectName, pureRecordId) : served;
                   }
                   : undefined}
               >

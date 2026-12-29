@@ -217,7 +217,7 @@ describe('the record page of a pending approver (objectstack#46763)', () => {
     expect(adapter.getRecordPage).toHaveBeenCalledTimes(asked);
   });
 
-  it('carries nothing to the record opened next, whose own answer is still on its way', async () => {
+  it('on the way to the next record stays as it is, and carries nothing to that record', async () => {
     await open('approval_step');
     await screen.findByTestId('record-read-basis-note', undefined, WAIT);
     let arrive!: () => void;
@@ -226,7 +226,10 @@ describe('the record page of a pending approver (objectstack#46763)', () => {
     }));
     fireEvent.click(screen.getByRole('link', { name: 'Next record' }));
     await waitFor(() => expect(adapter.getRecordPage).toHaveBeenCalledWith('pa_expense', 'E-2', expect.anything()), WAIT);
-    expect(note()).toBeNull();
+    // The page still draws the record it was said of.
+    expect(screen.getAllByText('Oslo').length).toBeGreaterThan(0);
+    expect(note()).toBeInTheDocument();
+    for (const name of ['Edit', 'Pay out']) expect(screen.queryByRole('button', { name })).toBeNull();
     await act(async () => { arrive(); });
     await screen.findAllByText('Bergen', undefined, WAIT);
     expect(note()).toBeNull();

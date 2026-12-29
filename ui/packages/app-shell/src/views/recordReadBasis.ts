@@ -35,11 +35,15 @@ export function readsByApprovalStepOnly(page: Pick<RecordPagePayload, 'readBasis
  * the right to its master (`controlled_by_parent`) offers no Edit, no Delete
  * and no row action either. A row the reader may write by a right of their own
  * keeps its menu, and opening a row or the whole list stays everywhere.
+ *
+ * A list bound to a record of its own (`parentDataSource`) hangs under that one,
+ * and is left as it is.
  */
 export function withRecordWritesWithheld(
   bridge: RelatedRecordActionsValue,
   objects: ReadonlyArray<any> | null | undefined,
   parentObject: string | undefined,
+  parentId: string | undefined,
 ): RelatedRecordActionsValue {
   return {
     ...bridge,
@@ -47,6 +51,8 @@ export function withRecordWritesWithheld(
       const handlers = bridge.resolve(input);
       // A list that names no relationship does not hang under the record.
       if (!input.relationshipField) return handlers;
+      const under = input.pressedRecord;
+      if (under && (under.objectName !== parentObject || under.recordId !== parentId)) return handlers;
       const { onCreate: _create, onImport: _import, ...listed } = handlers;
       const child = (objects ?? []).find((o) => o?.name === input.objectName);
       if (

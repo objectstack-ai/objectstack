@@ -90,7 +90,7 @@
  * ## What a bound block does NOT join
  *
  * A bound block sits inside the record page's providers when it is placed on a
- * record page, and two of them are about THAT page's record:
+ * record page, and three of them are about THAT page's record:
  *
  *  - the page's inline-edit session (`InlineEditProvider`): a bound
  *    `record:details` or `record:highlights` joining it would put the bound
@@ -100,7 +100,11 @@
  *    with no session at all, already gives these blocks;
  *  - the page's highlight-field registry (`HighlightFieldsProvider`): a bound
  *    `record:highlights` would otherwise hide fields from the PAGE record's
- *    `record:details`. The bound scope gets its own registry.
+ *    `record:details`. The bound scope gets its own registry;
+ *  - what the page's reader may do to the page's record
+ *    (`RecordWritesWithheldContext`, objectstack#46763): a reader who may only
+ *    read that record can hold rights on the bound one. A binding that answers
+ *    the page's own record keeps it.
  *
  * ## The PARENT binding of `record:related_list` ({@link ParentRecordBinding})
  *
@@ -124,10 +128,13 @@ import {
   HighlightFieldsProvider,
   InlineEditProvider,
   RecordContextProvider,
+  RecordWritesWithheldContext,
   classifyLoadError,
   noDataSourceMessage,
   useDataInvalidation,
   useFilterScope,
+  useRecordContext,
+  useRecordWritesWithheld,
   useResolvedDataSource,
   useResolvedFilter,
   type ElementDataSourceMapping,
@@ -500,6 +507,8 @@ function BoundRecordProvider({
 }: BoundRecordProviderProps): React.ReactElement {
   const dataSource = useResolvedDataSource<DataSource>();
   const perms = usePermissions();
+  const pageRecord = useRecordContext();
+  const pageWithheld = useRecordWritesWithheld();
   // Placeholder tokens (`{current_user_id}`, the date macros) resolve the way
   // every bound block resolves them. The scope is read OUTSIDE the bound
   // record, so `{record_id}` is the record page's own record when there is one.
@@ -599,6 +608,9 @@ function BoundRecordProvider({
   // Settled with no row: none answered, or the server refused the read, which
   // reads the same (see the module doc).
   if (absent !== undefined && row === undefined) return <>{absent}</>;
+  const withheld = pageWithheld
+    && pageRecord?.objectName === object
+    && String(pageRecord.recordId) === String(rowId(row));
   return (
     <RecordContextProvider
       objectName={object}
@@ -607,9 +619,11 @@ function BoundRecordProvider({
       objectSchema={objectSchema}
       dataSource={dataSource}
     >
-      <HighlightFieldsProvider>
-        <InlineEditProvider canEdit={false}>{children}</InlineEditProvider>
-      </HighlightFieldsProvider>
+      <RecordWritesWithheldContext.Provider value={withheld}>
+        <HighlightFieldsProvider>
+          <InlineEditProvider canEdit={false}>{children}</InlineEditProvider>
+        </HighlightFieldsProvider>
+      </RecordWritesWithheldContext.Provider>
     </RecordContextProvider>
   );
 }

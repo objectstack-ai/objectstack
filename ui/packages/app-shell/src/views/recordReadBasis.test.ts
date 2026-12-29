@@ -16,7 +16,7 @@ const HANDLERS = Object.fromEntries(
 ) as unknown as RelatedRecordHandlers;
 const bridge = { resolve: () => HANDLERS, recordHref: () => '/x' } as unknown as RelatedRecordActionsValue;
 const kept = (child: { name: string }, relationshipField: string | undefined = 'order') => {
-  const handlers = withRecordWritesWithheld(bridge, [child], 'order').resolve({ objectName: child.name, relationshipField } as never);
+  const handlers = withRecordWritesWithheld(bridge, [child], 'order', 'o1').resolve({ objectName: child.name, relationshipField } as never);
   return Object.keys(handlers).sort();
 };
 
@@ -43,6 +43,18 @@ describe('withRecordWritesWithheld', () => {
   });
 
   it('a list that does not hang under the record is left as it was', () => {
-    expect(withRecordWritesWithheld(bridge, [NOTE], 'order').resolve({ objectName: 'note' } as never)).toBe(HANDLERS);
+    expect(withRecordWritesWithheld(bridge, [NOTE], 'order', 'o1').resolve({ objectName: 'note' } as never)).toBe(HANDLERS);
+  });
+
+  it.each([
+    ['another object', { objectName: 'project', recordId: 'o1' }, true],
+    ['another record of the same object', { objectName: 'order', recordId: 'o2' }, true],
+    ['the record of the page', { objectName: 'order', recordId: 'o1' }, false],
+    ['a record that cannot be named', null, false],
+  ])('a list that hangs under %s', (_what, pressedRecord, untouched) => {
+    const handlers = withRecordWritesWithheld(bridge, [NOTE], 'order', 'o1')
+      .resolve({ objectName: 'note', relationshipField: 'order', pressedRecord } as never);
+    expect(handlers === HANDLERS).toBe(untouched);
+    expect('onCreate' in handlers).toBe(untouched);
   });
 });

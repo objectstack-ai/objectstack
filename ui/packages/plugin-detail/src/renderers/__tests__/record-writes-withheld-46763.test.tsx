@@ -72,6 +72,23 @@ describe('record blocks draw no action on a record that is only read (objectstac
   });
 });
 
+describe('a block bound to a record of its own, on the page of such a record (objectstack#46763)', () => {
+  it.each([
+    ['another object', 'project', 'p-1', ['Submit', 'Print']],
+    ['another record of the same object', 'order', 'o-2', ['Submit', 'Print']],
+    ["the page's own record", 'order', 'o-1', ['Print']],
+  ])('bound to %s', async (_what, object, id, offered) => {
+    const ds = { find: vi.fn(async () => ({ data: [{ id }], total: 1 })), getObjectSchema: vi.fn(async (name: string) => ({ name, fields: {} })), onMutation: () => () => {} };
+    render(
+      <SchemaRendererProvider dataSource={ds as unknown as DataSource}>
+        {page(<RecordQuickActionsRenderer schema={{ actions: [SUBMIT, PRINT], location: 'record_section', dataSource: { object, limit: 1 } } as any} />, true)}
+      </SchemaRendererProvider>,
+    );
+    await screen.findByRole('button', { name: 'Print' });
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(offered);
+  });
+});
+
 describe('record:related_list under such a record (objectstack#46763)', () => {
   const ROW_ACTIONS = [{ name: 'close', label: 'Close it', type: 'script', target: '1' }, { name: 'open_map', label: 'Open map', type: 'url', target: '/map' }];
   const TOOLBAR = [{ name: 'invite', label: 'Invite', type: 'script', target: '1' }, { name: 'guide', label: 'Guide', type: 'url', target: '/guide' }];

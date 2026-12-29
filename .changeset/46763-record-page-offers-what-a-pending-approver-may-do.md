@@ -20,7 +20,7 @@ Skills-docs: none — no published skill teaches the record page read; `content/
 
 A person whose only way to a record is an approval step waiting on them can read it and decide, and the server refuses them everything else on it. The page still drew the rest, and each control ended in a refusal.
 
-- **Gone for such a reader:** Edit, editing in place, Duplicate, Delete, Claim, Change Owner, Move Company, the object's own actions and flows, the comment box with replies and reactions, uploading, renaming and deleting attachments, and New, Import and Link existing on related lists. The rows of a detail that is written by the right to its master are only opened. The same holds in the side preview and on a phone.
+- **Gone for such a reader:** Edit, editing in place, Duplicate, Delete, Claim, Change Owner, Move Company, the object's own actions and flows (also one that opens a form, whichever object the form creates), the comment box with replies and reactions, uploading, renaming and deleting attachments, and New, Import and Link existing on related lists. The rows of a detail that is written by the right to its master are only opened. The same holds in the side preview and on a phone.
 - **Stays:** the record, its related lists, comments and files to read, an action that only opens an address, and every control of the approval.
 - One line under the header says why: "This record is open to you only while your approval is pending. You can read it and decide."
 - An approver who may read the record anyway (its owner, a share, a sharing rule, a grant on all records) sees the page as before. So does everyone where the server does not answer the question.
