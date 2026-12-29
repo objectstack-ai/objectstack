@@ -1316,8 +1316,8 @@ const COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "access_level" in ($4, $5) and "record_id" is not null and NULLIF("record_id", $6) = "record_id")',
   },
   mysql: {
-    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `record_id` is not null and `record_id` <> ?)',
-    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `record_id` is not null and `record_id` <> ?) as `granted`)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
   },
   mssql: {
     read: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [recipient_id] = @p2 and [record_id] is not null and [record_id] <> @p3)',
@@ -1342,8 +1342,8 @@ const UNIT_COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "access_level" in ($7, $8) and "record_id" is not null and NULLIF("record_id", $9) = "record_id")',
   },
   mysql: {
-    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
-    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
   },
   mssql: {
     read: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [source] = @p2 and [organization_id] = @p3 and [recipient_id] in (@p4, @p5) and [record_id] is not null and [record_id] <> @p6)',

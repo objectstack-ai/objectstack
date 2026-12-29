@@ -45,12 +45,16 @@
  *    compiler applies none to the inner read. The outer statement's wall is
  *    untouched.
  *
+ * On MySQL the inner read stands in a derived table that holds each id once
+ * ({@link eachIdOnce}).
+ *
  * `index.ts` re-exports this module for `@objectstack/driver-turso`.
  */
 
 import { describeFixedReadLeaf } from '@objectstack/core';
 import { fixedInnerReadOf, isComposedReadableIds, isFixedReadLeaf } from '@objectstack/spec/data';
 import type { FixedInnerRead, FixedReadLeaf } from '@objectstack/spec/data';
+import type { Knex } from 'knex';
 
 /** A fixed-read leaf the walk found where no compiler compiles one. */
 export interface MisplacedFixedReadLeaf {
@@ -207,4 +211,36 @@ export function fixedInnerReadPredicates(
     memberOf: Object.freeze(Object.entries(read.memberOf)),
     notEmpty: !emptyStringIsNull,
   });
+}
+
+/**
+ * [#46742] MySQL only: `inner`, which projects `column`, as a subquery that
+ * holds each value once.
+ *
+ * ```sql
+ * SELECT record_id FROM (SELECT DISTINCT record_id, CAST(record_id AS BINARY) AS spelling
+ *                          FROM sys_record_share WHERE …) AS granted
+ * ```
+ *
+ * `id IN (SELECT record_id …)` may never repeat a record, but MySQL can run it
+ * as a join and answer a record once per grant that names it: a record shared
+ * twice with one person was counted more than once. With each id once in the
+ * joined table there is nothing to repeat.
+ *
+ * - ⛔ Not a plain `SELECT DISTINCT` inside the `IN`: MySQL drops it there.
+ * - ⛔ Not a form that is asked for each record (`CASE WHEN id IN (…)`, or the
+ *   `NO_SEMIJOIN` hint): MySQL then no longer starts from the grants. With 20
+ *   grants on 100,000 records the first page took 190 ms, against 1.3 ms.
+ * - `spelling` keeps two ids apart that only the grant table's collation takes
+ *   for one (`AbC` and `abC`). A table made before the exact text collation
+ *   (`mysql-text-collation.ts`) can have such a collation while the records'
+ *   table does not, and the second record would be lost.
+ *
+ * @param inner projects one column, named `column`.
+ * @param text that column is the stored text. `false` for a uuid read as its 16
+ *   bytes, which has no second spelling.
+ */
+export function eachIdOnce(knex: Knex, inner: Knex.QueryBuilder, column: string, text: boolean): Knex.QueryBuilder {
+  inner.distinct(...(text ? [knex.raw('CAST(?? AS BINARY) AS ??', [column, 'spelling'])] : []));
+  return knex.select(column).from(inner.as('granted'));
 }

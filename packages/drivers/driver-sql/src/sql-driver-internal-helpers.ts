@@ -38,7 +38,7 @@ import { resolveTenancyPosture } from '@objectstack/types';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
-import { fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
+import { eachIdOnce, fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
 import { binaryUuidProjection, refuseUnreadMysqlKey } from './mysql-binary-uuid.js';
@@ -249,6 +249,9 @@ export class InternalHelpersFacet {
    *   is uuid text is the 16 bytes the list binds, any other fails the
    *   statement (`binaryUuidProjection`). An external table with no reading is
    *   refused as on PostgreSQL, whatever its key.
+   * - **MySQL, each id once (#46742).** There the read above stands in a derived
+   *   table that holds each id once (`eachIdOnce`, `fixed-read-leaf-compile.ts`),
+   *   because MySQL can answer a record once per grant that names it.
    */
   static fixedReadLeafSubquery(this: Pick<InternalHelpersHost, 'getBuilder' | 'isOracle' | 'knex' | 'logger' | 'physicalSchemaByObject' | 'physicalTableByObject'>, leaf: FixedReadLeaf, outer?: FixedReadLeafOuter): Knex.QueryBuilder {
     const read = fixedInnerReadPredicates(leaf, { emptyStringIsNull: this.isOracle });
@@ -274,7 +277,9 @@ export class InternalHelpersFacet {
       if (!keyColumnsWereRead(this.knex.client, outer.object)) {
         throw refuseUnreadMysqlKey(outer.evaluator ?? 'driver-sql', leaf, outer.object, outer.column, this.logger, this.knex.client);
       }
-      if (isBinaryUuidColumn(this.knex.client, outer.object, outer.column)) projection = binaryUuidProjection(this.knex, read.column);
+      if (isBinaryUuidColumn(this.knex.client, outer.object, outer.column)) {
+        projection = this.knex.raw('? as ??', [binaryUuidProjection(this.knex, read.column), read.column]);
+      }
     }
     const inner = this.getBuilder(read.table).select(projection);
     for (const [column, value] of read.equals) inner.where(column, value);
@@ -290,7 +295,7 @@ export class InternalHelpersFacet {
       if ((this.knex.client as { dialect?: string }).dialect === 'postgresql') inner.whereRaw('NULLIF(??, ?) = ??', [read.column, '', read.column]);
       else inner.where(read.column, '<>', '');
     }
-    return inner;
+    return (this.knex.client as { dialect?: string }).dialect === 'mysql' ? eachIdOnce(this.knex, inner, read.column, typeof projection === 'string') : inner;
   }
 
   /** The body of `SqlDriver#injectTenantOnInsert`; the method's docblock there is its contract. */
