@@ -43,6 +43,8 @@
  * because it writes totals alone could refuse it. Nor where a rule of such an
  * object can refuse that write ({@link rulesCanRefuse}): the refusal belongs to
  * the line that caused it, where the hook can catch it before it writes the next.
+ * Nor, for the same reason, where the engine refuses to compute one of the totals
+ * ({@link refusesToCompute}): such a total fails after every line.
  *
  * What differs from a recompute after every line: the parent has one update, so
  * one event; a failure to store a total names the parent and
@@ -52,7 +54,11 @@
 
 import type { SummariesAndExpansionHost } from './engine-summaries-and-expansion.js';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
-import { hookMatchesObject, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { assertAggregationFieldTypesAccepted } from './aggregate-field-type-door.js';
+import { hookMatchesObject, lowerWhereFilterArray, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { assertRecordCurrencyAggregatesGrouped } from './record-currency-aggregate-door.js';
+import { assertRecordUnitAggregatesGrouped } from './record-unit-aggregate-door.js';
+import type { SummaryDescriptor } from './summary-aggregate.js';
 import { convertedFields } from './summary-computed-values.js';
 import { AFTER_EVENT_OF, inEngineWork, namesOneOf, pendingRollUps, withComputed, type RollUpReads } from './summary-batch-current-reads.js';
 
@@ -98,6 +104,30 @@ export function rulesCanRefuse(schema: { validations?: unknown; fields?: unknown
   return Object.values(fields).some((def) => !!def?.requiredWhen || (!!def?.required && !!def.visibleWhen));
 }
 const NAMED_FIELD_RULES: ReadonlySet<unknown> = new Set(['state_machine', 'format', 'json_schema']);
+
+/**
+ * Does the engine refuse the aggregate of one of `descriptors`, whatever the rows
+ * hold: a sum of a text field, a filter whose value its field cannot have? Asked
+ * of the doors `aggregate` itself asks before it reads. A filter with a
+ * `{placeholder}` counts, because only the read can tell whether it resolves.
+ */
+export function refusesToCompute(host: Pick<SummariesAndExpansionHost, '_registry'>, descriptors: readonly SummaryDescriptor[]): boolean {
+  const schemaOf = (name: string) => host._registry.getObject(name);
+  return descriptors.some(({ childObject, fkField, fn, sourceField, filter }) => {
+    if (filter && /"\{[^"]*\}"/.test(JSON.stringify(filter))) return true;
+    const schema = schemaOf(childObject);
+    const aggregations = [{ function: fn, ...(fn === 'count' ? {} : { field: sourceField }), alias: 'value' }];
+    try {
+      if (filter) lowerWhereFilterArray(childObject, 'aggregate', { where: filter }, schema, schemaOf);
+      assertAggregationFieldTypesAccepted(childObject, schema, aggregations);
+      assertRecordCurrencyAggregatesGrouped(childObject, schema, undefined, aggregations, fkField);
+      assertRecordUnitAggregatesGrouped(childObject, schema, undefined, aggregations);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
 
 /** Every name of a value that comes from one of `held`, and the objects with a field that does. */
 function reachOf(held: ReadonlyMap<string, ReadonlySet<string>>, objects: readonly { name: string }[], reads: RollUpReads): { names: Set<string>; objects: Set<string> } {

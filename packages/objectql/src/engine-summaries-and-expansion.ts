@@ -55,7 +55,7 @@ import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } f
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
 import { heldUnmoved, NEWLY_INSERTED, seemUnmoved, sumsMovedByNewLines, type ComputedParent } from './summary-unmoved-parent.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, pendingRollUps, runAsEngineWork, runAsHookScope, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
-import { holderIsHooked, hookCouldTell, rulesCanRefuse, storesBesideTotals } from './summary-hook-scope.js';
+import { holderIsHooked, hookCouldTell, refusesToCompute, rulesCanRefuse, storesBesideTotals } from './summary-hook-scope.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
@@ -425,7 +425,7 @@ function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facad
 function seesEachRecompute(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, childObject: string): boolean {
   const reads = rollUpReadsOf(host, scope);
   const above = [...pendingRollUps([childObject], reads).keys()];
-  return holderIsHooked(above, reads) || above.some((object) => {
+  return holderIsHooked(above, reads) || refusesToCompute(host, [childObject, ...above].flatMap((object) => reads.descriptorsOf(object))) || above.some((object) => {
     const schema = host._registry.getObject(object);
     return host.facade.hasObjectMiddleware(object) || rulesCanRefuse(schema) || storesBesideTotals(reads.fieldsOf(object)) || storesUniqueTotal(schema);
   });
