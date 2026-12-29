@@ -577,6 +577,55 @@ describe('the sync wizard on a web service', () => {
     expect(tests()[2].paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.next' });
   });
 
+  const START = { ...REPORT, calls: 3, paging: { ...REPORT.paging, state: 'second_page_failed', sourceStatus: 429, startUnchecked: true } };
+
+  it('a service that allows two calls is synced by its pages, once the person says that the first is page 1', async () => {
+    const onCreated = await openService({ body: START }, { body: START });
+    click('test');
+    expect(await screen.findByText(tFormat('engine.studio.sync.paging.start_unchecked', L, { status: ' (429)' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: s('fromOne') }));
+    expect(next()).toBeEnabled();
+    // It was said of the answer on screen: another test asks anew.
+    click('testAgain');
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: s('fromOne') })).not.toBeChecked());
+    expect(next()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: s('fromOne') }));
+    click('next'); click('next');
+    // The last step does not pass it off as tested.
+    expect(screen.getByText(s('startUncheckedNote'))).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource.paging).toEqual({ style: 'page', param: 'page', nextPath: 'body.has_more' });
+  });
+
+  it('a service that refuses every call without a page is tested with page 0 beside it, and saved so', async () => {
+    const onCreated = await openService({ body: { ...START, paging: { ...START.paging, sourceStatus: 500 } } }, { body: { ...REPORT, calls: 3 } });
+    click('test');
+    fireEvent.click(await screen.findByRole('button', { name: s('testPageZero') }));
+    await waitFor(() => expect(next()).toBeEnabled());
+    expect(tests()[1]).toMatchObject({ query: { page: '0' }, paging: { style: 'page', param: 'page', nextPath: 'body.has_more' } });
+    expect(screen.queryByRole('checkbox', { name: s('fromOne') })).toBeNull();
+    click('next'); click('next');
+    expect(screen.queryByText(s('startUncheckedNote'))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ input: { query: { page: '0' } }, paging: { style: 'page', param: 'page' } });
+  });
+
+  it.each([
+    ['page 0 was tried already', START, { body: START }, 1, 0],
+    ['a second page that failed', { ...START, paging: { ...START.paging, startUnchecked: undefined } }, undefined, 0, 0],
+  ])('offers no way that is not there: %s', async (_, first, second, boxes, buttons) => {
+    await openService({ body: first }, ...(second ? [second] : []));
+    click('test');
+    await screen.findByText(tFormat('engine.studio.sync.readCount', L, { n: 100, calls: 3 }));
+    if (second) { click('testPageZero'); await waitFor(() => expect(tests()).toHaveLength(2)); }
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: s('testPageZero') })).toHaveLength(buttons));
+    expect(screen.queryAllByRole('checkbox', { name: s('fromOne') })).toHaveLength(boxes);
+    expect(next()).toBeDisabled();
+  });
+
   it('a short list that does not say how the service pages is asked about, not taken for everything', async () => {
     await openService({ body: { ...SHORT, paging: { state: 'complete' } } });
     click('test');

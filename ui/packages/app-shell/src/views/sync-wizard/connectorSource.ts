@@ -139,13 +139,23 @@ export function untriedWay({ paging, calls }: ConnectorSourceTrialReport): Pagin
 }
 
 /**
+ * Whether the pages were read and only their start is unknown: the service did
+ * not answer the call that checks whether page 1 is its first page. A number of
+ * records to skip starts at 0 everywhere, and a second test needs no such call.
+ */
+export const startUnchecked = ({ paging }: ConnectorSourceTrialReport): boolean => paging.startUnchecked === true && paging.style === 'page';
+
+/**
  * The `paging` block a report stands for, or `null` where it does not show that
  * every page can be read. An answer that is everything today shows it only with
  * the way to a second page, tried or read from the place it names, because its
- * source grows: that a source never pages is the person's to say.
+ * source grows: that a source never pages is the person's to say. So is that
+ * its first page is page 1 (`fromOne`), where the test could not check it.
  */
-export function provenPaging({ paging, calls }: ConnectorSourceTrialReport): Paging | null {
+export function provenPaging(report: ConnectorSourceTrialReport, fromOne = false): Paging | null {
+  const { paging, calls } = report;
   const { state, style, nextPath } = paging;
+  if (fromOne && startUnchecked(report)) return wayOf(paging);
   if (state === 'not_tried') return style === 'none' ? { style } : null;
   return state === 'proven' || (state === 'complete' && (calls > 1 || nextPath)) ? wayOf(paging) : null;
 }

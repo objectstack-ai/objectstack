@@ -1202,6 +1202,10 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
     param: z.string().optional(),
     nextPath: z.string().optional().describe('Where the next cursor, the "more pages" marker or the link was found or looked for.'),
     sourceStatus: z.number().int().optional().describe('The HTTP status the source answered with, at `second_page_failed`.'),
+    startUnchecked: z.boolean().optional().describe(
+      '`true` at a `second_page_failed` where every page the test asked for beyond the first was read as a sync needs it, and only the call that checks where the source starts ended in a timeout, no answer, a rate limit or an error on the way. '
+      + 'The paging stands but for its start: where the source counts its pages from 0, a sync by it leaves out the first page. Absent, the pages themselves are not proven.',
+    ),
   }).describe('Whether every page can be read. Only `proven` and `complete` say so.'),
   watermark: z.object({
     state: z.enum(['kept', 'ignored', 'unproven']).describe(

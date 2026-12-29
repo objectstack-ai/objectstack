@@ -39,7 +39,7 @@ import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { humanizeKey } from '../metadata-admin/inspectors/json-schema-to-fields.js';
 import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
 import { ServiceChoices, ServiceStep, SourcePicker, problemText, useServices, useServiceTest, type SourceChoice } from './ConnectorSourceStep.js';
-import { connectorItems, proposeService, provenPaging, serviceName, SOURCE_TEST_CAPABILITY, subjectOf, addressOf, type Service, type ServiceProposal } from './connectorSource.js';
+import { connectorItems, proposeService, serviceName, SOURCE_TEST_CAPABILITY, subjectOf, addressOf, type Service, type ServiceProposal } from './connectorSource.js';
 import { createSync, type CreateSyncRefusal } from './createSync.js';
 import { readSchedule, startSync, SyncDoorError, SYNC_START_CAPABILITY, useSyncApi, type ScheduleState } from './syncDoors.js';
 import { syncReasonText } from './syncJobs.js';
@@ -211,7 +211,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const sourceLabel = service ? service.label || service.name : sources?.find((r) => r.name === datasource)?.label ?? datasource;
   const shown = (tables ?? []).filter((r) => tableId(r).toLowerCase().includes(query.trim().toLowerCase()));
   const watermark = proposal && (service ? proposal.changeColumn : watermarkColumnOf(proposal));
-  const paging = test.report?.outcome === 'records' && !test.stale ? provenPaging(test.report) : null;
+  const paging = test.report?.outcome === 'records' && !test.stale ? test.paging : null;
   const possible = !!proposal && (service ? !!paging && !!proposal.keyColumn : canSync(proposal));
   // What a service's test says is not known until it is over, and nothing is saved from one that shows no way to every page.
   const tested = !service || (!test.testing && !!paging);
@@ -432,6 +432,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   : tFormat(readsAll ? 'engine.studio.sync.summaryFull' : 'engine.studio.sync.summary', locale, { cadence: t(CADENCES[cadence], locale), table, source: sourceLabel, name: label })}
               </p>
               {paging && test.report?.paging.state === 'proven' && <p className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.callsHint', locale, { n: test.report.records })}</p>}
+              {service && test.startOnWord && <Warn>{t('engine.studio.sync.startUncheckedNote', locale)}</Warn>}
               {schedule.on === false && <Warn>{schedule.hostOff ?? t('engine.studio.sync.schedulesOff', locale)}</Warn>}
               {!mayStart && !schedule.hostOff && <Warn>{tFormat('engine.studio.sync.noStart', locale, { capability: SYNC_START_CAPABILITY })}</Warn>}
             </>

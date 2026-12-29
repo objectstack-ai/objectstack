@@ -219,6 +219,7 @@ const result = AutomationApiErrorCode.parse(data);
 | **param** | `string` | optional |  |
 | **nextPath** | `string` | optional | Where the next cursor, the "more pages" marker or the link was found or looked for. |
 | **sourceStatus** | `integer` | optional | The HTTP status the source answered with, at `second_page_failed`. |
+| **startUnchecked** | `boolean` | optional | `true` at a `second_page_failed` where every page the test asked for beyond the first was read as a sync needs it, and only the call that checks where the source starts ended in a timeout, no answer, a rate limit or an error on the way. The paging stands but for its start: where the source counts its pages from 0, a sync by it leaves out the first page. Absent, the pages themselves are not proven. |
 
 ### Nested Shape: `ConnectorSourceTrialReport.watermark`
 

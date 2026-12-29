@@ -682,7 +682,13 @@ async function readTrial(read: TrialRead): Promise<Report> {
         // A source may need the parameter: where it refuses the request without one, or answers it in another shape, there is
         // nothing to compare and the declared way stands. A failure that may pass says nothing. A pull needs page 1.
         const stands = paging !== undefined && !(err instanceof TrialEnd && err.passing);
-        const failed = stands ? { state } : { state: 'second_page_failed' as const, ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}) };
+        // A source that allows two calls, or that always fails without the parameter, ends every test here: that only the
+        // start is unknown is said, so that the person can tell it from a second page that cannot be read.
+        const failed = stands ? { state } : {
+            state: 'second_page_failed' as const,
+            ...(err instanceof TrialEnd && err.sourceStatus !== undefined ? { sourceStatus: err.sourceStatus } : {}),
+            ...(err instanceof TrialEnd && err.passing ? { startUnchecked: true } : {}),
+        };
         return answer('records', { ...page, paging: { ...by, ...failed } });
     }
     const starts = paging ? asked.length === 0 || startsWith(records, asked, page.keys[0]) : startsWith(asked, records, page.keys[0]);

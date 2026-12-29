@@ -8,7 +8,7 @@
 
 import * as React from 'react';
 import { Check, CircleCheck, Database, Globe, Loader2, Plus, X } from 'lucide-react';
-import { Button, Input, Label, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, cn } from '@object-ui/components';
+import { Button, Checkbox, Input, Label, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, cn } from '@object-ui/components';
 import { loadHanRomanizer, romanizerPending } from '@object-ui/react';
 import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ConnectorSourceTrialReport } from '@objectstack/spec/api';
@@ -26,6 +26,7 @@ import {
   readActions,
   readOf,
   requiredParams,
+  startUnchecked,
   trialRequest,
   untriedWay,
   type PagingChoice,
@@ -113,12 +114,13 @@ interface ServiceTestOptions {
 export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused }: ServiceTestOptions) {
   const [service, setService] = React.useState<Service | null>(null);
   const [read, setRead] = React.useState<ServiceRead | null>(null);
-  const [test, setTest] = React.useState<{ asked: string; report: ConnectorSourceTrialReport; calls: number } | null>(null);
+  const [test, setTest] = React.useState<{ asked: string; report: ConnectorSourceTrialReport; calls: number; fromOne?: boolean } | null>(null);
   const [changed, setChanged] = React.useState<ChangedRead | null>(null);
   const [testing, setTesting] = React.useState(false);
   /** The test asked for last: the answer of an earlier one is dropped. */
   const turn = React.useRef(0);
 
+  const paging = test && provenPaging(test.report, test.fromOne);
   const spelled = service && read ? JSON.stringify(trialRequest(askedFor, service, read)) : '';
   const ask = async <T,>(step: 0 | 1, send: () => Promise<T>, done: (answer: T) => void) => {
     const mine = (turn.current += 1);
@@ -135,6 +137,13 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
     report: test?.report ?? null,
     /** The calls that answer took. */
     calls: test?.calls ?? 0,
+    /** The paging a sync is saved with, or `null` while it is not known that every page can be read. */
+    paging,
+    /** The person's word that the service's first page is page 1, where that answer could not check it; gone with the next test. */
+    fromOne: !!test?.fromOne,
+    /** The paging rests on that word and not on the test, which the last step says again. */
+    startOnWord: !!test?.fromOne && startUnchecked(test.report),
+    setFromOne: (fromOne: boolean) => setTest((now) => now && { ...now, fromOne }),
     /** What is written now is not what was tested. */
     stale: !!test && test.asked !== spelled,
     pick: (next: Service | null) => {
@@ -174,7 +183,6 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
     },
     runChanged: async (proposal: ServiceProposal) => {
       const by = changed && proposal.changes.find((c) => c.field === changed.column);
-      const paging = test && provenPaging(test.report);
       if (!service || !read || !changed || !by || !paging) return;
       const field = proposal.fields.find((f) => f.column === by.field)!.remote;
       await ask(1, () => testSource(api, {
@@ -201,7 +209,7 @@ export function outcomeText({ outcome, sourceStatus }: ConnectorSourceTrialRepor
 function pagingText(report: ConnectorSourceTrialReport, locale: SupportedLocale): string {
   const { paging, records } = report;
   // Without the name of what was tried there is only this to say, and an answer that is everything today is no way to a next page.
-  const state = (paging.state === 'complete' && !provenPaging(report)) || (paging.state === 'marker_missing' && !paging.nextPath) || (paging.state === 'repeated' && !paging.param) ? 'unknown' : paging.state;
+  const state = startUnchecked(report) ? 'start_unchecked' : (paging.state === 'complete' && !provenPaging(report)) || (paging.state === 'marker_missing' && !paging.nextPath) || (paging.state === 'repeated' && !paging.param) ? 'unknown' : paging.state;
   return tFormat(`engine.studio.sync.paging.${state}`, locale, { n: records, param: paging.param ?? '', path: paging.nextPath ?? '', status: status(paging.sourceStatus) });
 }
 
@@ -233,6 +241,8 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
   const pages = read.paging ?? { style: (report?.paging.style && report.paging.style !== 'none' ? report.paging.style : 'page') as PagingChoice, param: report?.paging.param ?? 'page', nextPath: report?.paging.nextPath ?? '' };
   // Shown unasked, it stands for the answer on screen only: another address or parameter is tried afresh.
   const unproven = readRecords && !proven && !stale;
+  const startUnknown = unproven && startUnchecked(report);
+  const pageFixed = read.params.some((p) => p.name.trim() === pages.param.trim());
   const pagingOpen = !!read.paging || paging || unproven;
   const shown = report ? report.fields.filter((f) => f.parent === undefined && !f.problem).slice(0, SHOWN_FIELDS).map((f) => f.name) : [];
   const sample = report?.sample.slice(0, SHOWN_RECORDS) ?? [];
@@ -285,6 +295,23 @@ export function ServiceStep({ test, mayTest, locale }: { test: ServiceTest; mayT
         })}
       </div>
       {unproven && <Warn>{pagingText(report, locale)}</Warn>}
+      {startUnknown && (
+        <div className="space-y-3">
+          <div className="flex items-start gap-2">
+            <Checkbox id="sync-from-one" className="mt-0.5" checked={test.fromOne} onCheckedChange={(v) => test.setFromOne(v === true)} aria-describedby="sync-from-one-hint" />
+            <div className="space-y-1">
+              <Label htmlFor="sync-from-one" className="leading-5">{t('engine.studio.sync.fromOne', locale)}</Label>
+              <p id="sync-from-one-hint" className={HINT}>{t('engine.studio.sync.fromOneHint', locale)}</p>
+            </div>
+          </div>
+          {!pageFixed && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="outline" className="h-10 sm:h-9" disabled={testing || !mayTest} onClick={() => void test.run({ params: [...read.params, { name: pages.param.trim(), value: '0' }], paging: pages })}>{t('engine.studio.sync.testPageZero', locale)}</Button>
+              <span className={cn(HINT, 'min-w-0 flex-1')}>{tFormat('engine.studio.sync.testPageZeroHint', locale, { param: pages.param })}</span>
+            </div>
+          )}
+        </div>
+      )}
       {pagingOpen && (
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
