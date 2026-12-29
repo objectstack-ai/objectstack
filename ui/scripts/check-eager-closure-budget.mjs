@@ -2645,6 +2645,16 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // chunk 9 bytes over the line. One more group with one reader, `aiModelStatus`, left the eleven packs
   // for the same `settings-pages` namespace. ⛔ Not moved: this ceiling and its baseline, for the reason
   // above.
+  //
+  // READ, ⛔ not moved, by objectstack#46949 (2026-12-29): `main` had been 52 bytes under this line,
+  // and a finished pull request with two English sentences went over it. `connectorCredentials`
+  // (Setup's Connector credentials page and the credential step after a marketplace install) and
+  // `recycleBin.page` (Setup's Recycle bin page) left the eleven packs for the same `settings-pages`
+  // namespace; `recycleBin.refusal`, which the record lists read, stayed. On two console builds
+  // (`pnpm exec vite build` in `apps/console`, reading `apps/console/dist/eager-closure.json`) at
+  // `35d0ed2f` (`main`, after #46319 above) and with the move, this chunk read 80,357 -> 79,270 gzipped
+  // bytes, headroom 243 -> 1,330. The eager closure read 1,685,985 -> 1,684,955 (-1,030), with no chunk
+  // added. ⛔ Not moved: this ceiling and its baseline, for the reason above.
   'i18n-locale-en': 80_600,
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it
