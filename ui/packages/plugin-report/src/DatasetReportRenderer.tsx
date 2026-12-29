@@ -110,6 +110,7 @@ import {
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
+  measuredFieldsOf,
   sharedBalanceRanges,
   totalNotAdded,
   nestWidgetFilterPaths,
@@ -1156,17 +1157,6 @@ function emitBucketDrill({
     return;
   }
   onDrill({ dataset, groupKey, runtimeFilter, object: state.object, objectFilter, ...(fields.length ? { fields } : {}) });
-}
-
-/**
- * The fields a measure scope says hold a value (`{ field: { $null: false } }`,
- * which `drillScopes` writes for a measure over a field): the fields the
- * clicked number aggregates.
- */
-function measuredFieldsOf(scope: MeasureDrillScope): string[] {
-  return Object.entries(scope ?? {})
-    .filter(([field, c]) => !field.startsWith('$') && !!c && typeof c === 'object' && (c as { $null?: unknown }).$null === false)
-    .map(([field]) => field);
 }
 
 function EmptyMeasures() {

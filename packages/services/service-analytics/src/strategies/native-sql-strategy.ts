@@ -91,6 +91,8 @@ import { emptyGroupValueFor, isVirtualSearchField } from '@objectstack/spec/data
 import { explicitDateRangeWindow } from '../date-range-array-arm.js';
 import { filterFieldNames } from '../dataset-next-step.js';
 import { RESTRICTED_BUCKET } from './cross-object-rebucket.js';
+// [#46907] The statement that adds up before it joins, and the queries it is for.
+import { groupedBeforeJoin, preJoinStatementSql } from './pre-join-aggregation.js';
 
 /**
  * The SQL wrapper for each aggregate a measure's `type` can name.
@@ -493,6 +495,9 @@ const NULL_SATISFIED_LEAF_OPERATORS: ReadonlySet<string> = new Set(['notSet', 'e
  * the same query registered. See {@link NativeSQLStrategy.qualifyAndRegisterJoin}.
  */
 class StatementJoins extends Map<string, { readonly sql: string; readonly object: string }> {
+  /** [#46907] Whether a member read an SQL expression, whose tables no join here vouches for. */
+  readsExpression = false;
+
   constructor(
     readonly referenceOf: HopReference | undefined,
     readonly qualifyBaseColumns: boolean,
@@ -528,7 +533,9 @@ interface StatementClauses {
   /** [#46536] The column that says, per grouped dimension of a scoped join, whether its related record was reached. */
   readonly reachedColumns: ReadonlyMap<string, string>;
   readonly params: unknown[];
-  readonly selectClauses: string[];
+  /** The dimensions' select items; each measure's name and aggregate follow in {@link measures}. */
+  readonly dimensionClauses: readonly string[];
+  readonly measures: ReadonlyArray<readonly [name: string, aggregate: string]>;
   readonly groupByClauses: string[];
   readonly whereClauses: string[];
   readonly joins: StatementJoins;
@@ -761,6 +768,17 @@ function judgedComparands(source: unknown, typeOf: MemberDeclaredType | null): u
   if (!condition) return source;
   const judged = narrowComparands(condition, typeOf, 'where');
   return judged === condition ? source : { where: judged };
+}
+
+/** The joins a statement carries, each `ON` with its object's read scope. */
+function joinsSql(joins: StatementJoins, joinScopes: JoinScopes, joinConditions: ReadonlyMap<string, string>): string {
+  return Array.from(joins, ([alias, join]) => {
+    // Every compile walks the same members, so this is our own drift, never
+    // the caller's: a join whose object nobody scoped is not run.
+    if (!joinScopes.has(alias)) throw new Error(`[NativeSQLStrategy] join "${alias}" was registered after the read scopes were resolved.`);
+    const condition = joinConditions.get(alias);
+    return condition ? `${join.sql} AND (${condition})` : join.sql;
+  }).join(' ');
 }
 
 /** The window the group count is answered by: `COUNT(*) OVER ()` over the grouped statement. */
@@ -1675,6 +1693,8 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         // the object `qualifyAndRegisterJoin` joined, never a second resolution.
         joinScopes.set(alias, this.applyReadScope(join.object, alias, ctx));
       }
+      const preJoined = this.compilePreJoined(query, ctx, cube, joinScopes);
+      if (preJoined) return preJoined;
       clauses = this.compileClauses(query, ctx, cube, joinScopes);
     }
     return this.assembleStatement(query, ctx, cube, clauses, joinScopes);
@@ -1695,31 +1715,14 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     joinScopes: JoinScopes | null,
   ): StatementClauses {
     const params: unknown[] = [];
-    const selectClauses: string[] = [];
-    const groupByClauses: string[] = [];
     const tableName = this.extractObjectName(cube);
     // Map of relation alias → JOIN clause and the object it reads. Populated
     // lazily as dotted dimensions/measures/filters are resolved. [#20986] Each
     // hop's object comes from the one resolver, with the host's answer for a
     // relationship field's declared target — the door's own.
     const joins = new StatementJoins(relationshipReferenceOf(ctx), joinScopes !== null);
-    const reachedColumns = new Map<string, string>();
-
-    // Build SELECT for dimensions
-    if (query.dimensions && query.dimensions.length > 0) {
-      for (const dim of query.dimensions) {
-        const colExpr = this.resolveDimensionSql(cube, dim, tableName, joins);
-        selectClauses.push(`${colExpr} AS ${quotedIdentifier(dim)}`);
-        groupByClauses.push(colExpr);
-        const reached = joinScopes && this.reachedColumn(query, cube, dim, colExpr, tableName, joins, joinScopes);
-        if (reached) {
-          const name = `__reached_${reachedColumns.size}`;
-          reachedColumns.set(dim, name);
-          selectClauses.push(`${reached} AS ${quotedIdentifier(name)}`);
-          groupByClauses.push(reached);
-        }
-      }
-    }
+    const { dimensionClauses, groupByClauses, reachedColumns } = this.compileDimensions(query, cube, tableName, joins, joinScopes);
+    const measures: Array<readonly [string, string]> = [];
 
     // ── #10298 — the half of a compiled dataset the Cube cannot carry ──────
     // A dataset's definition-level `filter` and each measure's own scoped
@@ -1785,28 +1788,13 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         const aggExpr = duration
           ? this.resolveDurationMeasureSql(cube, measure, duration, tableName, joins, predicate, ctx)
           : this.resolveMeasureSql(cube, measure, tableName, joins, predicate, ctx);
-        selectClauses.push(`${aggExpr} AS ${quotedIdentifier(measure)}`);
+        measures.push([measure, aggExpr]);
       }
     }
 
-    // [#46536] The read scope of a joined object belongs to its join, so a base
-    // row whose related record the reader may not read stays, with nothing
-    // joined to it: every column of the alias is NULL there, exactly as for a
-    // row with no related record. In the `WHERE` the scope dropped that row
-    // from every measure of the statement, and a count depended on which
-    // measure stood beside it. A chained join compares its key with a column of
-    // the alias before it, so nothing is reached past a record the reader may
-    // not read. The values are bound here because `$n` is positional: the joins
-    // stand between the SELECT list and the `WHERE`.
-    const joinConditions = new Map<string, string>();
-    for (const [alias, scope] of joinScopes ?? []) {
-      if (!scope?.sql) continue;
-      const condition = numberPlaceholders(scope, params);
-      // The scope of a joined object is evaluated per joined row; the key beside
-      // it finds the record.
-      const perRow = sqlDialectFor(ctx, tableName) === 'mysql';
-      joinConditions.set(alias, perRow ? `CASE WHEN ${condition} THEN 1 ELSE 0 END = 1` : condition);
-    }
+    // Bound here because `$n` is positional: the joins stand between the SELECT
+    // list and the `WHERE`.
+    const joinConditions = this.compileJoinConditions(joinScopes, params, sqlDialectFor(ctx, tableName));
 
     // Build WHERE clause. The filter is a TREE, so it compiles recursively —
     // a flat loop can only ever AND, which is precisely why an author's `$or`
@@ -1908,7 +1896,99 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       }
     }
 
-    return { tableName, reachedColumns, params, selectClauses, groupByClauses, whereClauses, joins, joinConditions };
+    return { tableName, reachedColumns, params, dimensionClauses, measures, groupByClauses, whereClauses, joins, joinConditions };
+  }
+
+  /** The dimensions' SELECT and GROUP BY items, registering the joins their paths walk. */
+  private compileDimensions(
+    query: AnalyticsQuery,
+    cube: Cube,
+    tableName: string,
+    joins: StatementJoins,
+    joinScopes: JoinScopes | null,
+  ): Pick<StatementClauses, 'dimensionClauses' | 'groupByClauses' | 'reachedColumns'> {
+    const dimensionClauses: string[] = [];
+    const groupByClauses: string[] = [];
+    const reachedColumns = new Map<string, string>();
+    for (const dim of query.dimensions ?? []) {
+      const colExpr = this.resolveDimensionSql(cube, dim, tableName, joins);
+      dimensionClauses.push(`${colExpr} AS ${quotedIdentifier(dim)}`);
+      groupByClauses.push(colExpr);
+      const reached = joinScopes && this.reachedColumn(query, cube, dim, colExpr, tableName, joins, joinScopes);
+      if (reached) {
+        const name = `__reached_${reachedColumns.size}`;
+        reachedColumns.set(dim, name);
+        dimensionClauses.push(`${reached} AS ${quotedIdentifier(name)}`);
+        groupByClauses.push(reached);
+      }
+    }
+    return { dimensionClauses, groupByClauses, reachedColumns };
+  }
+
+  /**
+   * [#46536] The read scope of a joined object belongs to its join, so a base
+   * row whose related record the reader may not read stays, with nothing
+   * joined to it: every column of the alias is NULL there, exactly as for a
+   * row with no related record. In the `WHERE` the scope dropped that row
+   * from every measure of the statement, and a count depended on which
+   * measure stood beside it. A chained join compares its key with a column of
+   * the alias before it, so nothing is reached past a record the reader may
+   * not read.
+   */
+  private compileJoinConditions(
+    joinScopes: JoinScopes | null,
+    params: unknown[],
+    dialect: AnalyticsSqlDialect,
+  ): Map<string, string> {
+    const joinConditions = new Map<string, string>();
+    for (const [alias, scope] of joinScopes ?? []) {
+      if (!scope?.sql) continue;
+      const condition = numberPlaceholders(scope, params);
+      // The scope of a joined object is evaluated per joined row; the key beside
+      // it finds the record.
+      const perRow = dialect === 'mysql';
+      joinConditions.set(alias, perRow ? `CASE WHEN ${condition} THEN 1 ELSE 0 END = 1` : condition);
+    }
+    return joinConditions;
+  }
+
+  /**
+   * [#46907] The statement that adds up by the object's own columns and joins
+   * the related records afterwards, or `undefined` for a query that keeps its
+   * one SELECT (`pre-join-aggregation.ts` says which, and why the answers are
+   * equal). The values are bound in the order the text places them: the
+   * measures and the `WHERE` inside, then the joins.
+   */
+  private compilePreJoined(
+    query: AnalyticsQuery,
+    ctx: StrategyContext,
+    cube: Cube,
+    joinScopes: JoinScopes,
+  ): { sql: string; params: unknown[]; reachedColumns: ReadonlyMap<string, string> } | undefined {
+    const table = this.extractObjectName(cube);
+    const dialect = sqlDialectFor(ctx, table);
+    const paths = (query.dimensions ?? []).map((dim) => this.lookupMember(cube, dim, 'dimension')?.sql ?? dim);
+    const columns = groupedBeforeJoin(dialect, hasWindow(query), paths);
+    if (!columns) return undefined;
+    // A measure or a filter that walks a relationship needs its join first.
+    const own = this.compileClauses({ ...query, dimensions: [] }, ctx, cube, null);
+    if (own.joins.size > 0 || own.joins.readsExpression) return undefined;
+
+    const { params, measures } = own;
+    const baseScope = this.applyReadScope(table, table, ctx);
+    const where = baseScope?.sql ? [...own.whereClauses, `(${numberPlaceholders(baseScope, params)})`] : own.whereClauses;
+    const joins = new StatementJoins(relationshipReferenceOf(ctx), true);
+    const { dimensionClauses, reachedColumns } = this.compileDimensions(query, cube, table, joins, joinScopes);
+    const sql = preJoinStatementSql({
+      table,
+      columns,
+      measures,
+      where,
+      dimensions: dimensionClauses,
+      joins: joinsSql(joins, joinScopes, this.compileJoinConditions(joinScopes, params, dialect)),
+      order: orderClauseSql(orderByReached(query.order, reachedColumns), dialect),
+    });
+    return { sql, params, reachedColumns };
   }
 
   /** ADR-0021 D-C: refuse a join no relationship of the dataset declares. */
@@ -1963,7 +2043,8 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     clauses: StatementClauses,
     joinScopes: JoinScopes,
   ): { sql: string; params: unknown[]; reachedColumns: ReadonlyMap<string, string> } {
-    const { tableName, reachedColumns, params, selectClauses, groupByClauses, whereClauses, joins, joinConditions } = clauses;
+    const { tableName, reachedColumns, params, groupByClauses, whereClauses, joins, joinConditions } = clauses;
+    const selectClauses = [...clauses.dimensionClauses, ...clauses.measures.map(([name, aggregate]) => `${aggregate} AS ${quotedIdentifier(name)}`)];
 
     // The tenant/RLS read scope of the base table is the predicate the raw-SQL
     // path would otherwise skip. It decides which rows are counted at all, so
@@ -1986,15 +2067,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // [ADR-0170 D3] A read scope holding a fixed-read leaf states MySQL's plan
     // hint, on this top SELECT: the one place MySQL takes it.
     let sql = `SELECT ${fixedReadLeafPlanHintSql(dialect, scopes)}${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
-    if (joins.size > 0) {
-      sql += ' ' + Array.from(joins, ([alias, join]) => {
-        // Both compiles walk the same members, so this is our own drift, never
-        // the caller's: a join whose object nobody scoped is not run.
-        if (!joinScopes.has(alias)) throw new Error(`[NativeSQLStrategy] join "${alias}" was registered after the read scopes were resolved.`);
-        const condition = joinConditions.get(alias);
-        return condition ? `${join.sql} AND (${condition})` : join.sql;
-      }).join(' ');
-    }
+    if (joins.size > 0) sql += ` ${joinsSql(joins, joinScopes, joinConditions)}`;
     if (whereClauses.length > 0) {
       sql += ` WHERE ${whereClauses.join(' AND ')}`;
     }
@@ -2186,6 +2259,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
           ? `${quotedIdentifier(parentTable)}.${quotedIdentifier(rawSql)}`
           : quotedIdentifier(rawSql);
       }
+      joins.readsExpression = true;
       return rawSql;
     }
     // A dot does not by itself mean "relationship path". `SUM(account.amount)`
@@ -2194,7 +2268,10 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // `LEFT JOIN "SUM(account"` — invalid SQL and a join to a table that does not
     // exist. Only qualify when every segment is a bare identifier; otherwise the
     // author wrote an expression and it is returned as-is. #4157.
-    if (!IDENTIFIER_PATH.test(rawSql)) return rawSql;
+    if (!IDENTIFIER_PATH.test(rawSql)) {
+      joins.readsExpression = true;
+      return rawSql;
+    }
     // Multi-hop (ADR-0071): the dotted path IS the join chain. Every segment but
     // the last is a relationship hop; the last is the column. The join ALIAS at
     // each hop is the full path PREFIX (`account`, then `account.owner`), which
