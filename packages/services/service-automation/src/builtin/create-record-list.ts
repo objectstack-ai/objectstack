@@ -13,6 +13,7 @@
  *  - A record the engine REFUSES (a throw that declares a 4xx status,
  *    `declaresRefusal`) is a result, not a failure: the others are created,
  *    and the flow reads which was refused and why. That holds when all are.
+ *    The step reports it as `refusedWrites`, for whoever started the run.
  *  - Anything else is a FAULT and fails the step where it is met. What may be
  *    stored is never written again.
  *  - The list is not a transaction: what was created before a fault stays.
@@ -44,7 +45,7 @@ import { StoredRows } from '@objectstack/metadata-protocol';
 import { engineCanRollBack } from '@objectstack/core';
 import type { AutomationContext, IDataEngine, InsertManyOutcome, ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
-import type { CreateRecordConfigParsed } from '@objectstack/spec/automation';
+import type { CreateRecordConfigParsed, FlowRefusedWrites } from '@objectstack/spec/automation';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { isSummaryRecomputeRefusal, staleSummaryAnswerLines } from '@objectstack/types';
 import type { AutomationEngine, NodeExecutionResult } from '../engine.js';
@@ -176,6 +177,7 @@ export async function createRecordList(
         metrics: { acted: tally.created },
         ...(advisories.length > 0 ? { warnings: advisories } : {}),
         ...(droppedFields ? { droppedFields } : {}),
+        ...tally.refusedWrites(objectName),
     };
     if (fault) {
         const code = codeOf(fault.error);
@@ -258,6 +260,8 @@ interface ListFault {
 class ListTally {
     created = 0;
     refused = 0;
+    /** The first refusal that carries a code, as a failed run would answer it. */
+    first: FlowRefusedWrites['first'];
     readonly ids: unknown[] = [];
     readonly refusals: ListRefusal[] = [];
     readonly dropped: DroppedFieldsEvent[] = [];
@@ -274,12 +278,16 @@ class ListTally {
     }
 
     refuse(error: unknown): void {
-        if (this.refusals.length < MAX_LISTED_REFUSALS) {
+        const listed = this.refusals.length < MAX_LISTED_REFUSALS;
+        if (listed || !this.first) {
             const { userMessage, innerRefusal } = refusalCarriedBy(error);
-            const code = codeOf(error) === StandardErrorCode.enum.DUPLICATE_RECORD
-                ? StandardErrorCode.enum.DUPLICATE_RECORD
-                : innerRefusal?.code;
-            this.refusals.push({ index: this.next, message: userMessage ?? messageOf(error), ...(code ? { code } : {}) });
+            if (innerRefusal) this.first ??= { ...innerRefusal, ...(userMessage !== undefined ? { userMessage } : {}) };
+            if (listed) {
+                const code = codeOf(error) === StandardErrorCode.enum.DUPLICATE_RECORD
+                    ? StandardErrorCode.enum.DUPLICATE_RECORD
+                    : innerRefusal?.code;
+                this.refusals.push({ index: this.next, message: userMessage ?? messageOf(error), ...(code ? { code } : {}) });
+            }
         }
         this.refused++;
     }
@@ -291,6 +299,13 @@ class ListTally {
 
     counts(): { total: number; created: number; refused: number } {
         return { total: this.total, created: this.created, refused: this.refused };
+    }
+
+    /** What the step reports to whoever started the run; nothing when no record was refused. */
+    refusedWrites(object: string): { refusedWrites?: FlowRefusedWrites[] } {
+        if (this.refused === 0) return {};
+        const { total, created: written, refused, first } = this;
+        return { refusedWrites: [{ object, total, written, refused, ...(first ? { first } : {}) }] };
     }
 
     result(): Row {

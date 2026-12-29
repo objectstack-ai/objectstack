@@ -47,7 +47,7 @@ import { describe, it, expect } from 'vitest';
 import { AI_ACTION_CONFIRMATION_MEMBER } from '@objectstack/spec/contracts';
 
 import { MCPServerRuntime } from './mcp-server-runtime.js';
-import { FLOW_FAILURE_RELAY_LEAD, type McpActionBridge, type McpDataBridge } from './mcp-http-tools.js';
+import { FLOW_FAILURE_RELAY_LEAD, REFUSED_WRITES_RELAY_LEAD, type McpActionBridge, type McpDataBridge } from './mcp-http-tools.js';
 
 type Bridge = McpDataBridge & McpActionBridge;
 
@@ -288,4 +288,55 @@ describe('run_action / resume_run over HTTP /mcp: a failed flow run names the re
     expect(tools.find((t) => t.name === 'run_action')!.description).toContain('second text block');
     expect(tools.find((t) => t.name === 'resume_run')!.description).toContain('second text block');
   });
+});
+
+/**
+ * A flow run can SUCCEED with records its steps were given refused
+ * (`AutomationResult.refusedWrites`): the answer is `ok: true, success: true`,
+ * so the sentence for the user rides as a second text block, as for a failure.
+ */
+describe('run_action / resume_run over HTTP /mcp: a successful run names the records it did not save', () => {
+  const REASON = 'pin46716 Asset is already on loan';
+  const entry = (more: Record<string, unknown> = {}) => ({
+    object: 'asset_loan', total: 1, written: 0, refused: 1, first: { code: 'VALIDATION_FAILED', message: REASON }, ...more,
+  });
+  const answering = (result: unknown): Bridge => ({
+    ...readerBridge(() => new Error('unused')),
+    async runAction() { return { ok: true, result }; },
+    async resumeRun() { return { ok: true, result }; },
+  } as Bridge);
+
+  for (const door of DOORS) {
+    const call = async (run: unknown) => (await callOverHttp(answering(run), door.tool, door.args)).result;
+
+    it(`${door.tool}: the counts and the reason ride as a second text block; the answer is unchanged`, async () => {
+      const run = { success: true, refusedWrites: [entry()] };
+      const result = await call(run);
+      expect(result.isError).toBeUndefined();
+      expect(result.content).toHaveLength(2);
+      expect(JSON.parse(result.content[0].text)).toEqual({ ok: true, result: run });
+      expect(result.content[1]).toEqual({
+        type: 'text', text: `${REFUSED_WRITES_RELAY_LEAD}asset_loan: 1 of 1 refused. Reason: ${REASON}`,
+      });
+    });
+
+    it(`${door.tool}: one line per object, the marked text first, and no reason where none was carried`, async () => {
+      const result = await call({
+        success: true,
+        refusedWrites: [
+          entry({ total: 5, written: 2, refused: 3, first: { code: 'VALIDATION_FAILED', message: REASON, userMessage: 'Return it first.' } }),
+          entry({ object: 'asset_note', first: undefined }),
+        ],
+      });
+      expect(result.content[1].text).toBe(
+        `${REFUSED_WRITES_RELAY_LEAD}asset_loan: 3 of 5 refused. First reason: Return it first.\nasset_note: 1 of 1 refused.`,
+      );
+    });
+
+    it(`${door.tool}: an answer that refused nothing, or is off the declared shape, gets no second block`, async () => {
+      for (const run of [{ success: true }, { success: true, refusedWrites: 'all' }, { refusedWrites: [{ object: 'x' }, null] }, null, 'done']) {
+        expect((await call(run)).content, JSON.stringify(run)).toHaveLength(1);
+      }
+    });
+  }
 });

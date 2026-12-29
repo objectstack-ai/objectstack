@@ -1586,7 +1586,7 @@
       "title": "The /api/v1/datasources admin lifecycle: all 11 routes behind ONE manage_platform_settings floor (drivers catalog included), runtime create with provenance+health, draft test probe, credential migration into the store, secret never echoes (hasSecret only), bad drafts 400 DATASOURCE_ADMIN_ERROR, unwired federation degrades 503 naming external-datasource",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1610,7 +1610,7 @@
         "GET /api/v1/datasources/drivers as the admin; confirm the static catalog (seven drivers: memory/sqlite/postgres/mysql/mongodb/oracle/mssql, each with a configSchema) — the route has NO service dependency (it answers even when the datasource-admin service is unwired), but it is NOT anonymous-available",
         "POST /api/v1/datasources/test with an UNSAVED sqlite draft { name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret: '...' } — the wizard's pre-Save probe; capture the result AND confirm nothing persisted (the subsequent list is unchanged); the literal 'test' segment is never captured as a datasource name because no POST route takes a bare :name (the POST :name routes all carry a suffix: /:name/test, /:name/migrate-credential, /:name/object-draft), NOT because of registration order: POST /test is registered AFTER every :name route, whatever the comment above it in admin-routes.ts says. A GET /api/v1/datasources/test IS captured as a name (404 'Datasource \"test\" does not exist.', QA run #24615). The sqlite key is `filename`; `file` is an alias authoring refuses with a rename hint (packages/spec/src/data/driver/sqlite.zod.ts#SqliteConfigSchema)",
         "POST /api/v1/packages/com.example.showcase/ensure-customization, then POST /api/v1/datasources with a sqlite-file draft { package: 'com.example.showcase.custom', name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret?: '...' }; capture status + the returned datasource",
-        "GET /api/v1/datasources; confirm qa_ds_probe appears with origin:'runtime' and its health in `status` ('ok' | 'error' | 'blocked' | 'unvalidated', with `statusReason` beside 'error' and 'blocked' — packages/services/service-datasource/src/contracts/datasource-admin-service.ts#DatasourceSummary)",
+        "GET /api/v1/datasources; confirm qa_ds_probe appears with origin:'runtime' and its health in `status` ('ok' | 'error' | 'blocked' | 'unvalidated', with `statusReason` beside 'error' and 'blocked' — packages/services/service-datasource/src/contracts/datasource-admin-service.ts#DatasourceSummary). Then a server driver: create two more in the same package, qa_ds_dead with driver mssql (or oracle, or postgres) and a host and port where nothing listens, and, where a database server is at hand, qa_ds_badpw with a wrong password; list them, GET /api/v1/datasources/qa_ds_dead/remote-tables (schemaMode external), restart the server and list again. Then stop the server behind a datasource that reads 'ok', POST /api/v1/datasources/NAME/test, and list; start it and repeat",
         "GET /api/v1/datasources/qa_ds_probe; inspect the body for config + a hasSecret flag and confirm the cleartext secret value is ABSENT",
         "POST /api/v1/datasources with a bad draft (invalid config shape / missing required); capture status + code",
         "POST /api/v1/datasources/qa_ds_probe/migrate-credential (#8155): the fresh, cleanly-created row has nothing to re-home, so capture the 200 whose result reports the plan outcome (the wire answers { result: { name, status } }: 'already-bound' for a row created with a `secret`, 'nothing-to-migrate' for one holding no credential, 'refused' with reason + remedy — packages/services/service-datasource/src/contracts/datasource-admin-service.ts#CredentialMigrationResult) rather than a 400; for the live 'bind' arm a stored row still carrying an inline cleartext credential must be PLANTED directly (the current create path splits `secret` out, so no parse-produced row has one — same fixture caveat as datasource-credential-refusal-matrix's legacy-alias clause); the recipe QA run #24615 proved: stop the server, insert a sys_metadata row of type 'datasource' and origin 'runtime' whose config carries the password inline and no external.credentialsRef, and restart. The detail then reads hasSecret false and redactedConfigKeys ['password'], migrate-credential answers status 'migrated' with migratedKey 'password', and a re-run answers 'already-bound'. Only a run that cannot write such a row records that arm blocked(fixture), with the unit pin beside it (RUNNER rule 6)",
@@ -1643,9 +1643,9 @@
           "evidence": "the migrate responses + the post-migration detail read (or, for a bind arm recorded blocked(fixture), the unit-test output beside it)"
         },
         {
-          "clause": "a runtime create lands with provenance + health: POST /api/v1/datasources creates a sqlite-file datasource (201) and the subsequent list shows it with origin:'runtime' and its health `status`",
+          "clause": "a runtime create lands with provenance + health: POST /api/v1/datasources creates a sqlite-file datasource (201) and the subsequent list shows it with origin:'runtime' and its health `status`. A server driver whose server cannot be reached, or refuses the login, reads 'error' with the reason, at create and after a restart; a failed Test of a connected datasource turns the sign to 'error' and a passed one turns it back",
           "oracle": "api",
-          "verify": "POST status 201; GET /api/v1/datasources contains qa_ds_probe with origin 'runtime' + `status` (with `statusReason` when 'error' or 'blocked')",
+          "verify": "POST status 201; GET /api/v1/datasources contains qa_ds_probe with origin 'runtime' + `status` (with `statusReason` when 'error' or 'blocked'); qa_ds_dead reads 'error' with a `statusReason` that names the cause and holds no password or connection string, before and after the restart, and its remote-tables answer names the same cause; 'ok' there is the #46597 shape and a FAIL. A run with no database server at hand scores the closed port and records the wrong-password and the failed-Test halves as not run, with packages/services/service-datasource/src/__tests__/saved-datasource-test-after-failed-connect.test.ts beside them",
           "evidence": "the create + list responses"
         },
         {
@@ -1758,6 +1758,12 @@
           "date": "2026-12-22",
           "change": "steps[4]: a datasource created at the admin door belongs to a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42775 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-28",
+          "change": "steps[5], acceptance[4]: the health clause covers a server driver that cannot be reached and a failed Test. It read SQLite only, so it passed over SQL Server, Oracle and remote Turso datasources that showed 'ok' with no server behind them. Not re-run",
+          "ref": "#46597"
         }
       ]
     },

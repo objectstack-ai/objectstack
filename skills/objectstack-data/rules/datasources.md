@@ -11,11 +11,9 @@ aborts on it.
 
 ## `schemaMode` — who owns the schema
 
-| Mode | Meaning |
-|:-|:-|
-| `managed` (default) | ObjectStack owns the schema; DDL + migrations allowed. |
-| `external` | An external DB ObjectStack does **not** own; DDL forbidden; boot mismatch **fails**. |
-| `validate-only` | Like `external`, but a mismatch **warns**. |
+- `managed` (default): ObjectStack owns the schema; DDL + migrations allowed.
+- `external`: a DB ObjectStack does **not** own; DDL forbidden; boot mismatch **fails**.
+- `validate-only`: like `external`, but a mismatch **warns**.
 
 ## Federated (external) objects
 
@@ -38,8 +36,7 @@ ObjectSchema.create({
 });
 ```
 
-- ❌ **`field.columnName` does not exist — on ANY object.** Authoring it is a
-  parse error.
+- ❌ `field.columnName` does not exist on any object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
   object states its organization scope** — its own `organization_id` field (or
   `columnMap` onto it), `tenancy: { enabled: false }` (shared), or
@@ -48,15 +45,23 @@ ObjectSchema.create({
 
 ## Auto-connect (no `onEnable`)
 
-A declared datasource connects at boot when it is **meaningfully addressed**:
-
-1. it is **external** (`schemaMode !== 'managed'`), or
-2. an object **explicitly** binds via `object.datasource === <name>`, or
-3. it sets **`autoConnect: true`**, or
-4. a **`datasourceMapping` rule routes at least one object to it**.
+A declared datasource connects at boot when it is **external**
+(`schemaMode !== 'managed'`), an object's `datasource` names it, it sets
+`autoConnect: true`, or a `datasourceMapping` rule routes an object to it.
 
 ⚠️ A `datasourceMapping` rule is **routing, not a hint**: a target that cannot
 be connected fails the boot, and a query against a mapped object throws.
+
+A `default: true` rule makes its datasource the primary database. A database
+the operator names (`--database`, `--database-url`, `OS_DATABASE_URL`,
+`DATABASE_URL`, `TURSO_DATABASE_URL`, `os dev --fresh`) replaces **that rule's
+datasource only**, in every command: its objects, platform ones included,
+live in the named database, and records already in the datasource are not
+moved. An object placed by name (its `datasource`; a `namespace`, `package`
+or `objectPattern` rule) stays put; when every object is, the command stops.
+To stay on the declared datasource, name its own database in the URL (a
+production `os serve` whose config brings its own plugins is refused without
+`OS_DATABASE_URL`), or name no database: unset a host's `DATABASE_URL`.
 
 ## Credentials — fail-closed
 

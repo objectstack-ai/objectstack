@@ -217,23 +217,14 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
     expect(resolved.password).toBe(BOUND_SECRET);
   });
 
-  it('carries the credential on a DSN that names no user', async () => {
-    // Deliberately UNLIKE the mongodb arm, which no-ops here. The asymmetry is
-    // mechanical, not a second policy: `MongoClient` cannot carry a password
-    // without a username and injecting `{username:''}` would turn a working
-    // anonymous connection into a guaranteed failure, whereas `pg` sends a
-    // password only when the server asks for one — so injecting cannot break a
-    // datasource that connects today, and refusing would silently drop a
-    // credential the operator bound. Making the contradictory pair loud belongs
-    // at the authoring door (commit d491625c1), which landed after this pin.
-    const resolved = await pgResolved({
+  it('refuses a DSN that names no user, whatever is bound', async () => {
+    // A credential of no user has nothing to log in as, and the user is not
+    // read from the process: `postgres-datasource-answers-itself.test.ts`.
+    await expect(pgResolved({
       name: 'anonymous-url',
       config: { url: 'postgresql://db.internal:5432/app' },
       secret: BOUND_SECRET,
-    });
-
-    expect(resolved.password).toBe(BOUND_SECRET);
-    expect(resolved.database).toBe('app');
+    })).rejects.toThrow(/datasource 'anonymous-url' names no user/);
   });
 
   it('keeps the datasource\'s own `ssl` block and pg extras reaching the client', async () => {
@@ -263,7 +254,7 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
     // no longer lets `pg` read the url itself, so every non-credential key the
     // url contributes has to arrive by the new route unchanged — including the
     // query parameters only `pg-connection-string` knows to copy. Compared
-    // key-by-key against the same datasource with no secret bound, which still
+    // key-by-key against the same url as the server's own address, which still
     // takes the untouched `connectionString` path.
     const urls = [
       BARE_USERNAME_DSN,
@@ -271,14 +262,14 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
       'postgres://app@db.internal/app?sslmode=disable',
       'postgresql://app@db.internal:5432/app?application_name=from-url&connect_timeout=10',
       'postgresql://app@db.internal:5432/app?options=-c%20geqo%3Doff',
-      'postgresql:///app?host=/var/run/postgresql',
+      'postgresql:///app?host=/var/run/postgresql&user=app',
       'postgresql://app@db.internal:5432/app',
     ];
 
     for (const url of urls) {
       const config = { url, applicationName: 'objectstack', statementTimeout: 30000 };
       const withSecret = await pgResolved({ name: 'sweep', config, secret: BOUND_SECRET });
-      const without = await pgResolved({ name: 'sweep', config });
+      const without = await pgResolved({ name: 'sweep', config, serverAddress: true });
 
       // `password` is the one key this card changes; everything else must be
       // what `pg` derived from the url before, verbatim.
@@ -289,12 +280,8 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
     }
   });
 
-  it('leaves a DSN with nothing bound exactly as it was (no behaviour change)', async () => {
-    // Blast radius is "a secret was bound". A datasource that binds none must
-    // reach `pg` byte-for-byte as before — still through `connectionString`,
-    // still parsed by the client, still with whatever password its own url
-    // implies, which is not this change's business to alter.
-    const spec = { name: 'anon', config: { url: BARE_USERNAME_DSN } };
+  it('leaves the server\'s own DSN with nothing bound to `pg` itself', async () => {
+    const spec = { name: 'default', config: { url: BARE_USERNAME_DSN }, serverAddress: true };
 
     expect(await emittedConnection(spec)).toMatchObject({ connectionString: BARE_USERNAME_DSN });
     expect((await pgResolved(spec)).password).toBeNull();
@@ -381,7 +368,8 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
 describe('postgres: with a bound secret, the url gives the connection parameters and nothing else', () => {
   it('the list is what the installed `pg` reads as parameters and not as a client option', async () => {
     const handle: any = await factory().create({ driver: 'postgres', name: 'pin', config: { url: BARE_USERNAME_DSN } } as any);
-    const { Client } = (handle.driver ?? handle).knex.client.driver;
+    // `pg`'s own client, under the one the driver builds on it.
+    const Client = Object.getPrototypeOf((handle.driver ?? handle).knex.client.driver.Client);
     const reads: string[] = [];
     const config = new Proxy({}, { get: (_t, key) => void reads.push(String(key)) });
     const client = new Client(config);
