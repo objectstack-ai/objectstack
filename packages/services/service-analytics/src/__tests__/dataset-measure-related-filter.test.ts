@@ -4,7 +4,7 @@
  * [#33878] A related field in ONE MEASURE's own `filter`, on the dataset door
  * (dashboards and reports), served on both strategies.
  *
- * The dataset executor runs one query per filtered measure with the filter in
+ * The dataset executor runs one query per measure filter with the filter in
  * that query's `where`, which the engine serves as a semi-join. The ObjectQL
  * strategy used to compile the same filter a second time, onto the
  * aggregation, where a related field is refused (`measure-filter-in-where.ts`).
