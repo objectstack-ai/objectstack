@@ -231,14 +231,15 @@ function inFieldOrder(columns: unknown[], fieldOrder: unknown): unknown[] {
  * longer declares or a disabled package withholds), and they cannot know that
  * it is there, so it keeps its place among its neighbours:
  *
- * - it stands where the fewest named columns change sides with it, compared
- *   with the view before the change. Another column's move, hide or show
- *   therefore leaves it between the same two neighbours, and it stays put when
- *   a neighbour is moved away;
- * - of two such places it takes the later one: when its two neighbours trade
- *   places, it stays behind the column it stood behind;
- * - several unnamed columns keep their order among themselves, and one that
- *   stood first, or last, still does.
+ * - the longest run of named columns still in their old order are the ones that
+ *   stayed; the reader moved the others. Of several longest runs it is the one
+ *   that keeps the earlier columns: of two columns that trade places, the first
+ *   one stayed;
+ * - an unnamed column stands directly behind the last column that stayed and
+ *   stood before it, and at the front when there is none. One move therefore
+ *   changes the place of the moved column alone;
+ * - one that no named column stood behind is still last;
+ * - several unnamed columns keep their order among themselves.
  */
 function inReaderOrder(columns: unknown[], order: readonly string[] | undefined): unknown[] {
   if (!order || order.length === 0) return columns;
@@ -248,22 +249,30 @@ function inReaderOrder(columns: unknown[], order: readonly string[] | undefined)
     .map((c, was) => ({ c, was }))
     .filter(({ c }) => isNamed(c))
     .sort((a, b) => rank.get(columnName(a.c)!)! - rank.get(columnName(b.c)!)! || a.was - b.was);
+  // The named columns as they stood, each with the place it has now (1 is the
+  // first) and the length of the longest run that starts with it.
+  const stood = named.map(({ was }, i) => ({ was, now: i + 1, run: 1 })).sort((a, b) => a.was - b.was);
+  for (let i = stood.length - 1; i >= 0; i -= 1) {
+    for (const next of stood.slice(i + 1)) {
+      if (next.now > stood[i].now) stood[i].run = Math.max(stood[i].run, next.run + 1);
+    }
+  }
+  const stayed = new Map<number, number>();
+  let left = Math.max(0, ...stood.map(({ run }) => run));
+  let place = 0;
+  for (const { was, now, run } of stood) {
+    if (run !== left || now < place) continue;
+    stayed.set(was, now);
+    place = now;
+    left -= 1;
+  }
   // `behind[n]`: the unnamed columns that stand behind the first `n` named ones.
   const behind: unknown[][] = Array.from({ length: named.length + 1 }, () => []);
+  const lastNamed = Math.max(-1, ...stood.map(({ was }) => was));
+  place = 0;
   columns.forEach((c, was) => {
-    if (isNamed(c)) return;
-    // At the front, every named column that stood before it has changed sides.
-    let crossed = named.filter((n) => n.was < was).length;
-    let place = 0;
-    let fewest = crossed;
-    named.forEach((n, i) => {
-      crossed += n.was < was ? -1 : 1;
-      if (crossed <= fewest) {
-        fewest = crossed;
-        place = i + 1;
-      }
-    });
-    behind[place].push(c);
+    if (isNamed(c)) place = stayed.get(was) ?? place;
+    else behind[was > lastNamed ? named.length : place].push(c);
   });
   return behind.flatMap((unnamed, n) => (n === 0 ? unnamed : [named[n - 1].c, ...unnamed]));
 }
