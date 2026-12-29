@@ -1,12 +1,12 @@
 ---
-"@objectstack/cli": patch
+"@objectstack/cli": minor
 "@objectstack/spec": patch
 ---
 
 feat(cli): `os pull` and `os push` carry hooks and actions, with the script as text
 
-Clause-②: no
-Metadata-protocol: none
+Clause-②: yes (widening)
+Metadata-protocol: added
 
 A syncable package (`syncable: true`) may now hold hooks and actions, one definition each: `hooks/NAME.hook.ts` and `actions/NAME.action.ts`. The script is text in the definition's `body`. A script written or edited in Studio comes back with `os pull` line by line.
 

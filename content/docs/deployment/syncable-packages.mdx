@@ -140,9 +140,11 @@ export const CheckDaysHook: Data.Hook = {
 ```
 
 What a script may do, and what `capabilities` allows, is in
-[Hook bodies](/docs/automation/hook-bodies). Inside the text, write `` \` `` for a
-backtick and `\${` for `${`. A function in `handler`, an import and code from
-`logic/` are not synced: they belong to a package in `src/`.
+[Hook bodies](/docs/automation/hook-bodies). The text is a template literal, so write
+`\\` for a backslash, `` \` `` for a backtick and `\${` for `${`: the pattern `/^\d+$/` is
+written `/^\\d+$/`. With one backslash the server would get another script. `os pull`
+writes these for you. A function in `handler`, an import and code from `logic/` are
+not synced: they belong to a package in `src/`.
 
 A script that somebody writes or edits in Studio comes back with `os pull` like
 any other change, line by line. The plan that `os push` prints names each script
