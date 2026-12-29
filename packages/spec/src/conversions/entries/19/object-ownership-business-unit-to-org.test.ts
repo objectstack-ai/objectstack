@@ -32,6 +32,7 @@ describe('object-ownership-business-unit-to-org', () => {
     ['public_read', unitOwned({ sharingModel: 'public_read' })],
     ['public_read_write', unitOwned({ sharingModel: 'public_read_write' })],
     ['controlled_by_parent', unitOwned({ sharingModel: 'controlled_by_parent' })],
+    ['public_read_company_write', unitOwned({ sharingModel: 'public_read_company_write' })],
     ['public_read, with other fields of its own', unitOwned({ sharingModel: 'public_read', fields: { keeper: OWNER_ID } })],
     ['a platform object that declares no model', unitOwned({ name: 'sys_asset' })],
   ])('rewrites %s, and nothing else of it', (_label, object) => {

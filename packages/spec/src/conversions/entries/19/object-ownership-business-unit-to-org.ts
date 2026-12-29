@@ -18,9 +18,8 @@ import { isPrivateObjectWithoutReadableOwner } from '../../../data/private-objec
  * questions: {@link isPrivateObjectWithoutReadableOwner}, and whether it
  * declares an `owner_id` field of its own.
  *
- *  - "no" to both (its `sharingModel` is `public_read`, `public_read_write` or
- *    `controlled_by_parent`): rewritten. Who reads and writes its records does
- *    not change.
+ *  - "no" to both (its `sharingModel` is one that is not private): rewritten.
+ *    Who reads and writes its records does not change.
  *  - "yes" to the first (private, by declaration or because the model is left
  *    out or is not a known one) or to the second (whatever its model: a body
  *    that declares its own owner field is left for a person to choose): left as
@@ -44,9 +43,8 @@ const objectOwnershipBusinessUnitToOrg: MetadataConversion = {
   surface: "object.ownership ('business_unit')",
   summary:
     "object `ownership: 'business_unit'` removed (the platform never read which unit owns a record, so the value "
-    + "did what `'org'` does). It becomes `'org'` on an object whose `sharingModel` is `public_read`, "
-    + '`public_read_write` or `controlled_by_parent`; a private object, and one that declares an `owner_id` field of '
-    + 'its own, is left as stored for its author to decide',
+    + "did what `'org'` does). It becomes `'org'` on an object whose `sharingModel` is not private; "
+    + 'a private object, and one that declares an `owner_id` field of its own, is left as stored for its author to decide',
   apply(stack, emit, context) {
     return mapCollection(stack, 'objects', (object, path) => {
       if (object.ownership !== 'business_unit') return object;
