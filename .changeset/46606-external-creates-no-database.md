@@ -11,7 +11,7 @@ Metadata-protocol: none
 On PostgreSQL and MySQL, connecting to a database that does not exist created it, whoever owned the database. A mistyped name in **Test connection**, or in a saved datasource with `schemaMode: 'external'`, made an empty database on that server and answered that all was well.
 
 - **`schemaMode: 'external'` and `'validate-only'`** create no database, at a save or at a boot. The connect fails with the server's own answer, such as `database "analitycs" does not exist`.
-- **Test connection** (`POST /api/v1/datasources/test`) creates no database for any draft, a `managed` one included. It answers `ok: false` with the server's answer.
+- **Test connection** (`POST /api/v1/datasources/test`) creates no database for any draft, a `managed` one included. When the database does not exist it now answers `ok: false` with the server's answer, where it answered `ok: true`. This holds for a new `managed` datasource too: its test fails until the datasource is saved, and saving it creates the database as before. A script that tests before it creates has to expect that answer.
 - **A `managed` datasource** still creates its database when it is saved or booted.
 
-If an external datasource stops connecting after the update, its database was not there before the platform created it, or has been removed: correct the `database` name, or create the database on the server.
+An external datasource whose database exists keeps connecting, also when the platform once created that database. If one stops connecting after the update, its database is no longer on the server: correct the `database` name, or create the database on the server.
