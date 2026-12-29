@@ -86,7 +86,7 @@ export interface JsonMembershipEmitters {
  *
  * `chr(92)` is the backslash, so the text does not depend on
  * `standard_conforming_strings`; `chr(63)` is the question mark, which a query
- * builder would bind.
+ * builder would bind, and `chr(36)` the dollar sign, which starts a `$N` placeholder.
  */
 export function postgresStoredJsonbSql(column: string | (() => string)): string {
   const text = () => `CAST(${typeof column === 'string' ? column : column()} AS text)`;
@@ -99,7 +99,7 @@ export function postgresStoredJsonbSql(column: string | (() => string)): string 
   const low = `${pair} || 'u[dD][c-fC-F][0-9a-fA-F]{2}`;
   const half = `${high}(' || chr(63) || '!' || ${low})|(' || chr(63) || '<!' || ${high})' || ${low}'`;
   // Every escape read in order; the match looks at nothing before or after, so it stays linear.
-  const whole = `'^([^' || ${pair} || ']|' || ${pair} || '([^u]|u[^dD]|u[dD][0-7]|u[dD][89abAB][0-9a-fA-F]{2}' || ${low}))*$'`;
+  const whole = `'^([^' || ${pair} || ']|' || ${pair} || '([^u]|u[^dD]|u[dD][0-7]|u[dD][89abAB][0-9a-fA-F]{2}' || ${low}))*' || chr(36)`;
   return `(CASE WHEN strpos(${text()}, ${escape}) = 0 THEN ${text()} `
     + `WHEN strpos(${text()}, ${escape} || 'd') + strpos(${text()}, ${escape} || 'D') = 0 THEN ${restored(readable())} `
     + `WHEN ${text()} ~ (${whole}) THEN ${restored(readable())} `
