@@ -110,8 +110,13 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe('ObjectCalendar move of an event somebody else changed', () => {
   it('keeps their date, draws it and says so', async () => {
     const s = makeStore();
+    const changed = vi.fn();
+    window.addEventListener('objectui:related-changed', changed);
     await mountAndMove(s, { starts_at: THEIR_DAY.toISOString() });
     await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('This record was modified by someone else'));
+    window.removeEventListener('objectui:related-changed', changed);
+    // The list that owns the events, where there is one, reads them again.
+    expect(changed).toHaveBeenCalledTimes(1);
     expect(s.stored().starts_at).toBe(THEIR_DAY.toISOString());
     await waitFor(() => expect(within(monthCell(THEIR_DAY)).getByLabelText(TITLE)).toBeInTheDocument());
   });

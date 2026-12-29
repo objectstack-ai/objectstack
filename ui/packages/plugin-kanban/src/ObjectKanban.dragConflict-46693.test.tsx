@@ -123,6 +123,17 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     expect(cardsIn('In Progress')).toEqual([]);
   });
 
+  it('asks the list that owns the cards to read them again', async () => {
+    const s = makeStore();
+    await mount(s.dataSource, [{ ...s.stored() }]);
+    const changed = vi.fn();
+    window.addEventListener('objectui:related-changed', changed);
+    s.theirs({ status: 'in_review' });
+    await drop('in_progress');
+    window.removeEventListener('objectui:related-changed', changed);
+    expect(changed.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ objectName: 'task', recordId: 't1' }]);
+  });
+
   it('moves the card when they changed another field', async () => {
     const s = makeStore();
     await mount(s.dataSource);
