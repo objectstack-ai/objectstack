@@ -933,7 +933,7 @@ describe('run_action / resume_run: a throw answers what the /actions door answer
       logs: 1,
     },
     {
-      name: 'a sandboxed CRASH with no code: 500 INTERNAL_ERROR, the generic sentence',
+      name: 'a sandboxed CRASH with no code and no mark: 500 INTERNAL_ERROR, the generic sentence',
       thrown: () => Object.assign(new Error(CRASH_WRAPPER), { name: 'SandboxError', innerMessage: 'TypeError: boom' }),
       answer: { code: 'INTERNAL_ERROR', message: 'Internal server error', status: 500 },
       logs: 1,
@@ -1014,6 +1014,36 @@ describe('run_action / resume_run: a throw answers what the /actions door answer
       // The operator line reaches the log, and never the tool result.
       expect(log).toHaveBeenCalledTimes(1);
       expect(String(result.content[0].text)).not.toContain('pump iterations');
+    });
+
+    it(`${site.tool}: an action whose own code crashed answers the door's 500 with both of its sentences, and none of the crash (#46713)`, async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // The mark `QuickJSScriptRunner` puts on it, with the person's sentence
+      // (`@objectstack/runtime`'s `action-crash-mark.ts`; its suites measure it
+      // on real runs), beside what the body declared, which no door serves.
+      const userMessage = '“Request leave” could not finish because of an error in the app. Nothing was saved. Trying again will not help. Please tell your administrator.';
+      const thrown = () => Object.defineProperty(
+        Object.assign(new Error("action 'demo_leave_body' threw: TypeError: MARKER7741"), {
+          name: 'SandboxError', innerMessage: 'TypeError: MARKER7741', code: 'RECORD_LOCKED', status: 409, userMessage: 'MARKER7741',
+        }),
+        Symbol.for('objectstack.actionBodyCrash'),
+        { value: { action: 'demo_leave_body', mayBeStored: false, userMessage } },
+      );
+      const result = await callTool(site, thrown());
+      expect(result.isError).toBe(true);
+      const text = String(result.content[0].text);
+      const { error } = JSON.parse(text);
+      expect(error).toEqual({
+        code: 'INTERNAL_ERROR',
+        message: "Action 'demo_leave_body' did not finish: an error in its own code stopped it. Nothing it wrote was saved. "
+          + "Do not send the same call again: it will not help until the app's author fixes the action. The error is in the server log.",
+        status: 500,
+        userMessage,
+      });
+      expect(text).not.toMatch(/MARKER7741|TypeError|threw:/);
+      // The crash itself reaches the operator, once.
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(String(log.mock.calls[0])).toContain('MARKER7741');
     });
 
     it(`${site.tool}: a fault carries no thrown details; a refusal still does`, async () => {

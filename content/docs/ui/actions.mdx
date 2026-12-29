@@ -947,9 +947,11 @@ Failures speak HTTP — the status code is the signal:
   unavailable. A `url`/`modal`/`form` type, or an `api` type whose `target`
   is on another origin, has no server dispatch and is also a 400.
 - **500** — it **crashed** (a `TypeError` in your handler, a driver error) or
-  **timed out**; a timeout's message names the action and its limit, while a
-  crash answers only `Internal server error`. A deliberate
-  `throw new Error('…')` is a 400 rejection, not a crash.
+  **timed out**. A timeout's message names the action and its limit. A crash of
+  the action's own `body` says that its code failed, whether what it wrote may
+  be stored, and that running it again will not help; the error itself is in the
+  server log. A crash anywhere else answers only `Internal server error`. A
+  deliberate `throw new Error('…')` is a 400 rejection, not a crash.
 
 Full table in the [error catalog](/docs/api/error-catalog). The
 [client SDK](/docs/api/client-sdk) folds all of it into one

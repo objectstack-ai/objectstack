@@ -41,7 +41,7 @@ describe('[#31271] the /actions door\'s answer to a thrown value', () => {
         });
     });
 
-    it('a sandboxed CRASH is a fault, with or without a declared code: 500, the generic sentence, logged', () => {
+    it('a sandboxed CRASH with no mark is a fault, with or without a declared code: 500, the generic sentence, logged', () => {
         for (const extra of [{}, { code: 'RECORD_LOCKED', status: 409 }]) {
             const err = sandboxThrow('TypeError: boom', extra);
             const wrapper = err.message;
@@ -51,6 +51,35 @@ describe('[#31271] the /actions door\'s answer to a thrown value', () => {
                 operatorLines: [`sandboxed body crashed: ${wrapper}`],
             });
             expect(JSON.stringify({ ...answer, operatorLines: undefined })).not.toContain('demo_body');
+        }
+    });
+
+    /** The mark the sandbox puts on an action whose own code crashed (`action-crash-mark.ts`, `@objectstack/runtime`). */
+    const crashed = (mark: Record<string, unknown>, extra: Record<string, unknown> = {}, inner = 'TypeError: MARKER7741') =>
+        Object.defineProperty(sandboxThrow(inner, extra), Symbol.for('objectstack.actionBodyCrash'), { value: mark });
+
+    it('[#46713] a crash the sandbox marked says whose code failed, whether anything was saved and what helps, and none of its text', () => {
+        const saved = { action: 'post_receipt', mayBeStored: false, userMessage: 'Nothing was saved.' };
+        const err = crashed(saved, { code: 'RECORD_LOCKED', status: 409, userMessage: 'MARKER7741, ask again', details: { at: 'MARKER7741' } });
+        const wrapper = err.message;
+        const { operatorLines, ...wire } = actionsDoorAnswerOf(err);
+        expect(wire).toEqual({
+            status: 500,
+            code: 'INTERNAL_ERROR',
+            message: "Action 'post_receipt' did not finish: an error in its own code stopped it. Nothing it wrote was saved. "
+                + "Do not send the same call again: it will not help until the app's author fixes the action. The error is in the server log.",
+            userMessage: 'Nothing was saved.',
+        });
+        expect(operatorLines).toEqual([`sandboxed body crashed: ${wrapper}`]);
+        expect(JSON.stringify(wire)).not.toMatch(/MARKER7741|TypeError|demo_body/);
+    });
+
+    it('[#46713] a marked crash says that nothing was saved on the sandbox\'s certain "no" alone', () => {
+        for (const mark of [{ action: 'post_receipt', mayBeStored: true }, { action: 'post_receipt' }]) {
+            const answer = actionsDoorAnswerOf(crashed(mark));
+            expect(answer.message).toContain('What it wrote before the error may be stored, so look at the record.');
+            expect(answer.message).not.toContain('Nothing it wrote was saved');
+            expect('userMessage' in answer).toBe(false);
         }
     });
 

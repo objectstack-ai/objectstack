@@ -6,7 +6,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { createMemoryI18n } from '@objectstack/core';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { actionsDoorAnswerOf } from '@objectstack/types';
-import { actionTimeoutMessage } from './action-timeout-message.js';
+import { actionCrashMessage, actionTimeoutMessage } from './action-timeout-message.js';
 import { actionBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
@@ -14,13 +14,17 @@ import { QuickJSScriptRunner } from './quickjs-runner.js';
  * [#46424] What the person reads when their action ran out of time, on the
  * answer both action doors give (`actionsDoorAnswerOf`), beside what is stored.
  * Which of the two codes a run gets is pinned in `body-commit-past-limit.test.ts`.
+ *
+ * [#46713] And what they read when the action's own code crashed.
  */
 const STOCK = { name: 'stock', label: 'Stock', fields: { n: { type: 'number', label: 'N' } } };
 const WRITE = `await ctx.api.object('stock').insert({ n: 1 });`;
 const IN_TRANSACTION = `await ctx.api.transaction(async () => { ${WRITE} await new Promise(() => {}); });`;
 const OUTSIDE = `${WRITE} await new Promise(() => {});`;
 
-describe('an action that ran out of time, through the engine, on a database', () => {
+const CRASH = `const o = {}; return o.MARKER7741.name;`;
+
+describe('an action that ran out of time or crashed, through the engine, on a database', () => {
   let engine: ObjectQL | undefined;
   afterEach(async () => { await engine?.destroy(); });
 
@@ -41,7 +45,10 @@ describe('an action that ran out of time, through the engine, on a database', ()
       input: {}, session: { isSystem: true }, api: ql.createContext({ isSystem: true } as never),
       executionContext: { isSystem: true, timezone: 'UTC', currency: 'USD', ...executionContext },
     } as never).then(() => undefined, (e: unknown) => e);
-    const { status, code, userMessage } = actionsDoorAnswerOf(error, STOCK.name);
+    const { operatorLines, ...wire } = actionsDoorAnswerOf(error, STOCK.name);
+    // No answer of either door holds a word of what a body crashed on.
+    expect(JSON.stringify(wire)).not.toMatch(/MARKER7741|TypeError/);
+    const { status, code, userMessage } = wire;
     return { status, code, userMessage, rows: (await ql.find(STOCK.name, { context: { isSystem: true } } as never)).length };
   }
 
@@ -69,6 +76,32 @@ describe('an action that ran out of time, through the engine, on a database', ()
     expect(answer).toMatchObject({ code: 'ACTION_TIMED_OUT', userMessage: '「过账」用时过长，已被停止。没有保存任何内容，请重试。' });
   });
 
+  it('[#46713] crashed with nothing of its own stored: nothing was saved, in the language of the request, with the label', async () => {
+    const saved = { status: 500, code: 'INTERNAL_ERROR', userMessage: '「过账」未能完成，因为应用出现错误。没有保存任何内容。重试不会有用，请联系管理员。', rows: 0 };
+    expect(await press(CRASH, { locale: 'zh-CN' })).toEqual(saved);
+    await engine!.destroy();
+    expect(await press(`await ctx.api.transaction(async () => { ${WRITE} ${CRASH} });`, { locale: 'zh-CN' })).toEqual(saved);
+    await engine!.destroy();
+    expect(await press(CRASH, { locale: 'zh-CN' }, { label: 'Post receipt', refusals: { CLOSED: { message: 'Closed.' } } })).toEqual(saved);
+    await engine!.destroy();
+    expect((await press(CRASH, { locale: 'en-US' })).userMessage).toBe(
+      '“Post receipt” could not finish because of an error in the app. Nothing was saved. Trying again will not help. Please tell your administrator.',
+    );
+  });
+
+  it('[#46713] crashed after a write that is stored, or after its commit: part of its work may have been saved', async () => {
+    const part = '“Post receipt” could not finish because of an error in the app, and part of its work may have been saved. Check the record, do not run it again, and tell your administrator.';
+    for (const before of [WRITE, `await ctx.api.transaction(async () => { ${WRITE} });`]) {
+      expect(await press(`${before} ${CRASH}`, { locale: 'en-US' })).toEqual({ status: 500, code: 'INTERNAL_ERROR', userMessage: part, rows: 1 });
+      await engine!.destroy();
+    }
+  });
+
+  it('[#46713] what a body declares on its crash is not said for it', async () => {
+    const answer = await press(`throw Object.assign(new TypeError('MARKER7741'), { status: 409, code: 'RECORD_LOCKED', userMessage: 'MARKER7741' });`, { locale: 'en' });
+    expect(answer).toMatchObject({ status: 500, code: 'INTERNAL_ERROR', userMessage: expect.stringContaining('Nothing was saved.') });
+  });
+
   it('a body that throws the code itself gets no such sentence', async () => {
     const answer = await press(`throw Object.assign(new Error('mine'), { code: 'ACTION_TIMED_OUT', status: 500 });`, { locale: 'en' });
     expect(answer.userMessage).toBeUndefined();
@@ -89,6 +122,17 @@ describe('the sentence', () => {
         expect(named).not.toBe(actionTimeoutMessage(code, POST, { locale: 'en' }));
         expect(unnamed).not.toBe(actionTimeoutMessage(code, { name: 'post' }, { locale: 'en' }));
       }
+    }
+  });
+
+  it.each(PLATFORM_LOCALE_TAGS)('[#46713] of a crash is written in %s, both of them, with the label and without', (locale) => {
+    for (const mayBeStored of [false, true]) {
+      const named = actionCrashMessage({ mayBeStored }, POST, { locale });
+      const unnamed = actionCrashMessage({ mayBeStored }, { name: 'post', object: 'stock' }, { locale });
+      expect(named).toContain('Post receipt');
+      expect(unnamed).not.toMatch(/post|undefined/i);
+      expect(named).not.toBe(actionCrashMessage({ mayBeStored: !mayBeStored }, POST, { locale }));
+      if (locale !== 'en') expect(named).not.toBe(actionCrashMessage({ mayBeStored }, POST, { locale: 'en' }));
     }
   });
 
