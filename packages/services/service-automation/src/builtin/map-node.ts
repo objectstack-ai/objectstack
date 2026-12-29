@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { PluginContext } from '@objectstack/core';
+import { OBJECT_NAMED_BY_REQUEST_KEY, type PluginContext } from '@objectstack/core';
 import { defineActionDescriptor, MapConfigSchema } from '@objectstack/spec/automation';
 import type { MapConfigParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
@@ -12,10 +12,17 @@ import { foldWriteReports, type WriteReports } from '../run-refused-writes.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
+import { mapItemObject, runTakesItemsAsTheyAre } from '../map-item-records.js';
 import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
 const MAX_MAP_ITEMS = 10_000;
+
+/** The id of the record `item` names; `undefined` for an item that is just data. */
+function recordIdOf(item: unknown): string | undefined {
+  const id = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+  return typeof id === 'string' ? id : undefined;
+}
 
 /**
  * [#27971] The result a `map` records in an item's slot when that item's run was
@@ -285,11 +292,40 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         if (refused) return childStartRefusedResult(`map '${node.id}': subflow '${flowName}'`, refused);
       }
 
+      // The records the items name, loaded in the scope of everybody who
+      // supplied values to the run (`../map-item-records.ts`). The first entry
+      // loads the whole list before any item starts, so an item that may not
+      // run stops the step with nothing done. An entry after a pause loads
+      // again, at each item's turn: one row first, then twice as many each time
+      // the items before them ran without a pause.
+      const itemObject = mapItemObject(cfg.itemObject, context);
+      const records = itemObject ? engine.mapItemRecords(`map '${node.id}'`, itemObject, context) : undefined;
+      let loadedTo = state.started;
+      let ahead = state.started === 0 ? collection.length : 1;
+      let loaded: ReadonlyMap<string, Record<string, unknown>> = new Map();
+
       // Drive items in order. Synchronous items advance inline; a pausing item
       // suspends the run and is resumed via re-entry.
       while (state.started < collection.length) {
         const idx = state.started;
         const item = collection[idx];
+        const recordId = recordIdOf(item);
+        if (records && idx >= loadedTo) {
+          const read = await records.load(collection.slice(idx, idx + ahead).map(recordIdOf).filter((id) => id !== undefined));
+          if ('refused' in read) {
+            // The items that ran before it keep their totals and reports, as before a failing item.
+            variables.delete(stateKey);
+            return {
+              ...read.refused,
+              metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
+              ...rolledReports(),
+              ...rolledRuns(),
+            };
+          }
+          loaded = read.rows;
+          loadedTo = idx + ahead;
+          ahead *= 2;
+        }
         variables.set(iteratorVariable, item);
         if (indexVariable) variables.set(indexVariable, idx);
 
@@ -302,19 +338,28 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
 
         // When the mapped item IS a record (has an id), expose it as the
         // child's `record` + `object` so a per-item `approval` / `update_record`
-        // targets that item — the natural "approve each row" shape. Otherwise
-        // the item is just data, passed via `params`.
-        const itemIsRecord = item != null && typeof item === 'object' && typeof (item as any).id === 'string';
-        const itemObject = cfg.itemObject ?? (context as any)?.object;
+        // targets that item — the natural "approve each row" shape. The record
+        // is the row as it was loaded, never what the item says about it: other
+        // keys of the item reach the child through `input`. Otherwise the item
+        // is just data, passed via `params`.
+        const record = recordId === undefined ? undefined : records ? loaded.get(recordId) : (item as Record<string, unknown>);
 
         const childContext = {
           ...(context ?? {}),
           params,
-          ...(itemIsRecord ? { record: item, object: itemObject } : {}),
+          ...(record ? { record, object: itemObject } : {}),
           ...(parentRunId != null
             ? { $parentRunId: String(parentRunId), $parentMapNode: node.id }
             : {}),
         } as AutomationContext;
+        // An item with an id whose object nobody but the request or the item
+        // itself names is data; the parent's record does not stand in for it.
+        if (recordId !== undefined && !itemObject && !runTakesItemsAsTheyAre(context)) {
+          delete childContext.record;
+          delete childContext.object;
+        }
+        // The object above is the step's or the run's own.
+        if (record) delete (childContext as Record<string, unknown>)[OBJECT_NAMED_BY_REQUEST_KEY];
         // [#19846] The parent's `callerParamKeys` describes the PARENT's params
         // bag, not this item's mapped inputs — dropped, so the child carries no
         // signal and its screens infer (see `subflow-node.ts`).

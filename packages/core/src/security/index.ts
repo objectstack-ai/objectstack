@@ -300,6 +300,18 @@ export {
   type AdmittedSession,
 } from './admitted-session.js';
 
+// Who supplied the values a flow run works on, and how a door says it.
+export {
+  OBJECT_NAMED_BY_REQUEST_KEY,
+  STARTED_BY_KEY,
+  mergeValueSuppliers,
+  readValueSuppliers,
+  suppliedBy,
+  valueSupplierOf,
+  valueSuppliersOn,
+  type ValueSupplier,
+} from './value-suppliers.js';
+
 // The ONE own-row delete door (`DELETE <route>` removes one row, only the
 // caller's own): read as the caller, check the owner column, remove as the
 // system attributed to the caller. Each object supplies its door descriptor.

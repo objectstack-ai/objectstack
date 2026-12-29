@@ -11,6 +11,7 @@
  */
 
 import {
+    OBJECT_NAMED_BY_REQUEST_KEY,
     carryAdmittedSession,
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
     matchInboundHookRoute, PackageScopedNameRefusedError,
@@ -248,6 +249,8 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
         callerParamKeys,
         object: objectName,
         event: ctxBody.event ?? 'manual',
+        // The name is the request's word, not the object of an action or a trigger.
+        ...(objectName ? { [OBJECT_NAMED_BY_REQUEST_KEY]: true } : {}),
     };
     const ec = (context as any)?.executionContext;
     const userIdFromAuth = (context as any)?.user?.id ?? (context as any)?.userId ?? ec?.userId;

@@ -29,6 +29,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 
 import { AutomationEngine } from './engine.js';
 import { installBuiltinNodes } from './builtin/index.js';
@@ -247,7 +248,7 @@ describe('each entrance hands its record: `record` is that record, never the var
         const engine = makeEngine();
         withMap(engine);
         const result = await engine.execute('parent', {
-            params: { items: [{ id: 'i1', title: 'One' }, { id: 'i2', title: 'Two' }] },
+            [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 'i1', title: 'One' }, { id: 'i2', title: 'Two' }] },
         } as any);
         expect(result.success, result.error).toBe(true);
         expect((result.output as { mapped?: unknown }).mapped).toEqual([{ v: 'One' }, { v: 'Two' }]);

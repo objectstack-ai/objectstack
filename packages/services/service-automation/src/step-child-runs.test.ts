@@ -12,6 +12,7 @@
 // 7258590209).
 
 import { describe, it, expect, vi } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { AutomationEngine, MAX_STEP_CHILD_RUN_IDS } from './engine.js';
 import { ObjectStoreSuspendedRunStore, type SuspendedRunStoreEngine } from './suspended-run-store.js';
 import { InMemoryFlowActivationStore } from './flow-activation-store.js';
@@ -198,7 +199,7 @@ describe('[ADR-0162 item 8] the links a step carries are bounded (seat ruling 72
         engine.registerFlow('item', chain('item', [NOOP]) as any);
         const items = Array.from({ length: MAX_STEP_CHILD_RUN_IDS + 5 }, (_, i) => ({ id: `rec_${i}` }));
         engine.registerFlow('batch', chain('batch', [{ ...map('item', items), config: { flowName: 'item', collection: items, itemObject: 'thing' } }]) as any);
-        const context = {} as AutomationContext;
+        const context = { [STARTED_BY_KEY]: { kind: 'system' } } as AutomationContext;
         expect(((await engine.execute('batch', context)) as any).success).toBe(true);
 
         const [step] = await stepOf(engine, engine.runStartedFor(context)!, 'each');

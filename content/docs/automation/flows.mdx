@@ -2503,12 +2503,30 @@ the map waits for that item's decision, then moves to the next.
     collection: { dialect: 'cel', source: 'items' }, // the list (e.g. the release's tasks)
     iteratorVariable: 'task',
     flowName: 'one_task_signoff',    // the per-item subflow (it may pause)
-    itemObject: 'showcase_task',     // when an item is a record, it becomes the child's `$record`
+    itemObject: 'showcase_task',     // an item with an `id` names a row of this object: the child's `$record`
     input: { taskId: { dialect: 'cel', source: 'task.id' } }, // evaluated per item, `task` bound
     outputVariable: 'signoffResults',// each item's subflow output, collected in order
   },
 }
 ```
+
+**An item that names a record.** A flow works on a row a person sent only if
+that person may read it. When an item has an `id`, the map loads that row of
+`itemObject`, and the loaded row is the child's record; what else the item says
+is not. Everybody who supplied values to the run must be able to read it: who
+started it, whose write started it, and who sent a decision's outputs, a
+screen's answers or a resume's values. The whole list is loaded before the first
+item starts, and one row that is not delivered fails the step with no item
+started. This holds under `runAs: 'system'` too. So a button that starts reviews
+of rows its user cannot read stops working: start that flow on a schedule, which
+no person supplies values to.
+
+- Declare `itemObject`, unless the list comes from an action or a trigger of the
+  object itself. An object name in the start request does not count, and without
+  one an item is data and the child has no record.
+- Another key of an item reaches the child through `input`, and the child reads
+  it as `vars.<name>`. It is a value the caller gives, so an approver named from
+  one is the caller's choice; name approvers from the record or in the step.
 
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { AutomationEngine } from '../engine.js';
 import { flowNameResolver } from '../plugin.js';
@@ -512,7 +513,7 @@ describe('notify click-through defaults to the trigger record', () => {
             ],
         } as any);
 
-        const result = await engine.execute('on_delete', { ...recordRun('record-after-delete'), params: { tasks: [{ id: 'k_1' }] } });
+        const result = await engine.execute('on_delete', { ...recordRun('record-after-delete'), [STARTED_BY_KEY]: { kind: 'system' }, params: { tasks: [{ id: 'k_1' }] } });
 
         expect(result, JSON.stringify(result)).toMatchObject({ success: true });
         expect(messaging.emitted.map((n) => n.source)).toEqual([undefined, { object: 'repair_task', id: 'k_1' }]);

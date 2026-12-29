@@ -88,6 +88,7 @@ import {
 } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
 import { childFlowStartRefusal, type ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
+import { mapItemRecords, type MapItemRecords } from './map-item-records.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
@@ -273,6 +274,11 @@ export class RunModule {
             get userGrantsResolver() { return collaborators.userGrantsResolver; },
         };
         return childFlowStartRefusal.call(host, flowName, context);
+    }
+
+    /** `AutomationEngine#mapItemRecords`: `./map-item-records.ts`, whose header is its contract. */
+    mapItemRecords(step: string, object: string, context: AutomationContext | undefined): MapItemRecords | undefined {
+        return mapItemRecords(this.collaborators, step, object, context);
     }
 
     /** `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */

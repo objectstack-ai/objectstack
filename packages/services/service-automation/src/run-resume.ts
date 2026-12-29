@@ -81,6 +81,7 @@ import {
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
 import { childRunFailedSignal, childRunFailureOf, takesChildRunFailure, totalsOfFailedRun, wentPastRun, type ChildRunFailure } from './child-run-failure.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
+import { stampValueSuppliers, withResumeSuppliers } from './run-value-suppliers.js';
 import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
 import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
@@ -263,6 +264,8 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // takes the resolver's here, so the wall judges the run as it judges the
     // same user's request.
     await this.seedRunGrants(flow.name, runContext, 'triggering');
+    // Who supplied the values it begins with (./run-value-suppliers.ts).
+    stampValueSuppliers(runContext);
 
     // The organization's default currency, for a text slot's
     // `{{ amount | currency }}` hole with no argument — seeded once here, for
@@ -2539,7 +2542,10 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        const resolvedContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
+        const resolvedContext = await this.resolveDecisionSegmentContext(
+            { ...run, context: withResumeSuppliers(markResumed(run.context), run, signal) },
+            signal,
+        );
         let segmentContext = resolvedContext;
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped

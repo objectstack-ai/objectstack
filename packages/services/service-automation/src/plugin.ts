@@ -2,7 +2,7 @@
 
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, reloadChangesOnlyDisplayMetadata, resolveUserAuthzGrants } from '@objectstack/core';
+import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, reloadChangesOnlyDisplayMetadata, resolveUserAuthzGrants, isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from '@objectstack/core';
 import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
@@ -2975,6 +2975,28 @@ export class AutomationServicePlugin implements Plugin {
                 // A flow that goes on after a failed step stops in a transaction
                 // somebody else has open (`./continue-on-error.ts`).
                 this.engine.setOpenTransactionProbe(() => openTransactionKind(engineQl) !== 'none');
+
+                // The rows a `map` step's items name, read in the scope
+                // of each person who supplied values to the run
+                // (`./map-item-records.ts`), over the same engine.
+                const readRows = (object: string, query: Record<string, unknown>) =>
+                    (engineQl.find as (o: string, q: Record<string, unknown>) => Promise<unknown>).call(engineQl, object, query);
+                this.engine.setItemRecordReader({
+                    read: async (object, ids, scope) => {
+                        const rows = await readRows(object, { where: { id: { $in: [...ids] } }, limit: ids.length, context: scope });
+                        return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
+                    },
+                    accountIsOpen: async (userId) => {
+                        // A kernel that keeps no accounts closes none.
+                        const { getSchema } = engineQl as { getSchema?: (object: string) => unknown };
+                        if (typeof getSchema === 'function' && !getSchema.call(engineQl, 'sys_user')) return true;
+                        const rows = await readRows('sys_user', {
+                            where: { id: userId }, fields: [...USER_BAN_FIELDS], limit: 1, context: { isSystem: true },
+                        });
+                        const user = Array.isArray(rows) ? (rows[0] as UserBanFields | undefined) : undefined;
+                        return user !== undefined && !isUserBanInForce(user);
+                    },
+                });
 
                 // #3475 — bridge the lookup expander for record-change flow
                 // templates. Re-reads the relations a flow declares in its start

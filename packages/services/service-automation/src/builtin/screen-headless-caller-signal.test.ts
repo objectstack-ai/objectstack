@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { AutomationEngine } from '../engine.js';
 import { installBuiltinNodes } from './index.js';
 import { registerScreenNodes } from './screen-nodes.js';
@@ -347,9 +348,10 @@ describe('a subflow / map child does not inherit the parent\'s callerParamKeys (
         // The item is a record, so the child's `record` is the item — whose
         // `notes` column equals the mapped input.
         const res = await engine.execute('parent_map', {
+            [STARTED_BY_KEY]: { kind: 'system' },
             params: { items: [{ id: 'row_1', notes: 'row' }], notes: 'row' },
             callerParamKeys: ['items', 'notes'],
-        });
+        } as any);
         expect(res.status).toBe('paused');
         // A map pause does not surface the child's screen; the child run does.
         const child = engine.listSuspendedRuns().find((r) => r.flowName === 'child_notes');

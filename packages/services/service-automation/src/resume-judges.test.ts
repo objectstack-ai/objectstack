@@ -9,6 +9,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { AutomationEngine, type NodeExecutor } from './engine.js';
 import { registerMapNode } from './builtin/map-node.js';
@@ -208,7 +209,7 @@ describe('the judges of a resume', () => {
     ['batch_records', 'is a record of its own stays with the item', []],
     ['batch_values', 'is no record is passed on the record of the batch', ['crm_order/r1']],
   ] as const)('%s: a step passed by an item that %s', async (name, _what, passed) => {
-    const run = await start(name, { params: { items: [name === 'batch_records' ? { id: 'i1' } : 'a value'] } });
+    const run = await start(name, { [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [name === 'batch_records' ? { id: 'i1' } : 'a value'] } });
     await engine.resume(parked('signs_only')!);
     asked.length = 0;
 
