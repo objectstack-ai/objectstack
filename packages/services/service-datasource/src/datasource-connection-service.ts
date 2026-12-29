@@ -387,12 +387,15 @@ export class DatasourceConnectionService {
 
   /**
    * What the admin list and the create answer report: the retained verdicts,
-   * with a failed Test on top of a datasource that connected.
+   * with a failed Test on top of a datasource that connected. A `failed` or
+   * `blocked` verdict stays: after an edit that kept the old pool, it says
+   * more than a Test of that pool does.
    */
   listReportedStates(): Array<Pick<DatasourceConnectionState, 'name' | 'availability' | 'reason'>> {
     const reported = new Map<string, Pick<DatasourceConnectionState, 'name' | 'availability' | 'reason'>>(this.states);
     for (const [name, reason] of this.failedTests) {
-      if (reported.get(name)?.availability !== 'failed') reported.set(name, { name, availability: 'failed', reason });
+      const verdict = reported.get(name)?.availability;
+      if (verdict !== 'failed' && verdict !== 'blocked') reported.set(name, { name, availability: 'failed', reason });
     }
     return [...reported.values()];
   }

@@ -37,6 +37,7 @@ import '@objectstack/driver-sql';
 import { ObjectQL } from '@objectstack/objectql';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { DatasourceConnectionService } from '../datasource-connection-service.js';
+import type { DatasourceConnectPolicy } from '../contracts/connect-policy.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import { ExternalDatasourceServicePlugin } from '../plugin.js';
 import { ExternalDatasourceService } from '../external-datasource-service.js';
@@ -53,7 +54,7 @@ afterEach(async () => {
 const UNREACHABLE = { url: 'postgres://app@127.0.0.1:1/app' };
 const ALSO_UNREACHABLE = { url: 'postgres://app@127.0.0.1:2/app' };
 
-async function boot() {
+async function boot(policy?: DatasourceConnectPolicy) {
   const ql = new ObjectQL();
   const factory = createDefaultDatasourceDriverFactory({});
   const sealed = new Map<string, string>();
@@ -62,6 +63,7 @@ async function boot() {
     factory: () => factory,
     engine: () => ql as never,
     secrets: { resolve: async (ref) => sealed.get(ref) },
+    ...(policy ? { policy } : {}),
   });
   teardowns.push(() => connection.disconnectAll());
 
@@ -333,5 +335,62 @@ describe('[#46597] a Test of a live datasource moves its sign', () => {
     read.mockRestore();
     expect((await call('POST', '/warehouse/test')).body.data.ok).toBe(true);
     expect((await listed(call, 'warehouse')).status).toBe('ok');
+  });
+
+  const failTests = (ql: ObjectQL, reason: string) =>
+    vi.spyOn(ql.getDriverByName('warehouse') as never as { introspectSchema: () => Promise<unknown> }, 'introspectSchema')
+      .mockRejectedValue(new Error(reason));
+  const MEMORY = { driver: 'sqlite', config: { filename: ':memory:' } };
+  /** The same database under a changed connection setting, so the edit rebuilds the driver. */
+  const EDITED = { driver: 'sqlite', config: { filename: ':memory:', autoMigrate: 'off' } };
+
+  it('an edit that connects clears the sign of an earlier failed Test', async () => {
+    const { call, ql } = await boot();
+    await call('POST', '', { name: 'warehouse', ...MEMORY });
+    failTests(ql, 'server closed the connection');
+    await call('POST', '/warehouse/test');
+    expect((await listed(call, 'warehouse')).status).toBe('error');
+
+    expect((await call('PATCH', '/warehouse', EDITED)).status).toBe(200);
+    expect((await listed(call, 'warehouse')).status).toBe('ok');
+  });
+
+  it.each(['edit', 'disconnect'])('a Test that ends after an %s of its datasource marks nothing', async (change) => {
+    const { call, ql, connection } = await boot();
+    await call('POST', '', { name: 'warehouse', ...MEMORY });
+    const asked = ql.getDriverByName('warehouse')!;
+    let fail!: (e: Error) => void;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    vi.spyOn(asked as Required<typeof asked>, 'introspectSchema').mockImplementation(() => {
+      started();
+      return new Promise((_, reject) => (fail = reject));
+    });
+    const test = call('POST', '/warehouse/test');
+    await running;
+    if (change === 'edit') {
+      expect((await call('PATCH', '/warehouse', EDITED)).status).toBe(200);
+      expect(ql.getDriverByName('warehouse')).not.toBe(asked);
+    } else await connection.disconnect('warehouse');
+
+    fail(new Error('the old server did not answer'));
+    // The caller still gets the answer to the question it asked.
+    expect((await test).body.data).toEqual({ ok: false, error: 'the old server did not answer' });
+    const reported = connection.listReportedStates().filter((s) => s.name === 'warehouse').map((s) => s.availability);
+    expect(reported).toEqual(change === 'edit' ? ['available'] : []);
+  });
+
+  it('a failed Test of the pool a refused edit kept leaves the status blocked', async () => {
+    let allow = true;
+    const { call, ql } = await boot({ canConnect: async () => (allow ? { allow } : { allow, reason: 'not on this plan' }) });
+    await call('POST', '', { name: 'warehouse', ...MEMORY });
+    allow = false;
+    expect((await call('PATCH', '/warehouse', EDITED)).status).toBe(200);
+    const before = await listed(call, 'warehouse');
+    expect(before.status).toBe('blocked');
+
+    failTests(ql, 'server closed the connection');
+    expect((await call('POST', '/warehouse/test')).body.data.ok).toBe(false);
+    expect(await listed(call, 'warehouse')).toMatchObject({ status: 'blocked', statusReason: before.statusReason });
   });
 });

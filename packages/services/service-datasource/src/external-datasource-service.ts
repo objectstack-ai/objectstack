@@ -1260,8 +1260,12 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const driver = this.config.liveDriver?.(datasource);
     const answer = await this.probeSaved(datasource, driver);
     // [#46597] Only a live driver was really asked: with none, the held connect
-    // verdict was read back and there is nothing to add to it.
-    if (driver) this.config.recordTest?.(datasource, answer.ok ? undefined : answer.error);
+    // verdict was read back and there is nothing to add to it. An edit or a
+    // removal during the Test replaced that driver, so the answer is not about
+    // the one that serves now.
+    if (driver && this.config.liveDriver?.(datasource) === driver) {
+      this.config.recordTest?.(datasource, answer.ok ? undefined : answer.error);
+    }
     return answer;
   }
 

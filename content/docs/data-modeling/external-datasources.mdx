@@ -373,7 +373,8 @@ plans — this surface is already admin-gated.
 Connecting asks the server one question on every driver that has a server, so a
 wrong password or an address where nothing answers shows as `error`. A failed **Test**
 (`POST /api/v1/datasources/{name}/test`) changes only the status: the connection pool stays,
-and queries still go to it. A Test that passes sets the status back.
+and queries still go to it. A Test that passes sets the status back. A `blocked` status stays
+`blocked` whatever the Test finds.
 
 Note that `checkDriversHealth()` (and therefore `/ready`) cannot see these: a
 datasource that never connected was never registered as a driver, so it is
