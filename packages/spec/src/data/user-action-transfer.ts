@@ -26,7 +26,7 @@ import type { RowCrudPredicates } from './object.zod';
  * An object is eligible when the platform injects its reassignable owner column
  * ({@link resolveInjectedSystemColumns}`(def).owner`), an owner is provable for
  * it, and the object does not declare `owner_id` read-only. So
- * `ownership: 'business_unit' | 'org' | 'none'`, every `managedBy` object, every
+ * `ownership: 'org' | 'none'`, every `managedBy` object, every
  * `sys_*` object and `systemFields: false` never offer the action. An ADR-0015
  * `external` object whose owner anchor is unprovable
  * ({@link isOwnerAnchorUnprovable}: the injected `owner_id` has no storage
@@ -137,6 +137,7 @@ export function transferIneligibilityReason(def: unknown): string | undefined {
     if (name.startsWith('sys_')) {
       return "it is a system object (its name starts with 'sys_'), which has no per-record owner";
     }
+    // Retired, and still loaded from some stored objects (`object-ownership-business-unit-to-org`).
     if (ownership === 'business_unit') {
       return "it is owned by a business unit (ownership: 'business_unit'), not by a person, so it has no " +
         "owner_id column; to offer it, set ownership to 'user' or omit it";

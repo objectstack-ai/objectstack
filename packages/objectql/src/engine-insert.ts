@@ -84,6 +84,7 @@ import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
 import { dispatchInsertHooks, runsInStretches } from './batch-hooks.js';
+import { NEWLY_INSERTED } from './summary-unmoved-parent.js';
 import { tellBatchRefusal } from './insert-rows-together.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
@@ -1929,7 +1930,7 @@ export class InsertFacet {
           : resultRows;
 
         // Roll-up: recompute parent summary fields that aggregate this object.
-        const summaryFailures = await this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], null, opCtx.context);
+        const summaryFailures = await this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], NEWLY_INSERTED, opCtx.context);
 
         // Publish one data.record.created DataEvent per written record (#4626).
         // A batch insert is N record events, not one event about N records —

@@ -156,6 +156,7 @@
     "ShareRecipientType": "src/security/sharing.zod.ts#ShareRecipientType (type)",
     "SharingLevel": "src/security/sharing.zod.ts#SharingLevel (type)",
     "SharingRule": "src/security/sharing.zod.ts#SharingRule (type)",
+    "SharingRuleExpandAs": "src/security/sharing.zod.ts#SharingRuleExpandAs (type)",
     "SharingRuleParsed": "src/security/sharing.zod.ts#SharingRuleParsed (type)",
     "SharingRuleSchema": "src/security/sharing.zod.ts#SharingRuleSchema (const)",
     "SharingRuleType": "src/security/sharing.zod.ts#SharingRuleType (type)",

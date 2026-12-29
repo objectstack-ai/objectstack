@@ -50,7 +50,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           restore: "復元",
           identity_linked: "ID 連携",
           identity_unlinked: "ID 連携解除",
-          purge: "ごみ箱から完全削除"
+          purge: "ごみ箱から完全削除",
+          download: "ダウンロード"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "レコード",
         help: "影響を受けたレコードの ID"
+      },
+      file_name: {
+        label: "ファイル",
+        help: "ダウンロードされたファイルの名前"
       },
       old_value: {
         label: "変更前の値",
@@ -114,6 +119,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "レコードの閲覧記録はありません",
           message: "レコード閲覧の監査はオブジェクトごとのオプトインです。監査プラグインの readAudit.objects にオブジェクトを追加すると、そのレコードが開かれた際にここに表示されます。"
+        }
+      },
+      downloads: {
+        label: "ダウンロード履歴",
+        emptyState: {
+          title: "ダウンロードはまだありません",
+          message: "誰かがファイルをダウンロードするたびに、ここに行が追加されます。ファイルを開いて表示するだけでは追加されません。"
         }
       },
       config_changes: {

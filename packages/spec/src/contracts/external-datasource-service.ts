@@ -43,7 +43,10 @@ export interface RemoteTable {
 export interface GenerateDraftOpts {
   /** Restrict to a single remote schema. */
   remoteSchema?: string;
-  /** Remote column → local field name overrides. */
+  /**
+   * Remote column → local field name overrides. Over a database, a key of one
+   * column is given the field `id` unless it is named here.
+   */
   rename?: Record<string, string>;
   /** Override primary-key detection. */
   primaryKey?: string[];
@@ -95,7 +98,10 @@ export interface ObjectDraft {
   lowest?: Record<string, number>;
   /**
    * Columns whose mapping is lossy or unknown, or whose digits a field cannot
-   * declare, surfaced for human review.
+   * declare, surfaced for human review. So is the key of a table that has none
+   * named `id`: the entry says that its column is saved as the field `id`, or
+   * why none is and what to do. An entry about the table as a whole has the
+   * table's name as `column` and `'table'` as `remoteType`.
    */
   review: Array<{ column: string; remoteType: string; note: string }>;
 }

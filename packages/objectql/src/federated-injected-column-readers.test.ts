@@ -586,6 +586,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand; asked only where `carriesOwningCompany` answers, so never for a federated object',
+  },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a preview row in hand; the row is never stored',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
@@ -659,6 +667,10 @@ const READERS: Record<string, Row> = {
     disposition: 'skips',
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
+  'held-unique-indexes.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: "names the column in a statement over the database's own catalog, about tables this boot's schema sync alters; a federated object is never in that sync, and no row is read",
   },
   'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',

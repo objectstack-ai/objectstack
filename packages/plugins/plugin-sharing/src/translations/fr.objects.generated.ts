@@ -161,7 +161,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "Portée de l’unité commerciale",
-        help: "Pour une règle qui partage chaque enregistrement avec l’unité commerciale indiquée dans l’un de ses champs : si les unités subordonnées sont incluses. Pas encore disponible."
+        help: "Pour une règle qui partage chaque enregistrement avec l’unité commerciale indiquée dans l’un de ses champs : si les unités subordonnées sont incluses."
       },
       access_level: {
         label: "Niveau d’accès",

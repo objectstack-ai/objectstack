@@ -21,9 +21,10 @@
  *   path of the field; a `sum` over a number field is admitted.
  * - The draft still SAVES (#4463 D1), and its read reports the publish's
  *   verdict.
- * - A roll-up whose child object does not exist yet is ADMITTED, by an active
- *   save and by a publish: an unmanaged install saves the parent before its
- *   child (the card's `qsf_nope` half, left open — see the rule's docblock).
+ * - [#46730] A roll-up whose child object does not exist (the card's `qsf_nope`
+ *   half) is refused by an active save and by a publish, and admitted where the
+ *   child is a draft of the same package publish or the door names it as one it
+ *   writes next: an unmanaged install saves the parent before its child.
  *
  * Harness: the package-aware stub engine of `protocol.draft-publish-verdict.test.ts`
  * (kept local, the established shape). Nothing on the save, read or publish
@@ -295,7 +296,7 @@ describe('a roll-up over a field the engine does not aggregate is refused at the
     });
 });
 
-describe('a roll-up from a child object that does not exist yet is admitted (#28661)', () => {
+describe('a roll-up from a child object that does not exist (#28661, #46730)', () => {
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -304,17 +305,24 @@ describe('a roll-up from a child object that does not exist yet is admitted (#28
 
     const nope = () => parentWith({ object: 'qsf_nope', function: 'sum', field: 'amount' });
 
-    it('the active save admits it — an unmanaged install writes the parent before its child', async () => {
+    it('the active save refuses it, and admits it where the door writes that child next — an unmanaged install writes the parent before its child', async () => {
         const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
-        await expect(saveActive(protocol, nope())).resolves.toMatchObject({ success: true });
+        await expect(saveActive(protocol, nope())).rejects.toMatchObject({
+            code: 'INVALID_METADATA', status: 422,
+            issues: [expect.objectContaining({ rule: 'object-reference-unknown', path: 'objects.qsf_parent.fields.probe_sf.summaryOperations.object' })],
+        });
+        await expect(protocol.saveMetaItem({
+            type: 'object', name: 'qsf_parent', item: nope(), packageId: PKG, plannedObjectNames: ['qsf_nope'],
+        } as any)).resolves.toMatchObject({ success: true });
     });
 
-    it('the draft reads valid:true and the package publish admits it', async () => {
+    it('the draft saves and its read says so, and the package publish refuses it', async () => {
         const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
         await expect(saveDraft(protocol, nope())).resolves.toMatchObject({ success: true, state: 'draft' });
-        expect((await draftDiagnostics(protocol, 'qsf_parent')).valid).toBe(true);
+        expect((await draftDiagnostics(protocol, 'qsf_parent')).valid).toBe(false);
         const batch: any = await protocol.publishPackageDrafts({ packageId: PKG });
-        expect(batch, JSON.stringify(batch.failed)).toMatchObject({ outcome: 'published', publishedCount: 1, failedCount: 0 });
+        expect(batch).toMatchObject({ success: false, publishedCount: 0 });
+        expect(JSON.stringify(batch.failed)).toContain('object-reference-unknown');
     });
 
     it('a child that is a draft of the same package publish is judged with it — the natural authoring order', async () => {

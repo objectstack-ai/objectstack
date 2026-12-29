@@ -555,7 +555,7 @@ describe('beside any recipient but a position the option is refused', () => {
     await expect(define({ recipientType, recipientId, withinRecordCompany: true })).rejects.toThrow(/^VALIDATION_FAILED: /);
     expect(await stored('made')).toBeUndefined();
 
-    modules.bindRuleReferenceGuard(server!.ql as never, { organizationScopeRequired: () => true });
+    modules.bindRuleReferenceGuard(server!.ql as never, { organizationScopeRequired: () => true }, server!.rules);
     const refused = await server!.ql.insert('sys_sharing_rule', {
       id: 'srule_made', name: 'made', label: 'Made', object_name: DEAL, criteria_json: '{"stage":"open"}', organization_id: ORG,
       recipient_type: recipientType, recipient_id: recipientId, within_record_company: true, access_level: 'read', active: true,
@@ -566,7 +566,7 @@ describe('beside any recipient but a position the option is refused', () => {
 
   it('a stored rule cannot be turned to it, and one turned to another recipient loses the option', async () => {
     await world();
-    modules.bindRuleReferenceGuard(server!.ql as never, { organizationScopeRequired: () => true });
+    modules.bindRuleReferenceGuard(server!.ql as never, { organizationScopeRequired: () => true }, server!.rules);
     const change = (row: Record<string, unknown>) => server!.ql.update('sys_sharing_rule', { id: STORED, ...row }, { context: ADMIN } as never);
     await expect(change({ recipient_type: 'business_unit', recipient_id: 'co_a', within_record_company: true }))
       .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });

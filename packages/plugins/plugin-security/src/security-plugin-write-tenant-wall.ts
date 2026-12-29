@@ -71,6 +71,7 @@
  * Nothing re-exports this module, so the published surface does not move.
  */
 
+import { noActiveOrganizationMessage } from '@objectstack/types';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isTenantWallDenial } from './security-plugin.js';
 import type { PermissionSet, TenancyPosture } from '@objectstack/spec/security';
@@ -290,9 +291,7 @@ export async function composeWriteTenantWall(
         `[Security] Layer 0 tenant wall REFUSED ${operation} '${object}' — ` +
         `${principal} has no active organization to place the record in (ADR-0123 D2, fail-closed)`,
       error: new PermissionDeniedError(
-        `[Security] Access denied: '${object}' is scoped to an organization, and ` +
-          `${principal} has no active organization — so this ${operation} has no ` +
-          `organization to place the record in. Join or select an active organization and retry.`,
+        noActiveOrganizationMessage(object, operation, principal),
         { operation, object, positions, permissionSets: explicitPermissionSets },
         developerMessage,
       ),

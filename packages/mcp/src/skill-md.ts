@@ -217,7 +217,8 @@ const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })**
   lookup only when its target is already imported, so import targets first; the
   result's \`review\` names lossy columns, left-out navigations, columns whose
   digits a field cannot declare, and the digits an import over an existing
-  object narrows. Where the
+  object narrows. The table's key column is saved as the field \`id\`; the
+  \`review\` says so, or why no column could be and what to do. Where the
   deployment keeps its organizations apart, state \`organizationScope\`:
   \`"shared"\` when every organization reads the same rows, or \`{ column }\`,
   the remote column that holds each row's organization id. Ask which one is
