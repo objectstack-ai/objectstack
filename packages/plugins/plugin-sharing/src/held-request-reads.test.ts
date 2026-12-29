@@ -11,12 +11,13 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { moveRecordsToCompany, withRequestGrantRows, type MoveCompanyEngine } from '@objectstack/core';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectKernel, moveRecordsToCompany, withRequestGrantRows, type MoveCompanyEngine, type PluginContext } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { SysBusinessUnit, SysOrganization } from '@objectstack/platform-objects/identity';
-import { heldReads } from './held-request-reads.js';
+import { heldReads, watchHeldReads } from './held-request-reads.js';
+import { SharingServicePlugin } from './sharing-plugin.js';
 
 const SYS = { context: { isSystem: true } } as const;
 const CALLER = { userId: 'ann', tenantId: 'org', positions: [], permissions: [], isSystem: true } as never;
@@ -44,6 +45,7 @@ beforeAll(async () => {
     ],
   } as never);
   await ql.syncSchemas();
+  watchHeldReads(ql as never);
   await ql.insert('sys_organization', { id: 'org', name: 'Org', slug: 'org' }, SYS as never);
   await ql.insert('sys_business_unit', ['east', 'south'].map((id) => ({ id, name: id, kind: 'company', active: true, organization_id: 'org' })), SYS as never);
   const find = ql.find.bind(ql);
@@ -61,9 +63,6 @@ beforeEach(async () => {
   await ql.insert(DEAL, { id: 'd1', name: 'Deal', owner_id: 'ann', organization_id: 'org', owning_company_id: 'east' }, SYS as never);
   await ql.insert(DETAIL, { id: 'x1', name: 'Detail', deal: 'd1', organization_id: 'org', owning_company_id: 'east' }, SYS as never);
   await ql.insert('hr_other', { id: 'o1', name: 'Other', organization_id: 'org' }, SYS as never);
-  // The first question sets the write watch: a request older than it holds nothing.
-  await withRequestGrantRows(() => ask());
-  reads = [];
 });
 
 const ask = async (fields: string[] = OWNER, object = DEAL, id = 'd1', kind: 'writeVerdict' | 'membership' = 'writeVerdict') =>
@@ -224,5 +223,49 @@ describe('[#46525] the rows of a write verdict in one request', () => {
       await ask();
       expect(reads).toHaveLength(3);
     });
+  });
+});
+
+describe('[#46525] the watch on writes', () => {
+  it.each(['membership', 'writeVerdict'] as const)('is in place before the first request (%s rows)', async (kind) => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+    await kernel.use({
+      name: 'test.driver.sqlite', type: 'standard', version: '1.0.0',
+      async init(ctx: PluginContext) {
+        ctx.registerService('driver.default', new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }));
+      },
+    });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    try {
+      const engine = kernel.getService<ObjectQL>('objectql');
+      await engine.insert('sys_queue', { id: 'q1', name: 'q_one', label: 'Before', organization_id: 'org' }, SYS as never);
+      let started!: () => void;
+      const writing = new Promise<void>((resolve) => { started = resolve; });
+      let release!: () => void;
+      const mayWrite = new Promise<void>((resolve) => { release = resolve; });
+      engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+        if (ctx.operation === 'update' && ctx.object === 'sys_queue') { started(); await mayWrite; }
+        return next();
+      });
+      const write = engine.update('sys_queue', { label: 'After' }, { where: { id: 'q1' }, ...SYS } as never);
+      await writing;
+      const label = async () => (await heldReads(engine as never as { find(object: string, query?: any): Promise<any[]> }, kind)
+        .find('sys_queue', { where: { id: 'q1' }, fields: ['id', 'label'], ...SYS }))[0].label;
+      // The first question of all is asked by an earlier request, with the write under way.
+      expect(await withRequestGrantRows(label)).toBe('Before');
+      await withRequestGrantRows(async () => {
+        expect(await label()).toBe('Before');
+        release();
+        await write;
+        expect(await label()).toBe('After');
+        const find = vi.spyOn(engine, 'find');
+        expect(await label()).toBe('After');
+        expect(find, 'and held from there on').not.toHaveBeenCalled();
+      });
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });

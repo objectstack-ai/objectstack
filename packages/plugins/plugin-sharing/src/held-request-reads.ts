@@ -99,12 +99,13 @@ class Watch {
  *   (`engine.execute`), this request's own included. Such a write is seen by
  *   the next request, or by this one after that time.
  *
- * A read that fails is not held. The write watch is registered by the first
- * question, so a request that arrived before it holds nothing: a write already
- * in flight then would have passed it by.
+ * A read that fails is not held. The watch on writes is in place before the
+ * first request: the plugin sets it while it starts ({@link watchHeldReads}).
+ * ⛔ A question never sets it: over an engine without one nothing is held, and
+ * neither is anything for a request that arrived before it.
  */
 class HeldRequestReads {
-  private static readonly watched = new WeakMap<object, HeldRequestReads | null>();
+  private static readonly watched = new WeakMap<object, HeldRequestReads>();
 
   /** Writes to {@link MEMBERSHIP_READ_FROM}. */
   private readonly membership = new Watch();
@@ -121,11 +122,9 @@ class HeldRequestReads {
   private constructor(private readonly engine: ReadingEngine & WatchedEngine) {}
 
   static over<E extends ReadingEngine>(engine: E, kind: HeldReadsKind): E {
-    let reads = this.watched.get(engine);
-    if (reads === undefined) this.watched.set(engine, reads = this.watch(engine as E & WatchedEngine));
+    const held = this.watched.get(engine);
     const request = currentInboundRequest();
-    if (!reads || !request || request.arrivedAt < reads.since) return engine;
-    const held = reads;
+    if (!held || !request || request.arrivedAt < held.since) return engine;
     return new Proxy(engine, {
       get(target, property) {
         if (property === 'find') return (object: string, query?: unknown) => held.find(kind, request, object, query);
@@ -135,8 +134,9 @@ class HeldRequestReads {
     });
   }
 
-  private static watch(engine: ReadingEngine & WatchedEngine): HeldRequestReads | null {
-    if (typeof engine.registerMiddleware !== 'function' || typeof engine.writeEpoch?.subscribe !== 'function') return null;
+  static watch(engine: ReadingEngine & WatchedEngine): void {
+    if (this.watched.has(engine)) return;
+    if (typeof engine.registerMiddleware !== 'function' || typeof engine.writeEpoch?.subscribe !== 'function') return;
     const reads = new HeldRequestReads(engine);
     // ⛔ For every object, never with `{ object }`: a registration keyed to an
     // object declares a gate on it (`hasObjectMiddleware`).
@@ -164,7 +164,7 @@ class HeldRequestReads {
       }
     });
     engine.writeEpoch.subscribe((_epoch, reason) => { if (reason !== 'write') reads.bumps += 1; });
-    return reads;
+    this.watched.set(engine, reads);
   }
 
   private writesOf(object: string): Watch {
@@ -205,6 +205,15 @@ class HeldRequestReads {
     }
     return rows;
   }
+}
+
+/**
+ * Watch the writes of `engine`, so that {@link heldReads} may hold rows of it.
+ * Called while the plugin starts, before the first request. Again on the same
+ * engine, and on one without the seams, it does nothing.
+ */
+export function watchHeldReads(engine: ReadingEngine): void {
+  HeldRequestReads.watch(engine as ReadingEngine & WatchedEngine);
 }
 
 /** `engine`, its `find` answered from what this inbound request holds as `kind`; `engine` itself where nothing may be held. */

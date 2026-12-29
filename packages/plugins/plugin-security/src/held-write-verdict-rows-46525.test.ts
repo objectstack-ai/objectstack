@@ -18,7 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { withRequestGrantRows } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SharingService, SysRecordShare, buildSharingMiddleware } from '@objectstack/plugin-sharing';
+import { SharingService, SharingServicePlugin, SysRecordShare, buildSharingMiddleware } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
@@ -96,6 +96,8 @@ beforeAll(async () => {
       return services[name];
     },
   };
+  // As it starts, the sharing plugin sets the watch on writes.
+  await new SharingServicePlugin().init(ctx as never);
   const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
   await plugin.init(ctx as never);
   await plugin.start(ctx as never);
@@ -117,9 +119,6 @@ beforeEach(async () => {
   onLine = undefined;
   account = `acc_${++seq}`;
   await engine.insert(ACCOUNT, [{ id: account, name: account, owner_id: ANN, created_by: BOB }], SYS);
-  // The first question sets the write watch: a request older than it holds nothing.
-  await request(() => save(ANN, 'first'));
-  asked.length = 0;
 });
 afterEach(() => { vi.restoreAllMocks(); });
 

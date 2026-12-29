@@ -18,6 +18,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysBusinessUnitMember, SysOrganization } from '@objectstack/platform-objects/identity';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
 import { CallerUnits, type UnitsInOrganization } from './caller-units.js';
+import { watchHeldReads } from './held-request-reads.js';
 import type { SharingEngine } from './sharing-service.js';
 import { bootDatedUnits } from './__tests__/unit-membership-dates.testkit.js';
 
@@ -206,9 +207,7 @@ describe('[#46525] inside one inbound request the rows are read once', () => {
   beforeEach(async () => {
     await member('ann', 'a_low', A);
     ({ engine, reads } = watched());
-    // The first question sets the write watch: a request older than it holds nothing.
-    await withRequestGrantRows(() => ask(engine));
-    reads.length = 0;
+    watchHeldReads(engine as never);
   });
 
   it('for one person, however many operations ask; outside a request each operation reads', async () => {
