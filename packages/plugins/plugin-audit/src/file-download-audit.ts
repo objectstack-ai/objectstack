@@ -10,7 +10,7 @@
  * `@objectstack/service-storage`, through the `audit` service slot, each time
  * it handed a caller the link to a file and the request was a download: the
  * download doors (`GET /storage/files/:fileId/url` and `/storage/files/:fileId`),
- * the preview doors when an API key asks, and the read of a record's file an
+ * the watermarked copy's (`/storage/files/:fileId/watermarked`), the preview doors when an API key asks, and the read of a record's file an
  * AI tool makes (`readRecordFileAs`). Which request is a download and which
  * only shows the file is decided there (`file-download-record.ts`), and so is
  * the record the file belongs to. This writer owns the row, as the other
@@ -31,8 +31,9 @@
  *    fallback;
  *  - `metadata`: `file_id`, `mime_type`, `size`, the `field` that holds the
  *    file when a field does, `record_count` when more than one record holds
- *    it, `via`, `rendition: 'pdf'` for the PDF copy of an Office file, and the
- *    performer and impersonation keys every writer shares.
+ *    it, `via`, `rendition` when the person took a copy made from the file
+ *    (`'pdf'` the PDF copy of an Office file, `'watermarked'` the copy that
+ *    names them), and the performer and impersonation keys every writer shares.
  *
  * ⛔ Never the link, the storage key or any byte of the file.
  */
@@ -79,8 +80,8 @@ export interface FileDownloadAuditEvent {
   /** How many records hold the file, when more than one does. */
   recordCount?: number;
   via: FileDownloadVia;
-  /** The link is of the PDF copy of an Office file, not of the file itself. */
-  rendition?: 'pdf';
+  /** What was handed over, when not the file itself: the PDF copy of an Office file, or a watermarked copy. */
+  rendition?: 'pdf' | 'watermarked';
 }
 
 /** What {@link createFileDownloadAuditWriter} adds to the `audit` slot. */

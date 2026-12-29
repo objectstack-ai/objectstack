@@ -142,6 +142,9 @@ export const DEFAULT_CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
     'x-objectstack-dropped-fields',
     'ETag',
     'idempotent-replayed',
+    // A watermarked copy (objectstack#46319): its file name, and what it leaves out.
+    'Content-Disposition',
+    'x-objectstack-incomplete-copy',
 ]);
 
 /**

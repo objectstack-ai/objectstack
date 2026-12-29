@@ -85,11 +85,26 @@ import { uploadLinkCopy, uploadLinkRefusalText, type UploadLinkCopy } from './up
 import { describeConverterUrl, resolvePreviewConverter, type StoragePreviewOptions } from './preview-converter.js';
 import { createPreviewDoor, previewRefusal, type PreviewGenerating, type PreviewRefusal, type PreviewTruncation } from './preview-door.js';
 import { previewRefusalText } from './preview-copy.js';
+// [#46319] The watermarked copy's door: what it marks, what it refuses, and its words.
+import {
+  incompleteCopyHeader,
+  INCOMPLETE_COPY_HEADER,
+  markedFormOf,
+  refusalOfPreview,
+  watermarkedCopyName,
+  watermarkedCopyRefusal,
+  type WatermarkedCopyRefusal,
+  type WatermarkedCopySource,
+} from './watermarked-copy.js';
 // Which served link is a download, and the ledger row it leaves.
 import { declaredPurpose, DOWNLOAD_PURPOSES, type DownloadPurpose, type ServedFileRecorder } from './file-download-record.js';
 
-/** Who the preview caller gate admitted: a signed-in session (or open mode), or a request carrying only an API key. */
-type PreviewCaller = 'session' | 'key';
+/**
+ * Who a door admitted before the download gate: a signed-in session (or open
+ * mode), a request carrying only an API key, or ([#46319]) the signed-in person
+ * a watermarked copy names, whom the gate must therefore resolve every time.
+ */
+type PreviewCaller = 'session' | 'key' | 'person';
 // [#22283] The `storage` settings namespace's Limits group — read and resolved
 // in ONE module, called per request by the doors below.
 // [#23306] The size refusal itself lives there too, beside the limit it
@@ -764,6 +779,7 @@ export function registerStorageFamily(
   getUploadLinkDoor?: () => UploadLinkDoor | undefined,
   uploadLinkWorkspaceLocale?: UploadLinkWorkspaceLocale,
   recordServedFile?: ServedFileRecorder,
+  watermarkedCopySource?: WatermarkedCopySource,
 ): void {
   const basePath = opts.basePath ?? '/api/v1/storage';
   const downloadTtl = opts.downloadTtl ?? DEFAULT_DOWNLOAD_TTL;
@@ -914,7 +930,8 @@ export function registerStorageFamily(
   // is a signed-in caller (or open mode), so the session gate is not read
   // twice; `'key'` is a request that carries only an API key, which the
   // `public_read` shortcut must not admit unjudged — that shortcut is ADR-0138
-  // D2's anonymous download door, and the preview is no door.
+  // D2's anonymous download door, and the preview is no door. `'person'` is the
+  // watermarked copy's caller, signed in; the shortcut would leave them unnamed.
   const authorizeDownload = async (
     file: FileRecord,
     req: IHttpRequest,
@@ -922,7 +939,7 @@ export function registerStorageFamily(
     previewCaller?: PreviewCaller,
   ): Promise<FileAdmission | false> => {
     const admitted = (ttl: number, viewOnly = false): FileAdmission => ({ ttl, viewOnly });
-    if (file.acl === 'public_read' && previewCaller !== 'key') return admitted(currentLimits().presignedTtl);
+    if (file.acl === 'public_read' && previewCaller !== 'key' && previewCaller !== 'person') return admitted(currentLimits().presignedTtl);
     const fieldOwned = !!file.ref_object && file.ref_id != null && file.ref_id !== '';
     const gated = file.scope === 'attachments' || fieldOwned;
     // [#22431] The unclaimed class asks for a signed-in caller first, with the
@@ -930,7 +947,7 @@ export function registerStorageFamily(
     // is judged by the download authorizer below: it is served only within its
     // organization (see `StorageRoutesOptions.authorizeFileRead`). It keeps the
     // presigned TTL it was always minted with.
-    if (!gated && previewCaller !== 'session' && !(await requireDownloadSession(req, res))) return false;
+    if (!gated && previewCaller !== 'session' && previewCaller !== 'person' && !(await requireDownloadSession(req, res))) return false;
     if (!opts.authorizeFileRead) {
       return admitted(currentLimits().presignedTtl);
     }
@@ -2267,6 +2284,104 @@ export function registerStorageFamily(
         return;
       }
       res.status(302).header('Location', preview.url).send('');
+    } catch (err: any) {
+      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // GET /storage/files/:fileId/watermarked
+  //
+  // objectstack#46319 — a copy of the file that names the person who downloads
+  // it and the time, marked now and kept nowhere. Whoever may read the file may
+  // have it, so a person who may only view the file is served here too. The
+  // mark has to name somebody: a signed-in session is asked for first, and an
+  // API key gets none.
+  //
+  // It answers the bytes, never a link that would work for someone else, and
+  // `no-store`. A PDF or a picture is marked itself; an Office file through the
+  // PDF copy the online preview shows, so while that is being made the answer
+  // is `202 { status: 'generating', … }`, as at `/preview/url`. A copy that
+  // leaves something out says so in its name and in `INCOMPLETE_COPY_HEADER`.
+  //
+  // ⛔ No arm of this door answers the original. A file that cannot be marked is
+  // refused with the reason.
+  // ---------------------------------------------------------------------------
+  mountFamilyRoute('get', `${basePath}/files/:fileId/watermarked`, async (req: IHttpRequest, res: IHttpResponse) => {
+    try {
+      const locale = preferredLocaleFromHeader(headerValue(req.headers?.['accept-language']));
+      const refuse = (refusal: WatermarkedCopyRefusal): void => {
+        if (refusal.retryAfterSeconds !== undefined) res.header('Retry-After', String(refusal.retryAfterSeconds));
+        sendError(res, refusal.status, refusal.code, refusal.message, { userMessage: refusal.userMessage(locale) });
+      };
+      // No resolver wired fails closed: there would be nobody to name.
+      if (!opts.resolveSession || extractApiKey(req.headers ?? {}) || !(await isSignedInSession(req))) {
+        sendError(res, 401, 'AUTH_REQUIRED', 'A watermarked copy names the person who downloads it, so it takes a signed-in session');
+        return;
+      }
+      const query = Object.keys(req.query ?? {});
+      if (query.length > 0) {
+        sendError(
+          res,
+          400,
+          'VALIDATION_ERROR',
+          `The watermarked copy takes no query parameter, and this request carries ${query.map((q) => `'${q}'`).join(', ')}.`,
+        );
+        return;
+      }
+      const file = await store.getFile(req.params.fileId);
+      if (!file || !(await isServableForDownload(file))) {
+        sendError(res, 404, 'FILE_NOT_FOUND', 'File not found or not downloadable');
+        return;
+      }
+      if ((await authorizeDownload(file, req, res, 'person')) === false) return;
+      const make = await watermarkedCopySource?.(req, file);
+      if (!make) return refuse(watermarkedCopyRefusal('WATERMARKED_COPY_NOT_OFFERED'));
+
+      const form = markedFormOf(file);
+      if (form === 'none') return refuse(watermarkedCopyRefusal('WATERMARKED_COPY_TYPE_UNSUPPORTED'));
+      let key = file.key;
+      let sizeBytes: number | undefined = Number(file.size);
+      let truncation: PreviewTruncation | undefined;
+      if (form === 'preview') {
+        const copy = await previewDoor.prepare(file);
+        if (!copy.ok) return refuse(refusalOfPreview(copy.code));
+        if (copy.status === 'generating') {
+          const { status, retryAfterSeconds, giveUpAfterSeconds } = copy;
+          sendOk(res, { status, retryAfterSeconds, giveUpAfterSeconds }, 202);
+          return;
+        }
+        ({ key, truncation } = copy);
+        sizeBytes = undefined; // the source's, not the PDF copy's
+      }
+
+      const copy = await make({
+        ...(sizeBytes !== undefined && Number.isFinite(sizeBytes) ? { sizeBytes } : {}),
+        read: () => storage.download(key),
+      });
+      if (!copy.ok) {
+        return refuse(watermarkedCopyRefusal(copy.reason, copy));
+      }
+      const maxPages = previewConverter.state === 'configured' ? previewConverter.resolved.maxPages : undefined;
+      const incomplete =
+        form === 'preview'
+          ? incompleteCopyHeader({ truncation, maxPages, pageCount: copy.pageCount })
+          : undefined;
+      for (const [name, value] of Object.entries(
+        servedBytesHeaders({
+          contentType: copy.contentType,
+          filename: watermarkedCopyName(file.name, copy.contentType, { locale, incomplete: incomplete !== undefined }),
+          disposition: 'attachment',
+          bytes: copy.bytes,
+        }),
+      )) {
+        res.header(name, value);
+      }
+      if (incomplete) res.header(INCOMPLETE_COPY_HEADER, incomplete);
+      res.header('cache-control', 'private, no-store');
+      res.header('content-length', String(copy.bytes.byteLength));
+      res.send(Buffer.from(copy.bytes.buffer, copy.bytes.byteOffset, copy.bytes.byteLength));
+      await recordServedFile?.(req, file, { door: 'watermarked', rendition: 'watermarked' });
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }

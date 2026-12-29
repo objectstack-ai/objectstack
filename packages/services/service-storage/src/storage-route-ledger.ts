@@ -120,6 +120,10 @@ export const STORAGE_ROUTE_LEDGER: readonly StorageRouteLedgerEntry[] = [
   { route: 'GET /api/v1/storage/files/:fileId/preview', family: 'preview', disposition: 'server-only',
     note: 'stable 302 to the same derived-PDF signed URL, or 409 PREVIEW_GENERATING with Retry-After while it is being made — a browser URL a phone opens in a new tab, not an SDK call; the SDK-shaped sibling is /preview/url above' },
 
+  // ── watermarked copy (objectstack#46319) ──────────────────────────────────
+  { route: 'GET /api/v1/storage/files/:fileId/watermarked', family: 'watermarked', disposition: 'server-only',
+    note: 'the bytes of a copy that names the signed-in person who downloads it, marked at that moment and answered no-store; 202 { status: \'generating\', retryAfterSeconds, giveUpAfterSeconds } while the PDF copy of an Office file is being made; else a WATERMARKED_COPY_* refusal carrying a userMessage. The Console\'s download button follows it; an API key, which is what an SDK caller mostly holds, is refused 401, so there is no SDK method' },
+
   // ── single-use upload link (#30892) ───────────────────────────────────────
   { route: 'GET /api/v1/storage/upload-links/:token', family: 'upload-link', disposition: 'server-only',
     note: 'the page an upload link opens: a file picker that PUTs to the same address. Minted for a signed-in user by createUploadLinkAs (the MCP create_upload_link tool) and usable only by that user, signed in: no session answers 401 AUTH_REQUIRED (JSON), and a used, expired or unknown token, or another user\'s link, answers one 404 page. A usable one names no record, field or user. Written in the request\'s language (Accept-Language, else the workspace default, else English). HTML, not the JSON envelope: a browser page, never an SDK call.' },

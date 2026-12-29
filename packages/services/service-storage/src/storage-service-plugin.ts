@@ -77,6 +77,7 @@ import { StorageMetadataStore, releasingRecordOf } from './metadata-store.js';
 import type { FileRecord } from './metadata-store.js';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { registerStorageFamily, DEFAULT_DOWNLOAD_TTL } from './storage-routes.js';
+import type { WatermarkedCopySource } from './watermarked-copy.js';
 import { isDownload, type DownloadVia, type FileDownloadAuditSurface, type ServedFileRecorder } from './file-download-record.js';
 import type {
   FileReadVerdict,
@@ -1481,6 +1482,8 @@ export function composeStorageRoutes(
     // [#32712] The workspace default those doors' page falls back to.
     buildUploadLinkWorkspaceLocale(registry, engine),
     buildServedFileRecorder(registry, engine, (req) => callers.get(req), resolveSession),
+    // [#46319] The watermarked copy's door.
+    buildWatermarkedCopySource(registry, (req) => callers.get(req), composition.logger),
   );
 
   return {
@@ -2293,7 +2296,7 @@ async function recordFileDownload(
   engine: IDataEngine | null,
   file: FileRecord,
   caller: ExecutionContext,
-  how: { via: DownloadVia; rendition?: 'pdf' },
+  how: { via: DownloadVia; rendition?: 'pdf' | 'watermarked' },
 ): Promise<void> {
   try {
     const audit = registry.getService<Partial<FileDownloadAuditSurface>>('audit');
@@ -2341,7 +2344,9 @@ function buildServedFileRecorder(
     try {
       const resolved = callerOf(req);
       const byKey = resolved?.byKey === true;
-      if (!byKey && (served.door === 'preview' || !isDownload(served.door, served.purpose, file))) return;
+      if (!byKey && served.door !== 'watermarked') {
+        if (served.door === 'preview' || !isDownload(served.door, served.purpose, file)) return;
+      }
       let caller = resolved?.context;
       if (!caller) {
         const session = await resolveSession?.(req);
@@ -2350,11 +2355,49 @@ function buildServedFileRecorder(
       }
       await recordFileDownload(registry, engine, file, caller, {
         via: byKey ? 'api_key' : 'session',
-        ...(served.door === 'preview' ? { rendition: served.rendition } : {}),
+        ...('rendition' in served ? { rendition: served.rendition } : {}),
       });
     } catch {
       // The answer is already on its way; a caller that cannot be named leaves no row.
     }
+  };
+}
+
+/**
+ * [#46319] Who makes the watermarked copy of `file` for the caller the download
+ * gate resolved, or `undefined` when nobody does: no service offers it, the
+ * organization has not turned it on or the setting cannot be read, or the
+ * caller is not a person signed in, whom the mark could name.
+ */
+function buildWatermarkedCopySource(
+  registry: StorageGateRegistry,
+  callerOf: (req: object) => DownloadCaller | undefined,
+  logger: StorageRoutesComposition['logger'],
+): WatermarkedCopySource {
+  return async (req, file) => {
+    const caller = callerOf(req);
+    if (!caller || caller.byKey || !caller.context.userId) return undefined;
+    const provider = fileDownloadControlOf(registry)?.watermarkedCopy;
+    if (!provider) return undefined;
+    const organizationId = file.organization_id ?? caller.context.tenantId;
+    const query = organizationId ? { organizationId } : {};
+    try {
+      if (!(await provider.isOffered(query))) return undefined;
+    } catch (err) {
+      logger?.warn(
+        `[storage] whether watermarked copies are offered could not be read, so none is: ${(err as Error)?.message ?? err}`,
+      );
+      return undefined;
+    }
+    const { userId, impersonatedBy } = caller.context;
+    return (source) =>
+      provider.make({
+        ...query,
+        userId: String(userId),
+        ...(impersonatedBy ? { impersonatedBy: String(impersonatedBy) } : {}),
+        fileId: String(file.id),
+        ...source,
+      });
   };
 }
 
@@ -2397,6 +2440,15 @@ async function judgeFileAccess(
   return (await mayDownloadReadableFile(registry, engine, file, context)) ? 'allow' : 'view';
 }
 
+/** The kernel's file-download-control service, read per call; `undefined` where none is registered. */
+function fileDownloadControlOf(registry: StorageGateRegistry): IFileDownloadControlService | undefined {
+  try {
+    return registry.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * [#46121] Whether the organization `file` belongs to restricts downloads: the
  * file's own, since a caller may read files of several, else the caller's
@@ -2408,13 +2460,8 @@ async function downloadsAreRestricted(
   file: FileRecord,
   context: ExecutionContext,
 ): Promise<boolean> {
-  let control: IFileDownloadControlService | undefined;
-  try {
-    control = registry.getService<IFileDownloadControlService>(FILE_DOWNLOAD_CONTROL_SERVICE) ?? undefined;
-  } catch {
-    return false; // not registered: this distribution does not offer the restriction
-  }
-  if (!control) return false;
+  const control = fileDownloadControlOf(registry);
+  if (!control) return false; // this distribution does not offer the restriction
   const organizationId = file.organization_id ?? context.tenantId;
   return control.isRestricted(organizationId ? { organizationId } : {});
 }
