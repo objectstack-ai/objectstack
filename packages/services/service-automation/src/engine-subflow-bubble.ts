@@ -19,7 +19,7 @@
 
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger, ResumeSignal } from '@objectstack/spec/contracts';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { WriteReports } from './run-refused-writes.js';
 import { carryChildEndingDelegation, carryResumedChildEnding, withChildEndingContext } from './run-parent-delegation.js';
 import { wasEndedByJudge } from './resume-judges.js';
 import { carriedRefusalOfResult, type CarriedRefusal } from './inner-refusal.js';
@@ -263,10 +263,10 @@ export class SubflowBubbleModule {
          */
         refusal?: ChildRunRefusal,
         /**
-         * #33019 — this child's drop events (the ones its own terminal answer
+         * #33019 — this child's drop events and refused records (those its own terminal answer
          * carries), credited to the parent's awaiting step beside `summary`.
          */
-        droppedFields?: readonly DroppedFieldsEvent[],
+        reports?: WriteReports,
         /**
          * [ADR-0090 D10] The context this child's ending segment ran on: a
          * child ended through a delegation wakes its parent bounded as that
@@ -312,7 +312,7 @@ export class SubflowBubbleModule {
                 ? engineBuilt(itemResultSignal(output, mapNode), run.runId)
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
-            const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
+            const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, reports);
             // The parent was ended as it was asked, by the one that says why.
             if (wasEndedByJudge(parentRes)) return;
             if (!parentRes.success) {

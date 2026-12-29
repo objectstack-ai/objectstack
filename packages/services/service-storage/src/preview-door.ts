@@ -98,6 +98,7 @@ import { deletePreviewCopy } from './file-byte-delete.js';
 import type { FileRecord, StorageMetadataStore } from './metadata-store.js';
 import {
   convertToPdf,
+  PREVIEWABLE_EXTENSIONS,
   previewableTypeOf,
   previewRecipe,
   readConverterVersion,
@@ -134,12 +135,12 @@ export interface PreviewState {
   recipe?: string;
   /** When the outcome was recorded, or the conversion started (ISO 8601). */
   at: string;
-  /** objectstack#42573 — on a `ready` record of an `.xlsx`: the copy converted held only these rows. */
+  /** objectstack#42573 — on a `ready` record of an OOXML workbook (`.xlsx`, `.xlsm`, `.xltx`): the copy converted held only these rows. */
   truncation?: PreviewTruncation;
 }
 
 /**
- * objectstack#42573 — what the derived PDF of an `.xlsx` leaves out: it was
+ * objectstack#42573 — what the derived PDF of an OOXML workbook leaves out: it was
  * converted from a copy holding at most `maxSheetRows` rows of each sheet and
  * `maxWorkbookRows` in all. Present only when some sheet lost rows.
  */
@@ -216,7 +217,7 @@ const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> 
   },
   PREVIEW_TYPE_UNSUPPORTED: {
     status: 415,
-    message: 'This file type is not previewable. Previewable types: docx, xlsx, pptx, doc, xls, ppt.',
+    message: `This file type is not previewable. Previewable types: ${PREVIEWABLE_EXTENSIONS.join(', ')}.`,
   },
   PREVIEW_SOURCE_TOO_LARGE: {
     status: 413,
@@ -521,11 +522,11 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
         outcome = 'refused: source too large';
         return await refuse('PREVIEW_SOURCE_TOO_LARGE', false);
       }
-      // objectstack#42573 — an .xlsx goes to the converter cut to its first rows;
+      // objectstack#42573 — an OOXML workbook (.xlsx, .xlsm, .xltx) goes to the converter cut to its first rows;
       // the original is sent whenever the cut does not apply or does not understand it.
       let toConvert = source;
       let truncation: PreviewTruncation | undefined;
-      if (type.ext === 'xlsx') {
+      if (type.cutRows) {
         const cut = await cutXlsxForPreview(source, { maxSheetRows: c.maxSheetRows, maxWorkbookRows: c.maxWorkbookRows });
         toConvert = cut.bytes;
         if (cut.cut) truncation = { maxSheetRows: c.maxSheetRows, maxWorkbookRows: c.maxWorkbookRows };

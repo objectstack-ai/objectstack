@@ -59,7 +59,7 @@
     "console",
     "bootstrap"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "ObjectStack Team <team@objectstack.ai>",
   "publishConfig": {
     "access": "public"
@@ -69,6 +69,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

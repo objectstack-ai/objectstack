@@ -241,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation, SharingRuleExpandAs } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -6611,7 +6611,8 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Get the PDF preview of an Office file (Word, Excel, PowerPoint,
+     * OpenDocument, RTF or WPS Office).
      * Gated exactly as {@link getDownloadUrl}. The server converts the file in
      * the background and never holds the request, so the answer is one of two:
      *
@@ -8175,6 +8176,10 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'field'`: the field holds a business unit, and the rule reaches this far below it. */
+            expandAs?: SharingRuleExpandAs;
+            /** With `recipientType: 'position'` only: share each record within the company it belongs to. */
+            withinRecordCompany?: boolean;
             accessLevel?: string;
             label?: string;
             description?: string;
@@ -9321,10 +9326,11 @@ export class ObjectStackClient {
      * its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. The
-     * record scope `company`, a default visibility that says own company, and a
-     * row rule or a sharing rule whose condition names the column then go by the
-     * new company; nobody else's access changes.
+     * moved records of one former company with `from` set to it. A move keeps
+     * the owner. The record scope `company`, a default visibility that says own
+     * company, a sharing rule with `withinRecordCompany`, and a row rule or a
+     * sharing rule whose condition names the column then go by the new company.
+     * An approval addressed to a position that starts after the move does too.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');

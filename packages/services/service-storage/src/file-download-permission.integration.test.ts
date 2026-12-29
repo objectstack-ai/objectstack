@@ -226,7 +226,12 @@ describe('#46121 — view a file without the right to download it', () => {
     restrict(async () => true);
   });
 
-  const ask = async (door: '' | '/url' | '/preview' | '/preview/url', fileId: string, headers: Record<string, string> = { 'x-test-user': READER }) => {
+  const ask = async (
+    door: '' | '/url' | '/preview' | '/preview/url',
+    fileId: string,
+    headers: Record<string, string> = { 'x-test-user': READER },
+    query: Record<string, unknown> = {},
+  ) => {
     const out: { status: number; body?: any; location?: string } = { status: 200 };
     const res: any = {
       json(data: any) { out.body = data; return res; },
@@ -235,7 +240,7 @@ describe('#46121 — view a file without the right to download it', () => {
       header(name: string, value: string) { if (name === 'Location') out.location = value; return res; },
     };
     const path = `${FILES}${door}`;
-    await routes.get(`GET:${path}`)!({ params: { fileId }, query: {}, headers, method: 'GET', path } as any, res);
+    await routes.get(`GET:${path}`)!({ params: { fileId }, query, headers, method: 'GET', path } as any, res);
     return { status: out.status, code: out.body?.error?.code as string | undefined, url: out.location ?? out.body?.data?.url };
   };
   const REFUSED = { status: 403, code: 'FILE_DOWNLOAD_NOT_PERMITTED', url: undefined };
@@ -399,6 +404,105 @@ describe('#46121 — view a file without the right to download it', () => {
       expect((await files.readRecordFileAs('contract', 'c1', { field: 'doc' }, admin, { maxBytes: 1 << 20 })).download).not.toBeNull();
       editable = new Set(['contract/c1']);
       expect((await read()).download).toMatchObject({ url: expect.any(String) });
+    });
+  });
+
+  /**
+   * #46318 — the storage side of the ledger's `download` row: which request is a
+   * download, who made it and which record holds the file. The `audit` slot is a
+   * stand-in; the row itself is pinned in plugin-audit's `file-download-audit.test.ts`,
+   * and both halves together in `file-download-audit-row.dogfood.test.ts`.
+   */
+  describe('#46318 — a download is told to the audit log', () => {
+    const recordFileDownload = vi.fn(async (_event: any) => undefined);
+    const told = () => recordFileDownload.mock.calls.map(([event]) => event);
+
+    beforeEach(() => {
+      recordFileDownload.mockReset().mockResolvedValue(undefined);
+      services.set('audit', { recordFileDownload });
+      restrict(async () => false);
+    });
+    afterAll(() => { services.delete('audit'); });
+
+    it('names the caller, the file and the record that holds it', async () => {
+      expect((await ask('/url', F_FIELD, undefined, { purpose: 'download' })).status).toBe(200);
+      expect(told()).toEqual([expect.objectContaining({
+        context: expect.objectContaining({ userId: READER }),
+        file: expect.objectContaining({ id: F_FIELD, name: `${F_FIELD}.pdf`, mimeType: 'application/pdf', size: 2048 }),
+        record: { object: 'contract', id: 'c1', field: 'doc' },
+        via: 'session',
+      })]);
+      // Never the link, the storage key or a byte.
+      expect(JSON.stringify(told()[0].file)).not.toMatch(/files\/|_local|token/);
+    });
+
+    it.each([
+      // door, file, purpose, is a download
+      ['/url', F_FIELD, 'view', false],
+      ['/url', F_FIELD, 'open', false], // a tab shows a PDF
+      ['/url', F_ZIP, 'open', true], // and saves a zip
+      ['/url', F_FIELD, undefined, true], // a link handed out with nothing said
+      ['', F_FIELD, 'download', true],
+      ['', F_FIELD, undefined, false],
+      ['', F_ZIP, undefined, true],
+      ['', F_IMAGE, undefined, false],
+    ] as const)('GET %s of %s with purpose %s: a download is %s', async (door, id, purpose, isDownload) => {
+      expect((await ask(door, id, undefined, purpose ? { purpose } : {})).status).toBeLessThan(400);
+      expect(recordFileDownload).toHaveBeenCalledTimes(isDownload ? 1 : 0);
+    });
+
+    it('refuses a purpose it does not know, before anything is served or recorded', async () => {
+      for (const door of ['/url', ''] as const) {
+        expect(await ask(door, F_FIELD, undefined, { purpose: 'peek' })).toEqual({ status: 400, code: 'VALIDATION_ERROR', url: undefined });
+      }
+      expect(recordFileDownload).not.toHaveBeenCalled();
+    });
+
+    it('records no refused download and no preview', async () => {
+      restrict(async () => true);
+      expect(await ask('/url', F_FIELD)).toEqual(REFUSED);
+      expect((await ask('/preview/url', F_FIELD)).status).toBe(200);
+      expect((await ask('/url', F_FIELD, {})).status).toBe(401);
+      expect(recordFileDownload).not.toHaveBeenCalled();
+    });
+
+    it('names a record the caller reads when several hold the file, and an old version’s record', async () => {
+      await ask('/url', F_TWO_PARENTS);
+      closed = new Set(['contract']);
+      await ask('/url', F_TWO_PARENTS);
+      closed = new Set();
+      await ask('/url', F_OLD_VERSION);
+      expect(told().map((e) => [e.record, e.recordCount])).toEqual([
+        [{ object: 'contract', id: 'c1' }, 2],
+        [{ object: 'quote', id: 'q1' }, 2],
+        [{ object: 'contract', id: 'c1' }, 1],
+      ]);
+    });
+
+    it('names no record for a file none holds, and no one for an anonymous read of a public file', async () => {
+      await ask('/url', F_UNCLAIMED);
+      expect(told()[0].record).toBeUndefined();
+      expect((await ask('/url', F_PUBLIC, {})).status).toBe(200);
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+      await ask('/url', F_PUBLIC);
+      expect(told()[1]).toMatchObject({ context: { userId: READER }, record: { object: 'contract', id: 'c2' } });
+    });
+
+    it('records the link an agent is handed, and not a read without one', async () => {
+      const files = services.get('file-attachments') as any;
+      const read = () => files.readRecordFileAs('contract', 'c1', { field: 'doc' }, { userId: READER, isSystem: false }, { maxBytes: 1 << 20 });
+      await read();
+      expect(told()).toEqual([expect.objectContaining({ via: 'record_file_read', record: { object: 'contract', id: 'c1', field: 'doc' } })]);
+      restrict(async () => true);
+      expect((await read()).download).toBeNull();
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves the download when the ledger throws, and when there is none', async () => {
+      recordFileDownload.mockRejectedValueOnce(new Error('ledger down'));
+      expect((await ask('/url', F_FIELD)).status).toBe(200);
+      services.delete('audit');
+      expect((await ask('/url', F_FIELD)).status).toBe(200);
     });
   });
 });

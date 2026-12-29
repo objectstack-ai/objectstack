@@ -66,5 +66,5 @@ export function useHomePath(): string {
   // hook cannot tell which apps a set hides, so it names `/home`, whose route
   // resolves the same order once the answer is held.
   if (!settled) return HOME_LAUNCHER_PATH;
-  return resolveHomePath(served, lastApp, tabPermissions, landing);
+  return resolveHomePath(served, lastApp, tabPermissions, landing, apps as DeclaredHomeApp[] | undefined);
 }

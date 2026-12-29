@@ -650,7 +650,7 @@ const CBP_OWNER_COLUMN = 'owner_id';
  * asks the REGISTERED schema's field map, which holds the registry's injected
  * columns and the author's own; at author time that is the spec's injection
  * plan (`injectedColumnsFor`: `owner_id` under `ownership: 'user'`, the
- * default, and never under `'business_unit' | 'org' | 'none'`, `managedBy` or
+ * default, and never under `'org' | 'none'`, `managedBy` or
  * a `sys_*` name) plus a field the author declared under that name.
  */
 function carriesCbpOwnerColumn(obj: AnyRec): boolean {

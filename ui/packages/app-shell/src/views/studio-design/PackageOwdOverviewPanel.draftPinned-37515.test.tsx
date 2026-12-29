@@ -24,6 +24,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 import { t } from '../metadata-admin/i18n';
@@ -32,8 +34,10 @@ import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarnes
 
 const PACKAGE = 'com.qa.owd';
 const L = (key: string) => t(key, 'en-US');
-const PUBLIC_READ = L('engine.studio.settings.sharingPublicRead');
-const PUBLIC_READ_WRITE = L('engine.studio.settings.sharingPublicReadWrite');
+const OWNER = L('engine.studio.settings.whoOwner');
+const EVERYONE = L('engine.studio.settings.whoEveryone');
+const PUBLIC_READ = [EVERYONE, OWNER] as const;
+const PUBLIC_READ_WRITE = [EVERYONE, EVERYONE] as const;
 const UNPUBLISHED_DRAFT = L('engine.studio.unpublishedDraft');
 const WAIT = { timeout: 4000 };
 
@@ -237,12 +241,19 @@ function anotherAdminPublishes(server: Server, name: string, sharingModel: strin
   server.publishedVersions.set(name, `pub:theirs${server.seq}`);
 }
 
-async function pick(name: string, option: string): Promise<void> {
+/** Answer a row's two questions, who can see and then who can edit, each only where the answer differs. */
+async function pick(name: string, [see, edit]: readonly [string, string]): Promise<void> {
   await screen.findByTestId(`owd-row-${name}`, undefined, WAIT);
-  fireEvent.keyDown(screen.getByTestId(`owd-internal-${name}`), { key: 'ArrowDown' });
-  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  for (const [dial, option] of [[`owd-internal-${name}`, see], [`owd-edit-${name}`, edit]] as const) {
+    if (screen.getByTestId(dial).textContent === option) continue;
+    fireEvent.keyDown(screen.getByTestId(dial), { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  }
   await screen.findByTestId(`owd-dirty-${name}`);
 }
+
+/** The answers a row shows. */
+const shown = (name: string) => [screen.getByTestId(`owd-internal-${name}`).textContent, screen.getByTestId(`owd-edit-${name}`).textContent];
 
 async function save(saving: { on: boolean }): Promise<void> {
   saving.on = true;
@@ -368,7 +379,7 @@ describe('the OWD overview — a draft that appeared after the load is never pub
     await nextDialog();
     await answer('reload');
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull(), WAIT);
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
     expect(within(screen.getByTestId('owd-row-a_alpha')).getByText(UNPUBLISHED_DRAFT)).toBeInTheDocument();
     expect(server.publishes).toEqual([]);
 

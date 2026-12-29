@@ -51,6 +51,7 @@ export function StudioPicker({
   onPick,
   className,
   testId,
+  describedBy,
 }: {
   id?: string;
   value: string;
@@ -58,6 +59,8 @@ export function StudioPicker({
   onPick: (value: string) => void;
   className: string;
   testId?: string;
+  /** The id of the text that says what the picked option means. */
+  describedBy?: string;
 }): React.ReactElement {
   const at = options.findIndex((o) => o.value === value);
   const outside = at === -1 && value !== '';
@@ -70,7 +73,7 @@ export function StudioPicker({
         if (picked) onPick(picked.value);
       }}
     >
-      <SelectTrigger id={id} data-testid={testId} className={className}>
+      <SelectTrigger id={id} data-testid={testId} aria-describedby={describedBy} className={className}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

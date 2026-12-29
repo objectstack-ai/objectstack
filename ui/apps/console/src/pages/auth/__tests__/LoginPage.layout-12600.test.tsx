@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -68,14 +68,14 @@ describe('AuthLayout — one accent (objectui#12600)', () => {
     expect(source).not.toMatch(/indigo-/);
   });
 
-  it('draws the brand tile and the glow from --primary, and nothing indigo', () => {
+  it('draws the glow from --primary, the mark on no tile, and nothing indigo', () => {
     const { container } = render(
       <AuthLayout>
         <p>form</p>
       </AuthLayout>,
     );
     expect(container.querySelectorAll('[class*="indigo"]')).toHaveLength(0);
-    expect(screen.getByTestId('auth-brand-tile').className).toContain('bg-primary');
+    expect(screen.getByTestId('auth-brand-tile').className).not.toContain('bg-');
     expect(screen.getByTestId('auth-glow').className).toContain('bg-primary/10');
   });
 });

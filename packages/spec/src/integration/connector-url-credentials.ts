@@ -77,7 +77,8 @@ export const CONNECTOR_URL_ROOTS: readonly string[] = Object.freeze(['providerCo
 
 /**
  * The query parameters whose value a connector URL is read as carrying a
- * credential in: the datasource set (`password`, `authToken`) and the names
+ * credential in: the names the datasource write door refuses (`password`,
+ * `authToken`, `password1`, `passwordSha1`) and the names
  * HTTP APIs conventionally take a key, token or signature under. Matched
  * case-insensitively on the decoded name (`credentialQueryParamOf`).
  */

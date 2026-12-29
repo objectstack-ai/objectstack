@@ -687,7 +687,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
-    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not docx, xlsx, pptx, doc, xls or ppt; nothing is sent to the converter
+    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not on the door's list of Office, OpenDocument, RTF and WPS types (`preview-converter.ts`); nothing is sent to the converter
     // [#32734] 409 from `create_upload_link` for a file field of a record a
     // pending approval locks (`record-file-access.ts`, asked of
     // `IApprovalService.getRecordLock` before a link is minted), so no link is
@@ -728,8 +728,8 @@ export const ERROR_CODE_LEDGER = {
     // [#24254] The invitation placement gate's two refusals (ADR-0105 D8), thrown
     // 403 from `beforeCreateInvitation` after the role cap, registered AHEAD of
     // their producer: today both are a bare `FORBIDDEN`, and #24243 stamps these.
-    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, ADR-0090 D12), or, for every issuer, the business unit does not exist, is switched off, or belongs to another organization than the invitation's; no invitation is created; the gate's own verdict, not a failure to reach one
-    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit, with or without positions) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
+    'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE', // [#24254] 403: the delegated-administration gate refused the invitation's placement intent (its business unit, or a position's permission sets, lies outside the issuer's `adminScope`, or positions with no unit come from an issuer who may assign only inside a subtree, ADR-0090 D12), or, for every issuer, the business unit does not exist, is switched off, or belongs to another organization than the invitation's; no invitation is created; the gate's own verdict, not a failure to reach one
+    'INVITE_PLACEMENT_UNSUPPORTED', // [#24254] 403, fail-closed: the invitation carries placement intent (a business unit, positions, or both) and this deployment has no delegated-administration runtime (plugin-security's `invitation-placement` service) to authorize it, so no invitation is created; the same invitation without placement is unaffected
     'INVITE_REQUIRES_EMAIL',
     'INVITE_ROLE_ABOVE_ISSUER',   // [#24082] 403: the requested role grades above the issuer's own (an invitation never confers authority above its issuer)
     'INVALID_REQUEST',
@@ -1495,7 +1495,7 @@ export const ERROR_CODE_LEDGER = {
     // Row codes, never a response status.
     'DOCUMENT_REFUSED',           // another row of the same document is at fault, named in the row's `error`
     'DOCUMENT_ROWS_INVALID',      // the rows of one document do not form one: they disagree, stand apart, have no head, or are too many
-    'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
+    'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written, but for an earlier row the import had written before this one was found to be the same record (its company was known only then, or another key set of the import matched it); 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a
     // double carries), or by any field sent a JSON number past 2^53: rounded,

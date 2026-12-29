@@ -55,6 +55,29 @@ export interface JsonMembershipEmitters {
 }
 
 /**
+ * [#46607] A stored PostgreSQL JSON `column` read as `jsonb`, also where it holds a NUL.
+ *
+ * A `json` column stores its text unread, so it can hold the escape `\u0000`.
+ * `jsonb` cannot, and the plain cast fails the statement (`22P05`): one such row
+ * broke the filter for every reader. Here the escape is read as `\uffff`, a code
+ * point no text uses, so the row still answers by its other values and that one
+ * value matches nothing a person can type. An escaped backslash before `u0000`
+ * (`"\\u0000"`, six plain characters) is not the escape: pairs of backslashes are
+ * set aside as U+0001 first, which JSON text cannot hold raw.
+ *
+ * Only that escape is covered. Half of a surrogate pair (`"cut\ud83d"`), which
+ * `jsonb` refuses too, still fails the statement: replacing it needs a regular
+ * expression over every row, which more than doubled the time of the filter.
+ *
+ * `chr(92)` is the backslash, so the text does not depend on
+ * `standard_conforming_strings`, and it holds no `?` for a query builder to bind.
+ */
+export function postgresStoredJsonbSql(column: string): string {
+  const pair = 'repeat(chr(92), 2)';
+  return `replace(replace(replace(CAST(${column} AS text), ${pair}, chr(1)), chr(92) || 'u0000', chr(92) || 'uffff'), chr(1), ${pair})::jsonb`;
+}
+
+/**
  * [commit e04a0aff2, director ruling 2026-09-12] The JSON scalars a `$contains` comparand
  * denotes when the column it is aimed at holds a JSON array — the comparand
  * half of {@link jsonMembershipPredicate}.
@@ -150,7 +173,8 @@ export function jsonMembershipCandidates(value: unknown): string[] {
  * the stored array?* — so the answer cannot depend on how a dialect stores or
  * renders the array:
  *
- * - **PostgreSQL → `col::jsonb @> '[<candidate>]'::jsonb`.** The ruling's own
+ * - **PostgreSQL → `col::jsonb @> '[<candidate>]'::jsonb`**, the column cast by
+ *   {@link postgresStoredJsonbSql}. The ruling's own
  *   first option. The candidate is wrapped in an ARRAY rather than compared as
  *   a bare scalar, which is what makes the construct array-only for free:
  *   `'"red"'::jsonb @> '["red"]'::jsonb` is FALSE (a scalar contains no array)
@@ -220,7 +244,7 @@ export function jsonMembershipPredicate(
       continue;
     }
     if (dialect === 'postgres') {
-      parts.push(`${emit.column()}::jsonb @> ${emit.value(`[${candidate}]`)}::jsonb`);
+      parts.push(`${postgresStoredJsonbSql(emit.column())} @> ${emit.value(`[${candidate}]`)}::jsonb`);
       continue;
     }
     if (dialect === 'mysql') {

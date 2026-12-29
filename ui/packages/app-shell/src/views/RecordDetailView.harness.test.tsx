@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -1007,6 +1007,12 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
     });
 
     // The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+    it('asks for no download: a download changes nothing on the record (objectstack#46318)', async () => {
+      await diffLine('en-US');
+      const [, query] = DATA_SOURCE.find.mock.calls.find((call: unknown[]) => call[0] === 'sys_audit_log')!;
+      expect(query.$filter).toMatchObject({ record_id: RECORD_ID, object_name: OBJECT_NAME, action: { $ne: 'download' } });
+    });
+
     it('writes a time in the workspace zone, also when the zone arrives after the read (objectstack#43356)', async () => {
       const line = () =>
         Array.from(document.querySelectorAll('[data-field-change]'))

@@ -79,6 +79,16 @@ export type PairInstallCheck =
 export const replacesLiveFields = (type: string): { force?: true } => (type === 'object_extension' ? { force: true } : {});
 
 /**
+ * [#46730] The objects the file writes, stated beside each item in the check
+ * and in the write alike: the items go in one at a time, so a field may point
+ * at an object written after it, and two objects at each other.
+ */
+export const plannedObjectsOf = (items: readonly PairInstallItem[]): { plannedObjectNames?: readonly string[] } => {
+    const names = items.filter(({ type }) => type === 'object').map(({ name }) => name);
+    return names.length > 0 ? { plannedObjectNames: names } : {};
+};
+
+/**
  * Ask the save door about every item, in the order the install writes them,
  * and write none. `refusalText` is the door's own reading of a refusal's
  * sentence, so an item is told here what its save would be told.
@@ -92,12 +102,13 @@ export async function checkPairItems(args: {
 }): Promise<PairInstallCheck> {
     const { protocol, packageId, items, actor, refusalText } = args;
     const refused: RefusedPairItem[] = [];
+    const planned = plannedObjectsOf(items);
     for (const [at, item] of items.entries()) {
         const { type, name, path } = item;
         let error: unknown;
         try {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item: item.item, mode: 'publish', packageId, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
+                type, name, item: item.item, mode: 'publish', packageId, ...planned, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
             }, items.slice(0, at));
             if (verdict.accepted) continue;
             error = verdict.error;

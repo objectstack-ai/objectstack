@@ -561,4 +561,4 @@ When adding new component types:
 
 ## License
 
-MIT - Copyright (c) 2024-present ObjectStack Inc.
+Apache-2.0 - Copyright (c) 2024-present ObjectStack Inc.

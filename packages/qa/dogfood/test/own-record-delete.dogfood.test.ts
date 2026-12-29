@@ -55,7 +55,6 @@ const objects = [
   // No owner to compare with.
   ObjectSchema.create({ name: 'odr_unowned', label: 'Unowned', sharingModel: 'public_read_write', ownership: 'none', fields: { name } }),
   ObjectSchema.create({ name: 'odr_org_owned', label: 'Org owned', sharingModel: 'public_read_write', ownership: 'org', fields: { name } }),
-  ObjectSchema.create({ name: 'odr_unit_owned', label: 'Unit owned', sharingModel: 'public_read_write', ownership: 'business_unit', fields: { name } }),
 ];
 
 /** What the hooks of this app do, switched by the cases below. */
@@ -83,7 +82,7 @@ const EVERYONE = PermissionSetSchema.parse({
     [DOC]: own, odr_open_doc: own, [LINE]: edits, [SUB]: edits,
     odr_home: edits, [TWO]: own, odr_follower: own,
     odr_kept_doc: { allowRead: true, allowDeleteOwn: true }, odr_kept_line: edits,
-    odr_unowned: own, odr_org_owned: own, odr_unit_owned: own,
+    odr_unowned: own, odr_org_owned: own,
   },
   // A row rule of the app's own, on the line: a sealed one stays.
   rowLevelSecurity: [{ name: 'odr_sealed_lines_stay', object: LINE, operation: 'delete', using: "record.name != 'sealed'" }],
@@ -231,7 +230,7 @@ describe('allowDeleteOwn: a member deletes their own record, and restores it', (
     });
 
     it('needs an owner column: an object without one gives nothing', async () => {
-      for (const object of ['odr_unowned', 'odr_org_owned', 'odr_unit_owned']) {
+      for (const object of ['odr_unowned', 'odr_org_owned']) {
         const id = await seed(object, { name: 'No owner', created_by: user.member });
         const refused = await remove('member', object, id);
         expect([refused.status, refused.code], object).toEqual([403, 'PERMISSION_DENIED']);

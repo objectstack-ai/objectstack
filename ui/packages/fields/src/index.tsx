@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -5576,7 +5576,7 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
 export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
 export type { FilePreviewHost } from './widgets/filePreviewHost.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
+export type { FileLinkPurpose, FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';

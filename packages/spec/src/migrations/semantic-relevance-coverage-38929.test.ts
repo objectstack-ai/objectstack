@@ -108,6 +108,14 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     why: 'a static SDUI node of the UI types package and its TypeScript twin, not a stack schema',
   },
   '19:data-table-staged-edit-retired': { class: 'code', why: 'host component props and a renderer schema' },
+  '19:datasource-config-port-range-refused': {
+    class: 'deployment',
+    why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
+  },
+  '19:postgres-datasource-answers-for-its-connection': {
+    class: 'deployment',
+    why: 'its check is run against stored datasources and the variables of the server process, which no stack shows',
+  },
   '19:default-permission-set-second-holder-refused': {
     class: 'deployment',
     why: 'an install or save judged against installed packages and stored grants',
@@ -304,6 +312,14 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check previews the deployment\'s protocol switch over the forms it stores',
   },
+  '19:object-extension-field-target-missing-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the object extensions it stores',
+  },
+  '19:object-field-target-missing-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the objects it stores',
+  },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the webhooks it stores',
@@ -435,6 +451,7 @@ const FIELD = [
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
   'stored-expression-reads-a-left-out-field-as-null',
+  'line-position-field-is-a-number',
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
@@ -496,7 +513,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',
@@ -593,6 +610,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'flow-variable-name-unreadable-refused',
+      'connector-credential-platform-name-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
       'revise-window-way-back-label-refused',
@@ -640,6 +658,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'mappings[] (an import)', stack: { mappings: [{ name: 'm', mode: 'upsert' }] }, entries: ['mapping-upsert-key-unmatchable-refused'] },
   { site: 'analyticsCubes[]', stack: { analyticsCubes: [{ name: 'c' }] }, entries: ['cube-member-key-identifier-required'] },
+  { site: 'webhooks[]', stack: { webhooks: [{ name: 'w' }] }, entries: ['webhook-without-an-object-sends-app-records-only'] },
   { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused', 'dataset-filter-on-formula-field-refused'] },
   { site: 'reports[]', stack: { reports: [{ name: 'r' }] }, entries: ['dataset-filter-on-formula-field-refused'] },
   {

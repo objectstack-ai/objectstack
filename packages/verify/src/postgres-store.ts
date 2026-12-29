@@ -143,6 +143,7 @@ async function onServer(url: string, work: (sql: Sql) => Promise<void>): Promise
     name: 'verify-postgres-store',
     driver: 'postgres',
     config: { url },
+    serverAddress: true, // `BootOptions.databaseUrl` is the test operator's own
     pool: { min: 0, max: 1 },
   });
   const driver = handle.driver as { execute(statement: string): Promise<{ rows?: Array<Record<string, unknown>> }> };

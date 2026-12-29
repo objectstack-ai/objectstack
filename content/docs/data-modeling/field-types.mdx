@@ -687,9 +687,13 @@ which is the grid) the parent's form edits the children as rows of a table:
   from the field, default 5). Each edits as the same cell does in the list view.
 - **Currency.** A `currency` cell shows the resolved currency's symbol, and decimals of that
   currency's CLDR fraction digits; `prefix` replaces the symbol only.
-- **Order.** When the columns are derived and the child object has a field named `position`, `sort_order`, `sequence`,
+- **Order.** When the child object has a `number` field named `position`, `sort_order`, `sequence`,
   `line_no`, `line_number` or `sort`, the grid stamps each row's index into it whenever a row is
-  added, removed, duplicated or dragged, so the order is saved with the rows.
+  added, removed, duplicated or dragged, so the order is saved with the rows. Such a field is not
+  shown as a derived column. Listed in `formColumns` it is shown, and still renumbered 0, 1, 2, so give a
+  number people type themselves another name. A field of another type with one of these names, such as a
+  text `sequence` or a select `sort`, is an ordinary field: it is shown where a field of its type is, and
+  the grid never writes to it.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
   formula amount is still worked out as the lines are edited. An amount that reads more than its line
@@ -1194,6 +1198,9 @@ compares a field with a value its column cannot read answers `400` with `code: "
 the NUL character on PostgreSQL, an empty string on a date or datetime, or, on PostgreSQL, a
 boolean on a date, a datetime or a time and a number past the range of a `rating`. To find records
 with no value, compare with `null`.
+
+A list can be sorted by a field stored as JSON. PostgreSQL and SQLite order it by its stored text;
+MySQL has no order for a list or an object, so there the rows are ordered by the next sort key.
 
 ---
 

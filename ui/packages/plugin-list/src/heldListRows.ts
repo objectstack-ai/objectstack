@@ -57,12 +57,27 @@ export function takeHeldRows(reads: HeldListReads, ask: HeldListAsk, asked: numb
   return { ...held, asked, rows: held.rows.slice(0, asked), full: held.rows.length >= asked };
 }
 
+/** Per data source, the objects a list has shown rows of. */
+const shownObjects = new WeakMap<HeldListReads, Set<string>>();
+
+/**
+ * Has a list of `resource` shown its rows before? Then the rows most likely
+ * stand again within a few frames, and grey bars drawn for so short a wait
+ * would only flash (objectstack#46560).
+ */
+export function hasShownRows(reads: HeldListReads | undefined, resource: string | undefined): boolean {
+  return !!reads && !!resource && (shownObjects.get(reads)?.has(resource) ?? false);
+}
+
 /**
  * Hold the rows a list has just been answered. `appendedAfter` is the number of
  * rows already on screen when the answer is one more window of the same list:
  * it joins the held windows before it, under their age, or is not held.
  */
 export function holdRows(reads: HeldListReads, ask: HeldListAsk, answer: HeldListAnswer, appendedAfter = 0): void {
+  let shown = shownObjects.get(reads);
+  if (!shown) shownObjects.set(reads, (shown = new Set()));
+  shown.add(ask.resource);
   if (appendedAfter === 0) {
     reads.hold(ask, answer);
     return;

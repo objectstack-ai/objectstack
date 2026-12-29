@@ -431,14 +431,23 @@ const NO_ORGANIZATION_TO_JOIN = new Set(['NOT_IMPLEMENTED', 'NO_ACTIVE_ORGANIZAT
  *
  * A stack with no organization to join leaves the persona as it is. Any other
  * refusal throws, with the platform's own answer.
+ *
+ * Answers the organization a system write for the persona belongs to
+ * ({@link personaOrganization}). Shared with the parent-derived write reach
+ * family, whose personas enter the same way; not part of the package's surface.
  */
-async function joinAdminOrganization(
+export async function joinAdminOrganization(
   stack: VerifyStack,
   ql: any,
   userId: string,
-  sysCtx: { context: { isSystem: boolean } },
-): Promise<void> {
-  if ((await personaMemberships(ql, userId, sysCtx)).length > 0) return;
+): Promise<{ organization_id?: string }> {
+  const sysCtx = { context: { isSystem: true } };
+  if ((await personaMemberships(ql, userId, sysCtx)).length === 0) await addToAdminOrganization(stack, userId);
+  return personaOrganization(ql, userId, sysCtx);
+}
+
+/** The request of {@link joinAdminOrganization}. */
+async function addToAdminOrganization(stack: VerifyStack, userId: string): Promise<void> {
   const res = await stack.apiAs(await stack.signIn(), 'POST', '/auth/organization/add-member', {
     userId,
     role: 'member',
@@ -541,7 +550,7 @@ export async function provisionRlsProbePersona(
     );
   }
 
-  await joinAdminOrganization(stack, ql, userId, sysCtx);
+  const organization = await joinAdminOrganization(stack, ql, userId);
   await ql.insert(
     'sys_user_permission_set',
     {
@@ -549,7 +558,7 @@ export async function provisionRlsProbePersona(
       user_id: userId,
       // [ADR-0131 D4] The grant names its set; no id is written (D10).
       permission_set: RLS_PROBE_PERMISSION_SET,
-      ...(await personaOrganization(ql, userId, sysCtx)),
+      ...organization,
       granted_by: null,
     },
     sysCtx,
@@ -634,7 +643,7 @@ export async function provisionRlsPositionPersona(
     );
   }
 
-  await joinAdminOrganization(stack, ql, userId, sysCtx);
+  const organization = await joinAdminOrganization(stack, ql, userId);
   await ql.insert(
     'sys_user_position',
     {
@@ -642,7 +651,7 @@ export async function provisionRlsPositionPersona(
       user_id: userId,
       position,
       business_unit_id: null,
-      ...(await personaOrganization(ql, userId, sysCtx)),
+      ...organization,
       granted_by: null,
       reason: `Ephemeral persona minted by \`objectstack verify --rls\`: holds '${position}' and nothing else, so the app's own position-gated RLS narrowing is exercised.`,
     },

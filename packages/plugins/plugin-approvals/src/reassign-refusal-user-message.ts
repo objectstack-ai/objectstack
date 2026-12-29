@@ -99,3 +99,22 @@ export function reassignAlreadyPendingUserMessage(
       : ['approvalReassignRefusedAlreadyPendingUnnamed', {}];
   return (render ? render(approvalMessageKey(id), params) : undefined) ?? interpolate(enMessages[id], params);
 }
+
+/**
+ * [#46497] The end user's half of the reassign door's refusal of a target the
+ * step's `excludeUsersInFields` keeps from approving, in the shape of
+ * {@link reassignAlreadyPendingUserMessage}: `target.position` is the label of
+ * a position only such people hold, else `target.person` the person's display
+ * name, else neither. It does not say which field names them.
+ */
+export function reassignUserExcludedUserMessage(
+  target: { person?: string; position?: string },
+  render?: ApprovalSentenceRender,
+): string {
+  const [id, params]: [ApprovalMessageId, Record<string, string>] = target.position !== undefined
+    ? ['approvalReassignRefusedUserExcludedPosition', { position: target.position }]
+    : target.person
+      ? ['approvalReassignRefusedUserExcluded', { person: target.person }]
+      : ['approvalReassignRefusedUserExcludedUnnamed', {}];
+  return (render ? render(approvalMessageKey(id), params) : undefined) ?? interpolate(enMessages[id], params);
+}

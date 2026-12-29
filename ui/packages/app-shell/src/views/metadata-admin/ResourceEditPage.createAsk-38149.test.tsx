@@ -87,6 +87,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
 vi.mock('../studio-design/packageSummaryRead', () => ({
   fetchPackageSummaries: async () => [
     { id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' },
+    { id: 'app.synced', name: 'Synced', writable: true, namespace: 'synced', syncedTypes: ['object'] },
     { id: 'com.objectstack.setup', name: 'Setup', writable: false, namespace: 'setup' },
   ],
 }));
@@ -152,6 +153,16 @@ describe('the editor asks for a package before a create its address names none f
     await waitFor(() => expect(screen.queryByTestId('package-create-ask')).toBeNull());
     expect(server.writes).toEqual([]);
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/position/new');
+  });
+
+  it('a package synced with files says, once picked, that this type cannot be synced (objectstack#46783)', async () => {
+    await createAt('position', '/metadata/position/new', 'regional_lead');
+    const dialog = await screen.findByTestId('package-create-ask', {}, { timeout: 8000 });
+    fireEvent.click(await within(dialog).findByTestId('package-create-ask-option-app.synced'));
+    expect(within(dialog).getByTestId('package-ask-synced-note')).toHaveTextContent('Position');
+    fireEvent.click(within(dialog).getByTestId('package-create-ask-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('package-create-ask')).toBeNull());
+    expect(server.writes).toEqual([]);
   });
 
   it('a position (Q-a): the chosen package takes a draft and its publish, and the item opens under it', async () => {

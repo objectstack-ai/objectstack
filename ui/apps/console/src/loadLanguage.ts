@@ -39,6 +39,10 @@
  * the one `loadLocales` makes for the globe menu, and the answer is exactly
  * what it was. Either extra read failing degrades to that same answer.
  *
+ * The authored language itself is laid beside the bundle too
+ * (`withSourceLanguage`, objectstack#46634): for its readers, the label lookups
+ * take a changed label off the served definition, not off the bundle.
+ *
  * The fallback locales' bundles are NOT fetched here (objectstack#39930): the
  * chain names them as deferred, and the first flow-label read in `lang`
  * fetches each one through `fetchFallbackFlows`, once, keeping its `flows`
@@ -50,6 +54,7 @@ import {
   setDeclaredFlowsFetcher,
   transformSpecTranslations,
   withDeclaredFlowsFallback,
+  withSourceLanguage,
   type DeclaredFlowsFallback,
   type FlowsTranslation,
 } from '@object-ui/i18n';
@@ -74,6 +79,7 @@ async function fetchTranslations(lang: string): Promise<Record<string, unknown> 
 }
 
 interface DeclaredChain {
+  /** Empty when the server declares no chain. */
   fallbackChain: string[];
   /** The flows that read the chain; absent when the server did not say (objectstack#43800). */
   fallbackFlows?: string[];
@@ -86,8 +92,7 @@ interface DeclaredChain {
 
 /**
  * The declared chain, authored language and held locales off
- * `GET /api/v1/i18n/locales`, or `null` when the server declares no chain or
- * the read fails.
+ * `GET /api/v1/i18n/locales`, or `null` when the read fails.
  */
 async function fetchDeclaredChain(): Promise<DeclaredChain | null> {
   try {
@@ -105,7 +110,6 @@ async function fetchDeclaredChain(): Promise<DeclaredChain | null> {
     } | null;
     const chain: unknown[] = Array.isArray(body?.fallbackChain) ? body.fallbackChain : [];
     const fallbackChain = chain.filter((code): code is string => typeof code === 'string' && code.length > 0);
-    if (fallbackChain.length === 0) return null;
     const fallbackFlows = Array.isArray(body?.fallbackFlows)
       ? body.fallbackFlows.filter((name): name is string => typeof name === 'string')
       : undefined;
@@ -150,7 +154,7 @@ async function fetchFallbackFlows(code: string): Promise<FlowsTranslation | unde
  * no flow is written in another one the reader walks the chain for.
  */
 function declaredFlowsFallback(lang: string, declared: DeclaredChain | null): DeclaredFlowsFallback | undefined {
-  if (!declared) return undefined;
+  if (!declared || declared.fallbackChain.length === 0) return undefined;
   const locale = resolveLocaleAmong(lang, declared.codes) ?? lang;
   // Only the locales the readers walk: a `zh-TW` console on a `zh-CN`-authored
   // stack reads the authored text before `en`, so it never fetches `en` (#43803).
@@ -179,9 +183,12 @@ export async function loadLanguage(lang: string): Promise<Record<string, unknown
     const [translations, declared] = await Promise.all([fetchTranslations(lang), fetchDeclaredChain()]);
     if (!translations) return {};
     if (!isSpecTranslationData(translations)) return translations;
-    return withDeclaredFlowsFallback(
-      transformSpecTranslations(translations),
-      declaredFlowsFallback(lang, declared),
+    return withSourceLanguage(
+      withDeclaredFlowsFallback(
+        transformSpecTranslations(translations),
+        declaredFlowsFallback(lang, declared),
+      ),
+      declared?.sourceLocale,
     );
   } catch (err) {
     console.warn(`[i18n] Failed to load translations for '${lang}':`, err);

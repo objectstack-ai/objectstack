@@ -35,7 +35,9 @@ it runs as, an approval, who sees what, and a rule changed in Studio. In one sce
 approval. The AI is a real model with that person's MCP key: the card shows the change it tried, the code it was
 refused with and its answer, word for word. A model that declines without trying is asked again, up to six times.
 
-The films are not committed.
+The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs film <film.mp4>` prints
+a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from;
+`upload.mjs get <name> <dir>` brings that back.
 
 ## What the command does
 

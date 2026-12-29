@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { forkTurn } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { defineActionDescriptor, ParallelConfigSchema } from '@objectstack/spec/automation';
 import type { ParallelConfigParsed } from '@objectstack/spec/automation';
@@ -106,8 +107,8 @@ export function registerParallelNode(engine: AutomationEngine, ctx: PluginContex
       // a branch step inside a loop body gets the row from the loop's own
       // tagging pass, and a bare `parallel` leaves it absent because there is
       // no enclosing loop to report. Maintainer ruling 2026-09-03.
-      const branchSteps = await Promise.all(
-        branches.map(async (branchRegion, i) => {
+      const branchSteps = await forkTurn(
+        branches.map((branchRegion, i) => async () => {
           try {
             return await engine.runRegion(
               branchRegion,
@@ -121,6 +122,7 @@ export function registerParallelNode(engine: AutomationEngine, ctx: PluginContex
             return sinks[i];
           }
         }),
+        (going) => Promise.all(going),
       );
       const childSteps = branchSteps.flat();
 

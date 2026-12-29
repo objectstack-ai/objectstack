@@ -30,6 +30,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -264,8 +268,9 @@ describe('StudioDesignSurface — a draft the server refuses to read is not "no 
     renderData();
 
     await openSettings();
-    expect(await screen.findByTestId('owd-internal-select', undefined, { timeout: 8000 })).toHaveTextContent(
-      t('engine.studio.settings.sharingPrivate', 'en-US'),
+    await waitFor(
+      () => expect(screen.getByTestId('owd-internal-select')).toHaveTextContent(t('engine.studio.settings.whoOwner', 'en-US')),
+      { timeout: 8000 },
     );
     expect(screen.queryByText(t('engine.studio.refusal.draftUnreadable', 'en-US'))).toBeNull();
   });

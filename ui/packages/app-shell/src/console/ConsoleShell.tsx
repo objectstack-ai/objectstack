@@ -570,7 +570,7 @@ export function RequireOrganization({ children }: { children: ReactNode }) {
 
 /**
  * RequireAiSurface — gate for the `/ai*` routes. The console is edition-agnostic
- * (MIT, runtime-gated): a Community Edition runtime serves no AI agent, so a
+ * (Apache-2.0, runtime-gated): a Community Edition runtime serves no AI agent, so a
  * stale `/ai` bookmark or external link must not land on a broken/empty chat.
  * When the server serves no agent it shows `AiUnavailable` in place of the
  * chat: one line saying this account has no AI assistant to use here (no

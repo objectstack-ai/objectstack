@@ -41,7 +41,7 @@ export const SalesDataset = defineDataset({
   label: 'Sales',
   object: 'opportunity',
 
-  // Relationships to include BY NAME (lookup / master_detail field names).
+  // Relationships to include BY NAME (lookup, master_detail, user or tree field names).
   // Joins are COMPILED from these — you never write an ON clause.
   include: ['account'],
 

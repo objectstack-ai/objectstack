@@ -53,7 +53,7 @@ beforeEach(() => {
       return answer(200, {});
     }
     if (path === `/packages/${ID}`) return held ? answer(200, { data: { manifest: held.manifest, writable: held.writable } }) : answer(404, { code: 'RESOURCE_NOT_FOUND', error: 'none' });
-    if (path === '/auth/me/permissions') return answer(200, { systemPermissions: ['manage_metadata'] });
+    if (path === '/security/package-access-census') return answer(200, { data: {} });
     if (path.endsWith('/export')) return answer(200, { data: {} });
     if (path === '/meta/_drafts') return answer(200, { drafts: [] });
     const [, , type, name] = path.split('/');
@@ -137,6 +137,30 @@ describe('what it writes', () => {
     const again = await pull();
     expect(again.exit).toBe(1);
     expect(again.said).toContain('objects/leave_type.object.ts');
+  });
+
+  it('says what each side changed in a file it marks', async () => {
+    put(folderWith());
+    await pull();
+    held!.items = saved(held!.items, 'object/leave_type', (b) => { b.label = 'Kind'; });
+    put(folderWith({ 'objects/leave_type.object.ts': swap('Leave type', 'Sort') }));
+    const { said } = await pull();
+    expect(said).toMatch(/changed in these files:\n\s+`label`: "Leave type", now "Sort"\n\s+changed on the server:\n\s+`label`: "Leave type", now "Kind"/);
+  });
+
+  it('an older version of the files is not called up to date: what a push would undo is listed', async () => {
+    put(folderWith());
+    await pull();
+    held!.items = saved(held!.items, 'object/leave_type', (b) => { b.label = 'Kind'; });
+    expect((await pull()).said).toContain('now holds the changes made on');
+    // What `git checkout` of an earlier commit leaves: the old files beside the newer record of the sync.
+    put(folderWith());
+    const { exit, said } = await pull();
+    expect(exit).toBe(0);
+    expect(said).not.toContain('already holds everything');
+    expect(said).toMatch(/object 'leave_type'\n\s+`label`: "Kind", now "Leave type"/);
+    expect(said).toContain('os pull --replace');
+    expectFolder(folderWith());
   });
 });
 

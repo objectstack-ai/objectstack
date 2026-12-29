@@ -38,7 +38,9 @@ import { bootShowcase } from './showcase-boot.js';
 
 // `submit` counts the organization's companies once: a position's approvers are
 // found by the company of the record where there are several (ADR-0117 D6).
-const MOST_STATEMENTS = { submit: 68, recall: 64 } as const;
+// `recall` counts the organizations once: its bulk writes are announced under the
+// install's only organization, which an organization's webhook is delivered by.
+const MOST_STATEMENTS = { submit: 68, recall: 65 } as const;
 
 const SYSTEM = { context: { isSystem: true } } as const;
 const REPORT = 'showcase_expense_report';

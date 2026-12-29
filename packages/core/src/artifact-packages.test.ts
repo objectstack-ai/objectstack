@@ -383,6 +383,50 @@ describe('a dashboard repeating a widget id: loaded at rest with a finding, refu
 });
 
 /**
+ * A private object with the retired `ownership: 'business_unit'` in an artifact
+ * already installed or built. The conversion leaves it for a person to decide,
+ * so the entry gate meets the value: at rest every package loads, and a publish
+ * refuses it.
+ */
+describe("a private object with the retired ownership 'business_unit': loaded at rest with a finding, refused strict", () => {
+  const RULE_ID = 'object-ownership-business-unit-retired';
+  const artifact = (over: Record<string, unknown> = {}) => ({
+    packages: [
+      { manifest: { id: 'com.example.core', name: 'Core', version: '1.0.0', type: 'app' } },
+      {
+        manifest: {
+          id: 'com.example.stock', name: 'Stock', namespace: 'stk', version: '1.0.0', type: 'app',
+          objects: [{ name: 'stk_ledger', label: 'Ledger', sharingModel: 'private', ownership: 'business_unit', fields: { name: { type: 'text', label: 'Name' } }, ...over }],
+        },
+      },
+    ],
+  });
+  const atRest = (input: unknown) => resolveArtifactPackageEntries(input, { posture: 'at-rest' });
+
+  it('at rest both packages load, the object as stored, with one finding at its ownership', () => {
+    expect(AT_REST_TOLERATED_RULES).toContain(RULE_ID);
+    const input = artifact();
+    const entries = atRest(input);
+    expect(entries.map((e) => (e.manifest as { id: string }).id)).toEqual(['com.example.core', 'com.example.stock']);
+    expect(entries[1].manifest).toBe(input.packages[1].manifest);
+    expect('findings' in entries[0]).toBe(false);
+    expect(entries[1].findings?.map((f) => [f.ruleId, f.path.join('.')])).toEqual([[RULE_ID, 'manifest.objects.0.ownership']]);
+  });
+
+  it('strict refuses it, and at rest any other value or a structural error beside it is refused too', () => {
+    expect(refusalOf(artifact())?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refusalOf(artifact())?.message).toContain("`object.ownership: 'business_unit'` was removed");
+    expect(() => atRest(artifact({ ownership: 'team' }))).toThrow(/record-ownership model/);
+    expect(() => atRest(artifact({ bogus: 1 }))).toThrow(/bogus/);
+  });
+
+  it("CONTROL: the same artifact with ownership 'user' loads strict, with no finding", () => {
+    expect(refusalOf(artifact({ ownership: 'user' }))).toBeUndefined();
+    expect(atRest(artifact({ ownership: 'user' })).every((e) => !('findings' in e))).toBe(true);
+  });
+});
+
+/**
  * One boot reads the same in-memory `packages[]` a dozen times. The parse is
  * the gate and its cost is the whole body, so an at-rest read gives each entry
  * its verdict once; a strict read judges on every call.

@@ -21,14 +21,10 @@ Three sources, in order of authority:
 `--from` takes `N`, `N.m` or `N.m.p`. A bare `N` reads as N's latest release
 and skips step N. `N.m` also replays the step-N entries first shipped after
 that release, then every later step: an app on 18.2 passes `--from 18.2`.
-The scaffold's `'^18'` names no minor; source 2 does. A bare-major run that
+A bare-major run that
 skipped such entries counts them in one line, `… first shipped after 18.0
 may have been missed`, and names the rerun: run it unless the app was on the
 latest 18.x. `--json` omits the line.
-
-Several majors late is the designed-for case: `os migrate meta --from 16`
-replays every later step in one run, down to the chain's support floor, 16
-today.
 
 ### Make the work reviewable before you change anything
 
@@ -36,9 +32,6 @@ today.
 git checkout -b upgrade/protocol-19
 mkdir -p .upgrade
 ```
-
-Keeping `.upgrade/` in the repo for the review and deleting it on merge is
-usual; decide it with the owner.
 
 ### Re-install the skills from the moved catalog
 
@@ -62,15 +55,8 @@ npx skills@1.7.2 experimental_sync --agent claude-code --copy -y
 
 It loads the stack config, normalizes it **without** applying the load-time
 conversion pass, replays each major's conversions as a chain hop, and then
-parses the result against the current schema to prove the output is valid. What
-it prints:
-
-- **`Applied N mechanical change(s)`** — one line per rewritten site.
-- **`N manual change(s) require your judgment`** — the chain's semantic entries
-  for the majors you crossed, each with a `why` and a `verify` line: Layer
-  2's input.
-- **`Migrated stack is schema-valid`** — or the warning that it is not yet,
-  which means a residue item is still blocking the parse.
+parses the result against the current schema to prove the output is valid. Its
+`manual change(s)` lines, each with a `why` and a `verify`, are Layer 2's input.
 
 ### The 18 → 19 run, as it ships
 
@@ -96,7 +82,7 @@ it prints:
   beside View All and Modify All, so a project that commits
   `access-matrix.json` stops on "Access matrix drift". Run
   `os build --update-access-matrix`; the owner reviews and commits the matrix
-  diff, the review of who can do what.
+  diff.
 - **`os migrate apply --yes`**, per deployment, after `os migrate plan`:
   without `--yes` a non-interactive shell applies nothing and exits `1`.
 - **`os migrate protocol --to 19`**, per deployment: a preview, then
@@ -118,16 +104,29 @@ metadata loader and the ObjectQL plugin pass each stored row through
 `applyConversionsToStoredItem`, which replays every conversion the release still
 carries, **including entries retired from the load path**.
 
-The rows on disk keep their old shape. The stored pass is read-only by default:
-
-```bash
-os migrate meta --stored                     # preview, writes nothing
-os migrate meta --stored --type view --type object   # narrow the pass
-os migrate meta --stored --apply --yes       # rewrite the rows
-```
+The rows on disk keep their old shape. The stored pass is read-only by
+default; `--type view --type object` narrows it.
 
 `--stored` takes no `--from`: a stored row carries its own history, so the
 pass replays the whole chain.
+
+### A withdrawn field
+
+The stored pass lists each place in a stored row rule, view or flow that names
+a system field the platform no longer adds (`owning_business_unit_id`) on an
+object without it (`--json`: `retiredFieldReferences`), and exits `1` while one
+is left. No run rewrites them, and which field each meant is the owner's call:
+
+- **Row rules first**: one matches no record, so its people see none of
+  theirs. Say who, and ask: the unit field the app declares, or this field
+  declared on the object.
+- **`NOT judged`, object not served**: red until the row is edited or deleted.
+- **A flow expression on a record whose object the flow does not name** is
+  listed, never red: check it.
+
+Edit a row in Studio (a row rule: the permission set's Record Scope Rules)
+or with a `PUT /api/v1/meta/{type}/{name}`; for a row listed as `draft`,
+add `?mode=draft`.
 
 ## 2 · Semantic residue
 
@@ -136,8 +135,7 @@ declared block. It cannot make a decision. Everything it cannot do lands here.
 
 ### 2.1 Harvest the instruction sources — all of them ship
 
-The prescriptions ship inside the installed package, offline. **Measured**
-against the published `@objectstack/spec` file list:
+The prescriptions ship inside the installed package, offline:
 
 | Source | Where, in a consumer project | Carries |
 |:--|:--|:--|

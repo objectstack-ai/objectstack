@@ -78,6 +78,14 @@ export {
 } from '@objectstack/spec/data';
 export type { InjectedColumnProvenance } from '@objectstack/spec/data';
 
+/**
+ * The fields the platform once added to objects by itself and adds to none any
+ * more. A stored document may still name one; an app may also declare a field
+ * of that name, which is then the app's own. One entry per withdrawn field:
+ * `owning_business_unit_id` was added from 17.0.0 to 19.0.0 (ADR-0117).
+ */
+export const WITHDRAWN_SYSTEM_FIELD_NAMES: readonly string[] = [SystemFieldName.OWNING_BUSINESS_UNIT_ID];
+
 /** The `fields` record of a metadata document, or `undefined` when it has none. */
 function fieldsOf(doc: unknown): Record<string, unknown> | undefined {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return undefined;

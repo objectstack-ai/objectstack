@@ -1,4 +1,5 @@
 [
   "src/driver-error-classification.callers.test.ts",
+  "src/platform-env-names.pin.test.ts",
   "src/studio-review-links.callers.test.ts"
 ]

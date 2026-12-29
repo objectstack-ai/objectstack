@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -82,6 +82,7 @@ import { toast } from 'sonner';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import '@objectstack/formula/eval-permissions';
 import { MetadataCtx, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
+import { REMEMBERED_PAGE_STATE } from '../components/RememberedPageFallback';
 import { RecordDetailView } from './RecordDetailView';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
@@ -183,13 +184,13 @@ function MutationBridge({ dataSource }: { dataSource: unknown }) {
 }
 
 /** Mount the real record page and wait for its header toolbar. */
-async function mountRecordPage(language: 'en' | 'zh' = 'en', dataSource = makeDataSource()) {
+async function mountRecordPage(language: 'en' | 'zh' = 'en', dataSource = makeDataSource(), state?: object) {
   // Under a real `I18nProvider`, as the console mounts it: the dialog's own
   // title and buttons are pack keys with no inline default, so without a
   // provider they would render as the bare key names.
   render(
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
-      <MemoryRouter initialEntries={[START_PATH]}>
+      <MemoryRouter initialEntries={[{ pathname: START_PATH, state }]}>
         <MetadataCtx.Provider value={METADATA}>
           <RecordDetailView
             dataSource={dataSource}
@@ -393,6 +394,20 @@ describe('record page Delete never re-reads the deleted record', () => {
       for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(dataSource.findOne.mock.calls.length).toBe(readsBefore);
+  });
+
+  it('leaves for the list, also when the record was opened as the last page of its app (objectstack#46560)', async () => {
+    const dataSource = makeEmittingDataSource();
+    await mountRecordPage('en', dataSource, { [REMEMBERED_PAGE_STATE]: '/apps/crm' });
+    const visited: string[] = [];
+    const probe = new MutationObserver(() => visited.push(currentPath()));
+    probe.observe(document.body, { subtree: true, childList: true, characterData: true });
+    await chooseHeaderDelete();
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
+
+    await waitFor(() => expect(currentPath()).toBe(`/${OBJECT_NAME}`));
+    probe.disconnect();
+    expect(visited).not.toContain('/apps/crm');
   });
 
   it('CONTROL: an update of the record still re-reads it in place', async () => {

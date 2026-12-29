@@ -20,6 +20,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MetadataClient } from '@object-ui/data-objectstack';
@@ -136,7 +138,7 @@ afterEach(() => {
 async function changeSharingAndSave(client: MetadataClient): Promise<void> {
   render(<StudioSaveHarness><PackageOwdOverviewPanel client={client} packageId={PKG} locale="en-US" /></StudioSaveHarness>);
   await screen.findByTestId('owd-row-acme_account');
-  await pickOwd('owd-internal-acme_account', t('engine.studio.settings.sharingPublicRead', 'en-US'));
+  await pickOwd('owd-internal-acme_account', t('engine.studio.settings.whoEveryone', 'en-US'));
   fireEvent.click(await screen.findByTestId('studio-save'));
   await waitFor(() => expect(puts).toHaveLength(1));
 }

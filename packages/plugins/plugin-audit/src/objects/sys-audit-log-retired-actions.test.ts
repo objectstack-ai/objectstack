@@ -103,6 +103,12 @@ const ACTIONS_WITH_WRITERS: ReadonlyArray<readonly [action: string, writer: stri
       + 'on every export it streams (#30955)',
   ],
   [
+    'download',
+    'plugin-audit/src/file-download-audit.ts — createFileDownloadAuditWriter on the `audit` slot; called by '
+      + 'service-storage/src/storage-service-plugin.ts (recordFileDownload) once per file link it handed out '
+      + 'as a download, at the storage doors and in readRecordFileAs (#46318)',
+  ],
+  [
     'platform_admin_standing_change',
     'plugin-security/src/bootstrap-platform-admin.ts — recordPlatformAdminStandingChange, '
       + 'row shape in plugin-security/src/platform-admin-standing-audit.ts (#18412)',

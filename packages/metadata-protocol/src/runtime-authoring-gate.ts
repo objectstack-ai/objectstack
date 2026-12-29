@@ -55,6 +55,7 @@ import {
     type StoredObjectExtension,
 } from '@objectstack/lint/runtime';
 import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
+import { withHeldCredentialNames } from './credential-names-held.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -808,7 +809,18 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * sets that position gives.
      */
     positions?: readonly unknown[];
+    /**
+     * [#46730] The names of objects an install or copy writes in the same
+     * request, one at a time, as its door plans them (`plannedObjectNames`,
+     * `protocol-door-requests.ts`). Not a context collection: a name carries no
+     * body, so it joins only the names an object or extension field may point
+     * at. A publish batch states its drafts in `objects` instead.
+     */
+    objectNames?: readonly string[];
 };
+
+/** The batch's drafts alone: every key of {@link RuntimePendingDeclarations} that holds item bodies. */
+export type RuntimePendingDrafts = Omit<RuntimePendingDeclarations, 'objectNames'>;
 
 /**
  * Which context collection a pending draft of a given metadata type joins.
@@ -869,7 +881,7 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // permission-set write of the same batch reads, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     position: 'positions',
-} as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
+} as const satisfies Readonly<Record<string, keyof RuntimePendingDrafts>>;
 
 /**
  * Every context collection some row above routes into.
@@ -1728,6 +1740,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     heldFlowVariableNames?: ReadonlySet<string>;
     /**
+     * On a `connector` or `flow` write: the credential references the live item
+     * it replaces already holds that name a platform setting, as the impure
+     * caller read them. `connector-credential-platform-name` and
+     * `flow-secret-platform-name` are an advisory here for those names, not a
+     * refusal. Absent, every such name refuses.
+     */
+    heldCredentialNames?: ReadonlySet<string>;
+    /**
      * [#43823] On a `webhook` write: the live webhook it replaces is itself
      * active and without a trigger, as the impure caller read it. Then
      * `webhook/without-triggers` is an advisory here, not a refusal. Ignored on
@@ -1874,6 +1894,11 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(args.liveObjectExtension !== undefined
             ? { liveObjectExtension: args.liveObjectExtension }
             : {}),
+        // [#46730] The objects the same install or copy writes, for the targets
+        // of the fields an object or extension write carries.
+        ...(args.pending?.objectNames !== undefined
+            ? { plannedObjectNames: args.pending.objectNames }
+            : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }
             : {}),
@@ -1923,7 +1948,9 @@ export function evaluateRuntimeAuthoringGate(args: {
         advisories: [...ruled.advisories, ...heldWebhookFindings.map((finding) => ({ ...finding, severity: 'warning' as const }))],
     };
     // [#43647] The same for a flow variable name the live flow already binds.
-    const result = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
+    const heldFlowNamesApplied = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
+    // And for a credential reference the live connector or flow already holds.
+    const result = withHeldCredentialNames(heldFlowNamesApplied, args.type, args.body, args.heldCredentialNames);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a

@@ -113,6 +113,7 @@ import {
     type PartialIndexStatus,
 } from './partial-index-probe.js';
 import { catalogFamilyOf, readTablePresence } from './read-probe.js';
+import { withTenantSentinel, type TenantKeyForm } from './tenant-key-form.js';
 
 /** The one table this migration touches. */
 export const NOTIFICATION_PREFERENCE_TABLE = 'sys_notification_preference';
@@ -154,16 +155,18 @@ export const NOTIFICATION_PREFERENCE_MARIADB_GUARD: MariaDbEmptyKeyGuard = {
 /**
  * The index's key parts, in key order: a bare column, or its NULL-safe
  * `COALESCE` form. One builder, so the CREATE, the duplicate listing and the
- * degradation messages cannot describe different keys.
+ * degradation messages cannot describe different keys. [#46588] `tenantKey` is
+ * how the organization column is spelled (`tenant-key-form.ts`).
  */
-export function notificationPreferenceIdentityKeyParts(): string[] {
-    return keyPartsIn((column) => column);
+export function notificationPreferenceIdentityKeyParts(tenantKey: TenantKeyForm = 'plain'): string[] {
+    return keyPartsIn((column) => column, tenantKey);
 }
 
 /** The key parts with every identifier spelled by `quote` — bare, or MySQL's backticks. */
-function keyPartsIn(quote: (name: string) => string): string[] {
+function keyPartsIn(quote: (name: string) => string, tenantKey: TenantKeyForm): string[] {
+    const sentinels = withTenantSentinel(NOTIFICATION_PREFERENCE_NULL_SENTINELS, tenantKey);
     return NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.map((column) => {
-        const sentinel = NOTIFICATION_PREFERENCE_NULL_SENTINELS[column];
+        const sentinel = sentinels[column];
         return sentinel === undefined ? quote(column) : `COALESCE(${quote(column)}, '${sentinel}')`;
     });
 }
@@ -173,13 +176,17 @@ function keyPartsIn(quote: (name: string) => string): string[] {
  * in the spelling of the connected dialect (`client`). Every row: no `WHERE`.
  * MySQL takes its own statement (module doc, "Where it reaches").
  */
-export function buildNotificationPreferenceIdentityIndexSql(indexName: string, client?: string): string {
+export function buildNotificationPreferenceIdentityIndexSql(
+    indexName: string,
+    client?: string,
+    tenantKey: TenantKeyForm = 'plain',
+): string {
     if (catalogFamilyOf(client) === 'mysql') {
-        return buildMysqlDigestUniqueIndexSql(indexName, NOTIFICATION_PREFERENCE_TABLE, keyPartsIn(quoteMysqlIdentifier));
+        return buildMysqlDigestUniqueIndexSql(indexName, NOTIFICATION_PREFERENCE_TABLE, keyPartsIn(quoteMysqlIdentifier, tenantKey));
     }
     return (
         `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ` +
-        `ON ${NOTIFICATION_PREFERENCE_TABLE} (${notificationPreferenceIdentityKeyParts().join(', ')})`
+        `ON ${NOTIFICATION_PREFERENCE_TABLE} (${notificationPreferenceIdentityKeyParts(tenantKey).join(', ')})`
     );
 }
 
@@ -201,14 +208,15 @@ export function buildNotificationPreferencePresenceSql(): string {
  * No MySQL-spelled twin: unlike `sys_setting`'s `key`, no identifier here is
  * reserved on MySQL, so this one statement runs on all three dialects.
  */
-export function buildNotificationPreferenceDuplicateProbeSql(): string {
-    const keyParts = notificationPreferenceIdentityKeyParts();
+export function buildNotificationPreferenceDuplicateProbeSql(tenantKey: TenantKeyForm = 'plain'): string {
+    const keyParts = notificationPreferenceIdentityKeyParts(tenantKey);
+    const sentinels = withTenantSentinel(NOTIFICATION_PREFERENCE_NULL_SENTINELS, tenantKey);
     const projected = NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.map((column, i) => {
         const keyPart = keyParts[i]!;
         return keyPart === column ? keyPart : `${keyPart} AS ${column}_key`;
     });
     const plain = NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.filter(
-        (column) => NOTIFICATION_PREFERENCE_NULL_SENTINELS[column] === undefined,
+        (column) => sentinels[column] === undefined,
     );
     return (
         `SELECT ${projected.join(', ')}, COUNT(*) AS duplicate_rows ` +
@@ -221,9 +229,10 @@ export function buildNotificationPreferenceDuplicateProbeSql(): string {
 /**
  * This migration's statuses: the shared vocabulary plus `'absent'` — no such
  * table on this kernel (the messaging service is not composed, or the table is
- * not provisioned yet). A silent no-op, never a degradation.
+ * not provisioned yet). A silent no-op, never a degradation. And `'held-back'`,
+ * [#46588]: `opts.tenantKey` answered that this boot may still be refused.
  */
-export type EnsureNotificationPreferenceIndexStatus = PartialIndexStatus | 'absent';
+export type EnsureNotificationPreferenceIndexStatus = PartialIndexStatus | 'absent' | 'held-back';
 
 export interface EnsureNotificationPreferenceIndexResult {
     status: EnsureNotificationPreferenceIndexStatus;
@@ -249,7 +258,7 @@ export function resolveNotificationPreferenceIndexSeam(
 export async function ensureNotificationPreferenceIdentityIndex(
     exec: IndexExec | undefined,
     logger?: IndexMigrationLogger,
-    opts: { client?: string } = {},
+    opts: { client?: string; tenantKey?: () => Promise<TenantKeyForm | 'held-back'> } = {},
 ): Promise<EnsureNotificationPreferenceIndexResult> {
     if (!exec) return { status: 'no-driver' };
 
@@ -272,20 +281,24 @@ export async function ensureNotificationPreferenceIdentityIndex(
         return { status: 'failed', detail: presence.detail };
     }
 
+    // [#46588] Asked once the table is known to be there; its failure is the caller's to report.
+    const tenantKey = (await opts.tenantKey?.()) ?? 'plain';
+    if (tenantKey === 'held-back') return { status: 'held-back' };
+
     if (await takesMariaDbEmptyKeyGuard(exec, opts.client)) {
         const built = await ensureMariaDbEmptyKeyGuard(exec, NOTIFICATION_PREFERENCE_MARIADB_GUARD, {
             client: opts.client,
             duplicateSql: buildNotificationPreferenceDuplicateProbeSql(),
         });
         if (built.status === 'created') return { status: 'created' };
-        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, NOTIFICATION_PREFERENCE_MARIADB_GUARD);
+        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, 'plain', NOTIFICATION_PREFERENCE_MARIADB_GUARD);
         return { status: built.status, detail: built.detail };
     }
 
     const outcome = await probeThenReplaceIndex(exec, {
         indexName: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
         probeIndexName: NOTIFICATION_PREFERENCE_IDENTITY_PROBE_INDEX_NAME,
-        buildSql: buildNotificationPreferenceIdentityIndexSql,
+        buildSql: (indexName, client) => buildNotificationPreferenceIdentityIndexSql(indexName, client, tenantKey),
         // [#26630] Selects PostgreSQL's constraint-aware drop and read-back,
         // and [#41873] MySQL's catalog-guarded order and index spelling.
         table: NOTIFICATION_PREFERENCE_TABLE,
@@ -304,7 +317,7 @@ export async function ensureNotificationPreferenceIdentityIndex(
             logger,
             `[metadata-protocol] could not create '${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on ` +
                 `"${NOTIFICATION_PREFERENCE_TABLE}" after the probe succeeded — the table may currently have NO ` +
-                `unique index on (${notificationPreferenceIdentityKeyParts().join(', ')}). Restart to retry.`,
+                `unique index on (${notificationPreferenceIdentityKeyParts(tenantKey).join(', ')}). Restart to retry.`,
             detail,
         );
         return { status: 'failed', detail };
@@ -313,9 +326,9 @@ export async function ensureNotificationPreferenceIdentityIndex(
     // [#26630] A conflict is reported with its size (keys and rows, no values).
     const duplicates =
         outcome.status === 'conflict'
-            ? describeDuplicateKeys(await countDuplicateKeys(exec, buildNotificationPreferenceDuplicateProbeSql()))
+            ? describeDuplicateKeys(await countDuplicateKeys(exec, buildNotificationPreferenceDuplicateProbeSql(tenantKey)))
             : '';
-    reportDegradation(outcome.status, detail, logger, duplicates);
+    reportDegradation(outcome.status, detail, logger, duplicates, tenantKey);
     return { status: outcome.status, detail };
 }
 
@@ -332,6 +345,7 @@ function reportDegradation(
     detail: string,
     logger?: IndexMigrationLogger,
     duplicates = '',
+    tenantKey: TenantKeyForm = 'plain',
     guard?: MariaDbEmptyKeyGuard,
 ): void {
     const columns = NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.join(', ');
@@ -339,8 +353,8 @@ function reportDegradation(
     const index = guard?.indexName ?? NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME;
     const key = guard
         ? `(${guard.keyColumns.join(', ')}) WHERE ${mariaDbEmptyKeyGuardRowScope(guard)}`
-        : `(${notificationPreferenceIdentityKeyParts().join(', ')})`;
-    const duplicateQuery = buildNotificationPreferenceDuplicateProbeSql();
+        : `(${notificationPreferenceIdentityKeyParts(tenantKey).join(', ')})`;
+    const duplicateQuery = buildNotificationPreferenceDuplicateProbeSql(tenantKey);
     const consequence =
         'two admin-global defaults (an empty User) for one topic and channel in ONE organization can coexist, ' +
         'and which of them applies to every user is unspecified';

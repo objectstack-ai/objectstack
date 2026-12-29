@@ -127,7 +127,7 @@ export const SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN_EXPLANATION: RuleExplanati
       'and the detail\'s own policies then decide as authored. Everyone else, and every insert, delete, ' +
       'multi-row update and on-behalf-of write, still needs edit access to the master. The opt-in ' +
       'reads the stored `owner_id` and nothing else, and only on a detail that carries that column ' +
-      '(`ownership: \'user\'`, the default; never `\'business_unit\'`, `\'org\'` or `\'none\'`). So the ' +
+      '(`ownership: \'user\'`, the default; never `\'org\'` or `\'none\'`). So the ' +
       'rule prescribes the opt-in only for a policy that keys the caller on `owner_id` there. A policy ' +
       'keyed only on another user field — `owner == current_user.id`, where `owner` is the detail\'s own ' +
       'accountable-person field — stays a narrowing with or without the opt-in, and the rule says so in ' +
@@ -180,9 +180,9 @@ export const SECURITY_PRIVATE_NO_READABLE_OWNER_EXPLANATION: RuleExplanation = {
   paragraphs: [
     '`sharingModel: \'private\'` means the owner of a record plus the people it is shared with, so a private ' +
       'object needs an owner the platform can read: the record\'s `owner_id`. `ownership: \'user\'` (the ' +
-      'default) gives every record one. `ownership: \'org\'` and `\'none\'` declare a record with no owner, and ' +
-      '`ownership: \'business_unit\'` says the owner is a unit (ADR-0117), which is not an owner the platform ' +
-      'can read. An object the platform manages (`managedBy: ' +
+      'default) gives every record one. `ownership: \'org\'` and `\'none\'` declare a record with no owner. A ' +
+      'stored object may still say `ownership: \'business_unit\'`, a value that is retired (ADR-0117): its ' +
+      'owner is a unit, which is not an owner the platform can read. An object the platform manages (`managedBy: ' +
       '\'synced\'`, for one) or one with `systemFields: false` gets no `owner_id` either, unless it declares ' +
       'that field itself.',
     'So `private` on such an object is refused where it is saved live or published (Studio, the metadata ' +
@@ -243,7 +243,7 @@ export const SECURITY_EXTERNAL_OWNER_UNMAPPED_EXPLANATION: RuleExplanation = {
       'in reach), unless an app-authored row-level policy admits the row; otherwise only ' +
       'an administrator can write. An object with no `sharingModel` is ' +
       'judged as \'private\', the value the runtime falls back to.',
-    '`ownership: \'none\'` (or `\'org\'`, `\'business_unit\'`) is not a way out: without `owner_id` record ' +
+    '`ownership: \'none\'` (or `\'org\'`) is not a way out: without `owner_id` record ' +
       'sharing stops judging the row, and the floor\'s `created_by` check refuses the same write. Turning ' +
       'the audit columns off (`systemFields.audit: false`) does not help either: the floor then has no ' +
       'column to compare and refuses every row.',

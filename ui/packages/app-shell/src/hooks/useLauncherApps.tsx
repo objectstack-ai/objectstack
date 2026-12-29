@@ -48,7 +48,7 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { filterActiveApps } from '../utils/appRoute.js';
 import { resolveRuntimeApiBase } from './storageUsageEndpoint.js';
 
-type LauncherAppLike = { name?: unknown } & Record<string, unknown>;
+export type LauncherAppLike = { name?: unknown } & Record<string, unknown>;
 
 /** One `/me/apps` answer, and the app names it speaks for. */
 interface LauncherAnswer {

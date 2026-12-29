@@ -72,6 +72,7 @@ import {
     readColumnPresence,
     readIndexPresence,
 } from './read-probe.js';
+import { NULL_TENANT_SENTINEL, TENANT_TAKES_NULL, tenantKeyFormOf, type TenantKeyForm } from './tenant-key-form.js';
 
 /**
  * Raw-SQL seam. The surface is resolved by `./driver-exec.ts`: `execute()`
@@ -529,11 +530,23 @@ export function quoteMysqlIdentifier(name: string): string {
  *
  * `keyParts` are spelled by the caller for MySQL, backtick-quoted. No
  * `IF NOT EXISTS`: MySQL has none for `CREATE INDEX`.
+ *
+ * `rowScope` is the partial index's `WHERE`, which MySQL has none of: a row
+ * outside it digests to NULL, and a UNIQUE index exempts NULLs. MySQL stores
+ * the `CASE` and the comparison in it each in parentheses of its own, so both
+ * are written that way and {@link comparableMysqlIndexKey} knows a standing
+ * index again; the caller brings the comparison's.
  */
-export function buildMysqlDigestUniqueIndexSql(indexName: string, table: string, keyParts: readonly string[]): string {
+export function buildMysqlDigestUniqueIndexSql(
+    indexName: string,
+    table: string,
+    keyParts: readonly string[],
+    rowScope?: string,
+): string {
+    const digest = `UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))`;
     return (
         `CREATE UNIQUE INDEX ${quoteMysqlIdentifier(indexName)} ON ${quoteMysqlIdentifier(table)} ` +
-        `((UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))))`
+        `((${rowScope === undefined ? digest : `(CASE WHEN ${rowScope} THEN ${digest} END)`}))`
     );
 }
 
@@ -643,7 +656,12 @@ export interface IndexStanding {
  *   column name in the catalog. The declared form never has one (plain columns,
  *   or the driver's shadow column). It does not compare the expression, which
  *   the server stores in its own spelling, so it answers a plan and ⛔ never
- *   spares {@link probeThenReplaceIndexMysql} its read-back.
+ *   spares {@link probeThenReplaceIndexMysql} its read-back. The one part it
+ *   asks for is the folded organization, when that is wanted (#46588).
+ *
+ * [#46588] `tenantTakesNull` is a catalog expression read in the same statement
+ * (`tenant-key-form.ts`), and `wantedSql` is then asked for the key form it calls
+ * for. PostgreSQL and SQLite only: MySQL's caller settles the form first.
  *
  * Why it is asked before the probe on PostgreSQL and SQLite: the probe is a
  * `CREATE INDEX`, which PostgreSQL allows only to the table's owner. A server
@@ -654,33 +672,48 @@ export interface IndexStanding {
  */
 export async function readIndexStanding(
     exec: IndexExec,
-    { table, indexName, wantedSql, client }: { table: string; indexName: string; wantedSql: string; client?: string },
+    { table, indexName, wantedSql: asked, client, tenantTakesNull }: {
+        table: string;
+        indexName: string;
+        wantedSql: string | ((tenantKey: TenantKeyForm) => string);
+        client?: string;
+        tenantTakesNull?: string;
+    },
 ): Promise<IndexStanding> {
     const family = catalogFamilyOf(client);
+    const wantedFor = (row?: Record<string, unknown>): string =>
+        typeof asked === 'string' ? asked : asked(tenantKeyFormOf(row));
+    const alsoRead = tenantTakesNull === undefined ? '' : `, ${tenantTakesNull} AS ${TENANT_TAKES_NULL}`;
     let sql: string;
     let holds: (rows: Record<string, unknown>[]) => boolean;
     if (family === 'postgres') {
-        const wanted = comparablePostgresIndexKey(wantedSql);
-        if (wanted === undefined) return { verdict: 'unreadable', detail: `the definition of '${indexName}' cannot be compared` };
+        if (comparablePostgresIndexKey(wantedFor()) === undefined) return { verdict: 'unreadable', detail: `the definition of '${indexName}' cannot be compared` };
         sql =
-            `SELECT pg_get_indexdef(i.indexrelid) AS standing_indexdef FROM pg_index i ` +
+            `SELECT pg_get_indexdef(i.indexrelid) AS standing_indexdef${alsoRead} FROM pg_index i ` +
             `JOIN pg_class c ON c.oid = i.indexrelid ` +
             `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${indexName}' AND i.indisvalid`;
         holds = (rows) => {
             const definition = rows[0]?.standing_indexdef;
-            return typeof definition === 'string' && comparablePostgresIndexKey(definition) === wanted;
+            return typeof definition === 'string' && comparablePostgresIndexKey(definition) === comparablePostgresIndexKey(wantedFor(rows[0]));
         };
     } else if (family === 'sqlite') {
-        const stored = wantedSql.replace(/^(CREATE (?:UNIQUE )?INDEX) IF NOT EXISTS /, '$1 ');
         sql =
-            `SELECT sql AS standing_indexdef FROM sqlite_master ` +
+            `SELECT sql AS standing_indexdef${alsoRead} FROM sqlite_master ` +
             `WHERE type = 'index' AND name = '${indexName}' AND tbl_name = '${table}'`;
-        holds = (rows) => rows[0]?.standing_indexdef === stored;
+        holds = (rows) =>
+            rows[0]?.standing_indexdef === wantedFor(rows[0]).replace(/^(CREATE (?:UNIQUE )?INDEX) IF NOT EXISTS /, '$1 ');
     } else if (family === 'mysql') {
+        // Only a server with functional key parts has the `expression` column, and only it can hold this form.
+        const folds = wantedFor().includes(NULL_TENANT_SENTINEL);
         sql =
-            `SELECT column_name AS column_name, non_unique AS non_unique FROM information_schema.statistics ` +
+            `SELECT column_name AS column_name, non_unique AS non_unique${folds ? ', expression AS expression' : ''} ` +
+            `FROM information_schema.statistics ` +
             `WHERE table_schema = DATABASE() AND table_name = '${table}' AND index_name = '${indexName}'`;
-        holds = (rows) => rows.length === 1 && rows[0]!.column_name === null && String(rows[0]!.non_unique) === '0';
+        holds = (rows) =>
+            rows.length === 1 &&
+            rows[0]!.column_name === null &&
+            String(rows[0]!.non_unique) === '0' &&
+            (!folds || String(rows[0]!.expression).includes(NULL_TENANT_SENTINEL));
     } else {
         return {
             verdict: 'unreadable',
@@ -1084,7 +1117,10 @@ function comparableMysqlIndexKey(text: string): string | undefined {
  * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
  *    definition is the target, and `'created'` is answered only when the real
  *    name reads back equal to it.
- * 3. **A real name that already holds the target is left alone**, and
+ * 3. **The replace is one statement**: the probe index takes the real name in
+ *    the `ALTER TABLE` that drops the previous index, so the table is never
+ *    without its key, and a refused statement leaves the previous one in force.
+ * 4. **A real name that already holds the target is left alone**, and
  *    [#43078] with no probe when the catalog already says so
  *    ({@link comparableMysqlIndexKey}): the probe is DDL, which a server running
  *    as a user without that right was refused on every boot, over an index that
@@ -1131,28 +1167,26 @@ async function probeThenReplaceIndexMysql(
         return { status: classifyIndexFailure(err), detail: operatorFacingErrorText(err), failedAt: 'probe' };
     }
     const target = await readMysqlIndex(exec, table, probeIndexName);
-    await dropMysqlIndex(exec, table, probeIndexName);
-    if ('error' in target) return unreadable(target.error);
-    if (target.shape === undefined) {
+    if ('error' in target || target.shape === undefined || current.shape?.definition === target.shape.definition) {
+        await dropMysqlIndex(exec, table, probeIndexName);
+        if ('error' in target) return unreadable(target.error);
+        if (target.shape !== undefined) return { status: 'created' };
         return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
     }
 
-    if (current.shape?.definition === target.shape.definition) return { status: 'created' };
-
-    if (current.shape !== undefined) {
-        const refusal = await dropMysqlIndex(exec, table, indexName);
-        if (refusal !== undefined) {
-            return {
-                status: 'failed',
-                detail: `'${indexName}' still holds its previous definition (${current.shape.definition}): the drop was refused: ${refusal}`,
-                failedAt: 'verify',
-            };
-        }
-    }
+    const dropPrevious = current.shape === undefined ? '' : `DROP INDEX ${quoteMysqlIdentifier(indexName)}, `;
     try {
-        await exec(buildSql(indexName, client));
+        await exec(
+            `ALTER TABLE ${quoteMysqlIdentifier(table)} ${dropPrevious}` +
+                `RENAME INDEX ${quoteMysqlIdentifier(probeIndexName)} TO ${quoteMysqlIdentifier(indexName)}`,
+        );
     } catch (err: unknown) {
-        return { status: 'failed', detail: operatorFacingErrorText(err), failedAt: 'replace' };
+        await dropMysqlIndex(exec, table, probeIndexName);
+        const previous =
+            current.shape === undefined
+                ? `no index holds '${indexName}'`
+                : `'${indexName}' still holds its previous definition (${current.shape.definition})`;
+        return { status: 'failed', detail: `${previous}: the replace was refused: ${operatorFacingErrorText(err)}`, failedAt: 'verify' };
     }
     const landed = await readMysqlIndex(exec, table, indexName);
     if ('error' in landed || landed.shape?.definition !== target.shape.definition) {
@@ -1198,6 +1232,8 @@ export interface RuntimeIndexForm {
     index: string;
     keyParts: string[];
     rowScope: string | null;
+    /** [#46588] `folded` when the declared name's key folds the empty organization on this database. */
+    tenantKey?: TenantKeyForm;
 }
 
 /** The guard's row subset. */

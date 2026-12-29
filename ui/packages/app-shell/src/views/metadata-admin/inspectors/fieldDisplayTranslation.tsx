@@ -38,7 +38,8 @@
  */
 
 import * as React from 'react';
-import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { useAdapter } from '@object-ui/react';
+import { useObjectTranslation, useReloadAppTranslations, useSafeFieldLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import {
   fetchDeploymentLocales,
@@ -46,8 +47,10 @@ import {
   type AppMenuSaveDoors,
   type DeploymentLocales,
 } from '../../../layout/designModeMenuSave.js';
+import { showTranslatedNames } from '../../../layout/designModeFieldEdits.js';
 import { isRecord, translationItemName, writeTranslationItem } from '../translationItemWrite.js';
 import { t, tFormat, type SupportedLocale } from '../i18n.js';
+import { readFields } from '../previews/object-fields-io.js';
 import { useStudioSaveEntry, type StudioSaveResult } from '../../studio-design/studioSaveBar.js';
 
 /** The language edits are typed in: the deployment's code for it, and whether it is the source language. */
@@ -70,6 +73,14 @@ export interface FieldDisplayTranslationSink {
   /** `null` until the deployment's languages are read, or when they cannot be: edits then go to the field's own text. */
   readonly language: FieldEditLanguage | null;
   readonly pending: FieldTranslationEdits;
+  /**
+   * The own label the field has as saved, or that of one of its options
+   * (objectstack#46634); `undefined` where the host does not know it. Whether
+   * a translation is shown over the own text is judged against this one, never
+   * the text being typed: judged against that, the first keystroke of a rename
+   * made the two differ, and the rest of the name went to the translation.
+   */
+  readonly savedLabel?: (fieldName: string, option?: string) => string | undefined;
   /** Merge `edit` into the field's pending translation. */
   readonly stage: (objectName: string, fieldName: string, edit: FieldTranslationEdit) => void;
 }
@@ -181,11 +192,15 @@ export function useFieldDisplayTranslationBuffer(options: {
   readonly pairFor: () => Promise<string>;
   readonly client: AppMenuSaveDoors['client'];
   readonly locale: SupportedLocale;
+  /** The open object's `fields` as saved ({@link FieldDisplayTranslationSink.savedLabel}). */
+  readonly savedFields?: unknown;
   readonly readLocales?: () => Promise<DeploymentLocales | null>;
 }): FieldDisplayTranslationBuffer {
-  const { active, label, order, pairFor, client, locale } = options;
+  const { active, label, order, pairFor, client, locale, savedFields } = options;
   const readLocales = options.readLocales ?? fetchDeploymentLocales;
   const { i18n } = useObjectTranslation();
+  const reloadAppTranslations = useReloadAppTranslations();
+  const adapter = useAdapter();
   const session = typeof i18n?.language === 'string' ? i18n.language : '';
   // The language is read for the session language it was asked for: a switch
   // reads none until its own answer is in. Unlike the menu, a deployment
@@ -230,6 +245,7 @@ export function useFieldDisplayTranslationBuffer(options: {
     if (!language) return { kind: 'declined' };
     try {
       const target = await pairFor();
+      let dropped = false;
       for (const [objectName, fields] of Object.entries(held)) {
         if (Object.keys(fields).length === 0) continue;
         await writeFieldTranslations(
@@ -238,23 +254,48 @@ export function useFieldDisplayTranslationBuffer(options: {
           { pendingDraft: t('designer.field.translationPendingDraft', locale) },
           { client },
         );
+        // The page's translations are read once: without this, the box, the
+        // table and every list went back to the old name (objectstack#46634).
+        showTranslatedNames(i18n, objectName, fields, session);
+        dropped ||= Object.values(fields).some(({ label, options }) =>
+          label === null || Object.values(options ?? {}).includes(null));
         setPending((prev) => {
           if (prev[objectName] !== fields) return prev;
           const { [objectName]: _saved, ...rest } = prev;
           return rest;
         });
       }
+      // Under a text taken off, the package's own may show again: only the server knows it.
+      if (dropped) await reloadAppTranslations(session);
       emitMetadataRefresh();
+      // A reader of the source language sees the served text (objectstack#46634),
+      // which is still the one read before this save. The save is done: it does
+      // not wait for this read, nor fail with it.
+      for (const objectName of Object.keys(held)) {
+        void (async () => adapter?.getObjectSchema(objectName))().catch(() => undefined);
+      }
       return { kind: 'saved' };
     } catch (err) {
       return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
     }
-  }, [language, pairFor, client, locale]);
+  }, [language, pairFor, client, locale, i18n, session, reloadAppTranslations, adapter]);
   const cancel = React.useCallback(() => setPending({}), []);
   useStudioSaveEntry(active ? { label, order, dirty, held: null, save, cancel } : null);
+  const saved = React.useMemo(() => readFields(savedFields).entries, [savedFields]);
+  const savedLabel = React.useCallback(
+    (fieldName: string, option?: string) => {
+      const def = saved.find((entry) => entry.name === fieldName)?.def;
+      if (option === undefined) return typeof def?.label === 'string' ? def.label : undefined;
+      const row: unknown = Array.isArray(def?.options)
+        ? def.options.find((candidate: unknown) => isRecord(candidate) && candidate.value === option)
+        : undefined;
+      return isRecord(row) && typeof row.label === 'string' ? row.label : undefined;
+    },
+    [saved],
+  );
   const sink = React.useMemo<FieldDisplayTranslationSink>(
-    () => ({ language: active ? language : null, pending, stage }),
-    [active, language, pending, stage],
+    () => ({ language: active ? language : null, pending, savedLabel, stage }),
+    [active, language, pending, savedLabel, stage],
   );
   return { sink, dirty, save, cancel };
 }
@@ -285,7 +326,8 @@ export function useRoutedFieldLabel(options: {
   const { i18n } = useObjectTranslation();
   const translated = objectName && fieldName ? fieldLabel(objectName, fieldName, '') : '';
   const language = sink?.language ?? null;
-  const routed = active && !!sink && !!language && !!fieldName && (!language.source || (!!translated && translated !== sourceLabel));
+  const savedLabel = sink?.savedLabel?.(fieldName) ?? sourceLabel;
+  const routed = active && !!sink && !!language && !!fieldName && (!language.source || (!!translated && translated !== savedLabel));
   const pendingLabel = routed ? sink!.pending[objectName]?.[fieldName]?.label : undefined;
   const shown = translated || sourceLabel;
   const commit = React.useCallback(
@@ -340,7 +382,8 @@ export function useRoutedOptionLabels<R extends RoutableOptionRow>(options: {
     !!sink &&
     !!language &&
     !!fieldName &&
-    (!language.source || rows.some((row) => !!translatedOf(row) && translatedOf(row) !== row.option?.label));
+    (!language.source || rows.some((row) =>
+      !!translatedOf(row) && translatedOf(row) !== (sink.savedLabel?.(fieldName, row.option!.value) ?? row.option?.label)));
   if (!routed || !sink) return null;
   const pendingOptions = sink.pending[objectName]?.[fieldName]?.options ?? {};
   const shownLabel = (row: R): string => {

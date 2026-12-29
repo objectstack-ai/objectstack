@@ -342,6 +342,15 @@
 // `--changed-from <ref>` names another base. No merge base is a FAILURE, never a
 // pass: a rule that could not run must not read as a rule that passed.
 //
+// "Edits" means the CODE moved. A test file whose text equals its merge-base
+// text once comments are removed is not judged: no import, case or call in it
+// changed, so nothing the change did can have made a load cold, and no author is
+// at work there. Measured on the sweep that renamed the licence in every `ui/`
+// file header: one comment line per file asked 97 untouched test files to warm
+// a load, the very every-file-at-once question the paragraph above declines. Any
+// other difference, a moved line included, is an edit; so is a file the base
+// does not hold under that path. `--reach-all` still judges every file.
+//
 // Boundaries, stated so they are not rediscovered as bugs:
 //
 //   - Collection-time edges only. A relative `await import('./x.js')` inside a
@@ -3861,6 +3870,20 @@ function selfTest() {
       reachIn(scopedIn.failures, violating).length === 1 && scopedIn.reachJudged === 1,
       'the source reach did not judge a changed test file, or judged more than the changed set',
     );
+    // What counts as edited: comments alone do not, anything else does.
+    const before = "/** MIT */\nimport { t } from 'x';\nt('a', () => 'https://a // b'); // why\n";
+    expect(
+      onlyCommentsDiffer(before, before.replace('MIT', 'Apache-2.0').replace('// why', '// because')),
+      'a comment-only edit still counts as editing the test file',
+    );
+    for (const [what, after] of [
+      ['an added case', `${before}t('b', () => load());\n`],
+      ['text after `//` inside a string', before.replace('// b', '// c')],
+      ['an import that was commented out', before.replace('import {', '// import {')],
+      ['a comment turned into code', before.replace('// why', 'load();')],
+    ]) {
+      expect(!onlyCommentsDiffer(before, after), `${what} was read as a comment-only edit, so the source reach would skip it`);
+    }
     // The direct reader is not scoped: it still reports every file.
     expect(
       scopedOut.failures.some(
@@ -4079,10 +4102,43 @@ function selfTest() {
 
 // ── entry point ─────────────────────────────────────────────────────────────
 
+/** Whether two versions of a source file are the same code: equal once comments are removed. */
+function onlyCommentsDiffer(before, after) {
+  return stripComments(before) === stripComments(after);
+}
+
+/**
+ * The text of each of `files` at commit `base`, read through one
+ * `git cat-file --batch`. A path the commit does not hold is absent.
+ */
+function textsAtCommit(root, base, files) {
+  const texts = new Map();
+  if (files.length === 0) return texts;
+  const out = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: root,
+    input: files.map((file) => `${base}:${file}\n`).join(''),
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let at = 0;
+  for (const file of files) {
+    const lineEnd = out.indexOf(10, at);
+    const header = out.toString('utf8', at, lineEnd);
+    at = lineEnd + 1;
+    const blob = / blob (\d+)$/.exec(header);
+    if (!blob) continue; // `<object> missing`: one line, no body
+    const size = Number(blob[1]);
+    texts.set(file, out.toString('utf8', at, at + size));
+    at += size + 1;
+  }
+  return texts;
+}
+
 /**
  * The files a change adds or edits since its merge base with `origin/main` (or
  * `ref`): committed, staged, unstaged and untracked alike, deletions excluded,
- * as repo-relative paths. `{ base: null, tried }` when no base can be found —
+ * as repo-relative paths. A test file in which only comments changed is left out
+ * (the header's "Edits" paragraph). `{ base: null, tried }` when no base can be found —
  * the caller reports that instead of passing over it.
  */
 function changedFilesSinceMergeBase(root, ref) {
@@ -4103,7 +4159,12 @@ function changedFilesSinceMergeBase(root, ref) {
     ...git('diff', '--name-only', '--diff-filter=d', base).split('\n'),
     ...git('ls-files', '--others', '--exclude-standard').split('\n'),
   ];
-  return { base, tried, files: new Set(listed.filter(Boolean)) };
+  const files = new Set(listed.filter(Boolean));
+  const tests = [...files].filter((file) => TEST_FILE.test(file));
+  for (const [file, before] of textsAtCommit(root, base, tests)) {
+    if (onlyCommentsDiffer(before, readFileSync(join(root, file), 'utf8'))) files.delete(file);
+  }
+  return { base, tried, files };
 }
 
 const argv = process.argv.slice(2);

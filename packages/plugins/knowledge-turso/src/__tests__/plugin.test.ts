@@ -23,6 +23,7 @@ import {
   resolveSettingsStoreUrl,
   resolveStoreUrl,
 } from '../index.js';
+import { acceptsAuthToken } from '../plugin.js';
 import { FakeEmbedder } from './turso.testkit.js';
 
 /** A plugin context with a knowledge service that records registrations, an embedder, and a logger that records. */
@@ -64,6 +65,9 @@ const tempDir = () => {
   return dir;
 };
 
+// The plugin loads `@libsql/client` when it opens a store, so a case that puts a
+// double in its place needs a clean module registry, never the plugin loaded anew:
+// that would read all it imports again inside the case's own time limit.
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   vi.doUnmock('@libsql/client');
@@ -187,9 +191,8 @@ describe('KnowledgeTursoPlugin', () => {
       throw new Error("Cannot find module '@libsql/win32-arm64-msvc'");
     });
     vi.resetModules();
-    const { KnowledgeTursoPlugin: Fresh } = await import('../plugin.js');
     const { ctx, adapters, logs } = contextOf();
-    await new Fresh({ url: ':memory:', env: {} }).start(ctx);
+    await new KnowledgeTursoPlugin({ url: ':memory:', env: {} }).start(ctx);
     const adapter = adapters.get('turso')!;
     const err = await adapter
       .search('x', { source: { name: 's', label: 's', adapter: 'turso', source: { kind: 'object', object: 'o', content: ['b'] } } as never, topK: 1 })
@@ -412,7 +415,6 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
     const createClient = vi.fn();
     vi.doMock('@libsql/client', () => ({ createClient }));
     vi.resetModules();
-    const { KnowledgeTursoPlugin: Fresh } = await import('../plugin.js');
     const root = tempDir();
     for (const [url, reason] of [
       [`file:${join(dataDirectoryOf(root), 'k.db')}${String.fromCharCode(0)}x`, 'NUL byte'],
@@ -422,7 +424,7 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
     ] as const) {
       const settings = settingsOf({ turso_url: url });
       const host = contextOf({ settings });
-      await boot(new Fresh({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
+      await boot(new KnowledgeTursoPlugin({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
       expect(await host.adapters.get('turso')!.healthCheck!()).toMatchObject({ ok: false });
       expect(host.logs.some(([level, m]) => level === 'warn' && m.includes(reason))).toBe(true);
     }
@@ -435,7 +437,6 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
     });
     vi.doMock('@libsql/client', () => ({ createClient }));
     vi.resetModules();
-    const { KnowledgeTursoPlugin: Fresh, acceptsAuthToken } = await import('../plugin.js');
     const root = tempDir();
     const inside = `file:${join(dataDirectoryOf(root), 'k.db')}`;
     const refused = [`secret${String.fromCharCode(0)}tail`, 'secret-tail\n', 'secret\r\ntail', `secret${String.fromCharCode(0x7f)}tail`];
@@ -445,13 +446,13 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
       for (const url of ['libsql://tenant.example.turso.io', inside]) {
         const settings = settingsOf({ turso_url: url, turso_auth_token: token });
         const host = contextOf({ settings });
-        await boot(new Fresh({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
+        await boot(new KnowledgeTursoPlugin({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
         expect(await host.adapters.get('turso')!.healthCheck!()).toMatchObject({ ok: false });
         expect(host.logs.some(([level, m]) => level === 'warn' && m.includes('auth token') && m.includes('control character'))).toBe(true);
         expect(host.logs.some(([, m]) => m.includes('secret'))).toBe(false);
       }
       const host = contextOf();
-      await boot(new Fresh({ url: 'libsql://tenant.example.turso.io', authToken: token, env: {} }), host);
+      await boot(new KnowledgeTursoPlugin({ url: 'libsql://tenant.example.turso.io', authToken: token, env: {} }), host);
       expect(await host.adapters.get('turso')!.healthCheck!()).toMatchObject({ ok: false });
       expect(host.logs.some(([level, m]) => level === 'warn' && m.includes('auth token'))).toBe(true);
     }
@@ -465,7 +466,7 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
       expect(acceptsAuthToken(token)).toBe(true);
       const settings = settingsOf({ turso_url: 'libsql://tenant.example.turso.io', turso_auth_token: token });
       const host = contextOf({ settings });
-      await boot(new Fresh({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
+      await boot(new KnowledgeTursoPlugin({ projectRoot: root, env: {}, urlFromSettings: true }), host, settings);
       expect(createClient).toHaveBeenLastCalledWith(expect.objectContaining({ authToken: token }));
     }
     expect(createClient).toHaveBeenCalledTimes(2);
@@ -478,14 +479,13 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
     });
     vi.doMock('@libsql/client', () => ({ createClient }));
     vi.resetModules();
-    const { KnowledgeTursoPlugin: Fresh } = await import('../plugin.js');
     const asksAgain = (logs: Array<[string, string]>) =>
       logs.filter(([level, m]) => level === 'warn' && m.includes('is not an address alone'));
     const earlier = 'libsql://tenant.example.turso.io?authToken=cr3dMark';
     for (const [url, warnings] of [[earlier, 1], ['libsql://tenant.example.turso.io', 0]] as const) {
       const settings = settingsOf({ turso_url: url });
       const host = contextOf({ settings });
-      await boot(new Fresh({ projectRoot: tempDir(), env: {}, urlFromSettings: true }), host, settings);
+      await boot(new KnowledgeTursoPlugin({ projectRoot: tempDir(), env: {}, urlFromSettings: true }), host, settings);
       expect(createClient).toHaveBeenLastCalledWith(expect.objectContaining({ url }));
       expect(asksAgain(host.logs), url).toHaveLength(warnings);
       expect(JSON.stringify(host.logs), url).not.toContain('cr3dMark');

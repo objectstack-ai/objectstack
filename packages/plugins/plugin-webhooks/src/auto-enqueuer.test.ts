@@ -17,7 +17,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BulkDataEventSchema, DataEventSchema } from '@objectstack/spec/api';
 import { SECRET_MASK } from '@objectstack/spec/data';
 import type {
@@ -28,6 +28,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, type HttpEnqueueFn } from './auto-enqueuer.js';
+import { METADATA_ACTIVATION_TABLE, currentRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
 // ---------------------------------------------------------------------------
@@ -489,6 +490,107 @@ describe('AutoEnqueuer', () => {
         );
         expect(String(warn.mock.calls[0][0])).toContain('NEVER fire');
         await ae.stop();
+    });
+
+    describe('a webhook saved while the webhooks are being read', () => {
+        /** The subscription reads wait for `release()`, each having read its rows when it was asked. */
+        async function heldReads() {
+            const engine = new FakeEngine({ sys_webhook: [] });
+            const realtime = new FakeRealtime();
+            const { enqueue, calls } = makeRecorder();
+            const ae = new AutoEnqueuer(engine, realtime, enqueue, {
+                refreshIntervalMs: 0,
+                declaredWebhooks: { list: async () => [] } as any,
+            });
+            await ae.start();
+
+            const gates: Array<() => void> = [];
+            let reads = 0;
+            let failNext = false;
+            const find = engine.find.bind(engine);
+            engine.find = async (name: string, q?: any) => {
+                if (name !== 'sys_webhook') return find(name, q);
+                reads += 1;
+                const rows = [...(await find(name, q))];
+                await new Promise<void>((resolve) => gates.push(resolve));
+                if (failNext) { failNext = false; throw new Error('connection reset'); }
+                return rows;
+            };
+            const save = async (id: string) => {
+                await engine.insert('sys_webhook', webhook({ id, name: id }));
+                await realtime.publish(event('created', 'sys_webhook', { id }));
+                await flush();
+            };
+            const release = async () => { gates.shift()?.(); await flush(); };
+            const selected = async () => {
+                calls.length = 0;
+                await realtime.publish(event('created', 'contact', { id: randomUUID() }));
+                await flush();
+                return calls.map((c) => c.refId).sort();
+            };
+            return { ae, realtime, save, release, selected, reads: () => reads, waiting: () => gates.length, fail: () => { failNext = true; } };
+        }
+
+        it('two webhooks saved back to back both fire: the second save is read after the first read', async () => {
+            const { ae, save, release, selected, reads, waiting } = await heldReads();
+            await save('wh-1');
+            await save('wh-2'); // the read of the first save is still running, and has not seen this one
+            expect(reads()).toBe(1);
+
+            await release();
+            expect(await selected()).toEqual(['wh-1']);
+            expect(reads()).toBe(2);
+
+            await release();
+            expect(await selected()).toEqual(['wh-1', 'wh-2']);
+            expect(waiting(), 'no third read').toBe(0);
+            await ae.stop();
+        });
+
+        it('however many are saved during one read, ONE more follows it; a save during that one gets its own', async () => {
+            const { ae, save, release, selected, reads, waiting } = await heldReads();
+            for (const id of ['wh-1', 'wh-2', 'wh-3', 'wh-4']) await save(id);
+            await release();
+            expect(reads()).toBe(2);
+            await save('wh-5');
+            await release();
+            expect(await selected()).toEqual(['wh-1', 'wh-2', 'wh-3', 'wh-4']);
+            expect(reads()).toBe(3);
+            await release();
+            expect(await selected()).toEqual(['wh-1', 'wh-2', 'wh-3', 'wh-4', 'wh-5']);
+            expect(waiting()).toBe(0);
+            await ae.stop();
+        });
+
+        it('an activation switched during a running read is followed by one more read', async () => {
+            const { ae, realtime, save, release, reads, waiting } = await heldReads();
+            await save('wh-1');
+            await realtime.publish(event('updated', METADATA_ACTIVATION_TABLE, { id: 'switch-1' }));
+            await flush();
+            expect(reads()).toBe(1);
+            await release();
+            expect(reads()).toBe(2);
+            await release();
+            expect(waiting()).toBe(0);
+            await ae.stop();
+        });
+
+        it('a read that fails does not stop the one that follows it, and none follows once stopped', async () => {
+            const { ae, save, release, selected, reads, fail } = await heldReads();
+            await save('wh-1');
+            await save('wh-2');
+            fail();
+            await release();
+            await release();
+            expect(await selected()).toEqual(['wh-1', 'wh-2']);
+            expect(reads()).toBe(2);
+
+            await save('wh-3');
+            await save('wh-4');
+            await ae.stop();
+            await release();
+            expect(reads()).toBe(3);
+        });
     });
 
     it('self-heals the cache when sys_webhook changes', async () => {
@@ -1133,7 +1235,9 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
             await realtime.publish(bulkEvent('updated', 'contact', 40));
             await realtime.publish(bulkEvent('deleted', 'contact', 3));
             await flush();
-            expect(selected(calls)).toEqual([]);
+            // Nothing to send: the one call is the row that says so (below).
+            expect(calls.filter((c) => c.undeliverableReason === undefined)).toEqual([]);
+            calls.length = 0;
             expect(warn).toHaveBeenCalledTimes(1); // said once, not once per event
             expect(warn).toHaveBeenCalledWith(
                 expect.stringContaining('names no organization'),
@@ -1146,6 +1250,145 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
             await flush();
             expect(selected(calls)).toEqual(['wh-1']);
             await ae.stop();
+        });
+
+        describe('the row an unattributed bulk event leaves in the organization of a webhook it is not sent to', () => {
+            beforeEach(() => {
+                // Only the clock: `flush()` needs the real timers.
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(new Date('2026-05-24T10:20:00.000Z'));
+            });
+            afterEach(() => { vi.useRealTimers(); });
+
+            async function started(webhooks: any[], enqueueWith?: HttpEnqueueFn) {
+                const engine = new FakeEngine({ sys_webhook: webhooks });
+                const realtime = new FakeRealtime();
+                const { enqueue, calls } = makeRecorder();
+                const error = vi.fn();
+                const chains: unknown[] = []; // what the outbox would store beside the row
+                const ae = new AutoEnqueuer(engine, realtime, (input) => {
+                    chains.push(currentRecordChangeChain());
+                    return (enqueueWith ?? enqueue)(input);
+                }, {
+                    refreshIntervalMs: 0,
+                    logger: { warn: vi.fn(), error },
+                });
+                await ae.start();
+                const publish = async (...events: RealtimeEventPayload[]) => {
+                    for (const e of events) await realtime.publish(e);
+                    await flush();
+                };
+                return { ae, engine, calls, chains, error, publish };
+            }
+
+            it('says that a change was not sent, and nothing of how many records, by whom, which event, or after which flows', async () => {
+                const { ae, calls, chains, publish } = await started([
+                    webhook({ name: 'crm', triggers: 'bulk_update', organization_id: 'org_a' }),
+                ]);
+                const sweep = bulkEvent('updated', 'contact', 40);
+                (sweep.payload as any).userId = 'usr_other';
+                await runInRecordChangeChain({ depth: 1, flows: ['nightly_cleanup'], at: Date.now() }, () => publish(sweep));
+
+                expect(calls).toHaveLength(1);
+                const [row] = calls;
+                expect(row).toMatchObject({
+                    source: 'webhook', refId: 'wh-1', webhookId: 'wh-1', organizationId: 'org_a', label: 'data.records.updated',
+                });
+                expect(row.payload).toEqual({ object: 'contact', action: 'updated', timestamp: sweep.timestamp });
+                expect(row.dedupKey).toBe('bulk-without-organization:org_a:contact:2026-05-24T10');
+                expect(JSON.stringify(row)).not.toContain((sweep.payload as any).id);
+                expect(chains).toEqual([undefined]);
+                expect(row.headers).toBeUndefined();
+                expect(row.signingSecret).toBeUndefined();
+                expect(row.undeliverableReason).toBe(
+                    "Not sent: a bulk change of 'contact' did not say which organization it belongs to, and webhook 'crm' "
+                        + "belongs to one. Other webhooks of this organization on 'contact' did not get it either. Such a "
+                        + "change is not sent, because its records may be another organization's. This "
+                        + 'row cannot be redelivered. More changes of this kind within the same hour are not listed. If the '
+                        + "receiver has to stay in step with 'contact', let it read the records again. The bulk changes of a "
+                        + 'scheduled flow are sent when the flow names its organization.',
+                );
+                await ae.stop();
+            });
+
+            it('at most one in a clock hour for one organization and one object, however many webhooks, updates and deletes together', async () => {
+                const { ae, calls, publish } = await started([
+                    webhook({ id: 'wh-a', object_name: '', triggers: 'bulk_update,bulk_delete', organization_id: 'org_a' }),
+                    webhook({ id: 'wh-a2', triggers: 'bulk_update', organization_id: 'org_a' }),
+                    webhook({ id: 'wh-b', triggers: 'bulk_update', organization_id: 'org_b' }),
+                ]);
+                const rowsOf = () => calls.map((c) => `${c.organizationId}:${(c.payload as any).object}`).sort();
+
+                await publish(bulkEvent('updated', 'contact', 1), bulkEvent('deleted', 'contact', 1), bulkEvent('updated', 'account', 1));
+                expect(rowsOf()).toEqual(['org_a:account', 'org_a:contact', 'org_b:contact']);
+
+                vi.setSystemTime(new Date('2026-05-24T10:59:59.999Z'));
+                await publish(bulkEvent('updated', 'contact', 1));
+                expect(calls).toHaveLength(3);
+
+                vi.setSystemTime(new Date('2026-05-24T11:00:00.000Z'));
+                await publish(bulkEvent('updated', 'contact', 1));
+                expect(rowsOf()).toEqual(['org_a:account', 'org_a:contact', 'org_a:contact', 'org_b:contact', 'org_b:contact']);
+                await ae.stop();
+            });
+
+            it('two organizations each get their own row, and the rows share the object, the action and the time only', async () => {
+                const { ae, calls, publish } = await started([
+                    webhook({ id: 'wh-a', name: 'a', url: 'https://a.example/wh', triggers: 'bulk_update', organization_id: 'org_a' }),
+                    webhook({ id: 'wh-b', name: 'b', url: 'https://b.example/wh', triggers: 'bulk_update', organization_id: 'org_b' }),
+                ]);
+                await publish(bulkEvent('updated', 'contact', 1));
+                const [a, b] = calls as any[];
+                expect([a.organizationId, b.organizationId]).toEqual(['org_a', 'org_b']);
+                const shared = Object.keys(a).filter((k) => a[k] !== undefined && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+                expect(shared.sort()).toEqual(['label', 'method', 'payload', 'source']);
+                expect(Object.keys(a.payload).sort()).toEqual(['action', 'object', 'timestamp']);
+                await ae.stop();
+            });
+
+            it('switching the webhook off and on starts no new hour, and a new webhook does not either', async () => {
+                const row = webhook({ triggers: 'bulk_update', organization_id: 'org_a' });
+                const { ae, engine, calls, publish } = await started([row]);
+                await publish(bulkEvent('updated', 'contact', 1));
+                for (const rows of [[{ ...row, active: false }], [row], [row, { ...row, id: 'wh-new', name: 'new' }]]) {
+                    engine.rows.sys_webhook = rows;
+                    await ae.refresh();
+                    await publish(bulkEvent('updated', 'contact', 1));
+                }
+                expect(calls).toHaveLength(1);
+                await ae.stop();
+            });
+
+            it('a row that could not be written does not use up the hour', async () => {
+                const { enqueue, calls } = makeRecorder();
+                let fail = true;
+                const { ae, error, publish } = await started(
+                    [webhook({ triggers: 'bulk_update', organization_id: 'org_a' })],
+                    async (input) => {
+                        if (fail) { fail = false; throw new Error('connection reset'); }
+                        return enqueue(input);
+                    },
+                );
+                await publish(bulkEvent('updated', 'contact', 1));
+                expect(calls).toHaveLength(0);
+                expect(error).toHaveBeenCalledTimes(1);
+                await publish(bulkEvent('updated', 'contact', 1), bulkEvent('updated', 'contact', 1));
+                expect(calls).toHaveLength(1);
+                await ae.stop();
+            });
+
+            it.each([
+                ['another organization’s bulk change', { organization_id: 'org_a' }, () => bulkEvent('updated', 'contact', 1, undefined, { organizationId: 'org_b' })],
+                ['a webhook that does not ask for bulk changes', { organization_id: 'org_a', triggers: 'update' }, () => bulkEvent('updated', 'contact', 1)],
+                ['a webhook of one company, which takes no bulk change', { organization_id: 'org_a', record_company_id: 'co_1' }, () => bulkEvent('updated', 'contact', 1)],
+                ['a webhook of no organization, and a change that names one', {}, () => bulkEvent('updated', 'contact', 1, undefined, { organizationId: 'org_b' })],
+                ['a single record that belongs to no organization', { organization_id: 'org_a', triggers: 'update,bulk_update' }, () => event('updated', 'contact', { id: 'c-1' })],
+            ])('leaves none for %s', async (_what, over, change) => {
+                const { ae, calls, publish } = await started([webhook({ triggers: 'bulk_update', ...over })]);
+                await publish(change());
+                expect(calls).toEqual([]);
+                await ae.stop();
+            });
         });
 
         it('an org-less subscription receives an unattributed bulk event (the deployment-wide consumer the contract names)', async () => {
@@ -1340,7 +1583,7 @@ describe('AutoEnqueuer — events on the delivery and webhook objects are never 
         await ae.stop();
     });
 
-    it('a webhook with no object still receives every other object', async () => {
+    it('a webhook with no object still receives every app object', async () => {
         const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
         await publishAll(realtime, DELIVERY);
         await publishAll(realtime, 'contact');
@@ -1373,11 +1616,16 @@ describe('AutoEnqueuer — events on the delivery and webhook objects are never 
     it('a webhook with no object is reported once, at info, when an event is first withheld from it', async () => {
         const { ae, realtime, logger } = await start([webhook({ name: 'everything', object_name: '', triggers: 'create' })]);
         expect(about(logger, 'everything')).toEqual([]);
+        // The two objects no webhook can name are not what it is told of.
         await publishAll(realtime, DELIVERY);
-        await publishAll(realtime, DELIVERY);
+        await publishAll(realtime, 'sys_webhook');
+        expect(about(logger, 'everything')).toEqual([]);
+        await publishAll(realtime, 'sys_user');
+        await publishAll(realtime, 'sys_team');
         await ae.refresh();
-        await publishAll(realtime, DELIVERY);
+        await publishAll(realtime, 'sys_user');
         expect(about(logger, 'everything')).toHaveLength(1);
+        expect(about(logger, 'everything')[0][1]).toMatchObject({ object: 'sys_user' });
         expect(logger.info).toHaveBeenCalledTimes(1);
         expect(logger.warn).not.toHaveBeenCalled();
         await ae.stop();
@@ -1393,6 +1641,151 @@ describe('AutoEnqueuer — events on the delivery and webhook objects are never 
         engine.rows.sys_webhook[0].object_name = DELIVERY;
         await ae.refresh();
         expect(about(logger, 'moved')).toHaveLength(2);
+        await ae.stop();
+    });
+});
+
+// A webhook without an object sends app records only; one that names a
+// platform object sends its records without the columns the platform restricts.
+// Built from the live schema, so the fixtures declare what the registry would.
+describe('AutoEnqueuer — what a webhook sends of a platform object', () => {
+    const RESTRICTED = ['manage_platform_settings'];
+    const fields = {
+        id: { type: 'text' },
+        subject: { type: 'text' },
+        body: { type: 'textarea', requiredPermissions: RESTRICTED },
+        note: { type: 'text', requiredPermissions: [] },
+    };
+    const SCHEMAS: Record<string, unknown> = {
+        sys_probe_log: { name: 'sys_probe_log', fields },
+        probe_system: { name: 'probe_system', isSystem: true, fields },
+        cloud_probe: { name: 'cloud_probe', fields },
+        ai_probe: { name: 'ai_probe', fields },
+        sys_probe_list: { name: 'sys_probe_list', requiredPermissions: RESTRICTED, fields },
+        sys_probe_read: { name: 'sys_probe_read', requiredPermissions: { read: RESTRICTED }, fields },
+        sys_probe_write: { name: 'sys_probe_write', requiredPermissions: { read: [], create: RESTRICTED }, fields },
+        probe_app: { name: 'probe_app', isSystem: false, fields: { id: fields.id, subject: fields.subject } },
+    };
+    const RECORD = { id: 'r-1', subject: 'S', body: 'B', note: 'N' };
+    const ALL_TRIGGERS = ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'];
+
+    async function start(rows: any[], getSchema: (name: string) => unknown = (name) => SCHEMAS[name]) {
+        const engine = new FakeEngine({ sys_webhook: rows });
+        (engine as unknown as { getSchema: typeof getSchema }).getSchema = getSchema;
+        const realtime = new FakeRealtime();
+        const { enqueue, calls } = makeRecorder();
+        const logger = { info: vi.fn(), warn: vi.fn() };
+        const ae = new AutoEnqueuer(engine, realtime, enqueue, { refreshIntervalMs: 0, logger });
+        await ae.start();
+        return { ae, realtime, calls, logger };
+    }
+
+    it.each([
+        ['one marked isSystem', 'probe_system'],
+        ['one with the reserved name', 'sys_probe_log'],
+        ['one with the reserved name of the cloud', 'cloud_probe'],
+        ['one with the reserved name of the AI service', 'ai_probe'],
+        ['one with the reserved name and no schema to read', 'sys_unregistered'],
+    ])('a webhook without an object sends no record and no bulk event of a platform object: %s', async (_label, object) => {
+        const { ae, realtime, calls, logger } = await start([
+            webhook({ id: 'wh-empty', name: 'empty', object_name: '', triggers: ALL_TRIGGERS }),
+            webhook({ id: 'wh-star', name: 'star', object_name: '*', triggers: ALL_TRIGGERS }),
+        ]);
+        await realtime.publish(event('created', object, RECORD));
+        await realtime.publish(event('updated', object, RECORD));
+        await realtime.publish(event('deleted', object, RECORD));
+        await realtime.publish(bulkEvent('updated', object, 3));
+        await realtime.publish(bulkEvent('deleted', object, 3));
+        await flush();
+        expect(calls).toEqual([]);
+        // Each webhook is told so once, as information.
+        expect(logger.info).toHaveBeenCalledTimes(2);
+        expect(logger.warn).not.toHaveBeenCalled();
+        await ae.stop();
+    });
+
+    it('a webhook without an object sends an app record whole', async () => {
+        const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
+        await realtime.publish(event('created', 'probe_app', { id: 'r-1', subject: 'S' }));
+        await realtime.publish(bulkEvent('updated', 'probe_app', 3));
+        await flush();
+        expect(calls.map((c) => c.label)).toEqual(['data.record.created', 'data.records.updated']);
+        expect((calls[0].payload as any).after).toEqual({ id: 'r-1', subject: 'S' });
+        await ae.stop();
+    });
+
+    it.each(['probe_system', 'sys_probe_log', 'cloud_probe', 'ai_probe', 'sys_probe_write'])(
+        'a webhook that names %s sends its records without the restricted columns, in every record part',
+        async (object) => {
+            const { ae, realtime, calls } = await start([webhook({ object_name: object, triggers: ALL_TRIGGERS })]);
+            const ev = event('updated', object, RECORD);
+            const sent = { subject: 'S', note: 'N' };
+            Object.assign(ev.payload as any, {
+                changes: { ...sent, body: 'B' }, before: { ...sent, body: 'B' }, previous: { ...sent, body: 'B' },
+            });
+            await realtime.publish(ev);
+            await flush();
+            expect(calls).toHaveLength(1);
+            expect(calls[0].payload).toMatchObject({ object, recordId: 'r-1', action: 'updated' });
+            const { after, changes, before, previous } = calls[0].payload as any;
+            expect(after).toEqual({ id: 'r-1', ...sent });
+            expect([changes, before, previous]).toEqual([sent, sent, sent]);
+            // The realtime bus hands the same event to every subscriber.
+            expect((ev.payload as any).after).toEqual(RECORD);
+            await ae.stop();
+        },
+    );
+
+    /** An update that carries every record part the envelope can. */
+    const fullUpdate = (object: string) => {
+        const ev = event('updated', object, RECORD);
+        Object.assign(ev.payload as any, { changes: RECORD, before: RECORD, previous: RECORD });
+        return ev;
+    };
+
+    it.each([
+        ['the list form', 'sys_probe_list'],
+        ['read in the per-operation form', 'sys_probe_read'],
+    ])('a platform object that asks a permission to be read is sent with no record part: %s', async (_label, object) => {
+        const { ae, realtime, calls, logger } = await start([webhook({ object_name: object, triggers: ALL_TRIGGERS })]);
+        await realtime.publish(fullUpdate(object));
+        await realtime.publish(event('deleted', object, RECORD));
+        await flush();
+        const [updated, deleted] = calls.map((c) => c.payload as any);
+        expect(updated).toMatchObject({ object, recordId: 'r-1', action: 'updated' });
+        for (const part of ['after', 'changes', 'before', 'previous']) expect(updated).not.toHaveProperty(part);
+        // The shape a delete has.
+        expect(Object.keys(updated).sort()).toEqual(Object.keys(deleted).filter((k) => k !== 'after').sort());
+        expect(logger.warn).not.toHaveBeenCalled();
+        await ae.stop();
+    });
+
+    it('a platform object whose schema cannot be read is sent with no record part, and warned about once', async () => {
+        const { ae, realtime, calls, logger } = await start(
+            [webhook({ object_name: 'sys_probe_log', triggers: ALL_TRIGGERS })],
+            () => { throw new Error('no registry'); },
+        );
+        await realtime.publish(fullUpdate('sys_probe_log'));
+        await realtime.publish(event('created', 'sys_probe_log', RECORD));
+        await flush();
+        expect(calls).toHaveLength(2);
+        for (const { payload } of calls) {
+            expect(payload).toMatchObject({ object: 'sys_probe_log', recordId: 'r-1' });
+            for (const part of ['after', 'changes', 'before', 'previous']) expect(payload).not.toHaveProperty(part);
+        }
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        expect(logger.warn.mock.calls[0][1]).toEqual({ object: 'sys_probe_log' });
+        await ae.stop();
+    });
+
+    it('a bulk event of a named platform object carries the count and no record', async () => {
+        const { ae, realtime, calls } = await start([webhook({ object_name: 'probe_system', triggers: ALL_TRIGGERS })]);
+        await realtime.publish(bulkEvent('updated', 'probe_system', 3));
+        await flush();
+        expect(calls).toHaveLength(1);
+        expect(Object.keys(calls[0].payload as object).sort()).toEqual(
+            ['action', 'id', 'matched', 'object', 'timestamp', 'type'],
+        );
         await ae.stop();
     });
 });

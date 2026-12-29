@@ -138,6 +138,7 @@ const atOf = (stub: LibsqlSqliteStub) =>
 async function remoteDriver(rec: Recorder): Promise<TursoDriver> {
   const driver = new TursoDriver({ url: 'libsql://probe.turso.io', client: rec.client as never });
   await driver.connect();
+  rec.statements.length = 0; // what connect() asks the database
   expect(driver.transportMode).toBe('remote');
   return driver;
 }

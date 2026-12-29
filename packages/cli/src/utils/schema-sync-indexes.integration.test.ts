@@ -195,7 +195,7 @@ describe('[#42938] those that are work of their own', () => {
 
   async function createSettingTable(): Promise<void> {
     await knex.raw(
-      'CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)',
+      'CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)',
     );
     // The declared, NULL-distinct index: it holds the very name the build claims.
     await knex.raw(`CREATE UNIQUE INDEX ${SETTING_INDEX} ON sys_setting (organization_id, namespace, key, scope, user_id)`);
@@ -218,6 +218,25 @@ describe('[#42938] those that are work of their own', () => {
     await knex.raw(`DROP INDEX ${SETTING_INDEX}`);
     await knex.raw(buildSysSettingIdentityIndexSql(SETTING_INDEX));
     expect(await collectSchemaSyncIndexes(alone())).toEqual([]);
+  });
+
+  it('[#46588] over an organization column that takes NULL: no step while a pass holds it back, the folded key once certified', async () => {
+    await knex.raw(
+      'CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)',
+    );
+    await knex.raw(`CREATE UNIQUE INDEX ${SETTING_INDEX} ON sys_setting (organization_id, namespace, key, scope, user_id)`);
+    expect(await collectSchemaSyncIndexes(alone())).toEqual([]);
+
+    const engine = () => ({ ...(input().engine() as object), isOrganizationOwnershipCertified: async () => true });
+    expect(await collectSchemaSyncIndexes(alone({ engine }))).toEqual([{
+      migration: 'ensureSysSettingIdentityIndex',
+      table: 'sys_setting',
+      index: SETTING_INDEX,
+      keyParts: ["COALESCE(organization_id, '__global__')", 'namespace', 'key', 'scope', "COALESCE(user_id, '')"],
+      rowScope: null,
+      replacesDeclared: true,
+      status: 'build',
+    }]);
   });
 
   it('[#44073] an assignment table missing its guard is work of its own: `apply` builds it with nothing else to apply', async () => {

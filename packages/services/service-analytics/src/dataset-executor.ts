@@ -33,7 +33,7 @@ import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
 import { emptyNotAdded, notAddedMeasures, type NotAddedReason, type NotAddedReasonOf } from './totals-not-added.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
-import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
+import { measureFilterKey, withMeasureFilterInWhere } from './measure-filter-in-where.js';
 import { balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
 import { storedOrder, withReverseSignApplied, withSignsReversed } from './reverse-sign-measure.js';
 import { projectedDimensions } from './order-key-door.js';
@@ -467,8 +467,9 @@ export function declaredDefaultGranularity(
  * The caller negates the result for `desc`, so the null branch deliberately
  * returns its verdict BEFORE that negation can flip it — see `compareRows`.
  *
- * Numbers (and numeric strings, which is how some drivers return SUM results)
- * compare numerically so 9 sorts below 10; everything else compares as a string.
+ * Numbers, booleans and numeric strings (which is how some drivers return SUM
+ * results) compare numerically so 9 sorts below 10; everything else, a boolean
+ * beside the `(restricted)` bucket included, compares as a string.
  * Dates arrive here already bucketed to sort-stable keys ("2026-04", "2026-Q2"),
  * so lexicographic ordering is chronological for them too.
  */
@@ -478,9 +479,6 @@ function compareValues(a: unknown, b: unknown): number {
   if (aNull || bNull) return aNull && bNull ? 0 : aNull ? 1 : -1;
   if (a instanceof Date || b instanceof Date) {
     return Number(a instanceof Date ? a.getTime() : a) - Number(b instanceof Date ? b.getTime() : b);
-  }
-  if (typeof a === 'boolean' || typeof b === 'boolean') {
-    return Number(a) - Number(b);
   }
   const an = typeof a === 'number' ? a : Number(a);
   const bn = typeof b === 'number' ? b : Number(b);
@@ -1622,7 +1620,7 @@ export class DatasetExecutor {
   /**
    * Run ONE grouped pass over a set of base measures, honouring each measure's
    * own scoped `filter`: the unfiltered measures in a single query, plus one
-   * supplementary query per filter-scoped measure, merged back by dimension key.
+   * supplementary query per distinct filter, merged back by dimension key.
    *
    * **This is the executor's only implementation of "how a measure filter is
    * applied", and every window goes through it** — the current period, each
@@ -1641,7 +1639,7 @@ export class DatasetExecutor {
    * about the two passes may drift, because anything that does becomes a
    * discrepancy between two columns the reader is invited to subtract.
    *
-   * Cost: one extra query per filter-scoped measure when `compareTo` is set.
+   * Cost: one extra query per distinct measure filter when `compareTo` is set.
    * The alternative — declaring the discrepancy in the response — is not one,
    * since the two columns exist to be directly comparable.
    *
@@ -1691,25 +1689,31 @@ export class DatasetExecutor {
     const inPeriod = measures.filter((m) => !compiled.balances?.[m]);
     const { unfiltered, filtered } = splitMeasuresByFilter(inPeriod, compiled.measureFilters);
 
-    // Supplementary queries: one per measure-scoped filter…
-    const extras = filtered.map((m) => {
-      const mFilter = combineFilters(baseFilter, compiled.measureFilters[m]);
-      // [#33878] The measure's own filter is in this query's `where`, and the
+    // Supplementary queries: one per measure-scoped filter. [#46775] Measures
+    // with the same filter read the same rows, so they share one…
+    const byFilter = new Map<string, string[]>();
+    for (const m of filtered) {
+      const key = measureFilterKey(compiled.measureFilters[m]);
+      byFilter.set(key, [...(byFilter.get(key) ?? []), m]);
+    }
+    const extras = [...byFilter.values()].map((of) => {
+      const mFilter = combineFilters(baseFilter, compiled.measureFilters[of[0]]);
+      // [#33878] The measures' own filter is in this query's `where`, and the
       // query says so: a strategy that compiled it onto the aggregation as well
       // would refuse a related field there, which it serves in `where`.
       const query = withMeasureFilterInWhere(this.buildQuery(compiled, {
-        measures: asked([m]), dimensions, where: mFilter, selection,
+        measures: asked(of), dimensions, where: mFilter, selection,
         contextTimezone: context?.timezone,
-      }), m);
-      return { measures: [m], query };
+      }), of);
+      return { measures: of, query };
     });
-    // …and [#46444] one per end of a period a balance is taken at. Balances
-    // without a filter of their own read the same rows there, so they share it.
+    // …and [#46444] one per end of a period a balance is taken at and filter of
+    // its own: balances alike in both read the same rows there, so they share it.
     const ends = new Map<string, string[]>();
     for (const m of measures) {
       const balance = compiled.balances?.[m];
       if (!balance) continue;
-      const key = compiled.measureFilters[m] ? `measure:${m}` : `${balance.at}:${balance.dimension}`;
+      const key = `${balance.at}:${balance.dimension}:${measureFilterKey(compiled.measureFilters[m])}`;
       ends.set(key, [...(ends.get(key) ?? []), m]);
     }
     for (const of of ends.values()) {
@@ -1723,7 +1727,7 @@ export class DatasetExecutor {
         measures: asked(of), dimensions, where: combineFilters(balance.where, own), selection: balance.selection,
         contextTimezone: context?.timezone,
       }));
-      extras.push({ measures: of, query: own ? withMeasureFilterInWhere(query, of[0]) : query });
+      extras.push({ measures: of, query: own ? withMeasureFilterInWhere(query, of) : query });
       if (balances) for (const m of of) (balances.reads ??= {})[`${m}${suffix}`] = balance.read;
     }
 
@@ -1755,7 +1759,7 @@ export class DatasetExecutor {
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);
       result.rows = mergeByDimensions(result.rows, sub.rows, rowKeyColumns(selection, dimensions), of);
       // #5537 — with NO primary query there is nothing carrying the grid's
-      // DIMENSION descriptors, and this loop only ever appends MEASURE ones. The
+      // DIMENSION descriptors: only MEASURE ones are appended below. The
       // dimension columns are still in every row (they are the merge key), so
       // the grid silently described only half of itself: a consumer reading
       // column metadata got no `label` and no `type` for the grouped column and
@@ -1772,13 +1776,16 @@ export class DatasetExecutor {
       // fourth copy of that rule, free to drift from the very rows it labels;
       // reading the sub-result makes the two paths converge BY CONSTRUCTION, on
       // whatever the active strategy projects. Non-measure entries only, so the
-      // measure descriptor stays the one this loop appends.
+      // measure descriptor stays the one appended below.
       if (!primary && i === 0) {
         for (const f of sub.fields ?? []) {
           if (!measureNames.has(f.name)) result.fields.push(f);
         }
       }
-      for (const m of of) result.fields.push({ name: m, type: 'number' });
+    }
+    // The columns follow the selection, whichever query answered them.
+    for (const m of [...filtered, ...measures.filter((name) => compiled.balances?.[name])]) {
+      result.fields.push({ name: m, type: 'number' });
     }
 
     return result;

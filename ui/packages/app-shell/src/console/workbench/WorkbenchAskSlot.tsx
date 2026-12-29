@@ -77,16 +77,12 @@ const MAX_LINES = 6;
 
 /**
  * `tasks` is the reading of a page that already asked `sys_task`
- * (`WorkbenchHomePage`); with none (`PhoneAppHome`) the chips read for
- * themselves.
+ * (`WorkbenchHomePage`); with none the chips read for themselves.
  */
-export function WorkbenchAskSlot({
-  className,
-  tasks,
-}: { className?: string; tasks?: WorkbenchTasksReading } = {}) {
+export function WorkbenchAskSlot({ tasks }: { tasks?: WorkbenchTasksReading } = {}) {
   const { askAvailable, buildAvailable } = useHomeAiAvailability();
   return (
-    <section data-testid="workbench-ask-slot" data-workbench-slot="ask-ai" className={cn('empty:hidden', className)}>
+    <section data-testid="workbench-ask-slot" data-workbench-slot="ask-ai" className="empty:hidden">
       {askAvailable && <WorkbenchAsk buildAvailable={buildAvailable} tasks={tasks} />}
     </section>
   );

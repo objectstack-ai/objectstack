@@ -48,7 +48,7 @@
     "./src/views/studio-design/studio-canvas-preview.tsx",
     "./src/styles.css"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Minimal application shell for ObjectUI - framework-agnostic rendering engine",
   "homepage": "https://objectstack.ai/docs/frontend/app-shell",
   "repository": {
@@ -171,6 +171,7 @@
     "src/styles.css",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

@@ -27,6 +27,7 @@ import {
   loadPersistedSectionLabels,
   type RecordDetailSectionLabels,
 } from '../../recordDetailSections.js';
+import { pageDrawsHomeBlocks } from './home-block-types.js';
 import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
 import { useReadOnlyCanvasDataSource } from './readOnlyCanvasDataSource.js';
 import { ReadOnlyPreview } from './ReadOnlyPreview.js';
@@ -553,9 +554,13 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
   // designer instead of the runtime renderer so authors can drag,
   // rename, and add blocks inline. The outline strip becomes
   // redundant in this view.
-  if (designMode && shape === 'regions') {
+  //
+  // A page of the workbench home's own blocks is read on the canvas too: only
+  // the home can draw them, so the runtime renderer has nothing for them
+  // (objectstack#46560).
+  if (shape === 'regions' && (designMode || pageDrawsHomeBlocks(draft))) {
     return (
-      <PreviewShell hint={`page · design`}>
+      <PreviewShell hint={`page${designMode ? ' · design' : ''}`}>
         {slottedNote}
         {samplePicker}
         <PageBlockCanvas

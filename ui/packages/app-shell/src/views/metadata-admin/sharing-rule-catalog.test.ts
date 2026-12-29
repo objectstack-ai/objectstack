@@ -77,6 +77,42 @@ describe('cloneRecordOf', () => {
   });
 });
 
+// objectstack#46271: a copy without the option shares with more people than its original.
+describe('cloneRecordOf keeps the option that shares a record only within its company', () => {
+  const target = { name: 'share_x_copy', label: 'Copy' };
+  const declared = (withinRecordCompany?: unknown) => ({
+    name: 'share_x',
+    object: 'deal',
+    sharedWith: { type: 'position', value: 'manager', ...(withinRecordCompany === undefined ? {} : { withinRecordCompany }) },
+  });
+  const served = (within_record_company?: boolean) => ({
+    name: 'share_x',
+    criteria: { stage: 'open' },
+    recipient_type: 'position',
+    recipient_id: 'manager',
+    ...(within_record_company === undefined ? {} : { within_record_company }),
+  });
+
+  it("from the server's projection, and from the declaration when none is served", () => {
+    expect(cloneRecordOf(declared(true), served(true), target).within_record_company).toBe(true);
+    expect(cloneRecordOf(declared(true), null, target).within_record_company).toBe(true);
+    // A projection that does not name the option takes it from the declaration.
+    expect(cloneRecordOf(declared(true), served(), target).within_record_company).toBe(true);
+  });
+
+  it('and writes no such key for a rule without it', () => {
+    for (const record of [
+      cloneRecordOf(declared(), served(false), target),
+      cloneRecordOf(declared(), null, target),
+      cloneRecordOf(declared(false), null, target),
+      // The server's answer wins over the declaration.
+      cloneRecordOf(declared(true), served(false), target),
+    ]) {
+      expect(record).not.toHaveProperty('within_record_company');
+    }
+  });
+});
+
 describe('readSharingRuleProjection', () => {
   const answer = (status: number, body: unknown) =>
     vi.stubGlobal(

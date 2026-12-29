@@ -4,11 +4,15 @@
  * The phone's bottom bar inside an app (objectstack#35882). Three fixed cells,
  * Home, Notifications and Approvals, and a round search button beside them.
  * They do not change with the app and the user does not configure them: the
- * app's menu is the app's home page (objectstack#35881), so the bar no longer
+ * app's menu is a page of its own (objectstack#35881), so the bar no longer
  * holds menu entries, a 「More」 cell or the stars that pinned entries to it
  * (objectstack#34594, superseded; pins already stored are simply not read).
  *
- * - Home opens the current app's home, its whole menu (`/apps/SEGMENT`).
+ * - Home opens the platform home (`usePlatformHomePath`, objectstack#46639),
+ *   always the home itself and never the page last open there. Its cell is lit
+ *   on the home alone, so an app's menu page draws the bar with no cell lit.
+ *   Only a server that ships no workbench has no such page: there the cell
+ *   keeps opening the current app's menu.
  * - Notifications opens the full-page inbox the bell's 「View all」 opens
  *   (`/apps/APP/inbox`, `InboxPage`), which lists one row per topic as the badge
  *   counts them (objectstack#42846), and Approvals the approvals inbox
@@ -21,8 +25,8 @@
  * approvals on Approvals. Each sits inside its cell, on the glyph's corner, so
  * the bar's edge cannot cut it (objectstack#34596).
  *
- * The console layout mounts the bar on the three pages it opens and nowhere
- * else (`isPhoneTabRoute`): a list, a record, a form or any other page one
+ * The console layout mounts the bar on the three pages it opens and on an
+ * app's menu page, and nowhere else (`isPhoneTabRoute`): a list, a record, a form or any other page one
  * level down has the page to itself, and 「‹」 at the top left goes back.
  *
  * @module
@@ -38,34 +42,12 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { useCommandPalette } from '../context/CommandPaletteProvider.js';
 import { groupNotifications } from './inboxGrouping.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
-import { inboxPagePath, isInboxPagePath } from '../views/inbox/inboxPageModel.js';
-
-/** Which of the three cells a path opens, or `null` for any other page. */
-export type PhoneTab = 'home' | 'notifications' | 'approvals';
-
-/**
- * The cell `pathname` is the page of: the app's root (its home), the inbox
- * page on any of its tabs, or the approvals inbox. The message list
- * (`sys_inbox_message`), where stored links still lead, stays under
- * Notifications. `null` for every other route, where the bar is not drawn.
- */
-export function phoneTabOf(pathname: string): PhoneTab | null {
-  const parts = pathname.split('/').filter(Boolean);
-  if (parts[0] !== 'apps' || !parts[1]) return null;
-  if (parts.length === 2) return 'home';
-  if (isInboxPagePath(pathname)) return 'notifications';
-  if (parts.length === 3 && parts[2] === 'sys_inbox_message') return 'notifications';
-  if (parts.length === 4 && parts[2] === 'system' && parts[3] === 'approvals') return 'approvals';
-  return null;
-}
-
-/** Is `pathname` one of the three pages the phone's bottom bar opens? */
-export function isPhoneTabRoute(pathname: string): boolean {
-  return phoneTabOf(pathname) !== null;
-}
+import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
+import { inboxPagePath } from '../views/inbox/inboxPageModel.js';
+import { phoneTabOf, type PhoneTab } from './phoneTabs.js';
 
 export interface PhoneAppNavBarProps {
-  /** The app's address, `/apps/SEGMENT`: where Home goes. */
+  /** The app's address, `/apps/SEGMENT`: where Home goes on a server that ships no workbench. */
   basePath: string;
   /** The app's key (what `ConsoleLayout` publishes), for the inboxes' host. */
   activeAppName: string;
@@ -90,10 +72,12 @@ export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps)
     [notifications],
   );
   const host = resolveHostAppSegment(apps, activeAppName);
-  const current = phoneTabOf(location.pathname);
+  const home = usePlatformHomePath();
+  const page = phoneTabOf(location.pathname);
+  const current = home === null && page === 'menu' ? 'home' : page;
 
   const cells: Array<{ tab: PhoneTab; to: string; label: string; Icon: typeof Home; badge: number }> = [
-    { tab: 'home', to: basePath, label: t('console.nav.phoneHome', { defaultValue: 'Home' }), Icon: Home, badge: 0 },
+    { tab: 'home', to: home ?? basePath, label: t('console.nav.phoneHome', { defaultValue: 'Home' }), Icon: Home, badge: 0 },
     {
       tab: 'notifications',
       // The bell's 「View all」 target.

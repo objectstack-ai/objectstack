@@ -142,4 +142,4 @@ drawer default.
 
 ## License
 
-MIT © ObjectStack Inc.
+Apache-2.0 © ObjectStack Inc.

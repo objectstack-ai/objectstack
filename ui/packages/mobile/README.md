@@ -402,4 +402,4 @@ padding in shell mode. The insets stay readable as the CSS variables
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

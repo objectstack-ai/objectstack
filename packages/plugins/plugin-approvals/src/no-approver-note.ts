@@ -58,6 +58,14 @@ export interface NoApproverNote {
   readonly slots?: readonly string[];
   /** A note written before `slots`: the literals as `type 'value'`, read as stored. */
   readonly who?: string;
+  /**
+   * [#46497] Set where approvers are left, and fewer than the step asks: a
+   * place somebody was taken out of is held by nobody
+   * (`approval-service/excluded-places.ts`).
+   */
+  readonly place?: true;
+  /** [#46497] The notes this request's timeline had before this one, so each still renders in the reader's language. */
+  readonly earlier?: readonly NoApproverNote[];
 }
 
 /** The literals on `slate` a member must hold, as `type:value`, or `undefined` when it holds none. */
@@ -120,9 +128,9 @@ export function noApproverPositions(note: Pick<NoApproverNote, 'slots'>): string
   return slatePositions(note.slots ?? []);
 }
 
-/** Does `slate` name no person other than `submitter`, so no one else can decide it? */
-export function namesNoOneBut(slate: readonly string[], submitter: string): boolean {
-  return !slateNamesAPerson(slate.filter((slot) => slot !== submitter));
+/** Does `slate` name no person other than those in `people`, so no one else can decide it? */
+export function namesNoOneBut(slate: readonly string[], ...people: readonly string[]): boolean {
+  return !slateNamesAPerson(slate.filter((slot) => !people.includes(slot)));
 }
 
 /**
@@ -212,17 +220,18 @@ export function noApproverNotice(note: Pick<NoApproverNote, 'slots' | 'who'>, de
  * slot's approver type by its word in the reader's pack. The stored English
  * keeps the name and the type's token: it is the audit text.
  */
-export function noApproverNoteText(note: Pick<NoApproverNote, 'slots' | 'who'>): string;
+export function noApproverNoteText(note: Pick<NoApproverNote, 'slots' | 'who' | 'place'>): string;
 export function noApproverNoteText(
-  note: Pick<NoApproverNote, 'slots' | 'who'>,
+  note: Pick<NoApproverNote, 'slots' | 'who' | 'place'>,
   render: ApprovalSentenceRender,
   positionLabel?: PositionLabelOf,
 ): string | undefined;
 export function noApproverNoteText(
-  note: Pick<NoApproverNote, 'slots' | 'who'>,
+  note: Pick<NoApproverNote, 'slots' | 'who' | 'place'>,
   render?: ApprovalSentenceRender,
   positionLabel?: PositionLabelOf,
 ): string | undefined {
+  if (note.place) return render ? render(approvalMessageKey('approvalPlaceNotFilled'), {}) : enMessages.approvalPlaceNotFilled;
   const who = note.slots ? noApproverWho(note.slots, render ? positionLabel : undefined, render) : note.who;
   if (!who) return render ? render(approvalMessageKey('approvalNoApprover'), {}) : enMessages.approvalNoApprover;
   return render
@@ -230,8 +239,17 @@ export function noApproverNoteText(
     : interpolate(enMessages.approvalNoApproverHolding, { who });
 }
 
-/** The decision door's two refusals of a submitter's own approval. */
-export type SubmitterApprovalRefusal = 'excludeSubmitter' | 'override';
+/**
+ * The decision door's two refusals of a submitter's own approval, and
+ * [#46497] its refusal of somebody the step's `excludeUsersInFields` names.
+ */
+export type SubmitterApprovalRefusal = 'excludeSubmitter' | 'override' | 'excludeUsers';
+
+const REFUSAL_SENTENCE: Readonly<Record<SubmitterApprovalRefusal, ApprovalMessageId>> = {
+  excludeSubmitter: 'approvalDecideRefusedSubmitterExcluded',
+  override: 'approvalDecideRefusedOverrideOwnRequest',
+  excludeUsers: 'approvalDecideRefusedUserExcluded',
+};
 
 /**
  * [#36463] The end user's half of the decision door's refusal of a
@@ -243,7 +261,9 @@ export type SubmitterApprovalRefusal = 'excludeSubmitter' | 'override';
  * `refusal` names which refusal it is: `excludeSubmitter` (the step keeps its
  * submitter from approving) or `override` (the administrator override never
  * approves a request its actor submitted, maintainer ruling 2026-11-17,
- * option B). `noOneElseOn` is the slate when no one but the submitter is on
+ * option B), or `excludeUsers` (the step keeps this person from approving; the
+ * text says no more, because the field that names them may not be theirs to
+ * read). `noOneElseOn` is the slate when no one but the submitter is on
  * it: the remedy is then the no-approver sentence the timeline note names, a
  * position named by `positionLabel`; absent, the remedy names the approver
  * who decides it. With `render`, every sentence is the reader's language; a
@@ -263,20 +283,17 @@ export function submitterRefusalUserMessage(
     let remedy: string | undefined;
     if (noOneElseOn) {
       const named = noApprover();
-      remedy = named === undefined || refusal === 'excludeSubmitter'
+      remedy = named === undefined || refusal !== 'override'
         ? named
         : sentence('approvalDecideRefusedOverrideWithdraw', { remedy: named });
     } else {
       remedy = sentence(
-        refusal === 'excludeSubmitter' ? 'approvalDecideRefusedAnotherApprover' : 'approvalDecideRefusedOverrideAnotherApprover',
+        refusal === 'override' ? 'approvalDecideRefusedOverrideAnotherApprover' : 'approvalDecideRefusedAnotherApprover',
         {},
       );
     }
     if (remedy === undefined) return undefined;
-    return sentence(
-      refusal === 'excludeSubmitter' ? 'approvalDecideRefusedSubmitterExcluded' : 'approvalDecideRefusedOverrideOwnRequest',
-      { remedy },
-    );
+    return sentence(REFUSAL_SENTENCE[refusal], { remedy });
   };
   const inReader = render
     ? compose(
@@ -323,19 +340,31 @@ export function remindThrottledUserMessage(waitMs: number, render?: ApprovalSent
   return inReader ?? compose((id, params) => interpolate(enMessages[id], params))!;
 }
 
+function readNote(note: unknown): NoApproverNote | undefined {
+  if (!note || typeof note !== 'object') return undefined;
+  const { action_id, slots, who, place } = note as Record<string, unknown>;
+  if (typeof action_id !== 'string' || !action_id) return undefined;
+  if (place === true) return { action_id, place };
+  if (slots !== undefined) {
+    if (!Array.isArray(slots) || !slots.every((slot) => typeof slot === 'string')) return undefined;
+    return slots.length ? { action_id, slots } : { action_id };
+  }
+  return typeof who === 'string' && who ? { action_id, who } : { action_id };
+}
+
 /**
  * The note a parsed node-config snapshot carries, or `undefined` when it
  * carries none or one this module did not write (the stored comment stands).
  */
 export function noApproverNoteOf(snapshot: unknown): NoApproverNote | undefined {
   if (!snapshot || typeof snapshot !== 'object') return undefined;
-  const note = (snapshot as Record<string, unknown>)[NO_APPROVER_NOTE_SNAPSHOT_KEY];
-  if (!note || typeof note !== 'object') return undefined;
-  const { action_id, slots, who } = note as Record<string, unknown>;
-  if (typeof action_id !== 'string' || !action_id) return undefined;
-  if (slots !== undefined) {
-    if (!Array.isArray(slots) || !slots.every((slot) => typeof slot === 'string')) return undefined;
-    return slots.length ? { action_id, slots } : { action_id };
-  }
-  return typeof who === 'string' && who ? { action_id, who } : { action_id };
+  return readNote((snapshot as Record<string, unknown>)[NO_APPROVER_NOTE_SNAPSHOT_KEY]);
+}
+
+/** {@link noApproverNoteOf} and the ones it came after, the latest first. */
+export function noApproverNotesOf(snapshot: unknown): NoApproverNote[] {
+  const note = noApproverNoteOf(snapshot);
+  if (!note) return [];
+  const { earlier } = (snapshot as Record<string, { earlier?: unknown }>)[NO_APPROVER_NOTE_SNAPSHOT_KEY]!;
+  return [note, ...(Array.isArray(earlier) ? earlier.flatMap((one) => readNote(one) ?? []) : [])];
 }

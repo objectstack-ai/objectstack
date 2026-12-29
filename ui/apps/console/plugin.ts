@@ -41,7 +41,7 @@ export class ConsolePlugin {
 
   readonly metadata = {
     author: 'ObjectUI Team',
-    license: 'MIT',
+    license: 'Apache-2.0',
     homepage: 'https://objectstack.ai/docs/frontend',
     repository: 'https://github.com/objectstack-ai/objectui',
     capabilities: [

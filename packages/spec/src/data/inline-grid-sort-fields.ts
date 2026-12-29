@@ -5,13 +5,15 @@
  * read by every place the spec states which field an inline grid stamps.
  *
  * The renderer derives the field it stamps with each line's position on
- * drag-reorder from the child object: the first of these names the child
- * declares — the same six names in the same order as the renderer's own list
- * (its read point is recorded in `packages/spec/liveness/object.json`, row
- * `fieldGroups.formColumns`). Two readers here:
+ * drag-reorder from the child object: the child's first `number` field with one
+ * of these names (`deriveInlineGridSortField`; its read point is recorded in
+ * `packages/spec/liveness/object.json`, row `fieldGroups.formColumns`). A field
+ * of another type is an ordinary field, whatever its name (#46726). Two readers
+ * here:
  *
- * - `inline-grid-columns.ts`, whose derived grid columns and per-row form
- *   fields skip these names, as the renderer's do;
+ * - `inline-grid-columns.ts`, which picks that field, and whose derived grid
+ *   columns and per-row form fields skip a `number` field with one of these
+ *   names;
  * - `ui/component.zod.ts`, whose prescriptions for the retired
  *   `object-master-detail-form` detail entry `sortField` name them: the
  *   authored override is gone, so naming the child's field IS the remedy.
@@ -24,7 +26,7 @@
  * `ui/action-target-aliases.ts`.
  */
 
-/** Field names that hold a line's sort position: the grid stamps them on drag-reorder. */
+/** Names a line's position goes by: the grid stamps the first `number` field with one of them on drag-reorder. */
 export const INLINE_GRID_SORT_FIELDS: ReadonlySet<string> = new Set([
   'position', 'sort_order', 'sequence', 'line_no', 'line_number', 'sort',
 ]);

@@ -12,11 +12,14 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-// The page reaches a dynamic `@objectstack/lint` import; its first load is paid
+// The page reaches these dynamic imports; their first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
@@ -114,6 +117,9 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 const viewport = vi.hoisted(() => ({ phone: true }));
 vi.mock('../../hooks/usePhoneViewport', () => ({ usePhoneViewport: () => viewport.phone }));
 
+const desktop = vi.hoisted(() => ({ home: false }));
+vi.mock('../../hooks/useDesktopHome', () => ({ useDesktopHome: () => desktop.home }));
+
 import { AppContent } from '../AppContent';
 
 function LocationProbe() {
@@ -169,6 +175,7 @@ describe('a phone\'s app root is the app home, not a redirect (objectstack#35881
     viewerPositions = [];
     metadataApps = [crmApp];
     viewport.phone = true;
+    desktop.home = false;
   });
 
   it('375 px: the root draws the app home and stays at /apps/crm', async () => {
@@ -176,6 +183,16 @@ describe('a phone\'s app root is the app home, not a redirect (objectstack#35881
     expect(await screen.findByTestId('phone-app-home')).toBeInTheDocument();
     expect(pathname()).toBe('/apps/crm');
     expect(screen.queryByTestId('dashboard-view')).toBeNull();
+  });
+
+  it('375 px: the workbench\'s root opens the platform home, with a menu or without one (objectstack#46639)', async () => {
+    for (const navigation of [crmApp.navigation, []]) {
+      metadataApps = [crmApp, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench', navigation }];
+      const view = renderConsoleAt('/apps/com.objectstack.workbench', { initialPermissions: permissionsDenying() });
+      await waitFor(() => expect(pathname()).toBe('/apps/com.objectstack.workbench/component/workbench/home'));
+      expect(screen.queryByTestId('phone-app-home')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('375 px: an app that shows the member no entry still says so', async () => {
@@ -191,5 +208,13 @@ describe('a phone\'s app root is the app home, not a redirect (objectstack#35881
     expect(await screen.findByTestId('dashboard-view')).toBeInTheDocument();
     expect(pathname()).toBe('/apps/crm/dashboard/executive_dashboard');
     expect(screen.queryByTestId('phone-app-home')).toBeNull();
+  });
+
+  it('desktop home: the workbench\'s root is the home, whatever an override\'s menu opens with (objectstack#46560)', async () => {
+    viewport.phone = false;
+    desktop.home = true;
+    metadataApps = [{ ...crmApp, name: 'workbench', _packageId: 'com.objectstack.workbench' }];
+    renderConsoleAt('/apps/com.objectstack.workbench', { initialPermissions: permissionsDenying() });
+    await waitFor(() => expect(pathname()).toBe('/apps/com.objectstack.workbench/component/workbench/home'));
   });
 });

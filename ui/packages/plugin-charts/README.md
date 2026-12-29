@@ -146,4 +146,4 @@ This results in significantly faster initial page loads for applications that do
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).
