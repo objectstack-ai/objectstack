@@ -16,14 +16,18 @@
  *   the save is refused once that unit has committed its record, and is never
  *   answered a success for a currency the record overrules;
  * - once every organization has its record, an insert sends the statements it
- *   sent before this record existed.
+ *   sent before this record existed;
+ * - while no currency is chosen, a record without an amount is stored, alone
+ *   and in an import, and a record with one is refused in the language of
+ *   whoever wrote it, else of the organization.
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectKernel, type PluginContext } from '@objectstack/core';
+import { ObjectKernel, runImport, type ImportProtocolLike, type PluginContext } from '@objectstack/core';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin, runInSavepoint, type ObjectQL } from '@objectstack/objectql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
@@ -55,6 +59,16 @@ const APP = {
     },
   }],
 } as never;
+
+/** An app registered after the boot. A package registered at run time is held to the declared value domain of its currency field. */
+const LATE_APP = (() => {
+  const first = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0];
+  return {
+    // The body `ObjectQL.registerApp` takes: the package's id at the top, as every install door hands it.
+    id: 'com.pin.late46460', name: 'Late', version: '1.0.0',
+    objects: [{ ...first, name: LATE, label: 'Late bill', fields: { ...first.fields, code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } } }],
+  };
+})();
 
 const ORG = 'org_1';
 /** A system writer of the one organization. */
@@ -152,7 +166,7 @@ for (const { label, concurrent, config, place } of CELLS) {
       for (const driver of opened.splice(0)) await driver.disconnect().catch(() => undefined);
     };
 
-    const boot = async () => {
+    const boot = async (early?: (statement: string) => void) => {
       kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
       const driver = new SqlDriver(made as never);
       opened.push(driver);
@@ -171,6 +185,16 @@ for (const { label, concurrent, config, place } of CELLS) {
         },
       });
       await kernel.use(new SettingsServicePlugin({ registerRoutes: false, env: {}, cryptoProvider: new InMemoryCryptoProvider() }));
+      if (early) {
+        // The statements of the boot itself, from the driver's connect on.
+        const connect = driver.connect.bind(driver);
+        driver.connect = async (...args: Parameters<typeof connect>) => {
+          const answer = await connect(...args);
+          (driver as unknown as { knex: { on(event: 'query', listener: (query: { sql: string; bindings: unknown }) => void): void } }).knex
+            .on('query', ({ sql, bindings }) => early(`${sql} ${JSON.stringify(bindings ?? null)}`));
+          return answer;
+        };
+      }
       await kernel.bootstrap();
       const engine = kernel.getService<ObjectQL>('objectql');
       const settings = kernel.getService<SettingsService>('settings');
@@ -351,6 +375,8 @@ for (const { label, concurrent, config, place } of CELLS) {
       await t.elsewhere('sys_organization', { id: 'org_4', name: 'Four', slug: 'four' });
       for (const id of ['org_3', 'org_4']) await t.settings.set('localization', 'currency', 'EUR', { tenantId: id });
       expect(await unitOf(() => t.engine.insert(BILL, { ...bill('three'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_3' } } as never))).toBe(false);
+      // Its record is written after the row; once it stands, only the fourth organization keeps the hooks bound.
+      await expect.poll(async () => (await t.records()).sort(), { timeout: 10_000 }).toEqual(['CNY', 'EUR', 'EUR']);
       expect(await unitOf(() => t.engine.insert(BILL, { ...bill('four'), code: 'EUR' }, { context: { isSystem: true, tenantId: 'org_4' } } as never))).toBe(true);
       await expect.poll(async () => (await t.records()).sort(), { timeout: 10_000 }).toEqual(['CNY', 'EUR', 'EUR', 'EUR']);
     }, 180_000);
@@ -526,17 +552,102 @@ for (const { label, concurrent, config, place } of CELLS) {
       expect((await t.bills()).map((r) => Number(r.amount_home))).toEqual([100, 100]);
     }, 120_000);
 
+    /** The record doors over this engine, as the REST and import routes reach it. */
+    const doors = (engine: ObjectQL) => {
+      const protocol = new ObjectStackProtocolImplementation(engine as never) as unknown as ImportProtocolLike & {
+        createData(a: unknown): Promise<unknown>;
+      };
+      const fields = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0].fields;
+      return {
+        protocol,
+        /** An import of `rows`, written by a user of the organization whose call carries no language. */
+        importRows: (rows: Array<Record<string, unknown>>) => runImport({
+          p: protocol, objectName: BILL, metaMap: new Map(Object.entries(fields)), writeMode: 'insert', matchFields: ['name'], dryRun: false,
+          runAutomations: false, trimWhitespace: true, skipBlankMatchKey: false, context: { userId: 'usr_importer', tenantId: ORG }, rows,
+        } as never) as Promise<{ results: Array<{ ok: boolean }> }>,
+      };
+    };
+    const refusal = async (work: Promise<unknown>) => work.then(() => null, (e) => e as Error & { code?: string; status?: number; field?: string; setting?: string });
+
+    it('no currency chosen: a record without an amount is stored, alone and in an import, and nothing is recorded', async () => {
+      const t = await fresh();
+      const { importRows } = doors(t.engine);
+      await t.engine.insert(BILL, bill('plain', null), SYS);
+      const summary = await importRows([{ name: 'i1', code: 'CNY', day: '2026-03-01' }, { name: 'i2' }, { name: 'i3', code: 'USD' }]);
+      expect(summary.results.map((r) => r.ok)).toEqual([true, true, true]);
+      const rows = await t.bills();
+      expect(rows.map((r) => r.name)).toEqual(['i1', 'i2', 'i3', 'plain']);
+      expect(rows.every((r) => r.amount_home === null || r.amount_home === undefined)).toBe(true);
+      expect(await t.records()).toEqual([]);
+      // The first choice of a currency still passes afterwards.
+      await t.save('EUR');
+      expect((await t.currency()).value).toBe('EUR');
+    }, 120_000);
+
+    it('no currency chosen: an import of amounts is refused line by line in the organization\'s stored language, and its lines without an amount are stored', async () => {
+      const t = await fresh();
+      await t.settings.set('localization', 'locale', 'zh-CN', { tenantId: ORG });
+      const { importRows } = doors(t.engine);
+      const summary = await importRows([{ name: 'with', code: 'CNY', day: '2026-03-01', amount: '100' }, { name: 'without', code: 'CNY', day: '2026-03-01' }]);
+      expect(summary.results.map((r) => r.ok)).toEqual([false, true]);
+      const said = JSON.stringify(summary.results[0]);
+      expect(said).toContain('ERR_HOME_CURRENCY_UNSET');
+      expect(said).toContain('系统设置 → 公司设置 → 语言与区域 → 默认货币');
+      expect((await t.bills()).map((r) => r.name)).toEqual(['without']);
+      expect(await t.records()).toEqual([]);
+    }, 120_000);
+
+    it('no currency chosen: an API call reads the refusal in the language it carries, with the engine\'s code, status and fields', async () => {
+      const t = await fresh();
+      await t.settings.set('localization', 'locale', 'zh-CN', { tenantId: ORG });
+      const { protocol } = doors(t.engine);
+      // What the HTTP door puts on the write for `Accept-Language: de-DE`.
+      const german = await refusal(protocol.createData({ object: BILL, data: bill('de'), context: { userId: 'u1', tenantId: ORG, locale: 'de-DE' } }));
+      expect(german?.message).toContain('Setup → Unternehmenseinstellungen → Sprache und Region → Standardwährung');
+      expect({ code: german?.code, status: german?.status, field: german?.field, setting: german?.setting })
+        .toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', status: 400, field: 'amount', setting: 'localization.currency' });
+      // A language the copy does not carry reads English, never the stored one: the caller named a language.
+      const swahili = await refusal(protocol.createData({ object: BILL, data: bill('sw'), context: { userId: 'u1', tenantId: ORG, locale: 'sw' } }));
+      expect(swahili?.message).toContain('Setup → Company Settings → Language & Region → Default currency');
+      expect(swahili?.code).toBe('ERR_HOME_CURRENCY_UNSET');
+      // A call that carries none reads the organization's stored language.
+      const stored = await refusal(protocol.createData({ object: BILL, data: bill('zh'), context: { userId: 'u1', tenantId: ORG } }));
+      expect(stored?.message).toContain('系统设置 → 公司设置 → 语言与区域 → 默认货币');
+      expect(await t.bills()).toEqual([]);
+      // Once the currency is chosen the same call is stored.
+      await t.save('CNY');
+      await protocol.createData({ object: BILL, data: bill('ok'), context: { userId: 'u1', tenantId: ORG, locale: 'de-DE' } });
+      expect((await t.bills()).map((r) => [r.name, Number(r.amount_home)])).toEqual([['ok', 100]]);
+    }, 120_000);
+
+    it('an app that arrives after the boot: the first row of its object is written in a unit, with its record', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp(LATE_APP);
+      await (t.engine as unknown as { syncSchemas(): Promise<void> }).syncSchemas();
+      // No transaction of the caller's: the unit is the one the object's own hook asks for.
+      const first = await t.statements(() => t.engine.insert(LATE, bill('late'), SYS));
+      expect(first.verbs).toContain('BEGIN');
+      expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it('at boot the lock rows of every organization are read in one statement', async () => {
+      let t = await fresh();
+      for (const id of ['org_2', 'org_3', 'org_4']) {
+        await t.engine.insert('sys_organization', { id, name: id, slug: id }, { context: { isSystem: true } } as never);
+      }
+      await expect.poll(async () => (await t.holds()).length, { timeout: 10_000 }).toBe(5);
+      await down();
+      const sent: string[] = [];
+      t = await boot((sql) => sent.push(sql));
+      expect(sent.filter((q) => q.includes('internal:home-currency-hold') && /^select/i.test(q))).toHaveLength(1);
+      expect((await t.holds()).length).toBe(5);
+    }, 120_000);
+
     it.skipIf(!concurrent)('an app that arrives after the boot: the first row of its object holds the currency against a save', async () => {
       const t = await fresh();
       await t.save('CNY');
-      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp({
-        manifest: { id: 'com.pin.late46460', name: 'Late', version: '1.0.0' },
-        objects: [(() => {
-          const first = (APP as unknown as { objects: Array<{ fields: Record<string, unknown> }> }).objects[0];
-          // A package registered at run time is held to the declared value domain of its currency field.
-          return { ...first, name: LATE, label: 'Late bill', fields: { ...first.fields, code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' } } };
-        })()],
-      });
+      (t.engine as unknown as { registerApp(body: unknown): void }).registerApp(LATE_APP);
       await (t.engine as unknown as { syncSchemas(): Promise<void> }).syncSchemas();
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });

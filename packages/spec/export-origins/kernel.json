@@ -247,6 +247,7 @@
     "OVERRIDE_DECLARATION_FIELD_KEYS": "src/kernel/protection-field-keys.ts#OVERRIDE_DECLARATION_FIELD_KEYS (const)",
     "OVERRIDE_TYPE_CLASSIFICATION": "src/kernel/customization-package.ts#OVERRIDE_TYPE_CLASSIFICATION (const)",
     "OWNER_STAMP_JUDGED_COLLECTIONS": "src/kernel/collection-item-owner-stamp.ts#OWNER_STAMP_JUDGED_COLLECTIONS (const)",
+    "OWN_READ_NAME_OBJECTS": "src/kernel/own-read-name-objects.ts#OWN_READ_NAME_OBJECTS (const)",
     "ObjectNameHolder": "src/kernel/namespace-prefix.ts#ObjectNameHolder (interface)",
     "ObjectStackManifest": "src/kernel/manifest.zod.ts#ObjectStackManifest (type)",
     "ObjectStackManifestParsed": "src/kernel/manifest.zod.ts#ObjectStackManifestParsed (type)",

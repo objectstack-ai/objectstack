@@ -332,10 +332,7 @@ export interface EnsureDefaultOrganizationResult {
   ownershipClaimed?: number;
   /**
    * The user this call made the Default Organization's owner — set exactly when
-   * `memberCreated` or `ownerPromoted` is. The single posture's wiring gives
-   * that organization its owner's default currency at this moment
-   * (`organization-default-currency.ts`), the same rule a created
-   * organization's creator gets.
+   * `memberCreated` or `ownerPromoted` is.
    */
   ownerUserId?: string;
 }

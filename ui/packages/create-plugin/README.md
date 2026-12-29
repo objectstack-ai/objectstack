@@ -129,4 +129,4 @@ pnpm create @object-ui/plugin my-plugin --description "My awesome plugin" --auth
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).
