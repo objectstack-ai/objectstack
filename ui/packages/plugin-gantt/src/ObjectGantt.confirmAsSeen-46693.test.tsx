@@ -14,10 +14,10 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 type Row = Record<string, unknown>;
 
 /** Two stored tasks, B after A; `theirs` is what a colleague saves. */
-function makeStore(bStart = '2024-01-08', bEnd = '2024-01-10') {
+function makeStore() {
   const rows: Record<string, Row> = {
     a: { id: 'a', name: 'A', start: '2024-01-01', end: '2024-01-05', updated_at: 'a1' },
-    b: { id: 'b', name: 'B', start: bStart, end: bEnd, after: 'a', updated_at: 'b1' },
+    b: { id: 'b', name: 'B', start: '2024-01-08', end: '2024-01-10', after: 'a', updated_at: 'b1' },
   };
   let version = 1;
   const theirs = (id: string, patch: Row) => {
@@ -107,11 +107,15 @@ describe('ObjectGantt reschedule confirmed after a colleague moved a task', () =
   it('keeps their dates of the dragged task when they move it behind the dialog', async () => {
     const s = makeStore();
     await mount(s);
+    // The chart reads again after the drag's own write, and finds their dates.
+    const read = s.dataSource.find.getMockImplementation()!;
+    s.dataSource.find.mockImplementationOnce(async () => {
+      s.theirs('b', { start: '2024-01-20', end: '2024-01-22' });
+      return read();
+    });
     await dragDays('b', -5);
-    s.theirs('b', { start: '2024-01-20', end: '2024-01-22' });
-    // Another edit makes the chart read again behind the dialog.
-    act(() => { window.dispatchEvent(new CustomEvent('objectui:related-changed', { detail: { objectName: 'task' } })); });
-    await settle();
+    expect(screen.getByTestId('gantt-conflict-dialog')).toBeTruthy();
+    expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
     await confirm('gantt-conflict-confirm');
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
@@ -125,17 +129,5 @@ describe('ObjectGantt reschedule confirmed after a colleague moved a task', () =
     await confirm('gantt-conflict-confirm');
     expect(s.dates('b')).toEqual(['2024-01-06', '2024-01-08']);
     expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it('holds for the auto-schedule button', async () => {
-    const s = makeStore('2024-01-03', '2024-01-04');
-    await mount(s);
-    fireEvent.click(screen.getByTestId('gantt-auto-schedule'));
-    s.theirs('b', { start: '2024-01-20', end: '2024-01-22' });
-    act(() => { window.dispatchEvent(new CustomEvent('objectui:related-changed', { detail: { objectName: 'task' } })); });
-    await settle();
-    await confirm('gantt-autoschedule-confirm');
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
   });
 });

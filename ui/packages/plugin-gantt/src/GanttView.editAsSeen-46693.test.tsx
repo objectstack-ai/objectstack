@@ -80,6 +80,22 @@ describe('GanttView edits on what the person saw', () => {
     expect(Object.keys(update.mock.calls[0][1])).toEqual(['progress']);
   });
 
+  it('the auto-schedule hands on each task as it was when its dialog opened', async () => {
+    const update = vi.fn();
+    const after: GanttTask = { ...seen, id: 'b', start: new Date(2024, 5, 12), end: new Date(2024, 5, 14), dependencies: ['a'] };
+    const plan = (second: GanttTask) => (
+      <div style={{ width: 1280, height: 600 }}>
+        <GanttView tasks={[seen, second]} startDate={new Date(2024, 5, 1)} endDate={new Date(2024, 5, 30)} autoSchedule onTaskUpdate={update} />
+      </div>
+    );
+    const view = render(plan(after));
+    fireEvent.click(screen.getByTestId('gantt-auto-schedule'));
+    view.rerender(plan({ ...after, start: new Date(2024, 5, 20), end: new Date(2024, 5, 22) }));
+    await act(async () => { fireEvent.click(screen.getByTestId('gantt-autoschedule-confirm')); });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toBe(after);
+  });
+
   it('takes a host that answers its saved record', () => {
     const save = async (id: string | number) => ({ id });
     render(chart(seen, (task) => save(task.id)));
