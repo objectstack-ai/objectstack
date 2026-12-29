@@ -660,6 +660,10 @@ const READERS: Record<string, Row> = {
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
   },
+  'held-unique-indexes.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: "names the column in a statement over the database's own catalog, about tables this boot's schema sync alters; a federated object is never in that sync, and no row is read",
+  },
   'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'the read of a record whose rate is taken over never selects an injected column a federated object does not provision',
