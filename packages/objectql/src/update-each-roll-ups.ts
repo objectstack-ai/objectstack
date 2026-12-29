@@ -16,9 +16,15 @@
  * the lock of the parent's row, so whoever moves a line of it recomputes after
  * this transaction ends, as after a save of one row.
  *
- * Only a recompute that would have changed nothing is left out. The parent is
- * written at the same point as before, between the same hooks, and one that
- * could not be recomputed is tried, and reported, for every entry, as before.
+ * What the recompute itself stores does not count, and what a hook of the parent,
+ * or of a record above it, writes does: a total such a hook set by hand is summed
+ * again for the next entry, as before. The parent is written at the same point as
+ * before, between the same hooks, and one that could not be recomputed is tried,
+ * and reported, for every entry.
+ *
+ * One thing differs. Where the parent does not store the sum as it was computed (the
+ * column rounds it, or a before hook of the parent changes it), each entry wrote the
+ * parent again, the same total each time, and ran its hooks. Now that is once.
  *
  * A total that reads more than its own rows is recomputed each time: one that
  * sums a formula, or whose filter goes through a reference. A write of the
@@ -48,10 +54,10 @@ function filterLeavesRow(filter: unknown, fields: Row): boolean {
   });
 }
 
-/** Is `name` a value of the row itself? The columns every object has are not declared. */
+/** Is `name` a value of the row itself? The id is not declared; of another column that is not, nothing is known. */
 function isStoredField(fields: Row, name: string): boolean {
   const field = fields[name] as { type?: unknown } | undefined;
-  return field === undefined ? ['id', 'created_at', 'updated_at'].includes(name) : field.type !== 'formula';
+  return field === undefined ? name === 'id' : field.type !== 'formula';
 }
 
 export class StandingRollUps {
@@ -89,16 +95,10 @@ export class StandingRollUps {
     });
     const [now, then] = [left(records), left(previous)];
     if (parents.size === 0) return [];
-    const lines = () => writesOfObjectsInTransaction(transaction, [object]);
-    const linesBefore = lines();
     const failures = await recompute(object, now, then, context);
     if (failures.length > 0) return failures;
-    // A hook above wrote a line: nothing is known to stand.
-    if (lines() !== linesBefore) return failures;
-    // What it wrote is the parents and the records above them, so what stood before it still does.
-    const after = writes()!;
-    for (const [parent, at] of this.standing) if (at === before) this.standing.set(parent, after);
-    for (const parent of parents) this.standing.set(parent, after);
+    // Under the count from before it: where a hook above wrote a line, or a total by hand, none of these stands.
+    for (const parent of parents) this.standing.set(parent, before);
     return failures;
   }
 }

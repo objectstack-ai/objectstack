@@ -7,7 +7,8 @@
  * with a raw command after each line's hooks. The engine cannot tell what a raw
  * command wrote, so each entry then recomputes by itself, as it did before. The
  * two leave the same trace: the same hooks in the same order with the same
- * input, the same rows, answers and errors. Only the statements sent differ.
+ * input, the same rows, answers and errors. Only the statements sent differ,
+ * and where the parent does not store the sum it is handed, how often it is written.
  *
  * The PostgreSQL and MySQL cells run where `OS_TEST_POSTGRES_URL` /
  * `OS_TEST_MYSQL_URL` are set and are a named skip otherwise. The live step of
@@ -43,7 +44,7 @@ const cancel = (): Entry[] => ids.map((id) => ({ where: { id }, data: { status: 
 /** Reads what a hook may read of the totals. */
 const totals = async (ctx: Any) => (await ctx.api.object(CUSTOMER).find({ orderBy: [{ field: 'id', order: 'asc' }] })).map((c: Any) => Number(c.total));
 
-interface Case { title: string; entries?: () => Entry[]; after?: (ctx: Any, engine: Any, say: (v: unknown) => void) => Promise<void>; before?: Case['after']; above?: Case['after']; outer?: 'transaction' | 'batch' }
+interface Case { title: string; entries?: () => Entry[]; after?: (ctx: Any, engine: Any, say: (v: unknown) => void) => Promise<void>; before?: Case['after']; above?: Case['after']; beforeAbove?: Case['after']; /** The customer is written again for each line without the change, and once with it. */ fewer?: true; outer?: 'transaction' | 'batch' }
 const CASES: Case[] = [
   { title: 'no hook but the ones that watch' },
   { title: 'an after hook of the line reads the totals', after: async (ctx, _e, say) => say(await totals(ctx)) },
@@ -58,6 +59,9 @@ const CASES: Case[] = [
   { title: 'an after hook deletes a line', after: async (ctx) => { if (ctx.previous.id === 'l2') await ctx.api.object(LINE).delete({ where: { id: 'x1' } }); } },
   { title: 'an after hook changes a total by hand', after: async (_ctx, engine) => { if (_ctx.previous.id === 'l2') await engine.update(CUSTOMER, { id: 'c1', total: 1 }, { context: _ctx.api.context ?? SYS.context }); } },
   { title: 'a hook of the customer writes a line under the other customer', above: async (ctx) => { if (ctx.previous.id === 'c1' && Number(ctx.result.total) < 50) await ctx.api.object(LINE).update({ id: 'l4', amount: 33 }); } },
+  { title: 'a hook of one customer changes the total of the other by hand', entries: () => ['l4', 'l1', 'l5'].map((id) => ({ where: { id }, data: { status: 'cancelled' } })), above: async (ctx, engine) => { if (ctx.previous.id === 'c1') await engine.update(CUSTOMER, { id: 'c2', total: 1 }, { context: ctx.api.context ?? SYS.context }); } },
+  { title: 'a hook of the customer changes its own total by hand', above: async (ctx, engine) => { if (ctx.previous.id === 'c1' && Number(ctx.previous.total) === 50) await engine.update(CUSTOMER, { id: 'c1', total: 1 }, { context: ctx.api.context ?? SYS.context }); } },
+  { title: 'a before hook of the customer changes the total it is handed', fewer: true, beforeAbove: async (ctx) => { if (ctx.input.data.total !== undefined) ctx.input.data.total = Number(ctx.input.data.total) + 1000; } },
   { title: 'a before hook moves a line', before: async (ctx) => { if (ctx.previous.id === 'l2') await ctx.api.object(LINE).update({ id: 'x1', amount: 500 }); } },
   { title: 'lines that move to another customer and product', entries: () => ids.map((id, i) => ({ where: { id }, data: { customer: i % 2 ? 'c1' : 'c2', product: 'p2', amount: 100 + i } })) },
   { title: 'a list that names a row twice', entries: () => [...cancel(), { where: { id: 'l1' }, data: { status: 'open', amount: 3 } }, { where: { id: 'l4' }, data: { amount: 9 } }] },
@@ -90,7 +94,7 @@ for (const cell of CELLS) {
       for (const [event, object] of [['beforeUpdate', LINE], ['afterUpdate', LINE], ['beforeUpdate', CUSTOMER], ['afterUpdate', CUSTOMER], ['afterUpdate', GRP], ['afterUpdate', PRODUCT]] as const) {
         engine.registerHook(event, async (ctx: Any) => {
           trace.push(plain([event, object, { previous: ctx.previous, data: ctx.input.data, result: ctx.result }]));
-          const act = object === LINE ? (event === 'afterUpdate' ? current?.after : current?.before) : object === CUSTOMER && event === 'afterUpdate' ? current?.above : undefined;
+          const act = object === LINE ? (event === 'afterUpdate' ? current?.after : current?.before) : object === CUSTOMER ? (event === 'afterUpdate' ? current?.above : current?.beforeAbove) : undefined;
           await act?.(ctx, engine, (v) => trace.push(plain(['read', v])));
           if (raw && object === LINE && event === 'afterUpdate') await engine.execute('select 1', { transaction: ctx.api.context?.transaction ?? ctx.transaction });
         }, { object, packageId: 'com.objectstack.test.e46908' });
@@ -138,7 +142,10 @@ for (const cell of CELLS) {
       const after = await run(c);
       if (process.env.SHOW) process.stdout.write(`${cell.id} | ${c.title} | sums ${before.sums} -> ${after.sums} | statements ${before.statements} -> ${after.statements} | ${JSON.stringify(after.answer).slice(0, 90)}\n`);
       expect(after.answer).toEqual(before.answer);
-      expect(after.trace).toEqual(before.trace);
+      if (c.fewer) {
+        const written = (trace: unknown[]) => (trace as unknown[][]).filter(([event, object]) => event === 'afterUpdate' && object === CUSTOMER).length;
+        expect([written(before.trace), written(after.trace)]).toEqual([6, 2]);
+      } else expect(after.trace).toEqual(before.trace);
       expect(after.stored).toEqual(before.stored);
       expect(after.sums).toBeLessThanOrEqual(before.sums);
       expect(before.trace.length).toBeGreaterThan(0);

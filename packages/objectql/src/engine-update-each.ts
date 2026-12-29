@@ -77,8 +77,8 @@
  * All rows are written before the first after hook runs, so the recompute of
  * the first entry of a parent sums them all. The recompute of each later entry
  * would find that total and leave the parent alone. It is not asked for, until a
- * write in this transaction may have moved it (`update-each-roll-ups.ts`). What
- * is written, in what order, and what a hook reads are the same without it.
+ * write in this transaction may have moved it (`update-each-roll-ups.ts`, which
+ * names the one case where the parent is then written fewer times).
  *
  * ## Where the statements cannot be joined
  *

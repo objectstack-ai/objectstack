@@ -160,6 +160,8 @@ const WRITES_BY_TRANSACTION = new WeakMap<object, number>();
 /** The same, by the object written; under `ANY_OBJECT`, writes that name none. */
 const WRITES_BY_OBJECT = new WeakMap<object, Map<string, number>>();
 const ANY_OBJECT = '*';
+/** The writes a roll-up's recompute makes itself, whatever object they are of. No object has this name. */
+export const RECOMPUTED = '(recomputed)';
 
 /**
  * [#44290] Count a write against the transaction it runs in, for
@@ -189,7 +191,8 @@ export function writesInTransaction(transaction: unknown): number | undefined {
 /**
  * [#46908] {@link writesInTransaction}, of `objects` alone: a write of another
  * object leaves the answer as it was, one that names no object (a raw command, a
- * restore) does not.
+ * restore) does not. A total a recompute stored is not counted; what a hook of that
+ * record writes is.
  */
 export function writesOfObjectsInTransaction(transaction: unknown, objects: Iterable<string>): number | undefined {
   if (!isCountable(transaction)) return undefined;
