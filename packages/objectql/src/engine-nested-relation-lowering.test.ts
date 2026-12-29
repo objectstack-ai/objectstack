@@ -943,6 +943,15 @@ describe('an afterFind hook counts against the semi-join only where it would run
     expect(await served()).toBe('HookConditionError');
   });
 
+  it('a hook that joins while the related read is under way counts, one with no condition too', async () => {
+    engine.registry.installPackage({ id: APP, name: APP, version: '1.0.0', type: 'app' } as never, 'code');
+    bind(undefined);
+    engine.registry.disablePackage(APP);
+    engine.registerHook('beforeFind', async () => { engine.registry.enablePackage(APP); }, { object: OWNER });
+    await engine.find(OBJECT, { where: { owner: { region: 'NA' } } } as EngineQueryOptions);
+    expect(outerWhere()).toEqual({ owner: { $in: ['u1'] } });
+  });
+
   it('the request is read as the beforeFind hooks leave it', async () => {
     engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.ast.orderBy = [{ field: 'id', order: 'desc' }]; }, { object: OWNER });
     bind('has(record.ast.orderBy)');
@@ -965,7 +974,7 @@ describe('an afterFind hook counts against the semi-join only where it would run
     engine.unregisterHooksByPackage('app:com.example.flag');
     expect(await served()).toBe('planned');
     engine.registerHook('beforeFind', async (ctx: any) => { ctx.previous = { region: 'NA' }; }, { object: OWNER });
-    bind("previous.region == 'NA'");
+    bind('has(record.region)');
     expect(await served()).toBe('ids');
   });
 
