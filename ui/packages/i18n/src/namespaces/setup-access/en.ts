@@ -131,6 +131,8 @@ const en = {
           declared: "Declared in the project’s code",
           accepted: "Suggested by an app for everyone, accepted",
           notInForce: "Not in force: holders do not get it now, because the set or this position is switched off",
+          closed: "Not in force: your organization’s adjustment of this set cannot be applied, so the set grants nothing until the adjustment is deleted or repaired.",
+          closedOpen: "Open this permission set",
           added: "Added by your organization",
           supplemental: "Used only by this position · added by your organization",
         },
