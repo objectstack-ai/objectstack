@@ -3291,9 +3291,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../../drivers/driver-sql
-      '@objectstack/driver-turso':
-        specifier: workspace:^
-        version: link:../../drivers/driver-turso
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../../metadata-core
@@ -3319,6 +3316,9 @@ importers:
       '@objectstack/driver-sqlite-wasm':
         specifier: workspace:*
         version: link:../../drivers/driver-sqlite-wasm
+      '@objectstack/driver-turso':
+        specifier: workspace:*
+        version: link:../../drivers/driver-turso
       '@objectstack/objectql':
         specifier: workspace:*
         version: link:../../objectql

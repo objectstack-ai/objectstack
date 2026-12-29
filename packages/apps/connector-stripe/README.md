@@ -47,7 +47,8 @@ must stop on it checks `ok`.
 
 Set the value in **Setup → Integrations → Connector Credentials**, or in the
 install dialog right after installing. An environment variable named
-`STRIPE_RESTRICTED_KEY` on the server takes precedence over a stored value.
+`STRIPE_RESTRICTED_KEY` on the server takes precedence over a stored value, once the
+server lists it: `OS_CONNECTOR_ENV_CREDENTIALS=STRIPE_RESTRICTED_KEY`.
 Try the app with a sandbox key first; a live key reads your live account.
 
 The key is only ever sent to Stripe. It is never stored in the app's metadata.

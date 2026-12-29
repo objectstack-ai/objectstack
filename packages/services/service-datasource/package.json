@@ -66,6 +66,7 @@
     "@objectstack/driver-mongodb": "workspace:*",
     "@objectstack/driver-odata": "workspace:*",
     "@objectstack/driver-sqlite-wasm": "workspace:*",
+    "@objectstack/driver-turso": "workspace:*",
     "@objectstack/objectql": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/plugin-hono-server": "workspace:*",
