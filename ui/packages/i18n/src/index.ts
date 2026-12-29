@@ -48,6 +48,7 @@ export {
   I18nProvider,
   useObjectTranslation,
   useAppContentLanguages,
+  useReloadAppTranslations,
   useI18nContext,
   // Language-preference persistence: the key the provider writes, and the
   // reader apps that bring their own i18next instance need to honour it.
@@ -84,6 +85,10 @@ export type { TranslateFn } from './translateFn.js';
 
 // Convention-based object/field label i18n
 export { useObjectLabel, useSafeFieldLabel } from './useObjectLabel.js';
+
+// The definitions the server served, which those lookups read in the
+// deployment's source language, and the loader's note of that language.
+export { clearServedObjects, readsSourceText, recordServedObjects, withSourceLanguage } from './servedObjectTexts.js';
 
 // The flow labels a surface that draws a flow reads from the app's `flows`
 // group: the Studio flow designer and the docs viewer's `type: flow` embed.

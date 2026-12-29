@@ -287,13 +287,21 @@ export async function resolveReadableSnapshotFields(
  */
 export const HELD_READING_KEYS = ['prior_values', 'prior_values_from_send_back', 'opening_reading', 'send_back_reading'] as const;
 
+/**
+ * [#46497] A member the column holds and no served request row carries: the
+ * people a step's `excludeUsersInFields` keeps from approving, by the field of
+ * the record that names them (`approval-service/excluded-users.ts`). They are
+ * that field's values, so they are narrowed with it.
+ */
+const FIELD_KEYED_MEMBERS = [...HELD_READING_KEYS, 'excluded_users'] as const;
+
 /** One of {@link HELD_READING_KEYS}. */
 export type HeldReadingKey = typeof HELD_READING_KEYS[number];
 
 /**
  * [ADR-0019 R3, #40399] Narrow what a request holds of its record beside the
- * snapshot — `value` is the parsed `prior_values_json`, or a served row's
- * members of {@link HELD_READING_KEYS} — to the fields the reader may be
+ * snapshot — `value` is the parsed `prior_values_json` ({@link FIELD_KEYED_MEMBERS}),
+ * or a served row's members of {@link HELD_READING_KEYS} — to the fields the reader may be
  * served, by the snapshot's own rule: each member that is an object goes
  * through {@link redactSnapshot} with the SAME `readable` answer the
  * snapshot is narrowed by, so the two can never disagree about a field. A
@@ -313,7 +321,7 @@ export function redactHeldReadings<T>(value: T, readable: readonly string[] | un
   const source = value as Record<string, unknown>;
   const removed = new Set<string>();
   let narrowed: Record<string, unknown> | undefined;
-  for (const key of HELD_READING_KEYS) {
+  for (const key of FIELD_KEYED_MEMBERS) {
     const member = source[key];
     if (member === null || typeof member !== 'object') continue;
     const names = Array.isArray(member) ? member.map((name) => String(name)) : undefined;

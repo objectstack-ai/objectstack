@@ -57,7 +57,7 @@ import {
   type BodyMailSendInput,
 } from '@objectstack/spec/data';
 import type { EmailAddress, IEmailService, SendEmailInput } from '@objectstack/spec/contracts';
-import { APP_AUTOMATION_ELEVATION, APP_AUTOMATION_OWNER, boundCallerMail, mailAddressOf } from '@objectstack/core';
+import { APP_AUTOMATION_ELEVATION, APP_AUTOMATION_OWNER, askedByAWrite, boundCallerMail, mailAddressOf } from '@objectstack/core';
 
 /** Who is calling, as the host resolved it for one body invocation. */
 export interface BodyDoorCaller {
@@ -237,13 +237,17 @@ export function callerScopeOf(context: Record<string | symbol, unknown> | undefi
   return out;
 }
 
-/** Answer whether `object`/`id` is a record the caller can read. Never throws. */
+/**
+ * Answer whether `object`/`id` is a record the caller can read, asked on the
+ * behalf of what the door then writes (`askedByAWrite`). Never throws.
+ */
 async function readableByCaller(ql: any, object: string, id: string, caller: BodyDoorCaller): Promise<boolean> {
+  const { readRecord } = caller;
   try {
     let row: any;
-    if (caller.readRecord) row = await caller.readRecord(object, id);
+    if (readRecord) row = await askedByAWrite(() => readRecord(object, id));
     else if (caller.readContext && ql && typeof ql.findOne === 'function') {
-      row = await ql.findOne(object, { where: { id }, fields: ['id'] }, { context: caller.readContext });
+      row = await askedByAWrite(async () => ql.findOne(object, { where: { id }, fields: ['id'] }, { context: caller.readContext }));
     } else return false;
     return row != null && String(row.id) === id;
   } catch {

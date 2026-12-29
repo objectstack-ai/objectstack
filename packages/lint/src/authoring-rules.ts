@@ -189,6 +189,7 @@ import { validateInertObjectDeclarations } from './validate-inert-object-declara
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
 import { validateFlowRegionShape } from './validate-flow-region-shape.js';
+import { validateConnectorCredentialNames, validateFlowSecretNames } from './validate-connector-credential-names.js';
 import { lintConnectorCredentialLiterals } from './lint-connector-credential-literals.js';
 import { lintLivenessProperties } from './lint-liveness-properties.js';
 import { lintAutonumberFormats } from './lint-autonumber-formats.js';
@@ -550,13 +551,23 @@ export interface AuthoringRuleContext {
    * [#44031] The name of every object the deployment holds, read off the
    * host's whole collection before the package-closure narrowing: with
    * `packageScope`, it tells an object nobody installed from one the package
-   * does not declare. Set by the runtime publish gate on a `page` write under
-   * a closure only; ABSENT everywhere else. Read by
-   * `validatePageObjectBindings` only (through the reference-integrity suite),
+   * does not declare. Set by the runtime publish gate on a `page` or
+   * `object_extension` write under a closure only; ABSENT everywhere else. Read
+   * through the reference-integrity suite, by `validatePageObjectBindings`,
    * which on a record page leaves a related list and a reference rail entry on
-   * an object nobody installed alone, as the Console leaves them out there.
+   * an object nobody installed alone, as the Console leaves them out there, and
+   * by `validateObjectReferences`, which refuses a field of the written
+   * extension that points at an object nobody installed (#46695).
    */
   deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * [#46695] Set by the runtime gate on an `object_extension` write only: the
+   * written package's own published extension of the target, which the write
+   * replaces, as the host stated it (`runRuntimeAuthoringRules`). Read by
+   * `validateObjectReferences`: a field that already points at the same object
+   * is not judged again.
+   */
+  liveObjectExtension?: StoredObjectExtension;
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty
@@ -2975,6 +2986,35 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         // can render this advisory in the request's language.
         ...(f.userTextParams !== undefined ? { userTextParams: f.userTextParams } : {}),
       })),
+  },
+  // A connector's credential reference that is the name of a platform setting: a
+  // reference in metadata names a credential of the app, never a setting of the
+  // platform. The automation service reads no such name from the environment
+  // (`isPlatformEnvName`, asked there and here). The publish gate reports a name
+  // the live connector already holds as an advisory (`heldCredentialNames`),
+  // so a connector in use stays editable.
+  {
+    name: 'validateConnectorCredentialNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-connector-credential-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['connector'],
+    run: (stack) => validateConnectorCredentialNames(stack),
+  },
+  // The same for the secret an `api` flow names in `config.secretRef`: a post to
+  // a flow that names a platform setting is refused, so the name is refused where
+  // it is written.
+  {
+    name: 'validateFlowSecretNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-connector-credential-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowSecretNames(stack),
   },
   // The spec-liveness loop on the author side: a property the ledger marks
   // dead, live-elsewhere or experimental is set hopefully and does nothing

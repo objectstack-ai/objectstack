@@ -15,7 +15,7 @@
  */
 
 import { isOptionWithdrawn, offeredOptionCondition, withdrawnOptionCondition } from '@object-ui/core';
-import { transformSpecTranslations, type SpecTranslationData, type useObjectTranslation } from '@object-ui/i18n';
+import type { useObjectTranslation } from '@object-ui/i18n';
 import type { AppMenuSaveDoors } from './designModeMenuSave.js';
 import { objectChangeParts, type ObjectChange, type ObjectFieldEdit } from './designModeObjectChange.js';
 
@@ -119,15 +119,28 @@ export function changesDocument(change: ObjectChange): boolean {
     edit.label !== undefined || edit.description !== undefined || edit.options !== undefined || edit.defaultValue !== undefined);
 }
 
-/** The names of fields, and of their options, in one language. */
-export type TranslatedNames = Readonly<Record<string, { readonly label?: string; readonly options?: Readonly<Record<string, string>> }>>;
+/** The names of fields, and of their options, in one language; `null` for one taken off. */
+export type TranslatedNames = Readonly<Record<string, { readonly label?: string | null; readonly options?: Readonly<Record<string, string | null>> }>>;
 
 /**
  * Puts names just saved into the reader's loaded translations, which are read
- * once per page: a name is only ever typed for the reader's own language.
+ * once per page: a name is only ever typed for the reader's own language. One
+ * taken off is held empty, which the label lookups read as no translation.
  */
-export function showTranslatedNames(i18n: ReturnType<typeof useObjectTranslation>['i18n'], objectName: string, fields: TranslatedNames): void {
-  i18n.addResourceBundle?.(i18n.language, 'translation', transformSpecTranslations({ objects: { [objectName]: { fields } } } as SpecTranslationData), true, true);
+export function showTranslatedNames(
+  i18n: ReturnType<typeof useObjectTranslation>['i18n'],
+  objectName: string,
+  names: TranslatedNames,
+  language: string = i18n.language,
+): void {
+  // The shape `transformSpecTranslations` lays a bundle in; it keeps no empty name.
+  const fields: Record<string, string> = {};
+  const fieldOptions: Record<string, Record<string, string>> = {};
+  for (const [field, { label, options }] of Object.entries(names)) {
+    if (label !== undefined) fields[field] = label ?? '';
+    if (options) fieldOptions[field] = Object.fromEntries(Object.entries(options).map(([value, name]) => [value, name ?? '']));
+  }
+  i18n.addResourceBundle?.(language, 'translation', { app: { fields: { [objectName]: fields }, fieldOptions: { [objectName]: fieldOptions } } }, true, true);
 }
 
 /**

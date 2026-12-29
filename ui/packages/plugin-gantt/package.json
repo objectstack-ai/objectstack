@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-gantt",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Gantt chart plugin for ObjectUI",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-gantt",
   "repository": {
@@ -84,6 +84,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

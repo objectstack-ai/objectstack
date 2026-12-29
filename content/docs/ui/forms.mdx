@@ -571,7 +571,8 @@ parent as it stands in the form; a create form has no parent record to read.
 An edit `MasterDetailForm` reads each collection's lines in their stored order:
 ascending by the child's sort field (the field its grid stamps with each line's
 position), the record id breaking ties, so lines that share a position, or have
-none, open in the same order every time. Its save sends a line only when one of
+none, open in the same order every time. The lines of a child without a sort field
+open in the order they were created in. Its save sends a line only when one of
 its values differs from that read: editing a cell sends that line alone, and
 moving a line sends only the lines whose position changed.
 

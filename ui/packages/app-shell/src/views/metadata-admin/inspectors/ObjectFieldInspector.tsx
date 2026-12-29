@@ -76,7 +76,7 @@ import {
   OBJECT_METADATA_TYPE,
   RELATIONSHIP_TYPES_REQUIRING_REFERENCE,
 } from '@object-ui/data-objectstack';
-import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
+import { readsSourceText, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { useMetadataClient } from '../useMetadata.js';
 import {
   InspectorShell,
@@ -1688,6 +1688,7 @@ export function ObjectFieldInspector({
             objectName={objectName}
             fieldName={entry.name}
             sourceLabel={typeof def.label === 'string' ? (def.label as string) : ''}
+            patchesInstalled={displayPatchOnly}
             locale={locale}
           />
         )}
@@ -2419,22 +2420,29 @@ function FieldMoreMenu({
  * Shown only when the translation differs from the input's CURRENT value. A
  * field with no translation, or one whose translation equals the label being
  * edited, renders nothing. How translations resolve is not changed here.
+ *
+ * A changed label of an installed package's field (`patchesInstalled`) is what
+ * the source language's readers see, over the package's translation
+ * (objectstack#46634), so in that language there is nothing to warn about.
  */
 function LabelTranslationHint({
   objectName,
   fieldName,
   sourceLabel,
+  patchesInstalled,
   locale,
 }: {
   objectName: string;
   fieldName: string;
   sourceLabel: string;
+  patchesInstalled: boolean;
   locale?: string;
 }) {
   const { fieldLabel } = useSafeFieldLabel();
   const { i18n } = useObjectTranslation();
   const translated = objectName ? fieldLabel(objectName, fieldName, '') : '';
   if (!translated || translated === sourceLabel) return null;
+  if (patchesInstalled && readsSourceText(i18n, i18n.language)) return null;
   return (
     <p className="-mt-1 text-[11px] leading-4 text-muted-foreground" data-testid="field-label-translation-hint">
       {tFormat('designer.field.labelTranslated', locale, { label: translated, language: i18n.language })}

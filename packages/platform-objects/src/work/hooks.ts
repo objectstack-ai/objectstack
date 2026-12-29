@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { askedByAWrite } from '@objectstack/core';
 import { validationFailure } from '@objectstack/types';
 import { TASK_DONE_STATUS } from './sys-task.object.js';
 
@@ -157,12 +158,16 @@ function unreadableRecordRefusal(object: string, target: string, recordId: strin
   ]);
 }
 
-/** Can the writer read `(target, id)`? A caller-scoped `findOne` through the hook api; any throw reads as "no". */
+/**
+ * Can the writer read `(target, id)`? A caller-scoped `findOne` through the
+ * hook api, asked on the write's behalf (`askedByAWrite`): a read granted for
+ * reading alone puts no task or note on a record. Any throw reads as "no".
+ */
 async function writerCanRead(ctx: any, target: string, id: string): Promise<boolean> {
   try {
     const api = ctx?.api;
     if (!api || typeof api.object !== 'function') return false;
-    return !!(await api.object(target).findOne({ where: { id } }));
+    return !!(await askedByAWrite(async () => api.object(target).findOne({ where: { id } })));
   } catch {
     return false;
   }

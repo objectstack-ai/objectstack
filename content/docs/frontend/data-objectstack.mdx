@@ -241,14 +241,15 @@ was once listed under *Adapter-only* here; it is optional on
 either form):
 
 - `connect()` - Establish the connection (called lazily by every operation)
-- `getCacheStats()` / `invalidateCache(key?)` / `clearCache()` - Cache control
+- `getCacheStats()` / `invalidateCache(key?)` / `clearCache(options?)` - Cache control
 - `loadAppBundle(appId)` - Load the app's metadata bundle (`GET /meta/app/{appId}/bundle`), or revalidate the one held with `If-None-Match`; by-name metadata reads of the items it holds are answered from it (see [App metadata bundle](#app-metadata-bundle))
 - `getClient()` - Access the underlying `@objectstack/client` instance
 - `getConnectionState()` / `isConnected()` - Connection introspection
 - `onConnectionStateChange(listener)` - Subscribe to state changes (returns unsubscribe)
 - `onBatchProgress(listener)` - Subscribe to bulk progress (returns unsubscribe)
+- `onObjectsServed(listener, onCleared?)` - Subscribe to the object definitions the server serves; `onCleared` runs when `clearCache()` drops them, and not for `clearCache({ keepServed: true })` (returns unsubscribe)
 
-Those seven bullets cover ten members, and they are the documented subset.
+Those eight bullets cover eleven members, and they are the documented subset.
 `ObjectStackAdapter` declares more members beyond `DataSource` than these —
 `Exclude<keyof ObjectStackAdapter<unknown>, keyof DataSource<unknown>>` lists
 them all; the rest are lower-level seams — client discovery, cache-key
@@ -529,7 +530,7 @@ Exported error types: `ObjectStackError` (base), `MetadataNotFoundError`,
 
 **Package Name:** `@object-ui/data-objectstack` — published on npm, see the
 [npm page](https://www.npmjs.com/package/@object-ui/data-objectstack) for the current version  
-**License:** MIT
+**License:** Apache-2.0
 
 ## Dependencies
 

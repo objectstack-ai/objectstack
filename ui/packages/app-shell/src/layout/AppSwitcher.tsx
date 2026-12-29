@@ -35,7 +35,7 @@
  */
 
 import * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Sheet,
   SheetContent,
@@ -56,12 +56,13 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
-import { workbenchFirst } from '../console/workbenchApp.js';
+import { isSwitchedOn, workbenchFirst } from '../console/workbenchApp.js';
 import { GO_HOME_SHORTCUT, shortcutKeycaps } from '../chrome/advertisedShortcuts.js';
 import { isSingleAppSwitcherHidden } from '../runtime-config.js';
 import { AppMark } from './AppMark.js';
 import { PhoneAppList } from './PhoneAppList.js';
-import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
+import { phoneTabOf } from './phoneTabs.js';
+import { useAreaLabel } from './MenuAppAreas.js';
 import { hasAreas } from './appAreas.js';
 import { useOpenAppAreas } from './OpenAppAreasContext.js';
 import { useAreaNavigation } from './useAreaNavigation.js';
@@ -96,8 +97,10 @@ export interface AppSwitcherProps {
    */
   studioPosture?: 'edit' | 'view';
   /**
-   * On a phone, draw the app's name beside its glyph (objectstack#35881): the
-   * app's home and the two inbox pages, where the pill is the bar's title.
+   * On a phone, draw one name beside the glyph (objectstack#35881): on the
+   * app's menu page and the two inbox pages, where the pill is the bar's title.
+   * It is the open area's name, else the app's (objectstack#46639); the pill's
+   * accessible name keeps both.
    * Elsewhere on a phone the pill is the glyph alone, as before.
    */
   showNameOnPhone?: boolean;
@@ -144,11 +147,12 @@ export function AppSwitcher({
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
   // Among every app the route opens, the ones the menu does not offer included,
   // so a key read back here names the app it was made for (objectstack#43614).
-  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName) || activeApps[0];
+  const activeApp = matchAppBySegment(apps.filter(isSwitchedOn), activeAppName) || activeApps[0];
 
   const published = useOpenAppAreas();
   const areaNavigation = useAreaNavigation();
   const areaLabel = useAreaLabel();
+  const onMenuPage = phoneTabOf(useLocation().pathname) === 'menu';
 
   if (!activeApp) return null;
 
@@ -185,12 +189,15 @@ export function AppSwitcher({
   // offered no row.
   if (phone) {
     const switchLabel = t('layout.appSwitcher.switchApplication', { defaultValue: 'Switch Application' });
+    const fullName = activeArea ? `${appLabelText} / ${areaLabel(activeArea)}` : appLabelText;
     return (
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <button
           type="button"
           data-testid="app-switcher-trigger"
-          title={activeArea ? `${appLabelText} / ${areaLabel(activeArea)}` : appLabelText}
+          title={fullName}
+          // The bar shows one name; a screen reader is told the app too.
+          aria-label={fullName}
           aria-haspopup="dialog"
           aria-expanded={sheetOpen}
           onClick={() => setSheetOpen(true)}
@@ -200,7 +207,7 @@ export function AppSwitcher({
           {showNameOnPhone ? (
             <>
               <span data-testid="app-switcher-phone-name" className="truncate whitespace-nowrap text-[17px] font-semibold">
-                {activeArea ? <AppAreaName app={appLabelText} area={areaLabel(activeArea)} /> : appLabelText}
+                {activeArea ? areaLabel(activeArea) : appLabelText}
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             </>
@@ -223,7 +230,8 @@ export function AppSwitcher({
             onAreaOpened={() => setSheetOpen(false)}
             onPick={(app) => {
               setSheetOpen(false);
-              if (!isSameApp(app, activeApp)) onAppChange(appAddressSegment(apps, app) ?? app.name);
+              // Pressing an app opens its menu page, the open app's too; there it only closes the sheet.
+              if (!onMenuPage || !isSameApp(app, activeApp)) onAppChange(appAddressSegment(apps, app) ?? app.name);
             }}
           />
         </SheetContent>

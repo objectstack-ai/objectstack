@@ -114,6 +114,9 @@ vi.mock('@object-ui/collaboration', async (importOriginal) => ({
   useTenantPresence: () => [],
 }));
 
+// The way back to the home; how it is recorded is `phoneHomeReturn-46639`'s.
+const homeReturn = vi.hoisted(() => ({ to: null as string | null }));
+vi.mock('../phoneHomeReturn', () => ({ usePhoneHomeReturn: () => homeReturn.to }));
 vi.mock('../ModeToggle', () => ({ ModeToggle: () => null }));
 vi.mock('../WorkspaceSwitcher', () => ({ WorkspaceSwitcher: () => <span data-testid="workspace-switcher-stub" /> }));
 vi.mock('../CurrentOrganizationIndicator', () => ({ CurrentOrganizationIndicator: () => null }));
@@ -164,7 +167,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 // An app owned by a package — so the bridge has a target.
 vi.mock('../../providers/MetadataProvider', () => ({
   useMetadata: () => ({
-    apps: [{ name: 'cloud_control', label: 'Cloud', _packageId: 'com.objectstack.cloud' }],
+    apps: [
+      { name: 'cloud_control', label: 'Cloud', _packageId: 'com.objectstack.cloud' },
+      { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' },
+    ],
     dashboards: [],
     pages: [{ name: 'welcome', label: 'Welcome' }],
     reports: [],
@@ -204,11 +210,11 @@ const AUTHOR: MePermissionsAuthenticatedResponse = {
   fields: {},
 };
 
-function mountApp() {
+function mountApp(activeAppName = 'cloud_control') {
   return render(
     <MePermissionsProvider initialPermissions={AUTHOR}>
       <CommandPaletteProvider>
-        <AppHeader variant="app" appName="Cloud" activeAppName="cloud_control" onAppChange={vi.fn()} objects={[]} />
+        <AppHeader variant="app" appName="Cloud" activeAppName={activeAppName} onAppChange={vi.fn()} objects={[]} />
       </CommandPaletteProvider>
     </MePermissionsProvider>,
   );
@@ -258,6 +264,7 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
   afterEach(() => {
     setWidth(1024);
     route.pathname = '/apps/cloud_control/page/welcome';
+    homeReturn.to = null;
   });
 
   it('at 375 px on a page inside an app: a 44 px 「‹」 link to the app\'s home, first in the slot, and no trigger', () => {
@@ -286,6 +293,57 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
       expect(screen.queryByTestId('inbox-bell-intent'), path).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('at 375 px on the home: the product\'s name, no app pill, no 「‹」, search or bell; its other pages keep the 「‹」 alone (objectstack#46639)', () => {
+    setWidth(375);
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/home';
+    const { unmount } = mountApp('workbench');
+    expect(screen.getByTestId('app-bar-phone-product')).toBeInTheDocument();
+    for (const absent of ['app-switcher-stub', 'app-bar-phone-home', 'action:command-palette:open-mobile', 'inbox-bell-intent']) {
+      expect(screen.queryByTestId(absent), absent).not.toBeInTheDocument();
+    }
+    unmount();
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/people';
+    mountApp('workbench');
+    expect(screen.getByTestId('app-bar-phone-home')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-switcher-stub')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('app-bar-phone-product')).not.toBeInTheDocument();
+  });
+
+  it('at 375 px on a page the home opened, in any app: the 「‹」 goes back to the home and says so (objectstack#46639)', () => {
+    setWidth(375);
+    homeReturn.to = '/apps/com.objectstack.workbench/component/workbench/home';
+    mountApp();
+    const back = screen.getByTestId('app-bar-phone-home');
+    expect(back).toHaveAttribute('href', homeReturn.to);
+    expect(back).toHaveAccessibleName('Back to home');
+  });
+
+  it('at 375 px on a workbench page opened by its address: the 「‹」 says home, and a page without a title reads the product (objectstack#46639)', () => {
+    setWidth(375);
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/people';
+    mountApp('workbench');
+    expect(screen.getByTestId('app-bar-phone-home')).toHaveAccessibleName('Back to home');
+    expect(screen.getByText('ObjectOS')).toBeInTheDocument();
+  });
+
+  it('up to 767 px the home draws one logo: the product mark and its rule are hidden there (objectstack#46639)', () => {
+    setWidth(667);
+    route.pathname = '/apps/com.objectstack.workbench/component/workbench/home';
+    const { unmount } = mountApp('workbench');
+    expect(screen.getByTestId('app-bar-product-home')).toHaveClass('hidden');
+    expect(screen.queryByTestId('app-bar-home-separator')).not.toBeInTheDocument();
+    unmount();
+    route.pathname = '/apps/cloud_control';
+    mountApp();
+    expect(screen.getByTestId('app-bar-product-home')).not.toHaveClass('hidden');
+    // In an app it goes to the home, not to the landing, which may be this app.
+    expect(screen.getByTestId('app-bar-product-home')).toHaveAttribute(
+      'href',
+      '/apps/com.objectstack.workbench/component/workbench/home',
+    );
+    expect(screen.getByTestId('app-bar-home-separator')).toBeInTheDocument();
   });
 
   it('CONTROL — at 768 px the app\'s home keeps the sidebar trigger, the search and the bell', () => {

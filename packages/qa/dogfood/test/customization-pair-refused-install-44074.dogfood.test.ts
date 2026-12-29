@@ -436,6 +436,16 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect(await counts()).toEqual(before.counts);
     }, CASE);
 
+    it('[#46695] an added field that points at an object nobody installed is refused by name, and nothing is written', async () => {
+      const before = await stored();
+      const extension = (reference: string) => ({ extend: 'showcase_account', fields: { site_x__c: { type: 'lookup', label: 'Site', reference } } });
+      const res = await install({ dashboards: [dashboard('From the file')], objectExtensions: [extension('no_such_object')] });
+      expect(res.status).toBe(422);
+      expect(problems(res)).toEqual(['object_extension/showcase_account']);
+      expect(res.body.error.details.refused[0].issues[0]).toMatchObject({ rule: 'object-reference-unknown' });
+      expect(await stored()).toEqual(before);
+    }, CASE);
+
     it('two default record pages for one object fail at the write, and everything reads as it did', async () => {
       const task = async () => Object.keys((await served('object', 'showcase_task')).item.fields);
       const before = { stored: await stored(), view: await served('view', VIEW), position: await served('position', POSITION), task: await task() };
