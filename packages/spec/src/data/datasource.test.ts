@@ -444,12 +444,12 @@ describe('DatasourceSchema - ssl', () => {
       ssl: {
         enabled: true,
         rejectUnauthorized: true,
-        ca: '/path/to/ca.pem',
+        ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
       },
     });
     expect(result.ssl?.enabled).toBe(true);
     expect(result.ssl?.rejectUnauthorized).toBe(true);
-    expect(result.ssl?.ca).toBe('/path/to/ca.pem');
+    expect(result.ssl?.ca).toBe('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
   });
 
   it('should accept SSL with client certificates', () => {
@@ -459,13 +459,13 @@ describe('DatasourceSchema - ssl', () => {
       config: { host: 'db.secure.com', database: 'mydb' },
       ssl: {
         enabled: true,
-        ca: '/certs/ca.pem',
-        cert: '/certs/client.pem',
-        key: '/certs/client-key.pem',
+        ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+        cert: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+        key: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----',
       },
     });
-    expect(result.ssl?.cert).toBe('/certs/client.pem');
-    expect(result.ssl?.key).toBe('/certs/client-key.pem');
+    expect(result.ssl?.cert).toBe('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----');
+    expect(result.ssl?.key).toBe('-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----');
   });
 
   it('should default rejectUnauthorized to true', () => {

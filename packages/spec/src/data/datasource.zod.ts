@@ -879,15 +879,15 @@ export const DatasourceSchema = lazySchema(() => strictObject(
   {
     enabled: z.boolean().default(false).describe('Enable SSL/TLS for database connection'),
     rejectUnauthorized: z.boolean().default(true).describe('Reject connections with invalid/self-signed certificates'),
-    ca: z.string().optional().describe('CA certificate (PEM format or path to file)'),
-    cert: z.string().optional().describe('Client certificate (PEM format or path to file)'),
+    ca: z.string().optional().describe('CA certificate, as PEM text (paste the content of the file; a file path is refused)'),
+    cert: z.string().optional().describe('Client certificate, as PEM text (paste the content of the file; a file path is refused)'),
     /**
      * The client PRIVATE key: a credential VALUE (`.meta({ credential: 'value' })`),
      * so every metadata read exit withholds it and names `ssl.key` in
      * `redactedKeys` (`kernel/metadata-type-redaction.ts`). `ca` and `cert`
      * are public material and stay served.
      */
-    key: z.string().optional().describe('Client private key (PEM format or path to file)').meta({ credential: 'value' }),
+    key: z.string().optional().describe('Client private key, as PEM text (paste the content of the file; a file path is refused)').meta({ credential: 'value' }),
   }).optional().describe('SSL/TLS configuration for secure database connections'),
 
   /** Description */

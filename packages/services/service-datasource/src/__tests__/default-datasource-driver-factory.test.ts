@@ -283,10 +283,10 @@ describe('createDefaultDatasourceDriverFactory — declared keys reach the drive
     const handle: any = await factory().create({
       driver: 'postgres',
       config: { host: 'db.internal', database: 'analytics' },
-      ssl: { enabled: true, rejectUnauthorized: false, ca: 'CA-PEM' },
+      ssl: { enabled: true, rejectUnauthorized: false, ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' },
     });
     expect(knexConfigOf(handle.driver ?? handle).connection).toMatchObject({
-      ssl: { rejectUnauthorized: false, ca: 'CA-PEM' },
+      ssl: { rejectUnauthorized: false, ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----' },
     });
     try { await handle.disconnect?.(); } catch { /* pool never opened */ }
   });

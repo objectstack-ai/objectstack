@@ -1,0 +1,24 @@
+---
+'@objectstack/spec': minor
+'@objectstack/service-datasource': patch
+---
+
+fix(spec,service-datasource)!: a datasource's `ssl.ca`, `ssl.cert` and `ssl.key` take PEM text, and a file path is refused by name
+
+Clause-②: no (narrowing)
+Metadata-protocol: narrowed
+Skills-docs: none (no published skill describes the three keys)
+
+**BREAKING** A PostgreSQL, MySQL or SQL Server connection with TLS on is refused while `ssl.ca`, `ssl.cert` or `ssl.key` of its datasource holds anything but PEM text. The message names the key and says to paste the content of the file; it never repeats the value.
+
+FROM `ssl: { enabled: true, ca: '/etc/ssl/db-ca.pem' }` TO `ssl: { enabled: true, ca: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----' }`: paste the content of the file, with its line breaks.
+
+The descriptions said a file path works, and it never did: nothing reads the file. What a path did until now, and what changes:
+
+- In `cert` or `key` the connection failed, with an error that named no setting. It still fails, and now says what to write.
+- In `ca` with `rejectUnauthorized: true` the server's certificate could not be verified. The same.
+- In `ca` with `rejectUnauthorized: false` the database client ignored the value and the connection **opened**. It now stops connecting until `ca` holds PEM text or is taken out. Taking it out gives exactly the connection there was before.
+
+An object stored in `config.ssl`, which a save has long refused, is judged the same way when it connects. With `ssl.enabled: false` the three keys are not read and not judged. Saving a datasource is not refused.
+
+<!-- adr-0087: registered datasource-ssl-pem-text-only -->
