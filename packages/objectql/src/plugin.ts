@@ -112,6 +112,7 @@ import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManif
 // [#31715] The one schema-migration lock `os migrate apply` takes too.
 import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-migration-lock.js';
 import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
+import { StartLimit } from './start-limit.js';
 import { HeldUniqueIndexes } from './held-unique-indexes.js';
 
 export type { Plugin, PluginContext };
@@ -648,9 +649,12 @@ export class ObjectQLPlugin implements Plugin {
   /**
    * Schema sync to remote SQL DBs is latency-bound (one round-trip per
    * table × 2 phases). Default to 120s instead of the kernel's 30s so
-   * cold Neon/Turso starts don't get killed mid-sync.
+   * cold Neon/Turso starts don't get killed mid-sync. The time the database
+   * spends building an index does not count against it ({@link StartLimit}).
    */
-  startupTimeout = 120_000;
+  get startupTimeout(): number { return this.startLimit.ms; }
+  set startupTimeout(ms: number) { this.startLimit.ownMs = ms; }
+  private readonly startLimit = new StartLimit(120_000, () => this.ql?.['drivers']?.values() ?? []);
 
   private ql: ObjectQL | undefined;
   private hostContext?: Record<string, any>;
@@ -1910,6 +1914,7 @@ export class ObjectQLPlugin implements Plugin {
     // N replicas booting together otherwise each read the same missing tables
     // and each create them (a `pg_type` collision, measured). See
     // {@link acquireBootSchemaMigrationLock}.
+    this.startLimit.begin();
     const migrationLock = await this.acquireBootSchemaMigrationLock(ctx);
     try {
       // [#42788] Before any table is created: an extension setting that would

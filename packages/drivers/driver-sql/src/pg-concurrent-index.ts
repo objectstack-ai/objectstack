@@ -18,8 +18,11 @@
  *     never through `withPinnedSession` (which opens a transaction).
  *   - It waits for every transaction that is older than it, on ANY table of
  *     the database, not just this one. A long read anywhere holds it. So the
- *     session arms `lock_timeout` at the driver's existing DDL lock-wait bound,
- *     and a timeout is recognized by its SQLSTATE ({@link isPostgresLockTimeout}).
+ *     session arms `lock_timeout` ({@link lockWaitBoundMs}), and a timeout is
+ *     recognized by its SQLSTATE ({@link isPostgresLockTimeout}).
+ *   - On a large table it can take longer than the whole boot may. What it does
+ *     is read while it runs, and the time it is under way does not count against
+ *     the start (`pg-index-build-watch.ts`).
  *   - A build that fails (a lock timeout, or a duplicate row reaching a UNIQUE
  *     index) leaves the index behind marked INVALID. `IF NOT EXISTS` then skips
  *     it as present, so the sync reads `pg_index.indisvalid`
@@ -28,6 +31,7 @@
  */
 
 import type { Knex } from 'knex';
+import type { IndexBuildClock } from './pg-index-build-watch.js';
 import { nullSafeKeyPartSql } from './schema-drift.js';
 
 /**
@@ -137,8 +141,7 @@ export async function invalidIndexNames(
  * a pass:
  *
  *   - The first build whose lock wait times out opens the window
- *     ({@link openConcurrentIndexDeferral}) for `lockWaitMs`, the same bound the
- *     build waited for.
+ *     ({@link openConcurrentIndexDeferral}) for `lockWaitMs`.
  *   - While the window is open, every other concurrent build defers to the next
  *     sync at once, without waiting ({@link activeConcurrentIndexDeferral}).
  *   - The window closes itself when its time is up: the next build after that
@@ -154,11 +157,35 @@ export interface ConcurrentIndexDeferral {
   deferredBy: string | null;
   /** `Date.now()` at which the window closes. */
   deferredUntil: number;
-  /** The bound each build arms as `lock_timeout`, and the window's length. */
+  /** The bound of an operator's run ({@link lockWaitBoundMs}), and the window's length. */
   lockWaitMs: number;
+  /** An operator's `applyMigrationEntries` is running. */
+  operatorRun?: boolean;
+  /** The time this driver's builds were under way; absent until the first one. */
+  clock?: IndexBuildClock;
+  /**
+   * `clock`'s total. ⚠️ `ObjectQLPlugin` reads it by this name from another
+   * package (`start-limit.ts`): renamed here only, a long build ends the start again.
+   */
+  heldOutMs?: () => number;
 }
 
-/** Open the window after `what`'s build timed out: it lasts one lock-wait bound. */
+/**
+ * How long a boot's build waits for one older transaction (#46946).
+ *
+ * A quarter of the time `ObjectQLPlugin` has for its whole start, so the boot
+ * is still there to carry on. An ordinary transaction holds a build up for
+ * milliseconds; one that is still open after half a minute is a backup, a
+ * report or a forgotten session, and those outlast any wait a boot can afford.
+ */
+export const BOOT_LOCK_WAIT_MS = 30_000;
+
+/** The `lock_timeout` a build arms: an operator asked for `forOperator`'s index and waits longer than a boot. */
+export function lockWaitBoundMs(state: ConcurrentIndexDeferral, forOperator: boolean): number {
+  return forOperator ? state.lockWaitMs : Math.min(state.lockWaitMs, BOOT_LOCK_WAIT_MS);
+}
+
+/** Open the window after `what`'s build timed out: it lasts `lockWaitMs`. */
 export function openConcurrentIndexDeferral(state: ConcurrentIndexDeferral, what: string, now = Date.now()): void {
   state.deferredBy = what;
   state.deferredUntil = now + state.lockWaitMs;
