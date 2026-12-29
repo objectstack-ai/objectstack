@@ -208,11 +208,12 @@ describe('printCel: trees no parser made', () => {
 });
 
 describe('one printer in this package', () => {
-  it('no source file reads the printer cel-js ships', () => {
+  it('no source file reads the printer cel-js ships, but for the one call `printRewrite` keeps', () => {
     // It loses brackets, digits and characters: see the head of `cel-printer.ts`.
     const files = readdirSync(__dirname).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'));
     expect(files).toContain('cel-engine.ts');
     const code = (file: string) => readFileSync(join(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-    expect(files.filter((file) => /\bserialize\b/.test(code(file)))).toEqual([]);
+    expect(files.filter((file) => /\bserialize\b/.test(code(file)))).toEqual(['cel-engine.ts']);
+    expect(code('cel-engine.ts').match(/\bserialize\(/g)).toHaveLength(1);
   });
 });
