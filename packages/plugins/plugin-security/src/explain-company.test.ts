@@ -35,7 +35,10 @@ function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null,
   };
   const find = vi.fn(async (object: string, query: Row) => (tables[object] ?? [])
     .filter((row) => !(query.context?.asker && hidden.includes(row.id)))
-    .filter((row) => Object.entries<any>(query.where).every(([key, want]) => (Array.isArray(want?.$in) ? want.$in.includes(row[key]) : row[key] === want))));
+    .filter((row) => Object.entries<any>(query.where).every(([key, want]) => {
+      if (key.startsWith('$')) throw new Error('this double reads no combinator');
+      return Array.isArray(want?.$in) ? want.$in.includes(row[key]) : row[key] === want;
+    })));
   const findOne = vi.fn(async (object: string, query: Row) => {
     assertEngineFindOnePredicate(object, query);
     return rule;
