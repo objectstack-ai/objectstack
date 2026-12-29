@@ -15,13 +15,14 @@ export const PAGE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'at the cost the message names.',
     'It is an error where the block\'s own read names the field: a grid, list or related-list column, ' +
       'any `filter` (the block\'s, its `dataSource.filter`, a list page\'s `filterBy`), a grid\'s grouping, ' +
-      'group totals, column footer and `searchableFields`, a metric\'s aggregate, and the relationship field ' +
-      'a related list, line panel or reference rail reads by. The server answers an unknown name there with ' +
+      'group totals, column footer and `searchableFields`, a metric\'s aggregate, the tab ' +
+      'filters of the list layouts that show tabs, and the relationship field a related list, line panel, reference rail or ' +
+      'editing master-detail form reads by. The server answers an unknown name there with ' +
       '`400 INVALID_FIELD`, so the block shows an error and no records, and the page save is refused. It is a ' +
       'warning where only the renderer looks the name up (a card title, a lane, a calendar or map binding, a ' +
       'form field, a highlight): the block still draws, with nothing in that place. It is also a warning on the ' +
-      'fields a master-detail form or a line panel saves its lines by (`relationshipField` of a form\'s ' +
-      '`details` entry, `totalField`): the block opens, but a save with lines in it fails. The field a section ' +
+      'fields a master-detail form or a line panel only saves its lines by (`relationshipField` of the ' +
+      '`details` entry of a form that creates, `totalField`): the block opens, but a save with lines in it fails. The field a section ' +
       'heading counts (`count.field`) is an error in the command line checks and a warning at the page save.',
     'To fix it, correct the name (the `fix:` line names the nearest declared field when one is ' +
       'close) or add the field to the object. Not judged here: a dotted relationship path ' +

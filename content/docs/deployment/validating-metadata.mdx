@@ -232,12 +232,13 @@ it is published.
 | `object-metric` | `aggregate.field`, `aggregate.groupBy`, `filter`, `drillDown.columns` | `aggregate.field` of a `count` |
 | `object-kanban`, `object-calendar`, `object-gantt`, `object-map`, `object-tree`, `object-timeline` | `filter` | every other field: lanes, titles, dates, colors, places |
 | `list-view`, in every layout | `columns`, `filter` | every field not named in the next row |
-| `list-view`, only in the layout that reads it | `grouping` (grid), `kanban.groupByField`, `calendar.startDateField` and `endDateField`, `timesheet.dateField`, `searchableFields` (kanban, calendar, gantt, timeline, gallery), `userFilters.tabs[].filter` (the same five, map and timesheet) | the same names in any other layout |
+| `list-view`, only in the layout that reads it | `grouping` (grid), `kanban.groupByField`, `calendar.startDateField` and `endDateField`, `timesheet.dateField`, `searchableFields` (kanban, calendar, gantt, timeline, gallery), `userFilters.tabs[].filter` (the same five, map, timesheet and tree) | the same names in any other layout |
 | `record:related_list` | `columns`, `filter`, `relationshipField`, `add.picker.filter`, `parentDataSource.filter` | `relationshipValueField`, `add.linkField`, the picker's `valueField` and `labelField`, `redactFields` |
 | `record:line_items` | `filter`, `relationshipField` | `columns`, `amountField`, `totalField` |
 | `record:reference_rail` | `relationshipField` | `displayField` |
 | `element:number` | `field` | `field` of a `count`, or of a block that names no object |
-| `object-form`, `object-master-detail-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
+| `object-master-detail-form` | `details[].relationshipField`, when the form edits a record (`mode: 'edit'` with a `recordId`) | every other field, and `details[].relationshipField` when the form creates |
+| `object-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
 | `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
 | A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
 | An app page's `record` | `filter` | none |

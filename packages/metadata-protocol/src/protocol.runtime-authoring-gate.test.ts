@@ -5762,6 +5762,49 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         expect(activePages(rows)).toEqual([]);
     });
 
+    // #46174 — two reads the server refuses: a tree list's tab filter, and the lines of a form that edits.
+    const tree = (field: string) => ({ type: 'list-view', properties: {
+        type: 'tree', data: { provider: 'object', object: OBJECT }, columns: ['subject'],
+        userFilters: { element: 'tabs', tabs: [{ name: 'open', label: 'Open', filter: [{ field, operator: 'equals', value: 'x' }] }] },
+    } });
+    const linesForm = (relationshipField: string, form: Record<string, unknown>) => ({ type: 'object-master-detail-form', properties: {
+        objectName: OBJECT, ...form, details: [{ childObject: OBJECT, relationshipField, columns: [{ name: 'subject' }] }],
+    } });
+    const EDITS = { mode: 'edit', recordId: 'rec_1' };
+    const validated = (component: unknown) => {
+        const stack = { objects: [ticket], pages: [{ name: 'ticket_page', label: 'Tickets', type: 'app', regions: [{ name: 'main', components: [component] }] }] } as any;
+        return runAuthoringRules('validate', { normalized: stack, parsed: stack })
+            .filter((f) => f.rule === 'page-field-unknown').map((f) => [f.severity, f.path]);
+    };
+
+    it.each<[string, (field: string) => unknown, string, string]>([
+        ['a tree list\'s tab filter', tree, 'userFilters.tabs[0].filter[0].field', 'shows an error in place of its records'],
+        ['the link of a form that edits', (field) => linesForm(field, EDITS), 'details[0].relationshipField', 'shows an error in place of its lines'],
+    ])('refuses %s at the save and in os validate, and accepts a declared field in both', async (_slot, block, path, says) => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, block('subjcet')).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues).toEqual([expect.objectContaining({
+            rule: 'page-field-unknown', severity: 'error', path: `${AT}.${path}`, message: expect.stringContaining(says),
+        })]);
+        expect(activePages(rows)).toEqual([]);
+        expect(validated(block('subjcet'))).toEqual([['error', `${AT}.${path}`]]);
+
+        const good = await savePage(protocol, block('subject'));
+        expect(good).toMatchObject({ success: true });
+        expect('advisories' in good, JSON.stringify(good.advisories)).toBe(false);
+        expect(validated(block('subject'))).toEqual([]);
+    });
+
+    it('saves the same link on a form that creates, and returns the advisory', async () => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, linesForm('subjcet', { mode: 'create' }));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
+            ['page-field-unknown', 'warning', `${AT}.details[0].relationshipField`],
+        ]);
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
     it('saves a lane field the board only looks up, and returns the advisory', async () => {
         const { protocol, rows } = host();
         const result = await savePage(protocol, { type: 'object-kanban', properties: { objectName: OBJECT, groupBy: 'subjcet' } });

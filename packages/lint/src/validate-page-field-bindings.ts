@@ -521,6 +521,8 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   records. Gating.
  * - `refusedFilter` [#44030]: the same, for a name the read filters by. Kept
  *   apart because an UNPROVISIONED name passes the server and matches nothing.
+ * - `refusedLines` [#46174]: the same, for the name an edit form reads its stored
+ *   lines by. The header still opens and saves; the lines are an error. Gating.
  * - `unused` [#44030]: only the renderer looks the name up. The block draws, and
  *   that place stays empty, ungrouped or at its default. Advisory.
  * - `unsaved` [#44030]: the form opens; the server refuses the write that carries
@@ -533,7 +535,7 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   `queried`. Gating, except at a page save ({@link PageFieldBindingsOptions}).
  */
 export type FieldRefConsequence =
-  'skipped' | 'queried' | 'counted' | 'refused' | 'refusedFilter' | 'unused' | 'unsaved';
+  'skipped' | 'queried' | 'counted' | 'refused' | 'refusedFilter' | 'refusedLines' | 'unused' | 'unsaved';
 
 /** The consequences that leave the block readable, so the miss is a warning. */
 const ADVISORY_CONSEQUENCES: ReadonlySet<FieldRefConsequence> = new Set(['skipped', 'unused', 'unsaved']);
@@ -566,6 +568,10 @@ const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; un
   refusedFilter: {
     unknown: 'the server refuses to filter by it, so the block shows an error in place of its records.',
     unprovisioned: ' — the block filters by it, so it can never match a real value.',
+  },
+  refusedLines: {
+    unknown: 'the server refuses to read the lines by it, so the form shows an error in place of its lines.',
+    unprovisioned: ' — the form reads its lines by it, so it can never match a real value.',
   },
   unused: {
     unknown: 'the block still draws, but this setting finds nothing to show or use.',
@@ -704,6 +710,14 @@ const MAP = all('unused', 'map.latitudeField map.longitudeField map.locationFiel
 const TREE = all('unused', 'tree.parentField tree.labelField tree.fields');
 const FORM = all('unused', 'fields sections[].fields initialValues{} initialData{}');
 
+/**
+ * [#46174] The child field a master-detail form links its lines by. In edit mode
+ * the form reads the stored lines by it, and the server refuses that read. Any
+ * other form creates, and only a save with lines in it carries the name. The
+ * form edits when it has both `mode: 'edit'` and a `recordId`, as its renderer asks.
+ */
+const lineLink: SlotGrade = (props) => (props.mode === 'edit' && props.recordId ? 'refusedLines' : 'unsaved');
+
 /** An inline line column: a computed one names no field of the child. */
 const lineColumn: SlotGrade = (_props, column) => (column.computed === true || column.expr !== undefined ? undefined : 'unused');
 
@@ -759,7 +773,7 @@ export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots
     nested: [{
       at: 'details[]',
       object: 'childObject',
-      slots: { relationshipField: 'unsaved', 'columns[].name': lineColumn, formFields: 'unused', amountField: 'unused' },
+      slots: { relationshipField: lineLink, 'columns[].name': lineColumn, formFields: 'unused', amountField: 'unused' },
     }],
   },
   'list-view': {
@@ -768,7 +782,7 @@ export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots
       ...all(inLayout('grid'), 'grouping.fields grouping.fields[].orderBy'),
       // An embedded grid draws no toolbar, so it searches and switches tabs nowhere.
       searchableFields: inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery'),
-      'userFilters.tabs[].filter': inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet'),
+      'userFilters.tabs[].filter': inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'),
       ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field rowColor.field hiddenFields fieldOrder'),
       ...all('unused', 'gallery.coverField gallery.titleField gallery.visibleFields'),
       ...CALENDAR, ...GANTT, ...TIMELINE, ...MAP, ...TREE,
