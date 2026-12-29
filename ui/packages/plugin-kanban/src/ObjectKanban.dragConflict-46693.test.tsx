@@ -228,7 +228,7 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
 
   it('asks only for the required field they left empty while the card was held', async () => {
     const s = makeStore();
-    s.theirs({ asks: true });
+    s.theirs({ asks: true, reason: null, other: null });
     const other = { ...objectDef.fields.reason, label: 'Other' };
     vi.mocked(s.dataSource.getObjectSchema).mockResolvedValue({ ...objectDef, fields: { ...objectDef.fields, other } });
     const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
