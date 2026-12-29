@@ -293,8 +293,8 @@ function boot() {
     const rest = async (name: string, params: Record<string, unknown>) =>
         (await dispatcher.handleActions(`/${OBJECT}/${name}/${ID}`, 'POST', { params }, context)).response;
     /** A host's own door (`dispatchAction`), under the posture of the caller it serves. */
-    const host = (posture: 'rest' | 'ai', params: Record<string, unknown>) => dispatchAction(kernel, {
-        executionContext: context.executionContext, environmentId: 'platform', objectName: OBJECT, actionName: 'declared', recordId: ID, params, posture,
+    const host = (posture: 'rest' | 'ai', params: Record<string, unknown>, over: { confirm?: true } = {}) => dispatchAction(kernel, {
+        executionContext: context.executionContext, environmentId: 'platform', objectName: OBJECT, actionName: 'declared', recordId: ID, params, posture, ...over,
     });
     return { executeAction, executeFlow, tool, rest, host };
 }
@@ -523,6 +523,8 @@ describe('[#46717] a `json` param refuses the text of a list or an object from a
         const refused = await agent.host('ai', { payload });
         expect(refused.status).toBe(400);
         expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Send the list itself') });
+        // The call an approval runs: one that was waiting with a list as text when the rule arrived.
+        expect((await agent.host('ai', { payload }, { confirm: true })).body.error).toMatchObject({ code: 'VALIDATION_ERROR' });
         expect(agent.executeAction).not.toHaveBeenCalled();
 
         const person = boot();

@@ -213,13 +213,19 @@ Called with no arguments it answers one short row per action, the app's own
 before the platform's, in compact JSON: `name`, `objectName`, `namespace`,
 `description`, the names of the `params`, `requiresRecord` and
 `requiresConfirmation` when they are true, and the `code` of `unavailable`. A
-platform action's description longer than 200 characters stops after a whole
-sentence and ends in ` …`; an app's is never cut. `note` tells the model how to
+platform action's description longer than 300 characters stops after a whole
+sentence and ends in ` …`; an app's is never cut, also not on an action the app
+declares on a `sys_*` object. The runtime's bridge says whose an action is by the
+package that declares it (`platformOwned`, which is not in the answer); an action
+it cannot place counts as the app's. `note` tells the model how to
 get the rest: called with an `actionName`, an `objectName` or a `namespace`, it
-answers the full rows of those actions: `label`, `type`, `face`, `aiExposed`,
-`displayOnlyConditions`, each param's `type`, `required`, `description` and
-`enum`, and `unavailable.reason`. An action it does not list for the caller is
-refused as `run_action` refuses it.
+answers the full rows of those actions: `label`, `type`, `operation`, `face`,
+`aiExposed`, `displayOnlyConditions`, each param's `type`, `required`, `description` and
+`enum`, and `unavailable.reason`. Asked for an action by
+name, it answers as `run_action` does: one that `run_action` refuses for the
+caller whatever the call carries gets that refusal. The one exception is an
+action with no handler, which only a run finds out: `list_actions` runs nothing
+and answers its own `404`.
 
 One name bound to several objects is listed once per binding, and each of those
 rows carries its own `face` (ADR-0150 D6, e.g. `sys_member-invite_user`); any

@@ -113,18 +113,27 @@ is left out of the short list, and the app's own come before the platform's:
 | `unavailable` | When `run_action` would refuse it for this caller: the `code`. |
 
 `list_actions({ actionName: 'create_sales_order' })` answers its full row. It has
-all of the above and `label`, `type`, `face`, `aiExposed: true` (the author's
+all of the above and `label`, `type`, `operation: 'update'` (on an action that
+updates its record with no code), `face`, `aiExposed: true` (the author's
 opt-in, attested by the server), `displayOnlyConditions`, the `reason` of
 `unavailable`, and for each param its `type`, `required`, `description` and
 `enum`. `actionName` takes a name or a `face`, as on `run_action`. A name bound to
 several objects answers a row for each, and `objectName` or `namespace` narrows
-it; either alone answers all of its actions. An action that is not listed for
-the caller is refused exactly as `run_action` refuses it.
+it; either alone answers all of its actions. Asked for an action by name, both
+tools give the same answer: one that `run_action` refuses for the caller whatever
+the call carries is refused here in the same words. The one exception is an
+action with no handler, which `run_action` finds out by running:
+`list_actions` runs nothing and answers its own **404** `RESOURCE_NOT_FOUND`.
 
-An app action's description is never cut. On the short list, a platform (`sys_*`)
-action's description longer than 200 characters stops after a whole sentence and
-ends in ` …`; the full row has all of it. Put what tells an agent **when** to use
-your action first, and what it takes on each param.
+An app action's description is never cut. On the short list, a platform action's
+description longer than 300 characters stops after a whole sentence (the first
+one is always there) and ends in ` …`; the full row has all of it. A platform
+action is one that a platform package declares. One your app declares on a
+`sys_*` object is your app's, and so is one whose package the server cannot tell.
+
+The list grows with your app: 100 actions of your own with 300 characters each
+answer about 42 KB. Put what tells an agent **when** to use your action first,
+keep it short, and say what it takes on each param.
 
 When an action declares a `visible` or `disabled` condition, its full row in
 `list_actions` carries `displayOnlyConditions`, for example
@@ -146,7 +155,10 @@ declared `json` param `run_action` refuses the text of a list or an object: both
 answer **400** `VALIDATION_ERROR` and say to send the value itself. Any other
 string is a legal value of a `json` param, and over REST a `json` param still
 accepts the text and hands it to the action as text. An input of a flow action
-that declares no `params` is not checked, and the flow gets the text.
+that declares no `params` is not checked, and the flow gets the text. The
+exception is an input that declares an `objectName`: it takes one record id, so a
+list or an object is refused **400** `VALIDATION_FAILED`, and text is read as the
+id of a record.
 
 A param bound through `objectOverride` keeps the label and the help text of the
 other object's field. When the action's own object has a field of the same name,
