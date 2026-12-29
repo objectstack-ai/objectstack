@@ -31,7 +31,7 @@ const OBJECTS = [
   { name: GRP, fields: { title: text, total: sum(CUSTOMER, 'total', 'grp') } },
   { name: CUSTOMER, fields: { title: text, flag: text, grp: { type: 'lookup', reference: GRP }, total: sum(LINE, 'amount', 'customer', { status: { $ne: 'cancelled' } }), twice: formula('record.total * 2') } },
   { name: DOC, fields: { title: text, status: text, next: { type: 'lookup', reference: DOC } } },
-  { name: LINE, fields: { doc: { type: 'lookup', reference: DOC }, customer: { type: 'lookup', reference: CUSTOMER }, amount: { type: 'number' }, status: text, seen: { type: 'number' } } },
+  { name: LINE, fields: { doc: { type: 'lookup', reference: DOC }, customer: { type: 'lookup', reference: CUSTOMER }, amount: { type: 'number' }, status: text, seen: { type: 'number' }, pic: { type: 'image' } } },
   { name: NOTE, fields: { customer: { type: 'lookup', reference: CUSTOMER }, body: text, ctotal: formula('record.customer.total') } },
   { name: MEMO, fields: { note: { type: 'lookup', reference: NOTE }, deep: formula('record.note.ctotal') } },
   { name: LOG, fields: { note: text } },
@@ -86,6 +86,7 @@ const REFUSED = {
   'filters by an operator there is not': sum(LINE, 'amount', 'customer', { status: { $bogus: 1 } }),
   'filters by an operator that is retired': sum(LINE, 'amount', 'customer', { status: { $regex: 'a' } }),
   'compares a number with a text field': sum(LINE, 'amount', 'customer', { amount: { $gt: { $field: 'status' } } }),
+  'asks which lines have a picture': sum(LINE, 'amount', 'customer', { pic: { $ne: null } }),
 };
 const cancel = (ctx: Any, id: string, more: Any = {}) => ctx.api.object(LINE).update({ id, status: 'cancelled', ...more });
 /** Cancels the document's lines one by one; `mid` runs after each. */

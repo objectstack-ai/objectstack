@@ -5,6 +5,7 @@
 "@objectstack/plugin-audit": patch
 "@objectstack/plugin-auth": patch
 "@objectstack/plugin-pinyin-search": patch
+"@objectstack/plugin-sharing": patch
 "@objectstack/service-storage": patch
 ---
 

@@ -138,6 +138,9 @@ export class RuleHooksOnOtherObjects {
     bound.set(engine, this);
     engine.unregisterHooksByPackage(OTHER_OBJECTS_RULE_HOOK_PACKAGE);
     const options = { packageId: OTHER_OBJECTS_RULE_HOOK_PACKAGE, priority: PRIORITY, excludeObjects };
+    // [#46908] What a rule gives is asked of the record as it stands when the write or its
+    // transaction ends, so one run on the last total does what one for each line of a loop did.
+    const onUpdate = { ...options, settledRollUps: true };
 
     engine.registerHook('afterInsert', async (ctx: any) => {
       if (!this.takes(ctx)) return;
@@ -149,14 +152,14 @@ export class RuleHooksOnOtherObjects {
     // The write itself can make its rows unfindable by its own condition, so they are taken before it.
     engine.registerHook('beforeUpdate', async (ctx: any) => {
       if (this.mayHaveRule(ctx?.object)) await stashAffectedRows(engine as RecomputeEngine, ctx.object, ctx, logger as never);
-    }, options);
+    }, onUpdate);
 
     engine.registerHook('afterUpdate', async (ctx: any) => {
       // The first record of an update by condition stands for all of them.
       if ((ctx?.dispatch?.mode === 'per-row' && ctx.dispatch.index !== 0) || !this.takes(ctx)) return;
       const affected = readAffectedRows(ctx);
       await this.follow(ctx.object, affected.kind === 'rows' ? affected.ids : affected.reason, ctx);
-    }, options);
+    }, onUpdate);
   }
 
   private mayHaveRule(object: unknown): object is string {

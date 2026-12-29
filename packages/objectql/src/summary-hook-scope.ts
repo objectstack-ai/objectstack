@@ -132,6 +132,11 @@ function comparesWith(def: Def, value: unknown): boolean {
   return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
 }
 
+/** The same for equality, which takes `null` too: a driver compares nothing, `null` included, with a field it stores as JSON (an image, a location). */
+const equals = (def: Def, value: unknown): boolean => (value === null
+  ? isNumeric(def) || BOOLEAN_VALUE_TYPES.has(def?.type as string) || DAY_TYPES.has(def?.type) || TEXT_TYPES.has(def?.type)
+  : comparesWith(def, value));
+
 /** Is `filter` made of nothing but `$and`, `$or` and plain comparisons of single-valued fields the object declares? */
 function isPlainFilter(filter: unknown, fields: Record<string, Def>): boolean {
   if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) return false;
@@ -139,10 +144,10 @@ function isPlainFilter(filter: unknown, fields: Record<string, Def>): boolean {
     if (key === '$and' || key === '$or') return Array.isArray(value) && value.length > 0 && value.every((part) => isPlainFilter(part, fields));
     const def = Object.prototype.hasOwnProperty.call(fields, key) ? fields[key] : undefined;
     if (!storesOne(def)) return false;
-    if (value === null || typeof value !== 'object') return value === null || comparesWith(def, value);
+    if (value === null || typeof value !== 'object') return equals(def, value);
     const operators = Object.entries(value);
     return operators.length > 0 && operators.every(([operator, operand]) => {
-      if (operator === '$eq' || operator === '$ne') return operand === null || comparesWith(def, operand);
+      if (operator === '$eq' || operator === '$ne') return equals(def, operand);
       if (operator === '$in' || operator === '$nin') return Array.isArray(operand) && operand.length > 0 && operand.every((one) => comparesWith(def, one));
       return ORDERING.has(operator) && (isNumeric(def) || DAY_TYPES.has(def?.type)) && comparesWith(def, operand);
     });

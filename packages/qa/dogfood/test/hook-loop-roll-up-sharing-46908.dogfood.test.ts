@@ -5,7 +5,7 @@
 // case runs twice. The first run has a hook on the order that does nothing, which
 // alone keeps one recompute for each line.
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { defineStack, definePermissionSet } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -52,6 +52,9 @@ describe('[#46908] the loop of a hook as a user whom sharing limits: the same ac
   let call: ((api: any) => Promise<unknown>) | undefined;
   let seen: unknown[] = [];
   const sql: string[] = [];
+  /** Is the rule one this server does not know yet, stored on another? */
+  let elsewhere = false;
+  const byName = () => (ql.hooks.get('afterUpdate') as any[]).some((entry) => entry.packageId === 'plugin-sharing:rules' && [entry.object].flat().includes(ORDER));
 
   beforeAll(async () => {
     stack = await bootStack(app, { security: new SecurityPlugin({ fallbackPermissionSet: 'member_default' }) });
@@ -91,6 +94,11 @@ describe('[#46908] the loop of a hook as a user whom sharing limits: the same ac
       }
       answer = 'done';
     };
+    if (elsewhere) {
+      // The first write that finds the rule binds its hooks by name, on its own time.
+      await vi.waitFor(() => expect(byName()).toBe(true), 10_000);
+      ql.unregisterHooksByPackage('plugin-sharing:rules');
+    }
     if (eachLine) ql.registerHook('afterUpdate', () => {}, { object: ORDER, packageId: 'each-line', accessReads: () => [] });
     const from = sql.length;
     const res = await stack.apiAs(clerk, 'POST', `/data/${NOTE}`, { title: 'n' });
@@ -138,4 +146,20 @@ describe('[#46908] the loop of a hook as a user whom sharing limits: the same ac
       if (!criteria) expect(once).toBe(look ? each : each / 3);
     });
   }
+
+  it.each<[string, Record<string, unknown>, number]>([
+    ['ends', { total: { $lt: 10 } }, 0],
+    ['gives', { total: { $gt: 10 } }, 1],
+    ['gives for a moment only', { total: { $gte: 15, $lt: 40 } }, 0],
+  ])('a total that %s the access by a rule stored on another server: one sum, and the same grants', async (_name, criteria, shares) => {
+    await rule(criteria);
+    elsewhere = true;
+    try {
+      const before = await save(true, LINE, [10, 20, 30], false);
+      const after = await save(false, LINE, [10, 20, 30], false);
+      expect(after.same).toEqual(before.same);
+      expect(after.same).toMatchObject({ totals: [60, 6], shares });
+      expect(after.sums).toBe(before.sums / 3);
+    } finally { elsewhere = false; }
+  });
 });

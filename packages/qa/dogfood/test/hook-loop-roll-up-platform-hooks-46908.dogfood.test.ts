@@ -182,11 +182,13 @@ describe("[#46908] what the platform's hooks leave on an order whose lines a hoo
       [
         "afterUpdate of com.objectstack.audit",
         "afterUpdate of com.objectstack.service.storage",
+        "afterUpdate of plugin-sharing:rules-other-objects",
         "beforeUpdate of com.objectstack.plugin-auth.identity-write-guard",
         "beforeUpdate of com.objectstack.service.storage",
         "beforeUpdate of plugin-approvals:lock",
         "beforeUpdate of plugin-approvals:lock",
         "beforeUpdate of plugin-pinyin-search:companion",
+        "beforeUpdate of plugin-sharing:rules-other-objects",
         "beforeUpdate of sys:audit",
       ]
     `);
