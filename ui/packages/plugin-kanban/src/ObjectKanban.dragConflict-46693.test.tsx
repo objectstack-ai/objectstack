@@ -198,6 +198,19 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     expect(cardsIn('In Review')).toEqual([CARD]);
   });
 
+  it('writes nothing when their change locked the lane field while the card was held', async () => {
+    const s = makeStore();
+    const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
+    const view = render(board());
+    await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+    act(() => { dnd.onDragStart!({ active: { id: 't1' } }); });
+    s.theirs({ closed: true });
+    view.rerender(board());
+    await drop('in_progress');
+    expect(s.update).not.toHaveBeenCalled();
+    expect(cardsIn('Backlog')).toEqual([CARD]);
+  });
+
   it('does not ask for a required field they filled in while the card was held', async () => {
     const s = makeStore();
     s.theirs({ asks: true });
