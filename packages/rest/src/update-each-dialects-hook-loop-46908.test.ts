@@ -59,6 +59,8 @@ interface Case {
   outer?: 'transaction' | 'batch' | 'defer';
   /** The line has a formula that reads its customer's total. */
   lineFormula?: true;
+  /** The amount of a line is computed and stored, rounded to the currency its customer names in `flag`. */
+  amountInCustomersCurrency?: true;
   /** The other lines are lines of the document d2, and this is done to them when it is deleted. */
   below?: 'cascade' | 'set_null';
   /** The customer refuses an update while this holds of the row. */
@@ -92,6 +94,7 @@ const CASES: Case[] = [
   { title: 'sorts customers by the total', hooks: [onDoc(loop(async (ctx, { say }) => say((await ctx.api.object(CUSTOMER).find({ fields: ['id'], orderBy: [{ field: 'total', order: 'asc' }, { field: 'id', order: 'asc' }] })).map((c: Any) => c.id))))] },
   { title: 'aggregates the totals', hooks: [onDoc(loop(async (ctx, { say }) => say(await ctx.api.object(CUSTOMER).aggregate({ aggregations: [{ function: 'sum', field: 'total', alias: 's' }] }))))] },
   { title: 'reads the total through a formula of the line, and of the customer', lineFormula: true, hooks: [onDoc(loop(async (ctx, { say }, _i, id) => { say((await ctx.api.object(LINE).findOne({ where: { id } })).customer_total); say((await ctx.api.object(CUSTOMER).findOne({ where: { id: 'c1' } })).twice); }))] },
+  { title: 'a line computes its amount in the currency of its customer', amountInCustomersCurrency: true, hooks: [onDoc(loop(async (ctx, { say }, i, id) => { say(Number((await ctx.api.object(LINE).findOne({ where: { id }, fields: ['id', 'amount'] })).amount)); if (i === 2) say(await totals(ctx)); }))], writes: [12, 4] },
   { title: 'reads the total through a formula of a formula', hooks: [onDoc(loop(async (ctx, { say }) => { say((await ctx.api.object(NOTE).findOne({ where: { id: 'n1' } }))?.ctotal); say((await ctx.api.object(MEMO).findOne({ where: { id: 'm1' } }))?.deep); }))] },
   { title: 'reads the group\'s total', hooks: [onDoc(loop(async (ctx, { say }) => say(Number((await ctx.api.object(GRP).findOne({ where: { id: 'g1' } })).total))))] },
   { title: 'reads the total by expanding the line', hooks: [onDoc(loop(async (ctx, { say }) => say(Number((await ctx.api.object(LINE).findOne({ where: { id: 'l1' }, expand: { customer: { object: CUSTOMER } } }))?.customer?.total))))] },
@@ -175,11 +178,11 @@ for (const cell of CELLS) {
     let driver: Any;
     let sent: string[] = [];
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^-?\d+(\.0+)?$/.test(value) ? Number(value) : value)));
-    const setUp = async ({ lineFormula, below, customerRule, flagRequiredWhen }: Partial<Case> = {}) => {
+    const setUp = async ({ lineFormula, amountInCustomersCurrency, below, customerRule, flagRequiredWhen }: Partial<Case> = {}) => {
       const engine: Any = new ObjectQL({ logger: QUIET } as Any);
       engine.registerDriver(driver, true);
       await engine.init();
-      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(below && object.name === LINE ? { fields: { ...object.fields, doc: { type: 'lookup', reference: DOC, deleteBehavior: below } } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
+      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(amountInCustomersCurrency && object.name === LINE ? { fields: { ...object.fields, customer: { type: 'master_detail', reference: CUSTOMER }, amount: { type: 'currency', expression: 'record.seen * 1.005 + 0.004', currencyConfig: { currencyMode: 'record', currencyField: 'customer.flag' } } } } : {}), ...(below && object.name === LINE ? { fields: { ...object.fields, doc: { type: 'lookup', reference: DOC, deleteBehavior: below } } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
       return engine;
     };
 
@@ -202,6 +205,7 @@ for (const cell of CELLS) {
       await driver.knex(LINE).insert([...IDS.map((id, i) => ({ id, doc: 'd1', customer: i < 3 ? 'c1' : 'c2', amount: 10, status: 'open' })), { id: 'x1', customer: 'c1', amount: 20, status: 'open' }, { id: 'x2', customer: 'c2', amount: 5, status: 'open' }]);
       await driver.knex(NOTE).insert({ id: 'n1', customer: 'c1' });
       await driver.knex(MEMO).insert({ id: 'm1', note: 'n1' });
+      if (c.amountInCustomersCurrency) await driver.knex(CUSTOMER).update({ flag: 'EUR' });
       if (c.below) await driver.knex(LINE).whereIn('id', ['x1', 'x2', 'l6']).update({ doc: 'd2' });
       const engine = await setUp(c);
       const trace: unknown[] = [];
