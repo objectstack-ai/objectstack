@@ -549,11 +549,20 @@ function memberReceivers(masked: string, member: string, roots: readonly string[
   return receivers;
 }
 
-/** The leaves called on `RECEIVER.object(…)`, directly or through a handle bound once to it. */
-function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+/** One call a reading found: its leaf, and where the `(` of its arguments stands in the masked source. */
+export interface ApiCallSite {
+  leaf: string;
+  open: number;
+}
+
+/** Each leaf of `sites` once, in first-seen order. */
+const leavesOf = (sites: readonly ApiCallSite[]): string[] => [...new Set(sites.map((site) => site.leaf))];
+
+/** The calls of a leaf on `RECEIVER.object(…)`, directly or through a handle bound once to it. */
+function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): ApiCallSite[] {
   const alt = leafAlternation(leaves);
   const chained = new RegExp(String.raw`^\s*\??\.\s*(${alt})(?![\w$])\s*\(`);
-  const calls: string[] = [];
+  const calls: ApiCallSite[] = [];
   const handles: string[] = [];
   for (const receiver of receivers) {
     const handle = new RegExp(receiver + String.raw`\s*\??\.\s*object\s*\(`, 'g');
@@ -563,7 +572,7 @@ function objectLeafCalls(masked: string, receivers: readonly string[], leaves: r
       if (close < 0) continue;
       const leaf = chained.exec(masked.slice(close));
       if (leaf) {
-        calls.push(leaf[1]);
+        calls.push({ leaf: leaf[1], open: close + leaf[0].length - 1 });
         continue;
       }
       // `const repo = <receiver>.object(…)` with nothing chained after it.
@@ -574,21 +583,30 @@ function objectLeafCalls(masked: string, receivers: readonly string[], leaves: r
   }
   for (const name of handles) {
     const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${alt})(?![\w$])\s*\(`, 'g');
-    for (const m of masked.matchAll(call)) calls.push(m[1]);
+    for (const m of masked.matchAll(call)) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
   }
-  return [...new Set(calls)];
+  return calls;
 }
 
-/** The leaves called on a receiver itself: `RECEIVER.LEAF(…)`. */
-function memberLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+/** The leaves of {@link objectLeafSites}. */
+function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  return leavesOf(objectLeafSites(masked, receivers, leaves));
+}
+
+/** The calls of a leaf on a receiver itself: `RECEIVER.LEAF(…)`, and `RECEIVER.LEAF?.(…)` unless `optional` is false. */
+function memberLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[], optional = true): ApiCallSite[] {
   const alt = leafAlternation(leaves);
-  const calls: string[] = [];
+  const calls: ApiCallSite[] = [];
   for (const receiver of receivers) {
-    for (const m of masked.matchAll(new RegExp(receiver + String.raw`\s*\??\.\s*(${alt})(?![\w$])\s*(?:\?\.\s*)?\(`, 'g'))) {
-      calls.push(m[1]);
-    }
+    const call = receiver + String.raw`\s*\??\.\s*(${alt})(?![\w$])\s*${optional ? String.raw`(?:\?\.\s*)?` : ''}\(`;
+    for (const m of masked.matchAll(new RegExp(call, 'g'))) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
   }
-  return [...new Set(calls)];
+  return calls;
+}
+
+/** The leaves of {@link memberLeafSites}. */
+function memberLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  return leavesOf(memberLeafSites(masked, receivers, leaves));
 }
 
 /** Whether a receiver is called with an argument: `RECEIVER(ARG)`. */
@@ -604,6 +622,25 @@ export function bodyApiWriteCalls(source: string, methods: readonly string[] = S
   if (!/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
   return objectLeafCalls(masked, memberReceivers(masked, 'api'), methods);
+}
+
+/**
+ * Every call of `objectLeaves` on `ctx.api.object(…)` and of `apiLeaves` on
+ * `ctx.api` itself in a masked body, through the receivers above, in source
+ * order. An optional call (`LEAF?.(…)`) is no such call: where the member is
+ * not there, it does nothing.
+ */
+export function bodyApiCallSites(
+  masked: string,
+  objectLeaves: readonly string[],
+  apiLeaves: readonly string[],
+): { onObject: ApiCallSite[]; onApi: ApiCallSite[] } {
+  const receivers = memberReceivers(masked, 'api');
+  const inOrder = (sites: ApiCallSite[]): ApiCallSite[] => sites.sort((a, b) => a.open - b.open);
+  return {
+    onObject: inOrder(objectLeafSites(masked, receivers, objectLeaves)),
+    onApi: inOrder(memberLeafSites(masked, receivers, apiLeaves, false)),
+  };
 }
 
 /** The gated calls of one token that a body makes, spelled the way a message names them. */
