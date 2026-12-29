@@ -18,6 +18,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { SysRecordShare } from '@objectstack/plugin-sharing';
+import * as IdentityObjects from '@objectstack/platform-objects/identity';
+import { platformRulesRowsOf } from './platform-row-rules.js';
 import { SysAccount, SysMember, SysOrganization, SysSession, SysUser } from '@objectstack/platform-objects/identity';
 import { defaultPermissionSets } from './objects/index.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
@@ -315,6 +317,14 @@ describe('[#46586] a row rule of another set does not take the record under revi
     const RULES = { name: 'qa_rr_on_tables', label: 'On tables', objects: {}, rowLevelSecurity: [...TABLES, 'sys_organization'].map((object) => ({ name: `on_${object}`, object, operation: 'select', using: "id == 'nobody'" })) };
     /** An approver, an administrator who may decide any request, and one whose other set rules these tables too. */
     const READERS = [['member_default'], ['member_default', 'organization_admin'], ['member_default', RULES.name], [RULES.name]];
+    it('every table the platform gives a row scope is told as its own, and an object of an app is not', () => {
+      const scoped = Object.values(IdentityObjects).filter((o: any) => o?.name && o.defaultRowScope) as unknown as Array<{ name: string }>;
+      expect(scoped.length).toBeGreaterThan(15);
+      expect(scoped.filter((o) => !platformRulesRowsOf(o.name, o)).map((o) => o.name)).toEqual([]);
+      for (const name of ['sys_member', 'sys_invitation', 'sys_team', 'sys_audit_log']) expect(platformRulesRowsOf(name, null), name).toBe(true);
+      for (const object of BUSINESS) expect(platformRulesRowsOf(object.name, object), object.name).toBe(false);
+    });
+
     for (const posture of ['single', 'isolated'] as const) {
       it(`${posture}: a step on another person's row opens nothing there`, async () => {
         const h = await boot({

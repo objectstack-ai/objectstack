@@ -10,8 +10,8 @@
  *
  * Told by origin, never by a name prefix: a rule in one of the sets the
  * platform ships ({@link defaultPermissionSets}), or the default row scope of
- * an object declared `isSystem`. An app that declares `isSystem` with a default
- * row scope of its own keeps that scope too: the mistake reads less, not more.
+ * an object whose `managedBy` says that its rows are not modelled by a tenant.
+ * An app object that says so keeps its own scope too: it reads less, not more.
  */
 
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -29,6 +29,6 @@ const RULED_BY_SHIPPED_SETS: ReadonlySet<string> = new Set(
 /** Does a rule of the platform's own decide which rows of `object` a person reads? */
 export function platformRulesRowsOf(object: string, schema: unknown): boolean {
   if (RULED_BY_SHIPPED_SETS.has(object)) return true;
-  return (schema as { isSystem?: unknown } | null | undefined)?.isSystem === true
-    && objectDefaultRowScopePolicy(object, schema) !== null;
+  const managedBy = (schema as { managedBy?: unknown } | null | undefined)?.managedBy;
+  return typeof managedBy === 'string' && managedBy !== 'platform' && objectDefaultRowScopePolicy(object, schema) !== null;
 }
