@@ -771,13 +771,13 @@ export interface InvitationPlacementServiceLike {
    * to reach that verdict, such as a store that could not answer.
    */
   assertIssuable(args: {
-    intent: { businessUnitId: string; positions: string[] };
+    intent: { businessUnitId: string | null; positions: string[] };
     /** The ISSUER's user id — the service resolves their grants itself. */
     actorUserId?: string | null;
     organizationId?: string | null;
   }): Promise<void>;
   apply(args: {
-    intent: { businessUnitId: string; positions: string[] };
+    intent: { businessUnitId: string | null; positions: string[] };
     userId: string;
     organizationId?: string | null;
     grantedBy?: string | null;
@@ -788,12 +788,12 @@ export interface InvitationPlacementServiceLike {
  * [ADR-0105 D8] Normalize placement intent off an invitation draft/row.
  * Accepts better-auth's camelCase draft shape and the snake_case persisted
  * row, and a `positions` value that survived a JSON round-trip as a string.
- * Returns `null` when no unit is named — an invitation WITHOUT placement is
- * the ordinary case, not an error. A unit with no position is an intent.
+ * Returns `null` when no unit and no position is named — an invitation WITHOUT
+ * placement is the ordinary case, not an error. Either one alone is an intent.
  */
 export function readInvitationPlacementIntent(
   row: unknown,
-): { businessUnitId: string; positions: string[] } | null {
+): { businessUnitId: string | null; positions: string[] } | null {
   const r = (row ?? {}) as Record<string, unknown>;
   const buRaw = r.businessUnitId ?? r.business_unit_id;
   const businessUnitId = typeof buRaw === 'string' && buRaw !== '' ? buRaw : null;
@@ -810,7 +810,7 @@ export function readInvitationPlacementIntent(
     ? posRaw.filter((p): p is string => typeof p === 'string' && p !== '')
     : [];
 
-  if (!businessUnitId) return null;
+  if (!businessUnitId && positions.length === 0) return null;
   return { businessUnitId, positions };
 }
 

@@ -55,4 +55,4 @@ export const INVITE_PLACEMENT_PARAMS: ActionParam[] = [
 
 /** The `ai.description` clause naming the two placement params. */
 export const INVITE_PLACEMENT_AI_CLAUSE =
-  'Optionally place the invitee: businessUnitId (a sys_business_unit id), alone or with positions (position names). Positions need a businessUnitId. Only inside what the caller may delegate.';
+  'Optionally place the invitee: businessUnitId (a sys_business_unit id), alone or with positions (position names). Name a businessUnitId with positions unless the caller asks for none. Only inside what the caller may delegate.';
