@@ -264,6 +264,18 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
     }
   });
 
+  it('a name with a NUL character describes no access, and is not asked of the database (#46607)', async () => {
+    const { svc, plugin } = await boot();
+    const ql = (plugin as any).ql;
+    const find = ql.find.bind(ql);
+    ql.find = async (object: string, query: unknown, ...rest: unknown[]) => {
+      if (JSON.stringify(query ?? {}).includes('\\u0000')) throw new Error('refused: NUL character');
+      return find(object, query, ...rest);
+    };
+    const out = await svc.describePositionObjectAccess!('sales\u0000rep', {}, ADMIN);
+    expect([out.permissionSets, out.objects, out.capabilities]).toEqual([[], [], []]);
+  });
+
   it('throws when a read fails, never describing no access', async () => {
     const { svc, plugin } = await boot();
     (plugin as any).ql.find = async () => { throw new Error('store down'); };
