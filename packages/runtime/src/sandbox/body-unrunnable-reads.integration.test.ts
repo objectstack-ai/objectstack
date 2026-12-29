@@ -129,6 +129,7 @@ describe('a read that always throws, in a sandboxed body', () => {
     [`repo.findOne({ fields: ['name'], context: {} })`, NO_RECORD],
     ['repo.findOne({ where: {} })', NO_RECORD],
     ['repo.findOne({ filter: {} })', NO_RECORD],
+    ['repo.findOne({ id: null })', NO_RECORD],
     ['repo.findOne(5)', NO_RECORD],
     [`repo.findOne('abc')`, UNKNOWN_KEY],
     ['repo.findOne([id])', UNKNOWN_KEY],
@@ -209,6 +210,84 @@ describe('a read that always throws, in a sandboxed body', () => {
   ])('left alone, and it answers: %s', async (call, answer) => {
     for (const { face, reported, threw } of await onBothFaces(call)) {
       expect({ reported, threw }, face).toEqual({ reported: 0, threw: expect.stringContaining(`${ANSWER}${answer}`) });
+    }
+  }, 30_000);
+
+  // `ctx`, `ctx.api` and a handle take a member of the body's own in any spelling,
+  // and the call then answers, so a body that may add one is not judged.
+  const OWN: ReadonlyArray<readonly [target: string, member: string, call: string]> = [
+    ['ctx.api', 'findOne', "ctx.api.findOne('bur_leave')"],
+    ['repo', 'get', 'repo.get(id)'],
+    ['repo', 'findOne', 'repo.findOne()'],
+  ];
+  it.each([
+    ...OWN.flatMap(([on, name, call]) => [
+      `${on}.${name} = mine;`,
+      `${on}['${name}'] = mine;`,
+      `const key = '${name}'; ${on}[key] = mine;`,
+      `Object.assign(${on}, { ${name}: mine });`,
+      `Object.defineProperty(${on}, '${name}', { value: mine });`,
+      `Reflect.set(${on}, '${name}', mine);`,
+      `${on}.__defineGetter__('${name}', () => mine);`,
+      `({ m: ${on}.${name} } = { m: mine });`,
+      `[[${on}.${name}]] = [[mine]];`,
+      `for (${on}.${name} of [mine]);`,
+      `const give = (to) => { to.${name} = mine; }; give(${on});`,
+      `const other = ${on}; other['${name}'] = mine;`,
+      `const box = { it: ${on} }; box.it['${name}'] = mine;`,
+    ].map((put) => [put, call])),
+    // Where the member is not there yet, these put it there too.
+    ...OWN.slice(0, 2).flatMap(([on, name, call]) => [
+      `${on}.${name} ??= mine;`,
+      `Object.setPrototypeOf(${on}, { ${name}: mine });`,
+      `${on}.__proto__ = { ${name}: mine };`,
+      `Object.prototype.${name} = mine;`,
+      `Object.assign(Object.prototype, { ${name}: mine });`,
+    ].map((put) => [put, call])),
+    // The whole of `ctx.api`, and what `object` answers.
+    ...[
+      'ctx.api = { findOne: mine };',
+      "ctx['api'] = { findOne: mine };",
+      'Object.assign(ctx, { api: { findOne: mine } });',
+      'const c = ctx; Object.assign(c, { api: { findOne: mine } });',
+      "const api = ctx.api; api['findOne'] = mine;",
+      'const { api } = ctx; Object.assign(api, { findOne: mine });',
+      'const give = (c) => { Object.assign(c.api, { findOne: mine }); }; give(ctx);',
+    ].map((put) => [put, 'ctx.api.findOne(id)']),
+    ['ctx.api.object = () => ({ get: mine });', "ctx.api.object('bur_leave').get(id)"],
+    ["ctx.api['object'] = () => ({ get: mine });", "ctx.api.object('bur_leave').get(id)"],
+  ])('left alone, and the method of the body answers: %s %s', async (put, call) => {
+    for (const face of ['action', 'hook'] as const) {
+      const source = sourceOf(call, face).replace('const got', `const mine = () => 'mine';\n${put}\nconst got`);
+      expect({ reported: hints(face, source).length, threw: await run(face, source) }, face).toEqual({ reported: 0, threw: `${ANSWER}"mine"` });
+    }
+  }, 30_000);
+
+  // Each of these puts it there without naming one of them: refused, although it answers.
+  it.each([
+    "const copy = { ...ctx }; copy.api['findOne'] = mine;",
+    'Object.assign({}.__proto__, { findOne: mine });',
+    "eval(\"ctx.api.findOne = () => 'mine'\");",
+  ])('reported, and the method of the body answers: %s', async (put) => {
+    for (const face of ['action', 'hook'] as const) {
+      const sourceWith = (given: string) => sourceOf('ctx.api.findOne(id)', face).replace('const got', `const mine = () => 'mine';\n${given}\nconst got`);
+      expect({ reported: hints(face, sourceWith(put)).length, threw: await run(face, sourceWith(put)) }, face).toEqual({ reported: 1, threw: `${ANSWER}"mine"` });
+      expect(hints(face, sourceWith(`${put}\nctx.api.findOne = mine;`)), face).toEqual([]); // the way out
+    }
+  }, 30_000);
+
+  // The write of a hook that only logs its failure completes; its next publish is refused all the same.
+  it("reported, and the write completes: a hook with onError: 'log'", async () => {
+    const source = sourceOf('repo.get(id)', 'hook');
+    const item = { ...(itemOf('hook', source) as object), onError: 'log' } as any;
+    expect(runRuntimeAuthoringRules({ type: 'hook', item, context: { objects: [LEAVE, NOTE] } }).errors.map((e) => e.rule)).toEqual([RULE]);
+    bindHooksToEngine(engine, [item], { packageId: 'burlog', bodyRunner: hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'bur' }) });
+    try {
+      const stored = (await engine.insert('bur_note', { title: 'T', leave_id: id }, SYS)) as { id: string };
+      expect(((await engine.find('bur_note', SYS)) as Array<{ id: string }>).map((r) => r.id)).toEqual([stored.id]);
+      await engine.delete('bur_note', { where: { id: stored.id }, ...SYS });
+    } finally {
+      engine.unregisterHooksByPackage('burlog');
     }
   }, 30_000);
 

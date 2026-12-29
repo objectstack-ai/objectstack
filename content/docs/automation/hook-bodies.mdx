@@ -223,11 +223,13 @@ An action or hook body with a read that can never answer is refused by `os valid
 | `find({ sort: … })`, `find({ select: … })` | `find({ orderBy: [{ field: 'name', order: 'asc' }] })` (or `'desc'`), `find({ fields: ['name'] })` |
 | `find({ page: 3, pageSize: 20 })`, `find({ take: 20 })` | `find({ limit: 20, offset: 40 })`, `find({ limit: 20 })`: `offset` is the number of records to skip |
 | `count({ limit: 10 })`, `aggregate({ orderBy: … })` | The same call without it: `count` and `aggregate` take no sort, projection or limit |
+| `find('abc')`, `count(['A'])`: a text, or a list with a written-out item, as the query | `find({ where: { … } })`, `count({ where: { … } })` |
+| `findOne('abc')`, `findOne(5)`, `findOne([id])` | `findOne({ where: { id } })` |
 | `findOne()`, `findOne({})`, `findOne({ where: {} })` | `findOne({ where: { … } })`, or `findOne({ orderBy: [{ field: 'created_at', order: 'desc' }] })` for the newest record, or `find({ limit: 1 })` when any record will do |
 
-Only a call that throws each time it runs is reported. `find({ id })` is not: it throws when `id` has a value, and it answers **every** record when `id` is empty. Write `find({ where: { id } })`. A query held in a variable, or built with a spread, is not checked either.
+Only a call that throws each time it runs is reported. `find({ id })` is not: it throws when `id` has a value, and it answers **every** record when `id` is empty. Write `find({ where: { id } })`. A query held in a variable, or built with a spread, is not checked either. Nor is a body that writes to `ctx.api` or to a handle, or hands one of them or the whole `ctx` on: it may have put a method of its own there (`repo.get = …`, `Object.assign(repo, …)`), and the call then answers.
 
-The check reads the source, and does not ask whether the body reaches the call or hears it fail. A call that is caught or guarded (`try`, `.catch`, `if (repo.get)`), one on a path that never runs, and a query that is not awaited are refused too, also where the body completes today. Text in a template literal nested inside another is read as code.
+The check reads the source, and does not ask whether the body reaches the call or hears it fail. A call that is caught or guarded (`try`, `.catch`, `if (repo.get)`), one on a path that never runs, a query that is not awaited, and a call in a hook with `onError: 'log'` are refused too, also where the body or the write completes today. So is a call of a method the body puts there without naming `ctx.api` or the handle (through `{ ...ctx }`, a prototype or `eval`): write `ctx.api.findOne = …`, or call the function by its own name. Text in a template literal nested inside another is read as code.
 
 A stored body with such a call still loads and runs as before. Its next publish is refused until the call is replaced, and so is a rollback to a version that has it. Duplicating its package copies the other items and reports this one as failed.
 

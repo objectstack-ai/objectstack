@@ -42,8 +42,9 @@
  * the runtime gains is not refused here.
  *
  * A call that is caught or guarded (`try`, `if (repo.get)`) is reported too, as
- * the sibling reports one, and so are one on a path that never runs and a query
- * that is not awaited. A body is told each distinct refusal once.
+ * the sibling reports one, and so are one on a path that never runs, a query
+ * that is not awaited, and a call in a hook with `onError: 'log'`, whose write
+ * completes. A body is told each distinct refusal once.
  *
  * ## What is not judged
  *
@@ -52,9 +53,18 @@
  * which does nothing; `ctx.api.sudo()` and any other handle than
  * `ctx.api.object(…)`, the parameter of a `ctx.api.transaction` callback
  * included; `filter` for `where`, `top` for `limit`, and `lockRows` on `find`
- * and `findOne`, which all run; a name the body sets itself
- * (`repo.get = …`, `ctx.api = …`). The other methods that are missing on
+ * and `findOne`, which all run. The other methods that are missing on
  * `ctx.api` (`update`, `delete`) are writes, and are not judged here.
+ *
+ * Nothing at all in a body that may put a member of its own on `ctx.api` or a
+ * handle ({@link mayAddAMember}): the sandbox takes one in any spelling, and the
+ * call then answers. So a body that writes to one of them, reads it with
+ * brackets, or hands it or the whole `ctx` on (as an argument, in a list or an
+ * object, under another name) is not judged. What stays is a member put there
+ * without naming them: through a copy of the context (`{ ...ctx }`), a prototype
+ * reached from elsewhere (`{}.__proto__`), or a text the body runs (`eval`). Such
+ * a body is refused although it completes; the way out is to write
+ * `ctx.api.findOne = …`, or to call the function by its own name.
  *
  * A name that the body also binds as a parameter, a function or a class is not
  * read as the context or as a handle, anywhere in the body
@@ -342,7 +352,10 @@ function refusedRead(source: string, masked: string, method: string, open: numbe
     const told = selectsNothing ? strays : named;
     return {
       call,
-      why: `${method} does not recognise option${told.length > 1 ? 's' : ''} ${listed(told.map((key) => `'${key}'`))}`,
+      // The engine lets a nullish key pass, and then finds that nothing is selected.
+      why: told.every((key) => /^(?:null|undefined)$/.test(masked.slice(...(keys.get(key) ?? [0, 0]))))
+        ? NO_RECORD
+        : `${method} does not recognise option${told.length > 1 ? 's' : ''} ${listed(told.map((key) => `'${key}'`))}`,
       hint: hintForKeys(method, strays, keys, selectsNothing),
     };
   }
@@ -353,6 +366,19 @@ function refusedRead(source: string, masked: string, method: string, open: numbe
 function isEmptyObject(masked: string, span: Span | undefined): boolean {
   return span !== undefined && /^\{\s*\}$/.test(masked.slice(...span));
 }
+
+/** The end of the text before `at`, and the start of the text from it on, without the space between. */
+const before = (masked: string, at: number): string => {
+  let end = at;
+  while (end > 0 && /\s/.test(masked[end - 1])) end--;
+  return masked.slice(Math.max(0, end - 24), end);
+};
+const after = (masked: string, at: number): string => {
+  let start = at;
+  while (start < masked.length && /\s/.test(masked[start])) start++;
+  return masked.slice(start, start + 4);
+};
+const assigns = (text: string): boolean => /^(?:\?\?|\|\||&&)?=(?![=>])/.test(text);
 
 const DECLARES = /(?:^|[^\w$.])(?:const|let|var|using)$/;
 const NAMES_A_FUNCTION = /(?:^|[^\w$.])(?:function\s*\*?|class)$/;
@@ -367,43 +393,32 @@ const OWNS_ITS_BLOCK = /(?:^|[^\w$.])(?:if|while|for|for\s+await|switch|with)$/;
  */
 function withoutShadowedNames(masked: string): string | undefined {
   const { around, closers } = readBody(masked);
-  const before = (at: number): string => {
-    let end = at;
-    while (end > 0 && /\s/.test(masked[end - 1])) end--;
-    return masked.slice(Math.max(0, end - 24), end);
-  };
-  const after = (at: number): string => {
-    let start = at;
-    while (start < masked.length && /\s/.test(masked[start])) start++;
-    return masked.slice(start, start + 3);
-  };
   const known = new Map<number, boolean>();
   /** Whether the bracket at `open` is a parameter list, or stands in one. */
   const inParameters = (open: number): boolean => {
     if (open < 0) return false;
     const answer = known.get(open);
     if (answer !== undefined) return answer;
-    const next = masked[open] === '(' && closers[open] > 0 ? after(closers[open] + 1) : '';
-    const own = next.startsWith('=>') || (next.startsWith('{') && !OWNS_ITS_BLOCK.test(before(open)));
+    const next = masked[open] === '(' && closers[open] > 0 ? after(masked, closers[open] + 1) : '';
+    const own = next.startsWith('=>') || (next.startsWith('{') && !OWNS_ITS_BLOCK.test(before(masked, open)));
     const result = own || inParameters(around[open]);
     known.set(open, result);
     return result;
   };
-  const assigns = (text: string): boolean => /^=(?![=>])/.test(text);
 
   const places = new Map<string, number[]>();
   const shadowed = new Set<string>();
   for (const { 0: name, index } of masked.matchAll(/(?<![\w$])[A-Za-z_$][\w$]*/g)) {
-    const previous = before(index);
+    const previous = before(masked, index);
     if (previous.endsWith('.') && !previous.endsWith('...')) continue; // a member
     const seen = places.get(name);
     if (seen) seen.push(index);
     else places.set(name, [index]);
-    const next = after(index + name.length);
+    const next = after(masked, index + name.length);
     const bound =
       next.startsWith('=>') || NAMES_A_FUNCTION.test(previous) || (!/^(?:[.([]|\?\.)/.test(next) && inParameters(around[index]));
     const open = around[index];
-    const inPattern = (): boolean => open >= 0 && masked[open] !== '(' && closers[open] > 0 && assigns(after(closers[open] + 1));
+    const inPattern = (): boolean => open >= 0 && masked[open] !== '(' && closers[open] > 0 && assigns(after(masked, closers[open] + 1));
     if (bound || (name === 'ctx' && (assigns(next) || DECLARES.test(previous) || inPattern()))) shadowed.add(name);
   }
   if (shadowed.has('ctx')) return undefined;
@@ -412,20 +427,67 @@ function withoutShadowedNames(masked: string): string | undefined {
   return out.join('');
 }
 
+const IS_A_TEST = /(?:^|[^\w$.])(?:if|while)$/;
+const ON_EVERY_OBJECT = String.raw`(?<![\w$.])Object\s*\.\s*prototype(?![\w$])`;
+
+/**
+ * Whether the body may put a member of its own on the context, on `ctx.api` or
+ * on a handle, in any spelling. Each place that names one is asked, and only a
+ * use that cannot add a member passes: its own declaration, a member read or
+ * called by name, and a test (`if (ctx.api)`, `!repo`, `ctx.api && …`).
+ */
+function mayAddAMember(masked: string, { context, api, handles, declarators }: ReturnType<typeof bodyApiCallSites>['places']): boolean {
+  const { around, closers } = readBody(masked);
+  const receivers = [...api, ...handles, ON_EVERY_OBJECT];
+  const placesOf = (patterns: readonly string[]) => patterns.flatMap((pattern) => [...masked.matchAll(new RegExp(pattern, 'g'))]);
+  const names = new Set([...placesOf(context), ...placesOf(receivers)].map(([name]) => name));
+  const member = /\s*\??\.\s*([A-Za-z_$][\w$]*)/y;
+  /** Whether the bracket at `open`, or one it stands in, is the pattern of an assignment or of a loop head. */
+  const inTarget = (open: number): boolean =>
+    open >= 0 && masked[open] !== '(' && (/^(?:=(?![=>])|(?:of|in)(?![\w$]))/.test(after(masked, closers[open] + 1)) || inTarget(around[open]));
+  /** The member read behind a place, and where it ends. */
+  const memberAt = (end: number): { name: string; end: number } | undefined => {
+    member.lastIndex = end;
+    const read = member.exec(masked);
+    return read ? { name: read[1], end: member.lastIndex } : undefined;
+  };
+  const handsOn = (name: string, at: number, end: number): boolean => {
+    const previous = before(masked, at);
+    const next = after(masked, end);
+    const open = around[at];
+    if (/^(?:&&|\?(?![.?])|[!=]==?)/.test(next) || /(?:!|(?:^|[^\w$.])typeof)$/.test(previous)) return false;
+    if (next.startsWith(')') && IS_A_TEST.test(before(masked, open))) return false;
+    // What a followed name is bound to, and what a declared pattern reads.
+    const bound = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*=$/.exec(previous)?.[1];
+    if (bound !== undefined) return !names.has(bound);
+    if (/\}\s*=$/.test(previous)) return !declarators.has(closers.indexOf(masked.lastIndexOf('}', at)));
+    if (name.includes('.')) return true;
+    // The name where it is declared, alone or in a pattern, and a key spelled like it.
+    return !assigns(next) && !(next.startsWith(':') && /[{,]$/.test(previous)) && !(open >= 0 && masked[open] === '{' && assigns(after(masked, closers[open] + 1)));
+  };
+  return (
+    // `ctx.api = …` is asked of `ctx.api`; another member of the context is its own business.
+    placesOf(context).some(({ 0: name, index }) => {
+      const read = memberAt(index + name.length);
+      return read ? read.name.startsWith('__') : handsOn(name, index, index + name.length);
+    }) ||
+    placesOf(receivers).some(({ 0: name, index }) => {
+      const read = memberAt(index + name.length);
+      if (!read) return handsOn(name, index, index + name.length);
+      const next = after(masked, read.end);
+      return read.name.startsWith('__') || assigns(next) || /^(?:of|in)(?![\w$])/.test(next) || inTarget(around[index]);
+    })
+  );
+}
+
 /** Every read of a body that always throws (see the header), in source order on each receiver. */
 export function bodyReadsThatAlwaysThrow(source: string): RefusedRead[] {
   if (!/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
-  if (/\.\s*(?:api|object)\s*=(?![=>])/.test(masked)) return []; // the body puts a handle of its own there
   const readable = withoutShadowedNames(masked);
   if (readable === undefined) return [];
-  /** A body that puts a member of its own under one of these names (`repo.get = …`) may call it. */
-  const notSet = (names: readonly string[]): string[] => names.filter((name) => !new RegExp(String.raw`\.\s*${name}\s*=(?![=>])`).test(masked));
-  const { onObject, onApi } = bodyApiCallSites(
-    readable,
-    [...SANDBOX_API_READ_METHODS, ...notSet(UNRUNNABLE_READ_METHODS)],
-    notSet(UNRUNNABLE_API_CALLS),
-  );
+  const { onObject, onApi, places } = bodyApiCallSites(readable, [...SANDBOX_API_READ_METHODS, ...UNRUNNABLE_READ_METHODS], UNRUNNABLE_API_CALLS);
+  if ((onObject.length > 0 || onApi.length > 0) && mayAddAMember(readable, places)) return [];
   const calls = onApi.map(({ leaf }): RefusedRead => ({
     call: `ctx.api.${leaf}(…)`,
     why: `ctx.api.${leaf} is not a function`,

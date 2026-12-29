@@ -378,17 +378,23 @@ export const BODY_UNRUNNABLE_READ_EXPLANATION: RuleExplanation = {
       'read, so `ctx.api.findOne(…)` is "not a function", and so are `get`, `findById`, `list` and `first` on the ' +
       'object. A query key the method does not take is refused: a condition on a field belongs inside `where`, ' +
       '`sort` is `orderBy`, `select` is `fields`, `take` is `limit`, a `page` is an `offset` of (page - 1) * limit, and ' +
-      '`count` and `aggregate` take no sort, projection or limit. A ' +
+      '`count` and `aggregate` take no sort, projection or limit. So is a non-empty text, or a list with a written-out ' +
+      'item, in place of the query: `find(\'abc\')`, `count([\'A\'])`. A ' +
       '`findOne` that names no record is refused too: `findOne()`, `findOne({})`, `findOne({ id })`, or an empty ' +
-      '`where` with no `orderBy` and no `search`.',
+      '`where` with no `orderBy` and no `search`; and so is one whose query is a text, a number or a list.',
     'Each of these throws whatever the data is, which is why the finding is an error: an action fails on every use, ' +
       'and a hook, under its default `onError: \'abort\'`, fails the write that ran it. A read that throws only ' +
       'sometimes is not reported. `find({ id })` is one: it throws when `id` has a value, and when `id` is empty it ' +
       'answers every record, so write the `where` there as well. Neither is a query held in a variable, or one with ' +
-      'a spread. A name that the script also uses for a parameter or a function is not followed.',
+      'a spread. A name that the script also uses for a parameter or a function is not followed. A script that writes to ' +
+      '`ctx.api` or to a handle, or hands one of them or the whole `ctx` on, is not checked: it may have put a method of its ' +
+      'own there (`repo.get = …`, `Object.assign(repo, …)`).',
     'The rule does not ask whether the script reaches the call or hears it fail. A call that is caught or guarded ' +
-      '(`try`, `.catch`, `if (repo.get)`), one on a path that never runs, and a query that is not awaited are refused ' +
-      'too, also where the script completes today. Text in a template literal nested inside another is read as code.',
+      '(`try`, `.catch`, `if (repo.get)`), one on a path that never runs, a query that is not awaited, and a call in a hook ' +
+      'with `onError: \'log\'` are refused too, also where the script or the write completes today. So is a call of a method ' +
+      'the script puts there without naming `ctx.api` or the handle (through `{ ...ctx }`, a prototype or `eval`): write ' +
+      '`ctx.api.findOne = …`, or call the function by its own name. Text in a template literal nested inside another is read ' +
+      'as code.',
     BODY_GATES_READING,
     'For one record, write `ctx.api.object(NAME).findOne({ where: { id } })`; it answers the record or `null`. For ' +
       'many, write `find({ where: { … }, orderBy: [{ field, order: \'desc\' }], limit: 20 })`. For the newest one, ' +

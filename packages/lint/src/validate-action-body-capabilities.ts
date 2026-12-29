@@ -669,8 +669,8 @@ export interface ApiCallSite {
 /** Each leaf of `sites` once, in first-seen order. */
 const leavesOf = (sites: readonly ApiCallSite[]): string[] => [...new Set(sites.map((site) => site.leaf))];
 
-/** The calls of a leaf on `RECEIVER.object(…)`, directly or through a handle bound once to it. */
-function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): ApiCallSite[] {
+/** The calls of a leaf on `RECEIVER.object(…)`, directly or through a handle bound once to it, and the names of those handles. */
+function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): { calls: ApiCallSite[]; handles: string[] } {
   const alt = leafAlternation(leaves);
   const chained = new RegExp(String.raw`^\s*\??\.\s*(${alt})(?![\w$])\s*\(`);
   const calls: ApiCallSite[] = [];
@@ -696,12 +696,12 @@ function objectLeafSites(masked: string, receivers: readonly string[], leaves: r
     const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${alt})(?![\w$])\s*\(`, 'g');
     for (const m of masked.matchAll(call)) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
   }
-  return calls;
+  return { calls, handles };
 }
 
 /** The leaves of {@link objectLeafSites}. */
 function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
-  return leavesOf(objectLeafSites(masked, receivers, leaves));
+  return leavesOf(objectLeafSites(masked, receivers, leaves).calls);
 }
 
 /** The calls of a leaf on a receiver itself: `RECEIVER.LEAF(…)`, and `RECEIVER.LEAF?.(…)` unless `optional` is false. */
@@ -742,18 +742,28 @@ export function maskedApiWriteCalls(masked: string, methods: readonly string[]):
  * Every call of `objectLeaves` on `ctx.api.object(…)` and of `apiLeaves` on
  * `ctx.api` itself in a masked body, through the receivers above, in source
  * order. An optional call (`LEAF?.(…)`) is no such call: where the member is
- * not there, it does nothing.
+ * not there, it does nothing. `places` are patterns, each finding where the body
+ * names the context, `ctx.api` or a handle the calls were read through, and the
+ * offsets of the declarators.
  */
 export function bodyApiCallSites(
   masked: string,
   objectLeaves: readonly string[],
   apiLeaves: readonly string[],
-): { onObject: ApiCallSite[]; onApi: ApiCallSite[] } {
-  const receivers = memberReceivers(masked, 'api');
+): {
+  onObject: ApiCallSite[];
+  onApi: ApiCallSite[];
+  places: { context: string[]; api: string[]; handles: string[]; declarators: ReadonlySet<number> };
+} {
+  const roots = contextRoots(masked);
+  const receivers = memberReceivers(masked, 'api', roots);
+  const { calls, handles } = objectLeafSites(masked, receivers, objectLeaves);
+  const named = (names: readonly string[]): string[] => names.map((name) => String.raw`(?<![\w$.])${escapeIdentifier(name)}(?![\w$])`);
   const inOrder = (sites: ApiCallSite[]): ApiCallSite[] => sites.sort((a, b) => a.open - b.open);
   return {
-    onObject: inOrder(objectLeafSites(masked, receivers, objectLeaves)),
+    onObject: inOrder(calls),
     onApi: inOrder(memberLeafSites(masked, receivers, apiLeaves, false)),
+    places: { context: named(roots), api: receivers, handles: named(handles), declarators: scanDeclarations(masked).starts },
   };
 }
 

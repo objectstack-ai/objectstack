@@ -104,6 +104,12 @@ describe('the finding', () => {
     expect(all[0].hint).toContain(form);
   });
 
+  it('says that a findOne with an empty key selects nothing, as the engine does', () => {
+    const why = (call: string) => findings(repo(call))[0].message;
+    for (const call of ['findOne({ id: null })', 'findOne({ where: {}, id: undefined })']) expect(why(call), call).toContain('selects no particular record');
+    for (const call of ['findOne({ id })', "findOne({ id: null, name: 'A' })"]) expect(why(call), call).toContain("does not recognise option");
+  });
+
   it('no hint names a call the rule refuses', () => {
     const calls = [...CALLS.map(([, source]) => source), ...HINTS.map(([call]) => repo(call)), ...UNRUNNABLE_API_CALLS.map((m) => `ctx.api.${m}('t')`), ...UNRUNNABLE_READ_METHODS.map((m) => repo(`${m}(id)`))];
     for (const source of calls) {
@@ -187,6 +193,16 @@ describe('which receivers are read', () => {
     ['a handle in a loop head', "const t = ctx.api.object('t'); for await (const row of t.list()) { ctx.log.info(row); }"],
     ['a member of that name in a parameter', "const t = ctx.api.object('t'); const f = (a = row.t) => a; await t.get(1);"],
     ['in the default of a parameter', "const t = ctx.api.object('t'); const f = (a = t.get(1)) => a; await f();"],
+    // A use of the api or of a handle that adds nothing to it.
+    ['behind a test of the api', "if (!ctx.api) return null; await ctx.api.findOne('t');"],
+    ['behind a test in a list', "if (ctx.user && ctx.api) await ctx.api.findOne('t');"],
+    ['behind a comparison', "const has = typeof ctx.api === 'object' && ctx.api !== null; if (has) await ctx.api.findOne('t');"],
+    ['in a condition', "const t = ctx.api.object('t'); return t ? await t.get(1) : null;"],
+    ['a context, an api and a handle in lists', "const a = 1, c = ctx; const { input, api } = c, { user } = ctx; const t = api.object('t'); await t.get(input.id);"],
+    ['a key of the same name', "const t = ctx.api.object('t'); await t.get(1); return { n: 1, t: 2 };"],
+    ['a member of another object', "const out = {}; out.get = 1; out.object = 'x'; ctx.result = out; await ctx.api.object('t').get(1);"],
+    ['a call of what every object has', "const t = ctx.api.object('t'); if (Object.prototype.hasOwnProperty.call(ctx.input, 'a')) await t.get(1);"],
+    ['a read in a list', "const t = ctx.api.object('t'); const [a] = await Promise.all([t.get(1), t.find()]);"],
     ['beside a parameter of another name', "const t = ctx.api.object('t'); const f = (row) => row.id; await t.get(1);"],
   ])('reported: %s', (_label, source) => {
     expect(reported(source)).toHaveLength(1);
@@ -211,6 +227,12 @@ describe('which receivers are read', () => {
     ['a handle declared twice', "let t = ctx.api.object('t'); t = new Map(); t.get(1);"],
     ['a Map', "const seen = new Map(); seen.get(1); await ctx.api.object('t').find();"],
     ['a member the body sets itself', "const t = ctx.api.object('t'); t.get = (id) => t.findOne({ where: { id } }); await t.get(1);"],
+    ['a member set on a handle in a list', "const t = ctx.api.object('t'); [t.a, ctx.api.findOne] = mine; await ctx.api.findOne('t');"],
+    ['a member set by a loop over a pattern', "for ([ctx.api.findOne] of mine) await ctx.api.findOne('t');"],
+    ['a method of its own on the class of a handle', "const t = ctx.api.object('t'); Object.assign(Object.getPrototypeOf(t), mine); await t.get(1);"],
+    ['an api that may be another', "const api = ctx.api || mine; api['findOne'] = go; await ctx.api.findOne('t');"],
+    ['a handle in a condition', "const t = ctx.api.object('t'); const u = a ? t : mine; u['get'] = go; await t.get(1);"],
+    ['a handle under a shorthand key', "const t = ctx.api.object('t'); extend({ t }); await t.get(1);"],
     ['an api the body sets itself', "ctx.api = mine; await ctx.api.findOne('t'); await ctx.api.object('t').get(1);"],
     ['sudo()', "await ctx.api.sudo().object('t').findOne({ id });"],
     ['withRunAs', "await withRunAs(ctx, 'system').object('t').findOne();"],
@@ -268,6 +290,6 @@ describe('the doors', () => {
   it('`os explain` names what is refused and what to write', () => {
     const text = explainRule(BODY_UNRUNNABLE_READ)?.paragraphs.join('\n') ?? '';
     for (const method of UNRUNNABLE_READ_METHODS) expect(text).toContain(`\`${method}\``);
-    for (const form of ['findOne({ where: { id } })', 'orderBy', 'api.read']) expect(text).toContain(form);
+    for (const form of ['findOne({ where: { id } })', 'orderBy', 'api.read', "find('abc')", 'whose query is a text, a number or a list']) expect(text).toContain(form);
   });
 });
