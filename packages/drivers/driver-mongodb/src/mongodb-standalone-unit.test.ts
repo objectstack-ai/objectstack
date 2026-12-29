@@ -222,6 +222,53 @@ describe('a standalone MongoDB server refuses the unit a metadata before* hook o
   });
 });
 
+describe('a switched-off package\'s hooks open no unit, so the standalone server stores the write (#47013)', () => {
+  const PKG = 'com.qa.app';
+  const boot = async (event: string) => {
+    const { engine, fake } = await makeEngine('standalone', []);
+    engine.registry.installPackage({ id: PKG, name: PKG, namespace: 'app', version: '1.0.0', type: 'app' } as never, 'code');
+    fake.docs('case').push({ _id: 'oid_seed', id: 'r1', name: 'seed' });
+    engine.bindHooks([{ name: 'packaged', object: 'case', events: [event], priority: 100, handler: async () => {} }] as never, { packageId: `app:${PKG}` });
+    return { engine, fake, names: () => fake.docs('case').map((d) => d.name) };
+  };
+  type Engine = Awaited<ReturnType<typeof boot>>['engine'];
+  const insert = (engine: Engine) => engine.insert('case', { id: 'r2', name: 'new' });
+  const update = (engine: Engine) => engine.update('case', { name: 'new' }, { where: { id: 'r1' } } as never);
+  const remove = (engine: Engine) => engine.delete('case', { where: { id: 'r1' } } as never);
+
+  it.each([
+    ['beforeInsert', insert, ['seed', 'new']],
+    ['afterInsert', insert, ['seed', 'new']],
+    ['beforeUpdate', update, ['new']],
+    ['afterUpdate', update, ['new']],
+    ['beforeDelete', remove, []],
+    ['afterDelete', remove, []],
+  ])('%s: refused while the package is on, stored while it is off, refused again once it is on', async (event, write, stored) => {
+    const { engine, fake, names } = await boot(event);
+    expectStandaloneRefusal(await refusalOf(write(engine)));
+    expect(names()).toEqual(['seed']);
+    engine.registry.disablePackage(PKG);
+    const opened = fake.sessions.length;
+    expect(await refusalOf(write(engine))).toBeNull();
+    expect(names()).toEqual(stored);
+    expect(fake.sessions, 'no session started').toHaveLength(opened);
+    engine.registry.enablePackage(PKG);
+    fake.docs('case').splice(0, Infinity, { _id: 'oid_seed', id: 'r1', name: 'seed' });
+    expectStandaloneRefusal(await refusalOf(write(engine)));
+    expect(names()).toEqual(['seed']);
+  });
+
+  it('a package switched on while the write runs: the write is stored, and the next one is refused', async () => {
+    const { engine, names } = await boot('beforeInsert');
+    engine.registry.disablePackage(PKG);
+    engine.registerMiddleware(async (_ctx, next) => { engine.registry.enablePackage(PKG); await next(); });
+    expect(await refusalOf(insert(engine))).toBeNull();
+    expect(names()).toEqual(['seed', 'new']);
+    expectStandaloneRefusal(await refusalOf(engine.insert('case', { id: 'r3', name: 'x' })));
+    expect(names()).toEqual(['seed', 'new']);
+  });
+});
+
 describe('the mapping changes what a unit fault says, nothing else', () => {
   it('a read under the session (the server\'s own spelling) is refused the same way', async () => {
     const fake = fakeMongo('standalone');

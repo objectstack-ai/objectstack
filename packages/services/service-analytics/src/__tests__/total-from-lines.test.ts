@@ -232,6 +232,11 @@ for (const { label, config } of CELLS) {
           dimensions: ['item', 'posted'], measures: ['value', 'value_in'], compareTo,
           timeDimensions: [{ dimension: 'posted', dateRange: ['2026-03-01', '2026-03-31'], granularity: 'week' }],
         }, ['item']],
+        // [#46472] Its lines are read as an opening and a movement; the opening alone can be added up.
+        ['a total of balances per month', {
+          dimensions: ['item', 'posted'], measures: ['before', 'by_end'],
+          timeDimensions: [{ dimension: 'posted', dateRange: ['2026-02-15', '2026-03-31'], granularity: 'month' }],
+        }, ['item']],
         ['a subtotal by a number', { dimensions: ['item', 'rank'], measures: ['quantity'] }, ['rank']],
       ])('%s is read again', async (_, selection, grouping) => {
         expect(await totalReads(selection, grouping)).toBeGreaterThan(0);

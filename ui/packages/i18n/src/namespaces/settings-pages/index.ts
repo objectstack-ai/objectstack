@@ -2,7 +2,7 @@
 
 /**
  * @object-ui/i18n — the `settings-pages` namespace: the strings of
- * settings pages, each of which is the only reader of its groups.
+ * settings pages that no first load draws.
  *
  * ## What this is
  *
@@ -24,9 +24,16 @@
  *     (`console/notification-settings/`);
  *   - `slackSetup.*` — Setup's Slack page (`views/setup/SlackSetupPage.tsx`);
  *   - `aiModelStatus.*` — the AI model panel a cloud page draws
- *     (`console/diagnostics/CloudAiModelStatus.tsx`).
+ *     (`console/diagnostics/CloudAiModelStatus.tsx`);
+ *   - `connectorCredentials.*` — Setup's Connector credentials page
+ *     (`views/setup/ConnectorCredentialsPage.tsx`, with
+ *     `CredentialValueForm.tsx`) and the credential step after a marketplace
+ *     install (`console/marketplace/ConnectorCredentialsStep.tsx`);
+ *   - `recycleBin.page.*` — Setup's Recycle bin page
+ *     (`views/setup/RecycleBinPage.tsx`). `recycleBin.refusal.*`, why a restore
+ *     was refused, stays in the packs: the record lists say it too.
  *
- * Each page renders its body under app-shell's generic `I18nNamespaceGate`,
+ * Each page, and that step, renders its body under app-shell's generic `I18nNamespaceGate`,
  * which waits for {@link useSettingsPagesNamespace}. Call sites do not change:
  * they still ask `t('linkedAccounts.…')` of the default `translation`
  * namespace.
@@ -80,7 +87,7 @@ import {
 /** The namespace's name. */
 export const SETTINGS_PAGES_NAMESPACE = 'settings-pages';
 
-/** The pack groups its catalogues hold. */
+/** The pack groups its catalogues hold, as dotted paths. */
 export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze([
   'linkedAccounts',
   'connectorConnections',
@@ -90,6 +97,8 @@ export const SETTINGS_PAGES_NAMESPACE_GROUPS: readonly string[] = Object.freeze(
   'slackLink',
   'slackSetup',
   'aiModelStatus',
+  'connectorCredentials',
+  'recycleBin.page',
 ]);
 
 /**

@@ -42,6 +42,7 @@ import type {
   // return to this schema.
   DeleteMetaItemResponse,
   PublishMetaItemResponse,
+  PublishPackageDraftsRequest,
   PublishPackageDraftsResponse,
   LoginRequest,
   SessionResponse,
@@ -3711,6 +3712,12 @@ export class ObjectStackClient {
      * A field that is not new, or declares no literal default, refuses the
      * whole request with a 400 before anything is published.
      *
+     * `opts.items` names the drafts to publish, by type and name; without it
+     * every pending draft of the package is published. They go live together
+     * or not at all, and the other drafts stay pending. `draftVersion` and
+     * `parentVersion` pin an entry as `meta.publishItem` pins one item: a draft
+     * or a published item that changed since refuses the whole batch.
+     *
      * `opts.message` (ADR-0146 D1) is the author's change note: the package
      * commit records it, and so does every item history row this publish
      * writes (`change_note`, read back as each event's `message` by `meta.getHistory`).
@@ -3725,6 +3732,7 @@ export class ObjectStackClient {
             /** @deprecated Ignored: the door records the signed-in caller (ADR-0146 D1). */
             actor?: string;
             backfill?: Array<{ object: string; field: string }>;
+            items?: PublishPackageDraftsRequest['items'];
             message?: string;
         },
     ): Promise<PublishPackageDraftsResponse> => {
@@ -10464,6 +10472,7 @@ export type {
   GetMetaItemResponse,
   SaveMetaItemResponse,
   PublishMetaItemResponse,
+  PublishPackageDraftsRequest,
   PublishPackageDraftsResponse,
   CheckPermissionRequest,
   CheckPermissionResponse,

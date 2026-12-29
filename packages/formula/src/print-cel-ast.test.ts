@@ -23,6 +23,9 @@ describe('printCelAst', () => {
     'record.a == 1 && (record.b != 2 || record.c > 3)',
     'size(record.tags) > 0',
     'record.status == "paid"',
+    // #46951: brackets the grammar needs. Without them these answer -17 and -11.
+    'record.a - (record.b - record.c)',
+    'record.amount * (record.b - (record.c - record.a))',
   ];
 
   it.each(SOURCES)('round-trips %s to a source the engine evaluates identically', (source) => {
@@ -32,7 +35,7 @@ describe('printCelAst', () => {
     const printed = printCelAst(ast);
     expect(printed).toBeTypeOf('string');
 
-    // The claim is about MEANING, not bytes: `serialize` re-renders from the
+    // The claim is about MEANING, not bytes: the printer re-renders from the
     // parse tree, so single quotes come back double-quoted. What must hold is
     // that the recovered source evaluates to the same value on the same scope.
     const ctx = {
@@ -64,6 +67,12 @@ describe('printCelAst', () => {
     ['an array', []],
   ])('answers null for %s', (_label, value) => {
     expect(printCelAst(value)).toBeNull();
+  });
+
+  // A bytes literal of a stored tree. `\\x1f4` would read back as two bytes (#46951).
+  it.each([[500], [-1], [1.5], ['97'], [null]])('answers null for a stored byte of %s', (byte) => {
+    expect(printCelAst({ op: 'value', args: { 0: 97, 1: byte } })).toBeNull();
+    expect(printCelAst({ op: 'value', args: { 0: 97, 1: 255 } })).toBe('b"a\\xff"');
   });
 
   it('refuses a printed source the platform parser cannot take back', () => {

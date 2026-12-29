@@ -2131,6 +2131,20 @@ const WORKING_LANDING_TYPES: ReadonlySet<string> = new Set(['object', 'page', 'd
 // in-app docs portal (`/docs/BOOK[/DOC]` under the app, `resolveHref`).
 const DOC_LANDING_TYPES: ReadonlySet<string> = new Set(['doc']);
 
+/** Whether a landing route is a page of the app's documentation, which draws no app menu. */
+function landsInDocs(landing: string): boolean {
+  return /^docs(?:[/?#]|$)/.test(landing);
+}
+
+/**
+ * objectstack#46632 — whether this visit to the app's root is somebody coming
+ * back from its documentation: 「Back to APP」 there says so in the history
+ * entry (`cameFromAppDocs`, `AppDocsBackLink` in `apps/console`).
+ */
+function cameFromAppDocs(state: unknown): boolean {
+  return !!state && typeof state === 'object' && (state as { cameFromAppDocs?: unknown }).cameFromAppDocs === true;
+}
+
 function findFirstRoute(items: any[], ctx?: NavTemplateContext, types: ReadonlySet<string> = WORKING_LANDING_TYPES): string {
   if (!items || items.length === 0) return '';
   for (const item of items) {
@@ -2414,6 +2428,12 @@ function AppRootLanding({
     // choose, which the redirect below then keeps.
     const pendingTarget = carryQueryOntoLanding(undecidedLanding || landing, location.search, location.hash);
     return <RouteMetadataSkeleton kind={skeletonKindForTarget(pendingTarget)} testId="app-landing-pending" />;
+  }
+  // objectstack#46632 — an app that opens on its documentation has no other way
+  // to its menu, which the docs pages do not draw: whoever comes back from them
+  // gets the app's frame, menu and all, not the document they left.
+  if (landsInDocs(landing) && cameFromAppDocs(location.state)) {
+    return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} reason="menu-after-docs" />);
   }
   // objectstack-ai/objectstack#27450 — search and hash carry over, as on the
   // other URL-rewrite redirects in this file. objectstack#39926 — the slot

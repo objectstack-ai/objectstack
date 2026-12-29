@@ -42,6 +42,7 @@ describe('client.packages lifecycle (#3563 PR-4)', () => {
     it.each([
         ['publish',       (c: ObjectStackClient) => c.packages.publish('p1'),                 'POST', `${BASE}/p1/publish`, {}],
         ['publishDrafts', (c: ObjectStackClient) => c.packages.publishDrafts('p1'),           'POST', `${BASE}/p1/publish-drafts`, {}],
+        ['publishDrafts of a part', (c: ObjectStackClient) => c.packages.publishDrafts('p1', { items: [{ type: 'view', name: 'v', draftVersion: 'd', parentVersion: null }] }), 'POST', `${BASE}/p1/publish-drafts`, { items: [{ type: 'view', name: 'v', draftVersion: 'd', parentVersion: null }] }],
         ['discardDrafts', (c: ObjectStackClient) => c.packages.discardDrafts('p1', { actor: 'admin' }), 'POST', `${BASE}/p1/discard-drafts`, { actor: 'admin' }],
         ['revert',        (c: ObjectStackClient) => c.packages.revert('p1'),                  'POST', `${BASE}/p1/revert`, undefined],
         ['moveIn',        (c: ObjectStackClient) => c.packages.moveIn('p1', { items: [{ type: 'flow', name: 'f' }], dryRun: true }), 'POST', `${BASE}/p1/move-in`, { items: [{ type: 'flow', name: 'f' }], dryRun: true }],
