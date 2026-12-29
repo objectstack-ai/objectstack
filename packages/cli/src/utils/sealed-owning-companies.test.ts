@@ -37,7 +37,9 @@ vi.mock('./sealed-row-rewrite.js', async (original) => ({
     const { stack, engine } = deployment();
     const amender = {
       isSealed: (name: string) => name === 'app_log',
-      decide: async (_object: string, id: string) => (id === 'clear' ? { kind: 'refused', reason: 'sealed in clear' } : { kind: 'none' }),
+      // `moved` is not the row its amendment names once it is written.
+      decide: async (_object: string, id: string) => (id === 'clear' || (id === 'moved' && stored.some((row) => row.id === id && row.owning_company_id !== null))
+        ? { kind: 'refused', reason: 'sealed in clear' } : { kind: 'none' }),
       write: async () => {},
     };
     return { result: await walk(stack, engine, amender), signing: { signer: 'local' }, lostLock: null, refusedLine: () => 'not amended.' };
@@ -98,5 +100,23 @@ describe('fillWithSealedRecords', () => {
       applied: true, sealed: { refused: [{ object: 'app_log', recordId: 'clear', fields: ['owning_company_id'], error: 'sealed in clear' }] },
     });
     expect(stored.map(({ owning_company_id }) => owning_company_id)).toEqual(['south', null, 'theirs', null]);
+  });
+
+  it('a record that is not as its amendment names it after its write ends the walk', async () => {
+    stored = ['moved', 'next'].map((id) => ({ id, owning_company_id: null }));
+    const own = new OwnBoot();
+    await own.start(async () => deployment().stack as never);
+    await expect(fillWithSealedRecords({
+      command: 'os migrate owning-companies', own, candidates: ['app_log'], apply: true, sealerStopped: true, jsonOutput: true, databaseUrl: undefined, warn: () => {},
+      async fill({ apply }, handOver) {
+        for (const recordId of ['moved', 'next']) {
+          await handOver!.write({ object: 'app_log', recordId, companyId: 'south', organizationId: 'org' }).catch((error) => {
+            if (handOver!.ends!(error)) throw error;
+          });
+        }
+        return { applied: apply } as OwningCompanyBackfillReport;
+      },
+    })).rejects.toThrow('Stopped at sealed row app_log moved');
+    expect(stored[1]).toEqual({ id: 'next', owning_company_id: null });
   });
 });

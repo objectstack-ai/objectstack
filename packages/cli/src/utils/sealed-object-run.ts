@@ -168,7 +168,7 @@ export async function runWithSealedObjects<R extends object, S extends object = 
   const dry = apply || run.finish || run.inOneWalk ? undefined : await run.walk(pass(own.stack, engine));
   await own.makeWayForHost();
   const rows = new SealedRows();
-  const done = await bootForSealedObjects({ ...run, objects }, async (stack, sealing, amender) => {
+  const done = await bootForSealedObjects({ ...run, objects, ...(run.inOneWalk ? { everyObject: true } : {}) }, async (stack, sealing, amender) => {
     const target = sealing as unknown as WritingEngine;
     if (apply && run.decideFirst) {
       const first = new SealedRows();

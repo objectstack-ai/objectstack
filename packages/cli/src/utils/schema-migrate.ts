@@ -1363,6 +1363,12 @@ export async function bootSchemaStack(
      */
     composeInstalledPlugins?: boolean;
     /**
+     * Connect the datasources the installed packages declare although this boot
+     * composes the installed plugins too: the caller walks every object, not the
+     * sealed ones alone (`os migrate owning-companies` over a sealed record).
+     */
+    connectInstalledDatasources?: boolean;
+    /**
      * [#24120] Connect the deployment's declared MANAGED datasources as `os
      * serve` connects them — through the `datasource-connection` service,
      * under their declared names ({@link DeclaredDatasourceConnectionPlugin})
@@ -1551,7 +1557,8 @@ export async function bootSchemaStack(
               installedPackages: true,
               // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`), so
               // it does not connect a datasource that only an installed app declares.
-              connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+              connectInstalledDatasources: opts.connectInstalledDatasources
+                ?? (opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true),
               // [#46124] The boot that plans tables (`plan`, `apply`, `unmapped-columns`) asks for the
               // declared datasources AND what `os serve` mounts around the stack. It does not cover a
               // deployment of installs alone; `os audit verify` and the data commands do.

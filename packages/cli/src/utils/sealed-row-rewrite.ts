@@ -20,7 +20,9 @@ import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
  * The migration's own boot holds the app's objects and no plugin of the host,
  * so it holds neither the ledger's crypto nor the host's checkpoint signer.
  * {@link bootForSealedObjects} boots the composition those commands use, for
- * these objects alone; every other object keeps the migration's own boot.
+ * these objects alone; every other object keeps the migration's own boot. The
+ * one exception is `everyObject`: `os migrate owning-companies` walks all of its
+ * objects there, because the order of its writes crosses the two.
  *
  * That boot also composes the apps installed on the deployment (`os package
  * install`, Setup), as the migration's own boot does and as `os audit verify`
@@ -72,6 +74,11 @@ export interface SealedObjectsBoot {
   readonly plugins?: { readonly audit?: boolean; readonly storage?: boolean };
   /** What the migration's own boot passes of `--dev` and `--preset`: the host is composed the same way here. */
   readonly serveFlags?: { readonly dev?: boolean; readonly preset?: string };
+  /**
+   * The walk covers the unsealed objects of the migration's own boot too, so what
+   * that boot connects is connected here: the datasources of the installed apps.
+   */
+  readonly everyObject?: boolean;
   warn(line: string): void;
 }
 
@@ -106,6 +113,7 @@ export async function bootForSealedObjects<T>(
     ...(options.serveFlags ? { serveFlags: options.serveFlags } : {}),
     // The installed apps, whose sealed objects the migration's own boot walks too.
     composeInstalledPackages: true,
+    ...(options.everyObject ? { connectInstalledDatasources: true } : {}),
   });
   try {
     const engine = stack.kernel.getService('objectql') as Engine & { getObject(name: string): unknown };

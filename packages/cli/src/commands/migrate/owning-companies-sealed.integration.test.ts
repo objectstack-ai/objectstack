@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 120 — spawns the real producer once per single-cause fixture: a sealing pass in one child, then the built CLI nine times; no CI reading yet, 24 s here on an idle machine, and the sibling sealed-rewrites files read 135 s and 139 s in CI
+// test-budget: 120 — spawns the real producer once per single-cause fixture: a sealing pass in one child, then the built CLI ten times; no CI reading yet, 24 s here on an idle machine, and the sibling sealed-rewrites files read 135 s and 139 s in CI
 
 /**
  * [#46314] `os migrate owning-companies` over sealed objects of the app
@@ -123,11 +123,40 @@ function childEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   };
 }
 
+/**
+ * An app installed on the deployment, under a home of its own: it keeps its
+ * notes in a datasource only it declares, and its memos, made from them, in the primary.
+ */
+function installApp(primary: string): string {
+  const home = join(dir, 'home-installed');
+  const store = join(dir, 'store.db');
+  mkdirSync(join(home, 'installed-packages'), { recursive: true });
+  writeFileSync(join(home, 'installed-packages', 'com.example.inst.json'), JSON.stringify({
+    packageId: 'com.example.inst', versionId: '1.0.0', manifestId: 'com.example.inst', version: '1.0.0',
+    installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+    manifest: {
+      id: 'com.example.inst', name: 'inst', version: '1.0.0', type: 'app', namespace: 'inst',
+      datasources: [{ name: 'inst_store', driver: 'sqlite', schemaMode: 'managed', config: { filename: store }, autoConnect: true }],
+      objects: [
+        { name: 'inst_note', label: 'Note', datasource: 'inst_store', fields: { title: text() } },
+        { name: 'inst_memo', label: 'Memo', owningCompany: { inheritFrom: ['note'] }, fields: { note: { type: 'lookup', reference: 'inst_note' } } },
+      ],
+    },
+  }));
+  const columns = 'id TEXT PRIMARY KEY, organization_id TEXT, owner_id TEXT';
+  query(store, (one) => one.exec(`CREATE TABLE inst_note (${columns}); INSERT INTO inst_note VALUES ('n1', 'org_a', 'zhang')`));
+  query(primary, (one) => one.exec(`CREATE TABLE inst_memo (${columns}, note TEXT); INSERT INTO inst_memo VALUES ('m1', 'org_a', 'chen', 'n1')`));
+  return home;
+}
+
 interface Run { code: number | null; stdout: string; stderr: string }
 
 function cli(...args: string[]): Promise<Run> {
+  return cliAt(join(dir, 'home'), ...args);
+}
+function cliAt(home: string, ...args: string[]): Promise<Run> {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd: dir, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { cwd: dir, env: childEnv({ OS_HOME: home }), stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => { stdout += String(c); });
@@ -163,7 +192,7 @@ function query<T>(file: string, ask: (store: InstanceType<typeof Database>) => T
 const rowOf = (file: string, object: string, id: string): any =>
   query(file, (store) => store.prepare(`SELECT * FROM ${object} WHERE id = ?`).get(id));
 
-const runs = {} as Record<'dry' | 'dryText' | 'unlocked' | 'applied' | 'again' | 'verified' | 'open' | 'added', Run>;
+const runs = {} as Record<'dry' | 'dryText' | 'unlocked' | 'applied' | 'again' | 'verified' | 'open' | 'before' | 'added', Run>;
 
 beforeAll(async () => {
   if (!existsSync(BUILT_COMMAND)) {
@@ -208,9 +237,12 @@ beforeAll(async () => {
     store.exec('ALTER TABLE oc_old DROP COLUMN owning_company_id');
   });
 
+  const installed = installApp(late);
+
   // The dry runs write nothing, so they read one file together; the others have a file each.
-  [runs.dry, runs.dryText, runs.open, runs.added] = await Promise.all([
-    migrate(base, '--json'), migrate(base), migrate(open, '--apply', '--yes', '--json'), migrate(late, ...APPLY, '--json'),
+  const onLate = (...args: string[]) => cliAt(installed, 'migrate', 'owning-companies', '--database-url', `file:${late}`, ...args, '--json');
+  [runs.dry, runs.dryText, runs.open, [runs.before, runs.added]] = await Promise.all([
+    migrate(base, '--json'), migrate(base), migrate(open, '--apply', '--yes', '--json'), onLate().then(async (before): Promise<[Run, Run]> => [before, await onLate(...APPLY)]),
   ]);
   runs.unlocked = await migrate(db, '--apply', '--yes', '--json');
   runs.applied = await migrate(db, ...APPLY, '--json');
@@ -272,8 +304,20 @@ describe('os migrate owning-companies on a sealed object', () => {
   });
 
   it('--apply that adds the company column to a sealed table itself fills its rows in the same run', () => {
-    expect(doc(runs.added).report, runs.added.stdout + runs.added.stderr).toMatchObject({ empty: 6, written: 5, failures: [], sealed: { refused: REFUSED } });
+    expect(doc(runs.added).report, runs.added.stdout + runs.added.stderr).toMatchObject({ empty: 8, written: 7, failures: [], sealed: { refused: REFUSED } });
     expect(tallies(runs.added).oc_old).toEqual([1, 1, 1, 0]);
+  });
+
+  it('the dry run before it decides the same, over a table without the column', () => {
+    expect(doc(runs.before).report, runs.before.stdout + runs.before.stderr).toMatchObject({ empty: 8, decided: 8, written: 0, failures: [], sealed: { amended: 1, refused: REFUSED } });
+    expect(runs.before.code).toBe(1);
+  });
+
+  it('beside a sealed record, an installed app\'s records are filled in the datasource only that app declares, and give their company on', () => {
+    const { inst_note: note, inst_memo: memo } = tallies(runs.added);
+    expect({ note, memo }).toEqual({ note: [1, 1, 1, 0], memo: [1, 1, 1, 0] });
+    // Its owner is of another company than the note it was made from.
+    expect([rowOf(join(dir, 'store.db'), 'inst_note', 'n1'), rowOf(join(dir, 'late.db'), 'inst_memo', 'm1')].map((row) => row.owning_company_id)).toEqual(['east', 'east']);
   });
 
   it('with no sealed row to write, the run needs no flag and its report says nothing of seals, exit 0', () => {

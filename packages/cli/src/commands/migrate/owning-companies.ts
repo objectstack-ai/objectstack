@@ -28,6 +28,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
   rewritingBoot,
+  unavailableDatasource,
   verifiedRunIncomplete,
   verifiedRunRefusal,
   withoutCleanAnswer,
@@ -266,10 +267,17 @@ export default class MigrateOwningCompanies extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
+      // The walk is over this boot's objects, as this boot declares them, also where it runs on the sealed objects'
+      // boot: that one holds the objects of the host's installed plugins too, whose tables this run brings nowhere.
+      const schemas = engine.getConfigs();
+      const schemaOf = (object: string): unknown => engine.getObject(object);
+      const outOfReach = (kernel: unknown): string[] => Object.keys(schemas).filter((name) => unavailableDatasource(kernel, name) !== null);
+      const notReached = new Set(outOfReach(stack.kernel));
+
       const report = await fillWithSealedRecords({
         command: 'os migrate owning-companies',
         own: this.own,
-        candidates: Object.keys(engine.getConfigs()),
+        candidates: Object.keys(schemas),
         apply,
         sealerStopped: flags['sealer-stopped'],
         jsonOutput: flags.json,
@@ -279,6 +287,10 @@ export default class MigrateOwningCompanies extends Command {
         fill: async ({ stack, engine, apply, objects }, handOver) => {
           // The first pass, on the command's own boot, only learns what the run would write.
           const rehearsal = handOver !== undefined && objects === undefined;
+          const lost = outOfReach(stack.kernel).filter((name) => !notReached.has(name));
+          if (lost.length > 0) {
+            throw new Error(`Refusing to run: ${lost.join(', ')} could be read when this run began, and the datasource an installed app keeps it in cannot be reached now. No record was written.`);
+          }
           // The read-only boot creates no table: one that is not there holds no record.
           // Nor does it add a column: the tables that still lack this one hold empty records only.
           // An --apply added both before it read anything, also where this pass only decides.
@@ -286,18 +298,17 @@ export default class MigrateOwningCompanies extends Command {
             .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
             .map(({ table }) => table));
           const lacksColumn = (object: string): boolean =>
-            lacking.has(StorageNameMapping.resolveTableName(engine.getObject(object) as never));
-          const reads = absentTableReads(stack, (object) => engine.getObject(object));
+            lacking.has(StorageNameMapping.resolveTableName(schemaOf(object) as never));
+          const reads = absentTableReads(stack, schemaOf);
           const filled = await backfillOwningCompanies({
-            getObject: (name) => engine.getObject(name),
-            getConfigs: () => engine.getConfigs(),
+            getObject: schemaOf,
+            getConfigs: () => schemas,
             find: (object, options) => reads.rows(object, () => engine.find(object, options)),
             updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
           }, rehearsal ? QUIET : logger, {
             apply,
             columnAbsent: lacksColumn,
-            // No checkpoint holds a column the table has not got, so such a record owes no amendment.
-            handOver: handOver && { ...handOver, holds: (object) => handOver.holds(object) && !lacksColumn(object) },
+            handOver,
           });
           if (!rehearsal) reads.notice(flags.json === true);
           return filled;

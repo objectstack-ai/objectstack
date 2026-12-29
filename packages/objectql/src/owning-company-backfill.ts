@@ -144,10 +144,11 @@ export interface OwningCompanyBackfillOptions {
    * too, to say what would become of the record, and stores nothing then. It
    * answers `written` for a record it wrote or would write, `left` for one it
    * leaves as it is and reports itself, and `changedMeanwhile` for one another
-   * write filled or deleted since it was read. What it throws is counted and listed as
-   * a failed write of this run is. `os migrate owning-companies` hands over the
-   * sealed objects (`lifecycle.seal`), whose write needs a signed amendment
-   * first (ADR-0154 D7).
+   * write filled or deleted since it was read. What it throws counts as it does
+   * for a write of this run's own: a `CONCURRENT_UPDATE` as changed meanwhile, a
+   * value the company already holds as a duplicate, the rest as failures. `os
+   * migrate owning-companies` hands over the sealed objects (`lifecycle.seal`),
+   * whose write needs a signed amendment first (ADR-0154 D7).
    */
   handOver?: {
     holds(object: string): boolean;
