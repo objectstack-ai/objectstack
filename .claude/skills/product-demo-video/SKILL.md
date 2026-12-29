@@ -57,8 +57,9 @@ only what the README does not say.
   repository. To change a film later, `upload.mjs get <product>/<film> <new dir>` brings all of it back;
   `upload.mjs list` shows what there is.
 - `upload.mjs delete <key>` cannot be undone. Run it only when the person has confirmed that very file.
-- Where the command says that a variable is not set, give the person the MP4 itself and say so. Never ask for a key
-  in chat.
+- The command needs no key on your machine: where none is set, GitHub signs the upload, which takes about half a
+  minute and works for everything but `delete`. Where it still fails, give the person the MP4 itself and what the
+  command said. Never ask for a key in chat.
 - Publishing a film, on www.objectos.ai or any other website, needs the person's explicit go-ahead for that file and
   that destination. A website serves a 1080p copy, never the 4K film: fetch the kept film with its link, run
   `node docs/screenshots/product-demo/web-copy.mjs <film.mp4> <copy.mp4>`, and give the copy to the website's own
