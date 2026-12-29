@@ -321,11 +321,20 @@ describe("objectstack#46271 — a rule that shares only within the record's comp
     expect(store.ensureType.mock.calls.filter(([type]) => type === 'object')).toHaveLength(1);
   });
 
-  it('never says nothing: without a served label it names the field', async () => {
+  it('puts the note on its own line rather than cut the name', async () => {
     renderFaces(RecipientCellFace, [
       { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
-    ], { dataSource: directorySource(), store: metadataStore() });
-    await waitFor(() => expect(cell(0)).toHaveTextContent('within_record_company'));
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: [RULE_OBJECT] }) });
+    const note = await screen.findByText(OPTION);
+    expect(note.parentElement).toHaveClass('flex-wrap');
+  });
+
+  it('draws no note, and no column name, where the words of the option cannot be read', async () => {
+    renderFaces(RecipientCellFace, [
+      { value: 'sales_manager', dependentValues: { recipient_type: 'position', within_record_company: true } },
+    ], { dataSource: directorySource(), store: metadataStore({ position: POSITIONS, object: OBJECTS }) });
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Sales Manager'));
+    expect(cell(0)).not.toHaveTextContent(/company/i);
   });
 });
 

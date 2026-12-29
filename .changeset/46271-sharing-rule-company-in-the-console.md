@@ -7,7 +7,7 @@
 
 feat(console): a sharing rule by position can be limited to the record's company in Setup
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Once the organization has a second company, the form of a sharing rule shows **Only within the record's company** beside a position. With it, each record goes only to the holders whose post covers the company the record belongs to. Choosing another recipient type takes the option off the rule.
