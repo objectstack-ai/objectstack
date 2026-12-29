@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { NODE_PREFIX } from './canonical.js';
+import type { SealPace } from './seal-pace.js';
 
 /**
  * ADR-0154 D1 — the checkpoint's Merkle tree.
@@ -36,4 +37,25 @@ export function merkleRoot(leaves: readonly Uint8Array[]): string {
     level = next;
   }
   return Buffer.from(level[0]).toString('hex');
+}
+
+/**
+ * Leaves hashed in one go by {@link pacedMerkleRoot}: a power of two, so that
+ * each full run of them is a whole subtree of the tree {@link merkleRoot} builds.
+ */
+const SUBTREE_LEAVES = 1_024;
+
+/**
+ * {@link merkleRoot}, for the sealer: the same root of the same leaves, with
+ * `pace` asked after each subtree. Levels are built pairwise from the left and
+ * an odd last node is promoted unchanged, so the root of all leaves is the root
+ * of the subtrees' roots.
+ */
+export async function pacedMerkleRoot(leaves: readonly Uint8Array[], pace: SealPace): Promise<string> {
+  const roots: Uint8Array[] = [];
+  for (let i = 0; i < leaves.length; i += SUBTREE_LEAVES) {
+    roots.push(Buffer.from(merkleRoot(leaves.slice(i, i + SUBTREE_LEAVES)), 'hex'));
+    if (pace.due()) await pace.pause();
+  }
+  return merkleRoot(roots);
 }
