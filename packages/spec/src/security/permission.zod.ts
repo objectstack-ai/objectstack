@@ -25,15 +25,15 @@ export type ObjectAccessScope = z.input<typeof ObjectAccessScopeSchema>;
 /**
  * [ADR-0057] Every grant in `permissionSets` whose `readScope` or `writeScope`
  * is a HIERARCHY depth (`own_and_reports` / `unit` / `unit_and_below`) — the
- * three only the enterprise hierarchy resolver (`hierarchy-security`) enforces;
- * without it the open edition fails closed to owner-only.
+ * three a hierarchy resolver has to answer. `@objectstack/plugin-sharing`
+ * brings one; a runtime without any fails closed to owner-only.
  *
  * The ONE list of those three and the ONE sentence that names such a grant,
- * read by both doors that judge it: `defineStack` refuses the stack unless it
- * declares `requires: ['hierarchy-security']`, and the runtime metadata
- * save/publish gate (`@objectstack/metadata-protocol`) refuses the publish, and
- * warns on a draft save, when no resolver is mounted. Each door appends its own
- * remedy to `finding`.
+ * read by every door that judges it, each on the runtime it runs in: the
+ * metadata save/publish gate (`@objectstack/metadata-protocol`) refuses the
+ * publish, and warns on a draft save, when no resolver is mounted, and the
+ * permission-set adjustment door (`@objectstack/runtime`) refuses a changed
+ * cell. Each door appends its own remedy to `finding`.
  *
  * Tolerant of any input shape: a value that is not an array of permission sets,
  * or a set without an `objects` map, contributes nothing.

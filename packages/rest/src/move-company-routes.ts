@@ -6,7 +6,7 @@
  * from.
  *
  *   POST {basePath}/data/:object/move-company          body: { ids, companyId, details?, from? }
- *   POST {basePath}/data/:object/move-company/preview  body: { ids }
+ *   POST {basePath}/data/:object/move-company/preview  body: { ids, companyId? }
  *   POST {basePath}/data/:object/move-company/default  body: { record }
  *   POST {basePath}/data/sys_business_unit/company-change/preview  body: { changes: [{ unitId, kind?, parentId? }] }
  *
@@ -24,12 +24,21 @@
  *   the `/data` write door words the same throw. A caller without the transfer
  *   grant reads that door's `PERMISSION_DENIED` there.
  * - The preview answers what a move would find (`MoveCompanyPreview`) and the
- *   companies on offer. It writes nothing.
+ *   companies on offer. With `companyId` it also names the records that company
+ *   cannot take, because it holds their value of a field that is unique inside a
+ *   company (#44085). The list follows the question the move asks, the transfer
+ *   grant, so a reader does not learn from it which numbers another company uses.
+ *   A call on behalf of another person is named none: the move asks that person's
+ *   grant too, and this door does not read it. It writes nothing.
  * - The default answers `{ companyId, companies }`: the company the create would
  *   be given if the form named none (`null` for none), and the ones to choose
- *   from. It writes nothing. It asks for the create grant and for nothing else:
- *   whoever may create a record may choose its company. A caller who may not read
- *   the column on the object is told no company.
+ *   from: those the caller reaches on the object. It writes nothing. It asks for
+ *   the create grant and for nothing else. A caller who may not read the column on
+ *   the object is told no company. Two members stand only where a form needs them:
+ *   `companyName`, for a company the record gets and the caller could not choose
+ *   (a line under a master of another company), and `noOwnCompany`, where none can
+ *   be told and the caller belongs to none, so a form does not ask for one. Not for
+ *   a caller whose positions cover some of them on the object: they have a choice.
  * - The unit preview answers what saving another kind or another parent of
  *   business units would do to the company of people and of records
  *   (`UnitCompanyPreview`). It writes nothing, and every read is the caller's
@@ -41,6 +50,7 @@
  */
 
 import type { SecurityContext } from '@objectstack/spec/contracts';
+import { objectPermissionGrants } from '@objectstack/spec/security';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { sendError, sendOk } from '@objectstack/types';
 import {
@@ -48,8 +58,11 @@ import {
     moveRecordsToCompany,
     previewMoveToCompany,
     previewUnitCompanyChange,
+    resolveMemberCompanies,
     UserWorkTransferRefusal,
     type MoveCompanyEngine,
+    type OwningCompanyTarget,
+    type PostCompaniesEngine,
     type UnitCompanyChange,
 } from '@objectstack/core';
 import { handleRouteError, nestedRefusalEnvelope } from './error-response.js';
@@ -139,6 +152,14 @@ function readUnitChanges(raw: unknown): UnitCompanyChange[] {
     });
 }
 
+function readPreview(raw: unknown): { ids: string[]; companyId?: string } {
+    const { ids, companyId } = closedBody(raw, ['ids', 'companyId'], '{ ids, companyId? }');
+    if (companyId !== undefined && !isText(companyId)) {
+        throw new BodyRefusal('companyId, when given, must be the id of the company the records would go to', 'companyId');
+    }
+    return { ids: readIds(ids), ...(companyId !== undefined ? { companyId } : {}) };
+}
+
 function readRecord(raw: unknown): Record<string, unknown> {
     const { record } = closedBody(raw, ['record'], '{ record }');
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
@@ -201,6 +222,45 @@ async function callerOfNewRecord(
     return { mayCreate: mayCreate === true, readsCompany: readable?.includes(SystemFieldName.OWNING_COMPANY_ID) === true };
 }
 
+/** What the default answers beside the company and the choice: see the module header. */
+async function formHintsOf(
+    engine: CompanyEngine, object: string, companyId: string | null, companies: readonly OwningCompanyTarget[], organizationId: string | undefined, context: unknown,
+): Promise<{ companyName?: string; noOwnCompany?: true }> {
+    if (companyId !== null) {
+        if (companies.some((company) => company.id === companyId)) return {};
+        const [unit] = await engine.find(UNIT_OBJECT, { where: { id: companyId }, fields: ['id', 'name'], limit: 1, context });
+        return isText(unit?.name) ? { companyName: unit.name } : {};
+    }
+    // Nothing to choose from: the form asks for nothing anyway.
+    if (companies.length === 0) return {};
+    // A choice that is limited comes from where the caller belongs or from their positions.
+    const nameable = await engine.nameableOwningCompanies?.(object, { ...(organizationId !== undefined ? { organizationId } : {}), context });
+    if (nameable && !nameable.every) return {};
+    const { userId, tenantId } = (context ?? {}) as { userId?: unknown; tenantId?: unknown };
+    const own = await resolveMemberCompanies(engine as unknown as PostCompaniesEngine, {
+        userId: isText(userId) ? userId : '', organizationId: isText(tenantId) ? tenantId : organizationId,
+    });
+    return own.companies.size === 0 && !own.fewerThanTwoCompanies ? { noOwnCompany: true } : {};
+}
+
+/**
+ * Does this caller hold the transfer grant, per object? The one the move asks
+ * for on each record. Closed where the answer cannot be had, and for a delegated
+ * call, whose second principal the move asks as well (ADR-0090 D10) and the map
+ * read here does not cover. A guest never gets here: `enforceAuth` answers 401.
+ * A deployment without the security service judges it on no write either.
+ */
+async function transferGrantOf(
+    security: Awaited<ReturnType<RestServer['resolveSecurityService']>>, context: unknown,
+): Promise<(object: string) => boolean> {
+    if (!security) return () => true;
+    if ((context as { onBehalfOf?: { userId?: unknown } } | undefined)?.onBehalfOf?.userId != null) return () => false;
+    const granted = await Promise.resolve(security.getEffectiveObjectPermissions?.(context as SecurityContext)).catch(() => undefined);
+    // The map names every registered object the caller's grants cover, a wildcard's included.
+    return (object) => granted !== undefined && Object.prototype.hasOwnProperty.call(granted, object)
+        && objectPermissionGrants(granted[object], 'allowTransfer');
+}
+
 /**
  * Register the company routes: `RestServer#registerMoveCompanyEndpoints`' body,
  * called by that method with the server as `this`.
@@ -258,10 +318,12 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 if (await gate(req, res, environmentId, 'update', context)) return;
-                const ids = readIds(closedBody(req.body, ['ids'], '{ ids }').ids);
+                const { ids, companyId } = readPreview(req.body);
                 const engine = await resolveEngine(environmentId, req);
                 if (!engine) return sendError(res, 501, 'NOT_IMPLEMENTED', 'No data engine is configured on this deployment');
-                return sendOk(res, await previewMoveToCompany(engine, object, ids, context));
+                return sendOk(res, await previewMoveToCompany(engine, object, ids, context, companyId === undefined ? {} : {
+                    companyId, mayMove: await transferGrantOf(await this.resolveSecurityService(environmentId, req), context),
+                }));
             } catch (err) {
                 return sendRefusal(res, err, object);
             }
@@ -285,12 +347,13 @@ export function registerMoveCompanyEndpoints(this: MoveCompanyRouteHost, basePat
                 companyObjectDefinition(engine, object);
                 const caller = await callerOfNewRecord(await this.resolveSecurityService(environmentId, req), object, context);
                 if (!caller.mayCreate) return sendError(res, 403, 'PERMISSION_DENIED', `You may not create records of '${object}'`);
-                const organizationId = record[SystemFieldName.ORGANIZATION_ID];
+                const named = record[SystemFieldName.ORGANIZATION_ID];
+                const organizationId = isText(named) ? named : undefined;
                 const [companyId, companies] = await Promise.all([
                     caller.readsCompany ? engine.defaultOwningCompany(object, record, context) : null,
-                    engine.owningCompanyTargets(object, { ...(isText(organizationId) ? { organizationId } : {}), context }),
+                    engine.owningCompanyTargets(object, { ...(organizationId !== undefined ? { organizationId } : {}), context }),
                 ]);
-                return sendOk(res, { companyId, companies });
+                return sendOk(res, { companyId, companies, ...(await formHintsOf(engine, object, companyId, companies, organizationId, context)) });
             } catch (err) {
                 return sendRefusal(res, err, object);
             }

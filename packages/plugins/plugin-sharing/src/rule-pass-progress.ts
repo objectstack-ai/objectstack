@@ -211,15 +211,18 @@ export class RulePassProgress {
     for (let i = 0; i < names.length; i += ID_CHUNK) {
       const chunk = names.slice(i, i + ID_CHUNK);
       try {
-        const written = await this.write(
-          { rule: { $in: chunk } },
-          { owed: true, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
-        );
-        if (written < chunk.length) this.warn('no row for some of the rules yet', chunk);
+        if ((await this.mark(chunk)) < chunk.length) this.warn('no row for some of the rules yet', chunk);
       } catch (err) {
         this.warn(messageOf(err), chunk);
       }
     }
+  }
+
+  /** {@link owe} for a caller that asks again where it fails (`record-unit-owing.ts`): how many of `rules` have a row. Throws. */
+  async mark(rules: readonly string[]): Promise<number> {
+    return this.write(
+      { rule: { $in: [...rules] } }, { owed: true, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
+    );
   }
 
   /** Which pass holds `rule`'s row now, for {@link release}; `undefined` when it has none, or cannot be read. Never throws. */
@@ -255,10 +258,18 @@ export class RulePassProgress {
 
   /** A row for each of `rules` that has none, owing nothing. Never throws. */
   async ensure(rules: readonly string[], known: ReadonlyMap<string, RulePassRow>): Promise<void> {
-    for (const rule of rules) {
-      if (known.has(rule)) continue;
+    const rowOf = (rule: string) => ({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+    const missing = [...new Set(rules)].filter((rule) => !known.has(rule));
+    if (missing.length > 1) {
+      // An app just installed or switched on brings many at once. Refused as a
+      // whole (another process added one of them): each is then added alone.
+      const added = await this.engine.insert(SHARING_RULE_PASS_OBJECT, missing.map(rowOf), { context: SYSTEM_CTX })
+        .then(() => true, () => false);
+      if (added) return;
+    }
+    for (const rule of missing) {
       try {
-        await this.add({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+        await this.add(rowOf(rule));
       } catch (err) {
         this.warn(messageOf(err), rule);
       }

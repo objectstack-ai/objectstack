@@ -347,8 +347,7 @@ import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-plann
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
-// [#44086] What a form asks about the company of a record.
-import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
+import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js'; // [#44086] What a form asks about the company of a record.
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -2520,10 +2519,10 @@ export class ObjectQL implements IObjectQLEngine {
   ): Promise<void> {
     // [#25522 cut 4] The body moved to `engine-realtime-publish.ts`, its docblock with it (see `RealtimePublishHost`).
     const readRealtimeService = () => this.realtimeService;
-    const readLogger = () => this.logger;
+    const readLogger = () => this.logger, readRegistry = () => this._registry;
     const host: ThisParameterType<typeof publishBulkDataEvent> = {
       get realtimeService() { return readRealtimeService(); },
-      get logger() { return readLogger(); },
+      get logger() { return readLogger(); }, get _registry() { return readRegistry(); }, facade: this, resolveEnginePosture: () => this.resolveEnginePosture(),
     };
     return publishBulkDataEvent.call(host, action, object, input);
   }
@@ -5016,7 +5015,9 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * The entry is the unit: a restore that would write what it should not is refused
    * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
-   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
+   * parent loop, `400 VALIDATION_FAILED`. A link to a restored row the caller cannot read
+   * is refused `400 VALIDATION_FAILED` at its own write, and the restore is undone. Each
+   * reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master row.
    * Who may restore which entry is told in `recycle-bin/restore.ts`, with the body.
@@ -5294,6 +5295,8 @@ export class ObjectQL implements IObjectQLEngine {
   owningCompanyTargets(object: string, options: { organizationId?: string; context: ExecutionContext }): Promise<Array<{ id: string; name: string }>> {
     return owningCompanyTargets(this, this.resolveObjectName(object), options);
   }
+  /** [#46272, ADR-0117] Which companies this caller may name for a record of `object`, and take one out of (`owning-company-default.ts`). */
+  nameableOwningCompanies(object: string, options: Parameters<typeof nameableOwningCompanies>[2]): ReturnType<typeof nameableOwningCompanies> { return nameableOwningCompanies(this, this.resolveObjectName(object), options); }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).

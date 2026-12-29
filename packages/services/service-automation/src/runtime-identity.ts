@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, carryAdmittedSession, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun, triggeringRecordOfRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
@@ -831,7 +831,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // began for, and a run that began for no caller stays unjudged. The run
     // context records the trigger's user (`triggerUserId`, `null` for none)
     // when a decision switches the user.
-    return caller === undefined ? elevated : markRunCaller(elevated, caller);
+    return carryAdmittedSession(context, caller === undefined ? elevated : markRunCaller(elevated, caller));
   }
   if (!context?.userId) {
     // #3760 — FAIL CLOSED. There is no identity to present. Presenting none
@@ -882,7 +882,10 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   if (locale) out.locale = locale;
   if (impersonatedBy) out.impersonatedBy = impersonatedBy;
   if (agentChain !== undefined) out.agentChain = agentChain;
-  return out;
+  // The session that admitted the person whose request started this run, for
+  // the hooks of the run's writes. A run read back from its stored row carries
+  // none: the mark is never stored.
+  return carryAdmittedSession(context, out);
 }
 
 /**

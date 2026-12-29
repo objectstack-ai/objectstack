@@ -45,6 +45,7 @@ import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
+import { storedRetiredFieldReferences } from './stored-retired-fields.js';
 import { withStoredPairRuleRenames } from './protocol-stored-pair-validation-rule-rename.js';
 import type {
     StoredFlowCanonicalization,
@@ -371,7 +372,7 @@ export class ProtocolSaveFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'save', type: request.type, name: request.name, actor: request.actor,
+            operation: 'save', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: request.source ?? 'protocol.saveMetaItem',
         }, () => host.saveMetaItemUnaudited(request));
     }
@@ -2834,6 +2835,15 @@ export class ProtocolSaveFacet {
                 type: request.type,
                 name: request.name,
                 organizationId: null,
+                // [#44363] The binding the put wrote under: the named package;
+                // an active row naming none is the package-less row; a draft
+                // naming none, the package its head read resolved. Unread (a
+                // caller-held parent skips that read), not known.
+                ...(typeof request.packageId === 'string' && request.packageId !== '' ? { packageId: request.packageId }
+                    : request.packageId === '' ? {}
+                    : mode !== 'draft' ? { packageId: null }
+                    : request.storedParentVersion === undefined ? { packageId: inheritedDraftPackageId }
+                    : {}),
                 operation: 'save',
                 outcome: 'allowed',
                 code: 'ok',
@@ -3094,6 +3104,7 @@ export class ProtocolSaveFacet {
             rows: [],
             decisionModeReview: [],
             viewAllFieldsReview: [],
+            retiredFieldReferences: [],
         };
 
         // Two scoped queries rather than one unfiltered scan: `state` is an
@@ -3209,6 +3220,14 @@ export class ProtocolSaveFacet {
                 });
                 continue;
             }
+
+            // The places that name a field the platform no longer adds, read
+            // off the stored body before anything below reports or converts the
+            // row: they are listed whatever its outcome, and nothing rewrites them.
+            report.retiredFieldReferences?.push(...storedRetiredFieldReferences(
+                { id: base.id, type: singular, name: base.name, organizationId, packageId, state },
+                row.metadata, host.engine.registry,
+            ));
 
             // [ADR-0131 D6] An organization-scoped row is reported, never
             // re-saved: the protocol refuses every organization-scoped write,

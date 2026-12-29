@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 120 — three sealing children, one real plugin install, then the built CLI: each of the four ledger rewrites dry and applied under a host signer, the same signer broken, left out and installed instead of configured, and blank-single-values and blank-multi-values dry, refused and applied over a sealed object, each followed by os audit verify
+// test-budget: 180 — spawns the real producer once per single-cause fixture: three sealing children, one real plugin install, then the built CLI: each of the four ledger rewrites dry and applied under a host signer, the same signer broken, left out and installed instead of configured, and blank-single-values and blank-multi-values dry, refused and applied over a sealed object, each followed by os audit verify; slowest CI reading 139.10 s (push run 52244990015) x 1.25, rounded up; the 120 before named no CI reading
 
 /**
  * The `os migrate` commands that rewrite sealed rows, on a host whose plugin

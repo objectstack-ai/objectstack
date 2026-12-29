@@ -1281,7 +1281,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Unidad de negocio",
     pluralLabel: "Unidades de negocio",
-    description: "La estructura de su empresa (divisiones, departamentos, regiones y oficinas), usada para delimitar datos e informes.",
+    description: "La estructura de su empresa: divisiones, departamentos, regiones y oficinas. Las reglas de uso compartido pueden compartir registros con una unidad, o con una unidad y las unidades que dependen de ella: los miembros obtienen ese acceso y lo pierden cuando salen de ella. Un conjunto de permisos también puede permitir que cada persona lea todos los registros de su propia unidad (alcance de lectura 'unit').",
     fields: {
       name: {
         label: "Nombre"
@@ -4353,6 +4353,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nombre"
+      },
+      package_id: {
+        label: "ID del paquete"
       },
       operation: {
         label: "Operación",

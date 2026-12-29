@@ -31,8 +31,10 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * ## Who sees a note
  *
  * Its creator: `sharingModel: 'private'` over `owner_id`, which the security
- * plugin stamps with the creating user. Anyone else reads a note only through
- * the existing sharing and permission-set machinery. A `sys_*` object is never
+ * plugin stamps with the creating user, and whoever may read the record it
+ * names, who does not edit it (ADR-0139 D7). A note about no record stays with
+ * its creator. Its files are downloaded as a task's are. Anyone else reads a
+ * note only through the existing sharing and permission-set machinery. A `sys_*` object is never
  * given the injected ownership column, so it is declared here.
  *
  * ## When the owner leaves

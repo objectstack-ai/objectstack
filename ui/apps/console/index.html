@@ -16,6 +16,23 @@
     <link rel="manifest" href="./manifest.json" />
     <title></title>
     <!--
+      Room for every file of the first load in the browser's resource timing
+      list (objectstack#46181).
+
+      On a first visit the page tells its service worker which files it fetched
+      before the worker was in control, and reads them from that list
+      (`cacheLoadedResources` in `@object-ui/mobile`). The browser stops the list
+      at 250 entries by default, and the sign-in page's first load reached that:
+      the files after it were never cached, so an offline start failed on one of
+      them. Set HERE, ahead of everything that is fetched, because an entry that
+      found the list full does not come back when the limit is raised later.
+    -->
+    <script>
+      if (window.performance && performance.setResourceTimingBufferSize) {
+        performance.setResourceTimingBufferSize(5000);
+      }
+    </script>
+    <!--
       zod runs without its JIT (objectui#13511).
 
       zod v4 decides whether it may compile parsers by calling
@@ -1332,7 +1349,8 @@
               col({ width: '100%', maxWidth: '1024px', margin: '0 auto', gap: '16px', padding: sm ? '24px' : '16px' }, [card(false), card(true)]),
             ]);
           }
-          // `SkeletonHome`: the greeting and its line, the app tiles, two list cards.
+          // `SkeletonHome`: the greeting and its line, the app tiles (below 1024 px:
+          // from there up the home's left menu lists the apps), two list cards.
           function home() {
             var tile = function () {
               return line({ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', borderWidth: '1px', borderRadius: '14px' }, [
@@ -1355,9 +1373,11 @@
             return el({ width: '100%', padding: '28px ' + pad + ' 64px' }, [
               col({ maxWidth: '1280px', margin: '0 auto', gap: '24px' }, [
                 col({ gap: '8px' }, [k('288px', '32px', { maxWidth: '100%' }), k('192px', '12px')]),
+              ].concat(width >= 1024 ? [] : [
                 el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 768 ? 4 : 2) + ', minmax(0, 1fr))', gap: '12px' }, times(4, tile)),
+              ], [
                 el({ display: 'grid', gridTemplateColumns: 'repeat(' + (width >= 1280 ? 2 : 1) + ', minmax(0, 1fr))', gap: '12px' }, times(2, list)),
-              ]),
+              ])),
             ]);
           }
           // `SkeletonDetail`

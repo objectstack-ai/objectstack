@@ -30,6 +30,7 @@ import {
     storedMetadataBodyPredicateRefusal,
     storedMetadataBodyProjection,
     storedMetadataHashEvaluateRefusal,
+    storedMetadataRelationEvaluateRefusal,
     type StoredHashDigest,
 } from '@objectstack/metadata-protocol';
 import type { AutomationEngine } from '../engine.js';
@@ -413,6 +414,23 @@ function storedHashDigestOf(data: IDataEngine): StoredHashDigest {
 }
 
 /**
+ * The declared field map of `objectName`, from the engine's registry (the one
+ * the generic data door reads), or nothing for an object it does not know.
+ */
+function declaredFieldsOf(data: IDataEngine | undefined, objectName: string): Record<string, unknown> | undefined {
+    const engine = (data ?? {}) as {
+        getObject?: (name: string) => unknown;
+        registry?: { getObject?: (name: string) => unknown };
+    };
+    const schema = (typeof engine.getObject === 'function' ? engine.getObject(objectName) : undefined)
+        ?? (typeof engine.registry?.getObject === 'function' ? engine.registry.getObject(objectName) : undefined);
+    const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
+    return fields !== null && typeof fields === 'object' && !Array.isArray(fields)
+        ? (fields as Record<string, unknown>)
+        : undefined;
+}
+
+/**
  * [#21519] Run one `get_record` read and serve its answer the way the generic
  * data door serves the same rows.
  *
@@ -534,12 +552,19 @@ function storedMetadataQueryRefusal(
     nodeType: string,
     objectName: string,
     query: { where: Record<string, unknown>; orderBy?: ReadonlyArray<{ field: string }> },
+    data: IDataEngine | undefined,
 ): (ReturnType<typeof refuseNode> & { code: string }) | undefined {
+    const refuse = (refusal: Error) =>
+        ({ ...refuseNode(`${nodeType}: ${refusal.message}`), code: (refusal as Error & { code: string }).code });
+    // A filter of ANY object that reaches the family through a reference field
+    // evaluates the family's columns on the related read, elevated under
+    // `runAs: 'system'` like the node's own. The door's own function, fed the
+    // field maps of the engine's registry.
+    const relationRefusal = storedMetadataRelationEvaluateRefusal(objectName, query, (name) => declaredFieldsOf(data, name));
+    if (relationRefusal) return refuse(relationRefusal);
     if (!isStoredMetadataBodyObject(objectName)) return undefined;
     const filterFields = collectStoredMetadataFilterFields(objectName, query);
     const sortFields = query.orderBy?.map(({ field }) => field);
-    const refuse = (refusal: Error) =>
-        ({ ...refuseNode(`${nodeType}: ${refusal.message}`), code: (refusal as Error & { code: string }).code });
     const bodyPredicateRefusal = storedMetadataBodyPredicateRefusal(objectName, { filterFields, sortFields });
     if (bodyPredicateRefusal) return refuse(bodyPredicateRefusal);
     const hashEvaluateRefusal = storedMetadataHashEvaluateRefusal(objectName, { filterFields, sortFields });
@@ -725,7 +750,7 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 // before the engine is asked, with the data door's own code,
                 // under either run identity. It reads the resolved filter and
                 // the order, in the slots both engine reads below hand them in.
-                const familyRefusal = storedMetadataQueryRefusal('get_record', objectName, { where: filter, ...order });
+                const familyRefusal = storedMetadataQueryRefusal('get_record', objectName, { where: filter, ...order }, getData());
                 if (familyRefusal) return familyRefusal;
 
                 const data = getData();
@@ -1008,6 +1033,11 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 );
                 if ('error' in filterResult) return refuseNode(filterResult.error);
                 const filter = filterResult.filter;
+                // Which rows a write matches answers its filter as a read does:
+                // a condition that evaluates a family column through a
+                // reference field is refused before the engine is asked.
+                const relationRefusal = storedMetadataQueryRefusal('update_record', objectName, { where: filter }, getData());
+                if (relationRefusal) return relationRefusal;
                 // `fields` is the single canonical write-map key — no alias (the wrong key
                 // `fieldValues` is corrected at the authoring source + rejected by graph-lint).
                 // #19938 / #11182 ruling D — a CEL value envelope in `fields.*` is
@@ -1127,6 +1157,9 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 );
                 if ('error' in filterResult) return refuseNode(filterResult.error);
                 const filter = filterResult.filter;
+                // As on `update_record`: the rows a delete matches answer its filter.
+                const relationRefusal = storedMetadataQueryRefusal('delete_record', objectName, { where: filter }, getData());
+                if (relationRefusal) return relationRefusal;
 
                 const data = getData();
                 if (!data) return { success: true, metrics: { acted: 0 } };

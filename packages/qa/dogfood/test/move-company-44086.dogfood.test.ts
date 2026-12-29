@@ -7,10 +7,11 @@
 // ## The scene
 //
 //   Group (company, top)
-//   ├─ East (company) └─ East sales (department): Zhang, and Li who may transfer
+//   ├─ East (company) └─ East sales (department): Zhang, Li who may transfer, and Wang
 //   └─ South (company)
 //
-// An account with contacts; a quote under it, and lines under the quote.
+// An account with contacts; a quote under it, and lines under the quote. An
+// account's ERP number and a quote's number are unique inside a company (#44085).
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -38,9 +39,9 @@ const object = (id: string, label: string, fields: Record<string, unknown>) => O
 const master = (reference: string) => Field.masterDetail(reference, { label: 'Of', required: true });
 
 const objects = [
-  object(ACCOUNT, 'Account', {}),
+  object(ACCOUNT, 'Account', { erp_number: Field.text({ label: 'ERP number', unique: 'company' }) }),
   object(CONTACT, 'Contact', { account: master(ACCOUNT) }),
-  object(QUOTE, 'Quote', { account: master(ACCOUNT) }),
+  object(QUOTE, 'Quote', { account: master(ACCOUNT), number: Field.text({ label: 'Number', unique: 'company' }) }),
   object(LINE, 'Quote line', { quote: master(QUOTE) }),
 ];
 
@@ -56,7 +57,7 @@ const app = defineStack({
   objects,
 });
 
-const set = (name: string, more: Record<string, boolean>) => PermissionSetSchema.parse({
+const set = (name: string, more: Record<string, boolean | string>) => PermissionSetSchema.parse({
   name,
   label: name,
   objects: Object.fromEntries(objects.map((o) => [
@@ -64,9 +65,11 @@ const set = (name: string, more: Record<string, boolean>) => PermissionSetSchema
   ])),
 });
 const baseline = set('mvc_baseline', {});
-const mover = set('mvc_mover', { allowTransfer: true });
+// These two reach both companies. Who does not: `name-only-reached-company-46272.dogfood.test.ts`.
+const everywhere = set('mvc_everywhere', { writeScope: 'org' });
+const mover = set('mvc_mover', { writeScope: 'org', allowTransfer: true });
 
-const PEOPLE = ['zhang', 'li'] as const;
+const PEOPLE = ['zhang', 'li', 'wang'] as const;
 type Person = (typeof PEOPLE)[number];
 
 describe('[#44086] a person chooses the company of a record', () => {
@@ -93,7 +96,7 @@ describe('[#44086] a person chooses the company of a record', () => {
   const accountWithDetails = async () => {
     const account = await create('zhang', ACCOUNT);
     const contact = await create('zhang', CONTACT, { account });
-    const elsewhere = await create('zhang', CONTACT, { account, [COLUMN]: 'mvc_south' });
+    const elsewhere = await create('wang', CONTACT, { account, [COLUMN]: 'mvc_south' });
     const quote = await create('zhang', QUOTE, { account });
     const line = await create('zhang', LINE, { quote });
     return { account, contact, elsewhere, quote, line };
@@ -101,8 +104,9 @@ describe('[#44086] a person chooses the company of a record', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, mover],
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, everywhere, mover],
         fallbackPermissionSet: baseline.name,
       }),
       extraPlugins: [new AuditPlugin()],
@@ -118,6 +122,7 @@ describe('[#44086] a person chooses the company of a record', () => {
       expect(userId[who]).not.toBe('');
     }
     await ql.insert('sys_user_permission_set', { user_id: userId.li, permission_set: mover.name }, SYS);
+    await ql.insert('sys_user_permission_set', { user_id: userId.wang, permission_set: everywhere.name }, SYS);
 
     const early = await create('zhang', ACCOUNT);
     withoutCompanies.created = await companyOf(ACCOUNT, early);
@@ -154,23 +159,23 @@ describe('[#44086] a person chooses the company of a record', () => {
   });
 
   it('a new record: the form starts from the company the insert would give, and the choice is stored', async () => {
-    const offered = await call('zhang', `${ACCOUNT}/move-company/default`, { record: {} });
+    const offered = await call('wang', `${ACCOUNT}/move-company/default`, { record: {} });
     expect(offered).toEqual({
       companyId: 'mvc_east',
       companies: [{ id: 'mvc_east', name: 'East' }, { id: 'mvc_south', name: 'South' }],
     });
-    expect(await companyOf(ACCOUNT, await create('zhang', ACCOUNT))).toBe(offered.companyId);
+    expect(await companyOf(ACCOUNT, await create('wang', ACCOUNT))).toBe(offered.companyId);
 
-    const southern = await create('zhang', ACCOUNT, { [COLUMN]: 'mvc_south' });
+    const southern = await create('wang', ACCOUNT, { [COLUMN]: 'mvc_south' });
     expect(await companyOf(ACCOUNT, southern)).toBe('mvc_south');
     // A detail starts from its master's company.
-    const contact = await call('zhang', `${CONTACT}/move-company/default`, { record: { account: southern } });
+    const contact = await call('wang', `${CONTACT}/move-company/default`, { record: { account: southern } });
     expect(contact.companyId).toBe('mvc_south');
   });
 
   it('without the transfer grant the record stays, however the move is asked for', async () => {
     const account = await create('zhang', ACCOUNT);
-    const report = await call('zhang', `${ACCOUNT}/move-company`, { ids: [account], companyId: 'mvc_south' });
+    const report = await call('wang', `${ACCOUNT}/move-company`, { ids: [account], companyId: 'mvc_south' });
     expect(report).toMatchObject({ updated: 0, failed: 1, failures: [{ id: account, code: 'PERMISSION_DENIED' }] });
     expect(await companyOf(ACCOUNT, account)).toBe('mvc_east');
   });
@@ -219,6 +224,30 @@ describe('[#44086] a person chooses the company of a record', () => {
     expect(report).toMatchObject({ updated: 2, failed: 1, failures: [{ id: 'mvc_no_such_record' }] });
     expect(await companyOf(ACCOUNT, one)).toBe('mvc_south');
     expect(await companyOf(ACCOUNT, two)).toBe('mvc_south');
+  });
+
+  it('[#44085] a record whose number the other company has is refused, it alone, and the preview named it', async () => {
+    await create('wang', ACCOUNT, { erp_number: 'E-1', [COLUMN]: 'mvc_south' });
+    const other = await create('wang', ACCOUNT, { [COLUMN]: 'mvc_south' });
+    await create('zhang', QUOTE, { account: other, number: 'Q-1' });
+    // Both companies may have it.
+    const same = await create('zhang', ACCOUNT, { erp_number: 'E-1' });
+    const free = await create('zhang', ACCOUNT, { erp_number: 'E-2' });
+    const [taken, open] = [await create('zhang', QUOTE, { account: free, number: 'Q-1' }), await create('zhang', QUOTE, { account: free, number: 'Q-2' })];
+
+    const ask = { ids: [same, free], companyId: 'mvc_south' };
+    const preview = await call('li', `${ACCOUNT}/move-company/preview`, ask);
+    expect(preview.duplicates).toEqual([same]);
+    expect(preview.details).toEqual([expect.objectContaining({ object: QUOTE, duplicates: [{ object: QUOTE, id: taken }], notCompared: 0 })]);
+    // Wang may not move records, so is not told which numbers South uses.
+    expect(await call('wang', `${ACCOUNT}/move-company/preview`, ask)).not.toHaveProperty('duplicates');
+
+    const report = await call('li', `${ACCOUNT}/move-company`, { ...ask, details: [QUOTE] });
+    expect(report).toMatchObject({ updated: 1, failed: 1, moved: [{ id: free }], failures: [{ id: same, code: 'UNIQUE_VIOLATION' }] });
+    expect(report.details[0]).toMatchObject({ object: QUOTE, updated: 1, failed: 1, failures: [{ id: taken, code: 'UNIQUE_VIOLATION' }] });
+    expect(report.failures[0].message).not.toMatch(/South|erp_number|mvc_/);
+    expect(await Promise.all([companyOf(ACCOUNT, same), companyOf(ACCOUNT, free), companyOf(QUOTE, taken), companyOf(QUOTE, open)]))
+      .toEqual(['mvc_east', 'mvc_south', 'mvc_east', 'mvc_south']);
   });
 
   it('the top unit, a department and an unknown unit are refused before anything is written', async () => {

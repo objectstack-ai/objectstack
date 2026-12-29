@@ -159,6 +159,14 @@ export interface DeclaredRuleReconcilePort {
   recipientsOnRow(rule: SharingRuleRow, row: Record<string, unknown>): string[];
   /** Any other kind's recipients, expanded inside the projection's organization. */
   expandRecipient(rule: SharingRuleRow): Promise<string[]>;
+  /**
+   * [ADR-0117 D6] A rule that shares only within the record's company: the
+   * columns of a matched row its people depend on, and those people, read inside
+   * the projection's organization and answered per row. Read and kept as
+   * {@link expandRecipient}'s answer is, which is then not asked. Absent: the
+   * rule's people are the same on every row.
+   */
+  byCompany?: RecipientsByRow;
   /** Create or update one grant (an upsert on record, recipient and rule). */
   grant(rule: SharingRuleRow, recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
   /**
@@ -185,6 +193,12 @@ export interface DeclaredRuleReconcilePort {
    * hundred rows spans many pages ({@link keysetPageSize}).
    */
   pageSize?: number;
+}
+
+/** Whom each matched row is shared with, where that depends on `fields` of the row and on people who are read. */
+export interface RecipientsByRow {
+  readonly fields: readonly string[];
+  read(rule: SharingRuleRow): Promise<(row: Record<string, unknown>) => ReadonlySet<string>>;
 }
 
 /** The pass was asked to stop (the kernel is shutting down) before it finished. */
@@ -681,11 +695,19 @@ export function isConfirmedCriteriaRefusal(
   const declared = (schema as { fields?: unknown } | null | undefined)?.fields;
   // An empty field map confirms nothing, exactly as an absent one.
   if (!declared || typeof declared !== 'object' || Object.keys(declared).length === 0) return false;
-  if (criteriaRefusedBySpec(criteria, declared as Record<string, unknown>)) return true;
-  for (const name of [...filterFieldNames(criteria), ...fields]) {
-    if (!ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name)) return true;
-  }
-  return false;
+  return criteriaRefusedBySpec(criteria, declared as Record<string, unknown>) || namesUndeclaredField(schema, criteria, fields);
+}
+
+/**
+ * Do the criteria, or `fields`, name a field that `schema` does not register? A read
+ * by them can reach the database and be refused there, which ends a transaction on
+ * PostgreSQL, so inside one it wants a savepoint.
+ */
+export function namesUndeclaredField(schema: unknown, criteria: unknown, fields: readonly string[]): boolean {
+  const declared = (schema as { fields?: unknown } | null | undefined)?.fields ?? {};
+  return [...filterFieldNames(criteria), ...fields].some(
+    (name) => !ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name),
+  );
 }
 
 function organizationOf(row: Record<string, unknown>, column: string): string | undefined {
@@ -742,7 +764,10 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   // `let`: a confirmed criteria refusal makes the rule owed nothing mid-pass.
   let grantsOwed = first.active && !port.isInert(first);
   const fieldRule = first.recipient_type === 'field';
-  const recordFields = fieldRule ? ['id', tenantColumn, first.recipient_id] : ['id', tenantColumn];
+  const { byCompany } = port;
+  /** The columns of a matched row that say who it is shared with. */
+  const recipientFields = fieldRule ? [first.recipient_id] : byCompany?.fields ?? [];
+  const recordFields = ['id', tenantColumn, ...recipientFields];
   const criteria = (first.criteria ?? {}) as Record<string, unknown>;
   // One organization served: every read is scoped to it.
   const only = byOrganization.size === 1 ? [...byOrganization.keys()][0] : undefined;
@@ -752,7 +777,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   const served = (organization: string | undefined): organization is string =>
     organization !== undefined && byOrganization.has(organization) && !failed.has(organization);
 
-  const expansions = new Map<string, ReadonlySet<string>>();
+  const expansions = new Map<string, (row: Record<string, unknown>) => ReadonlySet<string>>();
   /** Whom `row` is shared with in `organization`; `null` once the expansion failed there. */
   async function recipientsFor(organization: string, row: Record<string, unknown>): Promise<ReadonlySet<string> | null> {
     const projection = byOrganization.get(organization)!;
@@ -760,7 +785,12 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     let expanded = expansions.get(organization);
     if (!expanded) {
       try {
-        expanded = new Set(await port.expandRecipient(projection));
+        if (byCompany) {
+          expanded = await byCompany.read(projection);
+        } else {
+          const everyone = new Set(await port.expandRecipient(projection));
+          expanded = () => everyone;
+        }
       } catch (err) {
         failed.set(organization, err);
         return null;
@@ -768,7 +798,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
       if (expansions.size >= EXPANSION_CACHE_LIMIT) expansions.clear();
       expansions.set(organization, expanded);
     }
-    return expanded;
+    return expanded(row);
   }
 
   /** The rows `read` answers; a failure is marked as a failed read of `object`. */
@@ -967,14 +997,14 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
 
   /** What a row says about the rule, for comparing a page read with a fresh one. */
   const signature = (row: Record<string, unknown>): string =>
-    `${String(row[tenantColumn!] ?? '')}::${fieldRule ? JSON.stringify(row[first.recipient_id] ?? null) : ''}`;
+    `${String(row[tenantColumn!] ?? '')}::${recipientFields.map((field) => JSON.stringify(row[field] ?? null)).join()}`;
 
   /** Recipients of one page's records, distinct within the page. */
   function recipientsOnPage(page: Iterable<Owed>): number {
     const users = new Set<string>();
     const wide = new Map<string, number>();
     for (const { organization, recipients } of page) {
-      if (fieldRule) for (const user of recipients) users.add(`${organization}::${user}`);
+      if (recipientFields.length > 0) for (const user of recipients) users.add(`${organization}::${user}`);
       else wide.set(organization, recipients.size);
     }
     return users.size + [...wide.values()].reduce((sum, size) => sum + size, 0);

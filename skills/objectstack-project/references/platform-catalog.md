@@ -101,8 +101,8 @@ second column without the domain is an `os lint` warning.
 
 ## Capability switches: `requires` on the stack
 
-Each token mounts a service plugin; a token marked "every boot" is mounted
-whether or not the stack lists it. Declare what the app uses
+A token mounts a service plugin: "every boot" listed or not, "never" not at
+all. Declare what the app uses
 (objectstack-platform teaches the switch).
 
 | Token | Mounts | Edition | Boot |
@@ -137,7 +137,7 @@ whether or not the stack lists it. Declare what the app uses
 | `record-context` | get_record_context over MCP | open | on `requires` |
 | `knowledge` | knowledge search and its vector store | open | on `requires`, or a shipped `knowledgeSources` item |
 | `print` | record print to PDF | open | every boot |
-| `hierarchy-security` | hierarchy-relative permission scopes | enterprise | on `requires` |
+| `hierarchy-security` | `sharing` applies `unit`, `unit_and_below`, `own_and_reports` | open | never |
 | `ai-seat` | the AI-seat tier | cloud | on `requires` |
 | `governance` | the governance tier | cloud | on `requires` |
 | `audit-compliance` | the audit-compliance tier | cloud | on `requires` |

@@ -93,8 +93,9 @@ import { measureResultType } from './measure-result-type.js';
 // `ensureCube`, ahead of both strategies, as the dataset door refuses it at
 // compile.
 import { assertCubeMeasureFieldTypesAccepted, type MeasureColumn } from './cube-measure-field-type-door.js';
-import { AMOUNT_AGGREGATES, assertRecordCurrencyAggregatesGrouped } from './cube-record-currency-door.js';
-import { assertRecordUnitAggregatesGrouped } from './cube-record-unit-door.js';
+import { AMOUNT_AGGREGATES, assertRecordCurrencyAggregatesGrouped, ungroupedRecordCurrency } from './cube-record-currency-door.js';
+import { assertRecordUnitAggregatesGrouped, ungroupedRecordUnit } from './cube-record-unit-door.js';
+import type { NotAddedReasonOf } from './totals-not-added.js';
 import type { AnalyticsStrategy, AnalyticsDriverCapabilities, StrategyContext, DatasetScopedStrategyContext, DatasetScope, DurationMeasureSpec, FixedReadLeafClassAnswer, ReadScopeFilterJudge } from './strategies/types.js';
 import { fixedReadLeafRefusalSinkOf } from './read-scope-sql.js';
 import { NativeSQLStrategy } from './strategies/native-sql-strategy.js';
@@ -116,7 +117,7 @@ import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js'
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
-import { drillWindowBounds } from './drill-window.js';
+import { balanceDrillBounds, drillWindowBounds } from './drill-window.js';
 import {
   DatasetExecutor,
   declaredDefaultGranularity,
@@ -128,6 +129,7 @@ import {
 } from './dataset-executor.js';
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
+import { nestRelationshipPaths } from './strategies/cross-object-where.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
@@ -146,6 +148,8 @@ import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.j
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
+import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { assertReverseSignApplied } from './reverse-sign-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
 // the strategies' member-level refusals use — `INVALID_FIELD` / 400, naming the
@@ -3153,9 +3157,15 @@ export class AnalyticsService implements IAnalyticsService {
     datasetScope: DatasetScope | undefined,
   ): void {
     if (!cube) return;
-    const refusal = storedMetadataBodyAnalyticsRefusal(
-      namedQueryFields(query, cube, datasetScope, this.hopReference),
-    );
+    // The members, and the columns a nested-relation condition names on the
+    // object it reaches ({@link writtenFilterFields}): the engine evaluates
+    // those on the related object, so the family's columns are refused there
+    // as in a member of the table's own.
+    const provider = this.objectDeclarationProvider;
+    const refusal = storedMetadataBodyAnalyticsRefusal([
+      ...namedQueryFields(query, cube, datasetScope, this.hopReference),
+      ...(provider ? writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider)) : []),
+    ]);
     if (refusal) throw refusal;
   }
 
@@ -3381,9 +3391,10 @@ export class AnalyticsService implements IAnalyticsService {
    */
   private async queryIn(
     scope: CubeScope,
-    queryInput: AnalyticsQuery,
+    askedQuery: AnalyticsQuery,
     context?: ExecutionContext,
   ): Promise<AnalyticsResult> {
+    const queryInput = inContextZone(askedQuery, context);
     // A query that names no cube — `cube` absent or the empty string — is
     // refused before any other gate, as the typed `VALIDATION_FAILED` / 400
     // the HTTP doors answer for the same body; a plain Error here read as a
@@ -3434,6 +3445,8 @@ export class AnalyticsService implements IAnalyticsService {
     // names no declared member — in every tier, before a strategy compiles it.
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
+    assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
@@ -4198,7 +4211,7 @@ export class AnalyticsService implements IAnalyticsService {
           },
         } as IAnalyticsService;
         const previewResult = await new DatasetExecutor(
-          previewService, undefined, this.zeroDecimals(dataset, selection, context),
+          previewService, undefined, this.zeroDecimals(dataset, selection, context), this.notAddedReason,
         ).execute(previewed, bound.selection, context);
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
@@ -4300,15 +4313,17 @@ export class AnalyticsService implements IAnalyticsService {
     let result: AnalyticsResult;
     // [#45463] Told by the executor which records each row's comparison counted.
     const comparison: ComparisonReadRequest = {};
+    // [#46444] …and the bounds each balance number was read under.
+    const balances: BalanceReadRequest = {};
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
-      const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
-      result = options?.groupCount || selection.compareTo
-        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison })
-        : await executor.execute(bound.compiled, bound.selection, context);
+      const executor = new DatasetExecutor(
+        scoped, orderLabels, this.zeroDecimals(dataset, selection, context), this.notAddedReason,
+      );
+      result = await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison, balances });
     } catch (err) {
       // The producer answered the classification question — the route's
       // envelope reader serves it (4xx as itself; a declared 5xx relayed with
@@ -4493,6 +4508,24 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    // [#46444] A balance read everything up to one end of the period, so the
+    // row's ranges above do not state its records; these do, per column.
+    // A balance with no such range gets no `drillScopes` entry below either,
+    // so a host offers no click on it.
+    const undrillable = new Set<string>();
+    if (balances.reads && result.rows.length) {
+      const ranges: Record<string, Record<string, { field: string; lt?: string }>> = {};
+      for (const [column, read] of Object.entries(balances.reads)) {
+        const field = dataset.dimensions.find((d) => d.name === read.dimension)?.field;
+        const instant = field ? instantOf(field) : undefined;
+        const bounds = balanceDrillBounds(read, rangeTz, instant === undefined ? undefined : instant ? 'datetime' : 'date');
+        if (!field || !bounds) { undrillable.add(column); continue; }
+        const { dated, lt } = bounds;
+        ranges[column] = lt !== undefined ? { [read.dimension]: { field, lt } } : dated ? { [read.dimension]: { field } } : {};
+      }
+      result.balanceDrillRanges = result.rows.map(() => ranges);
+    }
+
     // [#30526] The MEASURE drill scope: what each number counted beyond the
     // bucket and the widget filter (the dataset's and the measure's own
     // filters, and the aggregated column holding a value), which the host
@@ -4502,10 +4535,14 @@ export class AnalyticsService implements IAnalyticsService {
     if (result.rows.length) {
       const scoped = resolved.compiled;
       result.drillScopes = measureDrillScopes({
-        measures: selection.measures ?? [],
+        measures: (selection.measures ?? []).filter((m) => !undrillable.has(m)),
         filter: scoped.filter,
         measureFilterOf: (m) => scopedMeasureFilter(scoped, m, scoped.cube.name),
         sourceOf: (m) => datasetMeasureSource(scoped, m),
+        nestPaths: (leg) => nestRelationshipPaths(
+          leg, scoped.cube, dataset.object, this.hopReference,
+          (object, field) => this.sourceFieldMeta?.(object, field)?.multiple === true,
+        ),
       });
     }
 
@@ -4947,7 +4984,8 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /** The body of {@link generateSql}; the public method judges a withheld field's refusal sentence. */
-  private async generateSqlIn(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+  private async generateSqlIn(askedQuery: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+    const queryInput = inContextZone(askedQuery, context);
     // Same refusal as `queryIn`: no cube named, no statement compiled.
     if (!queryInput.cube) {
       throw cubeNameRequiredError(queryInput.cube);
@@ -4983,6 +5021,8 @@ export class AnalyticsService implements IAnalyticsService {
     const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
+    assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);
@@ -5271,22 +5311,44 @@ export class AnalyticsService implements IAnalyticsService {
    * whose `sql` is not a bare object name.
    */
   private assertRecordCurrencyGrouped(query: AnalyticsQuery, cube: Cube): void {
+    const reads = this.recordModeReads(cube);
+    if (reads) assertRecordCurrencyAggregatesGrouped(query, cube.name, reads.measureOf, reads.dimensionColumnOf, reads.currencyOf);
+  }
+
+  /**
+   * What the record-currency and record-unit doors ask about `cube`, or
+   * `undefined` where both stand down: no `sourceFieldMeta`, or a cube whose
+   * `sql` is not a bare object name.
+   */
+  private recordModeReads(cube: Cube) {
     const fieldMeta = this.sourceFieldMeta;
-    if (!fieldMeta) return;
+    if (!fieldMeta) return undefined;
     const object = typeof cube.sql === 'string' ? cube.sql.trim() : '';
-    if (!object || !BARE_IDENTIFIER.test(object)) return;
-    assertRecordCurrencyAggregatesGrouped(
-      query,
-      cube.name,
-      (member) => declaredMeasureColumn(cube, member, object, this.hopReference),
-      (member) => this.groupedColumnOf(cube, object, member),
-      (o, field) => {
+    if (!object || !BARE_IDENTIFIER.test(object)) return undefined;
+    return {
+      measureOf: (member: string) => declaredMeasureColumn(cube, member, object, this.hopReference),
+      dimensionColumnOf: (member: string) => this.groupedColumnOf(cube, object, member),
+      currencyOf: (o: string, field: string) => {
         const meta = fieldMeta(o, field);
         if (meta?.currencyField === undefined) return undefined;
         return { codeField: meta.currencyField, homeField: meta.homeAmountField };
       },
-    );
+      unitFieldOf: (o: string, field: string) => fieldMeta(o, field)?.unitField,
+    };
   }
+
+  /**
+   * [#46447] Why a total grouped by `dimensions` has no number for `measure`:
+   * the judgment of the two doors, asked before the total's query is built.
+   */
+  private readonly notAddedReason: NotAddedReasonOf = (cube, measure, dimensions) => {
+    const reads = this.recordModeReads(cube);
+    if (!reads) return undefined;
+    const query = { measures: [measure], dimensions };
+    if (ungroupedRecordCurrency(query, reads.measureOf, reads.dimensionColumnOf, reads.currencyOf)) return 'currency';
+    if (ungroupedRecordUnit(query, reads.measureOf, reads.dimensionColumnOf, reads.unitFieldOf)) return 'unit';
+    return undefined;
+  };
 
   /**
    * The column a `dimensions` entry groups by, for the record-currency and
@@ -5317,17 +5379,8 @@ export class AnalyticsService implements IAnalyticsService {
    * {@link AnalyticsServiceConfig.sourceFieldMeta}'s `unitField`.
    */
   private assertRecordUnitGrouped(query: AnalyticsQuery, cube: Cube): void {
-    const fieldMeta = this.sourceFieldMeta;
-    if (!fieldMeta) return;
-    const object = typeof cube.sql === 'string' ? cube.sql.trim() : '';
-    if (!object || !BARE_IDENTIFIER.test(object)) return;
-    assertRecordUnitAggregatesGrouped(
-      query,
-      cube.name,
-      (member) => declaredMeasureColumn(cube, member, object, this.hopReference),
-      (member) => this.groupedColumnOf(cube, object, member),
-      (o, field) => fieldMeta(o, field)?.unitField,
-    );
+    const reads = this.recordModeReads(cube);
+    if (reads) assertRecordUnitAggregatesGrouped(query, cube.name, reads.measureOf, reads.dimensionColumnOf, reads.unitFieldOf);
   }
 
   /**
@@ -6429,6 +6482,19 @@ function mintableMeasureKey(member: string, cubeName: string): string {
       `only dot a measure may carry is the '${cubeName}.' qualifier.`,
     { member, param: 'measures', cube: cubeName },
   );
+}
+
+/**
+ * [#46609] `query` in the zone it names, else its caller's: the default
+ * `DatasetExecutor` gives a dataset's selection. Filled in once, before a
+ * strategy sees the query, because the strategies read `query.timezone` for
+ * the bucket labels, the preset windows and the printed statement, and the
+ * filter's days are already the context's. With neither, the zone stays
+ * absent and every reader is on UTC.
+ */
+function inContextZone(query: AnalyticsQuery, context: ExecutionContext | undefined): AnalyticsQuery {
+  const timezone = query.timezone || context?.timezone;
+  return timezone && timezone !== query.timezone ? { ...query, timezone } : query;
 }
 
 /**

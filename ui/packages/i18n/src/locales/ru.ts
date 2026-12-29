@@ -188,6 +188,7 @@ const ru = {
     serverFault: 'Действие не завершено из-за ошибки на сервере. Повторите попытку. Если ошибка повторяется, обратитесь к администратору.',
     recordStillLoading: 'Эта запись ещё загружается. Повторите попытку через мгновение.',
     notRunInPreview: 'Действия выполняются только на реальной странице, а не в этом предпросмотре.',
+    notRunInDesignMode: 'В режиме дизайна это действие не выполняется.',
     serviceUnavailable: 'Для этого действия нужна служба, которая недоступна в этой системе. Обратитесь к администратору.',
     printInBrowser: 'Печать в файл здесь не настроена, поэтому открыта эта страница: распечатайте её из браузера.',
     selectExactlyOneRow: 'Это действие выполняется для одной записи — выберите ровно одну строку.',
@@ -1831,6 +1832,14 @@ const ru = {
     cancelAttachmentUpload: "Отменить загрузку {{name}}",
     removeFailedUpload: "Убрать",
     attachmentTooLarge: "Размер файла превышает допустимый предел.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Версия {{version}}",
+    attachmentVersionOpen: "{{name}}, версия {{version}}: показать историю версий",
+    uploadAttachmentVersion: "Загрузить новую версию",
+    attachmentVersionHistory: "История версий",
+    attachmentVersionNow: "{{name}}: теперь версия {{version}}",
+    attachmentNewVersionOf: "Новая версия файла {{name}}",
+    attachmentVersionChanged: "Это вложение только что обновили",
     discussion: "Обсуждение",
     showDiscussion: "Показать обсуждение ({{count}})",
     hideDiscussion: "Скрыть обсуждение",
@@ -2082,6 +2091,9 @@ const ru = {
     leaveConfirm: 'Уйти без сохранения? Несохранённые изменения будут потеряны.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Не суммируется: разные единицы измерения",
+    notAddedCurrency: "Не суммируется: разные валюты",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3233,6 +3245,22 @@ const ru = {
       detailNone_many: 'Без компании: {{count}}. Останутся без изменений.',
       detailNone_other: 'Без компании: {{count}}. Останутся без изменений.',
       detailsStay: 'То, что вы не отметите, останется в своей компании. Перенести можно и позже.',
+      duplicates: 'Нельзя перенести: {{count}}. В компании «{{company}}» уже есть запись с таким же номером или кодом.',
+      duplicates_one: 'Нельзя перенести: {{count}}. В компании «{{company}}» уже есть запись с таким же номером или кодом.',
+      duplicates_few: 'Нельзя перенести: {{count}}. В компании «{{company}}» уже есть запись с таким же номером или кодом.',
+      duplicates_many: 'Нельзя перенести: {{count}}. В компании «{{company}}» уже есть запись с таким же номером или кодом.',
+      duplicates_other: 'Нельзя перенести: {{count}}. В компании «{{company}}» уже есть запись с таким же номером или кодом.',
+      duplicatesUnread: 'Не удалось сравнить номера с номерами компании «{{company}}». Записи всё равно можно перенести.',
+      detailDuplicates: 'Нельзя перенести вместе: {{count}}. В компании «{{company}}» уже есть такой же номер или код.',
+      detailDuplicates_one: 'Нельзя перенести вместе: {{count}}. В компании «{{company}}» уже есть такой же номер или код.',
+      detailDuplicates_few: 'Нельзя перенести вместе: {{count}}. В компании «{{company}}» уже есть такой же номер или код.',
+      detailDuplicates_many: 'Нельзя перенести вместе: {{count}}. В компании «{{company}}» уже есть такой же номер или код.',
+      detailDuplicates_other: 'Нельзя перенести вместе: {{count}}. В компании «{{company}}» уже есть такой же номер или код.',
+      detailUnchecked: 'Не проверено заранее: {{count}}. Проверка пройдёт при переносе.',
+      detailUnchecked_one: 'Не проверено заранее: {{count}}. Проверка пройдёт при переносе.',
+      detailUnchecked_few: 'Не проверено заранее: {{count}}. Проверка пройдёт при переносе.',
+      detailUnchecked_many: 'Не проверено заранее: {{count}}. Проверка пройдёт при переносе.',
+      detailUnchecked_other: 'Не проверено заранее: {{count}}. Проверка пройдёт при переносе.',
       refused: 'Не удалось перенести записи: {{message}}',
       changed: 'Перенесено в компанию «{{company}}».',
       submit: 'Перенести',
@@ -4261,6 +4289,7 @@ const ru = {
     },
     saveFailed: 'Некоторые изменения не сохранены: {{reason}}',
     editorOpen: 'Сохраните или отмените изменения дашборда или отчёта, прежде чем входить в режим дизайна.',
+    nothingChangedHere: 'В режиме дизайна здесь ничего нельзя изменить.',
     menu: {
       title: 'Меню',
       addItem: 'Добавить пункт меню',
@@ -4490,6 +4519,8 @@ const ru = {
       allApps: 'Все приложения',
       empty: 'Для вас ещё не настроено ни одного приложения',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Настроить главную',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'С чего вы хотите начать?',
@@ -4741,6 +4772,7 @@ const ru = {
       productHome: "Главная {{product}}",
       addApp: 'Добавить приложение',
       areasOf: 'Области: {{app}}',
+      lastPage: 'В прошлый раз: «{{page}}»',
     },
     activityFeed: {
       title: "Последние действия",
@@ -5038,6 +5070,13 @@ const ru = {
       noSingleDateDimension: "Период этого отчёта не указывает измерение, а набор данных «{{dataset}}» объявляет измерений даты: {{total}} ({{found}}), тогда как нужно ровно одно. Укажите измерение даты в dateRange.dimension отчёта.",
       dimensionWithoutField: "Набор данных «{{dataset}}» не указывает поле для измерения даты «{{dimension}}», поэтому отчёт нельзя ограничить этим периодом.",
     },
+    userFilters: {
+      label: "Фильтры отчёта",
+      covers: "Включает всё, что находится ниже. Учитываются только записи, которые вы можете открыть.",
+      coversChosen: "При выборе учитываются только выбранные записи, без того, что находится ниже.",
+      tooLarge: "Ваш выбор в поле «{{label}}» вместе со всем, что ниже, охватывает больше {{limit}} записей. Выберите уровень ниже, чтобы увидеть числа.",
+      belowUnreadable: "Не удалось прочитать то, что находится ниже вашего выбора в поле «{{label}}», поэтому числа не показаны ({{reason}}).",
+    },
     aggregate: {
       count: "Количество",
       countDistinct: "Уникальные",
@@ -5110,6 +5149,14 @@ const ru = {
         targetLine: "Целевая линия",
         targetLabel: "Цель",
         secondLayerTableOnly: "Эта диаграмма показывает первую группировку; вторая — в вычисленных значениях.",
+      },
+      readerFilters: {
+        label: "Фильтры для читателя",
+        add: "Добавить фильтр",
+        remove: "Убрать этот фильтр",
+        hint: "По чему можно фильтровать этот отчёт при чтении. Показаны только группировки, которые указывают на записи. Если у записей есть поле дерева, выбор включает всё, что ниже. Выбранное не сохраняется.",
+        none: "В этом источнике данных нет группировок, которые указывают на записи, поэтому фильтровать не по чему.",
+        cleared: "Фильтры для читателя убраны, потому что относились к прежнему источнику данных.",
       },
       missing: {
         source: "Выберите источник данных",

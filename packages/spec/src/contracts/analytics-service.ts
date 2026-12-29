@@ -202,6 +202,17 @@ export interface AnalyticsResult {
         /** The dimension subset this marginal was grouped by ([] = grand total). */
         dimensions: string[];
         rows: Record<string, unknown>[];
+        /**
+         * The selected measures this total has no number for, and why: their
+         * cells are `null` in every row of the entry, the comparison included.
+         * `unit`: a quantity whose unit is each record's own (`unitMode:
+         * 'record'`), in a total that does not group by the unit. `currency`:
+         * the same for an amount (`currencyMode: 'record'`). A derived measure
+         * over such a measure is named too. It follows from the declaration, not
+         * from the records, so it stands even when they all hold one unit.
+         * Absent when every measure has its number.
+         */
+        notAdded?: Record<string, 'unit' | 'currency'>;
     }>;
     /**
      * The base object of the dataset the answer was computed from: the
@@ -220,10 +231,10 @@ export interface AnalyticsResult {
     object?: string;
 
     // ── Drill-through sidecars (ADR-0021 D2) ────────────────────────────────
-    // Six keys a `queryDataset` answer carries so a host can drill a clicked
+    // Seven keys a `queryDataset` answer carries so a host can drill a clicked
     // number back to the records behind it: four for the bucket,
-    // `compareDrillRanges` for the bucket's comparison, and `drillScopes` for
-    // the measure. Each is set only on a drillable
+    // `compareDrillRanges` for the bucket's comparison, `balanceDrillRanges`
+    // for a balance measure, and `drillScopes` for the measure. Each is set only on a drillable
     // answer, by the conditions stated per member; none is set on a `query`
     // (cube) answer, on an answer with no rows, or on a draft-preview answer
     // computed over pending seed rows (`previewDrafts`).
@@ -327,6 +338,35 @@ export interface AnalyticsResult {
      */
     compareDrillRanges?: Array<Record<string, { field: string; gte: string; lt: string }>>;
     /**
+     * [#46444] The ranges behind the numbers of BALANCE measures
+     * (`DatasetMeasure.balance`), aligned to `rows` by index: measure column
+     * (a `<measure>__compare` column included) → date dimension name → the
+     * records that number read. A balance reads everything up to one end of
+     * the period, so {@link drillRanges}, one range per row for every measure,
+     * cannot state it.
+     *
+     * A range has no lower bound. `lt` is the exclusive upper bound, spelled as
+     * in `drillRanges`; without it every record that has a date is meant (a
+     * period with a start and no end).
+     *
+     * A drill on a balance number lists the equality dimensions AND these
+     * ranges AND the measure's `drillScopes` entry AND the request's
+     * `runtimeFilter` LESS its bounds on `field` (at the top level and under
+     * `$and`): those are the period, which these ranges replace. They likewise
+     * take the place of the row's `drillRanges` entry on that field and of the
+     * date window a host sent as `timeDimensions`. An empty map means that no
+     * period was chosen: every record of the row.
+     *
+     * A balance column is LEFT OUT of a row's map when no range states its
+     * records, the measure is then left out of `drillScopes` too, and its
+     * number offers no drill: nothing lies before a period with no
+     * start, the period starts after a bound (`$gt`) or ends at an instant, or
+     * its date is on a related record.
+     * Set only on a `queryDataset` answer that has rows and selects a balance
+     * measure; absent on a draft-preview answer.
+     */
+    balanceDrillRanges?: Array<Record<string, Record<string, { field: string; lt?: string }>>>;
+    /**
      * [#30526] The per-MEASURE drill scope: each selected measure NAME → the
      * list filter, on `object`, that selects the records that measure
      * aggregates. A number is computed under three filters at once: the
@@ -352,10 +392,14 @@ export interface AnalyticsResult {
      * A measure is LEFT OUT when no list filter on `object` can select its
      * records, and a measure left out offers no drill: a derived measure
      * (it combines other measures, so it has no record set of its own), and a
-     * measure whose scope names a relationship path (`account.region`, as a
-     * filter key or inside a `$field` reference), which the record list
-     * refuses as a filter key. The nested-relation form
-     * (`{ account: { region: 'emea' } }`) is kept: the record list serves it.
+     * measure whose scope holds a relationship path that the nested-relation
+     * form cannot say: one under `$not`, one compared with a `$field`
+     * reference, a dotted `$field` reference, one under `$or` beside a branch
+     * that does not need the same related record, or one through a relationship
+     * that holds several records. Every other path
+     * (`account.region`, as a filter key or as the measure's own field) is
+     * answered in that form (`{ account: { region: 'emea' } }`), because the
+     * record list serves it and refuses a dotted key.
      * Keyed by the selection's measure names, so a `<measure>__compare`
      * column has no entry: its records lie in another window, and its base
      * measure's entry with {@link compareDrillRanges} selects them.

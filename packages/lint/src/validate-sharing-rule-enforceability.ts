@@ -191,7 +191,7 @@
  */
 
 import { compileCelToFilter } from '@objectstack/formula';
-import { referenceCarrierOf } from '@objectstack/spec/data';
+import { defaultVisibilityOf, referenceCarrierOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { indexObjectGraph, objectsAsServed, objectsWithoutTiedFields, recordsOf, type ObjectGraph } from './object-graph.js';
 import {
   crossClassComparisons,
@@ -214,6 +214,9 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION = 'sharing-rule-runtime-var
 export const SHARING_RULE_OBJECT_NOT_SHAREABLE = 'sharing-rule-object-not-shareable';
 /** The anchor object is a master-detail DETAIL — its shares belong to its master. */
 export const SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT = 'sharing-rule-object-controlled-by-parent';
+
+/** [ADR-0117 D6] The rule shares only within the record's company, and records of the anchor object are marked with none. */
+export const SHARING_RULE_OBJECT_WITHOUT_COMPANY = 'sharing-rule-object-without-company';
 
 export type SharingRuleEnforceabilitySeverity = 'error' | 'warning';
 
@@ -284,7 +287,7 @@ const RUNTIME_VARIABLE_REMEDY =
   "audience in `sharedWith`; what replaces `current_user` depends on the object's sharingModel";
 
 /*
- * [#22161] The verdict clauses. Every finding of the four ids prints one
+ * [#22161] The verdict clauses. Every finding of this rule's ids prints one
  * verdict sentence; what the seeder, the criteria query and the grant
  * pre-flight do with the rule — and the measurements behind it — is each id's
  * `os explain` entry (`rule-explanations.ts`, the "Row-level security and
@@ -353,17 +356,15 @@ function crossClassFinding(
 }
 
 /**
- * The object's effective sharing model, as `SharingService` computes it.
+ * The object's effective sharing model, as `SharingService` computes it: the
+ * bucket of `defaultVisibilityOf` (`@objectstack/spec/data`), the one function
+ * that splits a default visibility, which `effectiveSharingModel` in
+ * `packages/plugins/plugin-sharing/src/sharing-service.ts` answers too. A value
+ * it does not know (a retired ADR-0090 D4 alias such as `read`) fails CLOSED to
+ * `private`: sharing IS enforced there, the rule is live, and the value itself
+ * is `security-owd-alias`' finding.
  *
- * A point-for-point mirror of `effectiveSharingModel` in
- * `packages/plugins/plugin-sharing/src/sharing-service.ts` — same four
- * recognised values, same `null` fall-through, same fail-CLOSED default. It is
- * copied rather than imported for the reason stated at the head of this file:
- * `@objectstack/lint` never depends on a runtime. The same discipline (and the
- * same justification) already governs `resolveCbpRelation` in
- * `validate-security-posture.ts`, which mirrors plugin-security's copy.
- *
- * ## Why the mirror cannot drift into a false positive
+ * ## Why this cannot drift into a false positive
  *
  * Every input this function reads is AUTHORED metadata, and none of it is
  * resolved, defaulted or injected between the authoring tier and the runtime:
@@ -386,19 +387,7 @@ function crossClassFinding(
  * the metadata — see the `## What this rule deliberately does NOT do` section.
  */
 export function effectiveSharingModelOf(obj: AnyRec): 'private' | 'read' | 'public' {
-  const m = obj.sharingModel;
-  if (m === 'private') return 'private';
-  if (m === 'public_read') return 'read';
-  if (m === 'public_read_write' || m === 'controlled_by_parent') return 'public';
-  if (m == null) {
-    const isSystem = obj.isSystem === true || str(obj.name).startsWith('sys_');
-    return isSystem ? 'public' : 'private';
-  }
-  // Fails CLOSED, like the runtime: an unrecognised value (a retired ADR-0090
-  // D4 alias such as `read`/`full`) resolves to `private`, which means sharing
-  // IS enforced there and the rule is live. Reporting it would be a false
-  // positive — and the value itself is already `security-owd-alias`' finding.
-  return 'private';
+  return defaultVisibilityOf(obj).bucket;
 }
 
 /** The master a `controlled_by_parent` detail derives its access from, if named. */
@@ -530,8 +519,8 @@ function anchorFindings(
   // fall-through for `isSystem` / `sys_*`; a CUSTOM object with no OWD fails
   // closed to `private`, so it is NOT reported here).
   const declared =
-    owd === 'public_read_write'
-      ? `declares sharingModel 'public_read_write'`
+    owd != null
+      ? `declares sharingModel '${str(owd)}'`
       : 'declares no sharingModel and is a system object, which resolves to public';
 
   // [#25549] Advice, not a refusal: the runtime admits this rule's grants for
@@ -555,6 +544,45 @@ function anchorFindings(
     hint:
       `Keep it if its audience is external; if staff should be narrowed too, set "${object}"'s ` +
       `sharingModel: 'private' or 'public_read'`,
+  }];
+}
+
+/**
+ * [ADR-0117 D6] The arm of `sharedWith.withinRecordCompany`: does a record of
+ * the anchor object carry a company at all?
+ *
+ * The rule asks the record's `owning_company_id` who may have it. The registry
+ * gives that column to an object with an owning person and to no other
+ * (`resolveInjectedSystemColumns`), so on an object of another `ownership` every
+ * record counts as one without a company, and once the organization has two
+ * companies the rule shares with the holders at the top of the group alone. That
+ * is a possible wish and never what "within the record's company" says, so it is a
+ * `warning`. An object this stack does not declare is not judged, as in
+ * {@link anchorFindings}, and the option beside any recipient but a position is the
+ * schema's refusal.
+ */
+function companyFindings(
+  rule: AnyRec,
+  index: number,
+  objectsByName: Map<string, AnyRec>,
+): SharingRuleEnforceabilityFinding[] {
+  const sharedWith = rule.sharedWith as AnyRec | null | undefined;
+  if (!sharedWith || typeof sharedWith !== 'object') return [];
+  if (sharedWith.withinRecordCompany !== true || sharedWith.type !== 'position') return [];
+  const object = str(rule.object);
+  const target = objectsByName.get(object);
+  if (!target || resolveInjectedSystemColumns(target).owningCompany) return [];
+  return [{
+    severity: 'warning',
+    rule: SHARING_RULE_OBJECT_WITHOUT_COMPANY,
+    where: `sharing rule "${str(rule.name) || String(index)}" on object "${object}"`,
+    path: `sharingRules[${index}].sharedWith.withinRecordCompany`,
+    message:
+      `records of "${object}" are not marked with a company, so with two or more companies the rule shares only ` +
+      'with the holders at the top of the group',
+    hint:
+      `Remove \`withinRecordCompany\` to share with every holder of the position, or give "${object}" an owning ` +
+      "person (`ownership: 'user'`) so its records carry a company",
   }];
 }
 
@@ -609,6 +637,7 @@ export function validateSharingRuleEnforceability(stack: unknown): SharingRuleEn
 
   recordsOf(cfg.sharingRules).forEach((rule, index) => {
     anchorFindings(rule, index, objectsByName).forEach((f) => findings.push(f));
+    companyFindings(rule, index, objectsByName).forEach((f) => findings.push(f));
 
     const input = toCompilerInput(rule.condition);
     if (input === null) return;

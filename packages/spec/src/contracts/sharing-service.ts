@@ -508,7 +508,7 @@ export interface ISharingService {
    * extension — a hierarchy manager whose effective WRITE scope (`unit` /
    * `unit_and_below` / `own_and_reports`, from
    * `ISecurityService.resolveWriteScope`) covers the record's owner through the
-   * enterprise hierarchy resolver. **Fails closed**: no security service →
+   * hierarchy resolver. **Fails closed**: no security service →
    * owner-only; no hierarchy resolver → owner + Modify-All; unknown record /
    * principal-less context → `false`.
    *
@@ -653,6 +653,12 @@ export interface SharingRuleRow {
   criteria?: unknown;
   recipient_type: SharingRuleRecipientType;
   recipient_id: string;
+  /**
+   * [ADR-0117 D6] `true` on a `position` rule that shares each record only with
+   * the holders whose post covers the record's company. Absent or `false`: with
+   * every holder.
+   */
+  within_record_company?: boolean | null;
   access_level: ShareAccessLevel;
   active: boolean;
   /**
@@ -681,6 +687,13 @@ export interface DefineSharingRuleInput {
   criteria?: unknown;
   recipientType: SharingRuleRecipientType;
   recipientId: string;
+  /**
+   * [ADR-0117 D6] Share each record only with the holders of the position whose
+   * post covers the record's company. Only with `recipientType: 'position'`;
+   * refused with any other. Omitted: a new rule shares with every holder, and an
+   * existing position rule keeps what it says.
+   */
+  withinRecordCompany?: boolean;
   accessLevel?: ShareAccessLevel;
   active?: boolean;
   /**
@@ -912,7 +925,9 @@ export interface RecordDepth {
  *
  * `countedUnits` stands beside `withoutCompany`: every unit of the organization
  * that is a company or a group's top now. A record marked with any other unit
- * names no company. Without the list only an empty mark does.
+ * names no company. Without the list only an empty mark does. `topOf` stands
+ * there too: the groups whose own top unit a post is held at. `companies` lists a
+ * group for a post in one of its companies as well.
  *
  * A request that reads several organizations judges each record by its own:
  * `organization` is the one the marks above are of, so a record of another one
@@ -924,6 +939,7 @@ export interface CompanyReach {
   readonly companies: readonly string[];
   readonly withoutCompany: boolean;
   readonly countedUnits?: readonly string[];
+  readonly topOf?: readonly string[];
   readonly organization?: string;
   readonly wholeOrganizations?: readonly string[];
 }
@@ -1054,11 +1070,11 @@ export interface HierarchyScopeContext {
 }
 
 /**
- * Pluggable resolver for {@link HierarchyScope}s. The OPEN edition ships no
- * implementation; the ENTERPRISE package `@objectstack/security-enterprise`
- * registers one under the `hierarchy-scope-resolver` kernel service. When
- * absent, the sharing layer fails CLOSED to owner-only (a hierarchy scope never
- * widens without the resolver).
+ * Pluggable resolver for {@link HierarchyScope}s, registered under the
+ * `hierarchy-scope-resolver` kernel service. `@objectstack/plugin-sharing`
+ * registers the platform's own while the name is free; one that a distribution
+ * registers itself wins. When absent, the sharing layer fails CLOSED to
+ * owner-only (a hierarchy scope never widens without the resolver).
  *
  * [ADR-0090 Addendum — assignment-level BU anchor] When resolving `unit` /
  * `unit_and_below`, an implementation MUST prefer the caller's ANCHORED

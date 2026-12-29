@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { DesignModeActions } from '@object-ui/react';
 import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -43,6 +44,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
+import { DesignModePageNote, DesignModeUploads } from './DesignModePageHold.js';
 import { DesignModeStagedPinsBridge } from './DesignModeHeaderPins.js';
 import { useDesignModeArrival } from './useDesignModeArrival.js';
 import { useResponsiveSidebar } from '../hooks/useResponsiveSidebar.js';
@@ -362,6 +364,8 @@ export function ConsoleLayout({
         its column into it). */}
     <SidebarDocsNavSlotProvider>
     <DesignModeProvider value={designMode}>
+    {/* objectstack#46438 — nor does an action change a record under the mode. */}
+    <DesignModeActions active={designMode.active}>
     {/* objectstack#36820 — the row menus of every grid on the shell's pages
         preview a staged header arrangement, as the header does. */}
     <DesignModeStagedPinsBridge changes={designMode.changes}>
@@ -456,6 +460,8 @@ export function ConsoleLayout({
             route content and below the two preview bars — a banner states a
             standing condition, same as its neighbours here. */}
         <ConsoleNotificationBanners />
+        {/* objectstack#46474 — why a page that is code can't be used in the mode. */}
+        <DesignModePageNote />
         </div>
         {/* objectui#12463 — the route slot: the ONE flex item allowed below its
             content height (`min-h-0`). An `h-full` box whose overflow is
@@ -488,7 +494,8 @@ export function ConsoleLayout({
         {/* objectstack#37858 — a route whose page draws no button group gets
             the assistant's entry at its top-right corner. */}
         <ShellAssistantFallback />
-        {children}
+        {/* objectstack#46474 — no file is uploaded from a page under the mode. */}
+        <DesignModeUploads>{children}</DesignModeUploads>
         </div>
         </ShellPageActionsScope>
       </ConsoleLayoutInner>
@@ -500,6 +507,7 @@ export function ConsoleLayout({
       {chatDock.sheet}
     </AppShell>
     </DesignModeStagedPinsBridge>
+    </DesignModeActions>
     </DesignModeProvider>
     </SidebarDocsNavSlotProvider>
     </PhonePageBarProvider>

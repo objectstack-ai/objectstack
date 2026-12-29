@@ -75,6 +75,7 @@ import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
 import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
 import type { DemoStaffParsed } from '@objectstack/spec/system';
+import { MULTI_COMPANY_GATE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SettingsServicePlugin, LocalCryptoProvider } from '@objectstack/service-settings';
@@ -146,6 +147,25 @@ class SimulatedOrgScopingPlugin {
   readonly supportedPostures = ['isolated'] as const;
   async init(ctx: any): Promise<void> {
     ctx.registerService('org-scoping', this);
+  }
+}
+
+/**
+ * [ADR-0117 D9] Stand-in for a distribution's `multi-company-gate`, mounted by
+ * `bootStack({ companies: 'any-number' })`: no limit, for every organization.
+ *
+ * ⛔ Not exported. It exists only where a test's own code asks `bootStack` for
+ * it, so no environment variable, setting or metadata of a deployment reaches it.
+ */
+class SimulatedMultiCompanyGatePlugin {
+  readonly name = 'com.objectstack.verify.simulated-multi-company-gate';
+  readonly version = '1.0.0';
+  readonly type = 'standard';
+  readonly providesServices = [MULTI_COMPANY_GATE_SERVICE];
+  async init(ctx: any): Promise<void> {
+    const gate: IMultiCompanyGate = { companiesAllowed: () => ({ allowed: 'unlimited' }) };
+    ctx.registerService(MULTI_COMPANY_GATE_SERVICE, gate);
+    ctx.logger?.warn?.('verify: a stand-in answers how many companies an organization may have (any number). For tests only.');
   }
 }
 
@@ -400,6 +420,19 @@ export interface BootOptions {
    * it is to simulate the deployment that legitimately has it open.
    */
   multiTenant?: boolean | 'posture-only';
+  /**
+   * How many companies (business units of kind `company`, the top unit of a
+   * group left out) one organization of this stack may have. Without it the
+   * stack is what the open framework is: one, and the second is refused with
+   * `403 COMPANY_LIMIT_REACHED` (ADR-0117 D9).
+   *
+   * `'any-number'` registers a stand-in under the `multi-company-gate` service
+   * that sets no limit, for a fixture whose organization has several. It is
+   * there before the app's seed data is written. A suite that tests the limit
+   * itself registers its own answer through {@link BootOptions.extraPlugins}
+   * instead.
+   */
+  companies?: 'any-number';
   /**
    * ASSERT that the harness admin is bound to an organization, so the execution
    * context every request of theirs resolves CARRIES an `organizationId` — and
@@ -1470,6 +1503,7 @@ async function bootClaimed(
   // ordering for `OS_MULTI_ORG_ENABLED`. `multiTenant` is an explicit opt-in,
   // so a missing package is a hard, actionable error — not a silent
   // single-org downgrade that would flip the fixture's RLS posture.
+  if (opts.companies === 'any-number') await kernel.use(new SimulatedMultiCompanyGatePlugin());
   if (opts.multiTenant === 'posture-only') {
     // See BootOptions.multiTenant: activates the walled POSTURE; the open
     // core's wall (insert stamp, Layer 0 read verdict) follows from it.

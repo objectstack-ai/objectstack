@@ -33,8 +33,13 @@
  *     (`ActionResultPaper`) holds the title, the description and every field;
  *     a CSV or XLSX file holds the tables. What is shown as a secret, a field
  *     or a table's column, is on neither, its label included.
+ *   - A value with a `recordLink` opens its record (objectstack#46181, see
+ *     `AnswerRecordLinks`). Where the host can keep the answer beside the
+ *     record (`onFollow`) the record opens in this window. It opens in a new
+ *     tab, and this dialog stays, where there is no such host or the answer
+ *     holds a value shown once.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 import {
@@ -61,8 +66,12 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { formatDateTime } from '@object-ui/core';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
 import { ActionResultPaper, drawnTables } from './ActionResultPaper.js';
+import { AnswerRecordLink, AnswerRecordLinks } from './AnswerRecordLinks.js';
+import type { AnswerRecordLinkSpec, AnswerRecordRoutes } from './answerRecordRoutes.js';
 import {
+  answeredFields,
   compactJson,
+  holdsOneTimeValue,
   isPlainObject,
   readPath,
   valueFitsFormat,
@@ -83,15 +92,26 @@ export interface ResultDialogState {
   open: boolean;
   spec?: ResultDialogSpec;
   data?: unknown;
+  /** Where the records the answer links to open, asked by the page that ran the action. */
+  routes?: Promise<AnswerRecordRoutes>;
   resolve?: () => void;
 }
 
 interface ActionResultDialogProps {
   state: ResultDialogState;
   onAcknowledge: () => void;
+  /** This window goes to a record the answer links to; the caller keeps the answer beside it. */
+  onFollow?: () => void;
 }
 
-export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogProps) {
+/** The dialog's title in the display language, or the generic one when the action declares none. */
+export function useResultDialogTitle(spec: ResultDialogSpec | undefined): string {
+  const { t, language } = useObjectTranslation();
+  return resolveInlineI18nLabel(spec?.title, language)
+    || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' });
+}
+
+export function ActionResultDialog({ state, onAcknowledge, onFollow }: ActionResultDialogProps) {
   // `language` is the display locale every other inline-`I18nLabel` caller in
   // this package resolves against — `UnifiedSidebar` reads it off this same
   // hook, `resolveActionParams` takes it threaded in by both its callers, and
@@ -103,40 +123,40 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   // Focus returns to the control that started the action (see the helper).
   const returnFocus = useActionDialogReturnFocus(state.open);
 
-  // Each of these three is an `I18nLabel` on the contract: a plain string, or
+  // Each of these two, and the title, is an `I18nLabel` on the contract: a plain string, or
   // an inline per-locale map. Resolved here, once, on the way INTO JSX — an
   // unresolved map is an object, and React refuses an object as a child, so the
   // dialog threw rather than mis-rendering and the one-shot value it exists to
   // reveal was lost on an action that had already succeeded (`43c0d1710`).
   // `|| fallback` is kept over `??`: the resolver answers `undefined` for a map
   // with no usable entry, and an empty string must reach the default too.
-  const title = resolveInlineI18nLabel(spec?.title, language);
   const description = resolveInlineI18nLabel(spec?.description, language);
   const acknowledge = resolveInlineI18nLabel(spec?.acknowledge, language);
 
   // Synthesise a single-field render plan when the action did not declare
-  // explicit fields — keeps the dialog body uniform. Declared fields whose
-  // path does not resolve in the payload are dropped: the value is
-  // response-shape dependent (e.g. `temporaryPassword` only exists when the
-  // server generated one), and a labelled `undefined` row helps nobody.
+  // explicit fields — keeps the dialog body uniform.
   const fields = useMemo<Array<{ field: ResultDialogFieldSpec; value: unknown }>>(() => {
     const declared: ResultDialogFieldSpec[] =
       spec?.fields && spec.fields.length > 0
         ? spec.fields
         : [{ path: '', label: undefined, format: spec?.format ?? 'json' }];
-    return declared
-      .map((field) => ({
-        field,
-        value: field.path === '' ? data : readPath(data, field.path),
-      }))
-      .filter(({ field, value }) => field.path === '' || value !== undefined);
+    return answeredFields(declared, data);
   }, [spec, data]);
   // A table of several columns does not fit the narrow reveal dialog; the
   // dialog widens when it draws one.
   const drawsTable = fields.some(({ field, value }) => field.format === 'table' && Array.isArray(value));
 
   const locale = useAnswerLocale();
-  const heading = title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' });
+  const heading = useResultDialogTitle(spec);
+  // Set as a link takes the reader to a record: focus goes with them, not back
+  // to the control that ran the action.
+  const followed = useRef(false);
+  const follow = onFollow && !holdsOneTimeValue(fields, spec?.format)
+    ? () => {
+      followed.current = true;
+      onFollow();
+    }
+    : undefined;
   const tables = useMemo(
     () => (drawsTable ? drawnTables(fields, language, locale) : []),
     [drawsTable, fields, language, locale],
@@ -171,13 +191,17 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
     >
       <DialogContent
         ref={returnFocus.contentRef}
-        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onCloseAutoFocus={(e) => {
+          if (followed.current) e.preventDefault();
+          else returnFocus.onCloseAutoFocus(e);
+        }}
         onPointerDownOutside={(e) => e.preventDefault()}
         // The scrolling region takes focus so the keyboard can scroll it, but
         // the dialog still opens on its first control. `preventScroll`: that
         // control may be far down, and the answer opens at its start.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
+          followed.current = false;
           // Print and Export are passed over: an answer with no control of its
           // own opens on the button that closes it.
           [...(e.currentTarget as HTMLElement).querySelectorAll('button')]
@@ -214,14 +238,16 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
             <DialogDescription className="text-center sm:text-start">{description}</DialogDescription>
           ) : null}
           <div className="space-y-4 py-2">
-            {fields.map(({ field, value }, idx) => (
-              <ResultField
-                key={`${field.path}-${idx}`}
-                field={field}
-                value={value}
-                defaultFormat={spec?.format}
-              />
-            ))}
+            <AnswerRecordLinks fields={spec?.fields} answer={data} routes={state.routes} onFollow={follow}>
+              {fields.map(({ field, value }, idx) => (
+                <ResultField
+                  key={`${field.path}-${idx}`}
+                  field={field}
+                  value={value}
+                  defaultFormat={spec?.format}
+                />
+              ))}
+            </AnswerRecordLinks>
           </div>
         </div>
 
@@ -312,8 +338,8 @@ export function ResultField({
         <CodeListBlock value={value as string[]} copyItemName={copyItemName} />
       ) : null}
       {safeFormat === 'secret' ? <SecretBlock value={value as string} copyName={copyName} /> : null}
-      {safeFormat === 'text' ? <TextBlock value={shown as string} copyName={copyName} /> : null}
-      {safeFormat === 'datetime' ? <DatetimeBlock value={value as string} copyName={copyName} /> : null}
+      {safeFormat === 'text' ? <TextBlock value={shown as string} copyName={copyName} link={field.recordLink} /> : null}
+      {safeFormat === 'datetime' ? <DatetimeBlock value={value as string} copyName={copyName} link={field.recordLink} /> : null}
       {safeFormat === 'json' ? <JsonBlock value={value} copyName={copyName} /> : null}
       {safeFormat === 'table' ? (
         <TableBlock rows={value as unknown[]} columns={field.columns ?? []} label={label} />
@@ -376,6 +402,8 @@ function TableBlock({
                     <TableCell key={`${column.path}-${columnIndex}`} className="align-top">
                       <TableCellValue
                         value={readPath(element, column.path)}
+                        link={column.recordLink}
+                        row={element}
                         format={column.format ?? 'text'}
                         copyName={t('actions.resultDialog.copyFieldItem', { label: cellName, index: rowIndex + 1 })}
                       />
@@ -396,21 +424,26 @@ function TableBlock({
  * column's format draws in it; any other value, and every `json` cell, draws
  * as compact JSON text. Inside a row a cell is compact: `text`, `code-list`
  * and `datetime` draw the value alone, while `secret` keeps its mask and
- * reveal toggle and `qrcode` its code, each with its copy button.
+ * reveal toggle and `qrcode` its code, each with its copy button. `link`, on a
+ * `text` or `datetime` cell, makes the value open the record `row` names.
  */
 function TableCellValue({
   value,
+  link,
+  row,
   format,
   copyName,
 }: {
   value: unknown;
+  link: AnswerRecordLinkSpec | undefined;
+  row: unknown;
   format: Exclude<FieldFormat, 'table'>;
   copyName: string;
 }) {
   if (value === undefined || value === null) return null;
   if (format === 'json' || !valueFitsFormat(format, value)) return <CompactJson value={value} />;
-  if (format === 'text') return <span className="break-words">{value as string}</span>;
-  if (format === 'datetime') return <DatetimeText value={value as string} />;
+  if (format === 'text') return <span className="break-words"><AnswerRecordLink link={link} row={row}>{value as string}</AnswerRecordLink></span>;
+  if (format === 'datetime') return <AnswerRecordLink link={link} row={row}><DatetimeText value={value as string} /></AnswerRecordLink>;
   if (format === 'secret') return <SecretBlock value={value as string} copyName={copyName} />;
   if (format === 'qrcode') return <QrcodeBlock value={value as string} copyName={copyName} />;
   return (
@@ -578,22 +611,22 @@ function DatetimeText({ value }: { value: string }) {
 }
 
 /** A `datetime` field: the formatted instant, and a copy control that copies the value as answered, the ISO string. */
-function DatetimeBlock({ value, copyName }: { value: string; copyName: string }) {
+function DatetimeBlock({ value, copyName, link }: { value: string; copyName: string; link?: AnswerRecordLinkSpec }) {
   return (
     <div className="flex items-center gap-2">
       <div className="flex-1 rounded bg-muted px-2 py-1 text-sm">
-        <DatetimeText value={value} />
+        <AnswerRecordLink link={link}><DatetimeText value={value} /></AnswerRecordLink>
       </div>
       <CopyButton value={value} name={copyName} />
     </div>
   );
 }
 
-function TextBlock({ value, copyName }: { value: string; copyName: string }) {
+function TextBlock({ value, copyName, link }: { value: string; copyName: string; link?: AnswerRecordLinkSpec }) {
   return (
     <div className="flex items-center gap-2">
       <code className="flex-1 rounded bg-muted px-2 py-1 text-sm font-mono break-all">
-        {value}
+        <AnswerRecordLink link={link}>{value}</AnswerRecordLink>
       </code>
       <CopyButton value={value} name={copyName} />
     </div>

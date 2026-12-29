@@ -45,6 +45,22 @@ describe('R1 — env-tighten-only over a packaged declaration (ADR-0086 D1)', ()
     }))).not.toThrow();
   });
 
+  it.each([
+    ['private', 'company_read'], ['public_read', 'public_read_company_write'], ['company_read', 'company_read_write'],
+    // Wider on one side and narrower on the other is wider.
+    ['public_read', 'company_read_write'], ['company_read_write', 'public_read'],
+  ])('rejects %s to %s: more people read, or more people change', (declared, sharingModel) => {
+    expect(() => objectPostureGate(base({ isArtifactBacked: true, declaredBody: { sharingModel: declared }, body: { sharingModel } })))
+      .toThrowError(/owd_widening_forbidden/);
+  });
+
+  it.each([
+    ['public_read_write', 'public_read_company_write'], ['public_read_company_write', 'company_read_write'], ['public_read', 'company_read'],
+  ])('accepts %s to %s: no more people on either side', (declared, sharingModel) => {
+    expect(() => objectPostureGate(base({ isArtifactBacked: true, declaredBody: { sharingModel: declared }, body: { sharingModel } })))
+      .not.toThrow();
+  });
+
   it('accepts an overlay that leaves posture unchanged', () => {
     expect(() => objectPostureGate(base({
       isArtifactBacked: true,

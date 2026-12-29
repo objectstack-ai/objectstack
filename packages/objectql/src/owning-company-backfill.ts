@@ -63,14 +63,24 @@
  * that is stored while a roll-up above it could not be recomputed counts as
  * written; the log names the roll-up.
  *
+ * ## A number the company already has
+ *
+ * A field can be unique inside a company (ADR-0120, `unique: 'company'`). Where
+ * a record of the company already holds an old record's value, or an earlier old
+ * record takes it there, that one record is left without a company and listed
+ * ({@link OwningCompanyBackfillReport.duplicates}), on a dry run too. It is no
+ * failure: a person has to change one of the two numbers, or decide that both
+ * are the same record. A record made from it takes the company it would have
+ * had, as with a write that failed.
+ *
  * No deployment flag is recorded: nothing depends on the run.
  */
 
-import { withTransientRetry, type RetryOptions } from '@objectstack/core';
+import { CompanyDuplicates, withTransientRetry, type RetryOptions } from '@objectstack/core';
 import type { EngineUpdateEachEntry, EngineUpdateEachResult } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
-import { isSummaryRecomputeRefusal, keysetWalk, type KeysetPageQuery, type SummaryRecomputeRefusal } from '@objectstack/types';
+import { isSummaryRecomputeRefusal, isUniqueViolationError, keysetWalk, type KeysetPageQuery, type SummaryRecomputeRefusal } from '@objectstack/types';
 
 import {
   OrganizationReads,
@@ -142,13 +152,15 @@ export interface OwningCompanyBackfillObject {
   object: string;
   /** Records with no company when the run read them. */
   empty: number;
-  /** Of these, the ones with an answer; per company in `companies`. */
+  /** Of these, the ones with an answer the company can take; per company in `companies`. */
   decided: number;
   companies: OwningCompanyBackfillShare[];
   /** Of these, the ones without: they stay empty. */
   undecided: number;
   /** A few of the undecided, so an operator can go and look. */
   sampleUndecidedIds: string[];
+  /** Of these, the ones with an answer whose company already holds their value of a field that is unique inside a company: they stay empty. */
+  duplicates: number;
   /** Records written (0 on a dry run). */
   written: number;
   /** Decided records that another write filled, or deleted, before this run's own: left as they are. */
@@ -172,6 +184,15 @@ export interface OwningCompanyBackfillFailure {
   error: string;
 }
 
+/** A record that stays empty, because the company it belongs to already holds its value of a field that is unique inside a company. */
+export interface OwningCompanyBackfillDuplicate {
+  object: string;
+  recordId: string;
+  /** The company it would have got. */
+  companyId: string;
+  companyName: string | null;
+}
+
 export interface OwningCompanyBackfillReport {
   /** False on a dry run: nothing was written. */
   applied: boolean;
@@ -183,6 +204,8 @@ export interface OwningCompanyBackfillReport {
   undecided: number;
   written: number;
   changedMeanwhile: number;
+  /** Every record left empty for a number its company already has, none left out. */
+  duplicates: OwningCompanyBackfillDuplicate[];
   failures: OwningCompanyBackfillFailure[];
 }
 
@@ -224,17 +247,31 @@ export async function backfillOwningCompanies(
   logger: OwningCompanyBackfillLogger,
   options: OwningCompanyBackfillOptions = {},
 ): Promise<OwningCompanyBackfillReport> {
+  return backfillOwningCompaniesInBatchesOf(BATCH, engine, logger, options);
+}
+
+/**
+ * {@link backfillOwningCompanies} with a batch of the caller's size, so that a
+ * test crosses the border between two batches with a few records. Not exported
+ * by the package.
+ */
+export async function backfillOwningCompaniesInBatchesOf(
+  batch: number,
+  engine: OwningCompanyBackfillEngine,
+  logger: OwningCompanyBackfillLogger,
+  options: OwningCompanyBackfillOptions,
+): Promise<OwningCompanyBackfillReport> {
   const report: OwningCompanyBackfillReport = {
     applied: options.apply === true,
     notes: [OWNING_COMPANY_BACKFILL_NOTE, ...(options.apply === true ? [] : [OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE])],
-    organizations: [], empty: 0, decided: 0, undecided: 0, written: 0, changedMeanwhile: 0, failures: [],
+    organizations: [], empty: 0, decided: 0, undecided: 0, written: 0, changedMeanwhile: 0, duplicates: [], failures: [],
   };
   if (!holdsUnits(engine)) return report;
   const order = owningCompanyFillOrder(engine);
-  const organizations = await organizationIds(engine, options.retry);
+  const organizations = await organizationIds(engine, options.retry, batch);
   for (const organizationId of [...organizations, null]) {
     const only = organizations.length === 1 ? organizations[0]! : null;
-    const pass = new OrganizationPass(engine, logger, options, report, organizationId, organizationId === only);
+    const pass = new OrganizationPass(engine, logger, options, report, organizationId, organizationId === only, batch);
     const entry = await pass.run(order);
     // Units with no organization are the exception: said only where there are any.
     if (organizationId !== null || entry.companies > 0) report.organizations.push(entry);
@@ -242,11 +279,11 @@ export async function backfillOwningCompanies(
   return report;
 }
 
-async function organizationIds(engine: OwningCompanyBackfillEngine, retry: RetryOptions | undefined): Promise<string[]> {
+async function organizationIds(engine: OwningCompanyBackfillEngine, retry: RetryOptions | undefined, batch: number): Promise<string[]> {
   if (!engine.getObject('sys_organization')) return [];
   const walk = keysetWalk<Row>((query: KeysetPageQuery) => withTransientRetry(
     () => engine.find('sys_organization', { ...query, fields: ['id'], context: { isSystem: true } }), retry ?? {},
-  ), { pageSize: BATCH });
+  ), { pageSize: batch });
   const ids: string[] = [];
   for await (const page of walk.pages()) ids.push(...page.map((row) => String(row.id)));
   return ids;
@@ -280,6 +317,8 @@ class OrganizationPass {
    */
   private readonly unstored = new Map<string, Map<string, string>>();
   private readonly sources = new Set<string>();
+  /** The judge of each object's `unique: 'company'` values. */
+  private readonly judges = new Map<string, CompanyDuplicates>();
 
   constructor(
     private readonly engine: OwningCompanyBackfillEngine,
@@ -289,6 +328,7 @@ class OrganizationPass {
     private readonly organizationId: string | null,
     /** Whether the objects that store no organization are this pass's. */
     private readonly ownsUnscoped: boolean,
+    private readonly batch: number,
   ) {
     this.context = {
       isSystem: true, positions: [], permissions: [], ...(organizationId !== null ? { tenantId: organizationId } : {}),
@@ -344,12 +384,13 @@ class OrganizationPass {
     const scoped = ORGANIZATION_FIELD in fields;
     const columns = new Set(['id', OWNER_FIELD, ...sourceLookupsOf(this.engine, object).map(({ field }) => field)]);
     for (const stamp of [CREATED_AT, UPDATED_AT]) if (stamp in fields) columns.add(stamp);
+    for (const column of this.judgeOf(object).columns) columns.add(column);
     const where = { ...(this.options.columnAbsent?.(object) ? {} : { [COMPANY_FIELD]: null }), ...(scoped ? { [ORGANIZATION_FIELD]: this.organizationId } : {}) };
     return keysetWalk<Row>(
       (query: KeysetPageQuery) => (scoped || this.ownsUnscoped
         ? this.find(object, { ...query, fields: [...columns], context: this.context })
         : Promise.resolve([])),
-      { where, pageSize: BATCH },
+      { where, pageSize: this.batch },
     ).pages();
   }
 
@@ -399,7 +440,7 @@ class OrganizationPass {
     let ready = [...open.values()];
     while (open.size > 0) {
       const next: OpenRecord[] = [];
-      for (const [object, records] of batches(ready)) {
+      for (const [object, records] of batches(ready, this.batch)) {
         const sources = sourceLookupsOf(this.engine, object);
         // Ask only the lines before the first open source: a record waits for it only if they have no answer.
         const blocked = records.map(({ row }) => {
@@ -424,7 +465,7 @@ class OrganizationPass {
 
       // Only rings, and records waiting for one, are left. What does each say without its open sources?
       const alone = new Map<string, string>();
-      for (const [object, records] of batches([...open.values()])) {
+      for (const [object, records] of batches([...open.values()], this.batch)) {
         const sources = sourceLookupsOf(this.engine, object);
         const answers = await this.companiesOf(object, records.map(({ row }) => without(row, sources
           .filter(({ field, target }) => openSource(row, field, target) !== undefined).map(({ field }) => field))));
@@ -435,10 +476,10 @@ class OrganizationPass {
       let first = ringsOf(open.keys(), waitsFor).flatMap(oldest);
       if (first.length === 0) first = oldest(open.keys());
       if (first.length === 0) {
-        for (const [object, records] of batches([...open.values()])) await close(object, records, records.map(() => undefined));
+        for (const [object, records] of batches([...open.values()], this.batch)) await close(object, records, records.map(() => undefined));
         return;
       }
-      for (const [object, records] of batches(first.map((key) => open.get(key)!))) {
+      for (const [object, records] of batches(first.map((key) => open.get(key)!), this.batch)) {
         ready.push(...await close(object, records, records.map(({ row }) => alone.get(keyOf(object, row.id)))));
       }
     }
@@ -448,7 +489,7 @@ class OrganizationPass {
     let tally = this.tallies.get(object);
     if (!tally) {
       tally = {
-        object, empty: 0, decided: 0, companies: [], undecided: 0, sampleUndecidedIds: [],
+        object, empty: 0, decided: 0, companies: [], undecided: 0, sampleUndecidedIds: [], duplicates: 0,
         written: 0, changedMeanwhile: 0, failed: 0, byCompany: new Map(),
       };
       this.tallies.set(object, tally);
@@ -459,25 +500,57 @@ class OrganizationPass {
   /** Count these records, and on an apply write the ones that have an answer. */
   private async settle(object: string, rows: ReadonlyArray<Row>, companies: ReadonlyArray<string | undefined>): Promise<void> {
     const tally = this.tallyOf(object);
-    const decided: Decided[] = [];
+    const answered: Decided[] = [];
     rows.forEach((row, i) => {
       const company = companies[i];
       tally.empty += 1;
       if (company !== undefined) {
-        decided.push({ row, company });
-        tally.decided += 1;
-        tally.byCompany.set(company, (tally.byCompany.get(company) ?? 0) + 1);
+        answered.push({ row, company });
         return;
       }
       tally.undecided += 1;
       if (tally.sampleUndecidedIds.length < MAX_SAMPLE_IDS) tally.sampleUndecidedIds.push(String(row.id));
     });
-    if (decided.length === 0) return;
-    if (!this.report.applied) {
-      for (const { row, company } of decided) this.remember(object, row, company);
-      return;
+    const judge = this.judgeOf(object);
+    let open = answered;
+    while (open.length > 0) {
+      const refused = await judge.refusedOf(open.map(({ row, company }) => ({ row, companyId: company })));
+      const decided = open.filter((_, i) => !refused.has(i));
+      const held = open.filter((_, i) => refused.has(i));
+      for (const { company } of decided) {
+        tally.decided += 1;
+        tally.byCompany.set(company, (tally.byCompany.get(company) ?? 0) + 1);
+      }
+      const failed = tally.failed;
+      if (this.report.applied) {
+        if (decided.length > 0) await this.write(object, decided, tally);
+        judge.forget();
+      } else {
+        for (const { row, company } of decided) this.remember(object, row, company);
+      }
+      // Where a write failed, the number it was to take may be free for the next record.
+      if (tally.failed === failed) {
+        for (const one of held) this.leave(object, one, tally);
+        return;
+      }
+      open = held;
     }
-    await this.write(object, decided, tally);
+  }
+
+  private judgeOf(object: string): CompanyDuplicates {
+    let judge = this.judges.get(object);
+    if (!judge) {
+      judge = new CompanyDuplicates(object, this.engine.getObject(object), (name, query) => this.find(name, query), !this.options.columnAbsent?.(object));
+      this.judges.set(object, judge);
+    }
+    return judge;
+  }
+
+  /** Leave this record empty and list it: its company already holds its number. */
+  private leave(object: string, { row, company }: Decided, tally: OwningCompanyBackfillObject): void {
+    tally.duplicates += 1;
+    this.report.duplicates.push({ object, recordId: String(row.id), companyId: company, companyName: this.names.get(company) ?? null });
+    this.remember(object, row, company);
   }
 
   private remember(object: string, row: Row, company: string): void {
@@ -492,7 +565,7 @@ class OrganizationPass {
    * fails is written record by record. A record that was edited since it was read
    * is read and written again, so that the time of that edit stays.
    */
-  private async write(object: string, decided: ReadonlyArray<Decided>, tally: OwningCompanyBackfillObject): Promise<void> {
+  private async write(object: string, decided: ReadonlyArray<Decided>, tally: OwningCompanyBackfillObject & { byCompany: Map<string, number> }): Promise<void> {
     const entries = decided.map(({ row, company, untimed }) => {
       const time = row[UPDATED_AT] != null ? { [UPDATED_AT]: row[UPDATED_AT] } : {};
       return {
@@ -515,6 +588,14 @@ class OrganizationPass {
         return;
       } else {
         const { row, company } = decided[0]!;
+        if (this.judgeOf(object).judges && isUniqueViolationError(error)) {
+          // Another writer took the number since it was asked, or the database reads the two as one.
+          tally.decided -= 1;
+          const share = tally.byCompany.get(company)! - 1;
+          if (share > 0) tally.byCompany.set(company, share); else tally.byCompany.delete(company);
+          this.leave(object, decided[0]!, tally);
+          return;
+        }
         const message = error instanceof Error ? error.message : String(error);
         this.logger.warn(`[owning-company-backfill] ${object} record ${String(row.id)}: ${message}`);
         tally.failed += 1;
@@ -568,15 +649,15 @@ function without(row: Row, fields: readonly string[]): Row {
   return { ...row, ...Object.fromEntries(fields.map((field) => [field, null])) };
 }
 
-/** The records object by object, at most {@link BATCH} at a time. */
-function* batches(records: readonly OpenRecord[]): Generator<[string, OpenRecord[]]> {
+/** The records object by object, at most `batch` at a time. */
+function* batches(records: readonly OpenRecord[], batch: number): Generator<[string, OpenRecord[]]> {
   const byObject = new Map<string, OpenRecord[]>();
   for (const record of records) {
     const list = byObject.get(record.object);
     if (list) list.push(record); else byObject.set(record.object, [record]);
   }
   for (const [object, list] of byObject) {
-    for (let i = 0; i < list.length; i += BATCH) yield [object, list.slice(i, i + BATCH)];
+    for (let i = 0; i < list.length; i += batch) yield [object, list.slice(i, i + batch)];
   }
 }
 
@@ -642,6 +723,7 @@ export function formatOwningCompanyBackfillReport(report: OwningCompanyBackfillR
       if (tally.undecided > 0) {
         lines.push(`    cannot be decided, ${applied ? 'left' : 'would stay'} empty: ${tally.undecided} (e.g. ${tally.sampleUndecidedIds.join(', ')})`);
       }
+      if (tally.duplicates > 0) lines.push(`    number already used in their company, ${applied ? 'left' : 'would stay'} empty: ${tally.duplicates}`);
       if (tally.changedMeanwhile > 0) lines.push(`    filled or deleted by someone else during the run, left as they are: ${tally.changedMeanwhile}`);
       if (tally.failed > 0) lines.push(`    could not be written: ${tally.failed}`);
     }
@@ -651,6 +733,14 @@ export function formatOwningCompanyBackfillReport(report: OwningCompanyBackfillR
     lines.push('', applied
       ? `Wrote the company of ${report.written} record(s); ${report.undecided} cannot be decided and stay empty.`
       : `Would write the company of ${report.decided} record(s); ${report.undecided} cannot be decided and would stay empty.`);
+  }
+  if (report.duplicates.length > 0) {
+    lines.push(`⚠ ${report.duplicates.length} record(s) ${applied ? 'stay' : 'would stay'} without a company: it already has a record with the same value of a field that is unique inside a company.`);
+    for (const { object, recordId, companyId, companyName } of report.duplicates.slice(0, MAX_LISTED_FAILURES)) {
+      lines.push(`  • ${object} ${recordId}: ${companyName ?? companyId} (${companyId})`);
+    }
+    if (report.duplicates.length > MAX_LISTED_FAILURES) lines.push(`  … and ${report.duplicates.length - MAX_LISTED_FAILURES} more; --json lists all of them.`);
+    lines.push('Change the value on one of the two records, then run it again.');
   }
   if (report.failures.length > 0) {
     lines.push(`✗ ${report.failures.length} record(s) could not be written:`);

@@ -162,6 +162,7 @@ import {
     type PartialIndexStatus,
 } from './partial-index-probe.js';
 import { catalogFamilyOf, readTablePresence } from './read-probe.js';
+import { withTenantSentinel, type TenantKeyForm } from './tenant-key-form.js';
 
 /** The one table this migration touches. */
 export const SYS_SETTING_TABLE = 'sys_setting';
@@ -274,9 +275,10 @@ const BARE: IdentifierQuote = (name) => name;
 const MYSQL_IDENT: IdentifierQuote = quoteMysqlIdentifier;
 
 /** {@link sysSettingIdentityKeyParts}, in a chosen identifier spelling. */
-function keyPartsIn(quote: IdentifierQuote): string[] {
+function keyPartsIn(quote: IdentifierQuote, tenantKey: TenantKeyForm): string[] {
+    const sentinels = withTenantSentinel(SYS_SETTING_NULL_SENTINELS, tenantKey);
     return SYS_SETTING_IDENTITY_INDEX_COLUMNS.map((column) => {
-        const sentinel = SYS_SETTING_NULL_SENTINELS[column];
+        const sentinel = sentinels[column];
         const ident = quote(column);
         return sentinel === undefined ? ident : `COALESCE(${ident}, '${sentinel}')`;
     });
@@ -290,9 +292,12 @@ function keyPartsIn(quote: IdentifierQuote): string[] {
  * ships, and the degradation messages can never describe different keys — and,
  * since #9434, so the MySQL-spelled operator query cannot describe a different
  * key either: it is this same array under a different quote.
+ *
+ * [#46588] `tenantKey` is how the organization column is spelled: folded where
+ * the database still admits an empty one (`tenant-key-form.ts`).
  */
-export function sysSettingIdentityKeyParts(): string[] {
-    return keyPartsIn(BARE);
+export function sysSettingIdentityKeyParts(tenantKey: TenantKeyForm = 'plain'): string[] {
+    return keyPartsIn(BARE, tenantKey);
 }
 
 /**
@@ -319,13 +324,17 @@ export function sysSettingIdentityKeyParts(): string[] {
  * MariaDB has none either and is never sent it: it takes
  * {@link SYS_SETTING_MARIADB_GUARD} instead (#43181).
  */
-export function buildSysSettingIdentityIndexSql(indexName: string, client?: string): string {
+export function buildSysSettingIdentityIndexSql(
+    indexName: string,
+    client?: string,
+    tenantKey: TenantKeyForm = 'plain',
+): string {
     if (catalogFamilyOf(client) === 'mysql') {
-        return buildMysqlDigestUniqueIndexSql(indexName, SYS_SETTING_TABLE, keyPartsIn(MYSQL_IDENT));
+        return buildMysqlDigestUniqueIndexSql(indexName, SYS_SETTING_TABLE, keyPartsIn(MYSQL_IDENT, tenantKey));
     }
     return (
         `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ` +
-        `ON ${SYS_SETTING_TABLE} (${sysSettingIdentityKeyParts().join(', ')})`
+        `ON ${SYS_SETTING_TABLE} (${sysSettingIdentityKeyParts(tenantKey).join(', ')})`
     );
 }
 
@@ -364,8 +373,8 @@ export function buildSysSettingPresenceSql(): string {
  * Folding costs the operator nothing: the sentinel cannot occur in real data,
  * so `user_id_key = ''` reads as "user_id IS NULL".
  */
-export function buildSysSettingDuplicateProbeSql(): string {
-    return duplicateProbeSqlIn(BARE);
+export function buildSysSettingDuplicateProbeSql(tenantKey: TenantKeyForm = 'plain'): string {
+    return duplicateProbeSqlIn(BARE, tenantKey);
 }
 
 /**
@@ -404,8 +413,8 @@ export function buildSysSettingDuplicateProbeSql(): string {
  * four degradation messages in this module disagree about what the table is
  * called. Executable text is dialect-compiled; prose naming things is not.
  */
-export function buildSysSettingDuplicateProbeSqlMysql(): string {
-    return duplicateProbeSqlIn(MYSQL_IDENT);
+export function buildSysSettingDuplicateProbeSqlMysql(tenantKey: TenantKeyForm = 'plain'): string {
+    return duplicateProbeSqlIn(MYSQL_IDENT, tenantKey);
 }
 
 /**
@@ -414,8 +423,9 @@ export function buildSysSettingDuplicateProbeSqlMysql(): string {
  * ONE body, so the two spellings cannot drift into describing different keys —
  * the same reason the projection and the `GROUP BY` are built from one array.
  */
-function duplicateProbeSqlIn(quote: IdentifierQuote): string {
-    const keyParts = keyPartsIn(quote);
+function duplicateProbeSqlIn(quote: IdentifierQuote, tenantKey: TenantKeyForm): string {
+    const keyParts = keyPartsIn(quote, tenantKey);
+    const sentinels = withTenantSentinel(SYS_SETTING_NULL_SENTINELS, tenantKey);
     const projected = SYS_SETTING_IDENTITY_INDEX_COLUMNS.map((column, i) => {
         const keyPart = keyParts[i]!;
         return keyPart === quote(column) ? keyPart : `${keyPart} AS ${quote(`${column}_key`)}`;
@@ -424,7 +434,7 @@ function duplicateProbeSqlIn(quote: IdentifierQuote): string {
     // under the NULL-distinct UNIQUE, so it is no duplicate to list: the query
     // groups only the rows the index constrains (the driver's own pre-flight
     // leaves them out the same way).
-    const plain = SYS_SETTING_IDENTITY_INDEX_COLUMNS.filter((column) => SYS_SETTING_NULL_SENTINELS[column] === undefined);
+    const plain = SYS_SETTING_IDENTITY_INDEX_COLUMNS.filter((column) => sentinels[column] === undefined);
     return (
         `SELECT ${projected.join(', ')}, COUNT(*) AS ${quote('duplicate_rows')} ` +
         `FROM ${quote(SYS_SETTING_TABLE)} ` +
@@ -440,8 +450,11 @@ function duplicateProbeSqlIn(quote: IdentifierQuote): string {
  * `'absent'` — no `sys_setting` table on this kernel, because the optional
  * service that registers it is not composed. A no-op, and deliberately NOT a
  * degradation: nothing was supposed to run.
+ *
+ * `'held-back'` — [#46588] `opts.tenantKey` answered that this boot may still be
+ * refused, so nothing was built.
  */
-export type EnsureSysSettingIndexStatus = PartialIndexStatus | 'absent';
+export type EnsureSysSettingIndexStatus = PartialIndexStatus | 'absent' | 'held-back';
 
 export interface EnsureSysSettingIndexResult {
     status: EnsureSysSettingIndexStatus;
@@ -527,7 +540,7 @@ async function tableIsPresent(
 export async function ensureSysSettingIdentityIndex(
     exec: IndexExec | undefined,
     logger?: EnsureSysSettingIndexLogger,
-    opts: { client?: string } = {},
+    opts: { client?: string; tenantKey?: () => Promise<TenantKeyForm | 'held-back'> } = {},
 ): Promise<EnsureSysSettingIndexResult> {
     if (!exec) return { status: 'no-driver' };
     const presence = await tableIsPresent(exec, opts.client);
@@ -550,13 +563,17 @@ export async function ensureSysSettingIdentityIndex(
         return { status: 'failed', detail: presence.detail };
     }
 
+    // [#46588] Asked once the table is known to be there; its failure is the caller's to report.
+    const tenantKey = (await opts.tenantKey?.()) ?? 'plain';
+    if (tenantKey === 'held-back') return { status: 'held-back' };
+
     if (await takesMariaDbEmptyKeyGuard(exec, opts.client)) {
         const built = await ensureMariaDbEmptyKeyGuard(exec, SYS_SETTING_MARIADB_GUARD, {
             client: opts.client,
             duplicateSql: buildSysSettingDuplicateProbeSqlMysql(),
         });
         if (built.status === 'created') return { status: 'created' };
-        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, true, SYS_SETTING_MARIADB_GUARD);
+        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, true, 'plain', SYS_SETTING_MARIADB_GUARD);
         return { status: built.status, detail: built.detail };
     }
 
@@ -567,7 +584,7 @@ export async function ensureSysSettingIdentityIndex(
     const outcome = await probeThenReplaceIndex(exec, {
         indexName: SYS_SETTING_IDENTITY_INDEX_NAME,
         probeIndexName: SYS_SETTING_IDENTITY_PROBE_INDEX_NAME,
-        buildSql: buildSysSettingIdentityIndexSql,
+        buildSql: (indexName, client) => buildSysSettingIdentityIndexSql(indexName, client, tenantKey),
         // [#26630] The table and the dialect select PostgreSQL's drop and
         // read-back; without them that dialect left the NULL-distinct constraint
         // in place and reported 'created'. [#41873] They select MySQL's
@@ -590,7 +607,7 @@ export async function ensureSysSettingIdentityIndex(
             logger,
             `[metadata-protocol] could not create '${SYS_SETTING_IDENTITY_INDEX_NAME}' on ` +
             `"${SYS_SETTING_TABLE}" after the probe succeeded — the table may currently have NO unique ` +
-            `index on (${sysSettingIdentityKeyParts().join(', ')}). Restart to retry.`,
+            `index on (${sysSettingIdentityKeyParts(tenantKey).join(', ')}). Restart to retry.`,
             detail,
         );
         return { status: 'failed', detail };
@@ -604,12 +621,12 @@ export async function ensureSysSettingIdentityIndex(
                   await countDuplicateKeys(
                       exec,
                       catalogFamilyOf(opts.client) === 'mysql'
-                          ? buildSysSettingDuplicateProbeSqlMysql()
-                          : buildSysSettingDuplicateProbeSql(),
+                          ? buildSysSettingDuplicateProbeSqlMysql(tenantKey)
+                          : buildSysSettingDuplicateProbeSql(tenantKey),
                   ),
               )
             : '';
-    reportDegradation(outcome.status, detail, logger, duplicates, catalogFamilyOf(opts.client) === 'mysql');
+    reportDegradation(outcome.status, detail, logger, duplicates, catalogFamilyOf(opts.client) === 'mysql', tenantKey);
     return { status: outcome.status, detail };
 }
 
@@ -633,6 +650,7 @@ function reportDegradation(
     logger?: EnsureSysSettingIndexLogger,
     duplicates = '',
     mysql = false,
+    tenantKey: TenantKeyForm = 'plain',
     guard?: MariaDbEmptyKeyGuard,
 ): void {
     const columns = SYS_SETTING_IDENTITY_INDEX_COLUMNS.join(', ');
@@ -640,12 +658,14 @@ function reportDegradation(
     const index = guard?.indexName ?? SYS_SETTING_IDENTITY_INDEX_NAME;
     const key = guard
         ? `(${guard.keyColumns.join(', ')}) WHERE ${mariaDbEmptyKeyGuardRowScope(guard)}`
-        : `(${sysSettingIdentityKeyParts().join(', ')})`;
+        : `(${sysSettingIdentityKeyParts(tenantKey).join(', ')})`;
     // The statement an operator pastes, in the spelling their server parses.
     // [#41873] `conflict` has a MySQL reader since MySQL 8.0.13+ builds the
     // index: real rows block the probe there too, and the bare form is ERROR
     // 1064 on MySQL (`key` is reserved), so it is handed the MySQL one (#9434).
-    const duplicateQuery = mysql ? buildSysSettingDuplicateProbeSqlMysql() : buildSysSettingDuplicateProbeSql();
+    const duplicateQuery = mysql
+        ? buildSysSettingDuplicateProbeSqlMysql(tenantKey)
+        : buildSysSettingDuplicateProbeSql(tenantKey);
 
     if (status === 'unsupported') {
         // [#41873, #43181] Reached on a MySQL-family server that can build
@@ -670,7 +690,7 @@ function reportDegradation(
             `key part or, on MariaDB, an INVISIBLE column, which this server does not have (see the cause ` +
             `below): MySQL has them since 8.0.13, MariaDB since 10.3. Upgrade to MySQL 8.0.13+ or MariaDB ` +
             `10.3+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for duplicates with this ` +
-            `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,
+            `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql(tenantKey)}`,
             detail,
         );
         return;

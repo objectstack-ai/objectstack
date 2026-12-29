@@ -308,6 +308,20 @@ const ko = {
         unread: "앱이 설치되었지만, 로그인하지 않아도 누구나 호출할 수 있는 주소를 읽지 못했습니다. 이 앱이 그런 주소를 열었을 수 있습니다. 읽을 수 있게 되면 앱의 마켓플레이스 페이지에 표시됩니다. 원인은 서버 로그에서 확인하세요.",
         pending: "앱이 설치되었지만, 로그인하지 않아도 누구나 호출할 수 있는 주소는 아직 알 수 없습니다. 이 앱이 그런 주소를 열었을 수 있습니다. 앱이 실행되면 앱의 마켓플레이스 페이지에 표시됩니다.",
       },
+      closedSets: {
+        done: "이 업데이트 후 아무 권한도 부여하지 않는 권한 세트",
+        pending: "이 업데이트를 하면 아무 권한도 부여하지 않게 되는 권한 세트",
+        set: "{{set}}: 여기서 한 조정이 앱의 새 버전과 맞지 않습니다.",
+        holders: "조직에서 {{count}}명이 보유하고 있습니다.",
+        holders_one: "조직에서 {{count}}명이 보유하고 있습니다.",
+        holders_other: "조직에서 {{count}}명이 보유하고 있습니다.",
+        holdersNone: "조직에 보유한 사람이 없습니다.",
+        holdersUnread: "보유한 사람 수를 읽지 못했습니다.",
+        wayBack: "되돌리려면 거기에서 조정을 삭제하거나 권한 세트를 다시 조정하세요.",
+        wayBackPending: "업데이트 후 되돌리려면 ‘업그레이드 알림’에서 조정을 삭제하거나 권한 세트를 다시 조정하세요.",
+        reason: "이유: {{reason}}",
+        open: "‘업그레이드 알림’ 열기",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

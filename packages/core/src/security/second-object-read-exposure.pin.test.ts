@@ -269,6 +269,17 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'this.assertQueryObjectsExposed(targets)' },
     pin: 'packages/services/service-analytics/src/__tests__/api-exposure-door.test.ts',
   },
+  // [#46553] The join a dataset's `include` makes, resolved here for all four reference types.
+  'packages/services/service-analytics/src/plugin.ts': {
+    kind: 'decided',
+    read:
+      "a dataset's joined object (the relationship resolver names the table an `include` joins; its fields are grouped " +
+      'by, filtered on and added up), judged with every other object the query reads, refused rather than withheld',
+    operation: 'aggregate',
+    decision: { file: 'packages/services/service-analytics/src/api-exposure-door.ts', fn: 'assertObjectsExposed' },
+    wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'assertObjectsExposed(objects, provider' },
+    pin: 'packages/services/service-analytics/src/__tests__/include-every-relation-type.test.ts',
+  },
   // [#35145] The MCP stdio bridge's `expand` (`query_records`), built as the data door builds it.
   'packages/mcp/src/stdio-data-bridge.ts': {
     kind: 'decided',
@@ -499,6 +510,14 @@ const CALLERS: Record<string, Classification> = {
   'packages/metadata-protocol/src/seed-loader.ts': {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
+  },
+  // [#46507] The stored metadata tables' rule, asked of a query that reaches them through a reference field.
+  'packages/metadata-protocol/src/protocol-list-query-params.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "`storedMetadataRelationEvaluateRefusal` names the object an `expand` entry's reference field points at, only " +
+      "to ask whether the query evaluates a stored metadata table's body or content-hash column there; it answers a " +
+      'refusal of the whole query or nothing, reads no row, and serves no field, name, order or match of the target',
   },
   // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
   'packages/objectql/src/package-upgrade-seed-keys.ts': {
@@ -815,6 +834,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
         (c): c is Extract<Classification, { kind: 'decided' }> => c.kind === 'decided',
       );
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
+        'assertObjectsExposed',
         'assertObjectsExposed',
         'assertObjectsExposed',
         'comparisonReader',

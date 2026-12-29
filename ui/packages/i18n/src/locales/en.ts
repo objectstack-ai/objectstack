@@ -231,6 +231,7 @@ const en = {
     recordStillLoading: 'This record is still loading. Try again in a moment.',
     // Any action pressed in a design or preview surface: it does not run (objectstack#46307).
     notRunInPreview: 'Actions run only on the real page, not in this preview.',
+    notRunInDesignMode: 'This action doesn’t run in Design mode.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
@@ -2236,6 +2237,14 @@ const en = {
     cancelAttachmentUpload: 'Cancel uploading {{name}}',
     removeFailedUpload: 'Remove',
     attachmentTooLarge: 'This file is over the size limit.',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: 'Version {{version}}',
+    attachmentVersionOpen: 'Version {{version}} of {{name}}: show version history',
+    uploadAttachmentVersion: 'Upload new version',
+    attachmentVersionHistory: 'Version history',
+    attachmentVersionNow: '{{name}} is now version {{version}}',
+    attachmentNewVersionOf: 'New version of {{name}}',
+    attachmentVersionChanged: 'Someone just updated this attachment',
     // Discussion
     discussion: 'Discussion',
     showDiscussion: 'Show Discussion ({{count}})',
@@ -2415,6 +2424,14 @@ const en = {
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
       dimensionWithoutField: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
     },
+    // objectstack#46446 — the filters a report gives its reader (`ReportSchema.userFilters`).
+    userFilters: {
+      label: 'Report filters',
+      covers: 'A choice includes everything below it and counts only records you can open.',
+      coversChosen: 'A choice counts only the records you pick, nothing below them.',
+      tooLarge: 'Your choice in “{{label}}” covers more than {{limit}} records with everything below it. Choose something further down to see the numbers.',
+      belowUnreadable: 'What is below your choice in “{{label}}” could not be read, so the numbers are not shown ({{reason}}).',
+    },
     aggregate: {
       count: 'Count',
       countDistinct: 'Distinct Count',
@@ -2502,6 +2519,15 @@ const en = {
         targetLabel: 'Target',
         secondLayerTableOnly: 'This chart draws the first grouping; the second is in the computed values.',
       },
+      // objectstack#46552 — what the report builder lets a reader filter by.
+      readerFilters: {
+        label: 'Reader filters',
+        add: 'Add a filter',
+        remove: 'Remove this filter',
+        hint: 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+        none: 'This data source has no grouping that points to records, so there is nothing to filter by.',
+        cleared: 'The reader filters were removed, because they belonged to the previous data source.',
+      },
       missing: {
         source: 'Choose a data source',
         noMeasures: 'This data source has no measures',
@@ -2525,6 +2551,9 @@ const en = {
     leaveConfirm: 'Leave without saving? Your unsaved changes will be lost.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: 'Not added up: different units',
+    notAddedCurrency: 'Not added up: different currencies',
     total: 'Total',
     noDataSourceFor: 'No data source available for',
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',
@@ -3795,6 +3824,16 @@ const en = {
       detailNone_one: '{{count}} belongs to no company and stays as it is.',
       detailNone_other: '{{count}} belong to no company and stay as they are.',
       detailsStay: 'What you do not tick stays in its company. You can move it later.',
+      duplicates: '{{count}} records cannot move: {{company}} already has a record with the same number or code.',
+      duplicates_one: '{{count}} record cannot move: {{company}} already has a record with the same number or code.',
+      duplicates_other: '{{count}} records cannot move: {{company}} already has a record with the same number or code.',
+      duplicatesUnread: 'The numbers could not be compared with those of {{company}}. You can still move the records.',
+      detailDuplicates: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailDuplicates_one: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailDuplicates_other: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailUnchecked: '{{count}} were not checked for this beforehand. The move checks them.',
+      detailUnchecked_one: '{{count}} was not checked for this beforehand. The move checks it.',
+      detailUnchecked_other: '{{count}} were not checked for this beforehand. The move checks them.',
       refused: 'The records could not be moved: {{message}}',
       changed: 'Moved to {{company}}',
       submit: 'Move',
@@ -4864,6 +4903,8 @@ const en = {
     },
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
+    // Over a page or a block that is held whole in Design mode.
+    nothingChangedHere: 'Nothing here can be changed in Design mode.',
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',
@@ -5094,6 +5135,8 @@ const en = {
       allApps: 'All apps',
       empty: 'No apps have been set up for you yet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Customize home',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'What do you want to do first?',
@@ -5339,6 +5382,7 @@ const en = {
       productHome: '{{product}} home',
       addApp: 'Add app',
       areasOf: 'Areas of {{app}}',
+      lastPage: 'Last at “{{page}}”',
     },
     systemNav: {
       systemSettings: 'System Settings',

@@ -95,6 +95,25 @@ export const CompleteUploadRequestSchema = lazySchema(() => z.object({
     + 'caller\'s own create: the permission to create an attachment, edit access to the record, and the '
     + 'record object\'s enable.files opt-in. A refused attach leaves the upload pending and uncommitted.',
   ),
+  // The "new version" verb of the same surface: the attachment keeps its row and
+  // moves to the uploaded file, and the file it named stays as an earlier
+  // version — `FileAttachmentService.uploadNewVersionAs`
+  // (`@objectstack/service-storage`). The door refuses it beside `attachTo`; a
+  // `.refine()` would say so here and not in the published JSON Schema.
+  newVersionOf: z.object({
+    attachmentId: z.string().min(1).describe('Id of the sys_attachment row the file is the next version of'),
+    note: z.string().max(1024).optional().describe('What changed in this version, kept with it'),
+    expectedFileId: z.string().min(1).optional().describe(
+      'The file the client last saw as the attachment\'s current one. When the attachment names another file '
+      + 'by now, the call is refused 409 ATTACHMENT_VERSION_CHANGED and nothing is replaced unseen.',
+    ),
+  }).optional().describe(
+    'Make the uploaded file the next version of this attachment in the same call, as the signed-in caller. '
+    + 'The attachment keeps its id, uploader and place in the list and names the new file; the file it named '
+    + 'stays as an earlier version. Judged as attachTo is, on the record the attachment is on. Of two uploads '
+    + 'made at once one becomes the next version, and the other is refused 409 ATTACHMENT_VERSION_CHANGED and '
+    + 'stays pending. The door refuses a request that carries both this and attachTo (400).',
+  ),
 }));
 
 // ==========================================
@@ -122,7 +141,10 @@ export const PresignedUrlResponseSchema = lazySchema(() => BaseResponseSchema.ex
 export const FileUploadResponseSchema = lazySchema(() => BaseResponseSchema.extend({
   data: FileMetadataSchema.extend({
     attachmentId: z.string().optional().describe(
-      'Id of the sys_attachment row the commit created, when the request carried attachTo',
+      'Id of the sys_attachment row the commit created (attachTo) or moved to the new file (newVersionOf)',
+    ),
+    versionNumber: z.number().int().min(1).optional().describe(
+      'The number of the version the commit added, when the request carried newVersionOf',
     ),
   }).describe('Uploaded file metadata'),
 }));

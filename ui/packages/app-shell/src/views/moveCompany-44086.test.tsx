@@ -36,7 +36,7 @@ import { AdapterCtx, SchemaRendererContext, subscribeDataChanges } from '@object
 import { seedRecordVerdict } from '@object-ui/plugin-detail';
 import { MoveCompanyDialog } from './MoveCompanyDialog';
 import { __clearObjectTransferVerdicts } from './changeOwner';
-import { moveCompanyPlan, moveInFull, recordsHaveCompany, useListMoveCompanyOffered, useRecordMoveCompanyOffer } from './moveCompany';
+import { moveCompanyPlan, moveInFull, previewInFull, recordsHaveCompany, useListMoveCompanyOffered, useRecordMoveCompanyOffer } from './moveCompany';
 
 const COMPANY = { type: 'lookup', reference: 'sys_business_unit', hidden: false, readonly: true, system: true };
 const PROJECT = { name: 'project', label: 'Project', nameField: 'name', fields: { name: { type: 'text' }, owner_id: { type: 'lookup' }, owning_company_id: COMPANY } };
@@ -203,6 +203,8 @@ function mount(records: Array<Record<string, unknown>>, data: Record<string, unk
   );
   return onOpenChange;
 }
+/** What the server says of a record whose present company the person does not reach (objectstack#46272). */
+const STAYS = 'You can move a record only between companies you belong to.';
 async function choose(name: string) {
   fireEvent.click(await screen.findByTestId('move-company-target'));
   fireEvent.click(await screen.findByRole('option', { name }));
@@ -273,7 +275,7 @@ describe('the dialog', () => {
     expect(closed).toHaveBeenCalledWith(false);
   });
 
-  it('reports a move that broke off as one that moved records, and has the views read again', async () => {
+  it('reports a move that broke off as one that moved records, and has the views read again once that is read', async () => {
     const changed = vi.fn();
     const off = subscribeDataChanges(changed);
     const move = vi.fn().mockResolvedValueOnce(report({ updated: 500 })).mockRejectedValueOnce(new Error('Gateway Timeout'));
@@ -283,8 +285,66 @@ describe('the dialog', () => {
     const text = (await screen.findByTestId('move-company-report')).textContent;
     expect(text).toContain('console.moveCompany.resultMoved {"count":500');
     expect(text).toContain('console.moveCompany.resultStopped {"message":"Gateway Timeout"}');
+    // A record page takes the dialog down while it reads again (objectstack#46272).
+    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('move-company-close'));
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ objectName: 'project' }));
     off();
+  });
+
+  it('[objectstack#46272] tells the views of a move that failed in part also where the page takes the dialog down', async () => {
+    const changed = vi.fn();
+    const off = subscribeDataChanges(changed);
+    const answer = { ...report({ updated: 1, failed: 1, failures: [{ id: 'p2', code: 'PERMISSION_DENIED', message: STAYS }] }) };
+    const records = [{ id: 'p1' }, { id: 'p2' }];
+    // After the report stands, and while the move still runs.
+    mount(records, { previewMoveToCompany: async () => PREVIEW, moveToCompany: async () => answer });
+    await choose('South');
+    fireEvent.click(submit());
+    await screen.findByTestId('move-company-report');
+    expect(changed).not.toHaveBeenCalled();
+    cleanup();
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    let end!: (value: unknown) => void;
+    mount(records, { previewMoveToCompany: async () => PREVIEW, moveToCompany: () => new Promise((resolve) => { end = resolve; }) });
+    await choose('South');
+    fireEvent.click(submit());
+    cleanup();
+    expect(changed).toHaveBeenCalledTimes(1);
+    await act(async () => { end(answer); });
+    expect(changed).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it('[objectstack#46272] names before the move the records that stay in a company the person does not reach, and counts them out', async () => {
+    const unreached = { ids: ['p3'], message: STAYS };
+    const details = [{ ...TASKS, unreached: { count: 1, message: STAYS } }];
+    const records = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: `Name ${id}` }));
+    mount(records, { previewMoveToCompany: async () => ({ ...PREVIEW, unreached, details }) });
+    await choose('South');
+    const note = screen.getByTestId('move-company-unreached').textContent;
+    expect(note).toContain(STAYS);
+    expect(note).toContain('Name p3');
+    expect(note).not.toContain('Name p1');
+    expect(submit().textContent).toContain('"count":2');
+    fireEvent.click(screen.getByTestId('move-company-detail-task'));
+    expect(submit().textContent).toContain('"count":3');
+    cleanup();
+
+    // The one record of a page: nothing to send, and the reason stands.
+    mount([{ id: 'p3', name: 'Name p3' }], { previewMoveToCompany: async () => ({ ...PREVIEW, records: [{ companyId: 'c_east', count: 1 }], unreached, details: [] }) });
+    await choose('South');
+    expect(screen.getByTestId('move-company-unreached').textContent).toBe(STAYS);
+    expect(submit().disabled).toBe(true);
+    cleanup();
+
+    // Details that alone stay say it themselves.
+    mount([{ id: 'p1', name: 'Name p1' }], { previewMoveToCompany: async () => ({ ...PREVIEW, details: [{ ...TASKS, unreached: { count: 2, message: STAYS } }] }) });
+    await choose('South');
+    expect(screen.queryByTestId('move-company-unreached')).toBeNull();
+    expect(document.body.textContent).toContain(STAYS);
+    expect(screen.queryByTestId('move-company-detail-task')).toBeNull();
   });
 
   it('shows a refused preview and a refused move in the words of the server', async () => {
@@ -299,5 +359,92 @@ describe('the dialog', () => {
     fireEvent.click(submit());
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Not a company'));
     expect(submit().disabled).toBe(false);
+  });
+});
+
+describe('[objectstack#44085] a number the company already has', () => {
+  type Ask = { companyId?: string } | undefined;
+  /** The preview without a company, then the one for each company as `named` answers it. */
+  const previewing = (named: (companyId: string) => unknown) => vi.fn(async (_object: string, _ids: string[], options: Ask) => (
+    { ...PREVIEW, ...(options?.companyId ? await named(options.companyId) as object : {}) }
+  ));
+  const RECORDS = ['p1', 'p2'].map((id) => ({ id, name: `Name ${id}` }));
+
+  it('names the records that stay once the company is chosen, and still moves', async () => {
+    const preview = previewing(() => ({ duplicates: ['p2'], details: [{ ...TASKS, duplicates: [{ object: 'task', id: 't1' }, { object: 'step', id: 's1' }], notCompared: 3 }] }));
+    const move = vi.fn(async () => report({ updated: 1 }));
+    mount(RECORDS, { previewMoveToCompany: preview, moveToCompany: move });
+    await screen.findByTestId('move-company-target');
+    expect(preview.mock.calls.map((call) => call[2]?.companyId)).toEqual([undefined]);
+    await choose('South');
+    const line = await screen.findByTestId('move-company-duplicates');
+    expect(line.textContent).toContain('console.moveCompany.duplicates {"count":1,"company":"South"}');
+    expect(line.textContent).toContain('Name p2');
+    expect(line.textContent).not.toContain('Name p1');
+    expect(screen.getByTestId('move-company-detail-duplicates-task').textContent).toBe('console.moveCompany.detailDuplicates {"count":2,"company":"South"}');
+    expect(document.body.textContent).toContain('console.moveCompany.detailUnchecked {"count":3}');
+    expect(submit().disabled).toBe(false);
+    fireEvent.click(submit());
+    await waitFor(() => expect(move).toHaveBeenCalledWith('project', ['p1', 'p2'], { companyId: 'c_south' }));
+  });
+
+  it('says nothing where the company can take all', async () => {
+    const preview = previewing(() => ({ duplicates: [], details: [{ ...TASKS, duplicates: [], notCompared: 0 }] }));
+    mount(RECORDS, { previewMoveToCompany: preview });
+    await choose('South');
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(document.body.textContent).not.toMatch(/uplicates|detailUnchecked/);
+  });
+
+  it('does not read an answer without a list as "none": the records, or one kind of detail, were not compared', async () => {
+    mount(RECORDS, { previewMoveToCompany: previewing(() => ({})) });
+    await choose('South');
+    await screen.findByTestId('move-company-duplicates-unread');
+    expect(document.body.textContent).not.toContain('detailUnchecked');
+    expect(submit().disabled).toBe(false);
+    cleanup();
+
+    // The server names none of an object whose records the caller may not move.
+    mount(RECORDS, { previewMoveToCompany: previewing(() => ({ duplicates: [], details: [TASKS] })) });
+    await choose('South');
+    await waitFor(() => expect(document.body.textContent).toContain('console.moveCompany.detailUnchecked'));
+    expect(screen.queryByTestId('move-company-duplicates-unread')).toBeNull();
+  });
+
+  it('shows the answer for the company chosen last, whichever comes first', async () => {
+    const waiting: Record<string, (answer: unknown) => void> = {};
+    mount(RECORDS, { previewMoveToCompany: previewing((companyId) => new Promise((resolve) => { waiting[companyId] = resolve; })) });
+    await choose('South');
+    await choose('Hong Kong');
+    await waitFor(() => expect(Object.keys(waiting)).toEqual(['c_south', 'c_hk']));
+    await act(async () => { waiting.c_hk!({ duplicates: ['p1'] }); });
+    await act(async () => { waiting.c_south!({ duplicates: ['p1', 'p2'] }); });
+    expect(screen.getByTestId('move-company-duplicates').textContent).toContain('{"count":1,"company":"Hong Kong"}');
+  });
+
+  it('says that it could not check, and leaves the move on offer', async () => {
+    mount(RECORDS, { previewMoveToCompany: previewing(async () => { throw new Error('Gateway Timeout'); }) });
+    await choose('South');
+    await waitFor(() => expect(screen.getByTestId('move-company-duplicates-unread').textContent)
+      .toBe('console.moveCompany.duplicatesUnread {"company":"South"}'));
+    expect(submit().disabled).toBe(false);
+  });
+
+  it('adds up what the parts of a large selection answer', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => `p${i}`);
+    const part = (id: string) => ({ ...PREVIEW, duplicates: [id], details: [{ ...TASKS, duplicates: [{ object: 'task', id: `t_${id}` }], notCompared: 2 }] });
+    const preview = vi.fn(async (_object: string, some: string[], _options: Ask) => part(some[0]!));
+    const whole = await previewInFull(preview as never, 'project', ids, 'c_south');
+    expect(preview.mock.calls.map((call) => [call[1].length, call[2]])).toEqual([[500, { companyId: 'c_south' }], [1, { companyId: 'c_south' }]]);
+    expect(whole.duplicates).toEqual(['p0', 'p500']);
+    expect(whole.details[0]).toMatchObject({ duplicates: [{ object: 'task', id: 't_p0' }, { object: 'task', id: 't_p500' }], notCompared: 4 });
+    const plain = await previewInFull((async () => PREVIEW) as never, 'project', ids);
+    expect('duplicates' in plain || 'duplicates' in plain.details[0]!).toBe(false);
+    expect('unreached' in plain || 'unreached' in plain.details[0]!).toBe(false);
+    const staying = async (_object: string, some: string[]) =>
+      ({ ...PREVIEW, unreached: { ids: [some[0]!], message: STAYS }, details: [{ ...TASKS, unreached: { count: 1, message: STAYS } }] });
+    expect(await previewInFull(staying as never, 'project', ids))
+      .toMatchObject({ unreached: { ids: ['p0', 'p500'], message: STAYS }, details: [{ unreached: { count: 2, message: STAYS } }] });
   });
 });

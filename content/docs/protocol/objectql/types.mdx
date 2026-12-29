@@ -756,9 +756,10 @@ const opportunities = await engine.find('opportunity', {
 > are not asked. That is the default of a `lookup` too. It covers that one field and nothing
 > else: the same person cannot empty the link by an edit, and a write an app hook makes while
 > the link empties is an ordinary write of that person. A restore from the recycle bin re-links
-> on the same terms, and a validation rule that reads a linked record is judged there with the
-> rights of the person who restores: if they may not read what the rule names, the restore is
-> refused.
+> without asking for a right on the record that holds the link either, but the person who
+> restores must be able to read the restored record, or the restore is refused. A validation rule
+> that reads a linked record is judged there with the rights of the person who restores: if they
+> may not read what the rule names, the restore is refused.
 >
 > What judges the record itself still refuses the delete, and nothing moves: a `required`
 > link, a validation rule, an app hook, an approval that locks the record, the organization
@@ -1338,11 +1339,19 @@ declares, and so does a keyed column whose bound exceeds 768 characters — see
 the `text` type above for why, and for what the driver does when a keyed column
 cannot be bounded.
 
+On MySQL a `TEXT` column holds 65,535 bytes, and a longer value is refused. A
+field whose declared `maxLength` is above 16383 characters is `LONGTEXT` there
+instead, so declare one on a text field that must hold more. An existing `TEXT`
+column under such a field is listed by `os migrate plan`
+(`widen_text_to_longtext`) and widened by `os migrate apply`, by a boot of
+`os dev`, and by publishing the object. No value is lost. MySQL rewrites the
+table and holds back writes to it until that is done.
+
 † The string family takes the field's declared `maxLength` verbatim, in both
 directions — a declared 1024 is a `VARCHAR(1024)` and a declared 20 is a
 `VARCHAR(20)`. A field that declares no `maxLength` keeps `VARCHAR(255)`, and so
 does one whose declaration is not a positive integer. Above 16383 characters
-(MySQL's utf8mb4 `VARCHAR` ceiling) the column is `TEXT` instead of being
+(MySQL's utf8mb4 `VARCHAR` ceiling) the column is `TEXT` (`LONGTEXT` on MySQL) instead of being
 clamped, since a clamp would refuse writes the declaration permits; the bound is
 still enforced at write time by the record validator's `max_length` check.
 

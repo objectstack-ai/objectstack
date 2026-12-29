@@ -190,6 +190,7 @@ const zh = {
     serverFault: '服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。',
     recordStillLoading: '此记录仍在加载，请稍后重试。',
     notRunInPreview: '这里是预览，操作只会在真实页面上执行。',
+    notRunInDesignMode: '设计模式下不会执行这个操作。',
     serviceUnavailable: '此操作所需的服务在本系统未启用，请联系管理员。',
     printInBrowser: '此处未配置打印为文件，已为你打开打印页，请用浏览器打印此页面。',
     selectExactlyOneRow: '此操作针对单条记录，请只选择一行。',
@@ -1878,6 +1879,14 @@ const zh = {
     cancelAttachmentUpload: '取消上传 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '文件超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，查看版本历史',
+    uploadAttachmentVersion: '上传新版本',
+    attachmentVersionHistory: '版本历史',
+    attachmentVersionNow: '{{name}} 现在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人刚更新了这个附件',
     // Diff
     // Discussion
     discussion: '讨论',
@@ -2015,6 +2024,13 @@ const zh = {
       noSingleDateDimension: '该报表的时间范围未指定维度，而数据集“{{dataset}}”声明了 {{total}} 个日期维度（{{found}}），这里需要恰好一个。请在报表的 dateRange.dimension 中指定日期维度。',
       dimensionWithoutField: '数据集“{{dataset}}”的日期维度“{{dimension}}”没有对应的字段，报表无法按这段时间筛选。',
     },
+    userFilters: {
+      label: '报表筛选',
+      covers: '选中一项就包含它下面的所有层级，并且只统计你能打开的记录。',
+      coversChosen: '选中后只统计选中的记录，不包含它们下面的层级。',
+      tooLarge: '“{{label}}”中的选择连同下级超过 {{limit}} 条记录。请选择更下面的一级再查看数字。',
+      belowUnreadable: '读取不到“{{label}}”中所选项的下级，因此不显示数字（{{reason}}）。',
+    },
     aggregate: {
       count: '计数',
       countDistinct: '去重计数',
@@ -2088,6 +2104,14 @@ const zh = {
         targetLabel: '目标',
         secondLayerTableOnly: '这种图只画第一层分组，第二层在计算值里。',
       },
+      readerFilters: {
+        label: '使用者筛选',
+        add: '添加筛选项',
+        remove: '去掉这个筛选项',
+        hint: '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有「树形关系」字段时，选中一条会包含它下面的全部。所选内容不会保存。',
+        none: '这个数据来源没有指向记录的分组，所以没有可以筛选的内容。',
+        cleared: '使用者筛选已清掉，因为它们属于原来的数据来源。',
+      },
       missing: {
         source: '选一个数据来源',
         noMeasures: '这个数据来源没有可用的指标',
@@ -2103,6 +2127,9 @@ const zh = {
     leaveConfirm: '不保存就离开吗？未保存的修改将会丢失。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: '单位不同，不合计',
+    notAddedCurrency: '币种不同，不合计',
     total: '总计',
     noDataSourceFor: '没有可用的数据源：',
     drillTooMany: '与该值关联的记录过多，无法在此列出。请缩小仪表盘筛选范围后重试。',
@@ -3235,6 +3262,16 @@ const zh = {
       detailNone_one: '{{count}} 条没有归属公司，不会变。',
       detailNone_other: '{{count}} 条没有归属公司，不会变。',
       detailsStay: '不勾选，明细就留在原来的公司，以后也能再转。',
+      duplicates: '{{count}} 条转不过去：{{company}}已经有相同的编号。',
+      duplicates_one: '{{count}} 条转不过去：{{company}}已经有相同的编号。',
+      duplicates_other: '{{count}} 条转不过去：{{company}}已经有相同的编号。',
+      duplicatesUnread: '没能和{{company}}的编号核对，仍然可以转。',
+      detailDuplicates: '{{count}} 条不能一起转：{{company}}已经有相同的编号。',
+      detailDuplicates_one: '{{count}} 条不能一起转：{{company}}已经有相同的编号。',
+      detailDuplicates_other: '{{count}} 条不能一起转：{{company}}已经有相同的编号。',
+      detailUnchecked: '{{count}} 条没有提前核对，转的时候会核对。',
+      detailUnchecked_one: '{{count}} 条没有提前核对，转的时候会核对。',
+      detailUnchecked_other: '{{count}} 条没有提前核对，转的时候会核对。',
       refused: '没有转成：{{message}}',
       changed: '已转到{{company}}',
       submit: '转',
@@ -4194,6 +4231,7 @@ const zh = {
     },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
+    nothingChangedHere: '设计模式下不能在这里做任何更改。',
     menu: {
       title: '菜单',
       addItem: '添加菜单项',
@@ -4424,6 +4462,8 @@ const zh = {
       allApps: '全部应用',
       empty: '管理员还没有为你开通应用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '定制首页',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用来做什么？',
@@ -4645,6 +4685,7 @@ const zh = {
       productHome: '{{product}} 首页',
       addApp: '添加应用',
       areasOf: '{{app}} 的模块',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系统设置',

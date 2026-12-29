@@ -298,6 +298,36 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
     expect(warn.mock.calls.filter((c) => String(c[0]).includes('dataset AI catalogue'))).toHaveLength(1);
   });
 
+  it('says which measures are a balance, and at which end of the period', async () => {
+    const { service } = await bootWired();
+    const stock = {
+      ...PIPELINE,
+      dimensions: [{ name: 'created', label: 'Created', field: 'created_at', type: 'date' }],
+      measures: [
+        { name: 'opening', label: 'Opening', aggregate: 'sum', field: 'amount', balance: { at: 'start' } },
+        { name: 'moved', label: 'Moved', aggregate: 'sum', field: 'amount' },
+        { name: 'closing', label: 'Closing', aggregate: 'sum', field: 'amount', balance: { at: 'end' } },
+      ],
+    };
+    const out = await service.datasetTools({ loadDatasets: async () => [stock] as any }).listDatasets({}, ADMIN);
+    expect(out.datasets[0].measures.map((m) => [m.name, m.balance])).toEqual([
+      ['opening', 'start'], ['moved', undefined], ['closing', 'end'],
+    ]);
+  });
+
+  it('says which sums are answered with the opposite sign', async () => {
+    const { service } = await bootWired();
+    const sales = {
+      ...PIPELINE,
+      measures: [
+        { name: 'moved', label: 'Moved', aggregate: 'sum', field: 'amount', reverseSign: false },
+        { name: 'sold', label: 'Sold', aggregate: 'sum', field: 'amount', reverseSign: true },
+      ],
+    };
+    const out = await service.datasetTools({ loadDatasets: async () => [sales] as any }).listDatasets({}, ADMIN);
+    expect(out.datasets[0].measures.map((m) => [m.name, 'reverseSign' in m, m.reverseSign])).toEqual([['moved', false, undefined], ['sold', true, true]]);
+  });
+
   it('lists the readable members for a caller who reads them, with no withholding stated; the internal one stays out', async () => {
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({}, ADMIN);

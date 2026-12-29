@@ -450,6 +450,12 @@ export interface MoveToCompanyDetailPreview {
   other: number;
   /** The objects under this one, whose records go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the records of `byCompany`, how many stay, as `unreached` of the preview. Absent for none. */
+  unreached?: { count: number; message: string };
+  /** Of the records that go along and those under them, the ones the company cannot take, as `duplicates` of the preview. */
+  duplicates?: Array<{ object: string; id: string }>;
+  /** Records that go along and were not compared, because one call compares only so many. */
+  notCompared?: number;
 }
 
 /** [#44086] `data.previewMoveToCompany`'s answer. */
@@ -460,7 +466,18 @@ export interface MoveToCompanyPreview {
   records: Array<{ companyId: string | null; count: number }>;
   /** Ids the caller's read did not answer. */
   unavailable: number;
+  /**
+   * [#46272] The records that stay because the caller does not reach the company
+   * they are in, and the sentence for the person. Absent for none.
+   */
+  unreached?: { ids: string[]; message: string };
   details: MoveToCompanyDetailPreview[];
+  /**
+   * [#44085] Records the company named in the request cannot take: it holds
+   * their value of a field that is unique inside a company. Present where the
+   * request names a company and the caller holds the transfer grant.
+   */
+  duplicates?: string[];
 }
 
 /** [#44086] A business unit as a save would leave it. A member that is left out does not change. */
@@ -495,7 +512,15 @@ export interface UnitCompanyPreview {
 /** [#44086] `data.defaultCompany`'s answer. */
 export interface DefaultCompany {
   companyId: string | null;
+  /** The ones the caller may name on this object. */
   companies: CompanyOption[];
+  /** The name of `companyId` where it is not among `companies`: the record gets it, and the caller could not choose it. */
+  companyName?: string;
+  /**
+   * None can be told, and the caller belongs to no company and may name each of
+   * them: do not ask for one, the record is created without.
+   */
+  noOwnCompany?: true;
 }
 
 /**
@@ -8150,6 +8175,8 @@ export class ObjectStackClient {
             criteria?: any;
             recipientType?: string;
             recipientId?: string;
+            /** With `recipientType: 'position'` only: share each record within the company it belongs to. */
+            withinRecordCompany?: boolean;
             accessLevel?: string;
             label?: string;
             description?: string;
@@ -9291,13 +9318,16 @@ export class ObjectStackClient {
     /**
      * [#44086] Move up to 500 records to another company of the organization:
      * `POST /data/:object/move-company`. Each moves by its own update as the
-     * caller, which needs the transfer grant on it, and the answer lists every
-     * record that did not move with its code and sentence. `details` names the
+     * caller, which needs the transfer grant on it and both companies in the
+     * caller's reach, and the answer lists every record that did not move with
+     * its code and sentence. `details` names the
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
-     * moved records of one former company with `from` set to it. Who has
-     * the record scope `company` then reaches the record by its new company;
-     * nobody else's access changes.
+     * moved records of one former company with `from` set to it. A move keeps
+     * the owner. The record scope `company`, a default visibility that says own
+     * company, a sharing rule with `withinRecordCompany`, and a row rule or a
+     * sharing rule whose condition names the column then go by the new company.
+     * An approval addressed to a position that starts after the move does too.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');
@@ -9311,20 +9341,23 @@ export class ObjectStackClient {
     /**
      * [#44086] What moving these records would change, and the companies on
      * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
-     * count is of what the caller can read.
+     * count is of what the caller can read. With `companyId`, the company the
+     * records would go to, the answer also names the ones it cannot take because
+     * it holds their value of a field that is unique inside a company
+     * (`duplicates`, #44085).
      */
-    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+    previewMoveToCompany: async (object: string, ids: string[], options: { companyId?: string } = {}): Promise<MoveToCompanyPreview> => {
         const route = this.getRoute('data');
         const res = await this.fetch(
             `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
-            { method: 'POST', body: JSON.stringify({ ids }) },
+            { method: 'POST', body: JSON.stringify({ ids, ...(options.companyId !== undefined ? { companyId: options.companyId } : {}) }) },
         );
         return this.unwrapResponse<MoveToCompanyPreview>(res);
     },
 
     /**
      * [#44086] The company a new record would be given if the create named none
-     * (`null` for none), and the companies to choose from:
+     * (`null` for none), and the companies the caller may choose from:
      * `POST /data/:object/move-company/default`. `record` holds the values the
      * form has so far. Writes nothing; the create takes the choice as
      * `owning_company_id`.

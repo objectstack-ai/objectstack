@@ -183,6 +183,7 @@ const fr = {
     serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
     notRunInPreview: 'Les actions ne s’exécutent que sur la page réelle, pas dans cet aperçu.',
+    notRunInDesignMode: 'Cette action ne s’exécute pas en mode Conception.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
     selectExactlyOneRow: 'Cette action porte sur un seul enregistrement — sélectionnez exactement une ligne.',
@@ -1689,6 +1690,14 @@ const fr = {
     cancelAttachmentUpload: "Annuler le téléversement de {{name}}",
     removeFailedUpload: "Retirer",
     attachmentTooLarge: "Ce fichier dépasse la taille maximale autorisée.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Version {{version}}",
+    attachmentVersionOpen: "Version {{version}} de {{name}} : afficher l'historique des versions",
+    uploadAttachmentVersion: "Téléverser une nouvelle version",
+    attachmentVersionHistory: "Historique des versions",
+    attachmentVersionNow: "{{name}} est maintenant en version {{version}}",
+    attachmentNewVersionOf: "Nouvelle version de {{name}}",
+    attachmentVersionChanged: "Quelqu'un vient de mettre à jour cette pièce jointe",
     discussion: "Discussion",
     showDiscussion: "Afficher la discussion ({{count}})",
     hideDiscussion: "Masquer la discussion",
@@ -2022,6 +2031,9 @@ const fr = {
     leaveConfirm: 'Quitter sans enregistrer ? Les modifications non enregistrées seront perdues.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Non additionné : unités différentes",
+    notAddedCurrency: "Non additionné : devises différentes",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3151,6 +3163,19 @@ const fr = {
       detailNone_many: '{{count}} n\'appartiennent à aucune société et restent inchangés.',
       detailNone_other: '{{count}} n\'appartiennent à aucune société et restent inchangés.',
       detailsStay: 'Ce que vous ne cochez pas reste dans sa société. Vous pourrez le transférer plus tard.',
+      duplicates: '{{count}} enregistrements ne peuvent pas être transférés : {{company}} a déjà un enregistrement avec le même numéro ou code.',
+      duplicates_one: '{{count}} enregistrement ne peut pas être transféré : {{company}} a déjà un enregistrement avec le même numéro ou code.',
+      duplicates_many: '{{count}} enregistrements ne peuvent pas être transférés : {{company}} a déjà un enregistrement avec le même numéro ou code.',
+      duplicates_other: '{{count}} enregistrements ne peuvent pas être transférés : {{company}} a déjà un enregistrement avec le même numéro ou code.',
+      duplicatesUnread: 'Les numéros n’ont pas pu être comparés à ceux de {{company}}. Vous pouvez tout de même déplacer les enregistrements.',
+      detailDuplicates: '{{count}} ne peuvent pas suivre : {{company}} a déjà le même numéro ou code.',
+      detailDuplicates_one: '{{count}} ne peut pas suivre : {{company}} a déjà le même numéro ou code.',
+      detailDuplicates_many: '{{count}} ne peuvent pas suivre : {{company}} a déjà le même numéro ou code.',
+      detailDuplicates_other: '{{count}} ne peuvent pas suivre : {{company}} a déjà le même numéro ou code.',
+      detailUnchecked: '{{count}} n\'ont pas été vérifiés à l\'avance. Ils le seront lors du transfert.',
+      detailUnchecked_one: '{{count}} n\'a pas été vérifié à l\'avance. Il le sera lors du transfert.',
+      detailUnchecked_many: '{{count}} n\'ont pas été vérifiés à l\'avance. Ils le seront lors du transfert.',
+      detailUnchecked_other: '{{count}} n\'ont pas été vérifiés à l\'avance. Ils le seront lors du transfert.',
       refused: 'Les enregistrements n\'ont pas pu être transférés : {{message}}',
       changed: 'Transféré vers {{company}}',
       submit: 'Transférer',
@@ -4154,6 +4179,7 @@ const fr = {
     },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
+    nothingChangedHere: 'Rien ne peut être modifié ici en mode Conception.',
     menu: {
       title: 'Menu',
       addItem: 'Ajouter un élément de menu',
@@ -4383,6 +4409,8 @@ const fr = {
       allApps: 'Toutes les applications',
       empty: 'Aucune application n’a encore été configurée pour vous',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personnaliser l’accueil',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Par quoi voulez-vous commencer ?',
@@ -4625,6 +4653,7 @@ const fr = {
       productHome: "Accueil {{product}}",
       addApp: 'Ajouter une application',
       areasOf: 'Zones de {{app}}',
+      lastPage: 'Dernière page : « {{page}} »',
     },
     activityFeed: {
       title: "Activité récente",
@@ -4912,6 +4941,13 @@ const fr = {
       noSingleDateDimension: "La période de ce rapport ne nomme aucune dimension, et le jeu de données « {{dataset}} » déclare {{total}} dimensions de date ({{found}}) alors qu’il en faut exactement une. Nommez la dimension de date dans dateRange.dimension du rapport.",
       dimensionWithoutField: "Le jeu de données « {{dataset}} » n’indique aucun champ pour sa dimension de date « {{dimension}} », le rapport ne peut donc pas être limité à cette période.",
     },
+    userFilters: {
+      label: "Filtres du rapport",
+      covers: "Comprend tout ce qui se trouve en dessous. Seuls les enregistrements que vous pouvez ouvrir sont comptés.",
+      coversChosen: "Un choix ne compte que les enregistrements choisis, rien de ce qui se trouve en dessous.",
+      tooLarge: "Votre choix dans « {{label}} » couvre plus de {{limit}} enregistrements avec tout ce qui se trouve en dessous. Choisissez un niveau plus bas pour voir les chiffres.",
+      belowUnreadable: "Ce qui se trouve sous votre choix dans « {{label}} » n’a pas pu être lu, les chiffres ne sont donc pas affichés ({{reason}}).",
+    },
     aggregate: {
       count: "Compter",
       countDistinct: "Compter distincts",
@@ -4984,6 +5020,14 @@ const fr = {
         targetLine: "Ligne d’objectif",
         targetLabel: "Objectif",
         secondLayerTableOnly: "Ce graphique trace le premier regroupement ; le second figure dans les valeurs calculées.",
+      },
+      readerFilters: {
+        label: "Filtres du lecteur",
+        add: "Ajouter un filtre",
+        remove: "Retirer ce filtre",
+        hint: "Ce que chacun peut filtrer en lisant ce rapport. Seuls les regroupements qui renvoient à des enregistrements sont proposés. Si les enregistrements ont un champ arborescent, un choix inclut tout ce qui se trouve en dessous. Les choix ne sont pas enregistrés.",
+        none: "Cette source de données n’a aucun regroupement qui renvoie à des enregistrements : il n’y a donc rien à filtrer.",
+        cleared: "Les filtres du lecteur ont été retirés, car ils appartenaient à la source de données précédente.",
       },
       missing: {
         source: "Choisissez une source de données",

@@ -233,12 +233,25 @@ function wasReleased(row: Record<string, unknown>): boolean {
  * exactly these two columns: `ttl { field: 'deleted_at' }` nominates the row
  * and the reap guard below confirms it on `status === 'deleted'`. A second
  * spelling of it would be a second thing for the sweep to miss.
+ *
+ * Only while the file is still `committed`, as its reader found it: an upload
+ * put back to `pending` in between stays `pending`. Answers whether it was.
  */
-async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<void> {
+async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<boolean> {
+  const written = await engine.update(
+    'sys_file',
+    { status: 'deleted', deleted_at: new Date().toISOString() },
+    { where: { id: fileId, status: 'committed' }, multi: true, context: { ...SYSTEM_CTX } },
+  );
+  return written !== 0;
+}
+
+/** The other way: a file that something names again is an ordinary committed file. Any other file is left as it is. */
+export async function clearTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<void> {
   await engine.update(
     'sys_file',
-    { id: fileId, status: 'deleted', deleted_at: new Date().toISOString() },
-    { context: { ...SYSTEM_CTX } },
+    { status: 'committed', deleted_at: null },
+    { where: { id: fileId, status: 'deleted' }, multi: true, context: { ...SYSTEM_CTX } },
   );
 }
 
@@ -248,12 +261,18 @@ async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>,
  * rule, in ONE place because two write verbs now ask it (`afterDelete`, and
  * `afterUpdate` for a `file_id` re-point). Two copies of "is this file an
  * orphan, and may I tombstone it" is exactly the drift #10171 was filed
- * against; the verbs differ only in how they name the departed file id.
+ * against; the verbs differ only in how they name the departed file id. The
+ * removal of an attachment's oldest versions asks it too.
+ *
+ * It asks again after the write: a row that came to name the file in between
+ * takes the tombstone back. An insert of such a row clears a tombstone that was
+ * there before it. A direct write of `file_id` onto a tombstoned file does not:
+ * the reap guard takes that one back.
  *
  * Best-effort throughout: a failure here must never fail the user's write.
  */
-async function tombstoneOrphanedFiles(
-  engine: AttachmentLifecycleEngine,
+export async function tombstoneOrphanedFiles(
+  engine: Pick<AttachmentLifecycleEngine, 'find' | 'findOne' | 'getObject' | 'update'>,
   logger: AttachmentLifecycleLogger,
   fileIds: readonly string[],
 ): Promise<void> {
@@ -262,7 +281,11 @@ async function tombstoneOrphanedFiles(
       if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) continue;
       const file = await engine.findOne('sys_file', { where: { id: fileId }, context: { ...SYSTEM_CTX } });
       if (!isLiveAttachmentsFile(file)) continue;
-      await writeTombstone(engine, fileId);
+      if (!(await writeTombstone(engine, fileId))) continue;
+      if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) {
+        await clearTombstone(engine, fileId);
+        continue;
+      }
       logger.debug?.(`[storage] attachment lifecycle: tombstoned orphan sys_file ${fileId}`);
     } catch (err) {
       logger.warn(
@@ -929,9 +952,11 @@ export function createSysFileReapGuard(
  * until an explicit AbortMultipartUpload — reaping only the row would strand
  * them, with `backend_upload_id` (the sole pointer) gone.
  *
- *  - `completed`: the multipart was already finalized into a real object —
- *    nothing to abort (an abort would `NoSuchUpload`-error and wedge the reap).
- *    Confirm the row.
+ *  - `completed`: the multipart was already finalized into a real object.
+ *    Confirm the row, always. An adapter that says it keeps the chunks itself
+ *    (`keepsUploadChunks`, local) may still hold some it could not remove: it
+ *    is asked once more, and a refusal is no veto. No other adapter is asked;
+ *    S3 ended its multipart with the completion.
  *  - no `backend_upload_id`, or an adapter without `abortChunkedUpload`:
  *    nothing to abort. Confirm.
  *  - otherwise (in_progress / failed / expired with a backend upload): abort
@@ -952,11 +977,24 @@ export function createUploadSessionReapGuard(
       if (id === undefined || id === null) continue;
 
       const backendId = typeof row.backend_upload_id === 'string' ? row.backend_upload_id : '';
-      // Nothing to abort → just reap the row: no backend multipart, an already
-      // -completed upload (its parts became an object), or an adapter that
-      // can't abort.
-      if (!backendId || row.status === 'completed' || !storage || typeof storage.abortChunkedUpload !== 'function') {
+      // Nothing to abort → just reap the row: no backend multipart, or an
+      // adapter that can't abort.
+      if (!backendId || !storage || typeof storage.abortChunkedUpload !== 'function') {
         confirmed.push(id);
+        continue;
+      }
+      const inner: any = typeof (storage as any).getInner === 'function' ? (storage as any).getInner() : storage;
+      if (row.status === 'completed') {
+        confirmed.push(id);
+        if (inner?.keepsUploadChunks !== true) continue;
+        try {
+          await storage.abortChunkedUpload(backendId);
+        } catch (err) {
+          logger.warn(
+            `[storage] reap guard: the leftover chunks of completed sys_upload_session ${id} could not be removed ` +
+              `(${(err as Error)?.message ?? err}); its row is reaped, so remove them by hand`,
+          );
+        }
         continue;
       }
 
@@ -967,7 +1005,6 @@ export function createUploadSessionReapGuard(
         // the S3 key. `setUploadKey` is S3-specific and off the IStorageService
         // contract; the inner adapter is reached directly (the swappable proxy
         // forwards it too); a no-op for `local`.
-        const inner: any = typeof (storage as any).getInner === 'function' ? (storage as any).getInner() : storage;
         if (typeof row.key === 'string' && row.key && typeof inner?.setUploadKey === 'function') {
           inner.setUploadKey(backendId, row.key);
         }

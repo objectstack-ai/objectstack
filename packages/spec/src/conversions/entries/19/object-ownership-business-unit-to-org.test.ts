@@ -48,7 +48,8 @@ describe('object-ownership-business-unit-to-org', () => {
     // Rewritten to 'org', this one would leave the rule: its own field answers for the owner.
     ['private, with an owner_id field of its own', unitOwned({ sharingModel: 'private', fields: { owner_id: OWNER_ID } })],
     ['no model declared', unitOwned()],
-    ['a model that is not one of the four', unitOwned({ sharingModel: 'full' })],
+    ['a model that is not a known one', unitOwned({ sharingModel: 'full' })],
+    ['private with the record\'s company beside the owner', unitOwned({ sharingModel: 'company_read' })],
     ['a platform object declared private', unitOwned({ name: 'sys_asset', sharingModel: 'private' })],
   ])('leaves %s as stored, and asks its author', (_label, object) => {
     const { stack, out, notices, todos } = run([object]);

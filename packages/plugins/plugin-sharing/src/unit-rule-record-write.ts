@@ -42,7 +42,7 @@ import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import {
   addRows, idOf, inTransaction, isLockConflict, PATIENCE_MS, ROW_FIELDS, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS,
-  unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type Row, type UnitRuleEngine, type UnitRuleRead,
+  unitRow, unitRowChange, unitRowVerdict, unitRuleDriver, type OwedRow, type Row, type UnitRuleEngine, type UnitRuleRead,
 } from './unit-rule-pass.js';
 import type { UnitRuleHost } from './unit-rule-rows.js';
 
@@ -226,7 +226,7 @@ export class UnitRuleRecordWrite {
     for (const [id, served] of byRule) {
       const active = served.filter((row) => row.active);
       const rule = active[0] ?? served[0]!;
-      let owed: string | null | undefined;
+      let owed: OwedRow | undefined;
       try {
         owed = await this.owedTo(recordId, object, active, refused);
       } catch (error) {
@@ -244,8 +244,11 @@ export class UnitRuleRecordWrite {
       };
       results.push(result);
       remove.push(...verdict.remove.map(idOf));
-      if (verdict.fix) fix.push({ id: idOf(verdict.keep!), change: unitRowChange(rule, owed!) });
-      if (adds) add.set(owed!, [...(add.get(owed!) ?? []), { row: unitRow(rule, recordId, owed!), result }]);
+      if (verdict.fix) fix.push({ id: idOf(verdict.keep!), change: unitRowChange(rule, owed!.organization) });
+      if (adds) {
+        const { organization } = owed!;
+        add.set(organization, [...(add.get(organization) ?? []), { row: unitRow(rule, recordId, owed!), result }]);
+      }
     }
 
     if (remove.length > 0) await engine.delete(SHARE_TABLE, { where: { id: { $in: remove } }, multi: true, context: SYSTEM_CTX });
@@ -261,10 +264,10 @@ export class UnitRuleRecordWrite {
     return { results, by, wrote: added > 0 || fix.length > 0, ...(failed === undefined ? {} : { failed }) };
   }
 
-  /** The organization of the row `rules`, one rule where it is on, owe the record; `undefined` when they owe it none. */
+  /** The row `rules`, one rule where it is on, owe the record; `undefined` when they owe it none. */
   private async owedTo(
     recordId: string, object: string, rules: readonly SharingRuleRow[], refused?: Set<string>,
-  ): Promise<string | null | undefined> {
+  ): Promise<OwedRow | undefined> {
     const by = this.signatureOf(rules);
     if (refused?.has(by)) return undefined;
     for (const read of await this.host.readsFor(rules)) {
@@ -279,8 +282,8 @@ export class UnitRuleRecordWrite {
         refused.add(by);
         throw new CriteriaRefused();
       }
-      const organization = record && read.organizationOf(record);
-      if (organization !== undefined) return organization;
+      const owed = record && (await read.owed([record])).get(recordId);
+      if (owed !== undefined) return owed;
     }
     return undefined;
   }

@@ -58,10 +58,13 @@ import {
   // (`Nov 2026`); the drill title reads the same face (`handleChartDrill`).
   formatMonthBucketLabel,
   buildDatasetFieldHelpers,
+  balanceDrillPeriod,
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   datasetDrillPathsResolvable,
   resolveDatasetDrillFilter,
+  sharedBalanceRanges,
+  totalNotAdded,
   FilterOperatorError,
   // The pivot key encoders now live in `@object-ui/core` so this widget and the
   // report renderer's cross-tab share ONE implementation — each having written
@@ -93,6 +96,7 @@ import {
   COMPARE_PERIOD_LABELS,
   type CompareToConfig,
   type DatasetResultField,
+  type DatasetBalanceRanges,
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { cn, Skeleton, ChartSkeleton, GridSkeleton, RefreshIndicator } from '@object-ui/components';
@@ -129,8 +133,8 @@ type Row = Record<string, unknown>;
 // One RESULT-side totals grouping (the response's `totals[]`), named apart from
 // `@objectstack/spec/api`'s `DatasetTotals`, which since 17.5.0 is the REQUEST side
 // (`{ groupings }`, what to compute) — objectui#11073.
-interface DatasetResultTotals { dimensions: string[]; rows: Row[] }
-interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
+interface DatasetResultTotals { dimensions: string[]; rows: Row[]; notAdded?: Record<string, 'unit' | 'currency'> }
+interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
 interface DatasetCapableSource {
   queryDataset?: (dataset: string, selection: unknown, options?: { callerPackage?: string }) => Promise<DatasetResult>;
 }
@@ -771,6 +775,21 @@ export interface DatasetMetricHeading {
   description?: string;
 }
 
+/** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
+function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
+  const tt = useSafeTranslate();
+  if (!reason) return <>{children}</>;
+  const text = reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  return (
+    <span title={text} className="cursor-help" data-testid="total-not-added">
+      <span aria-hidden="true">{children}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
 /**
  * The heading line of a metric tile: the title alone (objectui#12623). It owns
  * the line, up to two lines; the caption is drawn under the value, and the
@@ -1063,7 +1082,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
 
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
   // a re-read of that same query in flight (objectui#10815, see the effect).
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
   // The dataset's display label, which the empty state names it by. Read only
   // once an answer came back empty: no other branch draws it.
   const datasetLabel = useDatasetLabel(
@@ -1158,7 +1177,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (cancelled) return;
-        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, compareDrillRanges: Array.isArray(res?.compareDrillRanges) ? res.compareDrillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
+        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, compareDrillRanges: Array.isArray(res?.compareDrillRanges) ? res.compareDrillRanges : undefined, balanceDrillRanges: Array.isArray(res?.balanceDrillRanges) ? res.balanceDrillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
         if (typeof res?.object === 'string' && res.object) setDatasetObject(res.object);
       })
       .catch((e) => {
@@ -1520,7 +1539,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // Available when the server returned the dataset's base object + at least one
   // drillable dimension this widget groups by. Tables/pivots drill by row index;
   // charts map a clicked segment back to its dataset row (see handleChartDrill).
-  const { object: drillObject, dimensionFields, drillRawRows, drillRanges, compareDrillRanges } = state;
+  const { object: drillObject, dimensionFields, drillRawRows, drillRanges, compareDrillRanges, balanceDrillRanges } = state;
   const drillDims = dimensionFields ? dimensions.filter((d) => d in dimensionFields) : [];
   // objectstack-ai/objectstack#1752: a date-only widget has no equality drill dim but still drills by the
   // server's per-row date RANGE, so the presence of ranges makes it drillable too.
@@ -1550,8 +1569,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     if (!drillObject) return;
     const scope = sharedMeasureDrillScope(state, measures);
     if (!scope) return;
-    const ranges = (compared ? compareDrillRanges : drillRanges)?.[index];
-    if (compared && Object.keys(ranges ?? {}).length === 0) return;
+    // objectstack#46444 — a balance reads past the start of the period, so it
+    // lists by its own range in place of the period, wherever that is stated.
+    const balance = sharedBalanceRanges(balanceDrillRanges, index, measures, compared);
+    if (balance === undefined) return;
+    const rowRanges = (compared ? compareDrillRanges : drillRanges)?.[index];
+    if (compared && Object.keys(rowRanges ?? {}).length === 0) return;
     const widgetFilter = compared ? comparedWidgetFilter : drillWidgetFilter;
     const drillTitle = title || String(widget?.title ?? '');
     // objectstack-ai/objectstack#36256 item 4 — the fields this bucket is
@@ -1559,6 +1582,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // beside its own columns (`DrillRecordList`). A relationship path
     // (`crm_account.industry`) shows its lookup field (`crm_account`): the
     // list draws no dotted column.
+    const { ranges, runtimeFilter: periodFilter } = balanceDrillPeriod(
+      balance, rowRanges, widgetFilter.status === 'resolved' ? widgetFilter.filter : undefined,
+    );
     const columns = Array.from(new Set([
       ...drillDims.map((d) => dimensionFields?.[d]).filter((f): f is string => !!f).map((f) => f.split('.')[0]),
       ...Object.values(ranges ?? {}).map((range) => range.field.split('.')[0]),
@@ -1570,7 +1596,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       return;
     }
     // A window the answer's range already states is listed once, as on a tile.
-    const scopedFilter = scopeDrillFilter(withoutRangeWindows(widgetFilter.filter, ranges), scope);
+    const scopedFilter = scopeDrillFilter(withoutRangeWindows(periodFilter, ranges), scope);
     // A dimension whose field is a `relationship.field` path drills as one
     // nested-relation condition (`{ account: { owner: VALUE } }`), which the
     // server matches in the database; no related id is read here. Each hop's
@@ -1704,6 +1730,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       measureScope: tileMeasureScope,
       runtimeFilter: drillWidgetFilter.status === 'resolved' ? drillWidgetFilter.filter : undefined,
       ranges: drillRanges?.[0],
+      balance: sharedBalanceRanges(balanceDrillRanges, 0, [tileMeasure]),
     });
     const openTileDrill = !tileDrillFilter
       ? undefined
@@ -1966,7 +1993,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     const rowTotal = rowTotalById.get(rh.id);
                     return (
                       <td key={`total-${m}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap font-medium" data-testid="matrix-row-total">
-                        {fmtMeasure(rowTotal?.[m], m)}
+                        <TotalText reason={totalNotAdded(state.totals, rowDims, m)}>{fmtMeasure(rowTotal?.[m], m)}</TotalText>
                         {compareStack(rowTotal, m)}
                       </td>
                     );
@@ -1982,14 +2009,14 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     const colTotal = colTotalById.get(cc.col.id);
                     return (
                       <td key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap">
-                        {fmtMeasure(colTotal?.[cc.measure], cc.measure)}
+                        <TotalText reason={totalNotAdded(state.totals, [colDim], cc.measure)}>{fmtMeasure(colTotal?.[cc.measure], cc.measure)}</TotalText>
                         {compareStack(colTotal, cc.measure)}
                       </td>
                     );
                   })}
                   {showTotalCol && values.map((m) => (
                     <td key={`grand-${m}`} className="px-2 py-1 text-right tabular-nums whitespace-nowrap" data-testid="matrix-grand-total">
-                      {fmtMeasure(grandTotal?.[m], m)}
+                      <TotalText reason={totalNotAdded(state.totals, [], m)}>{fmtMeasure(grandTotal?.[m], m)}</TotalText>
                       {compareStack(grandTotal, m)}
                     </td>
                   ))}
@@ -2008,8 +2035,10 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // holds, so the ROW drills only when they share one scope. Otherwise each
     // measure cell with a scope of its own drills its own records, and a
     // measure with none (a derived one) is not clickable. `cellDrills()` with
-    // no measure answers whether ANY cell of a row drills.
-    const lineDrills = canDrill && sharedMeasureDrillScope(state, values) !== undefined;
+    // no measure answers whether ANY cell of a row drills. One list also takes
+    // one period: an opening beside a closing balance has two.
+    const lineDrills = canDrill && sharedMeasureDrillScope(state, values) !== undefined
+      && sharedBalanceRanges(balanceDrillRanges, 0, values) !== undefined;
     const cellDrills = (measure: string | undefined): boolean =>
       canDrill && !lineDrills && (measure === undefined
         ? values.some((m) => readMeasureDrillScope(state, m) !== undefined)
@@ -2270,7 +2299,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                       key={c}
                       className={cn('px-2 py-1 whitespace-nowrap tabular-nums', numericColumns.has(c) && 'text-right')}
                     >
-                      {formatMeasure(totalsRow[c], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                      <TotalText reason={totalNotAdded(state.totals, [], c)}>
+                        {formatMeasure(totalsRow[c], measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale)}
+                      </TotalText>
                     </td>
                   );
                 })}

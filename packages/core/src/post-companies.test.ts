@@ -85,7 +85,7 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
       expect(reach).toEqual([
         { companies: ['east', 'group'], withoutCompany: false },
         { companies: ['group', 'south'], withoutCompany: false },
-        { companies: ['east', 'group', 'south', 'suzhou'], withoutCompany: true, countedUnits: ['east', 'group', 'south', 'suzhou'] },
+        { companies: ['east', 'group', 'south', 'suzhou'], withoutCompany: true, countedUnits: ['east', 'group', 'south', 'suzhou'], topOf: ['group'] },
         // A department of the head office has no company above it and none below.
         NOTHING,
       ]);

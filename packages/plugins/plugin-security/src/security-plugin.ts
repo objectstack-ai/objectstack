@@ -25,7 +25,6 @@ import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } fr
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
 import {
-  askedByAWrite,
   controlledByParentReadFilter,
   pendingApproverReadAdmission,
   pendingApproverUngrantedRead,
@@ -135,6 +134,7 @@ import {
 } from './security-plugin-write-tenant-wall.js';
 // [#44848] The field-write check's verdict for the write preview, handed over with the wall's.
 import { fieldWriteVerdict } from './security-plugin-field-write-verdict.js';
+import { companyNamingVerdict } from './company-naming-gate.js';
 // [#25223 cut 6] The context prologue of the engine middleware (ADR-0096 D5,
 // ADR-0090 D10) and its guest organization refusal (ADR-0138 D4); the methods
 // of the same names below hand each body the members it reads
@@ -184,6 +184,7 @@ import {
   extractSingleId,
   readableRowsScopeForPredicateWrite,
   readRowById,
+  refusalOfUnreadableRow,
   type AddressedWritesHost,
 } from './security-plugin-addressed-writes.js';
 // [#25223 cut 9] The row-level read scope: the scope the service serves to
@@ -368,7 +369,7 @@ import {
 // [ADR-0015 §10] The one reading of an external object's organization scope and
 // the provenance test it composes: `@objectstack/core`'s, which this plugin's
 // `external-organization-scope.ts` and `federated-phantom-anchors.ts` re-export.
-import { externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor, isUnownedBusinessObject } from '@objectstack/core';
+import { askedByAWrite, externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor, isUnownedBusinessObject } from '@objectstack/core';
 import {
   securityObjects,
   securityDefaultPermissionSets,
@@ -2198,8 +2199,12 @@ export class SecurityPlugin implements Plugin {
           submitted?: readonly Record<string, unknown>[],
         ): Promise<WriteWallRowVerdict[] | null> => {
           const fields = submitted ? await this.fieldWriteVerdict(ctx, ql, object, operation, context, submitted) : null;
+          // [#46272] …then the company a row names, as step 3.5 judges it.
+          const companies = submitted ? await companyNamingVerdict(this.companyNamingHost(), ctx, object, operation, context, submitted) : null;
           const wall = await this.writeWallVerdict(object, operation, context, rows);
-          return fields ? rows.map((_, i) => fields[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false }) : wall;
+          return fields || companies
+            ? rows.map((_, i) => fields?.[i] ?? companies?.[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false })
+            : wall;
         },
       );
     } else {
@@ -2515,7 +2520,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
@@ -2550,6 +2555,7 @@ export class SecurityPlugin implements Plugin {
         get ql() { return readQl(); },
         raiseWriteWallRefusal: (...a) => this.raiseWriteWallRefusal(...a),
         readableRowsScopeForPredicateWrite: (...a) => this.readableRowsScopeForPredicateWrite(...a),
+        refusalOfUnreadableRow: (...a) => this.refusalOfUnreadableRow(...a),
         resolveCallerPosture: (...a) => this.resolveCallerPosture(...a),
         resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
         resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
@@ -4849,6 +4855,11 @@ export class SecurityPlugin implements Plugin {
     return answer.value == null;
   }
 
+  /** The contract is the docblock of the body, in `security-plugin-addressed-writes.ts`. */
+  private refusalOfUnreadableRow(opCtx: any, id: unknown, refusal: unknown): Promise<unknown> {
+    return refusalOfUnreadableRow(() => this.readRowById(opCtx.object, id, opCtx.context), opCtx, id, refusal);
+  }
+
   /**
    * [#21829] Is this the PREDICATE update or delete the caller addressed — the
    * write whose matched set is narrowed to what the caller can read?
@@ -4978,11 +4989,16 @@ export class SecurityPlugin implements Plugin {
    * indistinguishable (the owner-enumeration oracle). A store fault is neither:
    * it propagates. Nothing is memoized on the fault path, so a retry within the
    * same operation re-probes rather than caching an outage as a verdict.
+   *
+   * [ruling 6429330267] The read decides the write, so it is asked on the
+   * write's behalf (`askedByAWrite`, `@objectstack/core`): a read granted for
+   * reading alone does not return the row here. The memo holds this answer
+   * only; {@link refusalOfUnreadableRow} asks the plain read and keeps nothing.
    */
   private async getCallerPreImage(opCtx: any, id: unknown): Promise<Record<string, unknown> | null> {
     if (id == null) return null;
     if (opCtx.__preImage && opCtx.__preImage.id === id) return opCtx.__preImage.row;
-    const row = await this.readRowById(opCtx.object, id, opCtx.context);
+    const row = await askedByAWrite(() => this.readRowById(opCtx.object, id, opCtx.context));
     opCtx.__preImage = { id, row };
     return row;
   }
@@ -5466,6 +5482,19 @@ export class SecurityPlugin implements Plugin {
       resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
     };
     return writeWallVerdict.call(host, object, operation, context, rows);
+  }
+
+  /** [#46272] What the company a previewed create names is judged with (`company-naming-gate.ts`). */
+  private companyNamingHost(): Parameters<typeof companyNamingVerdict>[0] {
+    return {
+      companyDepth: this.companyDepth,
+      permissionEvaluator: this.permissionEvaluator,
+      ql: this.ql,
+      logger: this.logger,
+      resolveKernelService: this.resolveKernelService,
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
   }
 
   /** [#44848] The field-write check's verdict on each row of a write preview (`security-plugin-field-write-verdict.ts`). */

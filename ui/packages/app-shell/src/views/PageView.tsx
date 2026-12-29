@@ -40,6 +40,7 @@ import {
   classifyLoadError,
   noDataSourceMessage,
   notifyDataChanged,
+  AdapterCtx,
   useAdapter,
   useDataInvalidation,
   useFilterScope,
@@ -65,6 +66,7 @@ import {
 import { FileText, Pencil, RotateCw } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useBundledItem } from '../providers/bundledReads.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
@@ -82,6 +84,7 @@ import { PageHeader } from '../layout/PageHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { usePageActionAddress } from './pageActionAddress.js';
+import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { RECORD_DETAIL_TAB_PARAM } from '../urlParams.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
 
@@ -455,6 +458,10 @@ export function PageView() {
   // container instead of by load order.
   const { app: activeApp } = useExpressionContext();
   const dataSource = useAdapter();
+  // objectstack#46438 — in the app's Design mode a page's own blocks read
+  // records and save none. An interface page holds its list itself.
+  const designModeRefusal = useDesignModeRecordRefusal();
+  const blockSource = designModeRecordSource(dataSource, designModeRefusal);
   // objectstack#28645 — the page the app bundle holds, when it holds the one
   // this app's package owns; else the `/meta/page` list, prefer-local, as
   // before. While the bundle is on the wire the page is not yet known.
@@ -510,17 +517,19 @@ export function PageView() {
       return <RouteMetadataSkeleton kind="page" testId="page-loading" />;
     }
     return (
-      <div className="h-full flex items-center justify-center p-8">
-        <Empty>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <FileText className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
-          <EmptyDescription>
-            {t('empty.pageNotFoundDescription', { name: pageName })}
-          </EmptyDescription>
-        </Empty>
-      </div>
+      <RememberedPageFallback>
+        <div className="h-full flex items-center justify-center p-8">
+          <Empty>
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <FileText className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
+            <EmptyDescription>
+              {t('empty.pageNotFoundDescription', { name: pageName })}
+            </EmptyDescription>
+          </Empty>
+        </div>
+      </RememberedPageFallback>
     );
   }
 
@@ -668,15 +677,17 @@ export function PageView() {
               // The record page's bridge, mounted inside this page's action
               // runtime so its executor dispatches through the page's runner;
               // `serve` publishes the page's own value over it (objectui#12870).
+              <AdapterCtx.Provider value={blockSource}>
+              <DesignModeRecords refusal={designModeRefusal}>
               <PageTitleHostContext.Provider value={hostOwnsTitle}>
               <RelatedRecordActionsBridge
                 appName={appName}
                 objects={objects}
-                dataSource={dataSource}
+                dataSource={blockSource}
                 serve={servePageRecordActions}
                 parentFromList
               >
-                <AppPageRecord binding={appPageRecordBinding(page as Record<string, unknown>)} dataSource={dataSource}>
+                <AppPageRecord binding={appPageRecordBinding(page as Record<string, unknown>)} dataSource={blockSource}>
                   <PageActionAddressContext.Provider value={pageActionAddress}>
                   <SchemaRenderer
                     // objectstack#41440 — a navigation to another tab address
@@ -732,6 +743,8 @@ export function PageView() {
                 </AppPageRecord>
               </RelatedRecordActionsBridge>
               </PageTitleHostContext.Provider>
+              </DesignModeRecords>
+              </AdapterCtx.Provider>
             )}
           </div>
           </div>

@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
 import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -719,6 +719,10 @@ async function explainForCallerSettledOnce(
       ...(sharing && typeof sharing.listApprovalReadGrants === 'function'
         ? { listApprovalReadGrants: (o: string, rid: string, c: any) => sharing.listApprovalReadGrants(o, rid, c) }
         : {}),
+      // [ADR-0168 D3.1] Whether the default visibility admits the EXPLAINED principal for the record's company.
+      ...(sharing && typeof sharing.ownCompanyDefaultAdmits === 'function'
+        ? { ownCompanyDefaultAdmits: (o: string, rid: string, c: any, op: 'read' | 'write') => sharing.ownCompanyDefaultAdmits(o, rid, c, op) }
+        : {}),
       ...(sharing && typeof sharing.canEdit === 'function'
         ? { canEditRecord: delegatedWriteGate('update', (o, rid, c) => sharing.canEdit(o, rid, c)) }
         : {}),
@@ -748,6 +752,8 @@ async function explainForCallerSettledOnce(
       // the caller-context by-id read, every data middleware included.
       recordAbsentToCaller: (o: string, rid: string, c: any) =>
         absentUnderCallerRead(() => this.readRowById(o, rid, c)),
+      recordAbsentToWrite: (o: string, rid: string, c: any) =>
+        askedByAWrite(() => absentUnderCallerRead(() => this.readRowById(o, rid, c))),
       // [ADR-0055] The master-detail write check a by-id update, delete or
       // transfer meets at step 2.8, served as
       // `ISecurityService.checkControlledByParentWrite` and asked with the
@@ -762,7 +768,8 @@ async function explainForCallerSettledOnce(
       // access path's queue basis), and the tri-state sharing write verdict
       // the ownership gate's claim admission reads.
       ...(ownershipQueues ? { queueMember: (u: string, q: string, org: string | null) => ownershipQueues.isMember(u, q, org) } : {}),
-      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, c),
+      // A default visibility opens no change of owner, so the claim is asked without it, as at the gate.
+      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, withOwnCompanyDefaultWithheld(c ?? {})),
     };
   };
 
@@ -791,8 +798,10 @@ async function explainForCallerSettledOnce(
   };
   // [#42434] Each operation is evaluated as the singular call evaluates it,
   // against the context settled once above, and settled on its own.
+  // [ADR-0168 D3.1] A transfer is asked as the write door asks it: without what own company opens to a colleague.
+  const contextOf = (op: ExplainOperation) => (op === 'transfer' ? withOwnCompanyDefaultWithheldFromTransfer(targetContext) : targetContext);
   const evaluate = (op: ExplainOperation): Promise<ExplainDecision> => recordIds
-    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: targetContext }, recordIds, asker)
-    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: targetContext, recordId }, asker);
+    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: contextOf(op) }, recordIds, asker)
+    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: contextOf(op), recordId }, asker);
   return Promise.allSettled(operations.map(evaluate));
 }

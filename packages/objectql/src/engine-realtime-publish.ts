@@ -65,7 +65,7 @@ import { isStoredMetadataBodyObject, redactStoredMetadataBody, STORED_METADATA_B
 // who may not author metadata is served, by the stored-row gate's own
 // functions. ⛔ No second statement of that rule here.
 import {
-  STORED_METADATA_COPY_OBJECT,
+  isStoredMetadataCopyObject,
   storedBodyWithoutHandlerSources,
   storedMetadataCopyRowWithoutBody,
 } from './stored-metadata-type-read-gate.js';
@@ -75,15 +75,20 @@ import {
   // write, so it is projected through the same rule — see
   // {@link projectEventRecordBody}.
   omitInternalFieldsFromWriteResponse,
+  currentInboundRequest,
+  type InboundRequest,
 } from '@objectstack/core';
 import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 // [#27884] The one row of capability-gated stored metadata types — the row the
 // `/meta` type gate and the engine's stored-row read gate read.
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { isFederatedObject } from './federated-object.js';
+import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
 import { stripSearchCompanion } from './search-companion.js';
-import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
+import { ORGANIZATION_OBJECT, resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
+import { isWriteEpochOperation } from './write-epoch.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -91,13 +96,16 @@ import type { ObjectQL } from './engine.js';
  * no other; each function's `this` is the `Pick` of the members IT reads. Each
  * is typed AS the class member (an indexed access on the class), so a change
  * to a member's type on the class is a change here too, and naming a member
- * the class does not have is a compile error. All three are getters (see the
- * module header).
+ * the class does not have is a compile error. The three fields are getters
+ * (see the module header); the method is a late-bound call on the engine.
  */
 export interface RealtimePublishHost {
   readonly realtimeService: ObjectQL['realtimeService'];
   readonly logger: ObjectQL['logger'];
   readonly _registry: ObjectQL['_registry'];
+  /** The engine itself: what a request's organization count is held by, and the reads and seams it asks. */
+  readonly facade: ObjectQL;
+  resolveEnginePosture: ObjectQL['resolveEnginePosture'];
 }
 
 /**
@@ -160,11 +168,11 @@ function eventRecordBody(value: unknown): Record<string, unknown> | undefined {
  *
  * Handler source is served to authors, and no subscriber is known to be one:
  * the body that passed the redactor is published without the source of its
- * handlers (`storedBodyWithoutHandlerSources`), and an activity row written
- * for such a row as every caller who is no author is served it, without the
- * entries of that body and without its sentence
+ * handlers (`storedBodyWithoutHandlerSources`), and an activity row or a
+ * ledger row written for such a row as every caller who is no author is
+ * served it, without the entries of that body and without its sentence
  * (`storedMetadataCopyRowWithoutBody`). A subscriber that needs a handler's
- * code reads the stored row.
+ * code reads the stored row; one that audits reads the ledger.
  */
 function redactEventMetadataBody(
   object: string,
@@ -173,7 +181,7 @@ function redactEventMetadataBody(
 ): Record<string, unknown> | undefined {
   if (body === undefined) return body;
   // A part of the row (an update's changed keys) is judged by the whole row.
-  if (object === STORED_METADATA_COPY_OBJECT) return storedMetadataCopyRowWithoutBody(body, fullRow);
+  if (isStoredMetadataCopyObject(object)) return storedMetadataCopyRowWithoutBody(body, fullRow, object);
   if (!isStoredMetadataBodyObject(object)) return body;
   if (!(STORED_METADATA_BODY_COLUMN in body)) return body;
   const type =
@@ -372,8 +380,8 @@ function eventOrganizationValue(value: unknown): string | undefined {
  *    source and the schema refuses duplicates) ⇒ that organization; two or
  *    more ⇒ absent (⛔ never `tenantId` standing in for a multi-membership
  *    sweep — the option-C mislabel PR #14635's open question 1 rejected);
- *  - `none` (the wall ran and contributed nothing: `single` posture, a
- *    non-tenant or deployment-exempted object, an exempt `PLATFORM_ADMIN`)
+ *  - `none` (the wall ran and contributed nothing: `single` posture, whose
+ *    organization {@link soleInstallOrganizationId} answers, a non-tenant or deployment-exempted object, an exempt `PLATFORM_ADMIN`)
  *    and `deny` (the fail-closed sentinel) ⇒ absent;
  *  - NO recorded verdict (a system context exits the middleware first; no
  *    enforcement layer is mounted; the plugin recorded nothing) ⇒ absent —
@@ -398,6 +406,127 @@ function bulkEventOrganizationId(recordedVerdict: unknown): string | undefined {
     return eventOrganizationValue(verdict.organizationIds[0]);
   }
   return undefined;
+}
+
+/** The longest a count is held, however long its request runs (an import). */
+const MAX_COUNT_HELD_MS = 30_000;
+
+/**
+ * The install's organizations (at most two ids) as one inbound request counted
+ * them for its bulk events. One approval recalled publishes four of those, and
+ * on a hosted environment each count is a round trip.
+ *
+ * A count is served only:
+ *
+ * - **in the inbound request that read it** (`currentInboundRequest`). A job, a
+ *   scheduled flow and work that outlives its request count for each event;
+ * - **until a write to an organization starts on this engine**, by this request
+ *   or another. While one is in flight, or in a unit of work that has not
+ *   ended, nothing is served and nothing is held;
+ * - **for {@link MAX_COUNT_HELD_MS}**.
+ *
+ * So the count is as old as the request at most. A read that fails is not held.
+ * The watch is registered by the engine's first count, so a request that
+ * arrived before it holds nothing: a write already in flight then would have
+ * passed it by.
+ */
+class OrganizationCount {
+  private static readonly watched = new WeakMap<object, OrganizationCount>();
+
+  /** Writes to an organization started on the engine, and those not over yet. */
+  private writes = 0;
+  private inFlight = 0;
+  private readonly since = performance.now();
+  private readonly held = new WeakMap<InboundRequest, { ids: readonly string[]; writes: number; readAt: number }>();
+
+  static of(engine: ObjectQL): OrganizationCount {
+    let count = this.watched.get(engine);
+    if (!count) this.watched.set(engine, count = new OrganizationCount(engine));
+    return count;
+  }
+
+  private constructor(engine: ObjectQL) {
+    // ⛔ For every object, never with `{ object }`: a registration keyed to an
+    // object declares a gate on it (`hasObjectMiddleware`).
+    engine.registerMiddleware(async (ctx, next) => {
+      if (ctx.object !== ORGANIZATION_OBJECT || !isWriteEpochOperation(ctx.operation)) return next();
+      this.writes += 1;
+      this.inFlight += 1;
+      try {
+        await next();
+      } finally {
+        engine.runWhenOpenUnitSettles(() => { this.inFlight -= 1; }, ctx.context?.transaction);
+      }
+    });
+  }
+
+  async ids(read: () => Promise<readonly string[]>): Promise<readonly string[]> {
+    const request = currentInboundRequest();
+    if (!request || request.arrivedAt < this.since || this.inFlight > 0) return read();
+    const { writes } = this;
+    const readAt = performance.now();
+    const found = this.held.get(request);
+    if (found && found.writes === writes && readAt - found.readAt < MAX_COUNT_HELD_MS) return found.ids;
+    const ids = await read();
+    this.held.set(request, { ids, writes, readAt });
+    return ids;
+  }
+}
+
+/**
+ * [ADR-0131 D9] The organization of a bulk event under `single`, where there is
+ * no wall to name one: the install's organization when exactly one exists.
+ * Every row of a tenant-scoped object then belongs to it, whoever made the
+ * write. `undefined` in every other case.
+ *
+ * The answer is the body of the engine's own `systemWriteOrganization`, the
+ * predicate that decides whose organization a system insert is stamped with. It
+ * derives nothing under a walled posture and nothing where several
+ * organizations exist: the caller's active organization is not consulted,
+ * because it says nothing about the rows.
+ *
+ * The organizations are counted once per inbound request, and for each event
+ * outside one ({@link OrganizationCount}): the count is as old as the request at
+ * most. ⛔ Never the insert's memo here, which is neither read nor written. The
+ * price is one read of at most two ids, on the writer's path like the publish
+ * itself, and only where no verdict named an organization and the posture is
+ * `single` (a walled posture is refused before the read). It runs in the
+ * write's own transaction, an explicit one included, so it never waits for a
+ * second connection.
+ *
+ * Only for an object whose rows the engine scopes to an organization, by the
+ * two tests the insert asks: a federated object's rows are the remote's, and an
+ * object with no organization column has none to name.
+ *
+ * A count that cannot be read is reported and names nothing. The event is still
+ * true without the key.
+ */
+async function soleInstallOrganizationId(
+  host: Pick<RealtimePublishHost, 'logger' | '_registry' | 'facade' | 'resolveEnginePosture'>,
+  object: string,
+  transaction: ExecutionContext['transaction'],
+): Promise<string | undefined> {
+  const objectSchema = host._registry.getObject(object);
+  if (isFederatedObject(objectSchema as any) || !resolveTenantFieldName(objectSchema)) return undefined;
+  try {
+    const engine = host.facade;
+    const find: ObjectQL['find'] = (name, query) =>
+      engine.find(name, transaction === undefined ? query : { ...query, context: { ...query?.context, transaction } });
+    const decision = await MiddlewareAndContextFacet.systemWriteOrganization.call({
+      _registry: host._registry,
+      resolveEnginePosture: () => host.resolveEnginePosture(),
+      probeInstallOrganizations: () => OrganizationCount.of(engine).ids(() =>
+        MiddlewareAndContextFacet.probeInstallOrganizations.call({ _registry: host._registry, find, organizationProbeMemo: undefined })),
+    });
+    return decision.kind === 'derived' ? eventOrganizationValue(decision.organizationId) : undefined;
+  } catch (error) {
+    host.logger.warn(
+      `The organization of a bulk event for '${object}' could not be read, so the event is published without one: ` +
+        'a consumer scoped to an organization does not receive it',
+      { object, error },
+    );
+    return undefined;
+  }
 }
 
 /**
@@ -554,18 +683,20 @@ export async function publishDataEvent(
  * [#15225 / #15813] `organizationId` — the ONE organization the tenant
  * wall named for this batch, read off the Layer 0 verdict the enforcement
  * layer RECORDED on the operation context ({@link OperationContext.tenantLayer0Verdict})
- * — ⛔ no second query on the publish path, and ⛔ no re-derivation of the
+ * — ⛔ no query for the rows' organization, and ⛔ no re-derivation of the
  * wall from posture, context or schema (the #15706 mirror) — and OMITTED
  * whenever the producer cannot assert one. See {@link bulkEventOrganizationId}
  * for what is read, what is deliberately not, and for why `absent` here
  * means "not asserted", not the per-record "belongs to no organization".
+ * Under `single` there is no wall to name one, and the install's only
+ * organization is named, counted once per inbound request ({@link soleInstallOrganizationId}).
  *
  * Same two disciplines as the per-record twin: validate before publish, and
  * never throw — a realtime transport problem must not roll back a committed
  * write.
  */
 export async function publishBulkDataEvent(
-  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger'>,
+  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger' | '_registry' | 'facade' | 'resolveEnginePosture'>,
   action: 'updated' | 'deleted',
   object: string,
   input: { matched: unknown; context?: ExecutionContext; tenantLayer0Verdict?: unknown },
@@ -599,10 +730,13 @@ export async function publishBulkDataEvent(
     const userId = eventUserId(input.context);
     // [#15225 / #15813] The organization the WALL named for the whole batch
     // — read off the verdict the wall RECORDED on the operation, never off
-    // a row (there is none), never the context, never the posture (the
-    // mirror #15706 deleted). Omitted, never `''`/`undefined`, because
-    // absence has exactly one spelling in the schema.
-    const organizationId = bulkEventOrganizationId(input.tenantLayer0Verdict);
+    // a row (there is none), and never worked out again from the context or
+    // the posture (the mirror #15706 deleted). Omitted, never `''`/`undefined`,
+    // because absence has exactly one spelling in the schema. Only where no
+    // wall named one is the posture asked: a `single` install with exactly one
+    // organization names that one.
+    const organizationId =
+      bulkEventOrganizationId(input.tenantLayer0Verdict) ?? (await soleInstallOrganizationId(this, object, input.context?.transaction));
     const event: BulkDataEvent = BulkDataEventSchema.parse({
       id: generateEventUuid(),
       type: `data.records.${action}`,

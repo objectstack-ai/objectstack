@@ -588,6 +588,16 @@ fields, autonumbers, and computed `formula`/`summary` values) so they are
 re-derived, applies any caller `overrides`, and inserts the copy. Shallow by
 design — it duplicates the record's own fields, not its child records.
 
+A field the source left empty is not part of the copy, so it takes its
+`defaultValue` if it declares one, as on a create that leaves the field out. An
+empty string `""` in a text field is a value, not an empty field.
+
+A field that holds a value is part of the copy. A caller who may read that field
+but not edit it is refused `403 PERMISSION_DENIED`, naming the field, and nothing
+is written. The same answer meets a caller who names such a field in `overrides`,
+with any value or `null`. A field the caller may not read is never copied, and
+the answer does not mention it.
+
 Gated by the object's `enable.clone` capability (default `true`); an object with
 `enable.clone: false` returns `403 CLONE_DISABLED`.
 
@@ -782,10 +792,25 @@ Move records to another company of the organization, that is, change their
 `owning_company_id`. An ordinary `PATCH` cannot: the column is read-only there
 and keeps its value. Each record is written by id, as the caller, and
 needs edit on the record **and** the transfer grant (`allowTransfer` on the
-object, or `modifyAllRecords`), the one a change of owner needs.
-`userActions.transfer` is not asked. A move keeps the owner. Who has the record
-scope `company` then reaches the record by its new company; nobody else's access
-changes. It leaves an entry in the record's history with the person, the time and
+object, or `modifyAllRecords`), the one a change of owner needs. The caller also
+has to reach both companies, the one the record is in and the one it goes to; see
+[which companies a person may name](/docs/data-modeling/objects#which-company-a-person-may-name).
+A record without a company leaves none. One marked with the top unit of a group is
+moved by a caller with the write scope `org` or `modifyAllRecords`, or one who
+belongs, or holds a `company` post, at that unit.
+For a detail that follows its master the write scope on the master counts.
+`userActions.transfer` is not asked. Somebody who may edit a record only
+because its [default visibility](/docs/permissions/sharing-rules#own-company) lets own
+company edit does not move it, not even with the transfer grant.
+
+A move keeps the owner. Who reaches the record can change, because these go by the
+new company from then on: the record scope `company`; a default visibility that says
+own company; a [sharing rule](/docs/permissions/sharing-rules) that shares only within
+the record's company (`withinRecordCompany`), which shares the record with the holders
+of its position who cover the new company, and no longer with those who cover only the
+old one; and a row rule or a sharing rule whose condition names the column. An
+[approval addressed to a position](/docs/automation/approvals#position-approvers-by-company)
+that starts after the move asks by the new company too. A move leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 
@@ -798,7 +823,7 @@ says that the company changed and names neither.
 - `ids`: up to **500** records. An empty list, a longer one and an id named
   twice are refused `400`.
 - `companyId`: a business unit of kind `company` in the records' organization
-  that the caller can read. The top unit of a group is not one of them.
+  that the caller can read and reaches. The top unit of a group is not one of them.
 - `details` (optional): the detail objects whose records go along. A
   detail object has exactly one `master_detail` field, pointing at `:object`,
   and is another object than it.
@@ -814,7 +839,10 @@ before anything is written.
 
 **Response** `200`, with a report. A record that did not move is listed with the
 code its own update was refused with and the sentence for the person, or the
-developer's where there is none; the others move.
+developer's where there is none; the others move. A record whose value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field or
+index the target company already holds is one of them, as `UNIQUE_VIOLATION`. The
+sentence names neither the field nor the other record.
 
 ```json
 {
@@ -843,7 +871,7 @@ rest is never reached, move the rest by their own ids.
 ### `POST /data/:object/move-company/preview`
 
 What a move of these records would find. Writes nothing. **Body**:
-`{ "ids": ["acc_1"] }`.
+`{ "ids": ["acc_1"] }`, and optionally `companyId`, the company they would go to.
 
 ```json
 {
@@ -862,16 +890,43 @@ What a move of these records would find. Writes nothing. **Body**:
 }
 ```
 
-`companies` are the ones to choose from, empty in an organization that has none.
+`companies` are the ones this caller may choose, empty in an organization that has
+none and for a caller who reaches none.
 In `details`, `byCompany` counts the records in the same company as their
 master, which can go along; `none` and `other` count those without a company
 and those of another one, which stay. Every count is of what the caller can
 read, and `unavailable` counts the ids the caller's read did not answer.
 
+`unreached` stands only where records stay because the caller does not reach the
+company they are in: `{ ids, message }`, the ids and the sentence the move refuses them
+with. It names no company. `details[].unreached` is `{ count, message }`, the records of
+`byCompany` that stay for the same reason; with `companyId` also those the caller may
+not put in that company, where the detail does not follow the record.
+
+With `companyId` the answer also names the records that company cannot take,
+because it already holds their value of a
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company) field
+or index:
+
+- `duplicates`: the ids among the records themselves. Where two of them hold one
+  value, the one that comes later in `ids` is named.
+- `details[].duplicates`: `{ object, id }` for each record that would go along,
+  and for each one under it. What belongs to a record named in `duplicates` stays
+  with it and is not looked at.
+- `details[].notCompared`: how many records that would go along were not compared.
+  One call compares **500** per detail object, and always finishes what is under
+  them.
+
+They are named only to a caller with the transfer grant on the object. For anyone
+else, and on a call made on behalf of another person, the keys are absent. The
+move itself decides: a number somebody saves
+meanwhile is refused there. A `companyId` that is not on offer is refused `400
+VALIDATION_ERROR`, as on the move.
+
 ### `POST /data/:object/move-company/default`
 
 What a create form starts from: the company the new record would be given if the
-create named none, and the companies to choose from. Writes nothing. Needs the
+create named none, and the companies this caller may choose. Writes nothing. Needs the
 create grant on the object (`403 PERMISSION_DENIED` without it) and no transfer
 grant. **Body**: `{ "record": { "account": "acc_1" } }`, the values the
 form holds so far.
@@ -882,7 +937,14 @@ form holds so far.
 
 `companyId` is `null` where no company follows from the values and the caller's
 department, and where the caller may not read the company or the column that
-names it. A create sends the choice as `owning_company_id`.
+names it. A create sends the choice as `owning_company_id`; one that names a
+company outside `companies` is refused `403 PERMISSION_DENIED`. Two members stand
+only where a form needs them: `companyName`, the name of a `companyId` that is not
+among `companies` (the record gets it and the caller could not choose it), and
+`noOwnCompany: true`, where the organization has several companies, none can be told
+and the caller belongs to none and may name each of them, so that a form does not ask
+for one. A caller who belongs to none and holds a position with a `company` write scope
+is asked.
 
 ### `POST /data/sys_business_unit/company-change/preview`
 
@@ -1228,6 +1290,13 @@ refused with `400 INVALID_FIELD` naming the key and the members the query does s
 is executed. `POST /analytics/sql` refuses the same keys. To order by a member, select it.
 </Callout>
 
+<Callout type="info">
+**Days are the organization's days.** `timezone` is optional. Without it, the query is read in the
+organization's time zone, as a dataset query is: the days of its filter, a window such as `today`,
+and the labels of a `day`, `week`, `month`, `quarter` or `year` bucket. Name an IANA zone, such as
+`"timezone": "UTC"`, to read it in another one. An anonymous request stays on UTC.
+</Callout>
+
 **Response**: the runtime dispatcher wraps the `AnalyticsResult` as `{ success: true, data: { rows, fields, sql?, totals? } }`:
 ```json
 {
@@ -1337,6 +1406,12 @@ automation calls; see the [Client SDK](/docs/api/client-sdk) page.
 Generate the SQL for a given analytics query **without executing it** (dry-run/debug).
 Accepts the same body shape as `/analytics/query`; support depends on the underlying
 driver/strategy.
+
+A date bucket in a time zone other than UTC has no single SQL statement on SQLite, MySQL or
+MongoDB, because the server groups it from the matching records. The dry run answers
+`501 NOT_IMPLEMENTED` there, also when the zone is the organization's own. The query itself is
+served. On SQLite and MySQL, send `"timezone": "UTC"` to see a statement for UTC days; MongoDB has
+none in any zone.
 
 **Response**: `{ success: true, data: { sql: string, params: unknown[] } }`
 

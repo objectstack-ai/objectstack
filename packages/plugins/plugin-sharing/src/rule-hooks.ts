@@ -5,6 +5,7 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import { optionLabelCriteriaRefusal, sameCriteria, type OptionLabelSchemaSource } from './rule-criteria-option-label.js';
+import { WITHIN_RECORD_COMPANY_POSITION_ONLY } from './position-company-holders.js';
 import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
 import type { SharingEngine, SharingService } from './sharing-service.js';
 import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
@@ -16,6 +17,7 @@ import {
   type AffectedRows,
 } from './bulk-recompute.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { followsRecordUnits } from './record-unit-hooks.js';
 import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
@@ -180,21 +182,28 @@ function restoredRowsOf(result: unknown): Array<{ object: string; id: string }> 
  * (`ERR_SUMMARY_RECOMPUTE`, its rows written) re-evaluates them and rethrows.
  * A failed evaluation logs and never fails the restore, as a hook's does.
  *
+ * [ADR-0172 D2] A row on an object that a rule may take its business unit from is
+ * settled for those rules too, with a rule on the object or without, as an insert is.
+ * Not by a hook pair on the restore: that would build a context for every row of
+ * every restore, and a restore over two datasources has no transaction to run it in.
+ *
  * Registered once per engine: the engine has no per-middleware unregister, so
  * the object set it acts on is read live from the last {@link bindRuleHooks}.
  */
 export function bindRuleRestoreRecompute(
   engine: MinimalEngine,
-  service: Pick<SharingRuleService, 'evaluateAllForRecord'>,
+  service: Pick<SharingRuleService, 'evaluateAllForRecord'> & Partial<Pick<SharingRuleService, 'recordUnitWrites'>>,
   logger?: MinimalLogger,
 ): boolean {
   if (typeof engine.registerMiddleware !== 'function') return false;
   if (restoreWatchedEngines.has(engine)) return true;
   const regrant = async (result: unknown): Promise<void> => {
     const bound = boundRuleObjects.get(engine);
-    if (!bound || bound.size === 0) return;
+    // [ADR-0172 D2] One restore is one call, whose records together have one bound on the wait for a lock.
+    const call = { dispatch: { scope: {} } };
     for (const row of restoredRowsOf(result)) {
-      if (!bound.has(row.object)) continue;
+      if (followsRecordUnits(engine, row.object)) await service.recordUnitWrites?.follow(row.object, [row.id], call);
+      if (!bound?.has(row.object)) continue;
       try {
         await service.evaluateAllForRecord(row.object, row.id, SYSTEM_CTX as any);
       } catch (err: any) {
@@ -637,8 +646,13 @@ export function bindRuleObjectEnforcementGuard(
       const refusal = sharing.sharingRuleObjectRefusal(object);
       if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
     }
-    const left = { object_name: String(object ?? previous?.object_name ?? ''), recipient_type: data.recipient_type ?? previous?.recipient_type };
-    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type)) return;
+    const left = {
+      object_name: String(object ?? previous?.object_name ?? ''),
+      recipient_type: data.recipient_type ?? previous?.recipient_type,
+      recipient_expand_as: data.recipient_expand_as === undefined ? previous?.recipient_expand_as as string | undefined : data.recipient_expand_as,
+    };
+    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type
+      && (previous.recipient_expand_as || null) === (left.recipient_expand_as || null))) return;
     const refusal = rules?.unitRuleRefusal(left);
     if (refusal) throw new SharingRuleObjectNotEnforcedError(left.object_name, refusal);
   };
@@ -737,6 +751,10 @@ export function bindRuleRecipientGuard(
  * {@link bindRuleRecipientGuard}'s. The refusal is `VALIDATION_FAILED` (400)
  * under the column it is about.
  *
+ * [ADR-0117 D6] The same for "only within the record's company" beside any
+ * recipient but a position. A write that turns the rule to another kind of
+ * recipient and says nothing about the option turns it off with it.
+ *
  * Judged on the row the write leaves: a column the write does not send, or
  * sends as `undefined`, keeps its stored value, and the organization is the
  * write's, else the stored row's, else the caller's active one, as the
@@ -761,6 +779,15 @@ export function bindRuleReferenceGuard(
       : undefined;
     const sent = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
     const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+    const leaves = { ...previous, ...sent };
+    const turnedOn = (value: unknown) => value === true || value === 1 || value === 'true';
+    if (turnedOn(leaves.within_record_company) && leaves.recipient_type !== 'position') {
+      if (turnedOn(sent.within_record_company)) {
+        const message = `Sharing rule refused: ${WITHIN_RECORD_COMPANY_POSITION_ONLY}`;
+        throw validationFailure(message, [{ field: 'within_record_company', code: 'invalid_value', message }]);
+      }
+      data.within_record_company = false;
+    }
     const supplied = present(sent.organization_id);
     const organizationId = supplied ?? present(previous?.organization_id) ?? present(ctx?.session?.organizationId);
     const refusal = await ruleReferenceRefusal(

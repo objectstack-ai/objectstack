@@ -127,6 +127,7 @@
 
 import { parseCelToAst, sqlPredicateToCel, type CelAstNode } from '@objectstack/formula';
 import {
+  CUSTOM_SHARING_MODELS,
   controlledByParentMasterOf,
   controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
@@ -208,7 +209,7 @@ export interface SecurityFinding {
 
 type AnyRec = Record<string, unknown>;
 
-const CANONICAL_OWD = ['private', 'public_read', 'public_read_write', 'controlled_by_parent'] as const;
+const CANONICAL_OWD = [...CUSTOM_SHARING_MODELS, 'controlled_by_parent'] as const;
 /**
  * [ADR-0090 D4] The legacy `sharingModel` spellings a shipped schema once
  * ACCEPTED, and the canonical value each becomes. D4 names exactly these
@@ -1776,7 +1777,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   // grants allowRead with neither readScope nor viewAllRecords: every reader
   // sees ONLY their own records. Legitimate (personal to-dos) often enough
   // that this stays `info` — but it is the #1 "why can't 李四 see the data"
-  // support class, so say it out loud at author time. An object without a
+  // support class, so say it out loud at author time. "Own company" is not
+  // that: its holder reads the records of their company. An object without a
   // readable owner is `security-private-no-readable-owner`'s, not this one's.
   const privateObjects = new Set(
     objects
@@ -1787,15 +1789,6 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
       })
       .map((o) => String(o.name ?? '')),
   );
-  // The hint offers only the scopes this stack can compile. `defineStack`
-  // refuses a hierarchy scope (`own_and_reports` / `unit` / `unit_and_below`,
-  // `findHierarchyScopeGrants`) unless `requires` names `hierarchy-security`
-  // (ADR-0057), the enterprise capability — so read the same declaration here
-  // and, without it, name the requirement beside those scopes instead of
-  // offering them bare. A stack with no `requires` (the runtime metadata
-  // door hands none) gets the requirement named too.
-  const hierarchyScopesCompile =
-    Array.isArray(stack.requires) && (stack.requires as unknown[]).includes('hierarchy-security');
   if (privateObjects.size > 0) {
     for (let i = 0; i < permissionSets.length; i++) {
       const ps = permissionSets[i];
@@ -1814,12 +1807,9 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
             message:
               `"${objName}" is private (OWD) and this set grants allowRead without a readScope — ` +
               `holders see ONLY records they own (plus explicit shares).`,
-            hint: hierarchyScopesCompile
-              ? `If that is intended (personal data), ignore this. Otherwise add readScope: ` +
-                `'own_and_reports' | 'unit' | 'unit_and_below' | 'company' | 'org', or widen the object's sharingModel.`
-              : `If that is intended (personal data), ignore this. Otherwise add readScope: ` +
-                `'company' | 'org', or widen the object's sharingModel. Scopes 'own_and_reports', 'unit' and 'unit_and_below' ` +
-                `need requires: ['hierarchy-security'], which @objectstack/security-enterprise provides.`,
+            hint:
+              `If that is intended (personal data), ignore this. Otherwise add readScope: ` +
+              `'own_and_reports' | 'unit' | 'unit_and_below' | 'company' | 'org', or widen the object's sharingModel.`,
             userTextParams: { permissionSet: userTextName(ps, psName), object: userNames.object(objName) },
           });
         }

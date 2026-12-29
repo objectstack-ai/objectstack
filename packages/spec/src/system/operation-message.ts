@@ -37,6 +37,9 @@
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
+ * | `company_limit_one` / `company_limit_number` | they tried to add a company to an organization that has as many as it may have | get a licence for more |
+ * | `company_limit_ended` | the same, after their licence ended | renew it |
+ * | `company_limit_unconfirmed` | the same, where the licence could not be read | try again later |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
  * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
@@ -45,6 +48,8 @@
  * | `record_queue_change_denied` | they tried to change which queue an existing record is in (put it in one, take it out, or move it to another) without the right to | ask an administrator |
  * | `record_queue_assign_denied` | they tried to create a record in a queue they do not belong to | leave the queue blank or choose one they belong to, or ask an administrator |
  * | `record_company_change_denied` | they tried to move this record to another company without the right to | ask an administrator |
+ * | `record_company_assign_denied` | they tried to create a record in a company they do not reach (ADR-0117 D2) | leave the company blank or choose one they reach, or ask an administrator |
+ * | `record_company_unreached` | they tried to move a record out of, or into, a company they do not reach (ADR-0117 D4) | ask an administrator |
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
@@ -576,6 +581,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
       'You are not allowed to save this record with the values you entered. Change them and try again, or contact your administrator if you need access.',
+    company_limit_one:
+      'This edition allows one company in an organization. Adding a company needs an Enterprise licence. The companies you have are not affected.',
+    company_limit_number:
+      'Your licence allows {{allowed}} companies in an organization. Adding another one needs a licence for more. The companies you have are not affected.',
+    company_limit_ended:
+      'Your Enterprise licence has ended, so no company can be added. The companies you have are not affected.',
+    company_limit_unconfirmed:
+      'The licence could not be confirmed, so no company can be added now. The companies you have are not affected.',
     record_write_denied:
       'You do not have access to change or delete this record. Contact the person who owns it, or your administrator, if you need to make changes.',
     approval_recall_not_submitter:
@@ -594,6 +607,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to create a record in that queue. Leave the queue blank or choose a queue you belong to, or contact your administrator.',
     record_company_change_denied:
       'You do not have permission to move this record to another company. Contact your administrator if it needs to be moved.',
+    record_company_assign_denied:
+      'You can create a record only in a company you belong to, or in one your permissions for this kind of record cover. Leave the company blank or choose another, or contact your administrator.',
+    record_company_unreached:
+      'You can move a record only between companies you belong to, or that your permissions for this kind of record cover. Contact your administrator if it needs to be moved.',
     master_record_edit_denied:
       'You need edit access to the {{master}} this record belongs to. Contact the person who owns that {{master}}, or your administrator, if you need access.',
     master_record_edit_denied_opaque:
@@ -685,7 +702,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}} is not available: the registered {{slot}} service does not implement {{member}}.',
     own_door_print: 'the print door',
     own_door_personal_view_delete: 'the personal view delete door',
-    own_door_attachment_mutate: 'the attachment removal and rename doors',
+    own_door_attachment_mutate: 'the attachment doors',
     own_door_task_note_delete: 'the task and note delete doors',
     own_door_calendar_feed: 'the calendar subscription doors',
     own_door_service_unregistered_plural:
@@ -805,6 +822,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
+    company_limit_one: '这个版本一个组织只能有一家公司。要增加公司，需要企业版许可。已有的公司不受影响。',
+    company_limit_number: '您的许可允许一个组织有 {{allowed}} 家公司。要再增加公司，需要允许更多公司的许可。已有的公司不受影响。',
+    company_limit_ended: '您的企业版许可已经到期，不能再增加公司。已有的公司不受影响。',
+    company_limit_unconfirmed: '现在确认不了许可，暂时不能增加公司。已有的公司不受影响。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
     approval_delegation_not_delegator: '只有这条外出委派的本人可以修改它。如需停止，请只把失效时间改为更早的时间，或删除这条委派。',
@@ -814,6 +835,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_queue_change_denied: '您无权更改这条记录所在的队列，如需调整请联系管理员。',
     record_queue_assign_denied: '您无权在该队列中创建记录，请将队列留空或选择您所属的队列，或联系管理员。',
     record_company_change_denied: '您无权把这条记录转到其他公司，如需调整请联系管理员。',
+    record_company_assign_denied: '您只能把记录建在自己所属的公司，或您对这类记录的权限覆盖的公司。请将公司留空或选择其他公司，或联系管理员。',
+    record_company_unreached: '您只能在自己所属的公司，或您对这类记录的权限覆盖的公司之间转移记录，如需调整请联系管理员。',
     master_record_edit_denied: '您需要拥有这条记录所属{{master}}的编辑权限，如需访问请联系该{{master}}的负责人或管理员。',
     master_record_edit_denied_opaque: '您需要拥有这条记录所属上级记录的编辑权限，如需访问请联系管理员。',
     master_record_read_denied: '您需要拥有这条记录所属{{master}}的查看权限，如需访问请联系该{{master}}的负责人或管理员。',
@@ -876,7 +899,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}}不可用：已注册的 {{slot}} 服务未实现 {{member}}。',
     own_door_print: '打印接口',
     own_door_personal_view_delete: '个人视图删除接口',
-    own_door_attachment_mutate: '附件删除和重命名接口',
+    own_door_attachment_mutate: '附件接口',
     own_door_task_note_delete: '任务和备忘删除接口',
     own_door_calendar_feed: '日历订阅接口',
     own_door_service_unregistered_plural: '{{door}}不可用：此内核上未注册 {{slot}} 服务。该服务由 {{producer}} 注册。',
@@ -985,6 +1008,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
       '入力された内容ではこのレコードを保存できません。内容を変更して再試行するか、管理者にお問い合わせください。',
+    company_limit_one:
+      'このエディションでは、1 つの組織に登録できる会社は 1 社です。会社を追加するには Enterprise ライセンスが必要です。既存の会社には影響しません。',
+    company_limit_number:
+      'お使いのライセンスで 1 つの組織に登録できる会社は {{allowed}} 社です。会社をさらに追加するには、より多くの会社を登録できるライセンスが必要です。既存の会社には影響しません。',
+    company_limit_ended:
+      'Enterprise ライセンスの有効期限が切れているため、会社を追加できません。既存の会社には影響しません。',
+    company_limit_unconfirmed:
+      'ライセンスを確認できないため、現在は会社を追加できません。既存の会社には影響しません。',
     record_write_denied:
       'このレコードを変更または削除する権限がありません。変更が必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     approval_recall_not_submitter:
@@ -1003,6 +1034,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '指定したキューにレコードを作成する権限がありません。キューを空欄にするか自分が所属するキューを選択するか、管理者にお問い合わせください。',
     record_company_change_denied:
       'このレコードを別の会社に移す権限がありません。移動が必要な場合は管理者にお問い合わせください。',
+    record_company_assign_denied:
+      'レコードを作成できるのは、自分が所属する会社、またはこの種類のレコードに対する自分の権限が及ぶ会社だけです。会社を空欄にするか別の会社を選択するか、管理者にお問い合わせください。',
+    record_company_unreached:
+      'レコードを移せるのは、自分が所属する会社、またはこの種類のレコードに対する自分の権限が及ぶ会社の間だけです。移動が必要な場合は管理者にお問い合わせください。',
     master_record_edit_denied:
       'このレコードが属する{{master}}の編集権限が必要です。アクセスが必要な場合は、その{{master}}の担当者または管理者にお問い合わせください。',
     master_record_edit_denied_opaque:
@@ -1083,7 +1118,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}}は利用できません。登録されている {{slot}} サービスは {{member}} を実装していません。',
     own_door_print: '印刷エンドポイント',
     own_door_personal_view_delete: '個人ビュー削除エンドポイント',
-    own_door_attachment_mutate: '添付ファイルの削除・名前変更エンドポイント',
+    own_door_attachment_mutate: '添付ファイルのエンドポイント',
     own_door_task_note_delete: 'タスクとメモの削除エンドポイント',
     own_door_calendar_feed: 'カレンダー購読エンドポイント',
     own_door_service_unregistered_plural:
@@ -1208,6 +1243,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
       'No puede guardar este registro con los valores que ha introducido. Modifíquelos e inténtelo de nuevo o póngase en contacto con su administrador si necesita acceso.',
+    company_limit_one:
+      'Esta edición permite una empresa en cada organización. Para añadir otra se necesita una licencia Enterprise. Las empresas existentes no se ven afectadas.',
+    company_limit_number:
+      'Su licencia permite {{allowed}} empresas en cada organización. Para añadir otra se necesita una licencia que permita más. Las empresas existentes no se ven afectadas.',
+    company_limit_ended:
+      'Su licencia Enterprise ha caducado, por lo que no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
+    company_limit_unconfirmed:
+      'No se ha podido confirmar la licencia, por lo que ahora no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
     record_write_denied:
       'No tiene acceso para modificar o eliminar este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita hacer cambios.',
     approval_recall_not_submitter:
@@ -1226,6 +1269,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para crear un registro en esa cola. Deje la cola vacía o elija una cola a la que pertenezca, o póngase en contacto con su administrador.',
     record_company_change_denied:
       'No tiene permiso para mover este registro a otra empresa. Póngase en contacto con su administrador si es necesario moverlo.',
+    record_company_assign_denied:
+      'Solo puede crear un registro en una empresa a la que pertenezca o en una que abarquen sus permisos para este tipo de registro. Deje la empresa vacía o elija otra, o póngase en contacto con su administrador.',
+    record_company_unreached:
+      'Solo puede mover un registro entre empresas a las que pertenezca o que abarquen sus permisos para este tipo de registro. Póngase en contacto con su administrador si es necesario moverlo.',
     master_record_edit_denied:
       'Necesita acceso de edición al registro de {{master}} al que pertenece este registro. Póngase en contacto con la persona responsable de ese registro de {{master}} o con su administrador si necesita acceso.',
     master_record_edit_denied_opaque:
@@ -1317,7 +1364,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_member_missing: '{{door}} no está disponible: el servicio {{slot}} registrado no implementa {{member}}.',
     own_door_print: 'el punto de acceso de impresión',
     own_door_personal_view_delete: 'el punto de acceso para eliminar vistas personales',
-    own_door_attachment_mutate: 'los puntos de acceso para eliminar y renombrar adjuntos',
+    own_door_attachment_mutate: 'los puntos de acceso de adjuntos',
     own_door_task_note_delete: 'los puntos de acceso para eliminar tareas y notas',
     own_door_calendar_feed: 'los puntos de acceso de suscripción de calendario',
     own_door_service_unregistered_plural:

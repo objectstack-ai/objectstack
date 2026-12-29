@@ -33,7 +33,7 @@
  * read form, ③ ruled A), and any leaf where the host wired no resolver.
  */
 
-import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { describeFixedReadLeaf, isAskedByAWrite, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { fixedReadLeafNameOf, isComposedReadableIds, isFixedReadLeaf, type FixedReadLeaf } from '@objectstack/spec/data';
 
 /** The evaluator the explainer's refusals name. */
@@ -252,13 +252,16 @@ export function resolveFixedReadLeavesAtRecord(
  * leaf reads it once, keyed by every id of the batch, and every later question
  * about that leaf is answered from that read. The batch shares one read filter
  * per (object, context), so its leaves are the same objects for every record.
+ * A leaf asked about on a write's behalf (`askedByAWrite`) is read on its own.
  */
 export function batchedFixedReadLeafResolver(recordIds: readonly string[]): (
   resolve: FixedReadLeafRecordResolver,
 ) => FixedReadLeafRecordResolver {
-  const reads = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
+  const readsOfAWrite = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
+  const plainReads = new Map<FixedReadLeaf, Promise<ReadonlySet<string>>>();
   const batch = [...new Set(recordIds)];
   return (resolve) => (leaf, ids) => {
+    const reads = isAskedByAWrite() ? readsOfAWrite : plainReads;
     let read = reads.get(leaf);
     if (read === undefined) reads.set(leaf, (read = resolve(leaf, [...new Set([...batch, ...ids])])));
     return read;

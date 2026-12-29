@@ -212,11 +212,16 @@ function drawnExpand(expandable: readonly string[], columns: unknown, recordLink
  * `expandOf` answers every lookup of a list the caller may resolve; each list
  * asks those its columns draw ({@link drawnExpand}). Several readers of one key
  * share its rows, so the key asks what any of them draws.
+ *
+ * `lineOrderOf` answers the order of a list of the record's own lines, asked
+ * where the page's list declares no `sort` (objectstack#46624): the order the
+ * list's block asks (`relatedLineOrder`).
  */
 export function recordPageRelatedLists(
   page: unknown,
   derived?: ReadonlyArray<DerivedRelation>,
   expandOf?: (object: string, field: string) => readonly string[] | undefined,
+  lineOrderOf?: (object: string, field: string) => RecordPageRelatedList['sort'],
 ): RecordPageRelatedList[] {
   const byKey = new Map<string, RecordPageRelatedList & { rail?: boolean; expandable?: readonly string[] }>();
   // objectstack#40888 — a record pointer's list (a text field declaring
@@ -263,7 +268,8 @@ export function recordPageRelatedLists(
     const p = propsOf(node as Record<string, any>);
     if (p.type === 'record:related_list' && typeof p.objectName === 'string' && typeof p.relationshipField === 'string') {
       if ((typeof p.listView !== 'string' || p.listView === '') && pageAnswersRelatedList(p)) {
-        const sort = normalizeRelatedListSort(p.sort);
+        const declared = normalizeRelatedListSort(p.sort);
+        const sort = declared.length > 0 ? declared : lineOrderOf?.(p.objectName, p.relationshipField) ?? [];
         add({
           object: p.objectName,
           field: p.relationshipField,

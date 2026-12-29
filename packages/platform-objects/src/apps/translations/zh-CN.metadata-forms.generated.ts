@@ -160,6 +160,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "默认隐藏",
         helpText: "这一列先放在表格的列选择器里，不直接显示；用户可以把它显示出来。字段为必填的列始终显示。"
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "可见条件",
+        helpText: "基于父记录的 CEL 谓词（例如 parent.has_shelves == true）。仅当其为 TRUE，或有任一行在这一列有值时，表格才有这一列。未设置：始终有这一列。"
+      },
       "fieldGroups.inlineEdit": {
         label: "行内编辑",
         helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用表格。只能与「相关列表」一起使用。",
@@ -3500,6 +3504,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "下钻",
         helpText: "点击汇总后的行或单元格，打开其中的记录"
       },
+      userFilters: {
+        label: "使用者筛选",
+        helpText: "使用者看报表时可以按什么筛选。所选内容不会保存"
+      },
+      "userFilters.dimensions": {
+        label: "可筛选的分组",
+        helpText: "数据来源中指向记录的分组，例如仓库或物料组。选中一个组时，也包含它下面的组"
+      },
       blocks: {
         label: "分块",
         helpText: "子报表，各有自己的数据来源（仅 joined 报表）"
@@ -3854,6 +3866,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.duration": {
         label: "时长",
         helpText: "度量每条记录两个日期时间字段之间的时长。"
+      },
+      "measures.balance": {
+        label: "余额",
+        helpText: "统计所选期间开始之前，或截至期间最后一天的全部记录，而不只是期间内的记录。用于求和和计数，例如月初和月末的库存。"
+      },
+      "measures.reverseSign": {
+        label: "反号显示",
+        helpText: "把合计按相反的正负号显示，例如以负数保存的售出数量。仅用于求和。"
       },
       "measures.synonyms": {
         label: "同义词",

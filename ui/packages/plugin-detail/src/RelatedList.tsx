@@ -143,7 +143,7 @@ import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { RelatedRowLinkCell, drawsOwnLink, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
-import { bareReferences, readReferenceNames, referenceReadsOf, type ReferenceAnswers } from './referenceNameRead';
+import { bareReferences, readReferenceNames, referenceReadsOf, withSettlement, type ReferenceAnswers } from './referenceNameRead';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -2826,7 +2826,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     for (const task of tasks) {
       const { fieldName, target } = task;
       void readReferenceNames(dataSource!, task, (answers) => {
-        if (!cancelled) setNameAnswers((prev) => ({ ...prev, [target]: { ...prev[target], ...answers } }));
+        if (!cancelled) setNameAnswers((prev) => withSettlement(prev, target, answers));
       }).then((names) => {
         if (!cancelled) setLookupLabels((prev) => ({ ...prev, [fieldName]: { ...prev[fieldName], ...names } }));
       });
@@ -3933,10 +3933,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * Before any click that is the declared `defaultSort`, which is what the
    * windowed fetch above sends. A header showing nothing while the server was
    * asked for `created_at desc` would make the first click on that column
-   * request `asc` on a list that is already `desc`.
+   * request `asc` on a list that is already `desc`. A closing `id`, which only
+   * breaks ties, is no order to show: with it the one arrow would carry the
+   * number of a second (objectstack#46624).
    */
   const activeSort = React.useMemo(
-    () => sortSpec ?? defaultSortSpec,
+    () => sortSpec ?? defaultSortSpec.filter(({ field }, i) => !(field === 'id' && i > 0 && i === defaultSortSpec.length - 1)),
     // `sortKey` is the content of `sortSpec`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sortKey, defaultSortSpec],

@@ -1281,7 +1281,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "業務單位",
     pluralLabel: "業務單位",
-    description: "公司的組織結構——事業部、部門、區域和辦公地點。共用規則可以把記錄共用給某個業務單位，或某個業務單位及其下級單位：成員獲得這些存取權限，離開後即失去。讓權限集依業務單位讀取全部記錄（讀取範圍「unit」）需要企業版。",
+    description: "公司的組織結構——事業部、部門、區域和辦公地點。共用規則可以把記錄共用給某個業務單位，或某個業務單位及其下級單位：成員獲得這些存取權限，離開後即失去。權限集也可以讓成員讀取本業務單位的全部記錄（讀取範圍「unit」）。",
     fields: {
       name: {
         label: "名稱"
@@ -4353,6 +4353,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名稱"
+      },
+      package_id: {
+        label: "套件 ID"
       },
       operation: {
         label: "操作",

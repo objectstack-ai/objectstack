@@ -44,7 +44,6 @@ const readDeals: Flow = {
 
 const app = defineStack({
   manifest: { id: 'com.dogfood.waited-depth', namespace: 'waited', version: '0.0.0', type: 'app', name: 'Waited depth' },
-  requires: ['hierarchy-security'],
   objects: [ObjectSchema.create({
     name: DEAL, label: 'Deal', sharingModel: 'private',
     fields: { name: Field.text({ label: 'Name', required: true }), stage: Field.text({ label: 'Stage' }) },

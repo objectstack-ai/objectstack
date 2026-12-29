@@ -37,7 +37,7 @@ import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContex
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
-import { refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
+import { asksForUnit, refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
@@ -47,7 +47,7 @@ import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
-import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { NamedReferenceReads, referencesBesideStoredMembers, referencesCheckedBeforeRules, type WriteOfReferences } from './engine-referential-integrity.js';
 import { assertOwningCompanyOnUpdate, carriesOwningCompany } from './owning-company-stamp.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { asksToMoveOwningCompany, recordNotFoundError } from '@objectstack/core';
@@ -706,10 +706,22 @@ export class UpdateFacet {
        // and how their expressions are served — the write's own permission
        // resolution and the read path's one hop, under this write's context.
        const storedExpressionPlan = planStoredExpressions(updateSchema);
+       // [#46116] A link this update sets counts for its computed fields only
+       // when the writer may read the linked record (`NamedReferenceReads`):
+       // the payload, the caller's values and the stored rows are the ones
+       // the reference check below is handed, read when a pass computes.
+       const namedReferences = new NamedReferenceReads({ find: (...a) => this.facade.find(...a), logger: this.logger }, updateSchema, opCtx.context);
+       const writtenNow = (): WriteOfReferences => ({
+         data: hookContext.input.data as Record<string, unknown>, supplied: opCtx.data as Record<string, unknown>,
+         storedRows: isByIdWrite ? async () => [priorRecord] : () => readPriorRows(),
+       });
        const storedExpressionServing: StoredExpressionServing = {
          permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
          onFault: this.formulaFaultSink(object),
-         relatedFor: (plan, records) => this.resolveFormulaRelated(updateSchema, plan, records, opCtx.context),
+         relatedFor: async (plan, records) => {
+           const write = writtenNow();
+           return this.resolveFormulaRelated(updateSchema, plan, await namedReferences.over(plan, records, () => write), opCtx.context);
+         },
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
@@ -2788,13 +2800,16 @@ export class UpdateFacet {
                    if (noOpUpdate) {
                      result = 0;
                    } else {
+                     // [ADR-0172 D2] Whatever it carries: a hook that names fields opens no unit for the others, and follows them all the same.
+                     const matchedOnly = driver.supports?.lockRows === true
+                       && asksForUnit(hooksAndFunctionsHost.of(this.facade), ['beforeUpdate', 'afterUpdate'], object, [], true) === 'savepoint';
                      // [#44795] As on the by-id branch: the records its links name stay.
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                        rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
-                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
                      }));
                      result = outcome.result;

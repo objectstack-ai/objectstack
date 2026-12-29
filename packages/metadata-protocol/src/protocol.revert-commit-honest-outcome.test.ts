@@ -378,6 +378,36 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
         expect(storedLabel(rows)).toBe('Ticket');
     });
 
+    it('a store that refuses after its own row write keeps its sentence, though a later item is restored', async () => {
+        const { protocol, engine, rows, commits } = await editedTwice();
+        const note = (label: string) => ({ ...objectBody(label), name: 'note' });
+        await protocol.saveMetaItem({ type: 'object', name: 'note', item: note('Note'), packageId: PKG });
+        await protocol.saveMetaItem({ type: 'object', name: 'note', item: note('Renamed'), packageId: PKG });
+        // The walk goes newest first: `ticket`, then `note`.
+        recordApply(commits, 'c2', ['note', 'ticket'].map((name) => ({ type: 'object', name, existedBefore: true, prevVersion: 1 })));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        // This engine has no transaction, so a refused history row leaves the item's row written.
+        const insert = engine.insert;
+        let refused = 0;
+        engine.insert = async (table: string, data: Record<string, unknown>) => {
+            if (table === 'sys_metadata_history' && data.name === 'ticket') {
+                refused += 1;
+                throw Object.assign(new Error('duplicate'), { code: 'DUPLICATE_RECORD', object: table, field: 'version' });
+            }
+            return insert(table, data);
+        };
+
+        const res = await protocol.revertCommit({ commitId: 'c2', packageId: PKG, laterEdits: 'replace' });
+
+        expect(res).toMatchObject({ success: false, revertedCount: 1, failedCount: 1 });
+        expect(res.reverted).toEqual([{ type: 'object', name: 'note', action: 'restored' }]);
+        expect(res.failed[0]).toMatchObject({ type: 'object', name: 'ticket', code: 'CONCURRENT_UPDATE' });
+        expect(res.failed[0].error).toContain('was saved, but its history row was refused');
+        expect(storedLabel(rows)).toBe('Ticket');
+        expect(refused).toBe(1);
+        expect(warn.mock.calls.filter(([line]) => String(line).includes('revert of object/ticket failed'))).toHaveLength(1);
+    });
+
     it('rollbackToPackageCommit carries the step\'s post-row-write fault and answers success false', async () => {
         const { protocol, commits, engine } = await editedTwice();
         vi.spyOn(console, 'warn').mockImplementation(() => {});

@@ -46,10 +46,11 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useNavigate, useParams } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
+import { pruneUnregisteredRecordPageObjects, recordPageChildObjects } from '../../views/recordPageChildObjects';
 // The console's draft bar loads the linter lazily: pay that load while the file
 // is collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -180,7 +181,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AppContent } from '../AppContent';
-import { MetadataProvider } from '../../providers/MetadataProvider';
+import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 
 type Doc = { name: string; [key: string]: unknown };
 
@@ -242,11 +243,18 @@ const server = {
   calls: [] as string[],
   peek: null as Peek | null,
   objects: OBJECTS,
+  apps: [] as Doc[],
   pages: [] as Doc[],
   /** By-name object reads the server answers with this error envelope instead (objectstack#29878). */
   refuse: {} as Record<string, { httpStatus: number; code: string }>,
   /** objectstack#41809 — while set, a `?names=` read answers once it resolves. */
   holdNames: null as Promise<void> | null,
+  /** objectstack#46443 — while set, a by-name object read answers once it resolves. */
+  holdItems: null as Promise<void> | null,
+  /** objectstack#46443 — while set, a `?names=` read fails with this answer (`{}`: no server answered). */
+  failNames: null as { httpStatus?: number; code?: string } | null,
+  /** objectstack#46443 — the by-name read of this object fails with this server answer. */
+  failItem: null as { name: string; httpStatus: number; code: string } | null,
 };
 
 function makeAdapter() {
@@ -265,6 +273,7 @@ function makeAdapter() {
           // holds and leaves an absent one out, as the list door does.
           if (options?.names) {
             server.calls.push(`${type}?names=${options.names.join(',')}`);
+            if (server.failNames) return Promise.reject(Object.assign(new Error('names read failed'), server.failNames));
             // objectstack#41809 — and leaves out a name the caller is refused, as it leaves out an absent one.
             const named: any[] =
               type === 'object' ? server.objects.filter((o: any) => options.names!.includes(o.name) && !server.refuse[o.name]) : [];
@@ -272,7 +281,7 @@ function makeAdapter() {
           }
           server.calls.push(options?.packageId ? `${type}?package=${options.packageId}` : type);
           const all: Doc[] =
-            type === 'object' ? server.objects : type === 'app' ? [OPS_APP, REQUIRES_APP, CRM_APP] : type === 'page' ? server.pages : [];
+            type === 'object' ? server.objects : type === 'app' ? server.apps : type === 'page' ? server.pages : [];
           const items = options?.packageId ? all.filter((o) => o._packageId === options.packageId) : all;
           return Promise.resolve({ type, items: structuredClone(items) });
         },
@@ -285,7 +294,13 @@ function makeAdapter() {
           const bundled = peek?.status === 'ready' ? peek.items.get(type)?.get(name) : undefined;
           if (bundled) return Promise.resolve(structuredClone(bundled.envelope));
           server.calls.push(`${type}/${name}`);
-          const refusal = type === 'object' ? server.refuse[name] : undefined;
+          if (server.holdItems) {
+            const held = server.holdItems;
+            server.holdItems = null;
+            return held.then(() => getItem(type, name));
+          }
+          const { failItem } = server;
+          const refusal = type !== 'object' ? undefined : failItem?.name === name ? { httpStatus: failItem.httpStatus, code: failItem.code } : server.refuse[name];
           if (refusal) return Promise.reject(Object.assign(new Error(refusal.code), refusal));
           const item = (type === 'object' ? server.objects : []).find((o) => o.name === name);
           return item
@@ -317,11 +332,24 @@ function authClient(): AuthClient {
   } as unknown as AuthClient;
 }
 
+/** objectstack#46443 — what a case does to a page already drawn: go to an address, or refresh the metadata. */
+const controls = { go: (_to: string) => {}, refresh: async () => {} };
+function Controls() {
+  const navigate = useNavigate();
+  const { refresh } = useMetadata();
+  React.useEffect(() => {
+    controls.go = (to) => void navigate(to);
+    controls.refresh = () => refresh();
+  });
+  return null;
+}
+
 function boot(url: string) {
   render(
     <AuthProvider authUrl="/api/auth" client={authClient()}>
       <MetadataProvider adapter={makeAdapter()}>
         <MemoryRouter initialEntries={[url]}>
+          <Controls />
           <Routes>
             <Route path="/apps/:appName/*" element={<AppContent />} />
           </Routes>
@@ -344,9 +372,13 @@ const drawnRelated = () => (screen.getByTestId('record-view').getAttribute('data
 beforeEach(() => {
   server.calls = [];
   server.objects = OBJECTS;
+  server.apps = [OPS_APP, REQUIRES_APP, CRM_APP];
   server.pages = [];
   server.refuse = {};
   server.holdNames = null;
+  server.failNames = null;
+  server.failItem = null;
+  server.holdItems = null;
   recordViewRenders.length = 0;
   pageDrawer.on = false;
   pageDiscussion.on = false;
@@ -934,5 +966,239 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     expect((screen.getByTestId('record-view').textContent ?? '').split(',')).not.toContain('sys_audit_log');
     expect(screen.getByTestId('reaction-store')).toHaveTextContent('none');
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
+  });
+});
+
+/**
+ * objectstack#46443 — a slotted page may list an object that does not point at
+ * the record. Nothing asked for it, and the record view leaves out a list whose
+ * object it is not handed, so the list was missing with no message.
+ */
+describe('a record route with a slotted page reads the objects its slots list (objectstack#46443)', () => {
+  const related = (objectName: string) => ({ type: 'record:related_list', properties: { objectName } });
+  const slotted = (...objectNames: string[]) => ({
+    name: 'account_detail', type: 'record', object: 'crm_account', kind: 'slotted', isDefault: true,
+    slots: { details: [{ type: 'record:details' }, { type: 'page:section', children: objectNames.map(related) }] },
+  });
+  const open = async (page: Doc, app = CRM_APP as Doc, url = `/apps/${String(app.name)}/crm_account/record/r1`) => {
+    server.pages = [page];
+    server.peek = { status: 'ready', items: serverBundle(app) };
+    boot(url);
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_activity'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no further request follows
+    await settle();
+  };
+
+  it('the object is there from the first render, and the slots keep their list', async () => {
+    const page = slotted('crm_campaign', 'crm_contact');
+    await open(page);
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+    expect(pruneUnregisteredRecordPageObjects(page, new Set(recordViewRenders[0]))).toBe(page);
+    // One presence read carries it, with what the route asks anyway; no list, no by-name read.
+    expect(objectCalls()).toEqual(['object?names=sys_user,crm_campaign,sys_comment_reaction']);
+  });
+
+  it('a reference rail entry in a slot is read the same way', async () => {
+    await open({
+      ...slotted(),
+      slots: { details: { type: 'record:reference_rail', properties: { entries: [{ objectName: 'crm_campaign' }] } } },
+    });
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+  });
+
+  it('an object this install does not register is asked once, never by name, and its list is left out', async () => {
+    const page = slotted('crm_retired', 'crm_campaign');
+    await open(page);
+    expect(objectCalls()).toEqual(['object?names=sys_user,crm_campaign,crm_retired,sys_comment_reaction']);
+    expect(recordPageChildObjects(pruneUnregisteredRecordPageObjects(page, new Set(recordViewRenders[0])))).toEqual(['crm_campaign']);
+  });
+
+  it('an object a menu entry requires as well is waited for too', async () => {
+    const app: Doc = { ...REQUIRES_APP, navigation: [{ ...objectEntry('crm_account'), requiresObject: 'crm_campaign' }] };
+    server.apps = [app];
+    await open(slotted('crm_campaign'), app);
+    expect(recordViewRenders[0]).toContain('crm_campaign');
+  });
+
+  it('what its rows link to is read beside it', async () => {
+    server.objects = OBJECTS.map((o) => (o.name === 'crm_campaign' ? { ...o, fields: { partner: { type: 'lookup', reference: 'crm_partner' } } } : o))
+      .concat({ name: 'crm_partner', _packageId: 'app.partner', fields: {} });
+    await open(slotted('crm_campaign'));
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_partner'));
+  });
+
+  describe('a page already drawn stays where it is, with what is typed in it', () => {
+    const URL = '/apps/crm/crm_account/record/r1';
+    /** An entry that does not require its object, so the open palette asks for that object by name. */
+    const MENU_APP: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry('crm_retired')] };
+    const RETIRED: Doc = { name: 'crm_retired', _packageId: CRM, fields: {} };
+    const FAILED = { httpStatus: 503, code: 'SERVICE_UNAVAILABLE' };
+    const drawn = async () => {
+      server.apps = [MENU_APP];
+      await open(slotted('crm_retired'), MENU_APP);
+      return screen.getByTestId('record-view');
+    };
+    const step = async (run: () => unknown) => {
+      await act(async () => { await run(); });
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the page is not taken away later either
+      await act(async () => { await settle(); });
+    };
+
+    /** A refresh whose `?names=` read is on the wire for a while; `during` looks at the page then. */
+    const refresh = async (during: () => void) => {
+      let land!: () => void;
+      server.holdNames = new Promise<void>((resolve) => { land = resolve; });
+      let refreshed: Promise<void> | undefined;
+      await step(() => { refreshed = controls.refresh(); });
+      during();
+      await step(() => { land(); return refreshed; });
+    };
+
+    it('when the palette opens over a list of an object this install does not register', async () => {
+      const page = await drawn();
+      await step(() => controls.go(`${URL}?palette=1`));
+      expect(server.calls).toContain('object/crm_retired');
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when the metadata is refreshed', async () => {
+      const page = await drawn();
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when the metadata is refreshed after the server failed to say which objects there are', async () => {
+      server.failNames = FAILED;
+      const page = await drawn();
+      server.failNames = null;
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when a refresh brings the object, whose list then has it', async () => {
+      const page = await drawn();
+      server.objects = OBJECTS.concat(RETIRED);
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+      expect(page).toHaveTextContent('crm_retired');
+    });
+
+    it('when a refresh brings the object the palette asked for, before its own read has answered', async () => {
+      const page = await drawn();
+      await step(() => controls.go(`${URL}?palette=1`));
+      server.objects = OBJECTS.concat(RETIRED);
+      let land!: () => void;
+      server.holdItems = new Promise<void>((resolve) => { land = resolve; });
+      let refreshed: Promise<void> | undefined;
+      await step(() => { refreshed = controls.refresh(); });
+      expect(screen.getByTestId('record-view')).toBe(page);
+      await step(() => { land(); return refreshed; });
+      expect(screen.getByTestId('record-view')).toBe(page);
+      expect(page).toHaveTextContent('crm_retired');
+    });
+  });
+
+  it('a presence read that fails with no answer from the server does not hold the page', async () => {
+    server.failNames = {};
+    await open(slotted('crm_campaign'));
+    expect(recordViewRenders[0]).not.toContain('crm_campaign');
+  });
+
+  describe('opened with the palette in its address, which asks for a listed object by name', () => {
+    const paletteOver = (objectName: string) => {
+      const app: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry(objectName)] };
+      server.apps = [app];
+      return () => open(slotted(objectName), app, '/apps/crm/crm_account/record/r1?palette=1');
+    };
+
+    it('it is drawn without the list of an object this install does not register', async () => {
+      await paletteOver('crm_retired')();
+      expect(recordViewRenders[0]).not.toContain('crm_retired');
+    });
+
+    it('a by-name read that fails does not hold it', async () => {
+      server.failItem = { name: 'crm_campaign', httpStatus: 503, code: 'SERVICE_UNAVAILABLE' };
+      await paletteOver('crm_campaign')();
+      expect(server.calls).toContain('object/crm_campaign');
+      expect(screen.getByTestId('record-view')).toBeInTheDocument();
+    });
+
+    it('it is not drawn before the object it lists is there', async () => {
+      let land!: () => void;
+      server.holdItems = new Promise<void>((resolve) => { land = resolve; });
+      const opened = paletteOver('crm_campaign')();
+      await waitFor(() => expect(objectCalls().some((c) => c.startsWith('object?names='))).toBe(true));
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is drawn before the read answers
+      await act(async () => { await settle(); });
+      expect(screen.queryByTestId('record-view')).toBeNull();
+      land();
+      await opened;
+      expect(recordViewRenders[0]).toContain('crm_campaign');
+    });
+  });
+
+  it('CONTROL: a slotted page that lists only what points at the record asks nothing more', async () => {
+    await open(slotted('crm_contact'));
+    expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
+  });
+});
+
+/**
+ * objectstack#46457 — HotCRM's contract: its one page is a print page, which
+ * the record never opens on, and other packages contribute lists to it. Release
+ * 19.0.0 read only what the print page binds at 768 px and wider, so those
+ * lists were missing until a phone's width had read their objects
+ * (`declaredRecordPage`, corrected by objectstack#43602).
+ */
+describe('the first record of a session shows the related lists other packages contribute, at every width (objectstack#46457)', () => {
+  const DESKTOP = window.innerWidth;
+  const widthListeners = new Set<() => void>();
+  const setWidth = (width: number) => {
+    window.innerWidth = width;
+    widthListeners.forEach((listener) => listener());
+  };
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => widthListeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => widthListeners.delete(listener),
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    server.objects = OBJECTS.concat(
+      { name: 'fin_invoice', _packageId: 'app.finance', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
+      { name: 'fin_payment', _packageId: 'app.finance', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
+    );
+    server.pages = [{
+      name: 'account_print', type: 'record', object: 'crm_account', kind: 'full', _packageId: CRM, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'record:related_list', properties: { objectName: 'crm_contact' } }] }],
+    }];
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    widthListeners.clear();
+    window.innerWidth = DESKTOP;
+  });
+
+  it.each([['a desktop', 1500], ['a phone', 390]])('on %s (%i px), from the first render', async (_label, width) => {
+    window.innerWidth = width;
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    expect(recordViewRenders[0]).toEqual(expect.arrayContaining(['fin_invoice', 'fin_payment']));
+    expect(sorted(drawnRelated())).toEqual(sorted(registryRelated('crm_account')));
+  });
+
+  it('and a window made narrow and wide again shows the same lists', async () => {
+    window.innerWidth = 1500;
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    const first = drawnRelated();
+    expect(first).toContain('fin_invoice.account');
+    act(() => setWidth(600));
+    act(() => setWidth(1500));
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    expect(drawnRelated()).toEqual(first);
   });
 });

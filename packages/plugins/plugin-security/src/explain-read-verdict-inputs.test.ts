@@ -393,7 +393,7 @@ describe('the decider of a visible row: read depth or a share, through the real 
     const decision = await expectCell(await makeStack({ withoutHierarchyResolver: true }), 'owned', LEAD_CTX, false);
     const depth = layerRecord(decision, 'depth');
     expect(depth.outcome).toBe('excluded');
-    expect(depth.detail).toMatch(/^Hierarchy resolver absent — requires enterprise; depth evaluated as 'own'\./);
+    expect(depth.detail).toMatch(/^Hierarchy resolver absent; depth evaluated as 'own'\./);
     expect(depth.detail).not.toContain("outside the caller's");
   });
 

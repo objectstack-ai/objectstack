@@ -28,7 +28,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-import type { ISecurityService } from '@objectstack/spec/contracts';
+import { MULTI_COMPANY_GATE_SERVICE, type IMultiCompanyGate, type ISecurityService } from '@objectstack/spec/contracts';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { withWriteBypassWithheld } from './modify-all-holder-record-access.js';
@@ -183,6 +183,9 @@ function fixturePlugin(): Plugin {
           return [scope.userId];
         },
       });
+      // [ADR-0117 D9] A record moves between companies here, and one organization may have only one without this.
+      const anyNumber: IMultiCompanyGate = { companiesAllowed: () => ({ allowed: 'unlimited' }) };
+      ctx.registerService(MULTI_COMPANY_GATE_SERVICE, anyNumber);
     },
   };
 }
@@ -216,6 +219,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     await ql.insert('sys_queue', { name: OTHER_QUEUE, label: 'Billing', organization_id: ORG }, SYS);
     for (const id of COMPANIES) {
       await ql.insert('sys_business_unit', { id, name: id, kind: 'company', active: true, organization_id: ORG }, SYS);
+      // [#46272] A plain mover belongs to both companies, so the transfer grant is what is judged.
+      for (const userId of [EDITOR, QUEUER]) await ql.insert('sys_business_unit_member', { user_id: userId, business_unit_id: id }, SYS);
     }
     for (const recipient of [QUEUER, MODIFY_ALL]) {
       await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: recipient, organization_id: ORG }, SYS);

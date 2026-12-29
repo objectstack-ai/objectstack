@@ -295,6 +295,13 @@ export const DatasetToolCatalogMeasureSchema = lazySchema(() => z.object({
   aggregate: AggregationFunction.optional().describe(
     'The measure\'s aggregate; absent on a derived measure, which has no single aggregate',
   ),
+  balance: z.enum(['start', 'end']).optional().describe(
+    'Set on a measure that is a balance: `start` takes in every record before the first day of the asked period, '
+    + '`end` every record through its last day. Absent on a measure that takes in the records of the period',
+  ),
+  reverseSign: z.literal(true).optional().describe(
+    'Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9',
+  ),
   format: z.string().optional().describe('Display format hint, as the measure declares it (e.g. "$0,0", "0.0%")'),
   polarity: DatasetMeasurePolarity.optional().describe(
     'Which direction of change is good news, as the measure declares it; absent means a rise is good',

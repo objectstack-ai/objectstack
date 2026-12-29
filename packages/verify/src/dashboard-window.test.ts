@@ -31,6 +31,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 import { defineStack } from '@objectstack/spec';
 import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
+// The boot reaches it through a dynamic import: loaded here, not inside a clocked case
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-automation';
 
 import { bootStack, type VerifyStack } from './harness.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
@@ -100,11 +103,24 @@ const source = {
         { name: 'avg_effort', label: 'Effort', aggregate: 'avg', field: 'effort' },
         { name: 'closed_rate', label: 'Closed rate', derived: { op: 'ratio', of: ['closed_count', 'ticket_count'] } },
         { name: 'effort_total', label: 'Effort total', aggregate: 'sum', field: 'effort' },
+        { name: 'effort_opposite', label: 'Effort, opposite sign', aggregate: 'sum', field: 'effort', reverseSign: true },
         { name: 'open_count', label: 'Not closed', derived: { op: 'difference', of: ['ticket_count', 'closed_count'] } },
         { name: 'effort_per_ticket', label: 'Effort per ticket', derived: { op: 'ratio', of: ['effort_total', 'ticket_count'] } },
         { name: 'effort_index', label: 'Effort index', derived: { op: 'ratio', of: ['avg_effort', 'ticket_count'] } },
         { name: 'rate_of_rate', label: 'Rate of rate', derived: { op: 'ratio', of: ['closed_rate', 'ticket_count'] } },
         { name: 'distinct_effort', label: 'Distinct effort', aggregate: 'count_distinct', field: 'effort' },
+      ],
+    },
+    {
+      name: 'ticket_stock',
+      label: 'Ticket stock',
+      object: 'wnd_ticket',
+      dimensions: [{ name: 'opened', label: 'Opened', field: 'opened_at', type: 'date' }],
+      measures: [
+        { name: 'opened_count', label: 'Opened', aggregate: 'count' },
+        { name: 'before_count', label: 'Before', aggregate: 'count', balance: { at: 'start' } },
+        { name: 'by_end_count', label: 'By the end', aggregate: 'count', balance: { at: 'end' } },
+        { name: 'growth', label: 'Growth', derived: { op: 'ratio', of: ['opened_count', 'before_count'] } },
       ],
     },
     {
@@ -133,6 +149,7 @@ const source = {
         { id: 'mixed', type: 'table', dataset: 'ticket_metrics', dimensions: ['priority'], values: ['ticket_count', 'avg_effort'] },
         // A sum, alone, grouped and beside a count; derived measures over counts and sums.
         { id: 'effort_sum', type: 'metric', dataset: 'ticket_metrics', values: ['effort_total'] },
+        { id: 'opposite', type: 'metric', dataset: 'ticket_metrics', values: ['effort_opposite'] },
         { id: 'workload', type: 'bar', dataset: 'ticket_metrics', dimensions: ['priority'], values: ['effort_total'] },
         { id: 'count_and_sum', type: 'table', dataset: 'ticket_metrics', values: ['ticket_count', 'effort_total'] },
         { id: 'rate', type: 'metric', dataset: 'ticket_metrics', values: ['closed_rate'] },
@@ -144,6 +161,9 @@ const source = {
         { id: 'index', type: 'metric', dataset: 'ticket_metrics', values: ['effort_index'] },
         { id: 'nested', type: 'metric', dataset: 'ticket_metrics', values: ['rate_of_rate'] },
         { id: 'distinct', type: 'metric', dataset: 'ticket_metrics', values: ['distinct_effort'] },
+        { id: 'stock', type: 'table', dataset: 'ticket_stock', values: ['before_count', 'by_end_count', 'growth'] },
+        // Judged by its plain measure alone.
+        { id: 'stock_and_opened', type: 'table', dataset: 'ticket_stock', values: ['by_end_count', 'opened_count'] },
         { id: 'recent', type: 'metric', dataset: 'ticket_metrics', values: ['ticket_count'], filter: { opened_at: { $gte: '{30_days_ago}' } } },
         { id: 'either', type: 'metric', dataset: 'ticket_metrics', values: ['ticket_count'], filter: { $or: [{ status: 'open' }, { is_closed: true }] } },
         { id: 'not_x', type: 'metric', dataset: 'ticket_metrics', values: ['ticket_count'], filter: { subject: { $ne: 'x' } } },
@@ -165,7 +185,7 @@ const source = {
 
 const PROVEN = [
   'open_tickets', 'by_status', 'due_window', 'mine', 'closed_tickets', 'with_assignee', 'high_or_low', 'not_closed', 'mixed',
-  'effort_sum', 'workload', 'count_and_sum', 'rate', 'still_open', 'per_ticket', 'all_tickets',
+  'effort_sum', 'opposite', 'workload', 'count_and_sum', 'rate', 'still_open', 'per_ticket', 'stock_and_opened', 'all_tickets',
 ];
 
 const widgetOf = (report: DashboardWindowReport, widget: string) => {
@@ -229,6 +249,13 @@ describe('deriveDashboardWindowCases — what the family reads from the metadata
     expect(cases.get('wnd_desk/rate')!.measures).toEqual([{ measure: 'closed_rate' }]);
     expect(cases.get('wnd_desk/rate')!.excluded).toBeUndefined();
     expect(cases.get('wnd_desk/per_ticket')!.excluded).toBeUndefined();
+    // A balance reads past the window, so it stays out; the plain measure beside it is judged.
+    const stock = cases.get('wnd_desk/stock')!;
+    expect(stock.measures.map((m) => m.excluded?.kind)).toEqual(['balance', 'balance', 'balance']);
+    expect(stock.excluded).toMatchObject({ kind: 'balance' });
+    expect(stock.measures[0].excluded!.reason).toContain('"before_count" is the balance at the start of the window');
+    expect(stock.measures[1].excluded!.reason).toContain('"by_end_count" is the balance at the end of the window');
+    expect(cases.get('wnd_desk/stock_and_opened')!.measures.map((m) => m.excluded?.kind ?? 'probed')).toEqual(['balance', 'probed']);
     // What is not additive stays out, and says why.
     expect(cases.get('wnd_desk/effort')!.excluded).toMatchObject({ kind: 'no-count-measure' });
     expect(cases.get('wnd_desk/effort')!.excluded!.reason).toMatch(/"avg_effort" averages effort: an average is not additive/);
@@ -330,12 +357,12 @@ describe('runDashboardWindowProofs — the fixture app', () => {
   it('counts every dashboard, widget, measure and window', () => {
     expect(report.summary).toEqual({
       dashboards: { declared: 3, windowed: 2, notWindowed: 1, excluded: 0 },
-      widgets: { total: 27, unbound: 1, excluded: 10, probed: 16, proven: 16, contradicted: 0, failed: 0, inconclusive: 0 },
-      excludedBy: { 'no-count-measure': 4, 'filter-unmodelled': 3, 'field-type': 1, 'field-missing': 1, 'object-undeclared': 1 },
-      // 11 counts, 3 sums (one beside a count), 3 derived (a ratio and a difference of counts, a ratio over a sum).
-      measures: { probed: 17, excluded: 1, excludedBy: { 'not-a-count': 1 } },
-      probes: 17 * DATE_RANGE_PRESETS.length,
-      held: 17 * DATE_RANGE_PRESETS.length,
+      widgets: { total: 30, unbound: 1, excluded: 11, probed: 18, proven: 18, contradicted: 0, failed: 0, inconclusive: 0 },
+      excludedBy: { 'no-count-measure': 4, balance: 1, 'filter-unmodelled': 3, 'field-type': 1, 'field-missing': 1, 'object-undeclared': 1 },
+      // 12 counts, 4 sums (one beside a count, one with the opposite sign), 3 derived (a ratio and a difference of counts, a ratio over a sum).
+      measures: { probed: 19, excluded: 2, excludedBy: { 'not-a-count': 1, balance: 1 } },
+      probes: 19 * DATE_RANGE_PRESETS.length,
+      held: 19 * DATE_RANGE_PRESETS.length,
       blank: 0,
       contradictions: 0,
       faults: 0,

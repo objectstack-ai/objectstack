@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — one showcase boot for the whole file, its auth and data doors driven in process; no timer is waited out
+// test-budget: 20 — spawns the real producer once per single-cause fixture: one showcase boot for the whole file, its auth and data doors driven in process; no timer is waited out; slowest CI reading 10.18 s (scheduled run 51782150795) x 1.25, rounded up
 
 /**
  * [ADR-0151 D6] An AI service account's lifecycle, over HTTP on the real

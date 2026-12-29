@@ -11,11 +11,11 @@
  * over the same database.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectKernel } from '@objectstack/core';
+import { admittedSessionOf, ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
@@ -439,6 +439,19 @@ describe('the flow after an approval, where a newer approval opened on the recor
     await automation.resume((await requestsOn(ids[1]))[0].flow_run_id);
     expect(await statusOf(batch)).toBe('completed');
     expect(passed.at(-1)).toContain(`"$status":"cancelled","$itemRunId":"${item.run}"`);
+  });
+
+  it('wakes the batch of a stopped item with the session of the request that resumed the item', async () => {
+    const { ids, item } = await batchOfTwo(false);
+    await newer(ids[0]);
+    const resume = vi.spyOn(automation, 'resume');
+    try {
+      await automation.resume(item.run, { [Symbol.for('objectstack.core.admittedSession')]: { sessionId: 'resumer', userId: 'ann' } } as any);
+      const [, ...wakes] = resume.mock.calls;
+      expect(wakes.map(([, signal]) => [signal?.correlation, admittedSessionOf(signal)?.sessionId])).toEqual([[`map:${item.run}`, 'resumer']]);
+    } finally { resume.mockRestore(); }
+
+    await expectStopped(item);
   });
 
   it('does not go on once its run was put back at the step that was decided', async () => {

@@ -535,7 +535,8 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
   resolveAs: z.enum(['user', 'department', 'position', 'team']).optional()
     .describe(
       "Expression steps only: what the expression's results name. By default each result is a person; "
-      + 'choose departments, positions or teams to make all their members approvers.',
+      + 'choose departments, positions or teams to make their members approvers. In an organization with several '
+      + "companies, a position asks only its holders nearest to the record's company.",
     ),
   /**
    * Optional group label (#3266). With `behavior: 'per_group'`, approvers that
@@ -607,8 +608,9 @@ export const DecisionOutputDefSchema = lazySchema(() => strictObject(
    * through the lookup the `expression` approver with the matching `resolveAs`
    * expands them with:
    * `user`, `department` and `team` by record id, `position` by the machine
-   * name of a position someone in the request's organization holds (a name
-   * nobody holds is refused). A `text` output is judged by shape only. A
+   * name of a position someone in the request's organization holds, or, where it
+   * has several companies, someone the record's company leads to (a name nobody
+   * there holds is refused). A `text` output is judged by shape only. A
    * decision whose output does not match is refused with
    * `400 VALIDATION_FAILED` naming `outputs.<key>`, before any write — no
    * decision is recorded and the request stays pending.
@@ -951,6 +953,33 @@ function checkExcludeSubmitterPolicyPairing(
   });
 }
 
+/**
+ * [#46497] `onEmptyApprovers: 'auto_approve'` beside `excludeUsersInFields` is
+ * refused as a pair, for the reason {@link checkExcludeSubmitterPolicyPairing}
+ * refuses it beside `excludeSubmitter: true`: a slate the exclusion empties
+ * would be approved with nobody deciding, so the people the step keeps from
+ * approving would get exactly the approval it was told to withhold. The issue
+ * lands on `onEmptyApprovers`, the key to edit, and does not offer removing the
+ * exclusion as an equal fix. A config that names both exclusions carries both
+ * issues, and the one edit to the policy clears both.
+ */
+function checkExcludedUsersPolicyPairing(
+  cfg: { excludeUsersInFields?: unknown; onEmptyApprovers?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (cfg.excludeUsersInFields === undefined || cfg.onEmptyApprovers !== 'auto_approve') return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['onEmptyApprovers'],
+    message:
+      "onEmptyApprovers: 'auto_approve' cannot be paired with excludeUsersInFields. "
+      + 'excludeUsersInFields takes the people those fields hold off the approvers, and when that leaves '
+      + "nobody 'auto_approve' approves the request with no one deciding. Choose a policy that never passes "
+      + "the request: 'admin_rescue' (the default, which opens it on the organization's administrators), "
+      + "'fail', or 'fallback' with a fallbackApprovers list naming who decides.",
+  });
+}
+
 export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   {
     surface: "this approval node's config",
@@ -1045,6 +1074,54 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   ),
 
   /**
+   * [#46497] Segregation of duties beyond the submitter: fields of the
+   * triggering record whose people may not approve on this step, for example
+   * who created it (`created_by`), or a list the app writes (a multi-user
+   * field).
+   *
+   * - **Fields, not people.** A user id differs from one environment to the
+   *   next, so a list of ids written here would not survive a deployment. An
+   *   app that needs a fixed list writes it into a field. Each entry is the
+   *   plain name of a field on the record, never a path through a dot.
+   * - **How a field is read.** As a `field` approver reads it: one user id, a
+   *   list, or a comma-separated text; an e-mail address stands for the
+   *   account that carries it. An empty field names nobody.
+   * - **When.** Once, as the request opens, from the live record; the people
+   *   are kept with the request and every later door reads those. A resubmitted
+   *   request, or a later step, reads the record again. A record that cannot
+   *   be read, or a field it does not have, does not open the step: going on
+   *   without the exclusion could let in the person it names.
+   * - **What it does.** Everything `excludeSubmitter` does, for these people:
+   *   at the opening (the fallback and the administrators included), as an
+   *   out-of-office substitute, at a reassignment, at the SLA escalation, and
+   *   at the decision itself, the administrator override included. Only an
+   *   approval is refused: rejecting, sending back and recalling keep their
+   *   own rules. The two keys are independent, and work together.
+   * - **How many approvals.** `minApprovals` is counted before these people
+   *   are taken off. A `quorum`, or a group of a `per_group` step, that is left
+   *   with fewer people than it asks is filled by `onEmptyApprovers`, so that
+   *   naming somebody in a field never lowers what the step asks.
+   * - **Absent when off**, as {@link ApprovalNodeConfig.excludeSubmitter} is:
+   *   a node that does not author the key parses to what it parsed to before.
+   *   `onEmptyApprovers: 'auto_approve'` is refused beside it
+   *   ({@link checkExcludedUsersPolicyPairing}).
+   */
+  excludeUsersInFields: z.array(
+    z.string().min(1).regex(/^[^\s.]+$/, 'Name one field of the record, such as `created_by`: no path through a dot and no spaces.')
+      .meta({
+        description: 'A field of the record that holds one or more users',
+        xRef: { kind: 'object-field', objectSource: '$trigger' },
+      }),
+  ).min(1).optional().describe(
+    'Keeps more people from approving this step: whoever these fields of the record hold when the request opens, '
+    + 'such as the person who created it, is taken off the approvers, whichever way they were found. Each entry '
+    + 'is the name of a user field, for example `created_by`. The number of approvals the step asks for stays the '
+    + "same: if too few people are left, the step's `onEmptyApprovers` policy names who decides in their place. "
+    + "So `'auto_approve'` cannot be chosen alongside this option. Make these fields read-only for the people "
+    + 'they are meant to keep out.',
+  ),
+
+  /**
    * How multiple approvers combine (#3266):
    *  - `first_response` — any one approval (or rejection) finalizes the node.
    *  - `unanimous` — every resolved approver must approve.
@@ -1127,6 +1204,43 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   ),
 
   /**
+   * [#46496] Who, beside an administrator, may take a waiting request of this
+   * step back (recall it): only the person who submitted it (`submitter`, the
+   * default), or also whoever may edit the record (`record_editors`), so that
+   * a colleague can release a record whose submitter is away.
+   *
+   * - **"May edit the record"** is the platform's own judgement of an update
+   *   of that record by that person, asked when they recall
+   *   (`ISecurityService.explain`, `allowed` and `record.visible` both true),
+   *   as attachments and comments ask it. The approval's own lock is no part
+   *   of it. It is about the record, not about each field or validation rule,
+   *   and on an object everyone may edit it is everyone.
+   * - **A person of the organization only**: an agent, a service principal, a
+   *   guest and an external member are not admitted by it.
+   * - **A pending request only.** A returned request stays with its submitter:
+   *   its record is not locked.
+   * - **What the colleague sees** before the recall is the request row, not its
+   *   snapshot, history, comments or files. That read is the object's own
+   *   switch, `enable.approvalsVisibleToReaders`.
+   * - **The record goes back** by {@link ApprovalNodeConfig}'s
+   *   `restorePriorValues`, also in fields the colleague may not write.
+   * - **Read from the request's opening snapshot**, as every setting of the
+   *   step is; anything but the literal `record_editors` there reads as
+   *   `submitter`.
+   *
+   * Read by `plugin-approvals` (`approval-service/record-editor-recall.ts`).
+   */
+  recallBy: z.enum(['submitter', 'record_editors']).default('submitter').describe(
+    'Who may take a waiting request back, beside an administrator, who always can. By default only the person who '
+    + 'submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
+    + 'person is away; on an object everyone may edit, that is everyone in the organization. Taking it back unlocks '
+    + 'the record and puts it back to its values before the save that started the approval, also in fields the '
+    + 'colleague may not change themselves, and the person who submitted it is told. It covers a waiting request '
+    + "only: one sent back for changes stays with its submitter. 'submitter' (default) is the submitter alone; "
+    + "'record_editors' adds everyone who may edit the record",
+  ),
+
+  /**
    * Field on the business object to mirror the request status onto
    * (`pending`/`approved`/`rejected`/`recalled`). Should be readonly on the
    * object. Omitted ⇒ status is exposed only via `sys_approval_request`.
@@ -1160,7 +1274,8 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    *  - `auto_approve` — skip the request and continue down the `approve` edge
    *    with `output.autoApproved = true`. The DingTalk/Feishu default; opt-in
    *    here because it silently waves the record through. Refused beside
-   *    `excludeSubmitter: true` ({@link checkExcludeSubmitterPolicyPairing}).
+   *    `excludeSubmitter: true` ({@link checkExcludeSubmitterPolicyPairing}) and
+   *    beside `excludeUsersInFields` ({@link checkExcludedUsersPolicyPairing}).
    *  - `fallback` — open the request on {@link ApprovalNodeConfig.fallbackApprovers}
    *    instead: the way to NAME who decides, rather than leave it to the
    *    organization's administrators. Measured elsewhere as
@@ -1254,7 +1369,8 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    */
   maxRevisions: z.number().int().min(0).default(3)
     .describe('How many times a request can be sent back for changes before it is rejected automatically (0 turns send-back off)'),
-}).superRefine(checkFallbackApproversPairing).superRefine(checkExcludeSubmitterPolicyPairing));
+}).superRefine(checkFallbackApproversPairing).superRefine(checkExcludeSubmitterPolicyPairing)
+  .superRefine(checkExcludedUsersPolicyPairing));
 export type ApprovalNodeConfig = z.input<typeof ApprovalNodeConfigSchema>;
 /** Post-parse shape of {@link ApprovalNodeConfig} — defaults applied, transforms run (ADR-0122). */
 export type ApprovalNodeConfigParsed = z.infer<typeof ApprovalNodeConfigSchema>;

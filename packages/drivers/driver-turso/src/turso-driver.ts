@@ -773,6 +773,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   widen_date_to_datetime: 'needs-table-rebuild',
   // [#43978] Never emitted by the SQLite differ either: an INTEGER column holds a decimal.
   widen_integer_to_numeric: 'needs-table-rebuild',
+  // MySQL only: never emitted by the SQLite differ, whose TEXT has no size.
+  widen_text_to_longtext: 'needs-table-rebuild',
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',

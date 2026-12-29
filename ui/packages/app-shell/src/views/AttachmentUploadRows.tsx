@@ -9,7 +9,8 @@
 import * as React from 'react';
 import { cn, Button, FileTypeIcon, Progress } from '@object-ui/components';
 import { AlertCircle, CheckCircle2, RefreshCw, UploadCloud, X } from 'lucide-react';
-import type { UploadAdapter } from '@object-ui/types';
+import type { UploadAdapter, UploadOptions } from '@object-ui/types';
+import type { CompletedAttachment, NewAttachmentVersion } from '@object-ui/data-objectstack';
 import type { useObjectTranslation } from '@object-ui/react';
 
 /**
@@ -25,6 +26,11 @@ import type { useObjectTranslation } from '@object-ui/react';
  *   - when it fails, its row turns red and says why, with Retry and Remove on
  *     that row, while the other files carry on.
  *
+ * A file may upload as the next version of an attachment (`versionOf`). When
+ * somebody else changed that attachment first, the server refuses and keeps the
+ * file: the row fails with `pendingFileId`, and `resume` completes the same
+ * upload against the attachment as it is now, without sending the file again.
+ *
  * Each file uploads on its own: one file's failure or cancel never stops
  * another. Progress is the adapter's own report (`UploadOptions.onProgress`,
  * per byte through XHR in the ObjectStack adapter); until the adapter reports,
@@ -34,10 +40,20 @@ import type { useObjectTranslation } from '@object-ui/react';
 /** Where one file's upload stands. */
 export type AttachmentUploadState = 'uploading' | 'failed' | 'done';
 
-export interface AttachmentUpload {
+/** The attachment an upload is the next version of, and what its row calls it. */
+export interface AttachmentVersionTarget extends NewAttachmentVersion {
+  name: string;
+}
+
+/** One file to upload: as a new attachment, or as the next version of one. */
+export interface AttachmentToUpload {
+  file: File;
+  versionOf?: AttachmentVersionTarget;
+}
+
+export interface AttachmentUpload extends AttachmentToUpload {
   /** Stable key of this upload in the panel, across retries. */
   key: string;
-  file: File;
   state: AttachmentUploadState;
   /** 0–1 once the adapter has reported progress; `null` until then. */
   progress: number | null;
@@ -45,6 +61,11 @@ export interface AttachmentUpload {
   reason?: string;
   /** Failed only: the raw error text, offered as the reason's tooltip. */
   detail?: string;
+  /**
+   * Failed only: the attachment changed first, and the server holds the file
+   * under this id until the user says what to do with it.
+   */
+  pendingFileId?: string;
   /** Done only: the `sys_attachment` row the upload's completion wrote. */
   attachmentId?: string;
 }
@@ -52,13 +73,26 @@ export interface AttachmentUpload {
 /** How long a just-uploaded row keeps its 「Uploaded」 mark. */
 const UPLOADED_MARK_MS = 4000;
 
+/** The version an upload became, and the name it was uploaded under. */
+export interface UploadedVersion {
+  versionNumber: number;
+  fileName: string;
+}
+
 export interface UseAttachmentUploadsOptions {
   adapter: UploadAdapter;
+  /** Upload `file` as the next version of an attachment. */
+  uploadVersion: (file: File, target: AttachmentVersionTarget, options: UploadOptions) => Promise<CompletedAttachment>;
+  /** Complete the pending upload `fileId` as the next version of an attachment. */
+  completeVersion: (fileId: string, target: AttachmentVersionTarget) => Promise<CompletedAttachment>;
+  /** Somebody else changed the attachment first: upload `key` waits for `resume`. */
+  onVersionChanged: (key: string) => void;
   /**
    * A file was uploaded and attached as `attachmentId`: the panel announces
-   * it and re-reads its list.
+   * it and re-reads its list. `version` says so when it became the next version
+   * of an attachment, which no batch counts.
    */
-  onUploaded: (attachmentId: string) => void;
+  onUploaded: (attachmentId: string, version?: UploadedVersion) => void;
   /**
    * Nothing is uploading any more, and `count` files were uploaded since the
    * last time nothing was: the panel's toast.
@@ -69,7 +103,7 @@ export interface UseAttachmentUploadsOptions {
    * was attached to that record as `attachmentId`: announced, never re-read
    * or counted on the record shown now.
    */
-  onUploadedElsewhere: (attachmentId: string) => void;
+  onUploadedElsewhere: (attachmentId: string, version?: UploadedVersion) => void;
   /** The sentence a failed row shows for `err`. */
   describeFailure: (err: unknown) => string;
   /** Uploads belong to one record: a change of scope clears the rows. */
@@ -83,10 +117,18 @@ export interface AttachmentUploads {
   activeCount: number;
   /** Attachment ids uploaded in the last {@link UPLOADED_MARK_MS}. */
   justUploaded: ReadonlySet<string>;
-  start: (files: File[]) => void;
+  start: (files: AttachmentToUpload[]) => void;
   cancel: (key: string) => void;
   retry: (key: string) => void;
+  /** Complete a pending upload (`pendingFileId`) over `expectedFileId`, the file the user has now been told of. */
+  resume: (key: string, expectedFileId: string) => void;
   remove: (key: string) => void;
+}
+
+/** The upload the server still holds, when `err` says the attachment changed first. */
+function pendingFileOf(err: unknown): string | undefined {
+  const refusal = err as { code?: unknown; fileId?: unknown } | null;
+  return refusal?.code === 'ATTACHMENT_VERSION_CHANGED' && typeof refusal.fileId === 'string' ? refusal.fileId : undefined;
 }
 
 function isAbort(err: unknown): boolean {
@@ -164,30 +206,37 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   }, []);
 
   const run = React.useCallback(
-    async (key: string, file: File) => {
+    async (key: string, { file, versionOf }: AttachmentToUpload, pendingFileId?: string) => {
       const controller = new AbortController();
       const startedIn = generation.current;
       const current = () => generation.current === startedIn;
       controllers.current.set(key, controller);
       try {
-        const uploaded = await latest.current.adapter.upload(file, {
+        const uploadOptions: UploadOptions = {
           signal: controller.signal,
           onProgress: (ratio) => {
             if (current() && Number.isFinite(ratio)) patch(key, { progress: Math.min(1, Math.max(0, ratio)) });
           },
-        });
-        const attachmentId = (uploaded.meta as { attachmentId?: unknown } | undefined)?.attachmentId;
-        if (typeof attachmentId !== 'string' || !attachmentId) {
+        };
+        const { attachmentId, versionNumber } = (
+          !versionOf
+            ? (await latest.current.adapter.upload(file, uploadOptions)).meta ?? {}
+            : pendingFileId
+              ? await latest.current.completeVersion(pendingFileId, versionOf)
+              : await latest.current.uploadVersion(file, versionOf, uploadOptions)
+        ) as { attachmentId?: unknown; versionNumber?: unknown };
+        if (typeof attachmentId !== 'string' || !attachmentId || (versionOf && typeof versionNumber !== 'number')) {
           throw new Error('The server completed the upload but did not attach it to this record');
         }
+        const version = versionOf && { versionNumber: versionNumber as number, fileName: file.name };
         if (!current()) {
-          latest.current.onUploadedElsewhere(attachmentId);
+          latest.current.onUploadedElsewhere(attachmentId, version);
           return;
         }
         patch(key, { state: 'done', progress: 1, attachmentId });
-        uploadedInBatch.current += 1;
+        if (!version) uploadedInBatch.current += 1;
         markUploaded(key, attachmentId);
-        latest.current.onUploaded(attachmentId);
+        latest.current.onUploaded(attachmentId, version);
       } catch (err) {
         if (!current()) return;
         if (controller.signal.aborted || isAbort(err)) {
@@ -195,11 +244,14 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
           setUploads((prev) => prev.filter((u) => u.key !== key));
         } else {
           const anyErr = err as { message?: unknown } | null;
+          const pending = pendingFileOf(err);
           patch(key, {
             state: 'failed',
+            pendingFileId: pending,
             reason: latest.current.describeFailure(err),
             detail: String(anyErr?.message ?? err ?? ''),
           });
+          if (pending) latest.current.onVersionChanged(key);
         }
       } finally {
         if (current()) controllers.current.delete(key);
@@ -214,16 +266,16 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   );
 
   const start = React.useCallback(
-    (files: File[]) => {
+    (files: AttachmentToUpload[]) => {
       if (files.length === 0) return;
-      const added = files.map<AttachmentUpload>((file) => ({
+      const added = files.map<AttachmentUpload>((toUpload) => ({
+        ...toUpload,
         key: `upload-${++nextKey.current}`,
-        file,
         state: 'uploading',
         progress: null,
       }));
       setUploads((prev) => [...added, ...prev]);
-      for (const item of added) void run(item.key, item.file);
+      for (const item of added) void run(item.key, item);
     },
     [run],
   );
@@ -237,7 +289,19 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
       const item = uploads.find((u) => u.key === key);
       if (!item || item.state !== 'failed') return;
       patch(key, { state: 'uploading', progress: null, reason: undefined, detail: undefined });
-      void run(key, item.file);
+      void run(key, item);
+    },
+    [uploads, patch, run],
+  );
+
+  const resume = React.useCallback(
+    (key: string, expectedFileId: string) => {
+      const item = uploads.find((u) => u.key === key);
+      if (!item?.versionOf || !item.pendingFileId || item.state !== 'failed') return;
+      const versionOf = { ...item.versionOf, expectedFileId };
+      // Every byte is with the server, so the bar is full from the start.
+      patch(key, { state: 'uploading', progress: 1, reason: undefined, detail: undefined, pendingFileId: undefined, versionOf });
+      void run(key, { file: item.file, versionOf }, item.pendingFileId);
     },
     [uploads, patch, run],
   );
@@ -247,7 +311,7 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   }, []);
 
   const activeCount = uploads.filter((u) => u.state === 'uploading').length;
-  return { uploads, activeCount, justUploaded, start, cancel, retry, remove };
+  return { uploads, activeCount, justUploaded, start, cancel, retry, resume, remove };
 }
 
 type Translate = ReturnType<typeof useObjectTranslation>['t'];
@@ -313,6 +377,11 @@ export function AttachmentUploadRow({
         )}
         <span className="min-w-0 flex-1 truncate" title={name}>
           {name}
+          {upload.versionOf && (
+            <span className="ms-2 text-xs text-muted-foreground" data-upload-version-of="">
+              {t('detail.attachmentNewVersionOf', { defaultValue: 'New version of {{name}}', name: upload.versionOf.name })}
+            </span>
+          )}
         </span>
         {state === 'uploading' && (
           <>

@@ -160,6 +160,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Oculta por padrão",
         helpText: "A coluna começa no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. A coluna de um campo obrigatório é sempre exibida."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Visível quando",
+        helpText: "Predicado CEL sobre o registro pai (por exemplo parent.has_shelves == true). A grade tem a coluna somente enquanto ele for TRUE ou enquanto uma linha tiver um valor nela. Não definido: sempre presente."
+      },
       "fieldGroups.inlineEdit": {
         label: "Edição em linha",
         helpText: "Como os formulários do pai editam o filho: uma grade editável, ou uma lista cujas linhas abrem o formulário completo do filho. Não definido: a grade. Permitido somente com Lista relacionada.",
@@ -3500,6 +3504,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Detalhamento",
         helpText: "Clique em uma linha/célula agregada para abrir os registros subjacentes"
       },
+      userFilters: {
+        label: "Filtros do leitor",
+        helpText: "Por que as pessoas podem filtrar este relatório ao lê-lo. O que elas escolhem não é salvo."
+      },
+      "userFilters.dimensions": {
+        label: "Filtrar por",
+        helpText: "Agrupamentos da fonte de dados que apontam para registros, como um armazém ou um grupo de itens. Um grupo inclui também os grupos abaixo dele."
+      },
       blocks: {
         label: "Blocos",
         helpText: "Sub-relatórios vinculados a conjuntos de dados (somente relatório combinado)"
@@ -3854,6 +3866,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "measures.duration": {
         label: "Duração",
         helpText: "Mede o tempo entre dois campos de data e hora de cada registro."
+      },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Lê tudo antes do período escolhido, ou até o último dia dele, em vez de apenas o que está dentro do período. Para somas e contagens, como o estoque no início e no fim de um mês."
+      },
+      "measures.reverseSign": {
+        label: "Sinal oposto",
+        helpText: "Mostra a soma com o sinal oposto, como mercadorias vendidas que são gravadas com valores negativos. Somente para somas."
       },
       "measures.synonyms": {
         label: "Sinônimos",

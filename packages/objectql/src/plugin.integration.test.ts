@@ -1118,8 +1118,10 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
       // type='action' plus type='object' rows scanned ONLY to extract their
       // embedded `actions[]`), and the one read behind the boot notice for
       // knowledge sources no knowledge service loads (#37304,
-      // type='knowledge_source'). None registers objects — the registry
-      // assertion below pins that.
+      // type='knowledge_source'). [#46671] And the one read that answers the
+      // type lists of a boot (`activeRowsOfBoot`), whose rows go only to a
+      // list that asks. None registers objects — the registry assertion below
+      // pins that.
       const findCalls: Array<{ object: string; query?: any }> = [];
       await kernel.use({
         name: 'mock-noopt-driver',
@@ -1134,7 +1136,8 @@ describe('ObjectQLPlugin - Metadata Service Integration', () => {
       await kernel.bootstrap();
 
       const metaReads = findCalls.filter((c) => c.object === 'sys_metadata');
-      for (const read of metaReads) {
+      const ofEveryType = (where: unknown) => JSON.stringify(where) === JSON.stringify({ state: 'active' });
+      for (const read of metaReads.filter((r) => !ofEveryType(r.query?.where))) {
         expect(read.query?.where?.type).toMatch(/^(hooks?|actions?|object|knowledge_sources?|knowledgeSources)$/);
       }
       const registry = (kernel.getService('objectql') as any).registry;

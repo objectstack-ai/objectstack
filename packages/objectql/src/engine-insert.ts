@@ -40,7 +40,7 @@ import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import type { DataEngineInsertOptions, DroppedFieldsEvent, EngineCountOptions, EngineQueryOptions, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { InsertRowListenersOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import type { PendingSecretRow } from './engine-secret-internal-fields.js';
-import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { NamedReferenceReads, referencesCheckedBeforeRules, rowPositions } from './engine-referential-integrity.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
@@ -613,11 +613,20 @@ export class InsertFacet {
       // again after the hooks and the strips (beside validation, below),
       // because a hook may change an input, and that pass is the one stored.
       const storedExpressionPlan = planStoredExpressions(this._registry.getObject(object));
+      // [#46116] A link a row of this create sets counts for its computed
+      // fields only when the writer may read the linked record
+      // (`NamedReferenceReads`). A row is found by its place before the hooks
+      // or after them, and one a hook replaced is judged by its own values.
+      const namedReferences = new NamedReferenceReads({ find: (...a) => this.facade.find(...a), logger: this.logger }, this._registry.getObject(object), opCtx.context);
+      const insertedAt = rowPositions(() => (isBatch ? defaultedData : [defaultedData]) as unknown[], () => rows);
       const storedExpressionServing: StoredExpressionServing = {
         permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
         // [#45037] A fault on a record number not issued yet is not this insert's answer.
         onFault: withoutAwaitedNumberFaults(this.formulaFaultSink(object), storedExpressionPlan, this._registry.getObject(object)),
-        relatedFor: (plan, records) => this.resolveFormulaRelated(this._registry.getObject(object), plan, records, opCtx.context),
+        relatedFor: async (plan, records, images) => this.resolveFormulaRelated(this._registry.getObject(object), plan, await namedReferences.over(plan, records, (k) => {
+          const at = insertedAt(images[k]);
+          return { data: images[k], supplied: at < 0 ? images[k] : suppliedPerRow[at], wallJudgesOrganization };
+        }), opCtx.context),
         optionLabelsFor: (plan) => declaredOptionLabels(this._registry.getObject(object), plan),
         workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
         // [#46052] A field this create leaves out is stored empty, so the expression reads it as `null`.

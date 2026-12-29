@@ -83,7 +83,7 @@ function asRecord(value: unknown): AnyRec | undefined {
  * Does the object declare its `owner_id` field `readonly: true`? Reads both
  * registered `fields` shapes — the record shape (`fields: { owner_id: {...} }`)
  * and the array shape (`fields: [{ name: 'owner_id', ... }]`) — as
- * `readDeclaredFieldDef` in `injected-system-column-provenance.ts` does, so a
+ * `readDeclaredFieldDef` in `declared-field-def.ts` does, so a
  * pinned owner reads the same in either.
  */
 function ownerFieldDeclaredReadonly(obj: AnyRec): boolean {

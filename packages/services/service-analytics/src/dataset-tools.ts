@@ -116,7 +116,7 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
  * `drillRawTotals` (aligned to `totals`), `dimensionFields` and `drillScopes`
  * (keyed by member name), `object`.
  */
-const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
+const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
 
 /**
  * [ADR-0149 D3, amendment note of 2026-12-01] The rule for a word that names
@@ -667,6 +667,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
           label: text(m.label, locale, m.name),
           ...optional('description', text(m.description, locale)),
           ...(m.derived || !m.aggregate ? {} : { aggregate: m.aggregate }),
+          ...optional('balance', m.balance?.at),
+          ...(m.reverseSign ? { reverseSign: true as const } : {}),
           ...optional('format', typeof m.format === 'string' ? m.format : undefined),
           ...optional('polarity', m.polarity),
           ...(m.synonyms && m.synonyms.length > 0 ? { synonyms: [...m.synonyms] } : {}),

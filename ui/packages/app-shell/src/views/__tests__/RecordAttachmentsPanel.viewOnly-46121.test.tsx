@@ -60,6 +60,13 @@ async function mount(answer: () => Response) {
   );
   await screen.findByText('contract.pdf');
 }
+/** What the ⋮ menu of `name` offers; it is closed again. */
+async function menuOf(user: ReturnType<typeof userEvent.setup>, name: string): Promise<string[]> {
+  await user.click(screen.getByRole('button', { name: `More for ${name}` }));
+  const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent ?? '');
+  await user.keyboard('{Escape}');
+  return items;
+}
 const refuse = () =>
   new Response(JSON.stringify({ success: false, error: { code: 'FILE_DOWNLOAD_NOT_PERMITTED' } }), { status: 403 });
 const serve = () => new Response(JSON.stringify({ success: true, data: { url: 'https://bucket.test/f1' } }));
@@ -73,32 +80,33 @@ describe('RecordAttachmentsPanel — view only (objectstack#46121)', () => {
   it('offers no download but of the reader\'s own upload', async () => {
     const user = userEvent.setup();
     await mount(refuse);
-    // Nothing is left to offer on the others.
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'More for contract.pdf' })).toBeNull());
-    expect(asked()).toHaveLength(1);
+    await waitFor(() => expect(asked()).toHaveLength(1));
     expect(asked()[0]).toContain('/storage/files/f1/url');
-    await user.click(screen.getByRole('button', { name: 'More for mine.pdf' }));
-    expect(await screen.findByRole('menuitem', { name: 'Download' })).toBeInTheDocument();
+    expect(await menuOf(user, 'contract.pdf')).toEqual(['Version history']);
+    expect(await menuOf(user, 'mine.pdf')).toContain('Download');
   });
 
   it('a person the door serves sees the list as it was', async () => {
+    const user = userEvent.setup();
     await mount(serve);
-    expect(await screen.findByRole('button', { name: 'More for contract.pdf' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'More for plan.pdf' })).toBeInTheDocument();
-    expect(asked()).toHaveLength(1);
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(await menuOf(user, 'contract.pdf')).toContain('Download');
+    expect(await menuOf(user, 'plan.pdf')).toContain('Download');
   });
 
   it('a question that fails offers no download but of the reader\'s own upload', async () => {
+    const user = userEvent.setup();
     await mount(() => new Response('{}', { status: 503 }));
     await waitFor(() => expect(asked()).toHaveLength(1));
-    expect(screen.queryByRole('button', { name: 'More for contract.pdf' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'More for mine.pdf' })).toBeInTheDocument();
+    expect(await menuOf(user, 'contract.pdf')).toEqual(['Version history']);
+    expect(await menuOf(user, 'mine.pdf')).toContain('Download');
   });
 
   it('where nothing restricts downloads, nothing is asked', async () => {
     state.restricted = undefined;
+    const user = userEvent.setup();
     await mount(refuse);
-    expect(screen.getByRole('button', { name: 'More for contract.pdf' })).toBeInTheDocument();
+    expect(await menuOf(user, 'contract.pdf')).toContain('Download');
     expect(asked()).toEqual([]);
   });
 });

@@ -208,6 +208,8 @@ export interface ApprovalRequestLite {
     can_act: boolean;
     is_submitter: boolean;
     can_override?: boolean;
+    /** objectstack#46496: the viewer may take the request back because they may edit the record. */
+    can_recall_as_editor?: boolean;
   };
   /** ADR-0044 revision round on this (run, node): absent/1 = first round. */
   round?: number;

@@ -13,7 +13,7 @@ import { Button, cn, Card, CardContent, DropdownMenu, DropdownMenuContent, Dropd
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
 import { ChevronRight, ChevronDown, MoreVertical, PanelRightOpen } from 'lucide-react';
-import { getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
+import { ReferenceReads, getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { ListEmptyState, hasDeclaredFilter, filterNamesCurrentUser } from './ListEmptyState';
@@ -1150,6 +1150,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     return (
         <>
             <WithheldFieldsNotice fields={withheldLeftOut} />
+            {/* objectstack#46431 — one read of the records the cards name, not one per card. */}
+            <ReferenceReads>
             {isGrouped ? (
                 <div className="space-y-2">
                     {groupedItems.map((group) => (
@@ -1182,6 +1184,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             ) : (
                 renderGrid(items)
             )}
+            </ReferenceReads>
             {navigation.isOverlay && (
                 <NavigationOverlay {...navigation} title={t('detail.recordDetail')}>
                     {(record) => {

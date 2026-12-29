@@ -27,7 +27,11 @@ import {
   rlsOperationForVerb,
   credentialUseClientFor,
   runAfterBoot,
+  runBesideBoot,
   storedHookRow,
+  isServiceNotRegisteredError,
+  admittingSessionAsk,
+  type ResolvedAuthzContext,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -41,7 +45,7 @@ import type {
   IMetadataService,
   IObjectQLEngine,
 } from '@objectstack/spec/contracts';
-import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
+import { MULTI_COMPANY_GATE_SERVICE, OWNERSHIP_QUEUE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 // [commit 8e13ca876] The share-link routes' context is the FULL authorization envelope —
 // it feeds enforcement (`engine.find`), so it is an `ExecutionContext`, never
 // the route-local `ShareLinkExecutionContext`.
@@ -113,6 +117,7 @@ import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-ru
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
+import { bindCompanyLimitGuard, type CompanyLimitEngine } from './company-limit-guard.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindBusinessUnitReservedIdGuard } from './business-unit-reserved-id-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
@@ -211,6 +216,16 @@ export async function resolveDeclaredRuleScopes(
     if (read.length < DECLARED_RULE_ORGANIZATION_PAGE) return ids;
     after = page[page.length - 1];
   }
+}
+
+/** The request's headers as the Web `Headers` the session read takes. */
+function webHeadersOf(req: IHttpRequest): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers ?? {})) {
+    if (value == null) continue;
+    headers.set(name, Array.isArray(value) ? value.join(',') : String(value));
+  }
+  return headers;
 }
 
 /**
@@ -995,7 +1010,24 @@ export class SharingServicePlugin implements Plugin {
     // the `kernel:ready` mount finds none and the doors would be served nowhere.
     const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
     ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
+    // [ADR-0117 D9] Bound in `init`, before any plugin starts: seed data is
+    // written while they do. Bound again in a transaction at `kernel:ready`.
+    let engine: unknown;
+    try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
+    this.bindCompanyLimit(ctx, engine, { starting: true });
     ctx.logger.info('SharingServicePlugin: schema registered');
+  }
+
+  /** Bind the guard on how many companies an organization may have (`company-limit-guard.ts`). */
+  private bindCompanyLimit(ctx: PluginContext, engine: unknown, when: { starting?: boolean; requireTransaction?: boolean }): void {
+    const host = engine as Partial<CompanyLimitEngine> | undefined;
+    if (typeof host?.registerHook !== 'function' || typeof host.unregisterHooksByPackage !== 'function') return;
+    bindCompanyLimitGuard(host as CompanyLimitEngine, {
+      gate: () => multiCompanyGateOf(ctx),
+      ...when,
+      translator: pluginMessageTranslator(ctx),
+      logger: ctx.logger as any,
+    });
   }
 
   /**
@@ -1229,6 +1261,10 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
       }
+
+      // [ADR-0117 D9] The second binding: the databases are connected now, so
+      // it is known whether a write of a unit can have a transaction.
+      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
       // its source, so no table of dangling grants accumulates. Same reasoning
@@ -1476,7 +1512,8 @@ export class SharingServicePlugin implements Plugin {
 
       // A unit membership and a position assignment count within their dates,
       // and a date passes with no write for the hooks above to answer.
-      await this.startPassedDateRecompute(engine, ctx);
+      // [#46671] Its job row is read by nothing at this phase, so the boot goes on beside it.
+      void runBesideBoot(ctx, 'kernel:ready', 'sharing: passed-date job', () => this.startPassedDateRecompute(engine, ctx));
 
       // ── Share-Link service (capability tokens) ────────────────
       //
@@ -1549,11 +1586,7 @@ export class SharingServicePlugin implements Plugin {
             const ql = engine;
             const verifiedContextFromRequest = async (req: IHttpRequest): Promise<ExecutionContext> => {
               try {
-                const headers = new Headers();
-                for (const [k, v] of Object.entries(req.headers ?? {})) {
-                  if (v == null) continue;
-                  headers.set(String(k), Array.isArray(v) ? v.join(',') : String(v));
-                }
+                const headers = webHeadersOf(req);
                 const getSession = async (h: any) => {
                   try {
                     // Both members are OPTIONAL on the contract, and that is
@@ -1627,6 +1660,17 @@ export class SharingServicePlugin implements Plugin {
             registerShareLinkRoutes(http, this.linkService, engine as SharingEngine, {
               basePath: this.options.shareLinkBasePath,
               contextFromRequest: verifiedContextFromRequest,
+              sessionHolds: (req, context) => {
+                // The envelope above carries which credential admitted the caller.
+                if ((context as ResolvedAuthzContext).credential !== 'session' || !context.userId) return undefined;
+                let authService: IAuthService | undefined;
+                try {
+                  authService = ctx.getService<IAuthService>('auth');
+                } catch {
+                  authService = undefined;
+                }
+                return admittingSessionAsk({ authService, headers: webHeadersOf(req), userId: context.userId });
+              },
               // The resolve answer's object label, in the request's locale. Read
               // per request: the i18n plugin may register after this one.
               i18n: () => {
@@ -1748,21 +1792,29 @@ export class SharingServicePlugin implements Plugin {
       // set is reported, never bound. Before the rule passes below, so the
       // rule-row writes it makes are reconciled by them, not one by one. Never
       // fails the boot. See `stored-declaration-package-backfill.ts`.
-      try {
-        await backfillStoredDeclarationPackagesAtBoot(this.engine as any, (this.engine as any)?.registry, ctx.logger as any);
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: declared-item package backfill (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      const namePackages = async (): Promise<void> => {
+        try {
+          await backfillStoredDeclarationPackagesAtBoot(this.engine as any, (this.engine as any)?.registry, ctx.logger as any);
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: declared-item package backfill (kernel:bootstrapped) failed', { error: err?.message });
+        }
+      };
 
       // [#3865] Normalise retired `access_level: 'full'` rows FIRST, so the
       // rule reconcile below materialises grants from already-canonical rules
       // (and any `full` share rows it re-grants land as `edit` in one pass
       // instead of being rewritten on the next boot).
-      try {
-        if (this.engine) await backfillRetiredAccessLevels(this.engine, ctx.logger as any);
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      const normaliseLevels = async (): Promise<void> => {
+        try {
+          if (this.engine) await backfillRetiredAccessLevels(this.engine, ctx.logger as any);
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
+        }
+      };
+
+      // [#46671] Side by side: one writes the package columns and the other the
+      // access level, and neither selects its rows by what the other writes.
+      await Promise.all([namePackages(), normaliseLevels()]);
 
       // A person's grant stored as more than one row becomes one. After the
       // level normalisation above, so its levels compare. See
@@ -2010,6 +2062,25 @@ function userFacingWriteDenial(
     translate = undefined;
   }
   return renderOperationMessage({ messageKey: 'record_write_denied' }, { locale, translate });
+}
+
+/**
+ * The registered `multi-company-gate`, or `undefined` where nobody registered
+ * one. A gate that is registered and cannot be built throws, so that it never
+ * reads as "none".
+ */
+async function multiCompanyGateOf(ctx: PluginContext): Promise<IMultiCompanyGate | undefined> {
+  const kernel = ctx.getKernel?.();
+  if (typeof kernel?.getServiceAsync === 'function') {
+    try {
+      return await kernel.getServiceAsync<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE);
+    } catch (error) {
+      if (isServiceNotRegisteredError(error)) return undefined;
+      throw error;
+    }
+  }
+  // A kernel without service factories (`LiteKernel`): "not registered" is the one thing its lookup can throw.
+  try { return ctx.getService<IMultiCompanyGate>(MULTI_COMPANY_GATE_SERVICE); } catch { return undefined; }
 }
 
 /**

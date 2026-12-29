@@ -216,8 +216,9 @@ describe('a phone card titled by a pointer field names the record, not the store
     const dataSource = {
       find: vi.fn(async (object: string, params: Record<string, any>) => {
         if (object === 'sys_user') {
+          // One id, or the ids of all the cards in one read (`$in`), as the server takes both.
           const id = params?.$filter?.id;
-          const data = USERS[id] ? [USERS[id]] : [];
+          const data = (id?.$in ?? [id]).flatMap((one: string) => USERS[one] ?? []);
           return { data, total: data.length, hasMore: false, pageSize: 50 };
         }
         return { data: POINTER_ROWS, total: POINTER_ROWS.length, hasMore: false, pageSize: 50 };

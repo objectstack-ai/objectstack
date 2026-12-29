@@ -5,7 +5,8 @@
  * acts in. During a boot that is one question asked many times, each a
  * database round trip a hosted environment's visitor waits for, so the plugin
  * reads it once per boot (`default-organization-boot-memo.ts` in
- * `@objectstack/core`). Real kernel, real engine, reads counted at the driver.
+ * `@objectstack/core`). [#46671] It reads the stored rows of every namespace once
+ * as well. Real kernel, real engine, reads counted at the driver.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -23,8 +24,11 @@ type Row = Record<string, unknown>;
 function database() {
   const tables = new Map<string, Row[]>([['sys_organization', [{ id: 'org_1', name: 'One', slug: 'default' }]]]);
   const reads: string[] = [];
+  let rows = 0;
   const select = (object: string, ast: any) => {
     reads.push(object);
+    // The home-currency record's own rows are read by its own policy, never kept.
+    if (/^sys_(platform_)?setting$/.test(object) && !String(ast?.where?.namespace ?? '').startsWith('internal:')) rows += 1;
     return applyDriverQueryInMemory(tables.get(object) ?? [], { where: ast?.where, orderBy: ast?.orderBy, limit: ast?.limit, offset: ast?.offset })
       .map((row) => ({ ...row }));
   };
@@ -47,12 +51,13 @@ function database() {
     async syncSchema() {}, async dropTable() {},
     async beginTransaction() { return {}; }, async commit() {}, async rollback() {},
   };
-  return { driver, organizationReads: () => reads.filter((object) => object === 'sys_organization').length };
+  const rowReads = () => rows;
+  return { driver, tables, rowReads, organizationReads: () => reads.filter((object) => object === 'sys_organization').length };
 }
 
 type Reads = () => number;
 
-async function boot(during: (settings: SettingsService, organizationReads: Reads, engine: ObjectQL) => Promise<void>) {
+async function boot(during: (settings: SettingsService, organizationReads: Reads, engine: ObjectQL, db: ReturnType<typeof database>) => Promise<void>) {
   const db = database();
   const engine = new ObjectQL();
   const enginePlugin: Plugin = {
@@ -68,7 +73,7 @@ async function boot(during: (settings: SettingsService, organizationReads: Reads
     name: 'test.reader', version: '0.0.0',
     async init() {},
     async start(ctx: PluginContext) {
-      ctx.hook('kernel:bootstrapped', () => during(ctx.getService<SettingsService>('settings'), db.organizationReads, engine));
+      ctx.hook('kernel:bootstrapped', () => during(ctx.getService<SettingsService>('settings'), db.organizationReads, engine, db));
     },
   };
   const kernel = new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true, logger: { level: 'silent' } } as never);
@@ -127,3 +132,73 @@ describe('settings read their organization once per boot', () => {
     await booted.kernel.shutdown();
   });
 });
+
+describe('[#46671] a boot reads the stored settings rows once', () => {
+  const inForce = async (settings: SettingsService, key: string) => (await settings.get('localization', key)).value;
+
+  it('one read of each table answers every namespace read, and a read after the boot asks again', async () => {
+    const seen: number[] = [];
+    const values: unknown[] = [];
+    const booted = await boot(async (settings, _reads, engine, db) => {
+      const system = { context: { isSystem: true } } as never;
+      await engine.insert('sys_platform_setting', { namespace: 'localization', key: 'locale', value: 'de-DE' }, system);
+      await engine.insert('sys_platform_setting', { namespace: 'other', key: 'timezone', value: 'Mars/Olympus' }, system);
+      await engine.insert('sys_setting', { namespace: 'localization', key: 'timezone', scope: 'tenant', organization_id: 'org_1', value: 'Asia/Tokyo' }, system);
+      await engine.insert('sys_setting', { namespace: 'localization', key: 'timezone', scope: 'tenant', organization_id: 'org_9', value: 'Europe/Paris' }, system);
+      seen.push(db.rowReads());
+      values.push(await inForce(settings, 'locale'), await inForce(settings, 'timezone'));
+      seen.push(db.rowReads());
+      await settings.getNamespace('localization');
+      await settings.getNamespace('localization');
+      seen.push(db.rowReads());
+    });
+    expect(values).toEqual(['de-DE', 'Asia/Tokyo']);
+    expect(seen[1]! - seen[0]!, 'one per table').toBe(2);
+    expect(seen[2]).toBe(seen[1]);
+    const after = booted.rowReads();
+    expect(await inForce(booted.settings, 'timezone')).toBe('Asia/Tokyo');
+    expect(booted.rowReads()).toBeGreaterThan(after);
+    await booted.kernel.shutdown();
+  });
+
+  it('a write in the boot, here or at a peer, is in the next answer', async () => {
+    const values: unknown[] = [];
+    let deliver: (message: { payload: unknown }) => void = () => {};
+    const booted = await boot(async (settings, _reads, engine, db) => {
+      settings.attachSettingsChangePubSub({
+        publish: async () => {},
+        subscribe: (_channel: string, handler: typeof deliver) => { deliver = handler; return () => {}; },
+      } as never, 'node_1');
+      values.push(await inForce(settings, 'timezone'));
+      await engine.insert('sys_platform_setting', { namespace: 'localization', key: 'timezone', value: 'Asia/Tokyo' }, { context: { isSystem: true } } as never);
+      values.push(await inForce(settings, 'timezone'));
+      // A peer writes the shared table: no hook of this engine runs, only the signal arrives.
+      db.tables.set('sys_platform_setting', [{ id: 'peer', namespace: 'localization', key: 'timezone', value: 'Europe/Paris' }]);
+      deliver({ payload: { originNode: 'node_2', namespace: 'localization', key: 'timezone', scope: 'global', action: 'set', at: '' } });
+      values.push(await inForce(settings, 'timezone'));
+    });
+    expect(values.slice(1)).toEqual(['Asia/Tokyo', 'Europe/Paris']);
+    expect(values[0]).not.toBe('Asia/Tokyo');
+    await booted.kernel.shutdown();
+  });
+
+  it('a store with more rows than one read should carry is read by namespace', async () => {
+    let value: unknown;
+    const booted = await boot(async (settings, _reads, _engine, db) => {
+      db.tables.set('sys_platform_setting', [
+        ...Array.from({ length: 1001 }, (_, i) => ({ id: `a_${String(i).padStart(4, '0')}`, namespace: 'other', key: `k_${i}`, value: i })),
+        { id: 'z', namespace: 'localization', key: 'timezone', value: 'Asia/Tokyo' },
+      ]);
+      deliverAll(settings);
+      value = await inForce(settings, 'timezone');
+    });
+    expect(value).toBe('Asia/Tokyo');
+    await booted.kernel.shutdown();
+  });
+});
+
+/** Announce every namespace, as a reconnected cluster transport does. */
+function deliverAll(settings: SettingsService): void {
+  settings.attachSettingsChangePubSub({ publish: async () => {}, subscribe: () => () => {} } as never, 'node_1');
+  void settings.resyncSettingsChangePubSub();
+}

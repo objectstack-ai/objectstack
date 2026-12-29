@@ -1559,9 +1559,9 @@ describe('ApprovalService (node era)', () => {
   it('getRequest: viewer.can_act is true for a pending approver, false for the submitter', async () => {
     const req = await svc.openNodeRequest(openInput(['u9']), CTX); // submitter u1, approver u9
     const asApprover = await svc.getRequest(req.id, { userId: 'u9', tenantId: 't1' } as any);
-    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
+    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false, can_recall_as_editor: false });
     const asSubmitter = await svc.getRequest(req.id, { userId: 'u1', tenantId: 't1' } as any);
-    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
+    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false, can_recall_as_editor: false });
     // #3590: a same-tenant stranger participates in nothing, so the request is
     // not readable at all — previously it came back with an all-false viewer
     // block, which meant every authenticated user could read every request.
@@ -5790,9 +5790,10 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
   it('denies a caller who cannot see the parent request', async () => {
     const engine = makeFakeEngine();
     const { svc, actionId } = await seedDecision(engine);
-    // getRequest is the single gate this delegates to — when it yields nothing
-    // for this caller, the bytes must be refused too.
-    vi.spyOn(svc as any, 'getRequest').mockResolvedValue(null);
+    // loadRequest is the single gate this delegates to, as listActions does —
+    // when it yields nothing for this caller, the bytes must be refused too.
+    // ⛔ Not getRequest, which also serves the row alone (#46496).
+    vi.spyOn(svc as any, 'loadRequest').mockResolvedValue(null);
 
     expect(await svc.authorizeFileRead(actionId, CTX)).toBe(false);
   });
@@ -5813,15 +5814,15 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
     expect(await svc.authorizeFileRead(actionId, SYS)).toBe(false);
   });
 
-  it('[#46121] names the record under approval, null for an unknown action, and throws on a failed read', async () => {
+  it('[#46121] names the record under approval, none for an unknown action, and throws on a failed read', async () => {
     const engine = makeFakeEngine();
     const { svc, actionId } = await seedDecision(engine);
     const { object, recordId } = openInput(['u9']);
-    expect(await svc.recordOfFileOwner(actionId)).toEqual({ object, recordId });
-    expect(await svc.recordOfFileOwner('aact_does_not_exist')).toBeNull();
-    expect(await svc.recordOfFileOwner('')).toBeNull();
+    expect(await svc.downloadBasis(actionId)).toEqual({ records: [{ object, recordId }] });
+    expect(await svc.downloadBasis('aact_does_not_exist')).toEqual({ records: [] });
+    expect(await svc.downloadBasis('')).toEqual({ records: [] });
     vi.spyOn(engine as any, 'find').mockRejectedValue(new Error('driver down'));
-    await expect(svc.recordOfFileOwner(actionId)).rejects.toThrow();
+    await expect(svc.downloadBasis(actionId)).rejects.toThrow();
   });
 
   it('sys_approval_action declares the delegate, so the storage gate asks the service', async () => {
@@ -6319,7 +6320,8 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6571,7 +6573,8 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 

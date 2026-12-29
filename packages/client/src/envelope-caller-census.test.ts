@@ -507,6 +507,12 @@ const LEDGER: readonly LedgerRow[] = [
         method: 'analytics.query', receiver: 'service', count: 7, verdict: 'NOT_SDK',
         why: 'the real AnalyticsService (the cube read), called to compare its answer for the nested-relation filter with the engine\'s',
     },
+    // ── [#46507] a stored metadata table reached through a reference field: producer reads only ──
+    {
+        file: 'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
+        method: 'analytics.query', receiver: 'service', count: 1, verdict: 'NOT_SDK',
+        why: 'the real AnalyticsService (the cube read), called directly (no HTTP, no dispatcher envelope) to read its refusal of a filter that names a stored metadata table\'s body or content-hash column beneath a reference field',
+    },
     // ── a producer face outside the SDK: driver-memory's cube service ────────
     {
         file: 'packages/drivers/driver-memory/src/memory-exists-non-boolean-refusal.test.ts',
@@ -542,6 +548,12 @@ const LEDGER: readonly LedgerRow[] = [
         file: 'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
         method: 'analytics.query', receiver: 'service', count: 2, verdict: 'NOT_SDK',
         why: 'the real AnalyticsService that AnalyticsServicePlugin registers over a live engine, called directly (no HTTP, no dispatcher envelope) to read the one statement the native face ran, its dialect quoting, and the rows and echoed `sql` it answers',
+    },
+    // ── [#46609] the zone of a cube query that names none: producer reads only ──
+    {
+        file: 'packages/services/service-analytics/src/__tests__/analytics-query-default-zone.test.ts',
+        method: 'analytics.query', receiver: 'service', count: 2, verdict: 'NOT_SDK',
+        why: 'the real AnalyticsService that AnalyticsServicePlugin registers over a live engine, called directly to read `.rows` in the caller\'s zone; no HTTP, no dispatcher envelope',
     },
     // ── [#43343] a rating compared with a decimal, in every filter a report takes: producer reads only ──
     {
@@ -808,11 +820,18 @@ describe('#13079 §2 — positive controls on the matcher itself', () => {
         // same plugin-registered AnalyticsService to read the statement it ran.
         // [#43343] One more: the pin for a rating compared with a decimal calls
         // the same plugin-registered AnalyticsService to read a cube query's count.
-        expect(service.length, literalNote()).toBe(24);
+        // [#46507] One more: `@objectstack/rest`'s pin for a stored metadata
+        // table reached through a reference field calls the real
+        // AnalyticsService (the cube read) to read its refusal of the query.
+        // [#46609] Two more: the default-zone pin calls the same plugin-registered
+        // AnalyticsService to read the day labels and the total of a cube query.
+        expect(service.length, literalNote()).toBe(27);
         expect([...new Set(service.map((s) => s.file))].sort()).toEqual([
             'packages/client/src/analytics-automation-json-erasure.test.ts',
             'packages/drivers/driver-memory/src/memory-exists-non-boolean-refusal.test.ts',
             'packages/rest/src/analytics-nested-relation-filter.test.ts',
+            'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
+            'packages/services/service-analytics/src/__tests__/analytics-query-default-zone.test.ts',
             'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
             'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
             'packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts',
@@ -865,7 +884,7 @@ describe('#13079 §3 — every call site is classified', () => {
         expect(production, literalNote()).toEqual([]);
     });
 
-    it('records the split: 18 payload pins, 13 result-insensitive, 24 not-SDK', () => {
+    it('records the split: 18 payload pins, 13 result-insensitive, 27 not-SDK', () => {
         expect(verdictTotal('PAYLOAD_DEPENDENT')).toBe(18);
         // [#31695] 10 -> 13: the package-address pins' three trigger calls (§3).
         expect(verdictTotal('RESULT_INSENSITIVE')).toBe(13);
@@ -878,7 +897,9 @@ describe('#13079 §3 — every call site is classified', () => {
         // [#33335] 19 -> 21: the nested-relation pin's two dotted-filter producer calls (§2).
         // [#41875] 21 -> 23: the native face's identifier-quoting pin, two producer calls (§2).
         // [#43343] 23 -> 24: the pin for a rating compared with a decimal reads a cube query's count.
-        expect(verdictTotal('NOT_SDK')).toBe(24);
+        // [#46507] 24 -> 25: the pin for a stored metadata table reached through a reference field reads the cube read's refusal.
+        // [#46609] 25 -> 27: the pin for the zone of a cube query that names none.
+        expect(verdictTotal('NOT_SDK')).toBe(27);
         // The three above are LEDGER sums and cannot move on a census reading;
         // this one is census-derived, so it carries the note. [#13874]
         // [#31695] 28 -> 31: the package-address pins' three trigger calls.

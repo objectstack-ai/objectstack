@@ -134,7 +134,7 @@ export type { IndexExec } from './migrations/partial-index-probe.js';
 // schema-sync pass, and nothing where one already stands: the seam behind an
 // index's table, resolved as the build resolves it, and the build's own read.
 export { resolveIndexSeamForTable } from './migrations/partial-index-probe.js';
-export { readRuntimeIndexForm, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
+export { isRuntimeIndexHeldBack, readRuntimeIndexForm, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
 export type { RuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
 
 // [ADR-0150 D4] `sys_metadata_activation`'s one row per (metadata_type, name)
@@ -336,6 +336,8 @@ export type {
   StoredViewAllFieldsReview,
 } from './stored-migration.js';
 export type { StoredOwnFieldRow } from './stored-own-field-rows.js';
+export { retiredFieldReferenceIsOpen } from './stored-retired-fields.js';
+export type { StoredRetiredFieldReference } from './stored-retired-fields.js';
 
 export {
   computeMetadataDiagnostics,
@@ -392,7 +394,7 @@ export {
 // itself calls. Exported so the reader-context seam calls the same two
 // functions rather than re-stating either — a second control flow over the
 // same columns is where the two doors would drift.
-export { collectStoredMetadataFilterFields, narrowStoredMetadataSearch } from './protocol.js';
+export { collectStoredMetadataFilterFields, narrowStoredMetadataSearch, storedMetadataRelationEvaluateRefusal } from './protocol.js';
 export type { StoredMetadataSearchSchema } from './protocol.js';
 
 export type { MetadataHostEngine } from './host-engine.js';

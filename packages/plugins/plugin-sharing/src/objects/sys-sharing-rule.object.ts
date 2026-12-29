@@ -241,6 +241,36 @@ export const SysSharingRule = ObjectSchema.create({
       group: 'Recipient',
     }),
 
+    // [ADR-0117 D6] The declared rule's `sharedWith.withinRecordCompany`. Hidden:
+    // the rule editor offers it, and only where there is a second company for it
+    // to mean something. The save doors refuse it beside any recipient but a
+    // position. `sharing-rule-service.ts` (`recipientsByCompany`) enforces it.
+    within_record_company: Field.boolean({
+      label: "Only within the record's company",
+      required: false,
+      defaultValue: false,
+      hidden: true,
+      description:
+        "Only for the \"Position\" recipient type. Shares each record only with the holders of the position whose post covers the record's company: a post in that company, or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies.",
+      group: 'Recipient',
+    }),
+
+    // [ADR-0172 D1] The width of a rule that takes its business unit from a field
+    // of each record (`record-unit-rule.ts`). Text and not a select: a word a
+    // later release stored has to be read back as it is, so that the rule is
+    // refused and not served as something else. Both doors that store a rule
+    // refuse the column until an author can write the key (`rule-reference-refusal.ts`).
+    recipient_expand_as: Field.text({
+      label: 'Business unit reach',
+      required: false,
+      // Off the form, and ⛔ not `readonly`: a write that names it has to reach the
+      // refusal, and the engine would drop a read-only value and store the rule.
+      hidden: true,
+      maxLength: 100,
+      description: 'For a rule that shares each record with the business unit one of its fields names: whether the units below it are included. Not available yet.',
+      group: 'System',
+    }),
+
     access_level: Field.select(
       // `full` was removed because it was declared-but-unenforced (the reason
       // `queue` was off the recipient list until ADR-0142 D7 enforced it). Labelled "Full Access (Transfer, Share,

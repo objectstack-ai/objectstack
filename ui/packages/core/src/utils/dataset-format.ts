@@ -601,6 +601,20 @@ export function buildDatasetFieldHelpers(
 }
 
 /**
+ * Why the total grouped by `dimensions` has no number in `column` (a measure or
+ * its `__compare` column): its records hold different units, or different
+ * currencies (objectstack#46447, the answer's `totals[].notAdded`).
+ */
+export function totalNotAdded(
+  totals: ReadonlyArray<{ dimensions: string[]; notAdded?: Record<string, 'unit' | 'currency'> }> | undefined,
+  dimensions: readonly string[],
+  column: string,
+): 'unit' | 'currency' | undefined {
+  const total = totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dimensions.join(','));
+  return total?.notAdded?.[column.replace(/__compare$/, '')];
+}
+
+/**
  * A half-open date-range drill scope for one time-bucketed dimension (objectstack-ai/objectstack#1752):
  * the object FIELD to filter and its inclusive `gte` / exclusive `lt` bounds
  * (the server's `drillRanges` sidecar entry).
@@ -609,6 +623,106 @@ export interface DatasetDrillRange {
   field: string;
   gte: unknown;
   lt: unknown;
+}
+
+/**
+ * The range a BALANCE number read on its date (objectstack#46444), one entry of
+ * the answer's `balanceDrillRanges`: no lower bound, and without `lt` every
+ * record that has a date.
+ */
+export interface DatasetBalanceRange {
+  field: string;
+  lt?: unknown;
+}
+
+/** One balance number's ranges by dimension; `{}` when no period was chosen. */
+export type DatasetBalanceRanges = Record<string, DatasetBalanceRange>;
+
+/**
+ * The balance ranges a click on `measures` of row `index` lists by. `null`:
+ * none of them is a balance, so the row's own ranges hold. `undefined`: no one
+ * list stands for them, because they read different periods (an opening beside a
+ * closing, or beside a number of the period), so the click opens nothing.
+ *
+ * @param compared - The click is on the `<measure>__compare` numbers.
+ */
+export function sharedBalanceRanges(
+  balanceDrillRanges: ReadonlyArray<Record<string, DatasetBalanceRanges>> | undefined,
+  index: number,
+  measures: readonly string[],
+  compared = false,
+): DatasetBalanceRanges | null | undefined {
+  const row = balanceDrillRanges?.[index];
+  if (!row || !measures.some((m) => Object.prototype.hasOwnProperty.call(row, m))) return null;
+  const [first, ...rest] = measures.map((m) => (
+    Object.prototype.hasOwnProperty.call(row, m) ? row[compared ? `${m}__compare` : m] : undefined
+  ));
+  if (!first) return undefined;
+  const key = JSON.stringify(first);
+  return rest.every((ranges) => ranges && JSON.stringify(ranges) === key) ? first : undefined;
+}
+
+/** The operators that bound a period; the answer's balance range replaces them. */
+const PERIOD_BOUND_OPERATORS = new Set(['$gte', '$gt', '$lte', '$lt', '$between']);
+
+/** `node` without the period bounds its plain conjunction puts on `fields`. */
+function withoutPeriodBounds(node: Record<string, unknown>, fields: ReadonlySet<string>): Record<string, unknown> {
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '$and' && Array.isArray(value)) {
+      const members = value
+        .map((member) => (isObject(member) ? withoutPeriodBounds(member, fields) : member))
+        .filter((member) => !isObject(member) || Object.keys(member).length > 0);
+      if (members.length > 0) out[key] = members;
+    } else if (fields.has(key) && isObject(value)) {
+      const rest = Object.fromEntries(Object.entries(value).filter(([op]) => !PERIOD_BOUND_OPERATORS.has(op)));
+      if (Object.keys(rest).length > 0) out[key] = rest;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * What a click on a balance number lists by, from what a click on the row's
+ * other numbers would (objectstack#46444): the balance's ranges in place of the
+ * row's own on that date, and the filter without its bounds on it. Those bounds
+ * are the period, and a balance reads past the period's start.
+ *
+ * `balance` is {@link sharedBalanceRanges}' answer; `null` and `{}` change nothing.
+ */
+export function balanceDrillPeriod(
+  balance: DatasetBalanceRanges | null,
+  ranges: Record<string, DatasetDrillRange> | undefined,
+  runtimeFilter: unknown,
+): { ranges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined; runtimeFilter: unknown } {
+  if (!balance || Object.keys(balance).length === 0) return { ranges, runtimeFilter };
+  const fields = new Set(Object.values(balance).map((range) => range.field));
+  const kept = Object.entries(ranges ?? {}).filter(([, range]) => !fields.has(range.field));
+  let filter = runtimeFilter;
+  if (Array.isArray(filter) && filter.length > 0) {
+    // The rule-array form, read as the drill's composition reads it. One it
+    // refuses goes on as it came, for that composition to refuse.
+    try {
+      filter = composeDrillFilter(filter, undefined);
+    } catch (error) {
+      if (!(error instanceof FilterOperatorError)) throw error;
+    }
+  }
+  if (filter && typeof filter === 'object' && !Array.isArray(filter)) {
+    filter = withoutPeriodBounds(filter as Record<string, unknown>, fields);
+    if (Object.keys(filter as object).length === 0) filter = undefined;
+  }
+  return { ranges: { ...Object.fromEntries(kept), ...balance }, runtimeFilter: filter };
+}
+
+/** The condition a drill range writes on its field. */
+function drillRangeCondition(range: DatasetDrillRange | DatasetBalanceRange): Record<string, unknown> {
+  if ('gte' in range) return { $gte: range.gte, $lt: range.lt };
+  return range.lt === undefined ? { $null: false } : { $lt: range.lt };
 }
 
 /**
@@ -757,7 +871,7 @@ export function buildDatasetDrillFilter(
   drillDims: string[],
   dimensionFields: Record<string, string>,
   runtimeFilter?: unknown,
-  rawRanges?: Record<string, DatasetDrillRange>,
+  rawRanges?: Record<string, DatasetDrillRange | DatasetBalanceRange>,
   resolvedConditions?: Record<string, unknown>,
 ): Record<string, unknown> {
   const drillFilter: Record<string, unknown> = {};
@@ -780,7 +894,7 @@ export function buildDatasetDrillFilter(
   }
   if (rawRanges) {
     for (const r of Object.values(rawRanges)) {
-      if (r && r.field) drillFilter[r.field] = { $gte: r.gte, $lt: r.lt };
+      if (r && r.field) drillFilter[r.field] = drillRangeCondition(r);
     }
   }
   if (resolvedConditions) Object.assign(drillFilter, resolvedConditions);
@@ -881,7 +995,7 @@ export interface ResolveDatasetDrillFilterInput {
   drillDims: string[];
   dimensionFields: Record<string, string>;
   runtimeFilter?: unknown;
-  rawRanges?: Record<string, DatasetDrillRange>;
+  rawRanges?: Record<string, DatasetDrillRange | DatasetBalanceRange>;
   /** The data source the drawer will list from; anything without `find` and `getObjectSchema` resolves nothing. */
   dataSource: unknown;
 }

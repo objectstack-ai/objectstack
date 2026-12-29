@@ -48,6 +48,9 @@
  *     child's list-view sort, and add NO new spec key. A related list is just
  *     another surface that lists that object, so it orders the way that
  *     object's own list orders, exactly as `columns` already defaults.
+ *     Where that list view has no sort, the lines of a document
+ *     (`master_detail`) come by their position field, else in the order they
+ *     were created in (`documentLineOrder`, objectstack#46624).
  *   - Audit FKs (`created_by` / `updated_by` / `owner_id`) are skipped — they
  *     exist on virtually every object and would balloon the detail page into
  *     dozens of duplicate cards.
@@ -162,7 +165,7 @@ import {
   relatedListEntryName,
   relatedListsRemainderIndex,
 } from '@objectstack/spec/data';
-import { convertSortToQueryParams } from '@object-ui/core';
+import { defaultListViewSort, documentLineOrder } from '@object-ui/core';
 import { relatedListEntryNames } from '@object-ui/plugin-detail/core';
 
 /** Audit/ownership FKs that exist on nearly every object — never related lists. */
@@ -415,45 +418,6 @@ function isOtherPackageChild(child: MergedObjectLike, parent: MergedObjectLike):
 }
 
 /**
- * The child object's inherited default row order, normalized to the ARRAY arm.
- *
- * Both arms are lowered through `convertSortToQueryParams` — the repo's ONE
- * definition of the authored-`sort` dialects (`@object-ui/core`) — so no second
- * parser of the legacy `'field desc'` string can drift from it. Its return is a
- * field→direction map; re-expanding it preserves the authored key order because
- * every ObjectStack field name matches `^[a-z_][a-z0-9_]*$` (spec
- * `field.zod.ts`), so none is an integer-like key that JS would hoist.
- *
- * Returns `undefined` — never `[]` — when nothing orderable was declared.
- */
-function inheritedListViewSort(
-  list: { sort?: unknown } | null | undefined,
-): Array<{ field: string; order: 'asc' | 'desc' }> | undefined {
-  const map = convertSortToQueryParams(list?.sort as any);
-  if (!map) return undefined;
-  const entries = Object.entries(map).map(([field, order]) => ({ field, order }));
-  return entries.length > 0 ? entries : undefined;
-}
-
-/**
- * objectstack#40888 — the child's default list view: the merged `list` (the
- * view item flagged `isDefault`), else the object's own first declared inline
- * `listViews` entry, else the first served item.
- */
-function defaultListViewOf(child: MergedObjectLike): { sort?: unknown } | null | undefined {
-  if (child.list) return child.list;
-  const views = child.listViews;
-  if (!views || typeof views !== 'object') return undefined;
-  const entries = Object.values(views).filter(
-    (view): view is { sort?: unknown } => !!view && typeof view === 'object',
-  );
-  // A served view item carries `isDefault` (here `false`: a `true` one is
-  // `list`); the object's own inline entries carry none.
-  const own = entries.find((view) => !Object.prototype.hasOwnProperty.call(view, 'isDefault'));
-  return own ?? entries[0];
-}
-
-/**
  * Did the FK actually DECLARE a `relatedListFilter`?
  *
  * A spec `FilterCondition` is a plain object; an array is the `ViewFilterRule[]`
@@ -665,7 +629,7 @@ export function deriveRelatedLists(
     // child's own default list-view order, so compute it once per child
     // rather than once per FK. objectstack#40888 — with no view item flagged
     // default, the first declared list view is the default.
-    const inheritedSort = inheritedListViewSort(defaultListViewOf(child));
+    const inheritedSort = defaultListViewSort(child);
     const childLabel = child.label || child.name;
     // objectstack#35901 — a list another package brings is not the parent's to hide.
     const otherPackage = isOtherPackageChild(child, objectDef);
@@ -730,6 +694,8 @@ export function deriveRelatedLists(
       // objectstack#41414 — the first group placing this list (the one that
       // draws it) may declare the table's own columns.
       const tableColumns = isBody ? placingGroupTableColumns(objectDef.fieldGroups, child.name, fieldName) : undefined;
+      // objectstack#46624 — a document's lines always ask for an order.
+      const rowOrder = type === 'master_detail' ? documentLineOrder(child, inheritedSort) : inheritedSort;
       const entry: Working = {
         childObject: child.name,
         childLabel,
@@ -742,7 +708,7 @@ export function deriveRelatedLists(
         // Item 4: a table a group places keeps its tab (objectstack#41413:
         // every body table is group-placed now).
         ...(isBody ? { keepsTab: true as const } : {}),
-        ...(inheritedSort ? { sort: inheritedSort } : {}),
+        ...(rowOrder ? { sort: rowOrder } : {}),
         ...(hidden ? { isHidden: true as const } : {}),
         _fkLabel: (typeof fieldDef.label === 'string' && fieldDef.label) || fieldName,
         _listLabel: childListLabel,

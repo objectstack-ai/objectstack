@@ -220,7 +220,7 @@
       "title": "Seed integrity: row counts match the authored seed, values land verbatim, replay is idempotent",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P0",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -232,10 +232,10 @@
       },
       "steps": [
         "after a clean fresh boot, derive the expected per-object row counts from the app's own seed module (examples/app-showcase/src/data/seed/index.ts — count the records arrays; re-derive rather than trusting a stale list if seeds changed)",
-        "baseline for cross-checking the derivation — all 20 datasets of ShowcaseSeedData, 141 rows, counted at 0ac112fc by importing the module (QA runs #33784 at a557fa38 and #33909 at b914e724 derived the same 141): showcase_account=14, showcase_contact=32 (8 named + 24 bulk prospects), showcase_inquiry=3, showcase_product=4, showcase_project=5, showcase_task=10, showcase_category=4, showcase_business_unit=9, sys_business_unit=5, showcase_team=2, showcase_project_membership=3, showcase_field_zoo=2, sys_exchange_rate=4 (two rates each for EUR and JPY), showcase_invoice=12, showcase_invoice_line=10, showcase_expense_report=4, showcase_expense_line=13, showcase_preference=1, showcase_announcement=2, showcase_client_brief=2",
+        "baseline for cross-checking the derivation — all 20 datasets of ShowcaseSeedData, 146 rows, counted by importing the module (QA runs #33784 at a557fa38 and #33909 at b914e724 derived 141, before showcase_category grew from 4 rows to 9): showcase_account=14, showcase_contact=32 (8 named + 24 bulk prospects), showcase_inquiry=3, showcase_product=4, showcase_project=5, showcase_task=10, showcase_category=9, showcase_business_unit=9, sys_business_unit=5, showcase_team=2, showcase_project_membership=3, showcase_field_zoo=2, sys_exchange_rate=4 (two rates each for EUR and JPY), showcase_invoice=12, showcase_invoice_line=10, showcase_expense_report=4, showcase_expense_line=13, showcase_preference=1, showcase_announcement=2, showcase_client_brief=2",
         "for each seeded object, GET /api/v1/data/<object>?$top=1 and read the server total; build the expected-vs-actual table",
         "GET the Field Zoo 'Specimen — Full' row and spot-diff authored values (f_multiselect ['red','green'] as a set, f_lookup resolving to the Northwind account id, f_json nested object intact, f_time in its canonical stored form — authored '14:30', served '14:30:00', which is equal and not a drift; packages/core/src/utils/temporal-storage-form.ts#canonicalTimeOfDay)",
-        "read the seed outcome: every seed source reports success and none reports a rejection or a partial load. ⚠️ at the default log level (warn) SeedLoader prints NO success line, so a grep for one finds nothing on a healthy boot. Read the ready banner's `Seeds:` row instead — it is immune to the level (packages/runtime/src/seed-summary.ts), e.g. `Seeds:   com.example.showcase 141 rows`, and turns yellow with ⚠ and an `N ok / M errors` or `lost links` count when rows were dropped. `--log-level info` additionally prints `[Seeder] Seed loading complete {inserted, updated, skipped, errored}`; a load that dropped records logs `[Seeder] Seed loading completed with N dropped record(s)…` at warn and is visible at either level",
+        "read the seed outcome: every seed source reports success and none reports a rejection or a partial load. ⚠️ at the default log level (warn) SeedLoader prints NO success line, so a grep for one finds nothing on a healthy boot. Read the ready banner's `Seeds:` row instead — it is immune to the level (packages/runtime/src/seed-summary.ts), e.g. `Seeds:   com.example.showcase 146 rows`, and turns yellow with ⚠ and an `N ok / M errors` or `lost links` count when rows were dropped. `--log-level info` additionally prints `[Seeder] Seed loading complete {inserted, updated, skipped, errored}`; a load that dropped records logs `[Seeder] Seed loading completed with N dropped record(s)…` at warn and is visible at either level",
         "restart the server against the SAME file DB; re-run the count sweep and diff against the first sweep. Every dataset replays create-only: no dataset declares mode 'upsert', so each takes the seed default `ignore` (the seed module's own comment says why), and a replay matches each row by its externalId and leaves it as it is — no row is added, none is rewritten"
       ],
       "acceptance": [
@@ -320,6 +320,12 @@
           "date": "2026-11-15",
           "change": "steps[1]'s baseline re-counted and steps[4]'s banner example follows (rows 1 and 183 of ledger 6896511848 on #33761; QA runs #33784 at a557fa38 and #33909 at b914e724 derived 10 invoice lines and 141 rows, as the step tells a run to). ShowcaseSeedData still carries 20 datasets; showcase_invoice_line now authors 10 lines, not 7, so the total is 141, not 138. Counted at base 0ac112fc by importing examples/app-showcase/src/data/seed/index.ts and summing each records array. No clause changed",
           "ref": "#34004"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-28",
+          "change": "steps[1]'s baseline re-counted and steps[4]'s banner example follows: showcase_category authors 9 rows, not 4 (the product branch Goods > Widgets > Deluxe Widgets, Goods > Gadgets, and Services), so the total is 146, not 141, over the same 20 datasets. Counted by importing examples/app-showcase/src/data/seed/index.ts and summing each records array. No clause changed",
+          "ref": "#46446"
         }
       ]
     },
@@ -3852,7 +3858,7 @@
       "title": "A v18 server refuses to boot rather than serve wrongly: against a 17.x-shaped database (a physical organization_id on a non-tenant table, no verified ADR-0131 ceremony marker) it stops before listening with ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED, naming the tables and the ownership ceremony's plan and apply, and with security on but no identity objects it stops with AuthzIdentityObjectsMissingError",
       "since": "v18",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P0",
       "surface": "cli",
       "personas": [
@@ -3886,7 +3892,7 @@
           "evidence": "the refusal excerpt"
         },
         {
-          "clause": "the refused boot wrote no row and ran no D10 step: every table the v17 copy held keeps every row and every value in the columns it held (no row added, deleted or changed — so no column dropped, no mirror row deleted, no organization_id attributed), every table the boot created is empty, and `sys_migration` holds no `adr-0131-organization-ownership` marker. The additive schema sync the engine runs before the guard judges (new tables, new columns, new indexes) is expected and is not a failure",
+          "clause": "the refused boot wrote no row and ran no D10 step: every table the v17 copy held keeps every row and every value in the columns it held (no row added, deleted or changed — so no column dropped, no mirror row deleted, no organization_id attributed), every table the boot created is empty, and `sys_migration` holds no `adr-0131-organization-ownership` marker. The additive schema sync the engine runs before the guard judges (new tables, new columns, new indexes) is expected and is not a failure. On MySQL one table the boot created is filled by design and is not a failure: `_objectstack_object_lock`, the driver's lock rows, which hold no data of the customer",
           "oracle": "build",
           "verify": "a row-level diff of the two SQLite snapshots from steps[0], read through SQLite so the `-wal` is included: for each table present before, its pre-existing columns compared row by row (ordered by primary key) — no difference; for each table present only after, its row count — 0; `SELECT id FROM sys_migration WHERE id = 'adr-0131-organization-ownership'` — no row. ⛔ Not a file checksum: in WAL mode the boot's DDL can sit in COPY.db-wal with the main file's hash unchanged, and the additive sync changes the hash with no row written, so a checksum answers neither question",
           "evidence": "per-table row counts before and after, the (empty) row diff over the pre-existing columns, the tables the boot created with their row counts, and the sys_migration read"
@@ -3993,6 +3999,12 @@
           "date": "2026-12-22",
           "change": "steps[1]: the scratch rig resolves @objectstack/plugin-security only through a link of its own. QA record #42740 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 14,
+          "date": "2026-12-28",
+          "change": "acceptance[2].clause names the one table a refused MySQL boot fills by design, `_objectstack_object_lock`: 4,096 lock rows of the driver, read on MySQL 8.0.46 over a database 17.7.0 created. 'Every table the boot created is empty' failed there on a correct product. On PostgreSQL and SQLite the refused boot fills none. The other clauses are unchanged",
+          "ref": "#46588"
         }
       ]
     },

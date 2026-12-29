@@ -8,7 +8,7 @@ import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
 import { asDrilled } from './drilledFilter';
 import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -584,6 +584,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // other click leaves it unset, and its filter is derived from the event. Then
   // the parts of the dataset answer the first kind is written from.
   const [resolvedDrillFilter, setResolvedDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
+  // The own range of a clicked balance measure (objectstack#46444).
+  const [drillBalance, setDrillBalance] = useState<DatasetBalanceRanges | undefined>(undefined);
   const [datasetDrill, setDatasetDrill] = useState<DatasetDrillAnswer | undefined>(undefined);
   // P3: semantic per-category colors. The category dimension is usually a
   // select field whose options carry colors (e.g. project health
@@ -912,7 +914,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
                   setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
-                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges, drillScopes: res?.drillScopes });
+                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges, balanceDrillRanges: res?.balanceDrillRanges, drillScopes: res?.drillScopes });
                   setDatasetFields(Array.isArray(res?.fields) ? res.fields : null);
                   setDatasetObject(typeof res?.object === 'string' && res.object ? res.object : undefined);
               }
@@ -1315,7 +1317,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return {
         ok: true,
         filter: composeDrillFilter(
-          inPeriod(own.filter),
+          // A balance reads past the start of the chart's period, so its list
+          // is held to its own range instead (`splitChartDrill.ts`).
+          inPeriod(balanceDrillPeriod(drillBalance ?? null, undefined, own.filter).runtimeFilter),
           inPeriod(resolvedDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField: drillField })),
         ),
       };
@@ -1324,7 +1328,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, resolvedDrillFilter, drillDown, drillField, filterKey, compareToKey, comparisonKey]);
+  }, [drillEvent, resolvedDrillFilter, drillBalance, drillDown, drillField, filterKey, compareToKey, comparisonKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1771,6 +1775,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           ).then((drill) => {
             if (!drill) return;
             setResolvedDrillFilter(drill.filter);
+            setDrillBalance(drill.balance);
             setDrillEvent(drill.event);
           });
           return;

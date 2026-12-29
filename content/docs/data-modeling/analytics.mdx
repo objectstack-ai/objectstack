@@ -41,7 +41,7 @@ export const SalesDataset = defineDataset({
   label: 'Sales',
   object: 'opportunity',
 
-  // Relationships to include BY NAME (lookup / master_detail field names).
+  // Relationships to include BY NAME (lookup, master_detail, user or tree field names).
   // Joins are COMPILED from these — you never write an ON clause.
   include: ['account'],
 
@@ -250,6 +250,104 @@ in place of `field`:
   engine middleware or an external datasource, or a datasource that is not SQL.
 - Comparing each record's duration against a value held on another object (an
   SLA target per ticket type, say) is not part of it.
+
+### Balance measures
+
+A stock report shows the quantity at the start of the period, what moved in it,
+and the quantity at its end. A measure reads only the records of the period, so
+the first and the last need `balance`:
+
+```ts
+dimensions: [
+  { name: 'item', field: 'item', type: 'lookup' },
+  { name: 'posted_on', field: 'posted_on', type: 'date' },
+],
+measures: [
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+]
+```
+
+- `at: 'start'` reads every record before the first day of the period, and
+  `at: 'end'` every record through its last day. The opening plus the movement is
+  always the closing.
+- The period is the one the reader chose: the report's `dateRange`, or the
+  dashboard's and the widget's date conditions on the same field. Stated twice,
+  the narrower one holds, as it does for every other measure.
+
+  | The period | `at: 'start'` | `at: 'end'` |
+  | :--- | :--- | :--- |
+  | A start and an end | Before the start | Through the end |
+  | An end only | `0` | Through the end |
+  | A start only | Before the start | Every record that has a date |
+  | None ("All time") | `0` | Every record, with or without a date |
+
+- `dimension` names the date the period is on, one of the dataset's
+  `type: 'date'` dimensions. Leave it out when the dataset has exactly one. With
+  none or several, a balance that names no dimension is refused when the dataset
+  is parsed.
+- `aggregate` is `sum` or `count`. A measure `filter` and the grouping work as for
+  any measure, and a `derived` measure can name balances in `of`. A group with
+  only earlier records is still a line: 40 at the start, nothing moved, 40 at
+  the end.
+- A `compareTo` column and a total take the balance at the ends of their own
+  period.
+- A click on a balance opens the records it read, not those of the period.
+- A balance cannot be split by its own date: a stock at the end of each month is
+  not offered yet. Such a selection, and a condition on that date which is not a
+  plain bound (inside `$or` or `$not`, a single day, or another field of the
+  record as the bound), is refused with
+  `400 DATASET_INVALID` naming the measure.
+- Only a dataset query computes it. A query of the cube
+  (`POST /analytics/query`) that names a balance measure is refused with
+  `400 INVALID_FIELD`.
+
+### A sum with the opposite sign
+
+A stock ledger holds what goes out as a quantity below zero, and a report shows
+it above zero, under *Sold*. `reverseSign: true` turns the sign of a `sum`:
+
+```ts
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true },
+```
+
+- Records that add up to -9 are answered as 9, and records that add up to 9 as
+  -9.
+- Totals, order, a `compareTo` column and a `derived` measure all go by the number
+  shown. It works together with a measure `filter` and with `balance`.
+- A click opens the records of the sum. The list shows the stored values, so 9
+  opens records of -4 and -5. A `derived` measure that turns the sign opens none,
+  because a derived measure has no records of its own.
+- Only a `sum` takes it. Only a dataset query computes it: a query of the cube
+  (`POST /analytics/query`) that names such a measure is refused with
+  `400 INVALID_FIELD`.
+
+### Totals over different units or currencies
+
+A quantity whose unit is each record's own (`unitMode: 'record'`) is never added
+up over units, and an amount in each record's own currency
+(`currencyMode: 'record'`) is never added up over currencies. Put the unit or the
+currency among the dimensions, and each row has its number.
+
+A total of such a report or widget keeps the measures that can be added up. The
+others are empty there, and the cell says why:
+
+| Item | Unit | Quantity | Value |
+|---|---|---|---|
+| Bolt | kg | 10 | 300 |
+| Bolt | lb | 7 | 200 |
+| **Total** | | — | **500** |
+
+- A total that groups by the unit, such as one column of a matrix with the units
+  across, has its number.
+- The cell is empty even when all records happen to share one unit, so a report
+  does not change its shape with a filter.
+- A `derived` measure over such a measure has no total either.
+- In the answer the cell is `null`, and the entry of `totals` names the measure
+  with the reason: `notAdded: { quantity: 'unit' }`, or `'currency'`.
+- Without the unit or the currency among the dimensions, the rows themselves are
+  still refused with `400 INVALID_FIELD`.
 
 ### Creating one in Studio
 

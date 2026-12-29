@@ -181,6 +181,7 @@ const de = {
     serverFault: 'Die Aktion wurde wegen eines Fehlers auf dem Server nicht abgeschlossen. Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.',
     recordStillLoading: 'Dieser Datensatz wird noch geladen. Versuchen Sie es in einem Moment erneut.',
     notRunInPreview: 'Aktionen werden nur auf der echten Seite ausgeführt, nicht in dieser Vorschau.',
+    notRunInDesignMode: 'Diese Aktion wird im Designmodus nicht ausgeführt.',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in diesem System nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
     printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',
     selectExactlyOneRow: 'Diese Aktion gilt für einen einzelnen Datensatz – wählen Sie genau eine Zeile aus.',
@@ -1647,6 +1648,14 @@ const de = {
     cancelAttachmentUpload: "Hochladen von {{name}} abbrechen",
     removeFailedUpload: "Entfernen",
     attachmentTooLarge: "Diese Datei überschreitet die Größenbeschränkung.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Version {{version}}",
+    attachmentVersionOpen: "Version {{version}} von {{name}}: Versionsverlauf anzeigen",
+    uploadAttachmentVersion: "Neue Version hochladen",
+    attachmentVersionHistory: "Versionsverlauf",
+    attachmentVersionNow: "{{name}} ist jetzt Version {{version}}",
+    attachmentNewVersionOf: "Neue Version von {{name}}",
+    attachmentVersionChanged: "Dieser Anhang wurde gerade aktualisiert",
     discussion: "Diskussion",
     showDiscussion: "Diskussion anzeigen ({{count}})",
     hideDiscussion: "Diskussion ausblenden",
@@ -1970,6 +1979,9 @@ const de = {
     leaveConfirm: 'Ohne Speichern verlassen? Nicht gespeicherte Änderungen gehen verloren.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Nicht summiert: unterschiedliche Einheiten",
+    notAddedCurrency: "Nicht summiert: unterschiedliche Währungen",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3079,6 +3091,16 @@ const de = {
       detailNone_one: '{{count}} gehört zu keinem Unternehmen und bleibt unverändert.',
       detailNone_other: '{{count}} gehören zu keinem Unternehmen und bleiben unverändert.',
       detailsStay: 'Was Sie nicht ankreuzen, bleibt in seinem Unternehmen. Sie können es später verschieben.',
+      duplicates: '{{count}} Datensätze können nicht verschoben werden: {{company}} hat bereits einen Datensatz mit derselben Nummer oder demselben Code.',
+      duplicates_one: '{{count}} Datensatz kann nicht verschoben werden: {{company}} hat bereits einen Datensatz mit derselben Nummer oder demselben Code.',
+      duplicates_other: '{{count}} Datensätze können nicht verschoben werden: {{company}} hat bereits einen Datensatz mit derselben Nummer oder demselben Code.',
+      duplicatesUnread: 'Die Nummern konnten nicht mit denen von {{company}} verglichen werden. Sie können die Datensätze trotzdem verschieben.',
+      detailDuplicates: '{{count}} können nicht mit verschoben werden: {{company}} hat bereits dieselbe Nummer oder denselben Code.',
+      detailDuplicates_one: '{{count}} kann nicht mit verschoben werden: {{company}} hat bereits dieselbe Nummer oder denselben Code.',
+      detailDuplicates_other: '{{count}} können nicht mit verschoben werden: {{company}} hat bereits dieselbe Nummer oder denselben Code.',
+      detailUnchecked: '{{count}} wurden darauf nicht vorab geprüft. Das Verschieben prüft sie.',
+      detailUnchecked_one: '{{count}} wurde darauf nicht vorab geprüft. Das Verschieben prüft ihn.',
+      detailUnchecked_other: '{{count}} wurden darauf nicht vorab geprüft. Das Verschieben prüft sie.',
       refused: 'Die Datensätze konnten nicht verschoben werden: {{message}}',
       changed: 'Nach {{company}} verschoben',
       submit: 'Verschieben',
@@ -4060,6 +4082,7 @@ const de = {
     },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
+    nothingChangedHere: 'Im Designmodus lässt sich hier nichts ändern.',
     menu: {
       title: 'Menü',
       addItem: 'Menüeintrag hinzufügen',
@@ -4289,6 +4312,8 @@ const de = {
       allApps: 'Alle Apps',
       empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Startseite anpassen',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Womit möchten Sie beginnen?',
@@ -4523,6 +4548,7 @@ const de = {
       productHome: "{{product}} Startseite",
       addApp: 'App hinzufügen',
       areasOf: 'Bereiche von {{app}}',
+      lastPage: 'Zuletzt bei „{{page}}“',
     },
     activityFeed: {
       title: "Letzte Aktivitäten",
@@ -4803,6 +4829,13 @@ const de = {
       noSingleDateDimension: "Der Zeitraum dieses Berichts nennt keine Dimension, und das Dataset {{dataset}} deklariert {{total}} Datumsdimensionen ({{found}}), benötigt wird genau eine. Nennen Sie die Datumsdimension in dateRange.dimension des Berichts.",
       dimensionWithoutField: "Das Dataset {{dataset}} nennt kein Feld für seine Datumsdimension {{dimension}}, daher lässt sich der Bericht nicht auf diesen Zeitraum eingrenzen.",
     },
+    userFilters: {
+      label: "Berichtsfilter",
+      covers: "Schließt alles darunter ein. Gezählt werden nur Datensätze, die Sie öffnen können.",
+      coversChosen: "Eine Auswahl zählt nur die gewählten Datensätze, nichts darunter.",
+      tooLarge: "Ihre Auswahl in „{{label}}“ umfasst mit allem darunter mehr als {{limit}} Datensätze. Wählen Sie etwas weiter unten, um die Zahlen zu sehen.",
+      belowUnreadable: "Was unter Ihrer Auswahl in „{{label}}“ liegt, konnte nicht gelesen werden, daher werden die Zahlen nicht angezeigt ({{reason}}).",
+    },
     aggregate: {
       count: "Anzahl",
       countDistinct: "Eindeutige Anzahl",
@@ -4875,6 +4908,14 @@ const de = {
         targetLine: "Ziellinie",
         targetLabel: "Ziel",
         secondLayerTableOnly: "Dieses Diagramm zeigt die erste Gruppierung; die zweite steht in den berechneten Werten.",
+      },
+      readerFilters: {
+        label: "Filter für Leser",
+        add: "Filter hinzufügen",
+        remove: "Diesen Filter entfernen",
+        hint: "Wonach Personen diesen Bericht beim Lesen filtern können. Es werden nur Gruppierungen aufgeführt, die auf Datensätze verweisen. Haben die Datensätze ein Baumfeld, umfasst eine Auswahl alles darunter. Die Auswahl wird nicht gespeichert.",
+        none: "Diese Datenquelle hat keine Gruppierung, die auf Datensätze verweist. Es gibt also nichts zum Filtern.",
+        cleared: "Die Filter für Leser wurden entfernt, weil sie zur vorherigen Datenquelle gehörten.",
       },
       missing: {
         source: "Wählen Sie eine Datenquelle",

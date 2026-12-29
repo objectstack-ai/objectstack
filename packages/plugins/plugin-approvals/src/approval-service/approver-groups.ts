@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { approvalsAskedAfter, openPlacesOf, type ApprovalsAsked, type CountedStep } from './excluded-places.js';
 import { parseJson } from './parse-json.js';
 
 /**
@@ -26,6 +27,8 @@ export interface SlotSnapshot {
   __approverGroups?: ApproverGroups;
   /** Entry key in `__approverGroups` → the address that holds the slot. */
   __handedSlots?: Record<string, string>;
+  /** [#46497] How many different people the step goes on asking, where `excludeUsersInFields` took somebody off it. */
+  __approvalsAsked?: ApprovalsAsked;
 }
 
 const handedTo = (snapshot: SlotSnapshot, holder: string): string[] => {
@@ -61,6 +64,32 @@ function takeOut(snapshot: SlotSnapshot, keys: readonly string[]): string[] {
   return [...held];
 }
 
+/** Open a slot for `holder` beside the entry they approved: they are asked to decide it. */
+function openHandedSlot(snapshot: SlotSnapshot, groups: ApproverGroups, holder: string, held: readonly string[]): void {
+  let n = 1;
+  while (groups[`handed:${n}`] !== undefined) n++;
+  groups[`handed:${n}`] = [...held];
+  (snapshot.__handedSlots ??= {})[`handed:${n}`] = holder;
+}
+
+/**
+ * Put the slots of a slate looked up again in the place of the slots of
+ * `replaced`, in place. `fresh` is each new slot's holder with the groups it
+ * counts for. Someone who approved already decides the new slot beside the one
+ * they approved.
+ */
+export function replaceSlots(
+  snapshot: SlotSnapshot, replaced: readonly string[], fresh: Readonly<ApproverGroups>, approved: ReadonlySet<string>,
+): void {
+  const groups = snapshot.__approverGroups;
+  if (!groups) return;
+  takeOut(snapshot, replaced.flatMap((holder) => openEntriesOf(snapshot, holder)).filter((key) => !approved.has(key)));
+  for (const [holder, held] of Object.entries(fresh)) {
+    if (approved.has(holder)) openHandedSlot(snapshot, groups, holder, held);
+    else groups[holder] = [...new Set([...(groups[holder] ?? []), ...held])];
+  }
+}
+
 /**
  * Move the slots of everyone in `leavers` to the people in `to`, in place.
  * Answers whether the snapshot changed.
@@ -79,24 +108,27 @@ function takeOut(snapshot: SlotSnapshot, keys: readonly string[]): string[] {
  * A leaver the snapshot does not know moves nothing. An empty snapshot (the
  * step opened on no one) takes the people in `to` as its only slots, in no
  * group.
+ *
+ * [#46497] `withOpenPlaces`: the hand-over is of the whole request, so the
+ * places nobody holds (`excluded-places.ts`) go to the people in `to` as well.
+ * Somebody who hands on their own slot hands on nothing else.
  */
-function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: readonly string[]): boolean {
+function handOnSlots(
+  snapshot: SlotSnapshot, leavers: readonly string[], to: readonly string[], withOpenPlaces: boolean,
+): boolean {
   const groups = snapshot.__approverGroups;
   if (!groups) return false;
   const keys = [...new Set(leavers.flatMap((leaver) => openEntriesOf(snapshot, leaver)))];
-  if (!keys.length && Object.keys(groups).length) return false;
+  const open = withOpenPlaces ? openPlacesOf(snapshot) : undefined;
+  if (!keys.length && !open && Object.keys(groups).length) return false;
   const replaced = keys.map((key) => takeOut(snapshot, [key]));
+  if (open) replaced.push([...open.groups]);
   for (const holder of new Set(to)) {
     if (groups[holder] === undefined) {
       groups[holder] = [...new Set(replaced.flat())];
       continue;
     }
-    for (const held of replaced) {
-      let n = 1;
-      while (groups[`handed:${n}`] !== undefined) n++;
-      groups[`handed:${n}`] = [...held];
-      (snapshot.__handedSlots ??= {})[`handed:${n}`] = holder;
-    }
+    for (const held of replaced) openHandedSlot(snapshot, groups, holder, held);
   }
   return true;
 }
@@ -106,12 +138,22 @@ function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: rea
  * node-config snapshot with the slots of `leavers` moved to `to`
  * ({@link handOnSlots}), or nothing where no slot moves. A snapshot that does
  * not parse is left as it is.
+ *
+ * [#46497] `leftOff` are people the hand-over named beside `to` and the step
+ * does not let approve: what the step asks is counted with them.
  */
 export function handedOnSnapshot(
   nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[],
+  { withOpenPlaces = false, leftOff = [] }: { withOpenPlaces?: boolean; leftOff?: readonly string[] } = {},
 ): { node_config_json?: string } {
-  const snapshot = parseJson<SlotSnapshot | null>(nodeConfigJson, null);
-  return snapshot && handOnSlots(snapshot, leavers, to) ? { node_config_json: JSON.stringify(snapshot) } : {};
+  const snapshot = parseJson<(SlotSnapshot & CountedStep) | null>(nodeConfigJson, null);
+  const before = leftOff.length ? structuredClone(snapshot) : null;
+  if (!snapshot || !handOnSlots(snapshot, leavers, to, withOpenPlaces)) return {};
+  if (before && handOnSlots(before, leavers, [...to, ...leftOff], withOpenPlaces)) {
+    const asked = approvalsAskedAfter(snapshot, before.__approverGroups!, leftOff, { kept: snapshot.__approvalsAsked });
+    if (asked) snapshot.__approvalsAsked = asked;
+  }
+  return { node_config_json: JSON.stringify(snapshot) };
 }
 
 /**

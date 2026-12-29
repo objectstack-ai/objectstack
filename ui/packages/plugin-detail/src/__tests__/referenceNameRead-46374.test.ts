@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ValueDataSource } from '@object-ui/core';
-import { bareReferences, readReferenceNames, type ReferenceSettlement } from '../referenceNameRead';
+import { bareReferences, readReferenceNames, withSettlement, type ReferenceSettlement } from '../referenceNameRead';
 
 const FIELDS = { bill: { type: 'lookup', reference: 'bill' } };
 
@@ -17,6 +17,20 @@ describe('[#46374] the names read', () => {
     let settled: ReferenceSettlement = {};
     const names = await readReferenceNames(source, asked, (answers) => { settled = answers; });
     expect(names).toEqual({ 1: 'PB-0', 2: 'PB-1' });
-    expect(settled).toEqual({ 1: 'open', 2: 'open', 3: 'absent' });
+    expect(settled).toEqual({ 1: 'named', 2: 'named', 3: 'absent' });
+  });
+
+  // objectstack#46434
+  it('takes every bare id of a field that holds several, but none of several persons: their cells draw what the row carries', () => {
+    const rows = [{ bills: ['b1', { id: 'b2', name: 'PB-2' }, 'b3'], owners: ['u1', 'u2'], owner: 'u3' }];
+    const fields = { bills: { type: 'lookup', reference: 'bill', multiple: true }, owners: { type: 'user', reference: 'sys_user', multiple: true }, owner: { type: 'user', reference: 'sys_user' } };
+    expect(bareReferences({ fields, rows, drawn: () => true }).map(({ fieldName, ids }) => [fieldName, ids])).toEqual([['bills', ['b1', 'b3']], ['owner', ['u3']]]);
+  });
+
+  it('a read that settled nothing takes away nothing another column has settled; one that names a record does', () => {
+    const settled = withSettlement({}, 'bill', { b1: 'absent', b2: 'named' });
+    const after = withSettlement(settled, 'bill', { b1: 'open', b2: 'open', b3: 'open' });
+    expect(after).toEqual({ bill: { b1: 'absent', b2: 'named', b3: 'open' } });
+    expect(withSettlement(after, 'bill', { b1: 'named', b3: 'absent' })).toEqual({ bill: { b1: 'named', b2: 'named', b3: 'absent' } });
   });
 });

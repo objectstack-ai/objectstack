@@ -257,26 +257,26 @@ on:
     #    queues `snapshot-next` at `environment: release` — a prompt the
     #    maintainer approves or lets stand (line 2) — or, while the automatic
     #    publish is switched on, runs it through `npm-next` (ADR-0125, amendment
-    #    of 2026-12-28). The hour, argued:
-    #      - what the preflight reads is the full battery's nightly tick (ci.yml
-    #        and lint.yml, `0 0 * * *`): a night whose battery is green ON
-    #        main's tip gives a distance-zero commit the same morning. Measured
-    #        over 2026-10-31..11-06, the later of the two nightly runs finished
-    #        between 00:28Z and 00:52Z (per day: 00:52, 00:51, 00:33, 00:41,
-    #        00:47, 00:34, 00:28), so 01:17Z leaves 25 minutes past the slowest
-    #        finish observed;
-    #      - 01:17Z is 09:17 Beijing (UTC+8), the maintainer's morning: the
-    #        prompt is read the morning it is proposed, not after a night of
-    #        aging;
+    #    of 2026-12-28). The hour (moved from 01:17Z by the maintainer's word
+    #    of 2026-12-28, 「开始制作时间可以换，防止UTC 换天」, #46435), argued:
+    #      - the version carries a UTC date (`19.1.0-next.20261228.1`). 13:17Z is
+    #        21:17 Beijing and 05:17 Los Angeles (06:17 in summer), so that date
+    #        is the calendar day in all three places, with hours to spare for a
+    #        late start, the build and an approval;
+    #      - what the preflight reads is the newest green full battery on main,
+    #        scheduled or pushed; the one just before is the 12:00Z tick (ci.yml
+    #        and lint.yml run it every 4 hours). Over 2026-12-18..27 the later of
+    #        the two 12:00Z runs finished between 12:37Z and 13:05Z, so a day
+    #        whose battery is green gives a commit of the same hour;
     #      - `:17` keeps off the `:00` crowd GitHub queues worst;
     #      - a battery that runs late costs freshness, never correctness: the
     #        preflight selects the newest commit whose battery is green ON it,
-    #        so a late nightly leaves it reading the previous green one.
+    #        so a late tick leaves it reading the previous green one.
     #    To move the hour: change it HERE and in the four `if:`s that name it
     #    (`snapshot-next-preflight`, `snapshot-next`, `snapshot-next-supersede`,
     #    `snapshot-next-card`); the self-test refuses a mismatch, so a missed
     #    site cannot land.
-    - cron: '17 1 * * *'
+    - cron: '17 13 * * *'
   # The repair lane (ADR-0125 D4). Takes NO version: both lanes audit main the
   # same way. `force` exists for the one case the push lane's predicate cannot
   # see — a publish that died having already shipped the @objectstack/cli canary
@@ -2308,8 +2308,9 @@ jobs:
   #
   # THE FIVE LANDING DETAILS (maintainer 「同意」 2026-11-06 11:32Z; ADR-0125,
   # amendment of 2026-11-06, which states them):
-  #   1. the hour: `17 1 * * *` (09:17 Beijing), every day — the `schedule:`
-  #      block above argues it;
+  #   1. the hour, every day. That word covered 01:17Z; `17 13 * * *` (13:17Z)
+  #      is the maintainer's word of 2026-12-28 (#46435) — the `schedule:` block
+  #      above argues it;
   #   2. the supersede: as built (`snapshot-next-supersede`, below);
   #   3. THE QUIET SKIP. On the SCHEDULE, five refusals are expected of a daily
   #      proposal and say nothing is wrong, so each is a GREEN run with nothing
@@ -2344,7 +2345,7 @@ jobs:
   #      half-finished publish included, and one CANCELLED after its version
   #      step (#46432). The card gives the reason, the run
   #      link and the candidate commit, and says that a partial publish is
-  #      fixed by a fresh complete snapshot with a new timestamp — never a
+  #      fixed by a fresh complete snapshot with a new number — never a
   #      republish into it, never a touch of `latest`. A success files nothing;
   #      a quiet skip files nothing. GitHub mails a scheduled run's failure to
   #      the cron's author alone, so nothing here relies on that mail;
@@ -2353,7 +2354,7 @@ jobs:
   # THE AUTOMATIC PUBLISH (ADR-0125, amendment of 2026-12-28). The maintainer's
   # words: 「给 next 单独建一个不需要批准、只允许主分支使用的发布环境，正式版照旧要人批准。」
   # The preflight's last step names the PUBLISH MODE, and `snapshot-next` reads
-  # it for its environment, its name and its token:
+  # it for its environment, its name and how it proves itself to npm:
   #   approval    the lane as the lines above describe it: held at `release`.
   #               Every dispatch, and every scheduled run while the repository
   #               variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is not exactly
@@ -2363,19 +2364,22 @@ jobs:
   #   automatic   the FIRST attempt of a SCHEDULED run with the switch on, once the preflight has read
   #               the settings: `npm-next` exists and admits branch `main` alone,
   #               and `release` still has a required reviewer. The job runs in
-  #               `npm-next`, which has no reviewer, with that environment's own
-  #               `NPM_NEXT_TOKEN`. A setting that is missing, wrong or unread is
-  #               an UNEXPECTED refusal: red, the card, nothing published.
+  #               `npm-next`, which has no reviewer, and holds no npm token: npm
+  #               accepts GitHub's identity of this job for every package it is
+  #               registered for ("trusted publishing", amendment for #46481). A
+  #               setting that is missing, wrong or unread, or a package npm
+  #               refuses, is an UNEXPECTED refusal: red, the card, nothing
+  #               published.
   # A re-run is a person's act on an old run, so it is never automatic: "Re-run
   # all jobs" is held at `release`, and "Re-run failed jobs", which carries the
   # first attempt's mode, is refused by the guard step. That step reads the
   # switch again too, for a job that queued while somebody turned it off.
   # Lines 2 and 3 above describe the approval mode; everything else in this
-  # header holds in both. ⛔ An npm token cannot be held to one dist-tag, so what
-  # keeps this lane off `latest` is the guard, never the token. ⛔ No other job
-  # names `npm-next` or `NPM_NEXT_TOKEN`, and `publish` stays at the literal
-  # `environment: release`: `snapshot-next.mjs --self-test` reads every workflow
-  # of the repository for both.
+  # header holds in both. ⛔ npm holds neither a token nor a trusted publisher to
+  # one dist-tag, so what keeps this lane off `latest` is the guard. ⛔ No other
+  # job names `npm-next` or holds `id-token: write`, and `publish` stays at the
+  # literal `environment: release`: `snapshot-next.mjs --self-test` reads every
+  # workflow of the repository for all three.
   #
   # What it does, and what it never does:
   #   - snapshots the head of the newest green full-battery run on main, at
@@ -2412,7 +2416,7 @@ jobs:
     # dispatch does, which the select step below still verifies by `GITHUB_REF`.
     # The dispatch arm is unchanged.
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
       (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
        !inputs.refresh_version_pr)
     runs-on: ubuntu-latest
@@ -2687,7 +2691,7 @@ jobs:
     if: >-
       success() &&
       needs.snapshot-next-preflight.outputs.refusal == '' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      ((github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
        (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
         !inputs.refresh_version_pr))
     runs-on: ubuntu-latest
@@ -2704,8 +2708,8 @@ jobs:
     # when today's job arrives, and today's PENDS behind it — unseen, while the
     # stale one stays the visible prompt (the 17.4.0 shape the 2026-09-29
     # amendment measured). ⛔ `cancel-in-progress: true` is NOT the answer: a
-    # snapshot approved at 09:00 Beijing is mid-`changeset publish` when the
-    # 09:17 cron's job arrives, and that setting would cancel it half on npm.
+    # snapshot approved at 13:00Z is mid-`changeset publish` when the 13:17Z
+    # cron's job arrives, and that setting would cancel it half on npm.
     # The answer is `snapshot-next-supersede` (below), which cancels only a
     # scheduled run whose snapshot job is still WAITING at the environment —
     # no step run, nothing published — and nothing that has started.
@@ -2721,6 +2725,10 @@ jobs:
       # Read only: this job pushes no tag and cuts no Release, so it holds no
       # credential that could.
       contents: read
+      # The automatic mode publishes with this job's identity and no npm token.
+      # Every step can ask for one, the build included; npm accepts it only from
+      # this file, in `npm-next`. ⛔ On no other job, and never on the workflow.
+      id-token: write
     env:
       # The tree the lane's tooling reads, versions and guards: this checkout of
       # the selected commit. The tooling runs from the workflow's commit (the
@@ -2767,8 +2775,6 @@ jobs:
         env:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
           PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
-          # Only whether it is set; the token itself is read by the publish step.
-          NEXT_TOKEN_SET: ${{ secrets.NPM_NEXT_TOKEN != '' }}
           # Read again here: the mode was named before this job queued.
           AUTOPUBLISH_SWITCH: ${{ vars.OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -2793,10 +2799,6 @@ jobs:
             # and would otherwise end every day red with nobody told.
             if [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
               echo "::error::OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED reads '${AUTOPUBLISH_SWITCH}' in this job and the preflight read 'true': the switch was turned off while this run waited, or a variable of that name exists in the npm-next environment, where it wins over the repository's (delete it there). Refusing; nothing was built or published."
-              exit 1
-            fi
-            if [ "${NEXT_TOKEN_SET}" != 'true' ]; then
-              echo "::error::the secret NPM_NEXT_TOKEN is not set in the npm-next environment. Refusing: this lane never falls back to the stable token."
               exit 1
             fi
           fi
@@ -2852,16 +2854,34 @@ jobs:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
         run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record "${RUNNER_TEMP}/snapshot-next-before.json"
 
-      # ⛔ The BARE command, never `pnpm run version`: that chain aborts at
-      # sync-protocol-version.mjs on a major below 1, and the snapshot is
-      # `0.0.0-next-<datetime>`. Nothing it writes is committed.
+      # Automatic mode: ask npm, for every package, for the credential the publish
+      # will ask for. npm's own command says nothing when it is refused one, and a
+      # package that is not registered would leave the group half on npm. It also
+      # refuses an npm token anywhere in the job. Here, before the version step,
+      # so the card of a refusal names no version: nothing was published.
+      - name: Ask npm whether this job may publish every package (automatic mode)
+        if: needs.snapshot-next-preflight.outputs.publish-mode == 'automatic'
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" trusted-publishing
+
+      # The version is `X.Y.Z-next.YYYYMMDD.N` (ADR-0125, amendment of 2026-12-28,
+      # #46435): the stable version the pending changesets add up to, today's UTC
+      # date, and the first number no member has on npm for that date. Changesets
+      # has no date-only placeholder, so this writes the date and the number into
+      # the `snapshot` block of the runner's `.changeset/config.json`. A publish
+      # that stopped half way has used its number, so its repair gets a new one.
+      - name: Name the snapshot version (UTC date, the day's next free number; never committed)
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" name-version
+
+      # ⛔ The BARE command, never `pnpm run version`: that chain renders the
+      # stable release's files (protocol version, templates, docs), and a
+      # snapshot is not one. Nothing it writes is committed.
       - name: Version the workspace as a next snapshot (never committed)
         id: version
         run: |
           set -euo pipefail
           pnpm exec changeset version --snapshot next
           version=$(jq -r '.version' packages/cli/package.json)
-          if ! printf '%s' "$version" | grep -Eqx '0\.0\.0-next-[0-9]{14}'; then
+          if ! printf '%s' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{8}\.[1-9][0-9]*'; then
             echo "::error::the version step left @objectstack/cli at '${version}', not a next snapshot. Refusing."
             exit 1
           fi
@@ -2900,7 +2920,9 @@ jobs:
 
       # THE GUARD: every package publishes under `next` alone, at one snapshot
       # version of the whole group, every packed manifest resolves inside the
-      # snapshot, and every packed manifest records the selected commit. Fails
+      # snapshot, and every packed manifest records the selected commit. It asks
+      # npm once more that no member has this version yet: the build took minutes,
+      # and `changeset publish` skips a version npm already has. Fails
       # the job before anything reaches the registry.
       - name: Guard the publish (dist-tag, versions, plan, packed manifests, recorded commit)
         env:
@@ -2915,13 +2937,18 @@ jobs:
       # created, and this job holds no credential that could push one.
       - name: Publish to npm under next (no git tag)
         env:
-          # One token per mode, never the other's: an automatic run is handed
-          # `npm-next`'s own, an approved one the token it always used. The
-          # guard above refused an automatic run with none.
-          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && secrets.NPM_NEXT_TOKEN || needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
+          PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
+          # Empty in the automatic mode: npm would fall back to a token without a
+          # word where it refuses the job's identity.
+          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
         run: |
           set -euo pipefail
-          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
+          # An approved snapshot publishes with the token it always used, and
+          # leaves the identity alone: npm would try that first.
+          if [ "${PUBLISH_MODE}" != 'automatic' ]; then
+            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
+          fi
           bash scripts/release-snapshot-publish.sh
 
       # Every package of the group at the snapshot version on npm, with the
@@ -2976,7 +3003,7 @@ jobs:
     if: >-
       success() &&
       needs.snapshot-next-preflight.outputs.refusal == '' &&
-      (github.event_name == 'schedule' && github.event.schedule == '17 1 * * *')
+      (github.event_name == 'schedule' && github.event.schedule == '17 13 * * *')
     runs-on: ubuntu-latest
     # The stable sweep's own job reads in about a minute; the install here (for
     # snapshot-next.mjs's `semver` import) is the long pole.
@@ -3029,7 +3056,7 @@ jobs:
   #     the run);
   #   - a publish that FAILED after the approval: the snapshot job failed, a
   #     half-finished publish included. The card says what fixes it — a fresh,
-  #     complete snapshot with a new timestamp — and what never does: a
+  #     complete snapshot with a new number — and what never does: a
   #     republish into the half-published version, or a touch of `latest`. In
   #     the automatic mode the same case reads "the automatic publish failed".
   #     An automatic re-run the guard step withheld is no case: it published
@@ -3049,7 +3076,7 @@ jobs:
     needs: [snapshot-next-preflight, snapshot-next]
     if: >-
       always() &&
-      ((github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      ((github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
        (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
         !inputs.refresh_version_pr)) &&
       ((needs.snapshot-next-preflight.result == 'failure' &&

@@ -954,6 +954,11 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // producer reads of `analytics.query`. A real input, so a changed call
       // count re-runs this suite.
       'packages/rest/src/analytics-nested-relation-filter.test.ts',
+      // [#46507] Its neighbour, declared by name for the same reason: the ledger
+      // carries a NOT_SDK row for `@objectstack/rest`'s pin for a stored metadata
+      // table reached through a reference field, which calls `analytics.query(`
+      // once on the real AnalyticsService (receiver `service`).
+      'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
       // [#20897] Declared by name for the same reason: the census LEDGER
       // carries a row for driver-memory's `$exists` refusal suite, which calls
       // `analytics.query(` on its own `MemoryAnalyticsService` (receiver
@@ -994,6 +999,10 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // service-analytics' pin for a rating compared with a decimal, which calls
       // `analytics.query(` once on the real AnalyticsService (receiver `service`).
       'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
+      // [#46609] And its next sibling: the ledger carries a NOT_SDK row for
+      // service-analytics' default-zone pin, which calls `analytics.query(`
+      // twice on the real AnalyticsService (receiver `service`).
+      'packages/services/service-analytics/src/__tests__/analytics-query-default-zone.test.ts',
     ],
     heldBy: {
       // `scripts/**` is rostered TODAY through the census's own

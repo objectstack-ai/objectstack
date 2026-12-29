@@ -280,6 +280,26 @@ export {
   type RequestSessionReadHandle,
 } from './request-session-read.js';
 
+// What a door asks before it hands out something that outlives the request:
+// does the session that admitted the caller still hold in the store?
+export {
+  storedSessionReadInput,
+  admittingSessionAsk,
+  keepWhileSessionHolds,
+  isAdmittingSessionEndedError,
+  type AdmittingSessionAsk,
+} from './admitting-session.js';
+
+// The mark that carries which session admitted the caller to a write's hooks,
+// and the question asked of the store by it.
+export {
+  admittedSessionOf,
+  assertAdmittedSessionHolds,
+  carryAdmittedSession,
+  withoutAdmittedSession,
+  type AdmittedSession,
+} from './admitted-session.js';
+
 // The ONE own-row delete door (`DELETE <route>` removes one row, only the
 // caller's own): read as the caller, check the owner column, remove as the
 // system attributed to the caller. Each object supplies its door descriptor.
@@ -947,6 +967,16 @@ export {
   type UnitCompanyRecords,
 } from './unit-company-change.js';
 
+// #44085 — which records a company cannot take because it holds their number
+// already (ADR-0120, `unique: 'company'`): asked by the preview above and by
+// `@objectstack/objectql`'s fill of old records.
+export {
+  CompanyDuplicates,
+  companyUniqueKeysOf,
+  type CompanyDuplicateFind,
+  type CompanyPlacement,
+} from './company-duplicates.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -981,6 +1011,9 @@ export {
   recordsNameAnOrganization,
   unitedCompanyReach,
 } from './company-reach.js';
+export {
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY, ownCompanyDefaultWithheld, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer,
+} from './own-company-default.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
@@ -1067,3 +1100,9 @@ export {
 export { openTransactionOf } from './open-transaction.js';
 export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
 export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

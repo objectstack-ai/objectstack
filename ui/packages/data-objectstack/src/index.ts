@@ -3070,6 +3070,21 @@ export interface MetadataReadWarningEvent {
 /** Event listener type for metadata read-warning events. */
 export type MetadataReadWarningListener = (event: MetadataReadWarningEvent) => void;
 
+/**
+ * Object definitions a `/meta/object` read or an app bundle served
+ * (objectstack#46634), as the server answered them. Subscribe via
+ * {@link ObjectStackAdapter.onObjectsServed}. ⛔ Read them, never edit them:
+ * they are the ones the reader that asked is handed.
+ */
+export interface ObjectsServedEvent {
+  /** The language the request asked in, so an answer that lands after a switch is not taken for the new one's. */
+  language: string;
+  objects: readonly unknown[];
+}
+
+/** Event listener type for served object definitions. */
+export type ObjectsServedListener = (event: ObjectsServedEvent) => void;
+
 // Re-export FileUploadResult from types for consumers
 export type { FileUploadResult } from '@object-ui/types';
 
@@ -3886,6 +3901,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // the opposite direction — those two describe a write that succeeded, this
   // one a read that did not happen.
   private metadataReadWarningListeners = new Set<MetadataReadWarningListener>();
+  // Subscribers registered via onObjectsServed() (objectstack#46634).
+  private objectsServedListeners = new Map<ObjectsServedListener, (() => void) | undefined>();
+  /** Counts the {@link clearCache} calls that drop the served definitions: an answer asked for before one is not reported. */
+  private servedCleared = 0;
 
   constructor(config: {
     /**
@@ -3948,6 +3967,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       () => this.recordPagesAnswered(),
     );
     this.installBundledItemReads();
+    this.installObjectListReport();
     this.autoReconnect = config.autoReconnect ?? true;
     this.maxReconnectAttempts = config.maxReconnectAttempts ?? 3;
     this.reconnectDelay = config.reconnectDelay ?? 1000;
@@ -5047,6 +5067,78 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * Subscribe to every object definition the server serves through this
+   * adapter: a by-name read, a list read of its client, an app bundle
+   * (objectstack#46634). Returns an unsubscribe function. A definition
+   * answered from a cache was reported when it was read, and is not again.
+   *
+   * `onCleared` is called when {@link clearCache} drops them: forget what was
+   * reported so far. It may run while React renders, so it sets no state.
+   */
+  onObjectsServed(callback: ObjectsServedListener, onCleared?: () => void): () => void {
+    this.objectsServedListeners.set(callback, onCleared);
+    return () => {
+      this.objectsServedListeners.delete(callback);
+    };
+  }
+
+  /**
+   * Taken as a request leaves: what reports its answer to the
+   * {@link onObjectsServed} subscribers, in the language it asked in. An answer
+   * that lands after a {@link clearCache} is not reported.
+   */
+  private objectsServedReport(): (objects: readonly unknown[]) => void {
+    const language = this.requestLanguage();
+    const cleared = this.servedCleared;
+    return (objects) => {
+      const named = objects.filter((object) => object && typeof object === 'object');
+      if (named.length === 0 || cleared !== this.servedCleared) return;
+      this.tellObjectsServed((listener) => listener({ language, objects: named }));
+    };
+  }
+
+  /** Notify the {@link onObjectsServed} subscribers, isolated like {@link emitWriteWarning}. */
+  private tellObjectsServed(tell: (listener: ObjectsServedListener, onCleared: (() => void) | undefined) => void): void {
+    for (const [listener, onCleared] of this.objectsServedListeners) {
+      try {
+        tell(listener, onCleared);
+      } catch (err) {
+        console.warn('ObjectStackAdapter: objects-served listener error', err);
+      }
+    }
+  }
+
+  /**
+   * The language a metadata request sent now asks in: `<html lang>`, which the
+   * host's authenticated fetch states as `Accept-Language`. A client given a
+   * locale of its own (the console gives it none) asks in that one, except in
+   * the by-name object read, which does not go through the client.
+   */
+  private requestLanguage(): string {
+    return this.client.getLocale() ?? (typeof document === 'undefined' ? '' : document.documentElement.lang);
+  }
+
+  /**
+   * Report the object lists this adapter's client reads (app-shell's
+   * `MetadataProvider`: the registry, a package's, a set of names) to
+   * {@link onObjectsServed}. The answer is handed on untouched. Same wrap
+   * shape and bound as {@link installViewListShare}.
+   */
+  private installObjectListReport(): void {
+    const meta = this.client.meta;
+    const original = meta.getItems.bind(meta);
+    meta.getItems = ((...args: Parameters<typeof original>) => {
+      if (args[0] !== 'object' || this.objectsServedListeners.size === 0) return original(...args);
+      const report = this.objectsServedReport();
+      return original(...args).then((answer) => {
+        const items = Array.isArray(answer) ? answer : (answer as { items?: unknown } | null | undefined)?.items;
+        if (Array.isArray(items)) report(items);
+        return answer;
+      });
+    }) as typeof meta.getItems;
+  }
+
+  /**
    * Install the ONE emitter for the metadata save door (#4237).
    *
    * ## Why this seam, and what it covers
@@ -5256,9 +5348,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     await this.connect();
     // The client's conditional read: a `304` is answered as `notModified`,
     // any other refusal rejects (the store reads that as no bundle).
+    const report = this.objectsServedReport();
     const answer = await this.client.meta.getAppBundle(appId, etag ? { ifNoneMatch: etag } : undefined);
     if (answer.notModified) return { status: 'unchanged' };
     const items = indexAppBundle(answer.data);
+    report([...(items.get('object')?.values() ?? [])].map((entry) => entry.item));
     // A bundle holding a member whose field visibility the server could not
     // settle is served `no-store` with no validator: it answers the reads
     // that waited on it and is not kept.
@@ -6688,11 +6782,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private async fetchObjectSchemaFresh(objectName: string): Promise<unknown> {
     const bundled = await this.appBundles.read('object', objectName);
+    // After that wait: the request below goes out in the language of now.
+    const report = this.objectsServedReport();
     const body: any = bundled ? structuredClone(bundled.envelope) : await this.requestObjectSchema(objectName);
     // Unwrap defensively across server/SDK response shapes: the standard
     // `{ success, data }` envelope, an `{ item }` wrapper, or the bare item.
     const data = body && typeof body === 'object' && 'success' in body && 'data' in body ? body.data : body;
     const item = data && typeof data === 'object' && 'item' in data ? data.item : data;
+    // A bundled answer was reported when its bundle landed (objectstack#46634).
+    if (!bundled) report([item]);
     // [#5729] Carry the ENVELOPE's per-column sortability projection
     // (objectstack#10235) across the unwrap that just discarded it.
     //
@@ -8598,6 +8696,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      */
     compareDrillRanges?: Array<Record<string, DatasetDrillRange>>;
     /**
+     * The ranges behind the numbers of balance measures (objectstack#46444):
+     * per row, each balance column to the range it read, which has no lower
+     * bound. A drill on one lists by these in place of the period.
+     */
+    balanceDrillRanges?: AnalyticsResult['balanceDrillRanges'];
+    /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
      * (the dataset's own `filter` AND the measure's own `filter` AND the
@@ -8609,8 +8713,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * sent.
      */
     drillScopes?: AnalyticsResult['drillScopes'];
-    /** Server-computed marginal aggregates, one entry per requested grouping. */
-    totals?: Array<{ dimensions: string[]; rows: Array<Record<string, unknown>> }>;
+    /**
+     * Server-computed marginal aggregates, one entry per requested grouping. A
+     * measure a total has no number for is named in `notAdded` (objectstack#46447).
+     */
+    totals?: AnalyticsResult['totals'];
   }> {
     await this.connect();
     const url = `${this.baseUrl}/api/v1/analytics/dataset/query${datasetQueryAddress(dataset, options)}`;
@@ -8670,6 +8777,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const drillRanges = Array.isArray((data as any)?.drillRanges) ? (data as any).drillRanges : undefined;
     // objectstack#45463 — the same ranges for the `<measure>__compare` numbers.
     const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
+    // objectstack#46444 — the ranges behind a balance measure's numbers.
+    const balanceDrillRanges = Array.isArray((data as any)?.balanceDrillRanges) ? (data as any).balanceDrillRanges : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8678,7 +8787,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, drillScopes, totals };
   }
 
   /**
@@ -8915,15 +9024,23 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * Clear all cache entries and statistics.
+   * Clear all cache entries and statistics, and tell the
+   * {@link onObjectsServed} subscribers to forget what they were told.
+   *
+   * `keepServed` leaves them what they hold until each object is read again:
+   * for a refresh, where the texts on screen stay right but for what was just
+   * changed.
    */
-  clearCache(): void {
+  clearCache(options?: { keepServed?: boolean }): void {
     this.metadataCache.clear();
     // objectstack#27627 — the world the bundles were read in is gone (an
     // organization, session or locale switch).
     this.appBundles.clear();
     // objectstack#43826 — and so are the rows read in it.
     this.heldListReads.clear();
+    if (options?.keepServed) return;
+    this.servedCleared += 1;
+    this.tellObjectsServed((_listener, onCleared) => onCleared?.());
   }
 
   /**
@@ -9449,5 +9566,5 @@ export type {
 // fetch logic, so it lives in this package. It implements `@object-ui/types`'s
 // `UploadAdapter`, which `UploadProvider` from `@object-ui/fields` makes
 // ambient for the file, image and avatar widgets.
-export { createObjectStackUploadAdapter } from './upload-adapter';
-export type { ObjectStackUploadAdapterOptions } from './upload-adapter';
+export { completeAttachmentVersion, createObjectStackUploadAdapter } from './upload-adapter';
+export type { CompletedAttachment, NewAttachmentVersion, ObjectStackUploadAdapterOptions } from './upload-adapter';

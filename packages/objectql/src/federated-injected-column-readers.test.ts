@@ -353,7 +353,7 @@ const READERS: Record<string, Row> = {
   },
 
   // ── Seams that are not a storage read of a federated object's column ─────
-  'engine-referential-integrity.ts#assertReferencesResolve :: referenceTargetOf()': {
+  'engine-referential-integrity.ts#referencesTheCallerNames :: referenceTargetOf()': {
     disposition: 'target-by-id',
     why: "the id a caller wrote into a reference field is looked up on the TARGET object",
   },
@@ -384,6 +384,14 @@ const READERS: Record<string, Row> = {
   'engine-realtime-publish.ts#eventOwningCompanyId :: owning_company_id': {
     disposition: 'row-value',
     why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
+  },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a bulk event of a federated object names no organization of this install: the rows are the remote\'s; it reads no row',
+  },
+  'engine-realtime-publish.ts#soleInstallOrganizationId :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asks whether the object is scoped to an organization at all, after the federated test has returned; it reads no row',
   },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
@@ -744,6 +752,10 @@ const READERS: Record<string, Row> = {
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
+  },
+  'summary-unmoved-parent.ts#proofFor :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'has the parent of a roll-up on a remote table written without a locked read first; it reads and names no injected column',
   },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',

@@ -97,6 +97,13 @@ const baseline = PermissionSetSchema.parse({
   ),
 });
 
+/** Changes every record of the organization, so names any company. Who does not: `name-only-reached-company-46272.dogfood.test.ts`. */
+const everywhere = PermissionSetSchema.parse({
+  name: 'ocs_everywhere',
+  label: 'OCS everywhere',
+  objects: { [OPPORTUNITY]: { allowRead: true, allowCreate: true, allowEdit: true, writeScope: 'org' } },
+});
+
 /** Each unit: its id, its kind and the unit above it. */
 const UNITS = [
   { id: 'ocs_group', kind: 'company', parent: null },
@@ -113,6 +120,7 @@ const UNITS = [
 const PEOPLE = {
   zhang: 'ocs_east_sales',
   chen: 'ocs_south_sales',
+  wang: 'ocs_east_sales',
   accountant: 'ocs_finance',
   smith: 'ocs_workshop',
   nomad: undefined,
@@ -146,8 +154,9 @@ describe('[#44081] a new record names the company it belongs to', () => {
 
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      companies: 'any-number',
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline],
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, everywhere],
         fallbackPermissionSet: baseline.name,
       }),
     });
@@ -161,6 +170,7 @@ describe('[#44081] a new record names the company it belongs to', () => {
       userId[who] = String((await ql.findOne('sys_user', { where: { email }, ...SYS }))?.id ?? '');
       expect(userId[who]).not.toBe('');
     }
+    await ql.insert('sys_user_permission_set', { user_id: userId.wang, permission_set: everywhere.name }, SYS);
 
     let organization = (await ql.find('sys_organization', { limit: 1, ...SYS }))[0]?.id;
     if (!organization) {
@@ -272,12 +282,12 @@ describe('[#44081] a new record names the company it belongs to', () => {
   });
 
   it('a company named on the new record wins; the top unit, a department and an unknown unit are refused', async () => {
-    const chosen = await create('zhang', OPPORTUNITY, { [COLUMN]: 'ocs_south' });
+    const chosen = await create('wang', OPPORTUNITY, { [COLUMN]: 'ocs_south' });
     expect(await markOf(OPPORTUNITY, chosen)).toBe('ocs_south');
 
     for (const unit of ['ocs_group', 'ocs_east_sales', 'ocs_nowhere']) {
       const before = await ql.count(OPPORTUNITY, SYS);
-      const res = await post('zhang', OPPORTUNITY, { [COLUMN]: unit });
+      const res = await post('wang', OPPORTUNITY, { [COLUMN]: unit });
       const text = await res.text();
       expect(res.status, text).toBe(400);
       expect(text).toContain(COLUMN);

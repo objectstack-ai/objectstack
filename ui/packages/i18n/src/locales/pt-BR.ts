@@ -183,6 +183,7 @@ const pt = {
     serverFault: 'A ação não foi concluída por causa de um erro no servidor. Tente novamente. Se continuar falhando, fale com o administrador.',
     recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     notRunInPreview: 'As ações são executadas apenas na página real, não nesta pré-visualização.',
+    notRunInDesignMode: 'Esta ação não é executada no modo de design.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste sistema. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
     selectExactlyOneRow: 'Esta ação é executada em um único registro — selecione exatamente uma linha.',
@@ -1689,6 +1690,14 @@ const pt = {
     cancelAttachmentUpload: "Cancelar o envio de {{name}}",
     removeFailedUpload: "Remover",
     attachmentTooLarge: "Este arquivo excede o limite de tamanho.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Versão {{version}}",
+    attachmentVersionOpen: "Versão {{version}} de {{name}}: ver o histórico de versões",
+    uploadAttachmentVersion: "Enviar nova versão",
+    attachmentVersionHistory: "Histórico de versões",
+    attachmentVersionNow: "{{name}} agora está na versão {{version}}",
+    attachmentNewVersionOf: "Nova versão de {{name}}",
+    attachmentVersionChanged: "Alguém acabou de atualizar este anexo",
     discussion: "Discussão",
     showDiscussion: "Mostrar discussão ({{count}})",
     hideDiscussion: "Ocultar discussão",
@@ -2021,6 +2030,9 @@ const pt = {
     leaveConfirm: 'Sair sem salvar? As alterações não salvas serão perdidas.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Não somado: unidades diferentes",
+    notAddedCurrency: "Não somado: moedas diferentes",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3150,6 +3162,19 @@ const pt = {
       detailNone_many: '{{count}} não pertencem a nenhuma empresa e ficam como estão.',
       detailNone_other: '{{count}} não pertencem a nenhuma empresa e ficam como estão.',
       detailsStay: 'O que você não marcar permanece na sua empresa. Você pode mover depois.',
+      duplicates: '{{count}} registros não podem ser movidos: {{company}} já tem um registro com o mesmo número ou código.',
+      duplicates_one: '{{count}} registro não pode ser movido: {{company}} já tem um registro com o mesmo número ou código.',
+      duplicates_many: '{{count}} registros não podem ser movidos: {{company}} já tem um registro com o mesmo número ou código.',
+      duplicates_other: '{{count}} registros não podem ser movidos: {{company}} já tem um registro com o mesmo número ou código.',
+      duplicatesUnread: 'Não foi possível comparar os números com os de {{company}}. Ainda é possível mover os registros.',
+      detailDuplicates: '{{count}} não podem ir junto: {{company}} já tem o mesmo número ou código.',
+      detailDuplicates_one: '{{count}} não pode ir junto: {{company}} já tem o mesmo número ou código.',
+      detailDuplicates_many: '{{count}} não podem ir junto: {{company}} já tem o mesmo número ou código.',
+      detailDuplicates_other: '{{count}} não podem ir junto: {{company}} já tem o mesmo número ou código.',
+      detailUnchecked: '{{count}} não foram verificados antes. A verificação ocorre ao mover.',
+      detailUnchecked_one: '{{count}} não foi verificado antes. A verificação ocorre ao mover.',
+      detailUnchecked_many: '{{count}} não foram verificados antes. A verificação ocorre ao mover.',
+      detailUnchecked_other: '{{count}} não foram verificados antes. A verificação ocorre ao mover.',
       refused: 'Não foi possível mover os registros: {{message}}',
       changed: 'Movido para {{company}}',
       submit: 'Mover',
@@ -4153,6 +4178,7 @@ const pt = {
     },
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
     editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
+    nothingChangedHere: 'Nada pode ser alterado aqui no modo de design.',
     menu: {
       title: 'Menu',
       addItem: 'Adicionar item de menu',
@@ -4382,6 +4408,8 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personalizar a página inicial',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'O que você quer fazer primeiro?',
@@ -4624,6 +4652,7 @@ const pt = {
       productHome: "Início do {{product}}",
       addApp: 'Adicionar aplicativo',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: “{{page}}”',
     },
     activityFeed: {
       title: "Atividade recente",
@@ -4911,6 +4940,13 @@ const pt = {
       noSingleDateDimension: "O período deste relatório não indica nenhuma dimensão, e o conjunto de dados “{{dataset}}” declara {{total}} dimensões de data ({{found}}) quando precisa de exatamente uma. Indique a dimensão de data em dateRange.dimension do relatório.",
       dimensionWithoutField: "O conjunto de dados “{{dataset}}” não indica nenhum campo para sua dimensão de data “{{dimension}}”, por isso o relatório não pode ser limitado a este período.",
     },
+    userFilters: {
+      label: "Filtros do relatório",
+      covers: "Inclui tudo o que está abaixo. Só são contados os registros que você pode abrir.",
+      coversChosen: "Ao escolher, só são contados os registros escolhidos, nada do que está abaixo.",
+      tooLarge: "Sua escolha em “{{label}}” abrange mais de {{limit}} registros com tudo o que está abaixo. Escolha algo mais abaixo para ver os números.",
+      belowUnreadable: "Não foi possível ler o que está abaixo da sua escolha em “{{label}}”, por isso os números não são exibidos ({{reason}}).",
+    },
     aggregate: {
       count: "Contar",
       countDistinct: "Contar distintos",
@@ -4983,6 +5019,14 @@ const pt = {
         targetLine: "Linha de meta",
         targetLabel: "Meta",
         secondLayerTableOnly: "Este gráfico desenha o primeiro agrupamento; o segundo está nos valores calculados.",
+      },
+      readerFilters: {
+        label: "Filtros do leitor",
+        add: "Adicionar um filtro",
+        remove: "Remover este filtro",
+        hint: "Pelo que quem lê este relatório pode filtrá-lo. Só aparecem os agrupamentos que apontam para registros. Se os registros tiverem um campo de árvore, uma escolha inclui tudo o que está abaixo. O que é escolhido não é salvo.",
+        none: "Esta fonte de dados não tem nenhum agrupamento que aponte para registros, então não há o que filtrar.",
+        cleared: "Os filtros do leitor foram removidos porque pertenciam à fonte de dados anterior.",
       },
       missing: {
         source: "Escolha uma fonte de dados",

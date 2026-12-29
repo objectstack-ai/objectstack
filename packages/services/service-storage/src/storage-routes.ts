@@ -66,6 +66,7 @@ export { buildKey };
 // [#30892] The upload-link doors: the service verbs they call, the one
 // refusal an unusable link gets, and the page a link opens.
 import type { UploadLinkDoor, UploadLinkUpload, UploadLinkView } from './record-file-access.js';
+import { MAX_VERSION_NOTE_LENGTH } from './attachment-new-version.js';
 import {
   UPLOAD_LINK_FORM_COUNT_FIELD,
   UPLOAD_LINK_FILE_COUNT_CODE,
@@ -653,6 +654,15 @@ export interface StorageUploadAttachment {
   eTag?: string;
 }
 
+/** What the commit door's `newVersionOf` names: the upload, and the attachment it is the next version of. */
+export interface StorageUploadNewVersion {
+  fileId: string;
+  attachmentId: string;
+  note?: string;
+  expectedFileId?: string;
+  eTag?: string;
+}
+
 /**
  * Package-internal: attach the request's caller's own pending upload to a
  * record and commit it, as that caller — the commit door's `attachTo` arm.
@@ -668,11 +678,15 @@ export interface StorageUploadAttachment {
  * hand the door an attacher of its own. `undefined` (no `auth` service, or no
  * data engine): the door refuses an `attachTo` with `501`, and a completion
  * without one is unchanged.
+ *
+ * An upload that names an `attachmentId` is the door's `newVersionOf` arm: the
+ * same caller, the service's `uploadNewVersionAs`, and the new version's number
+ * in the answer.
  */
 export type StorageUploadAttacher = (
   req: IHttpRequest,
-  upload: StorageUploadAttachment,
-) => Promise<{ attachmentId: string }>;
+  upload: StorageUploadAttachment | StorageUploadNewVersion,
+) => Promise<{ attachmentId: string; versionNumber?: number }>;
 
 /** The body keys of `attachTo` — `CompleteUploadRequestSchema.attachTo` (`@objectstack/spec/api`). */
 const ATTACH_TO_FIELDS = ['parentObject', 'parentId'] as const;
@@ -697,6 +711,34 @@ function attachTargetOf(value: unknown): { parentObject: string; parentId: strin
   if (typeof parentObject !== 'string' || parentObject.length === 0) return shape;
   if (typeof parentId !== 'string' || parentId.length === 0) return shape;
   return { parentObject, parentId };
+}
+
+/** The body keys of `newVersionOf` — `CompleteUploadRequestSchema.newVersionOf` (`@objectstack/spec/api`). */
+const NEW_VERSION_OF_FIELDS = ['attachmentId', 'note', 'expectedFileId'] as const;
+
+/** The commit door's `newVersionOf`, answered as {@link attachTargetOf} answers `attachTo`. */
+function newVersionTargetOf(value: unknown): Omit<StorageUploadNewVersion, 'fileId' | 'eTag'> | null | string {
+  if (value === undefined) return null;
+  const shape =
+    'newVersionOf is an object with the field attachmentId, a non-empty string: the attachment the upload is the next ' +
+    `version of. It may also carry note, a string of at most ${MAX_VERSION_NOTE_LENGTH} characters, and expectedFileId, ` +
+    'a non-empty string: the file last seen as the current one.';
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return shape;
+  const fields = value as Record<string, unknown>;
+  const known = new Set<string>(NEW_VERSION_OF_FIELDS);
+  const unknown = Object.keys(fields).filter((key) => !known.has(key));
+  if (unknown.length > 0) {
+    return `${unknown.map((k) => `'${k}'`).join(', ')} ${unknown.length === 1 ? 'is not a field' : 'are not fields'} of newVersionOf. ${shape}`;
+  }
+  const { attachmentId, note, expectedFileId } = fields;
+  if (typeof attachmentId !== 'string' || attachmentId.length === 0) return shape;
+  if (note !== undefined && (typeof note !== 'string' || note.length > MAX_VERSION_NOTE_LENGTH)) return shape;
+  if (expectedFileId !== undefined && (typeof expectedFileId !== 'string' || expectedFileId.length === 0)) return shape;
+  return {
+    attachmentId,
+    ...(note !== undefined ? { note } : {}),
+    ...(expectedFileId !== undefined ? { expectedFileId } : {}),
+  };
 }
 
 /**
@@ -1255,6 +1297,8 @@ export function registerStorageFamily(
     context?: StorageWriteContext,
   ): Promise<void> => {
     try {
+      // Another completion of the same upload may have finished it meanwhile.
+      if ((await store.getSession(uploadId))?.status === 'completed') return;
       await store.updateSession(uploadId, { status: 'failed' }, context);
     } catch (statusErr: any) {
       opts.logger?.warn(
@@ -1383,7 +1427,7 @@ export function registerStorageFamily(
       // statement unscoped and raising `[tenant-audit]`.
       const session = await requireUploadSession(req, res);
       if (session === false) return;
-      const { fileId, eTag, attachTo } = req.body ?? {};
+      const { fileId, eTag, attachTo, newVersionOf } = req.body ?? {};
       if (!fileId) {
         sendError(res, 400, 'INVALID_REQUEST', 'fileId is required');
         return;
@@ -1392,6 +1436,20 @@ export function registerStorageFamily(
       const attach = attachTargetOf(attachTo);
       if (typeof attach === 'string') {
         sendError(res, 400, 'INVALID_REQUEST', attach);
+        return;
+      }
+      const newVersion = newVersionTargetOf(newVersionOf);
+      if (typeof newVersion === 'string') {
+        sendError(res, 400, 'INVALID_REQUEST', newVersion);
+        return;
+      }
+      if (attach && newVersion) {
+        sendError(
+          res,
+          400,
+          'INVALID_REQUEST',
+          'attachTo and newVersionOf cannot be sent together: a file is attached as a new attachment, or as the next version of one.',
+        );
         return;
       }
 
@@ -1427,23 +1485,26 @@ export function registerStorageFamily(
       // attach need not read `sys_file`. ⛔ The generic data door gets no such
       // mark: a `sys_attachment` create through it naming a file the caller
       // cannot read is still refused `reference_not_found`.
-      if (attach) {
+      //
+      // The `newVersionOf` arm takes the same road: the same caller, through
+      // the service's `uploadNewVersionAs`, with the same checks.
+      const target = attach ?? newVersion;
+      if (target) {
         if (!attachUpload || session === null) {
           sendError(
             res,
             501,
             'NOT_IMPLEMENTED',
             'This storage mount cannot attach an upload as its caller: the kernel composes no auth service or no ' +
-              'data engine. Complete the upload without attachTo.',
+              `data engine. Complete the upload without ${attach ? 'attachTo' : 'newVersionOf'}.`,
           );
           return;
         }
-        let attached: { attachmentId: string };
+        let attached: { attachmentId: string; versionNumber?: number };
         try {
           attached = await attachUpload(req, {
             fileId: String(fileId),
-            parentObject: attach.parentObject,
-            parentId: attach.parentId,
+            ...target,
             ...(eTag !== undefined && eTag !== null ? { eTag } : {}),
           });
         } catch (err) {
@@ -1451,7 +1512,11 @@ export function registerStorageFamily(
           return;
         }
         const attachedFile = (await store.getFile(fileId)) ?? file;
-        sendOk(res, { ...committedFileMetadata(attachedFile, fileId), attachmentId: attached.attachmentId });
+        sendOk(res, {
+          ...committedFileMetadata(attachedFile, fileId),
+          attachmentId: attached.attachmentId,
+          ...(attached.versionNumber !== undefined ? { versionNumber: attached.versionNumber } : {}),
+        });
         return;
       }
 
@@ -1690,7 +1755,16 @@ export function registerStorageFamily(
       let eTag = '';
       if (storage.uploadChunk) {
         handUploadKeyToBackend(storage, uploadId, session.key);
-        eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        try {
+          eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        } catch (chunkErr) {
+          // The upload may have completed while this chunk's body was still
+          // arriving: the backend takes no more chunks then, and the answer is
+          // the one given above.
+          if ((await store.getSession(uploadId))?.status !== 'completed') throw chunkErr;
+          sendError(res, COMPLETED_SESSION_STATUS, COMPLETED_SESSION_CODE, COMPLETED_SESSION_CHUNK_MESSAGE);
+          return;
+        }
       }
 
       // Update session progress — each part records its size (#22283), so

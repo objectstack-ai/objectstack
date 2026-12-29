@@ -321,6 +321,23 @@ export async function readRoleHoldings(
 }
 
 /**
+ * The people whose membership names role `roleName` (in `organizationId`, when
+ * given): the rows of {@link TeamGraphService.expandRoleUsers}, or of
+ * {@link holdsRole} where `userId` narrows them to one person.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function readRoleTiers(
+  engine: SharingEngine,
+  roleName: string,
+  organizationId: string | null,
+  userId?: string,
+): Promise<string[]> {
+  if (userId === undefined) return readRoleHoldersToCompletion(engine, roleName, organizationId);
+  return (await holdsRole(engine, roleName, userId, organizationId)) ? [userId] : [];
+}
+
+/**
  * Which of `userIds` are members of `teamId`: {@link TeamGraphService.expandUsers}
  * narrowed to the users asked about.
  *

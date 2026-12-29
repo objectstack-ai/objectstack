@@ -590,10 +590,11 @@ can reach is the **default exposure policy (v1)**:
   refused even when flagged. Each action `list_actions` returns carries
   `aiExposed: true`, the server's attestation of that opt-in.
 - **The platform's own identity actions declare it by risk.** Additive acts
-  (inviting someone, adding a member to a team, creating or renaming a team or
-  an organization, re-enabling an OAuth application) are exposed. Destructive
-  lifecycle acts (banning a user, revoking a session or an API key, removing a
-  member, deleting a team, leaving an organization) are exposed with
+  (adding a member to a team, creating or renaming a team, creating an
+  organization, re-enabling an OAuth application) are exposed. Inviting someone,
+  editing or renaming an organization, and destructive lifecycle acts (banning a
+  user, revoking a session or an API key, removing a member, deleting a team,
+  leaving an organization) are exposed with
   `ai.requiresConfirmation: true`, so `run_action` runs them only once the
   person confirms: in the client when it supports elicitation and the
   connection can carry the question, and otherwise it hands each one to the

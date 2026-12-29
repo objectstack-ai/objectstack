@@ -181,6 +181,7 @@ const ko = {
     serverFault: '서버 오류로 작업이 완료되지 않았습니다. 다시 시도하세요. 계속 실패하면 관리자에게 문의하세요.',
     recordStillLoading: '이 레코드를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.',
     notRunInPreview: '작업은 실제 페이지에서만 실행되며 이 미리보기에서는 실행되지 않습니다.',
+    notRunInDesignMode: '디자인 모드에서는 이 작업이 실행되지 않습니다.',
     serviceUnavailable: '이 작업에 필요한 서비스가 이 시스템에서 활성화되어 있지 않습니다. 관리자에게 문의하세요.',
     printInBrowser: '이곳에는 파일로 인쇄가 설정되어 있지 않아 이 페이지를 열었습니다. 브라우저에서 인쇄하세요.',
     selectExactlyOneRow: '이 작업은 단일 레코드에서 실행됩니다. 행을 하나만 선택하세요.',
@@ -1647,6 +1648,14 @@ const ko = {
     cancelAttachmentUpload: "{{name}} 업로드 취소",
     removeFailedUpload: "제거",
     attachmentTooLarge: "이 파일은 크기 제한을 초과합니다.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "버전 {{version}}",
+    attachmentVersionOpen: "{{name}}의 버전 {{version}}: 버전 기록 보기",
+    uploadAttachmentVersion: "새 버전 업로드",
+    attachmentVersionHistory: "버전 기록",
+    attachmentVersionNow: "{{name}}: 이제 버전 {{version}}입니다",
+    attachmentNewVersionOf: "{{name}}의 새 버전",
+    attachmentVersionChanged: "방금 다른 사람이 이 첨부파일을 업데이트했습니다",
     discussion: "토론",
     showDiscussion: "토론 보기 ({{count}})",
     hideDiscussion: "토론 숨기기",
@@ -1970,6 +1979,9 @@ const ko = {
     leaveConfirm: '저장하지 않고 나가시겠습니까? 저장하지 않은 변경 사항이 사라집니다.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "단위가 달라 합산하지 않음",
+    notAddedCurrency: "통화가 달라 합산하지 않음",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3079,6 +3091,16 @@ const ko = {
       detailNone_one: '{{count}}개는 속한 회사가 없어 그대로 둡니다.',
       detailNone_other: '{{count}}개는 속한 회사가 없어 그대로 둡니다.',
       detailsStay: '선택하지 않은 레코드는 원래 회사에 남습니다. 나중에 옮길 수 있습니다.',
+      duplicates: '{{count}}개는 옮길 수 없습니다. {{company}}에 번호나 코드가 같은 레코드가 이미 있습니다.',
+      duplicates_one: '{{count}}개는 옮길 수 없습니다. {{company}}에 번호나 코드가 같은 레코드가 이미 있습니다.',
+      duplicates_other: '{{count}}개는 옮길 수 없습니다. {{company}}에 번호나 코드가 같은 레코드가 이미 있습니다.',
+      duplicatesUnread: '번호를 {{company}}의 번호와 비교하지 못했습니다. 그래도 이동할 수 있습니다.',
+      detailDuplicates: '{{count}}개는 함께 옮길 수 없습니다. {{company}}에 같은 번호나 코드가 이미 있습니다.',
+      detailDuplicates_one: '{{count}}개는 함께 옮길 수 없습니다. {{company}}에 같은 번호나 코드가 이미 있습니다.',
+      detailDuplicates_other: '{{count}}개는 함께 옮길 수 없습니다. {{company}}에 같은 번호나 코드가 이미 있습니다.',
+      detailUnchecked: '{{count}}개는 미리 확인하지 않았습니다. 옮길 때 확인합니다.',
+      detailUnchecked_one: '{{count}}개는 미리 확인하지 않았습니다. 옮길 때 확인합니다.',
+      detailUnchecked_other: '{{count}}개는 미리 확인하지 않았습니다. 옮길 때 확인합니다.',
       refused: '레코드를 옮기지 못했습니다: {{message}}',
       changed: '옮긴 회사: {{company}}',
       submit: '옮기기',
@@ -4060,6 +4082,7 @@ const ko = {
     },
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
     editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
+    nothingChangedHere: '디자인 모드에서는 여기서 아무것도 변경할 수 없습니다.',
     menu: {
       title: '메뉴',
       addItem: '메뉴 항목 추가',
@@ -4289,6 +4312,8 @@ const ko = {
       allApps: '모든 앱',
       empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '홈 사용자 지정',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '먼저 무엇을 하시겠어요?',
@@ -4522,6 +4547,7 @@ const ko = {
       productHome: "{{product}} 홈",
       addApp: '앱 추가',
       areasOf: '{{app}}의 영역',
+      lastPage: '마지막 위치: “{{page}}”',
     },
     activityFeed: {
       title: "최근 활동",
@@ -4802,6 +4828,13 @@ const ko = {
       noSingleDateDimension: "이 보고서의 기간에 차원이 지정되지 않았으며, “{{dataset}}” 데이터셋은 날짜 차원을 {{total}}개 선언합니다({{found}}). 정확히 하나여야 합니다. 보고서의 dateRange.dimension에 날짜 차원을 지정하세요.",
       dimensionWithoutField: "“{{dataset}}” 데이터셋의 날짜 차원 “{{dimension}}”에 필드가 지정되지 않아 보고서를 이 기간으로 제한할 수 없습니다.",
     },
+    userFilters: {
+      label: "보고서 필터",
+      covers: "그 아래에 있는 모든 항목을 포함합니다. 열 수 있는 레코드만 집계합니다.",
+      coversChosen: "선택하면 선택한 레코드만 집계하며, 그 아래에 있는 항목은 포함하지 않습니다.",
+      tooLarge: "“{{label}}”에서 선택한 항목은 그 아래까지 포함하면 레코드가 {{limit}}개를 넘습니다. 숫자를 보려면 더 아래 단계를 선택하세요.",
+      belowUnreadable: "“{{label}}”에서 선택한 항목의 아래 단계를 읽을 수 없어 숫자를 표시하지 않습니다({{reason}}).",
+    },
     aggregate: {
       count: "개수",
       countDistinct: "고유 개수",
@@ -4874,6 +4907,14 @@ const ko = {
         targetLine: "목표선",
         targetLabel: "목표",
         secondLayerTableOnly: "이 차트는 첫 번째 그룹화만 그립니다. 두 번째는 계산 값에 있습니다.",
+      },
+      readerFilters: {
+        label: "열람자 필터",
+        add: "필터 추가",
+        remove: "이 필터 제거",
+        hint: "보고서를 보는 사람이 필터링할 수 있는 항목입니다. 레코드를 가리키는 그룹화 항목만 표시됩니다. 레코드에 트리 필드가 있으면 선택한 항목 아래의 모든 항목이 포함됩니다. 선택한 내용은 저장되지 않습니다.",
+        none: "이 데이터 소스에는 레코드를 가리키는 그룹화 항목이 없어 필터링할 항목이 없습니다.",
+        cleared: "열람자 필터는 이전 데이터 소스의 것이어서 제거되었습니다.",
       },
       missing: {
         source: "데이터 소스를 선택하세요",

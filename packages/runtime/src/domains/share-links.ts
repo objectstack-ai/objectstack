@@ -50,9 +50,10 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
-    resolveFoundUserSecurityContext,
+    resolveFoundUserSecurityContext, admittingSessionAsk, keepWhileSessionHolds,
 } from '@objectstack/core';
 import { SHARE_LINK_SERVICE } from '@objectstack/spec/contracts';
+import { sessionHeadersOf } from '../security/session-headers.js';
 // [#14637 -> #14935] The standing `publicSharing.enabled` switch, read through
 // the ONE predicate the package that DECLARES the key exports. This file used
 // to carry a documented MIRROR of `isPublicSharingEnabled` from
@@ -516,6 +517,17 @@ async function handleShareLinksRequestBody(
         if (parts.length === 0 && m === 'POST') {
             const b: any = body ?? {};
             if (!b.object || !b.recordId) return sendErr(400, 'VALIDATION_FAILED', 'object and recordId are required');
+            // The link outlives the request: it is answered only while the
+            // session that admitted the caller holds in the store, and revoked
+            // otherwise. An API key has no session to ask about. The auth
+            // service is resolved first, so a fault there leaves no link.
+            const sessionHolds = context.admission?.credential === 'session'
+                ? admittingSessionAsk({
+                    authService: await deps.resolveIdentityAuth?.(context, { faultIsOutage: true }),
+                    headers: sessionHeadersOf(context.request?.headers),
+                    userId: ec.userId,
+                })
+                : undefined;
             const link = await svc.createLink(
                 {
                     object: b.object,
@@ -530,6 +542,7 @@ async function handleShareLinksRequestBody(
                 },
                 ec,
             );
+            await keepWhileSessionHolds(sessionHolds, () => svc.revokeLink(link.id, { isSystem: true }));
             // Hand-built rather than `deps.success(...)` for the 201 alone — that
             // helper hardcodes 200. Same shape the `/keys` domain builds for its
             // own 201, and nothing more: the duplicate top-level `link` this used

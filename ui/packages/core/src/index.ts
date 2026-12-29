@@ -178,6 +178,7 @@ export {
   normalizeSortEntries,
   convertSortToQueryParams,
 } from './utils/sort-query.js';
+export * from './utils/line-order.js';
 export * from './utils/resolve-view-id.js';
 // The list view `gantt` block's flat spelling, one copy below both lowerings
 // (`plugin-list`'s `ListView`, `plugin-view`'s `ObjectView`), objectui#13458.
@@ -360,6 +361,9 @@ export * from './utils/dataset-pivot.js';
 // A relationship path in a dataset drill's filter, written as the nested-relation
 // form the record list serves: one rewrite for the dashboard and report drills.
 export * from './utils/nest-filter-paths.js';
+// The records below a chosen record of a tree, for a filter that covers a group
+// together with the groups below it.
+export * from './utils/treeDescendants.js';
 // The package a served item belongs to (ADR-0150 D5), for the readers that
 // send it as `?package=` on a by-name read.
 export * from './utils/served-package.js';

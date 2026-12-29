@@ -25,7 +25,7 @@
  * are still called by the engine.
  */
 
-import { decisionEndsAgentChain } from '@objectstack/core';
+import { carryAdmittedSession, decisionEndsAgentChain, withoutAdmittedSession } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
 import { admitSuppliedValues, refuseLongOutputKeys, refuseUnaskedSupply } from './engine-resume-admission.js';
 import { refuseEarlyWaitEnd } from './timed-wait-admission.js';
@@ -473,7 +473,9 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
+    const segment = await withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
+    // The session that admitted the request behind this resume, never the one the run started with.
+    return carryAdmittedSession(signal, withoutAdmittedSession(segment));
 }
 
 /**
@@ -1672,9 +1674,13 @@ export async function failAncestors(
  * [#38988] The held entry keeps the log as it stood at the pause
  * (`heldStepLog`): the store copies the run it is handed, the map does not,
  * and other branches of a fan-out go on logging into `run.steps`.
+ *
+ * Nor does it keep the session that admitted the request the run came from
+ * (`admitted-session.ts`, `@objectstack/core`): a stored row cannot, and the
+ * request that resumes the run brings its own ({@link resolveDecisionSegmentContext}).
  */
 export function seatSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns'>, run: SuspendedRun): SuspendedRun {
-    const held = { ...run, steps: heldStepLog(run.steps) };
+    const held = { ...run, steps: heldStepLog(run.steps), context: withoutAdmittedSession(run.context) };
     this.suspendedRuns.set(held.runId, held);
     return held;
 }

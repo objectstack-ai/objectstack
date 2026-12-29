@@ -28,6 +28,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
   datasetBoundObjectNames,
   narrowObjectsToPackageClosure,
   runRuntimeAuthoringRules,
@@ -773,5 +774,51 @@ describe('a dataset outside the closure: its filter keys are judged against its 
     expect([...datasetBoundObjectNames('report', report({}), datasets)]).toEqual(['showcase_task']);
     expect(datasetBoundObjectNames('view', { chart: { dataset: 'showcase_task_metrics' } }, datasets).size).toBe(0);
     expect(datasetBoundObjectNames('dashboard', board({}), undefined).size).toBe(0);
+  });
+});
+
+/**
+ * [#46631] `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED` says what the gate does with
+ * the target of a field an `object_extension` adds. It mirrors the gate, so the
+ * real gate is asked here and the constant is held to its answer: whoever makes
+ * the gate judge these targets (#46695) turns these cases red, sets the
+ * constant, and Studio's object picker follows.
+ */
+describe('EXTENSION_FIELD_TARGET_CLOSURE_JUDGED mirrors what the gate does today (#46631)', () => {
+  const objects = [obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true })];
+  /** The real gate on one field added to `sys_user` by the written package, under its closure. */
+  const refusesTarget = (field: AnyRec) => {
+    const result = runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item: { extend: 'sys_user', fields: { added__c: { label: 'Added', ...field } } },
+      context: { objects },
+      packageScope: SCOPE,
+    });
+    // The reference rules did run: a `false` below is their answer, not their absence.
+    expect(result.rulesRun).toContain('validateReferenceIntegrity');
+    return result.errors.length > 0;
+  };
+
+  it('the object these fields point at is outside the closure', () => {
+    const inside = (narrowObjectsToPackageClosure(objects, SCOPE) as AnyRec[]).map((o) => o.name);
+    expect(inside).toEqual(['crm_account', 'sys_user']);
+  });
+
+  it.each([
+    ['a lookup', { type: 'lookup', reference: 'analytics_cube' }],
+    ['a master-detail', { type: 'master_detail', reference: 'analytics_cube' }],
+    ['a roll-up', { type: 'summary', summaryOperations: { object: 'analytics_cube', function: 'count' } }],
+  ])('%s to an object outside the closure is refused exactly when the constant says so', (_kind, field) => {
+    expect(refusesTarget(field)).toBe(EXTENSION_FIELD_TARGET_CLOSURE_JUDGED);
+  });
+
+  it('CONTROL: under the same closure a list view of that object is refused, so the closure is in force', () => {
+    const result = runRuntimeAuthoringRules({
+      type: 'view',
+      item: listViewOn('analytics_cube', ['name']),
+      context: { objects },
+      packageScope: SCOPE,
+    });
+    expect(result.errors.map((e) => e.rule)).toContain('list-view-object-outside-closure');
   });
 });

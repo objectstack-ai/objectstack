@@ -54,6 +54,7 @@
     "ui/DatasetDimension",
     "ui/DatasetDurationUnit",
     "ui/DatasetMeasure",
+    "ui/DatasetMeasureBalance",
     "ui/DatasetMeasureDuration",
     "ui/DatasetMeasurePolarity",
     "ui/DatasetMemberSynonyms",

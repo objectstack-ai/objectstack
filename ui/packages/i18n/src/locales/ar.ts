@@ -195,6 +195,7 @@ const ar = {
     serverFault: 'لم يكتمل الإجراء بسبب خطأ في الخادم. أعد المحاولة. إذا استمرت المشكلة، فاتصل بالمسؤول.',
     recordStillLoading: 'لا يزال هذا السجل قيد التحميل. أعد المحاولة بعد لحظات.',
     notRunInPreview: 'لا تُنفَّذ الإجراءات إلا في الصفحة الفعلية، وليس في هذه المعاينة.',
+    notRunInDesignMode: 'لا يُنفَّذ هذا الإجراء في وضع التصميم.',
     serviceUnavailable: 'يحتاج هذا الإجراء إلى خدمة غير متاحة في هذا النظام. تواصل مع المسؤول.',
     printInBrowser: 'الطباعة إلى ملف غير مُعدّة هنا، لذلك فُتحت هذه الصفحة: اطبعها من متصفحك.',
     selectExactlyOneRow: 'يُنفَّذ هذا الإجراء على سجل واحد — حدّد صفًا واحدًا فقط.',
@@ -1800,6 +1801,14 @@ const ar = {
     cancelAttachmentUpload: "إلغاء رفع {{name}}",
     removeFailedUpload: "إزالة",
     attachmentTooLarge: "يتجاوز هذا الملف الحد الأقصى للحجم.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "الإصدار {{version}}",
+    attachmentVersionOpen: "الإصدار {{version}} من {{name}}: عرض سجل الإصدارات",
+    uploadAttachmentVersion: "رفع إصدار جديد",
+    attachmentVersionHistory: "سجل الإصدارات",
+    attachmentVersionNow: "أصبح {{name}} الآن الإصدار {{version}}",
+    attachmentNewVersionOf: "إصدار جديد من {{name}}",
+    attachmentVersionChanged: "تم تحديث هذا المرفق للتو",
     discussion: "المناقشة",
     showDiscussion: "إظهار المناقشة ({{count}})",
     hideDiscussion: "إخفاء المناقشة",
@@ -2186,6 +2195,9 @@ const ar = {
     leaveConfirm: 'هل تريد المغادرة دون حفظ؟ ستفقد التغييرات غير المحفوظة.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "لم يُجمع: وحدات مختلفة",
+    notAddedCurrency: "لم يُجمع: عملات مختلفة",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3375,6 +3387,28 @@ const ar = {
       detailNone_many: 'بلا شركة: {{count}}. ستبقى كما هي.',
       detailNone_other: 'بلا شركة: {{count}}. ستبقى كما هي.',
       detailsStay: 'ما لا تحدده يبقى في شركته. يمكنك نقله لاحقًا.',
+      duplicates: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_zero: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_one: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_two: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_few: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_many: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicates_other: 'لا يمكن نقلها: {{count}}. لدى {{company}} سجل بالرقم أو الرمز نفسه.',
+      duplicatesUnread: 'تعذرت مقارنة الأرقام بأرقام {{company}}. لا يزال بإمكانك نقل السجلات.',
+      detailDuplicates: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_zero: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_one: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_two: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_few: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_many: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailDuplicates_other: 'لا يمكن نقلها معها: {{count}}. لدى {{company}} الرقم أو الرمز نفسه.',
+      detailUnchecked: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_zero: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_one: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_two: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_few: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_many: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
+      detailUnchecked_other: 'لم يتم التحقق منها مسبقًا: {{count}}. سيتم التحقق عند النقل.',
       refused: 'تعذر نقل السجلات: {{message}}',
       changed: 'تم النقل إلى {{company}}',
       submit: 'نقل',
@@ -4447,6 +4481,7 @@ const ar = {
     },
     saveFailed: 'لم يتم حفظ بعض التغييرات: {{reason}}',
     editorOpen: 'احفظ تغييرات لوحة القيادة أو التقرير أو تجاهلها قبل الدخول إلى وضع التصميم.',
+    nothingChangedHere: 'لا يمكن تغيير أي شيء هنا في وضع التصميم.',
     menu: {
       title: 'القائمة',
       addItem: 'إضافة عنصر قائمة',
@@ -4676,6 +4711,8 @@ const ar = {
       allApps: 'كل التطبيقات',
       empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'تخصيص الصفحة الرئيسية',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'ماذا تريد أن تفعل أولاً؟',
@@ -4942,6 +4979,7 @@ const ar = {
       productHome: "الصفحة الرئيسية لـ {{product}}",
       addApp: 'إضافة تطبيق',
       areasOf: 'مناطق {{app}}',
+      lastPage: 'آخر صفحة: «{{page}}»',
     },
     activityFeed: {
       title: "النشاط الأخير",
@@ -5253,6 +5291,13 @@ const ar = {
       noSingleDateDimension: "لا تحدد الفترة الزمنية لهذا التقرير أي بُعد، وتعلن مجموعة البيانات \"{{dataset}}\" عن {{total}} من أبعاد التاريخ ({{found}}) بينما يلزم بُعد واحد بالضبط. حدّد بُعد التاريخ في dateRange.dimension الخاص بالتقرير.",
       dimensionWithoutField: "لا تحدد مجموعة البيانات \"{{dataset}}\" حقلًا لبُعد التاريخ \"{{dimension}}\"، لذلك لا يمكن حصر التقرير في هذه الفترة.",
     },
+    userFilters: {
+      label: "عوامل تصفية التقرير",
+      covers: "يشمل كل ما هو أدناه. تُحتسب فقط السجلات التي يمكنك فتحها.",
+      coversChosen: "عند الاختيار، تُحتسب فقط السجلات التي تختارها، دون أي شيء أدناها.",
+      tooLarge: "يشمل اختيارك في \"{{label}}\" مع كل ما هو أدناه أكثر من {{limit}} سجل. اختر مستوى أدنى لعرض الأرقام.",
+      belowUnreadable: "تعذّرت قراءة ما هو أدنى من اختيارك في \"{{label}}\"، لذلك لا تُعرض الأرقام ({{reason}}).",
+    },
     aggregate: {
       count: "عدد",
       countDistinct: "عدد الفريد",
@@ -5325,6 +5370,14 @@ const ar = {
         targetLine: "خط الهدف",
         targetLabel: "الهدف",
         secondLayerTableOnly: "يرسم هذا المخطط التجميع الأول؛ أما الثاني ففي القيم المحسوبة.",
+      },
+      readerFilters: {
+        label: "عوامل تصفية القارئ",
+        add: "إضافة عامل تصفية",
+        remove: "إزالة عامل التصفية هذا",
+        hint: "ما يمكن للقارئ أن يصفّي هذا التقرير حسبه. لا تظهر هنا إلا التجميعات التي تشير إلى سجلات. إذا كان في السجلات حقل شجرة، فإن الاختيار يشمل كل ما هو أدناه. لا يُحفظ أي شيء يختاره.",
+        none: "لا يحتوي مصدر البيانات هذا على تجميع يشير إلى سجلات، لذا لا يوجد ما يمكن التصفية حسبه.",
+        cleared: "أُزيلت عوامل تصفية القارئ لأنها كانت تخص مصدر البيانات السابق.",
       },
       missing: {
         source: "اختر مصدر بيانات",

@@ -40,6 +40,7 @@
 
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { carryAdmittedSession } from '@objectstack/core';
 import { handUpPassedSteps } from './resume-judges.js';
 import { runOnBehalfOf, type SeededRunContext } from './runtime-identity.js';
 import type { SuspendedRun } from './engine.js';
@@ -82,12 +83,15 @@ function endingActOf(context: AutomationContext | undefined): EndingAct | undefi
 /**
  * Carry onto `signal`, the parent resume the engine built for a child that
  * ended, the delegation the child's ending segment ran as
- * (`endingContext`), and the steps passed under it (./resume-judges.ts).
+ * (`endingContext`), the session that admitted it (`admitted-session.ts`,
+ * `@objectstack/core`), and the steps passed under it (./resume-judges.ts).
  * Returns `signal`.
  */
 export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: AutomationContext | undefined): ResumeSignal {
     const act = endingActOf(endingContext);
     if (act) Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
+    // The parent goes on in the same request: the session that admitted it goes with it.
+    Object.assign(signal, carryAdmittedSession(endingContext, {}));
     handUpPassedSteps(signal, endingContext);
     return signal;
 }

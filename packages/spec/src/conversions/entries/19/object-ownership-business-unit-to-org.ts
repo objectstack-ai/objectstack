@@ -22,7 +22,7 @@ import { isPrivateObjectWithoutReadableOwner } from '../../../data/private-objec
  *    `controlled_by_parent`): rewritten. Who reads and writes its records does
  *    not change.
  *  - "yes" to the first (private, by declaration or because the model is left
- *    out or is not one of the four) or to the second (whatever its model: a body
+ *    out or is not a known one) or to the second (whatever its model: a body
  *    that declares its own owner field is left for a person to choose): left as
  *    stored, with a TODO. ⛔ Never rewritten to `'org'`: that is its author's
  *    choice. The value stays readable at rest for these objects alone
@@ -60,7 +60,7 @@ const objectOwnershipBusinessUnitToOrg: MetadataConversion = {
               + "field of its own, so what replaces the value is yours to choose. Left as stored; write "
               + "`ownership: 'user'` if that field is the owner of a record, or `ownership: 'org'` if nobody is."
             : "The value `ownership: 'business_unit'` is retired (ADR-0117 D1), and this object is "
-            + 'private, by its `sharingModel` or because it declares none of the four. A private object needs an owner '
+            + 'private, by its `sharingModel` or because it declares no known one. A private object needs an owner '
             + 'the platform can read, and its records have none, so who should read them is yours to say. Left as '
             + "stored; write `ownership: 'user'` to give each record a person as its owner, or `ownership: 'org'` "
             + 'with `sharingModel` `public_read`, `public_read_write` or `controlled_by_parent`.',

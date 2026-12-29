@@ -181,6 +181,7 @@ const ja = {
     serverFault: 'サーバーでエラーが発生したため、操作は完了しませんでした。もう一度お試しください。解決しない場合は、管理者にお問い合わせください。',
     recordStillLoading: 'このレコードはまだ読み込み中です。しばらくしてからもう一度お試しください。',
     notRunInPreview: '操作は実際のページでのみ実行され、このプレビューでは実行されません。',
+    notRunInDesignMode: 'デザインモードではこの操作は実行されません。',
     serviceUnavailable: 'この操作に必要なサービスは、このシステムでは有効になっていません。管理者にお問い合わせください。',
     printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
     selectExactlyOneRow: 'この操作は 1 件のレコードに対して実行されます。行を 1 つだけ選択してください。',
@@ -1733,6 +1734,14 @@ const ja = {
     cancelAttachmentUpload: "{{name}} のアップロードをキャンセル",
     removeFailedUpload: "削除",
     attachmentTooLarge: "このファイルはサイズの上限を超えています。",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "バージョン {{version}}",
+    attachmentVersionOpen: "{{name}} のバージョン {{version}}：バージョン履歴を表示",
+    uploadAttachmentVersion: "新しいバージョンをアップロード",
+    attachmentVersionHistory: "バージョン履歴",
+    attachmentVersionNow: "{{name}} はバージョン {{version}} になりました",
+    attachmentNewVersionOf: "{{name}} の新しいバージョン",
+    attachmentVersionChanged: "この添付ファイルはたった今更新されました",
     discussion: "ディスカッション",
     showDiscussion: "ディスカッションを表示 ({{count}})",
     hideDiscussion: "ディスカッションを非表示",
@@ -1970,6 +1979,9 @@ const ja = {
     leaveConfirm: '保存せずに移動しますか？保存していない変更は失われます。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "単位が異なるため合計していません",
+    notAddedCurrency: "通貨が異なるため合計していません",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -3081,6 +3093,16 @@ const ja = {
       detailNone_one: '{{count}} 件は会社に属しておらず、そのまま残ります。',
       detailNone_other: '{{count}} 件は会社に属しておらず、そのまま残ります。',
       detailsStay: 'チェックしない明細は元の会社に残ります。あとから移すこともできます。',
+      duplicates: '{{count}} 件は移せません。同じ番号またはコードのレコードが {{company}} にすでにあります。',
+      duplicates_one: '{{count}} 件は移せません。同じ番号またはコードのレコードが {{company}} にすでにあります。',
+      duplicates_other: '{{count}} 件は移せません。同じ番号またはコードのレコードが {{company}} にすでにあります。',
+      duplicatesUnread: '番号を {{company}} のものと照合できませんでした。このまま移動できます。',
+      detailDuplicates: '{{count}} 件は一緒に移せません。同じ番号またはコードが {{company}} にすでにあります。',
+      detailDuplicates_one: '{{count}} 件は一緒に移せません。同じ番号またはコードが {{company}} にすでにあります。',
+      detailDuplicates_other: '{{count}} 件は一緒に移せません。同じ番号またはコードが {{company}} にすでにあります。',
+      detailUnchecked: '{{count}} 件は事前に確認していません。移すときに確認します。',
+      detailUnchecked_one: '{{count}} 件は事前に確認していません。移すときに確認します。',
+      detailUnchecked_other: '{{count}} 件は事前に確認していません。移すときに確認します。',
       refused: 'レコードを移せませんでした: {{message}}',
       changed: '{{company}} に移しました。',
       submit: '移す',
@@ -4062,6 +4084,7 @@ const ja = {
     },
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
     editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
+    nothingChangedHere: 'デザインモードではここで変更を行うことはできません。',
     menu: {
       title: 'メニュー',
       addItem: 'メニュー項目を追加',
@@ -4291,6 +4314,8 @@ const ja = {
       allApps: 'すべてのアプリ',
       empty: '利用できるアプリはまだ設定されていません',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'ホームをカスタマイズ',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'まず何から始めますか？',
@@ -4525,6 +4550,7 @@ const ja = {
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
       areasOf: '{{app}} のエリア',
+      lastPage: '前回:「{{page}}」',
     },
     activityFeed: {
       title: "最近の活動",
@@ -4805,6 +4831,13 @@ const ja = {
       noSingleDateDimension: "このレポートの期間はディメンションを指定しておらず、データセット「{{dataset}}」は日付ディメンションを {{total}} 個宣言しています（{{found}}）。ちょうど 1 個である必要があります。レポートの dateRange.dimension で日付ディメンションを指定してください。",
       dimensionWithoutField: "データセット「{{dataset}}」の日付ディメンション「{{dimension}}」にはフィールドが指定されていないため、レポートをこの期間で絞り込めません。",
     },
+    userFilters: {
+      label: "レポートのフィルター",
+      covers: "その下にあるものもすべて含みます。開くことができるレコードだけを集計します。",
+      coversChosen: "選択すると、選択したレコードだけを集計し、その下にあるものは含みません。",
+      tooLarge: "「{{label}}」の選択は、その下にあるものを含めると {{limit}} 件を超えます。数値を表示するには、さらに下の階層を選んでください。",
+      belowUnreadable: "「{{label}}」で選択した項目の下位を読み取れなかったため、数値を表示していません（{{reason}}）。",
+    },
     aggregate: {
       count: "件数",
       countDistinct: "ユニーク件数",
@@ -4877,6 +4910,14 @@ const ja = {
         targetLine: "目標線",
         targetLabel: "目標",
         secondLayerTableOnly: "このグラフは最初のグループ化のみを描画します。2 つ目は計算値にあります。",
+      },
+      readerFilters: {
+        label: "閲覧者フィルター",
+        add: "フィルターを追加",
+        remove: "このフィルターを削除",
+        hint: "閲覧者がレポートを見るときに絞り込める項目です。レコードを参照するグループ化項目だけが表示されます。レコードにツリー項目がある場合、選択するとその下にあるものもすべて含まれます。選択した内容は保存されません。",
+        none: "このデータソースにはレコードを参照するグループ化項目がないため、絞り込めるものがありません。",
+        cleared: "閲覧者フィルターは以前のデータソースのものだったため、削除されました。",
       },
       missing: {
         source: "データソースを選択してください",
