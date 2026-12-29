@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 40 — spawns the real producer once per single-cause fixture: three production boots of the built CLI (a `sys_*` rule and a `default: true` rule over a declared sqlite datasource, and the same config with no mapping), each fixture differing only in that rule; 26.5 s, one local run on a shared container, x 1.25, no CI reading yet
+// test-budget: 80 — spawns the real producer once per single-cause fixture: five production boots of the built CLI (a `sys_*` rule, a `default: true` rule with another database named, with none and with its own, and the same config with no mapping), each fixture differing only in the rule or the URL, the one with no URL also without a host plugin; 60.7 s, one local run on a shared container, x 1.25, rounded up, no CI reading yet
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
@@ -94,11 +94,11 @@ let noUrlDir: string;
 let ownUrlDir: string;
 let controlDir: string;
 
-function writeFixture(dir: string, mapping: string): void {
+function writeFixture(dir: string, mapping: string, plugins = ` plugins: [${HOST_PLUGIN}]`): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'fx-23649', private: true, type: 'module' }));
   const source = defineStackSourceFromLiteral(
-    `{ manifest: ${MANIFEST}, objects: [${OBJECT}], datasources: [${PRIMARY}],${mapping} plugins: [${HOST_PLUGIN}] }`,
+    `{ manifest: ${MANIFEST}, objects: [${OBJECT}], datasources: [${PRIMARY}],${mapping}${plugins} }`,
   );
   writeFileSync(join(dir, 'objectstack.config.ts'), source);
   linkSpec(dir);
@@ -188,7 +188,8 @@ beforeAll(() => {
   defaultRuleDir = join(root, 'default-rule');
   writeFixture(defaultRuleDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
   noUrlDir = join(root, 'no-url');
-  writeFixture(noUrlDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
+  // No host plugin: a production host config with no URL is refused as having no storage.
+  writeFixture(noUrlDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`, '');
   ownUrlDir = join(root, 'own-url');
   writeFixture(ownUrlDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
   controlDir = join(root, 'control');

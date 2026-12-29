@@ -351,8 +351,10 @@ describe('os migrate commands that rewrite through the engine, on a sealed objec
 
   it('a row a validation rule refuses stays, exit 1, its amendment stored; a second run is refused the same way and stores no second one', () => {
     for (const run of [runs.ruled, runs.ruledAgain]) {
-      expect(sealedOf(run), run.stdout + run.stderr).toMatchObject({
-        refused: [{ object: 'rw_rule', recordId: 'r1', error: expect.stringContaining('Three is not a quantity here.') }],
+      expect(doc(run).report, run.stdout + run.stderr).toMatchObject({
+        writtenRows: 0,
+        failures: [{ object: 'rw_rule', recordId: 'r1', error: expect.stringContaining('Three is not a quantity here.') }],
+        sealed: { amended: 0 },
       });
       expect(run.code).toBe(1);
     }
