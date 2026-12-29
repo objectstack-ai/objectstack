@@ -306,7 +306,8 @@ export const PortalCatalogue = definePermissionSet({
   the fields hidden from the approver stay as they are. The step lets nobody
   export the record: a person who holds the export right exports what they read.
   An administrator who may decide any request reads this way every record a
-  request is pending on in their organization, until that request ends.
+  request is pending on in their organization, also where the step waits on
+  others, until that request ends.
 - Beside reading, a waiting step opens the decision on the request and nothing
   else. A comment, a reaction or an attachment of theirs on the record, an action
   or a flow run on it, a row, a task or a note that names it, a copy of it and a
