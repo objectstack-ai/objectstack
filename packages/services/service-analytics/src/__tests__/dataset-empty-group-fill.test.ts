@@ -151,9 +151,8 @@ describe('empty-group fill — strictly by aggregate kind (#4708)', () => {
           { lead_source: 'cold_call', all_count: 1 },
         ], fields: [] };
       }
-      // every won_* sub-query: cold_call won nothing, so no group for it
-      const m = q.measures[0];
-      return { rows: [{ lead_source: 'content', [m]: 7 }], fields: [] };
+      // the won_* sub-query: cold_call won nothing, so no group for it
+      return { rows: [{ lead_source: 'content', ...Object.fromEntries(q.measures.map((m) => [m, 7])) }], fields: [] };
     });
     const res = await new DatasetExecutor(svc).execute(compileDataset(amounts), {
       dimensions: ['lead_source'],

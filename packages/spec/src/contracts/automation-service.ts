@@ -14,7 +14,7 @@
  */
 
 import type { FlowParsed } from '../automation/flow.zod';
-import type { ExecutionLog, ExecutionStatus, FlowRunSummary } from '../automation/execution.zod';
+import type { ExecutionLog, ExecutionStatus, FlowRefusedWrites, FlowRunSummary } from '../automation/execution.zod';
 import type { ActionDescriptor } from '../automation/node-executor.zod';
 import type { ConnectorDescriptor, ConnectorState } from '../integration/connector-descriptor';
 import type { ConversionNotice, ConversionTodoNotice } from '../conversions/types';
@@ -976,8 +976,8 @@ export interface AutomationResult {
      *
      * ⛔ Not a failure, and it moves nothing else: `success`, `status` and
      * `summary` read exactly as they would without it. Set on a TERMINAL
-     * success only (the run's own write steps, before and after any pause
-     * it resumed from), and only when at least one step dropped a field —
+     * success only, a run that ended `'refused'` included (the run's own
+     * write steps, before and after any pause it resumed from), and only when at least one step dropped a field —
      * absent, never `[]`, otherwise.
      *
      * Delegated writes roll up onto this answer too: a `subflow` child's run
@@ -991,6 +991,36 @@ export interface AutomationResult {
      * run's drops, like its totals, reach the parent nowhere.
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * The records this run's steps were given and the platform REFUSED to
+     * store, where the run went on: one entry per object, in first-seen order,
+     * with the counts and the first refusal's reason.
+     *
+     * A `create_record` step with a list takes a refused record as a result,
+     * not as a failure, so a run can succeed with none of its records stored.
+     * The step's output variable says so to the flow; this says so to whoever
+     * started the run. A caller that shows the answer to a person says it.
+     *
+     * ⛔ Not a failure, and it moves nothing else: `success`, `status`,
+     * `summary` and `output` read exactly as they would without it. Set on a
+     * TERMINAL success only, a run that ended `'refused'` included, and only
+     * when at least one record was refused: absent, never `[]`, otherwise. A
+     * failed run carries its reason as {@link innerRefusal} and never this.
+     *
+     * It covers the whole run, the steps before a pause included. So whoever
+     * resumes the run (an approver, the user of the next screen) can read why
+     * a record in the part before the pause was refused.
+     *
+     * A `subflow` child's run and each `map` item's run roll up here, as they
+     * do under {@link droppedFields}.
+     *
+     * ⛔ An absent member is not proof that no write was refused. Where a
+     * refusal FAILS its step (a single `create_record`, an `update_record`, a
+     * `delete_record`) and the flow handles that failure, by a `fault` edge, a
+     * `try_catch` or `continue_on_error`, it is counted in `summary.failed`
+     * and not here. And a child run that failed hands none up.
+     */
+    refusedWrites?: FlowRefusedWrites[];
     /**
      * What a {@link IAutomationService.resume} sent and the run did not take,
      * by name and never by value: the keys of {@link ResumeSignal.variables}

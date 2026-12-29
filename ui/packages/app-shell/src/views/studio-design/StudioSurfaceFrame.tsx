@@ -32,6 +32,7 @@ import { CommandPaletteProvider } from '../../context/CommandPaletteProvider.js'
 import { DraftChangesPanel } from '../../preview/DraftChangesPanel.js';
 import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { StudioMissingPackageStrip, StudioMobileStrip, StudioTopLeft } from './StudioTopLeft.js';
+import { StudioSyncedPackageNotice } from './StudioSyncedPackageNotice.js';
 import { StudioTitleRowFallback } from './StudioTitleRowFallback.js';
 import type { useStudioPackageApps, useStudioPackageFacts, useStudioSurfaceScope } from './studioSurfaceScope.js';
 import type { useStudioSurfaceSave } from './studioSurfaceSave.js';
@@ -169,6 +170,10 @@ export function StudioSurfaceFrame({
               navigate={shellNavigate}
               onDismiss={() => setRetiredOn(null)}
             />
+          )}
+
+          {packageId !== null && pkgEntry?.id === packageId && pkgEntry.syncedTypes && (
+            <StudioSyncedPackageNotice syncedTypes={pkgEntry.syncedTypes} locale={locale} />
           )}
 
           {isMobile && (

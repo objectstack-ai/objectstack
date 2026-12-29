@@ -57,6 +57,7 @@
  * every one.
  */
 
+import { postgresStoredJsonbSql } from '@objectstack/core';
 import { expandEmptyOperator, type EmptyOperatorExpansion, type ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { StrategyContext } from '@objectstack/spec/contracts';
 import type { DatasetScopedStrategyContext } from './strategies/types.js';
@@ -88,7 +89,8 @@ export function declaredValueShapeResolver(
  *   failing the statement; `json_type` keeps a non-array JSON value (for which
  *   `json_array_length` answers 0) from counting as an empty list.
  * - Postgres: the column is `json`, which has no equality operator, so it is
- *   compared as `jsonb`, whose equality is structural.
+ *   compared as `jsonb`, whose equality is structural, by the cast that a stored
+ *   NUL character does not fail (`postgresStoredJsonbSql`).
  * - MySQL: the column is `JSON`; `JSON_LENGTH` answers 0 for an empty object
  *   too, so the type is asked beside it.
  */
@@ -100,7 +102,7 @@ function emptyJsonListSql(dialect: AnalyticsSqlDialect, column: string): string 
         `AND json_array_length(${column}) = 0 ELSE 0 END)`
       );
     case 'postgres':
-      return `(CAST(${column} AS jsonb) = CAST('[]' AS jsonb))`;
+      return `(${postgresStoredJsonbSql(column)} = CAST('[]' AS jsonb))`;
     case 'mysql':
       return `(JSON_TYPE(${column}) = 'ARRAY' AND JSON_LENGTH(${column}) = 0)`;
     default:

@@ -47,6 +47,7 @@
  * so a `doc` filter never reaches the engine's membership construct there.
  */
 
+import { postgresStoredJsonbSql } from '@objectstack/core';
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
@@ -286,7 +287,7 @@ describe('[#20987] the read scope compiles the membership construct per dialect'
 
   it('postgres: jsonb containment of the array-wrapped candidate, no LIKE over the json column', () => {
     const { sql, params } = compileScopedFilterToSql({ tags: { $contains: 'u1' } }, 't', opts('postgres'));
-    expect(sql).toContain('"t"."tags"::jsonb @> ?::jsonb');
+    expect(sql).toContain(`${postgresStoredJsonbSql('"t"."tags"')} @> ?::jsonb`);
     expect(sql).not.toMatch(/LIKE/);
     expect(params).toEqual(['["u1"]']);
   });
@@ -313,7 +314,7 @@ describe('[#20987] the read scope compiles the membership construct per dialect'
   it('$notContains keeps the NULL rule around the negated membership test', () => {
     const { sql } = compileScopedFilterToSql({ doc: { $notContains: 'u1' } }, 't', opts('postgres'));
     expect(sql).toContain('"t"."doc" IS NULL OR');
-    expect(sql).toContain('NOT ("t"."doc"::jsonb @> ?::jsonb)');
+    expect(sql).toContain(`NOT (${postgresStoredJsonbSql('"t"."doc"')} @> ?::jsonb)`);
   });
 
   it('CONTROL: a scalar text column keeps the text-match construct on every dialect', () => {
@@ -350,7 +351,7 @@ describe('[#20987] the native where compiles the membership construct per dialec
 
   it('postgres: jsonb containment, with the strategy\'s own placeholders', async () => {
     const { sql, params } = await new NativeSQLStrategy().generateSql(query({ tags: { $contains: 'u1' } }), ctxFor('postgres'));
-    expect(sql).toMatch(/tags"?::jsonb @> \$\d+::jsonb/);
+    expect(sql).toMatch(/tags"? AS text\).*\)::jsonb @> \$\d+::jsonb/);
     expect(sql).not.toMatch(/LIKE/);
     expect(params).toContain('["u1"]');
   });

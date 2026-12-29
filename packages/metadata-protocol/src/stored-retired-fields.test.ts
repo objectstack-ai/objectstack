@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { mayNameRetiredField, retiredFieldPlaces, type ServedObjectsReader } from './stored-retired-fields.js';
+import { formatRetiredFieldReferences, mayNameRetiredField, retiredFieldPlaces, storedRetiredFieldReferences, type ServedObjectsReader } from './stored-retired-fields.js';
 
 const F = 'owning_business_unit_id';
 
@@ -167,6 +167,20 @@ describe('flows', () => {
     const body = flow(start({ condition: `record.${F} != null` }));
     expect(places('flow', body)).toEqual(['nodes[0].config.condition null unread']);
     expect(places('flow', body, reader(['task']))).toEqual(['nodes[0].config.condition null unread']);
+  });
+});
+
+describe('the report of a place whose object could not be worked out', () => {
+  const row = { id: 'r1', organizationId: null, packageId: null, state: 'active' as const };
+  it.each([
+    ['a row rule whose chain of references cannot be followed', 'permission', { rowLevelSecurity: [rule('task', `title.${F} == 1`)] }, 'rowLevelSecurity[0].using'],
+    ['a flow that names no object', 'flow', { name: 'f', nodes: [{ id: 'start', type: 'start', config: { condition: `record.${F} != null` } }], edges: [] }, 'nodes[0].config.condition'],
+  ])('words %s the same way, and blames no flow for it', (_case, type, body, path) => {
+    const references = storedRetiredFieldReferences({ ...row, type, name: 'doc' }, body, reader());
+    expect(references.map((r) => [r.path, r.object, r.status])).toEqual([[path, null, 'unread']]);
+    const line = formatRetiredFieldReferences(references, () => '[env-wide]').find((l) => l.includes(path));
+    expect(line).toContain(`\`${F}\` on a record whose object could not be worked out`);
+    expect(line?.replace(`${type}/doc`, '')).not.toContain('flow');
   });
 });
 
