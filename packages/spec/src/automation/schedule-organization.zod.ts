@@ -48,7 +48,7 @@ import { z } from 'zod';
  *
  * | deployment | is this key required? | where a bound run's writes get their organization |
  * |:--|:--|:--|
- * | package-authored scheduled work switched OFF (the global default) | ⛔ nothing arms, so nothing is required — the flow is listed as *disabled by deployment policy*, never as a binding failure | — |
+ * | package-authored scheduled work switched OFF by the deployment | ⛔ nothing arms, so nothing is required — the flow is listed as *disabled by deployment policy*, never as a binding failure | — |
  * | switched ON, posture `single` | **no** | the run carries none; every tenant-scoped insert beneath it resolves the install's one organization through the #8844 guard |
  * | switched ON, posture `group` | **no — optional** | declared ⇒ the declaration, bounding SELECTION and identity alike; undeclared ⇒ **the swept record's own organization** |
  * | switched ON, posture `isolated` | **yes** — declare or the flow is not armed | the declaration |

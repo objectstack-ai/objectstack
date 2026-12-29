@@ -997,7 +997,7 @@
       "title": "Job metadata schedules through every ScheduleSchema variant, executes with retry/timeout enforced, records sys_job/sys_job_run truth, and refuses the closed doors (id key, runtime create, missing handler)",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "fixtures": {
@@ -1005,7 +1005,7 @@
         "requires": [
           "the shipped cron fixture: showcase_health_sweep (schedule cron '0 1 * * *' UTC, handler 'sweepProjectHealth' registered in defineStack({ functions }), retryPolicy { maxRetries: 2, backoffMs: 5000, backoffMultiplier: 2 }, timeoutMs 300000 — examples/app-showcase/src/automation/jobs/index.ts; the handler-missing regression here was #4774/#4888)",
           "scratch jobs for the interval / once / cron / failing / timing-out probes (near-term schedules so the run observes real executions), authored in a WRITABLE copy of the app: QA run #24575's recipe copies examples/app-showcase, replaces the copy's node_modules with an ABSOLUTE symlink to the tree's examples/app-showcase/node_modules (a plain `cp -a` carries pnpm's RELATIVE links, ../../../../packages/…, which break under /tmp), deletes the copy's dist/ so the boot recompiles with the scratch jobs, and boots the copy. The shipped cron fixture fires only at 01:00 UTC, so the cron variant rests on a scratch near-term cron with a timezone: pin the hour in a non-UTC zone (e.g. 'M H * * *' with timezone 'Asia/Shanghai', H that zone's current hour), since an every-minute cron fires the same in every zone and cannot prove the timezone",
-          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 exported on every boot of this item: by default a stock boot leaves package-authored scheduled work OFF by deployment policy — the boot banner says so ('… package-authored scheduled work is off on this deployment (OS_AUTOMATION_SCHEDULED_WORK_ENABLED is unset or not truthy), so no time trigger arms and no packaged `defineJob` is scheduled'), and at info level AppPlugin logs '[AppPlugin] declarative jobs NOT scheduled — …' (packages/runtime/src/app-artifact-handlers.ts, the reason text in packages/types/src/env.ts#SCHEDULED_WORK_DISABLED_REASON) — so without the switch neither showcase_health_sweep nor any scratch job is scheduled (sys_job holds no showcase_health_sweep row) and every firing clause is unprovable"
+          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (or 1) on every boot of this item: package-authored scheduled work runs by default. A boot that switched it off says so in its banner ('disabled by deployment policy …'), and at info level AppPlugin logs '[AppPlugin] declarative jobs NOT scheduled — …' (packages/runtime/src/app-artifact-handlers.ts, the reason text in packages/types/src/env.ts#SCHEDULED_WORK_DISABLED_REASON) — and there neither showcase_health_sweep nor any scratch job is scheduled (sys_job holds no showcase_health_sweep row) and every firing clause is unprovable"
         ]
       },
       "variants": [
@@ -1122,7 +1122,13 @@
           "change": "fixture- and step-text correction, no clause change. fixtures.requires[1]: the writable copy's node_modules is an absolute symlink (cp -a keeps pnpm's relative links, which break under /tmp), and the cron variant pins its hour in a non-UTC zone. steps[4]: the sleeping probe is a compiled handler, since the body sandbox has no setTimeout (detect-free-identifiers.ts NODE_ONLY_GLOBALS). acceptance[3].verify: a body overrun may record 'failed' (sandbox CPU budget), so the clause is scored on the handler probe. Read from source at base 87330e89. Source records: QA records #33048 (comment 6846028996) and #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
         },
-        { "revision": 8, "date": "2026-12-22", "change": "ADR-0153 D11: a pull job may be created at runtime and is scheduled as it is saved; a job that runs code is refused 400 VALIDATION_ERROR, no longer 403 NOT_CREATABLE. steps[7], the closed-doors acceptance clause and negative[1] say so", "ref": "#32063" }
+        { "revision": 8, "date": "2026-12-22", "change": "ADR-0153 D11: a pull job may be created at runtime and is scheduled as it is saved; a job that runs code is refused 400 VALIDATION_ERROR, no longer 403 NOT_CREATABLE. steps[7], the closed-doors acceptance clause and negative[1] say so", "ref": "#32063" },
+        {
+          "revision": 9,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): fixtures.requires[2] no longer asks for the switch, it asks that nothing switched it off. No clause changed, not re-run",
+          "ref": "#46522"
+        }
       ]
     },
     {
@@ -2894,7 +2900,7 @@
       "title": "Two packages may each declare a job of one name: the first holder keeps the bare job key, the second is armed under PACKAGE_ID:NAME, and both keys survive a restart unchanged",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (the seeded admin)"],
@@ -2902,7 +2908,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each declares a scheduled job qa_nightly (job has no one-holder rule, and the two namespaces differ) with a sandboxed `body` ({ language: 'js', source, capabilities }), never a `handler`: `os package install` refuses an enabled job with no `body` 422 VALIDATION_ERROR ('… has no `body`, so this install door cannot run it…', packages/cloud-connection/src/marketplace-install-local-plugin.ts#describeUnrunnable), because a handler names a defineStack({ functions }) entry that travels in the artifact's runtime module, never in the package JSON this door installs. The boot runs on a file DB so the arming survives a restart",
-          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 exported on every boot of this item: unset (the default), no packaged job is scheduled, so sys_job holds neither key and both clauses are unprovable (integration-system.job-scheduled-run fixtures.requires[2] names the boot line that says so)"
+          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (or 1) on every boot of this item: switched off, no packaged job is scheduled, so sys_job holds neither key and both clauses are unprovable (integration-system.job-scheduled-run fixtures.requires[2] names the boot line that says so)"
         ]
       },
       "steps": [
@@ -2954,6 +2960,12 @@
           "date": "2026-11-15",
           "change": "step-text correction, no clause change. steps[1]: the restart's info line depends on load order (app-artifact-handlers.ts, the branches after jobKeyFor): qa_a binding first prints the 'is also declared' line again, and the 'keeps its package-scoped identity' line prints only with no in-process holder of the bare name. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): fixtures.requires[1] no longer asks for the switch, it asks that nothing switched it off. No clause changed, not re-run",
+          "ref": "#46522"
         }
       ]
     },

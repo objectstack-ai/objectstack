@@ -150,7 +150,7 @@ describe('AutomationEngine — a per-kernel scheduled-work policy (#19834)', () 
     });
 
     it('a resolver is called at each bind, not once at construction', () => {
-        withDeployment(undefined);
+        withDeployment('false');
         let current: ScheduledWorkPolicy = OFF;
         let calls = 0;
         const engine = new AutomationEngine(silentLogger(), undefined, {
@@ -172,13 +172,15 @@ describe('AutomationEngine — a per-kernel scheduled-work policy (#19834)', () 
     });
 
     it('ZERO-ARGUMENT PATH UNCHANGED: no option ⇒ the deployment environment decides', () => {
-        withDeployment(undefined);
-        expect(bindOne().started, 'unset switch must still refuse').toEqual([]);
+        withDeployment('false');
+        expect(bindOne().started, 'switch off must still refuse').toEqual([]);
         expect(bindOne({}).started, 'an options bag without the key must still refuse').toEqual([]);
         expect(bindOne({ scheduledWorkPolicy: undefined }).started).toEqual([]);
 
-        withDeployment('true');
-        expect(bindOne().started, 'switch on must still arm').toEqual(['digest']);
+        for (const on of [undefined, 'true']) {
+            withDeployment(on);
+            expect(bindOne().started, `${on ?? 'unset'} must arm`).toEqual(['digest']);
+        }
         expect(bindOne({ maxLogSize: 10 }).started).toEqual(['digest']);
     });
 });
@@ -356,7 +358,7 @@ describe("AutomationEngine — a host-injected OFF reports the host's reason (#2
     });
 
     it('CONTROL: an unset variable with no host policy keeps the deployment sentence on every surface', () => {
-        withDeployment(undefined);
+        withDeployment('false');
         const { audit, row, bindLog } = reasonsOf(bindOneLogged());
         expect(audit.map((a) => a.reason)).toEqual([SCHEDULED_WORK_DISABLED_REASON]);
         expect(row?.reason).toBe(SCHEDULED_WORK_DISABLED_REASON);

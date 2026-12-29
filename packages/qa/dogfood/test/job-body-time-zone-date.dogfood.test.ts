@@ -88,7 +88,7 @@ describe('objectstack verify: a job body computes a calendar date in a named IAN
 
   beforeAll(async () => {
     // [#17396] Package-authored jobs are scheduled only where the deployment
-    // runs package scheduled work, OFF by default.
+    // runs package scheduled work, which this harness leaves off.
     priorSwitch = process.env[SCHEDULED_WORK_ENV];
     process.env[SCHEDULED_WORK_ENV] = 'true';
     stack = await bootStack(tzjStack);

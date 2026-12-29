@@ -192,9 +192,8 @@ function bootStart(cwd: string, home: string, extra: string[] = []): Promise<Liv
   return new Promise((resolveBoot, rejectBoot) => {
     const child = spawn(process.execPath, [CLI, 'start', '-p', KERNEL_ASSIGNED_PORT, '--home', home, '--auth-secret', E2E_SECRET_KEY, '--no-ui', ...extra], {
       cwd,
-      // `childEnv`, never a bare `...process.env` — see its header. Package
-      // scheduled work is OFF by default in every posture (#17396); this
-      // runtime is one that runs it.
+      // `childEnv`, never a bare `...process.env` — see its header. This
+      // runtime switched package scheduled work on by name.
       env: childEnv({
         NO_COLOR: '1',
         OS_CLOUD_URL: 'off',

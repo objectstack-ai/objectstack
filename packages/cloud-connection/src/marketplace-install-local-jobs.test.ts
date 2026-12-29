@@ -194,8 +194,7 @@ let dir: string;
 let priorSwitch: string | undefined;
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mil-jobs-'));
-    // [#17396] Package-authored scheduled work is OFF by default in every
-    // posture; this runtime is one that runs it.
+    // This runtime is one that switched package-authored scheduled work on by name.
     priorSwitch = process.env[SCHEDULED_WORK_ENV];
     process.env[SCHEDULED_WORK_ENV] = 'true';
 });
@@ -658,7 +657,7 @@ describe('[ADR-0153 D8] under a walled posture install-local refuses a pull job 
         for (const switchedOn of [true, false]) {
             it(`${posture}, scheduled work ${switchedOn ? 'on' : 'off'}: 422 VALIDATION_ERROR naming the job — and nothing of the package lands`, async () => {
                 process.env.OS_TENANCY_POSTURE = posture;
-                if (!switchedOn) delete process.env[SCHEDULED_WORK_ENV];
+                if (!switchedOn) process.env[SCHEDULED_WORK_ENV] = 'false';
                 const { install, jobs, register } = await bootPlugin();
 
                 const res = await install(withMapping([BODY_JOB, SCOPED, PULL_JOB]));

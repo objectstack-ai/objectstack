@@ -109,7 +109,7 @@ describe('AppPlugin — declarative background jobs (#4567)', () => {
     // this file could weaken.
     describe('the deployment switch is OFF (#17396)', () => {
         const OFF = { ...process.env };
-        beforeEach(() => { delete process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED; });
+        beforeEach(() => { process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED = 'false'; });
         afterEach(() => {
             if (OFF.OS_AUTOMATION_SCHEDULED_WORK_ENABLED === undefined) {
                 delete process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED;

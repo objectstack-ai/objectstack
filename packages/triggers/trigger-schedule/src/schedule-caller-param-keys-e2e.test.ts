@@ -112,7 +112,7 @@ async function fireOnce(flowName: string, fields: Field[]) {
   return { engine, context, result };
 }
 
-// [#17396] The switch is OFF by default in every posture; nothing binds without it.
+// [#17396] Nothing binds on a deployment that switched scheduled work off.
 withScheduledWorkOn('single');
 
 describe('[#19900] a scheduled run\'s platform seeds never answer a screen field', () => {

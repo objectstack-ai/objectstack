@@ -569,7 +569,7 @@ describe('ScheduleTrigger — the deployment switch is OFF (#17396)', () => {
         trigger.start(binding(), async () => {});
         expect(job.jobs.size, 'control: it really did arm while the switch was on').toBe(1);
 
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
         expect(job.jobs.size, 'the prior job must be gone, not left ticking').toBe(0);
     });
@@ -615,7 +615,7 @@ describe('ScheduleTrigger — the deployment switch is OFF (#17396)', () => {
         await flush();
         expect(trigger.isArmed('nightly_health_sweep'), 'the job service failed it').toBe(false);
 
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
         expect(cancelled).toHaveLength(2);
     });

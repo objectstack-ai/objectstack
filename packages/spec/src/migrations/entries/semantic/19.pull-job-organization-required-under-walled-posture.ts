@@ -16,8 +16,9 @@ export const entry: SemanticMigration = {
   reason:
     'A scheduled pull has no session to inherit an organization from. Under group such a job was armed with none and '
     + 'every run of it failed when it opened its run record, before anything was read; under isolated it was skipped with an error '
-    + 'line. With packaged scheduled work switched on (OS_AUTOMATION_SCHEDULED_WORK_ENABLED) the boot is now refused, '
-    + 'naming the jobs, and the package install door refuses such a package 422 VALIDATION_ERROR whether or not it is '
+    + 'line. With packaged scheduled work switched on by name (OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true, or a host policy) the boot is '
+    + 'now refused, naming the jobs; where it runs only by default the server starts, the job alone is not scheduled, and one error '
+    + 'line names it; and the package install door refuses such a package 422 VALIDATION_ERROR whether or not it is '
     + 'switched on. A package an earlier release installed still loads after a restart: its job is not scheduled, with '
     + 'one error line. body and handler jobs keep their rule, and a single deployment owes no declaration. There is no '
     + 'mechanical rewrite: which organization a sync writes into is the deployment\'s own fact.',

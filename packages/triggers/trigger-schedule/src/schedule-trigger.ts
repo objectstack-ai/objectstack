@@ -388,6 +388,36 @@ export interface ScheduledWorkTriggerOptions {
      * `requiresActingOrganization === enabled && runOwnership === 'declared'`.
      */
     scheduledWorkPolicy?: ScheduledWorkPolicySource;
+    /**
+     * What a bind waits for before its job starts ticking: the boot's own seed
+     * (`bootSeedSettled` in `@objectstack/core`, which both plugins hand in).
+     * Read at each bind; `undefined` means nothing is loading. The flow counts
+     * as bound meanwhile. Absent, nothing is waited for.
+     */
+    bootSeedSettled?: () => Promise<void> | undefined;
+}
+
+/**
+ * Put a bound flow's job on the job service: at once, or, while the boot's seed
+ * is still writing, once it has settled, so no tick runs on half-loaded data.
+ * Answers whether it was scheduled: `false` when the flow was unbound or bound
+ * again during the wait (`current`), and what replaced it owns the job.
+ */
+export async function armJob(
+    logger: TriggerLogger,
+    tag: 'schedule' | 'time-relative',
+    flowName: string,
+    seeded: Promise<void> | undefined,
+    current: () => boolean,
+    schedule: () => Promise<void> | void,
+): Promise<boolean> {
+    if (seeded) {
+        logger.info(`[${tag}] flow '${flowName}' waits for the boot's seed data; it starts ticking once that has finished loading`);
+        await seeded;
+        if (!current()) return false;
+    }
+    await schedule();
+    return true;
 }
 
 /**
@@ -399,7 +429,7 @@ export interface ScheduledWorkTriggerOptions {
  *
  * The two refusals answer to different people. An undeclared acting
  * organization is an AUTHORING defect with an authoring remedy — write the key.
- * A deployment that has not switched scheduled work on has no defect at all:
+ * A deployment that switched scheduled work off has no defect at all:
  * it is running the configuration it asked for, and the flow it ships is
  * perfectly well-formed. Reporting the second as "binding failed" sends an
  * operator to look for a broken flow, and sends an author to look for a key
@@ -420,11 +450,11 @@ export interface ScheduledWorkTriggerOptions {
  *
  * The repo's degradation-log-level rule asks whether the system still looks
  * normal from the outside while something it claims is in place has not
- * landed. Nothing here is claimed: the deployment declared this state, the
- * global default IS this state, and every structured surface reports it. It is
- * the rule's own functional class — "a trigger is not armed" — and it is
- * DELIBERATE, so it sits one step below even that: escalating the default
- * configuration of every deployment to `warn` is how a `warn` stops being read.
+ * landed. Nothing here is claimed: the deployment declared this state, and
+ * every structured surface reports it. It is the rule's own functional class —
+ * "a trigger is not armed" — and it is DELIBERATE, so it sits one step below
+ * even that. A switch holding a value nobody recognizes is not deliberate; the
+ * engine's bootstrap audit says it at `warn`, as it does every unbound flow.
  *
  * ## Why it still throws
  *
@@ -712,6 +742,8 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly logger: TriggerLogger;
     /** flowName → job name registered for it, so stop() can cancel it. */
     private readonly bound = new Map<string, string>();
+    /** flowName → its latest bind, so one that waited for the seed knows whether it still stands. */
+    private readonly turns = new Map<string, object>();
     /**
      * flowName → the job service {@link release} already disarmed its job on,
      * so a refusal repeated on every metadata reload asks it once. Dropped when
@@ -766,6 +798,7 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly armingRead = new Set<string>();
     /** [#19834] Per-kernel policy; absent ⇒ the deployment resolver. */
     private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
+    private readonly bootSeedSettled: () => Promise<void> | undefined;
 
     constructor(
         getJobService: () => JobServiceSurface | null,
@@ -779,6 +812,7 @@ export class ScheduleTrigger implements FlowTrigger {
         this.getLedger = getLedger;
         this.now = now;
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
+        this.bootSeedSettled = options.bootSeedSettled ?? (() => undefined);
     }
 
     start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
@@ -967,10 +1001,17 @@ export class ScheduleTrigger implements FlowTrigger {
 
         this.bound.set(binding.flowName, jobName);
         this.released.delete(binding.flowName);
+        const turn = {};
+        this.turns.set(binding.flowName, turn);
         // FlowTrigger.start is sync; the job service's schedule() is async.
         // Fire-and-forget with error logging.
-        void Promise.resolve(jobService.schedule(jobName, schedule, handler))
-            .then(() => {
+        void armJob(
+            this.logger, 'schedule', binding.flowName, this.bootSeedSettled(),
+            () => this.turns.get(binding.flowName) === turn,
+            () => jobService.schedule(jobName, schedule, handler),
+        )
+            .then((armed) => {
+                if (!armed) return;
                 this.logger.info(
                     `[schedule] bound flow '${binding.flowName}' → ${schedule.type}` +
                         (schedule.expression ? ` '${schedule.expression}'` : '') +
@@ -1378,6 +1419,7 @@ export class ScheduleTrigger implements FlowTrigger {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
+        this.turns.delete(flowName);
         this.replayPasses.delete(flowName);
         const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') return;

@@ -98,6 +98,7 @@ export * from './nameable-companies.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+export * from './boot-seed.js';
 // What one boot reads many times, read once (#46671).
 export * from './boot-read-memo.js';
 export * from './beside-boot.js';

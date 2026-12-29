@@ -981,9 +981,8 @@ export class ExtensionsModule {
                 this.recordPolicyDisabled(flowName, reason);
                 // Said once per flow while it stays refused for the same
                 // reason, at `info`, for the reason the trigger's own refusal
-                // records: this is the DEFAULT state of every deployment and the
-                // deployment declared it, so nothing is wrong and nothing looks
-                // normal-but-broken. The structured channel is the audit below,
+                // records: the deployment declared it, so nothing is wrong and
+                // nothing looks normal-but-broken. The structured channel is the audit below,
                 // which the `kernel:bootstrapped` hook and the CLI startup
                 // summary read.
                 this.logger().info(

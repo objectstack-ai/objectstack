@@ -180,6 +180,7 @@ import {
     type PackageScopedRefusal,
     shippedByPackage,
     type AppAutomationOwner,
+    bootSeedSettled,
 } from '@objectstack/core';
 import type {
     ConnectorSourcePullResult,
@@ -194,9 +195,8 @@ import { JobSchema } from '@objectstack/spec/system';
 import { ScheduleOrganizationSchema } from '@objectstack/spec/automation';
 import {
     readScheduledWorkPolicy,
-    resolveScheduledWorkEnabled,
+    readScheduledWorkSwitch,
     resolveScheduledWorkPolicy,
-    SCHEDULED_WORK_DISABLED_REASON,
     scheduledWorkDisabledReason,
     type ScheduledWorkPolicy,
     type ScheduledWorkPolicySource,
@@ -1804,7 +1804,7 @@ export interface AppArtifactJobSchedulingOptions {
      * `scheduledWorkDisabledReason(policy)` — the host's own reason when it
      * gave one (#21110).
      *
-     * Absent (the default), `resolveScheduledWorkEnabled()` and
+     * Absent (the default), `readScheduledWorkSwitch()` and
      * `resolveScheduledWorkPolicy()` are read exactly as before:
      * `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` keeps its meaning. Hand the
      * engine and the triggers of the same kernel the same policy.
@@ -1836,8 +1836,12 @@ export interface AppArtifactJobScheduling {
      * is registered, or (#20281 stage ③) the scheduled-work policy could not
      * be read — an unrecognized tenancy posture, or a host resolver that
      * threw, so whether a job must declare its organization is unknown.
+     *
+     * `'boot-seed-loading'` is the one that ends by itself: the boot's own
+     * seed is still writing, and this app's jobs are scheduled once it has
+     * settled, loaded or failed. Whether each one could be is said then.
      */
-    withheld?: 'scheduled-work-disabled' | 'no-job-service' | 'scheduled-work-policy-unreadable';
+    withheld?: 'scheduled-work-disabled' | 'no-job-service' | 'scheduled-work-policy-unreadable' | 'boot-seed-loading';
     /** Jobs scheduled to run their sandboxed `body`. */
     bodies: string[];
     /** Jobs scheduled to run the `functions` entry their `handler` names. */
@@ -1969,6 +1973,8 @@ export async function scheduleAppArtifactJobs(
     let svc: IJobService | undefined;
     try { svc = ctx.getService<IJobService>('job'); } catch { /* not installed */ }
     if (svc && typeof svc.schedule !== 'function') svc = undefined;
+    // This call decides for the app now, not one still waiting for the seed.
+    if (svc) waitingForSeed(svc).delete(appId);
 
     // Nothing to schedule: whatever this app scheduled before stops — a
     // reinstall whose new version declares no jobs.
@@ -1987,11 +1993,11 @@ export async function scheduleAppArtifactJobs(
     // runtime a deployment asked for rather than arbitrary load a package put on
     // its clock.
     //
-    // `info`, not `warn`: this is the default state of every deployment and the
-    // deployment declared it, so nothing is wrong and nothing looks
-    // normal-but-broken. Said once per app with the job count, rather than once
-    // per job — the remedy is one variable, and repeating it N times is how a
-    // line stops being read.
+    // `info`, not `warn`: the deployment turned it off, so nothing is wrong and
+    // nothing looks normal-but-broken. A switch holding a value nobody
+    // recognizes is `warn`: it reads as off, and may not have meant that. Said
+    // once per app with the job count, rather than once per job — the remedy is
+    // one variable, and repeating it N times is how a line stops being read.
     //
     // [#31382] A host-handed policy is read here, ONCE, and answers both the
     // gate and the posture half below — a resolver that moves between two
@@ -2012,12 +2018,12 @@ export async function scheduleAppArtifactJobs(
             return { ...out, withheld: 'scheduled-work-policy-unreadable' };
         }
     }
-    if (hostPolicy ? !hostPolicy.enabled : !resolveScheduledWorkEnabled()) {
-        const reason = hostPolicy ? scheduledWorkDisabledReason(hostPolicy) : SCHEDULED_WORK_DISABLED_REASON;
-        logger.info(`${tag} declarative jobs NOT scheduled — ${reason}`, {
-            appId,
-            jobCount: jobs.length,
-        });
+    const gate = hostPolicy ?? readScheduledWorkSwitch();
+    if (!gate.enabled) {
+        const line = `${tag} declarative jobs NOT scheduled — ${scheduledWorkDisabledReason(gate)}`;
+        const said = { appId, jobCount: jobs.length };
+        if (gate.unrecognizedValue === undefined) logger.info(line, said);
+        else logger.warn(line, said);
         if (svc) out.cancelled = await retireAppJobs(svc, appId, new Set(), logger, tag);
         return { ...out, withheld: 'scheduled-work-disabled' };
     }
@@ -2057,6 +2063,34 @@ export async function scheduleAppArtifactJobs(
 
     const jobService: IJobService = svc;
     ensureJobUninstallCleanup(ctx, jobService);
+
+    // The boot's own seed may still be writing (past its budget, or deferred to
+    // `kernel:bootstrapped`), and a job must not run on half-loaded data. Not
+    // awaited: the deferred seed starts only once this `kernel:ready` handler
+    // has returned. Everything that can refuse the boot has been judged above.
+    const seeded = bootSeedSettled(ctx);
+    if (seeded) {
+        const turn = {};
+        waitingForSeed(jobService).set(appId, turn);
+        logger.info(`${tag} background jobs wait for the boot's seed data — they are scheduled once it has finished loading`, {
+            appId,
+            jobCount: jobs.length,
+        });
+        void seeded
+            .then(async () => {
+                // A later call for this app, or its uninstall, took the turn.
+                if (waitingForSeed(jobService).get(appId) !== turn) return;
+                await scheduleAppArtifactJobs(ctx, bundle, { ...options, pullWithoutOrganization: 'report' });
+            })
+            .catch((err: unknown) => {
+                logger.error(
+                    `${tag} background jobs could NOT be scheduled after the boot's seed data finished loading — they do not run until the next restart`,
+                    err as Error,
+                    { appId, jobCount: jobs.length },
+                );
+            });
+        return { ...out, withheld: 'boot-seed-loading' };
+    }
 
     const fnMap = collectBundleFunctions(bundle);
     // The RESOLVED view a `handler` job is handed as `ctx.bundle`, not the raw
@@ -2351,6 +2385,22 @@ function scheduledByApp(svc: IJobService): Map<string, Map<string, string>> {
     return record;
 }
 
+/**
+ * Per job service, the apps whose jobs wait for the boot's seed, and whose turn
+ * it is: a later scheduling of the app, or its uninstall, takes the turn away,
+ * so the waiting call never arms what replaced or removed it.
+ */
+const WAITING_FOR_SEED = new WeakMap<object, Map<string, object>>();
+
+function waitingForSeed(svc: IJobService): Map<string, object> {
+    let waiting = WAITING_FOR_SEED.get(svc);
+    if (!waiting) {
+        waiting = new Map();
+        WAITING_FOR_SEED.set(svc, waiting);
+    }
+    return waiting;
+}
+
 /** The app whose record holds `key` on `svc`, other than `appId` — or `undefined`. */
 function otherHolderOf(svc: IJobService, appId: string, key: string): string | undefined {
     for (const [owner, jobs] of scheduledByApp(svc)) {
@@ -2571,6 +2621,7 @@ function ensureJobUninstallCleanup(ctx: PluginContext, svc: IJobService): void {
     JOB_CLEANUP_REGISTERED.add(protocol);
     const logger = ctx.logger;
     protocol.registerUninstallCleanup(PACKAGE_JOBS_UNINSTALL_CLEANUP, async ({ packageId }) => {
+        waitingForSeed(svc).delete(packageId);
         const before = [...(scheduledByApp(svc).get(packageId) ?? [])];
         if (before.length === 0) return { success: true, removed: 0 };
         const cancelled = await retireAppJobs(svc, packageId, new Set(), logger, '[uninstall]');

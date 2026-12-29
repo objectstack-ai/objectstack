@@ -4107,11 +4107,9 @@ in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 
-Before anything below applies: a time-triggered flow arms only on a deployment
-that has switched **package-authored scheduled work** on —
-`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true`. It is **off by default in every
-tenancy posture and every kernel**, and the same switch governs packaged
-`defineJob` cron jobs.
+Yes, unless it was switched off. **Package-authored scheduled work** runs by
+default in every tenancy posture, and `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false`
+turns all of it off. The same switch governs packaged `defineJob` cron jobs.
 
 Whether a clock-driven workload is affordable is a fact about the deployment —
 its database, its tenants, its budget — that no package author can know. So it
@@ -4122,8 +4120,12 @@ key for it.
 While the switch is off, such a flow is listed in the `os dev` / `os start`
 startup summary and in `getTriggerBindingAudit()` as **disabled by deployment
 policy** — a distinct reason, never "binding failed". Nothing about the flow
-needs fixing; the deployment has not asked for it. `os doctor` prints the
+needs fixing; the deployment turned it off. `os doctor` prints the
 effective value.
+
+A value that is neither an on value (`true`, `1`, `on`, `yes`) nor an off value
+(`false`, `0`, `off`, `no`) keeps scheduled work off, and the startup summary
+shows that as a warning that names the value.
 
 The status door carries that reason too: `GET /automation/_status` answers one
 row per flow, and an unarmed flow's row holds the same sentence in its optional
@@ -4138,6 +4140,11 @@ Reaper, the messaging dispatch loop, membership backfill — is **not** gated by
 this switch. The boundary is *authored by a package*, not *runs on the job
 service*.
 </Callout>
+
+A flow starts ticking once the seed data of that start has finished loading, so
+no run meets half-loaded data. It is listed as bound meanwhile. A deployment of
+several servers also needs [a shared cluster
+driver](/docs/automation/jobs#several-servers).
 
 ### The acting organization
 
@@ -4227,7 +4234,7 @@ organizations install — does not serve multiple tenants under `isolated`: ther
 is no key that means "each organization that installs this package", and without
 a declaration the flow stays unarmed — refused at bind as above, or, while the
 [deployment switch](#does-this-deployment-run-scheduled-work-at-all)
-(`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`) is off, listed as disabled by
+(`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`) is set to off, listed as disabled by
 deployment policy.
 
 ⛔ Never hard-code an organization id into a package flow to get around this.

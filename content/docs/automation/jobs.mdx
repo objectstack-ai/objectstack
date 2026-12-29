@@ -93,22 +93,27 @@ of that name an earlier install scheduled is stopped. Give each job its own name
 ## Does this deployment run packaged jobs at all?
 
 A job declared by a **package** — every `defineJob` reaching the runtime through
-`defineStack({ jobs })` or a package bundle — is scheduled only on a deployment
-that has switched package-authored scheduled work on:
+`defineStack({ jobs })` or a package bundle — is scheduled by default, in every
+tenancy posture. A deployment that does not want it turns it off:
 
 ```bash
-OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true
+OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false
 ```
 
-It is **off by default in every tenancy posture and every kernel**, and it is
-the same switch that gates time-triggered flows — one deployment decision for
+It is the same switch that gates time-triggered flows — one deployment decision for
 all package-authored scheduled work, because the resource risk is the same and a
 second switch would be a special case. Whether a clock-driven workload is
 affordable is a fact about the deployment, not about the job, so it is a
 deployment variable rather than metadata.
 
 While it is off, the boot says so once per app, at `info`, with the count of
-jobs it did not schedule; `os doctor` prints the effective value.
+jobs it did not schedule; `os doctor` prints the effective value. A value that is
+neither an on value (`true`, `1`, `on`, `yes`) nor an off value (`false`, `0`,
+`off`, `no`) also keeps the jobs off, and the boot says that at `warn`, with the
+value.
+
+Jobs are scheduled once the seed data of that start has finished loading, whether
+it succeeded or failed, so no job runs on half-loaded data.
 
 <Callout>
 ⛔ **Platform-internal scheduled work is not gated by this switch** and runs
@@ -117,6 +122,15 @@ loop, membership backfill. The boundary is *authored by a package*, not *runs on
 the job service* — the platform's own maintenance is part of the runtime a
 deployment asked for.
 </Callout>
+
+### Several servers
+
+For each run of a cron, interval or once job, the servers of one deployment elect
+one of them through the cluster lock. That needs a cluster driver they share. With
+the default in-memory driver each server only sees itself, so **every server runs
+every job**. Give the servers a shared driver
+([Clustering](/docs/kernel/cluster)), or set
+`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one.
 
 ## Schedule forms
 
@@ -967,12 +981,13 @@ key is required depends on the deployment's tenancy posture and the job's run fo
 A `body` or `handler` job follows the rule
 [time-triggered flows](/docs/automation/flows) use, read when the job is scheduled:
 
-| Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
+| Tenancy posture (while packaged scheduled work runs) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
-| `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
+| `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job, where scheduled work was switched on by name; where it only runs [by default](#does-this-deployment-run-packaged-jobs-at-all), the job is **not scheduled**, logged at `error` |
 
-A boot that can arm no pull is not refused over one: a server with no job service, or
+"By name" means `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true` on the deployment, or a
+host that decided it for this server. A boot that can arm no pull is not refused over one: a server with no job service, or
 whose automation service serves no pull, starts, and its log says the job does not run.
 
 A `pull` job is judged at two more places:
@@ -985,7 +1000,7 @@ A `pull` job is judged at two more places:
   job is not scheduled, and one `error` line names it.
 
 `os plugin install` does not judge it: a plugin's jobs are in its code, which the install
-does not run. A plugin that carries such a job installs, and the next boot is refused. The error names the installed plugin and the ways out: install a version
+does not run. A plugin that carries such a job installs, and the next boot answers as the table says. A refusal names the installed plugin and the ways out: install a version
 whose job declares its `organization`, remove the plugin with `os plugin uninstall <id>`,
 or keep it unloaded with `os plugin disable <id>`.
 

@@ -7,11 +7,11 @@
  * ## Why the job suites need it, and why it is not a relaxation
  *
  * Ruling G (addendum, Q3) puts package-authored cron jobs under the same
- * deployment switch as time-triggered flows, OFF by default in every posture.
+ * deployment switch as time-triggered flows.
  * The suites below are not about the deployment: they measure whether the
  * declarative-job READER sees the `jobs` collection, whether a handler gets
  * data reach, whether a degraded outcome reaches `sys_job_run`. With the switch
- * unset the loop returns before reading anything, so every one of those
+ * off the loop returns before reading anything, so every one of those
  * assertions goes red for a reason that has nothing to do with its subject.
  *
  * ⛔ Not a `setupFiles` entry. Arming it globally would make every suite in this

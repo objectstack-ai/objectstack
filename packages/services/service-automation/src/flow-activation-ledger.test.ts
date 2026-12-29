@@ -105,9 +105,8 @@ function engineWithLedger() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // [#17396] Time-triggered flows arm only where the deployment runs
-// package-authored scheduled work, and the switch is OFF by default in every
-// posture. Without this, every trigger-wiring assertion below fails for a
-// reason that has nothing to do with wiring.
+// package-authored scheduled work: stated here, so an environment that
+// switched it off cannot fail the trigger-wiring assertions below.
 withScheduledWorkOn();
 
 describe('ADR-0126 §4 — absence of a row = active (an empty ledger changes nothing)', () => {

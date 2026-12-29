@@ -8,6 +8,7 @@ import {
 } from '@objectstack/spec/automation';
 import type { TimeRelativeTrigger as TimeRelativeDescriptor } from '@objectstack/spec/automation';
 import {
+    armJob,
     normalizeSchedule,
     reportBindFailure,
     describeScheduleRunOwnership,
@@ -345,6 +346,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
     private readonly now: () => Date;
     /** flowName → job name registered for it, so stop() can cancel it. */
     private readonly bound = new Map<string, string>();
+    /** flowName → its latest bind: as `ScheduleTrigger.turns`. */
+    private readonly turns = new Map<string, object>();
     /** Dispatch-idempotency claim surface (#10220), resolved lazily per sweep. */
     private readonly getClaimSurface: () => FlowDispatchClaimSurface | null;
     /**
@@ -377,6 +380,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
     private recordOrgResolver: { engine: unknown; resolver: RecordOrganizationResolver } | null = null;
     /** [#19834] Per-kernel policy; absent ⇒ the deployment resolver. */
     private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
+    private readonly bootSeedSettled: () => Promise<void> | undefined;
 
     constructor(
         getJobService: () => JobServiceSurface | null,
@@ -392,6 +396,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.now = now;
         this.getClaimSurface = getClaimSurface;
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
+        this.bootSeedSettled = options.bootSeedSettled ?? (() => undefined);
         this.claims = new SweepClaims(getClaimSurface, this.localClaims, logger);
     }
 
@@ -608,8 +613,15 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.bound.set(binding.flowName, jobName);
         // FlowTrigger.start is sync; the job service's schedule() is async.
         // Fire-and-forget with error logging (mirrors ScheduleTrigger).
-        void Promise.resolve(jobService.schedule(jobName, schedule, handler))
-            .then(() => {
+        const turn = {};
+        this.turns.set(binding.flowName, turn);
+        void armJob(
+            this.logger, 'time-relative', binding.flowName, this.bootSeedSettled(),
+            () => this.turns.get(binding.flowName) === turn,
+            () => jobService.schedule(jobName, schedule, handler),
+        )
+            .then((armed) => {
+                if (!armed) return;
                 const mode = desc.offsetDays
                     ? `offsets [${desc.offsetDays.join(', ')}]d`
                     : `within ${desc.withinDays}d`;
@@ -1133,6 +1145,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
+        this.turns.delete(flowName);
         this.replayPasses.delete(flowName);
         const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') return;

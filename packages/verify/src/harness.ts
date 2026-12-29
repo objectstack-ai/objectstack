@@ -74,6 +74,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
 import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
+import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import type { DemoStaffParsed } from '@objectstack/spec/system';
 import { MULTI_COMPANY_GATE_SERVICE, type IMultiCompanyGate } from '@objectstack/spec/contracts';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
@@ -1227,6 +1228,11 @@ async function bootClaimed(
   }
 
   process.env.NODE_ENV = 'development';
+  // Package-authored scheduled work runs by default on a deployment. A booted
+  // test stack must not: a job ticking beside the assertions writes rows they
+  // did not ask for. Only when nobody chose; a caller that is about schedules
+  // sets the variable to `true`.
+  process.env[SCHEDULED_WORK_ENV] ??= 'false';
 
   // [#7762] `orgContext` and `multiTenant` are two owners of one invariant —
   // refuse the combination rather than boot the weaker of them silently. See

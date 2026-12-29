@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { bootSeedSettled, type Plugin, type PluginContext } from '@objectstack/core';
 import { TimeRelativeTrigger } from './time-relative-trigger.js';
 import type { FlowDispatchClaimSurface, TimeRelativeDataEngine } from './time-relative-trigger.js';
 import type { FlowTrigger, JobServiceSurface, ScheduledWorkTriggerOptions } from './schedule-trigger.js';
@@ -100,7 +100,10 @@ export class TimeRelativeTriggerPlugin implements Plugin {
                     const svc = this.resolveService<Partial<FlowDispatchClaimSurface>>(ctx, 'automation');
                     return svc && typeof svc.claim === 'function' ? (svc as FlowDispatchClaimSurface) : null;
                 },
-                { scheduledWorkPolicy: this.options.scheduledWorkPolicy },
+                {
+                    scheduledWorkPolicy: this.options.scheduledWorkPolicy,
+                    bootSeedSettled: this.options.bootSeedSettled ?? (() => bootSeedSettled(ctx)),
+                },
             );
             automation.registerTrigger(trigger);
             ctx.logger.info('TimeRelativeTriggerPlugin: time-relative trigger registered');

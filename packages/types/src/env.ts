@@ -243,16 +243,19 @@ export const SCHEDULED_WORK_ENV = 'OS_AUTOMATION_SCHEDULED_WORK_ENABLED';
  * environment at boot, beside {@link resolveTenancyPosture}, and there is
  * deliberately no spec key for it.
  *
- * ## Default OFF, in every posture and every kernel
+ * ## Default ON, in every posture and every kernel
  *
- * Unset means off. A deployment that wants package-authored scheduled work
- * turns it on explicitly — including a `single` private install and a `group`
- * one. ⚠️ The switch is orthogonal to the posture and stays OFF by default in
- * all three: whether clock-driven work is affordable is a fact about the
- * deployment's database, tenants and budget, which no posture answers.
+ * Unset means on (#46522): 「我理解平台应该默认开」. An app that ships a schedule
+ * runs it on a stock deployment; until then the app looked complete and a part
+ * of it silently did nothing. This reverses only the DEFAULT of the ruling
+ * above. The cost it names is still a fact about the deployment, so a
+ * deployment that does not want the load turns it off here, and a host that
+ * decides per kernel hands a {@link ScheduledWorkPolicy}, which outranks this.
+ * ⚠️ A hosted fleet owes one of the two, explicitly, before it takes a version
+ * with this default.
  *
- * [#18378] What the posture decides is what binds ONCE THE OPERATOR HAS TURNED
- * IT ON — see {@link resolveScheduledWorkPolicy}. `group` used to be walled
+ * [#18378] What the posture decides is what binds once the switch is on — see
+ * {@link resolveScheduledWorkPolicy}. `group` used to be walled
  * here by analogy with `isolated`, on the ground that
  * `resolveSystemWriteOrganization` refuses an organization-less system insert
  * under any wall and `TenancyService.defaultOrgId()` answers `null` (ADR-0093
@@ -261,19 +264,45 @@ export const SCHEDULED_WORK_ENV = 'OS_AUTOMATION_SCHEDULED_WORK_ENABLED';
  * record's own. Both facts above still hold — they are why an undeclared
  * `group` run with NO record to derive from is still refused at the write.
  *
- * Accepts `true`/`1`/`on`/`yes`, case-insensitive; anything else — including an
- * unset variable and an empty string — is off. ⚠️ Deliberately NOT the
- * `!== 'false'` shape {@link resolveMultiOrgEnabled} uses: that one is opt-OUT
- * and reads a typo as "on", which for this switch would arm exactly the
- * workload the operator meant to refuse.
+ * ## A value nobody recognizes is OFF, and is reported
+ *
+ * `true`/`1`/`on`/`yes` is on and `false`/`0`/`off`/`no` is off, both
+ * case-insensitive. Anything else that is SET, an empty string included, is off
+ * too: somebody wrote it, most likely to refuse the workload, and a typo must
+ * not arm it. ⚠️ Deliberately NOT the `!== 'false'` shape
+ * {@link resolveMultiOrgEnabled} uses, which reads a typo as "on". It is not a
+ * silent off either: {@link ScheduledWorkSwitch.unrecognizedValue} carries what
+ * was written, and every surface that says why nothing runs says that.
  *
  * Reads `process.env` live on each call; memoise at the call site if the result
  * must be stable for the process lifetime.
  */
 export function resolveScheduledWorkEnabled(): boolean {
+  return readScheduledWorkSwitch().enabled;
+}
+
+/** What {@link SCHEDULED_WORK_ENV} says, and whether anybody said it. */
+export interface ScheduledWorkSwitch {
+  /** Whether package-authored scheduled work runs on this deployment. */
+  readonly enabled: boolean;
+  /**
+   * Whether the variable is set. `enabled` without it is the default: nobody
+   * asked this deployment for scheduled work by name, so a caller must not
+   * refuse to start over what that work owes.
+   */
+  readonly explicit: boolean;
+  /** The value as written, when it is in neither vocabulary. Always OFF. */
+  readonly unrecognizedValue?: string;
+}
+
+/** Read {@link SCHEDULED_WORK_ENV}; {@link resolveScheduledWorkEnabled} states the rule. */
+export function readScheduledWorkSwitch(): ScheduledWorkSwitch {
   const raw = readEnvWithDeprecation(SCHEDULED_WORK_ENV, [], { silent: true });
-  if (raw == null) return false;
-  return ['1', 'true', 'on', 'yes'].includes(String(raw).trim().toLowerCase());
+  if (raw == null) return { enabled: true, explicit: false };
+  const value = String(raw).trim().toLowerCase();
+  if (['1', 'true', 'on', 'yes'].includes(value)) return { enabled: true, explicit: true };
+  if (['0', 'false', 'off', 'no'].includes(value)) return { enabled: false, explicit: true };
+  return { enabled: false, explicit: true, unrecognizedValue: String(raw) };
 }
 
 /**
@@ -285,8 +314,8 @@ export function resolveScheduledWorkEnabled(): boolean {
  *
  * | state | `enabled` | `requiresActingOrganization` | `runOwnership` | what binds |
  * |:--|:--|:--|:--|:--|
- * | OFF (default) | `false` | `false` | the posture's rule (moot) | nothing — no time trigger arms, no package job schedules |
- * | ON under `single` | `true` | `false` | `'unscoped'` | every time-triggered flow, carrying NO organization |
+ * | OFF | `false` | `false` | the posture's rule (moot) | nothing — no time trigger arms, no package job schedules |
+ * | ON (default) under `single` | `true` | `false` | `'unscoped'` | every time-triggered flow, carrying NO organization |
  * | ON under `group` | `true` | `false` | `'per-record'` | every time-triggered flow; a declared one acts as its declaration, an undeclared one acts as each swept record's own organization |
  * | ON under `isolated` | `true` | `true` | `'declared'` | only a flow that declares `config.organization` |
  *
@@ -304,9 +333,8 @@ export function resolveScheduledWorkEnabled(): boolean {
  * nothing binds there at all: reporting a declaration requirement for a flow
  * that is not going to arm either way would put the operator on the authoring
  * remedy for a deployment decision. The OFF state has its own reason —
- * {@link scheduledWorkDisabledReason} answers it, and on this resolver's
- * reading that is always {@link SCHEDULED_WORK_DISABLED_REASON} — and it is
- * the one that must be reported.
+ * {@link scheduledWorkDisabledReason} answers it, and it is the one that must
+ * be reported.
  *
  * ⚠️ `runOwnership` is NOT gated on the switch the way that boolean is, and the
  * OFF row above says "the posture's rule" rather than a value for exactly that
@@ -393,10 +421,10 @@ export interface ScheduledWorkPolicy {
    * for its binding audit and `/_status` row, and both schedule triggers' own
    * refusal.
    *
-   * Absent, the reason is {@link SCHEDULED_WORK_DISABLED_REASON}, byte for
-   * byte — the deployment sentence, which names
-   * `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` as the cause and setting it as the
-   * remedy. That is right when the deployment switch IS the cause, and wrong
+   * Absent, the reason is the deployment's sentence
+   * ({@link SCHEDULED_WORK_DISABLED_REASON}, byte for byte, unless the value
+   * was not recognized), which names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` as
+   * the cause and setting it as the remedy. That is right when the deployment switch IS the cause, and wrong
    * when a host turned this kernel off for a reason of its own: the reader is
    * told to set a variable that is already set, and that they cannot set.
    *
@@ -412,6 +440,13 @@ export interface ScheduledWorkPolicy {
    * and is that refusal's sentence. The deployment's own switch does not.
    */
   readonly hostDisabledReason?: string;
+  /**
+   * The value of {@link SCHEDULED_WORK_ENV} when it is neither an on nor an off
+   * value, which reads as OFF. Set by {@link resolveScheduledWorkPolicy} alone,
+   * so {@link scheduledWorkDisabledReason} can say the value is the cause; a
+   * host that builds a policy by hand leaves it unset.
+   */
+  readonly unrecognizedValue?: string;
 }
 
 /**
@@ -432,7 +467,7 @@ function scheduledRunOwnershipFor(posture: TenancyPosture): ScheduledRunOwnershi
 
 /** Resolve {@link ScheduledWorkPolicy} from the environment. */
 export function resolveScheduledWorkPolicy(): ScheduledWorkPolicy {
-  const enabled = resolveScheduledWorkEnabled();
+  const { enabled, unrecognizedValue } = readScheduledWorkSwitch();
   const posture = resolveTenancyPosture();
   const runOwnership = scheduledRunOwnershipFor(posture);
   return {
@@ -440,6 +475,7 @@ export function resolveScheduledWorkPolicy(): ScheduledWorkPolicy {
     posture,
     requiresActingOrganization: enabled && runOwnership === 'declared',
     runOwnership,
+    ...(unrecognizedValue === undefined ? {} : { unrecognizedValue }),
   };
 }
 
@@ -484,10 +520,7 @@ export function readScheduledWorkPolicy(source?: ScheduledWorkPolicySource): Sch
  * its own {@link ScheduledWorkPolicy.hostDisabledReason}, so a refusal site
  * reads {@link scheduledWorkDisabledReason} rather than this constant — which
  * answers this sentence, unchanged, whenever the policy carries no reason of
- * its own. A zero-argument reader of the switch itself — the declarative
- * `defineJob` gate in `@objectstack/runtime` when its host handed no policy —
- * only ever sees the deployment's answer, so it quotes this constant directly;
- * handed one (#31382), it reads {@link scheduledWorkDisabledReason} too.
+ * its own and the switch was turned off with a recognized value.
  *
  * ⚠️ [#18235] Studio's own door carries it now: `GET /automation/_status`
  * answers `FlowRuntimeState` rows (`@objectstack/spec`
@@ -505,16 +538,33 @@ export function readScheduledWorkPolicy(source?: ScheduledWorkPolicySource): Sch
  */
 export const SCHEDULED_WORK_DISABLED_REASON =
   `disabled by deployment policy — package-authored scheduled work is off on this deployment `
-  + `(${SCHEDULED_WORK_ENV} is unset or not truthy), so no time trigger arms and no packaged `
+  + `(${SCHEDULED_WORK_ENV} is set to an off value), so no time trigger arms and no packaged `
   + `\`defineJob\` is scheduled. This is not a binding failure and nothing about the flow needs `
-  + `fixing: set ${SCHEDULED_WORK_ENV}=true to run package-authored scheduled work on this `
-  + `deployment. It is OFF by default in every posture — a clock-driven workload's cost is a `
-  + `fact about the deployment, not about the flow.`;
+  + `fixing: remove ${SCHEDULED_WORK_ENV}, or set it to true, to run package-authored scheduled `
+  + `work on this deployment. It is on by default.`;
+
+/**
+ * The deployment's sentence when the switch holds a value nobody recognizes:
+ * scheduled work is off, and that may not be what was meant. A separate
+ * sentence, so a surface that treats a deliberate off as information (the CLI
+ * startup summary) still shows this one as a warning.
+ */
+export function scheduledWorkUnrecognizedReason(value: string): string {
+  return (
+    `disabled because ${SCHEDULED_WORK_ENV} is ${JSON.stringify(value)}, which is neither an on value `
+    + `(true, 1, on, yes) nor an off value (false, 0, off, no) — so package-authored scheduled work stays `
+    + `off: no time trigger arms and no packaged \`defineJob\` is scheduled. This is not a binding failure `
+    + `and nothing about the flow needs fixing. Correct the value: true runs scheduled work, false keeps it `
+    + `off on purpose, and removing the variable is the same as true.`
+  );
+}
 
 /**
  * [#21110] WHY package-authored scheduled work is not armed under `policy`, in
  * one sentence: the host's {@link ScheduledWorkPolicy.hostDisabledReason} when
- * the policy carries one, else {@link SCHEDULED_WORK_DISABLED_REASON}.
+ * the policy carries one, else {@link scheduledWorkUnrecognizedReason} when the
+ * switch holds a value nobody recognizes, else {@link SCHEDULED_WORK_DISABLED_REASON}.
+ * A {@link ScheduledWorkSwitch} answers too, for a reader of the switch alone.
  *
  * The ONE answer. The engine's bind log, the reason it records for its binding
  * audit and the `/_status` row, and both schedule triggers' own refusal all
@@ -524,8 +574,12 @@ export const SCHEDULED_WORK_DISABLED_REASON =
  * the policy ONCE and hand that same reading here: a resolver that moves
  * between two calls must not pair one reading's verdict with another's reason.
  */
-export function scheduledWorkDisabledReason(policy: ScheduledWorkPolicy): string {
-  return policy.hostDisabledReason ?? SCHEDULED_WORK_DISABLED_REASON;
+export function scheduledWorkDisabledReason(
+  policy: Pick<ScheduledWorkPolicy, 'hostDisabledReason' | 'unrecognizedValue'>,
+): string {
+  if (policy.hostDisabledReason !== undefined) return policy.hostDisabledReason;
+  if (policy.unrecognizedValue !== undefined) return scheduledWorkUnrecognizedReason(policy.unrecognizedValue);
+  return SCHEDULED_WORK_DISABLED_REASON;
 }
 
 /**

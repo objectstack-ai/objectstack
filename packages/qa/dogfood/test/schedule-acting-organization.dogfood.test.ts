@@ -239,8 +239,8 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
       // Ruling G put two deployment facts in front of every bind, and both are
       // set HERE, for the bind only, rather than at boot:
       //
-      //  1. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` — OFF by default in every
-      //     posture, so without it NOTHING in this suite arms and every pin
+      //  1. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` — off in this
+      //     harness, so without it NOTHING in this suite arms and every pin
       //     below would go red for a reason that has nothing to do with the
       //     acting organization.
       //  2. `OS_TENANCY_POSTURE=isolated` — the declaration requirement these

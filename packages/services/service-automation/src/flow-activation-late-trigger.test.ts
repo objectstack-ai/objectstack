@@ -76,8 +76,8 @@ function stateOf(engine: AutomationEngine, name: string) {
 const RECORD_CHANGE = { objectName: 'task', triggerType: 'record-after-create' };
 
 // Time-triggered kinds arm only where the deployment runs package-authored
-// scheduled work (off by default); without this every schedule / time-relative
-// assertion below would fail for a reason unrelated to the ledger.
+// scheduled work: stated here, so an environment that switched it off cannot
+// fail the schedule / time-relative assertions below.
 withScheduledWorkOn();
 
 describe('a trigger type registered AFTER hydrateFlowActivations() does not arm a ledger-disabled flow', () => {

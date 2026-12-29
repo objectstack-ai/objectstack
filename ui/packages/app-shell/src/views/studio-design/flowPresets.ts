@@ -34,10 +34,9 @@
  *
  * ## Deliberately not offered
  *
- * Each would not run as created, on a default deployment:
- * - a schedule or a time-relative sweep — package-authored scheduled work is
- *   off unless the deployment switches it on, so the flow is armed nowhere by
- *   default;
+ * Neither can be created runnable from a trigger choice alone:
+ * - a schedule or a time-relative sweep — it needs a cadence, and under an
+ *   `isolated` deployment an organization, and neither is asked for here;
  * - Webhook / API — the engine refuses to register an `api` flow whose Start
  *   node carries no secret, and the secret is not asked for here.
  *

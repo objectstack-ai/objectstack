@@ -364,7 +364,7 @@
       "title": "Time-relative flow triggers author first-class and fire per matching record",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -374,14 +374,14 @@
         "app": "showcase",
         "requires": [
           "showcase_task_due_reminder (type schedule, start config.timeRelative {object: showcase_task, dateField: due_date, offsetDays: [3,1], filter: {status: {$ne: 'done'}}}, runAs system)",
-          "⚠️ this item needs package-authored scheduled work switched ON at boot: export OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 (with OS_PORT). On a default boot the flow is unbound by deployment policy — the banner says \"1 flow declares a 'time_relative' trigger but is NOT bound — disabled by deployment policy\", and GET /api/v1/automation/_status reports bound:false with that reason — so no sweep ever comes, which is the policy working, not a trigger defect"
+          "package-authored scheduled work must be on, which a stock boot is: leave OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (or 1), and export OS_PORT. ⚠️ On a boot that switched it off the flow is unbound by deployment policy — the banner says \"1 flow declares a 'time_relative' trigger but is NOT bound — disabled by deployment policy\", and GET /api/v1/automation/_status reports bound:false with that reason — so no sweep ever comes, which is the policy working, not a trigger defect"
         ],
         "knownGaps": [
           "the stock sweep cadence is the timeRelative default — daily 08:00 UTC — so an in-session fire needs either a cadence override (config.schedule cron/interval on a writable copy of the flow, e.g. a clone of the shipped one in com.example.showcase.custom with a one-minute cron, as QA record #42764 drove it) or a manually provoked sweep; the run record must state which method was used"
         ]
       },
       "steps": [
-        "boot the showcase on its own port and DB (dogfood §0) with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 exported (fixtures.requires); sign in as the dev admin",
+        "boot the showcase on its own port and DB (dogfood §0) with OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (fixtures.requires); sign in as the dev admin",
         "open showcase_task_due_reminder in the Studio flow-designer; open the start node's panel",
         "screenshot the first-class timeRelative editor (sweep object / date field / offset days as a numberList editor — not raw JSON)",
         "read the server boot log: the Flows banner must count showcase_task_due_reminder bound as a time_relative trigger (requires: ['triggers'] — engine warns 'no time_relative trigger is registered' otherwise)",
@@ -467,6 +467,12 @@
           "date": "2026-12-22",
           "change": "fixtures.knownGaps[0]: the writable copy is a clone of the shipped flow in the showcase's customization package. QA record #42764 fired it there on a one-minute cron. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): the fixture line and step 1 no longer ask for the switch, they ask that nothing switched it off. No clause changed, not re-run",
+          "ref": "#46522"
         }
       ]
     },
@@ -820,7 +826,7 @@
       "title": "Every flow trigger type fires and produces a run of its bound flow; the run's trigger block records the launch event",
       "since": "v15",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -830,7 +836,7 @@
         "app": "showcase",
         "requires": [
           "one seeded flow per trigger kind: record_change=showcase_urgent_task_alert (record-after-write, the only type:'record_change' flow) · autolaunched=showcase_batch_reminders (trigger route) · schedule=showcase_scheduled_digest (60s interval) · screen=showcase_reassign_wizard (Tasks row action showcase_bulk_reassign) · api=showcase_inbound_task_webhook (HMAC intake hook) · time_relative=showcase_task_due_reminder (schedule flow hosting config.timeRelative)",
-          "⚠️ the schedule and time_relative legs need package-authored scheduled work switched ON at boot: export OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 (with OS_PORT). On a default boot both showcase flows are unbound by deployment policy — the banner says \"1 flow declares a 'schedule' trigger but is NOT bound — disabled by deployment policy\" (and the same for 'time_relative'), and GET /api/v1/automation/_status reports bound:false with that reason — so no tick and no sweep ever comes, which is the policy working, not a trigger defect. ⚠️ time_relative has a second clock: showcase_task_due_reminder declares no `schedule` beside its timeRelative block, so even with the switch on it sweeps once a day at 08:00 UTC (the default cadence, packages/spec/src/automation/time-relative-trigger.zod.ts), and a run outside that minute sees no sweep. Fire the variant on a FAST CLONE, as QA run #27409 did: the same definition authored under a scratch name into a writable package (?package=, the way the area's qa-flow-status-doors recipe authors flows) that can reach showcase_task: com.example.showcase.custom (ensure-customization first) takes it, while a fresh POST /api/v1/packages scratch package is refused 422 (timeRelative.object showcase_task outside its dependency closure) unless it declares the showcase dependency (QA run #33853), with `schedule: { type: 'interval', intervalMs: 60000 }` as a sibling of `timeRelative` on the start node's config, plus a showcase_task that is not done and whose due_date falls 1 or 3 days out (offsetDays [3, 1])"
+          "the schedule and time_relative legs need package-authored scheduled work on, which a stock boot is: leave OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (or 1), and export OS_PORT. ⚠️ On a boot that switched it off both showcase flows are unbound by deployment policy — the banner says \"1 flow declares a 'schedule' trigger but is NOT bound — disabled by deployment policy\" (and the same for 'time_relative'), and GET /api/v1/automation/_status reports bound:false with that reason — so no tick and no sweep ever comes, which is the policy working, not a trigger defect. ⚠️ time_relative has a second clock: showcase_task_due_reminder declares no `schedule` beside its timeRelative block, so even with the switch on it sweeps once a day at 08:00 UTC (the default cadence, packages/spec/src/automation/time-relative-trigger.zod.ts), and a run outside that minute sees no sweep. Fire the variant on a FAST CLONE, as QA run #27409 did: the same definition authored under a scratch name into a writable package (?package=, the way the area's qa-flow-status-doors recipe authors flows) that can reach showcase_task: com.example.showcase.custom (ensure-customization first) takes it, while a fresh POST /api/v1/packages scratch package is refused 422 (timeRelative.object showcase_task outside its dependency closure) unless it declares the showcase dependency (QA run #33853), with `schedule: { type: 'interval', intervalMs: 60000 }` as a sibling of `timeRelative` on the start node's config, plus a showcase_task that is not done and whose due_date falls 1 or 3 days out (offsetDays [3, 1])"
         ]
       },
       "variants": [
@@ -842,7 +848,7 @@
         "time_relative"
       ],
       "steps": [
-        "boot the showcase on its own port and DB (dogfood §0) with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1, OS_PORT and SHOWCASE_WEBHOOK_SECRET (any value; the api flow's config.secretRef names it) exported (fixtures.requires — without the first, the schedule and time_relative variants can never fire; without the last, the api hook answers 503); sign in as the dev admin",
+        "boot the showcase on its own port and DB (dogfood §0) with OS_PORT and SHOWCASE_WEBHOOK_SECRET (any value; the api flow's config.secretRef names it) exported and OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset (fixtures.requires — with it off, the schedule and time_relative variants can never fire; without the secret, the api hook answers 503); sign in as the dev admin",
         "record_change (create leg): POST /api/v1/data/showcase_task with priority='urgent' — showcase_urgent_task_alert fires via record-after-write with previous == null (#3427)",
         "record_change (update leg): POST a normal-priority task, then PATCH priority→'urgent'; also move a task to done — create it with status 'in_review' and its required project (task_status_flow allows done only from in_review, and a create is not transition-checked), then PATCH status→'done' — and confirm a further save WITHOUT a transition fires nothing",
         "api: POST /api/v1/automation/hooks/showcase_inbound_task_webhook/intake with JSON {title, assignee, project} and header x-objectstack-signature: t=<unix seconds>,v1=<HMAC-SHA256 of '<t>.<raw body>', key = the value the boot exported as SHOWCASE_WEBHOOK_SECRET, which the flow's config.secretRef names> — signHttpBodyAt(rawBody, process.env.SHOWCASE_WEBHOOK_SECRET, Math.floor(Date.now() / 1000)) from @objectstack/core writes it, and the door refuses a t more than 300 s from the server clock — expect a 202 ACK; then find the created showcase_task",
@@ -965,7 +971,13 @@
           "ref": "#25807"
         },
         { "revision": 10, "date": "2026-10-31", "change": "fixtures.requires[1] says how to fire the time_relative variant inside a run. Checklist-accuracy finding of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377): the stock sweep runs daily at 08:00 UTC, so the variant had to be fired on a fast clone, and the fixture line named only the scheduled-work switch. Re-read at base 488b3ed0: examples/app-showcase/src/automation/flows/index.ts TaskDueReminderFlow (no schedule on its start config), packages/spec/src/automation/time-relative-trigger.zod.ts (omitting schedule means daily at 08:00 UTC; schedule is a sibling of timeRelative). No clause changed", "ref": "#27409" },
-        { "revision": 11, "date": "2026-11-15", "change": "fixture-text correction, no clause change. fixtures.requires[1]: the fast clone's writable package must reach showcase_task; com.example.showcase.custom takes it, and a fresh scratch package is refused 422 outside its dependency closure. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" }
+        { "revision": 11, "date": "2026-11-15", "change": "fixture-text correction, no clause change. fixtures.requires[1]: the fast clone's writable package must reach showcase_task; com.example.showcase.custom takes it, and a fresh scratch package is refused 422 outside its dependency closure. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966", "ref": "#33984" },
+        {
+          "revision": 12,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): the fixture line and step 1 no longer ask for the switch, they ask that nothing switched it off. No clause changed, not re-run",
+          "ref": "#46522"
+        }
       ]
     },
     {
@@ -2470,7 +2482,7 @@
       "title": "The packaged-automation doors after ADR-0146 D4 (amended 2026-11-17)/D11: Setup nav serves neither retired page (the flows bookmark lands in Studio; the actions bookmark in Studio when it names a package, else on Setup → Packages), Studio's Flow list lists the packaged flows, a flow page's ledger switch persists, a read-only app's vendor actions carry the same switch on their object's Actions tab and platform actions none, Save as new is offered on flows only, no lineage surface, server refusals verbatim in role=alert",
       "since": "v17",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2495,7 +2507,7 @@
         "boot the showcase on its own port and DB (dogfood §0, OS_PORT exported); build/serve the pinned console; sign in as the dev admin",
         "nav probe: GET /api/v1/meta/app?id=setup and confirm no served item names componentRef 'automation:packaged-actions' or 'automation:packaged' (nor the ids nav_packaged_actions / nav_packaged_automation), and that the rendered Setup sidebar has no Packaged actions entry. Then type each retired bookmark and record where it lands: /_console/apps/com.objectstack.setup/component/automation/packaged (no ?package= → /_console/studio/~all/metadata/flow; with ?package=com.example.showcase → /_console/studio/com.example.showcase/metadata/flow, the query kept, through the retired /automations address) and /_console/apps/com.objectstack.setup/component/automation/packaged-actions (no ?package= → Setup → Packages, /_console/apps/setup/component/developer/packages?face=admin; with ?package=com.example.showcase → /_console/studio/com.example.showcase/metadata/object, the package's Object list, the query kept, through the retired /data address)",
         "open Studio on the read-only package: /_console/studio/com.example.showcase/metadata/flow; screenshot the Flow list settled",
-        "inventory: compare the Flow list's rows against GET /api/v1/automation/_status (the runtime list whose rows carry the ledger flag) and GET /api/v1/meta/flow (the items whose _packageId is com.example.showcase). Open a flow (its row opens /_console/studio/com.example.showcase/metadata/flow/NAME) and read the header switch data-testid auto-ledger-switch as two facts: aria-checked is the ledger flag of that flow's _status row, and data-reading says whether the flow RUNS ('on' — 'Switched on for this deployment'; 'not-running' — 'Switched on for this deployment, not running here', with the platform's reason in auto-ledger-not-running-reason; 'off' — 'Switched off for this deployment'; engine.studio.auto.ledger.*). The readings come from objectui packagedFlows.ts activationReading, the same rule the retired page used. Expect showcase_approver_bindings (authored status: 'obsolete') off, and on a default boot (OS_AUTOMATION_SCHEDULED_WORK_ENABLED unset) showcase_scheduled_digest and showcase_task_due_reminder not-running with unboundCause 'deployment_policy'. Reconcile against _status, not against counts: QA run #29124 read 32 flows on both the rail of the time and _status",
+        "inventory: compare the Flow list's rows against GET /api/v1/automation/_status (the runtime list whose rows carry the ledger flag) and GET /api/v1/meta/flow (the items whose _packageId is com.example.showcase). Open a flow (its row opens /_console/studio/com.example.showcase/metadata/flow/NAME) and read the header switch data-testid auto-ledger-switch as two facts: aria-checked is the ledger flag of that flow's _status row, and data-reading says whether the flow RUNS ('on' — 'Switched on for this deployment'; 'not-running' — 'Switched on for this deployment, not running here', with the platform's reason in auto-ledger-not-running-reason; 'off' — 'Switched off for this deployment'; engine.studio.auto.ledger.*). The readings come from objectui packagedFlows.ts activationReading, the same rule the retired page used. Expect showcase_approver_bindings (authored status: 'obsolete') off, showcase_scheduled_digest and showcase_task_due_reminder on, on a default boot, and on a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false the same two not-running with unboundCause 'deployment_policy'. Reconcile against _status, not against counts: QA run #29124 read 32 flows on both the rail of the time and _status",
         "toggle: on showcase_urgent_task_alert flip auto-ledger-switch OFF (POST /api/v1/automation/showcase_urgent_task_alert/toggle); reload the page fully and re-open the flow; record the switch state and the sys_metadata_activation row (metadata_type 'flow', name showcase_urgent_task_alert, active false); flip it back ON",
         "Save as new: on an open packaged flow open the header's ⋯ menu → Save as new (auto-item-new-similar). The dialog (auto-new-similar-dialog) opens PREFILLED with NAME_copy and 'LABEL (copy)', both editable and submit enabled (FlowItemMoreMenu.tsx openNewSimilar), so clear each field first — then try submitting with name empty, label empty, then name 'Bad-Name!' + a label; record what renders; then make a legal copy and record the landing strip (auto-new-similar-strip, with the door's notice in auto-new-similar-notice) and where the copy opened; DELETE the copy via the API afterwards",
         "Packaged actions: open a showcase object that declares actions in the object designer, on its Actions tab (/_console/studio/com.example.showcase/metadata/object/OBJECT?tab=actions), and select a vendor action; read its header switch data-testid action-ledger-switch (aria-checked = the ledger flag, absence of a sys_metadata_activation row reads on). Flip it OFF (POST /api/v1/actions/_activation/OBJECT/ACTION), reload fully, re-open the action and record the switch, the list row's action-ledger-off-mark and the ledger row (metadata_type 'action', active false); flip it back ON. Then open a platform object in Studio by URL (e.g. /_console/studio/PLATFORM_PKG/metadata/object/sys_user?tab=actions, PLATFORM_PKG read off GET /api/v1/packages) and record that no action-ledger-switch renders on its actions",
@@ -2674,6 +2686,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): every place this item named in the two pillars. Measured on the showcase at 54f3450e: the flows bookmark with ?package=com.example.showcase goes /studio/com.example.showcase/automations?package=… → /studio/com.example.showcase/metadata/flow?package=…, and without one to /studio/~all/metadata/flow; the actions bookmark with the package goes /studio/com.example.showcase/data?package=… → /studio/com.example.showcase/metadata/object?package=…, and without one to Setup → Packages; the read-only package's Flow list shows its flows as 'System-shipped' and a pair's copy as 'New' (Source filter: All sources, Modified and new, System-shipped); an open flow's auto-ledger-switch reads 'Switched on for this deployment' and a click sends POST /api/v1/automation/NAME/toggle and no /meta write; New similar from the header's ⋯ menu sends POST /api/v1/automation/NAME/clone with {name, label} and lands on /studio/com.example.showcase.custom/metadata/flow/COPY. acceptance[6]'s landing strip measured ABSENT there: no auto-new-similar-strip, no notice and no toast in the five seconds after the landing (the copy's navigation state is lost when the address gains ?package=). The clause and its verify still require the strip and the door's notice; the gap is reported by this card's report, not written out of the item. Not re-driven: the actions half (action-ledger-switch on the Actions tab; ?tab=actions is read from objectDesignerTabs.ts), the dialog's refusals, the admin's 409 strip and the member posture. The header's ⋯ menu no longer carries the test id auto-item-more, so steps[5] names the menu without it.",
           "ref": "#40018"
+        },
+        {
+          "revision": 18,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): the expected reading of the two time-triggered showcase flows on a default boot is 'on'; 'not-running' is read on a boot that switched them off. Not re-run",
+          "ref": "#46522"
         }
       ]
     },
@@ -3029,10 +3047,10 @@
     },
     {
       "id": "automation.scheduled-work-opt-in",
-      "title": "Scheduled work is OFF on a stock v18 boot unless OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true: schedule triggers bind and fire only with the flag, and the boot says which (D3 schedule-flow-acting-organization-required)",
+      "title": "Scheduled work runs on a stock boot; OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false switches it off, a value that is not a boolean reads as off and is reported, and the boot says which (D3 package-scheduled-work-runs-by-default)",
       "since": "v18",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3041,13 +3059,13 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "a second boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true"
+          "a fresh boot of the showcase with the variable unset: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
+          "a second boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false, and a third with a value that is not a boolean (OS_AUTOMATION_SCHEDULED_WORK_ENABLED=ture)"
         ]
       },
       "steps": [
-        "boot without the flag; read the boot log scheduled-work line; wait two schedule intervals of a showcase scheduled flow / job and list its runs",
-        "boot with the flag; repeat"
+        "boot with the variable unset; read the startup summary; wait two schedule intervals of a showcase scheduled flow / job and list its runs",
+        "boot with false, then with the misspelt value; repeat, and read the reason each startup summary gives"
       ],
       "acceptance": [
         {
@@ -3057,15 +3075,15 @@
           "evidence": "the vitest summary line per pin file, with the package name and the subject sha"
         },
         {
-          "clause": "without the flag no scheduled run occurs and the boot log states scheduled work is off",
+          "clause": "with false no scheduled run occurs and the startup summary states scheduled work is switched off, naming the variable; with the misspelt value the same, and the reason quotes that value under ⚠",
           "oracle": "log",
-          "verify": "on a SERVED boot: the boot log's scheduled-work line + the flow's run list after two intervals. ⛔ Not scorable from the pins: both automated.ref files (acceptance[0]) assert, on a LiteKernel with a fake job scheduler, whether flows are ARMED and the refusal sentence — neither reads a served boot log nor run rows after intervals",
+          "verify": "on a SERVED boot: the startup summary's unbound line + the flow's run list after two intervals, for each of the two boots. ⛔ Not scorable from the pins: both automated.ref files (acceptance[0]) assert, on a LiteKernel with a fake job scheduler, whether flows are ARMED and the refusal sentence — neither reads a served boot log nor run rows after intervals",
           "evidence": "line + empty list"
         },
         {
-          "clause": "with the flag the scheduled flow runs on its interval",
+          "clause": "with the variable unset the scheduled flow runs on its interval",
           "oracle": "api",
-          "verify": "the run list after two intervals, on a served boot with the flag — the pins assert arming, never runs (acceptance[1])",
+          "verify": "the run list after two intervals, on a served boot with the variable unset — the pins assert arming, never runs (acceptance[1])",
           "evidence": "the runs"
         }
       ],
@@ -3099,6 +3117,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): title, fixtures, steps and acceptance[1]/[2] turned round, unset is on and false is off, with a third boot for a misspelt value. The id keeps its old word: ids are immutable",
+          "ref": "#46522"
         }
       ]
     },

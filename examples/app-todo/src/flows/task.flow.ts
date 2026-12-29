@@ -6,8 +6,7 @@
 // purpose. Two environment facts decide what happens, and neither is metadata:
 //
 //  1. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` — package-authored scheduled work
-//     is OFF by default in every tenancy posture. Unset, neither flow is armed,
-//     and both are listed in `getTriggerBindingAudit()` and the CLI startup
+//     runs by default. Set to `false`, neither flow is armed, and both are listed in `getTriggerBindingAudit()` and the CLI startup
 //     summary as *disabled by deployment policy* — ⛔ NOT as a binding failure.
 //     Nothing in this file needs fixing for that state.
 //  2. The tenancy posture, once the switch is ON. Under `single` both bind and

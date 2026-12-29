@@ -91,8 +91,10 @@ rather than failing startup.
 
 ### A per-kernel scheduled-work policy
 
-Nothing time-triggered arms unless `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` is
-truthy. That switch is one reading for the whole process. A host that runs
+Time-triggered flows arm by default. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false`
+switches them off, one reading for the whole process. While the boot's seed data
+is still loading, a flow counts as bound and its clock starts once the seed has
+settled. A host that runs
 several kernels in one process can give each kernel its own policy: pass the
 same `scheduledWorkPolicy` (a `ScheduledWorkPolicy` value or a resolver) to
 `AutomationServicePlugin`, `ScheduleTriggerPlugin` and

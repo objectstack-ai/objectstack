@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { bootSeedSettled, type Plugin, type PluginContext } from '@objectstack/core';
 import { ScheduleTrigger } from './schedule-trigger.js';
 import type {
     FlowTrigger,
@@ -100,7 +100,10 @@ export class ScheduleTriggerPlugin implements Plugin {
                     return svc && typeof svc.claim === 'function' ? (svc as ScheduleDispatchLedger) : null;
                 },
                 undefined, // default wall clock
-                { scheduledWorkPolicy: this.options.scheduledWorkPolicy },
+                {
+                    scheduledWorkPolicy: this.options.scheduledWorkPolicy,
+                    bootSeedSettled: this.options.bootSeedSettled ?? (() => bootSeedSettled(ctx)),
+                },
             );
             automation.registerTrigger(trigger);
             ctx.logger.info('ScheduleTriggerPlugin: schedule trigger registered');

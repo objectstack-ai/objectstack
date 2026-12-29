@@ -10,6 +10,7 @@ import {
   resolveAllowDegradedTenancy,
   resolveAllowDevPlugin,
   resolveMultiOrgEnabled,
+  readScheduledWorkSwitch,
   resolveScheduledWorkEnabled,
   resolveScheduledWorkPolicy,
   scheduledWorkDisabledReason,
@@ -501,12 +502,10 @@ describe('resolveOrgInvitationLimit (OS_ORG_INVITATION_LIMIT)', () => {
  * the vocabulary is a contract of THIS package rather than a side effect
  * observable only from a trigger suite.
  *
- * Shape deliberately COPIED from the sibling switches above
- * (`resolveAllowDegradedTenancy`, `resolveAllowDevPlugin`): defaults off /
- * truthy case-insensitively / anything else off. A third dialect for a fourth
- * switch is how the three drift apart.
+ * On unless it was turned off, and a value in neither vocabulary is off AND
+ * reported: the default changed, the way a typo falls did not.
  */
-describe('resolveScheduledWorkEnabled (#17396, ruling G items 1-2)', () => {
+describe('readScheduledWorkSwitch / resolveScheduledWorkEnabled', () => {
   const original = process.env[SCHEDULED_WORK_ENV];
   const originalMultiOrg = process.env.OS_MULTI_ORG_ENABLED;
   afterEach(() => {
@@ -522,32 +521,38 @@ describe('resolveScheduledWorkEnabled (#17396, ruling G items 1-2)', () => {
     expect(SCHEDULED_WORK_ENV).toBe('OS_AUTOMATION_SCHEDULED_WORK_ENABLED');
   });
 
-  it('defaults OFF (unset -> no time trigger arms, no packaged job schedules)', () => {
+  it('unset is ON, and says nobody chose it', () => {
     delete process.env[SCHEDULED_WORK_ENV];
+    expect(resolveScheduledWorkEnabled()).toBe(true);
+    expect(readScheduledWorkSwitch()).toEqual({ enabled: true, explicit: false });
+  });
+
+  it.each(['1', 'true', 'TRUE', 'True', 'on', 'ON', 'yes', 'Yes', ' true ', ' 1 '])('%j is on, by name', (v) => {
+    process.env[SCHEDULED_WORK_ENV] = v;
+    expect(resolveScheduledWorkEnabled()).toBe(true);
+    expect(readScheduledWorkSwitch()).toEqual({ enabled: true, explicit: true });
+  });
+
+  it.each(['0', 'false', 'FALSE', 'off', 'Off', 'no', 'NO', ' false '])('%j is off, by name', (v) => {
+    process.env[SCHEDULED_WORK_ENV] = v;
     expect(resolveScheduledWorkEnabled()).toBe(false);
+    expect(readScheduledWorkSwitch()).toEqual({ enabled: false, explicit: true });
+    expect(scheduledWorkDisabledReason(resolveScheduledWorkPolicy())).toBe(SCHEDULED_WORK_DISABLED_REASON);
   });
 
-  it('accepts the documented opt-in vocabulary case-insensitively', () => {
-    for (const v of ['1', 'true', 'TRUE', 'True', 'on', 'ON', 'yes', 'Yes', ' true ', ' 1 ']) {
-      process.env[SCHEDULED_WORK_ENV] = v;
-      expect(resolveScheduledWorkEnabled(), `${JSON.stringify(v)} is documented as truthy`).toBe(true);
-    }
+  it.each(['ture', 'flase', 'maybe', 'enabled', 'disabled', 't', 'n', '', '   '])('%j is a mistyped value: off, and named in the reason', (v) => {
+    process.env[SCHEDULED_WORK_ENV] = v;
+    expect(resolveScheduledWorkEnabled()).toBe(false);
+    expect(readScheduledWorkSwitch()).toEqual({ enabled: false, explicit: true, unrecognizedValue: v });
+    const policy = resolveScheduledWorkPolicy();
+    expect(policy).toMatchObject({ enabled: false, unrecognizedValue: v });
+    const reason = scheduledWorkDisabledReason(policy);
+    expect(reason).toContain(`${SCHEDULED_WORK_ENV} is ${JSON.stringify(v)}`);
+    expect(reason, 'a deliberate off has its own sentence').not.toBe(SCHEDULED_WORK_DISABLED_REASON);
+    expect(reason).not.toMatch(/binding failed/i);
   });
 
-  it('treats anything else as off, empty string included', () => {
-    for (const v of ['0', 'false', 'FALSE', 'off', 'no', '', '   ', 'maybe', 'enabled', 't', 'y']) {
-      process.env[SCHEDULED_WORK_ENV] = v;
-      expect(
-        resolveScheduledWorkEnabled(),
-        `${JSON.stringify(v)} is outside the opt-in vocabulary`,
-      ).toBe(false);
-    }
-  });
-
-  it('is opt-IN, where `resolveMultiOrgEnabled` is opt-OUT — a typo must not arm the workload', () => {
-    // The two shapes disagree on exactly this input, and the disagreement is
-    // the point: `!== 'false'` reads a typo as ON, which for this switch would
-    // arm the clock-driven load the operator meant to refuse.
+  it('a typo does not arm the workload, where `resolveMultiOrgEnabled` reads one as on', () => {
     process.env[SCHEDULED_WORK_ENV] = 'ture';
     process.env.OS_MULTI_ORG_ENABLED = 'ture';
     expect(resolveScheduledWorkEnabled()).toBe(false);
@@ -643,8 +648,19 @@ describe('resolveScheduledWorkPolicy (#17396 ruling G, #18378 ruling A′ — th
     delete process.env.OS_MULTI_ORG_ENABLED;
   };
 
-  it('row 1 — OFF (the default): nothing binds, and no declaration is demanded either', () => {
+  it('the default deployment reads as ON under `single`', () => {
     clean();
+    expect(resolveScheduledWorkPolicy()).toEqual({
+      enabled: true,
+      posture: 'single',
+      requiresActingOrganization: false,
+      runOwnership: 'unscoped',
+    });
+  });
+
+  it('row 1 — OFF: nothing binds, and no declaration is demanded either', () => {
+    clean();
+    process.env[SCHEDULED_WORK_ENV] = 'false';
     expect(resolveScheduledWorkPolicy()).toEqual({
       enabled: false,
       posture: 'single',
@@ -655,6 +671,7 @@ describe('resolveScheduledWorkPolicy (#17396 ruling G, #18378 ruling A′ — th
 
   it('row 1 holds under a WALL too — the OFF reason is the one to report, not an authoring remedy', () => {
     clean();
+    process.env[SCHEDULED_WORK_ENV] = 'false';
     // ⚠️ `runOwnership` still reports the posture's rule while the switch is
     // OFF — it is a fact about the posture, not about the switch — but nothing
     // binds, so no run can reach it. `enabled` is the discriminator, and the
@@ -758,8 +775,8 @@ describe('scheduledWorkDisabledReason (#21110 — a host-injected OFF carries it
       else process.env.OS_TENANCY_POSTURE = originalPosture;
     });
 
-    it('never carries a host reason, so the unset switch reports the deployment sentence (the control)', () => {
-      delete process.env[SCHEDULED_WORK_ENV];
+    it('never carries a host reason, so a switch set to off reports the deployment sentence (the control)', () => {
+      process.env[SCHEDULED_WORK_ENV] = 'false';
       delete process.env.OS_TENANCY_POSTURE;
       const policy = resolveScheduledWorkPolicy();
       expect(policy.enabled).toBe(false);

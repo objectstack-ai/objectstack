@@ -129,7 +129,7 @@ function deployment(options: { maxTerminalRunsPerFlow?: number; ledger?: boolean
 }
 
 // [#17396] These cases are about a deployment that RUNS package-authored
-// scheduled work; the switch is off by default in every posture.
+// scheduled work, whatever the environment says.
 withScheduledWorkOn('single');
 
 describe('[#25235] a scheduled run whose due time passed while no kernel was ticking', () => {

@@ -21,7 +21,7 @@ import {
     type ArtifactForwardConversionResult,
 } from '@objectstack/metadata-core';
 import { OBJECTQL_DRIVERS_READY_HOOK } from '@objectstack/objectql';
-import { resolveTenancyPosture, type ScheduledWorkPolicySource } from '@objectstack/types';
+import { readScheduledWorkSwitch, resolveTenancyPosture, type ScheduledWorkPolicySource } from '@objectstack/types';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { SeedLoaderService } from './seed-loader.js';
 import { recordSeedOutcome } from './seed-summary.js';
@@ -2035,7 +2035,12 @@ export class AppPlugin implements Plugin {
                         // [ADR-0153 D8] A pull job that declares no organization
                         // under a walled posture refuses the boot by name: the
                         // throw leaves this handler, and `kernel:ready` propagates.
-                        pullWithoutOrganization: 'refuse',
+                        // Only where scheduled work was asked for, by the host or by
+                        // the variable. Under the default nobody asked, and a server
+                        // that started before the default was on must still start:
+                        // the job is not armed, and one error line names it.
+                        pullWithoutOrganization:
+                            this.scheduledWorkPolicy !== undefined || readScheduledWorkSwitch().explicit ? 'refuse' : 'report',
                     }).catch((err: unknown) => {
                         const installedId = installedPluginIdOf(this);
                         throw installedId !== undefined && err instanceof PullJobOrganizationMissingError
@@ -2490,8 +2495,17 @@ export class AppPlugin implements Plugin {
                      ctx.logger.debug('[Seeder] app:seeded trigger failed', { appId, error: err?.message ?? String(err) });
                  }
              };
-             const winner = await Promise.race([seedPromise.then(() => 'done' as const), budget]);
-             if (timer) clearTimeout(timer);
+             let winner: 'done' | 'budget';
+             try {
+                 winner = await Promise.race([seedPromise.then(() => 'done' as const), budget]);
+             } catch (err) {
+                 // A seed that failed has settled too, exactly as one that fails
+                 // past its budget: what waits for it must not wait forever.
+                 emitSeedSettled(false);
+                 throw err;
+             } finally {
+                 if (timer) clearTimeout(timer);
+             }
              if (winner === 'budget') {
                  ctx.logger.warn(
                      `[Seeder] Inline seed exceeded ${seedBudgetMs}ms budget for ${appId}; continuing in background to avoid blocking kernel start.`,

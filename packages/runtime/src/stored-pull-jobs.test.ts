@@ -40,7 +40,7 @@ const row = (body: unknown, extra: Record<string, unknown> = {}) => ({
 });
 
 /** A kernel in small: the four services the plugin reads, and the hooks it takes. */
-function harness(options: { without?: string[] } = {}) {
+function harness(options: { without?: string[]; seed?: { inFlight: number } } = {}) {
     const rows: Array<Record<string, unknown>> = [];
     const mappings = new Map<string, unknown>([[MAPPING.name, MAPPING]]);
     const objects = new Map<string, unknown>([['customer', { name: 'customer', managedBy: 'synced' }]]);
@@ -84,6 +84,8 @@ function harness(options: { without?: string[] } = {}) {
             registry: { isPackageDisabled: (id?: string) => id !== undefined && disabledPackages.has(id) },
         },
     };
+    const { seed } = options;
+    if (seed) services['seed-settlement'] = { snapshot: () => ({ pending: seed.inFlight, inFlight: seed.inFlight, suppressed: [] }) };
     for (const name of options.without ?? []) delete services[name];
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const ctx = {
@@ -206,6 +208,21 @@ describe('the scheduled set follows the stored rows', () => {
         for (const key of [KEY, storedPullJobKey(NAME)]) {
             expect([NAME, `${PKG}:${NAME}`]).not.toContain(key);
         }
+    });
+
+    it('while the seed of this start is loading nothing is scheduled and a write says so; once it settles, every stored job is', async () => {
+        const seed = { inFlight: 1 };
+        const h = harness({ seed });
+        await h.start();
+        h.rows.push(row(job()));
+        await h.fire('kernel:ready');
+        expect(h.scheduled.size).toBe(0);
+        expect((await h.wrote())?.notice).toContain('still loading');
+        expect(h.scheduled.size).toBe(0);
+
+        seed.inFlight = 0;
+        await h.fire('app:seeded');
+        await vi.waitFor(() => expect([...h.scheduled.keys()]).toEqual([KEY]));
     });
 
     it('destroy ends it: a later write from another node schedules nothing', async () => {

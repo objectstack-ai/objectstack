@@ -23,7 +23,7 @@ import { TENANCY_POSTURE_FIX_HINTS } from '../utils/tenancy-posture-hints.js';
 import { validateWidgetBindings } from '@objectstack/lint';
 import {
   resolveTenancyPosture,
-  resolveScheduledWorkEnabled,
+  readScheduledWorkSwitch,
   SCHEDULED_WORK_ENV,
   collectGlobalUniques,
   unconfirmedGlobalUniques,
@@ -349,26 +349,21 @@ export function nodeEnvSourcePosture(cwd: string, env: NodeJS.ProcessEnv = proce
  *
  * The two rows answer different questions. `NODE_ENV` has a documented default
  * everyone knows, so only the unset case carries information. This switch is
- * OFF by default in every posture and every kernel, and OFF is the state in
- * which a shipped capability silently does not run — a packaged flow that an
- * operator expects to fire, a `defineJob` an app declared. The whole reason the
- * ruling put a DISTINCT reason on the binding audit is that "not running" and
- * "broken" must be tellable apart; a doctor that printed nothing in the default
- * state would leave the operator to discover the switch from the audit line, or
- * not at all.
+ * on by default, and OFF is the state in which a shipped capability does not
+ * run — a packaged flow that an operator expects to fire, a `defineJob` an app
+ * declared — while a deployment upgraded from a release where the default was
+ * off now runs what it never ran. "Not running" and "broken" must be tellable
+ * apart, and so must "nobody chose" and "chosen".
  *
- * ⇒ Both states print, and each names the other as its remedy.
+ * ⇒ Every state prints, and names the way to the other one.
  *
- * ## `ok`, never `warning` or `error`
+ * ## `ok`, except for a value nobody recognizes
  *
- * Neither state is a defect. OFF is the declared default and ON is a deliberate
- * operator decision; a `warning` on the default configuration of every
- * deployment is how doctor's warnings stop being read, and `error` is what
- * makes doctor exit non-zero. `ok` is this file's only informational status
- * (`HealthCheckResult.status` is `'ok' | 'warning' | 'error'`) and widening the
- * union for one row would re-render every other check. This row informs, and
- * that is its whole job — its `fix` text carries the operator's next step in
- * both directions, printed under `--verbose` like every other non-error fix.
+ * On and off are both what the deployment asked for, or did not object to, so
+ * neither is a defect and both are `ok`, this file's only informational status.
+ * A value in neither vocabulary is a `warning`: it reads as off, and somebody
+ * wrote it meaning something. The `fix` text carries the operator's next step,
+ * printed under `--verbose` like every other non-error fix.
  *
  * ⚠️ Read through the `.env*` overlay like every other `DOCTOR_ENV_INPUTS`
  * entry: `os serve` resolves this variable from the same cascade, so a value
@@ -378,33 +373,42 @@ export function nodeEnvSourcePosture(cwd: string, env: NodeJS.ProcessEnv = proce
  * the posture reader above exists to have fixed.
  */
 export function scheduledWorkCheck(reading: DotenvReading): HealthCheckResult {
-  const enabled = withDotenvOverlay(reading, () => resolveScheduledWorkEnabled());
-  const provenance = provenanceOf(reading, SCHEDULED_WORK_ENV);
+  const { enabled, explicit, unrecognizedValue } = withDotenvOverlay(reading, () => readScheduledWorkSwitch());
+  const source = envSourceSentence(reading, provenanceOf(reading, SCHEDULED_WORK_ENV));
+  const name = 'Package-authored scheduled work';
+  if (unrecognizedValue !== undefined) {
+    return {
+      name,
+      status: 'warning',
+      message: `OFF, because ${SCHEDULED_WORK_ENV} is ${JSON.stringify(unrecognizedValue)}, which is neither an on nor an off value`,
+      fix: `Set ${SCHEDULED_WORK_ENV} to true (also 1, on, yes) to run packaged scheduled work here, or\n`
+        + '      to false (also 0, off, no) to keep it off on purpose. Removing it is the same as true.\n'
+        + `      ${source}`,
+    };
+  }
   return {
-    name: 'Package-authored scheduled work',
+    name,
     status: 'ok',
     message: enabled
-      ? `ON — packaged time-triggered flows and packaged \`defineJob\` cron jobs are armed (${SCHEDULED_WORK_ENV})`
-      : `OFF (the default) — no packaged time-triggered flow and no packaged \`defineJob\` runs on this deployment`,
+      ? `ON${explicit ? '' : ' (the default)'} — packaged time-triggered flows and packaged \`defineJob\` cron jobs are armed (${SCHEDULED_WORK_ENV})`
+      : `OFF — no packaged time-triggered flow and no packaged \`defineJob\` runs on this deployment (${SCHEDULED_WORK_ENV})`,
     fix: enabled
-      ? `Unset ${SCHEDULED_WORK_ENV} to turn it back off. While it is on, what a\n`
+      ? `Set ${SCHEDULED_WORK_ENV}=false to turn it off. While it is on, what a\n`
         + '      time-triggered flow owes depends on the tenancy posture: under `isolated` it\n'
         + '      must declare config.organization on its start node or it is not armed; under\n'
         + '      `group` the declaration is optional and an undeclared sweep acts as each\n'
         + "      swept record's own organization (a record-less cron there carries none, and\n"
         + '      its tenant-scoped writes are refused — declare one if it writes); under\n'
         + '      `single` it needs no declaration and its runs carry no organization.\n'
-        + `      ${envSourceSentence(reading, provenance)}`
-      : `Set ${SCHEDULED_WORK_ENV}=true to run package-authored scheduled work here.\n`
-        + '      OFF is the global default in every posture and every kernel: a clock-driven\n'
-        + "      workload's cost is a fact about the deployment, not about the flow. Flows in\n"
-        + '      this state are listed by the startup summary and getTriggerBindingAudit() as\n'
-        + '      "disabled by deployment policy" — NOT as a binding failure, and nothing about\n'
-        + '      them needs fixing.\n'
+        + `      ${source}`
+      : `Remove ${SCHEDULED_WORK_ENV}, or set it to true, to run package-authored scheduled work here.\n`
+        + '      Flows in this state are listed by the startup summary and\n'
+        + '      getTriggerBindingAudit() as "disabled by deployment policy" — NOT as a binding\n'
+        + '      failure, and nothing about them needs fixing.\n'
         + '      ⛔ Platform-internal scheduled work (approvals escalation, the lifecycle\n'
         + '      Reaper, the messaging dispatch loop, membership backfill) is NOT gated by this\n'
         + '      switch and runs either way.\n'
-        + `      ${envSourceSentence(reading, provenance)}`,
+        + `      ${source}`,
   };
 }
 

@@ -437,28 +437,29 @@ contradicts it, and correct it here when it does.
   record a connector clause as `blocked(environment)` on the strength of `fetch failed`
   alone.
 
-- **Package-authored scheduled work is OFF on a stock boot — no `schedule` or
-  `time_relative` flow binds and no packaged `defineJob` is scheduled unless you export
-  `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1`.** The switch is an environment read,
-  `resolveScheduledWorkEnabled()` / `resolveScheduledWorkPolicy()` in
-  `packages/types/src/env.ts`: unset, empty, or anything other than `true` / `1` / `on` /
-  `yes` (case-insensitive) is off, in every tenancy posture, and `os dev` sets nothing for
-  you. Every binder reads that one answer — the automation engine's trigger bind and its
-  `/_status` row (`packages/services/service-automation/src/engine.ts`), the schedule
-  trigger (`packages/triggers/trigger-schedule/src/schedule-trigger.ts`), and AppPlugin's
-  declarative-job loop, which logs `declarative jobs NOT scheduled — …` at info level
+- **Package-authored scheduled work runs on a stock boot: `schedule` and `time_relative`
+  flows bind and packaged `defineJob`s are scheduled unless you export
+  `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false`.** The switch is an environment read,
+  `readScheduledWorkSwitch()` / `resolveScheduledWorkPolicy()` in
+  `packages/types/src/env.ts`: unset is on, in every tenancy posture; `false` / `0` / `off` /
+  `no` (case-insensitive) is off; any other value, empty included, is off too and is
+  reported with the value quoted. Every binder reads that one answer — the automation
+  engine's trigger bind and its `/_status` row
+  (`packages/services/service-automation/src/engine.ts`), the schedule trigger
+  (`packages/triggers/trigger-schedule/src/schedule-trigger.ts`), and AppPlugin's
+  declarative-job loop, which logs `declarative jobs NOT scheduled — …` when it is off
   (`packages/runtime/src/app-artifact-handlers.ts`). It does not gate platform-internal
   jobs (approvals escalation, the lifecycle Reaper, the messaging dispatch loop).
-  **Check:** the boot banner. Measured on `main` at `2889760a` with the canonical boot
-  below: a default boot printed `32 flow(s) 19 bound` and `1 flow declares a 'schedule'
-  trigger but is NOT bound — disabled by deployment policy …: showcase_scheduled_digest`
-  (the same line for `time_relative`: `showcase_task_due_reminder`), and
-  `GET /api/v1/automation/_status` answered `bound: false` with that reason for both; the
-  same boot with the switch exported printed `21 bound`, `_status` answered
-  `bound: true` for both, and `showcase_scheduled_digest` completed its first run
-  (`trigger.type: 'schedule'`) within a minute. **Fix:** export the switch before the boot,
-  beside `OS_PORT`. ⛔ Do not score a clock-driven clause on a default boot, and do not
-  file the unbound flow: it is the deployment policy working, not a trigger defect.
+  **What it changes for a run:** on the showcase, `showcase_scheduled_digest` runs once a
+  minute, so inbox and run rows arrive while you work. **Fix:** a run whose clauses count
+  rows or runs exports `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` before the boot, beside
+  `OS_PORT`, and its record says so. **Check:** the boot banner. With the switch off it
+  prints `1 flow declares a 'schedule' trigger but is NOT bound — disabled by deployment
+  policy …: showcase_scheduled_digest` (the same line for `time_relative`:
+  `showcase_task_due_reminder`), and `GET /api/v1/automation/_status` answers
+  `bound: false` with that reason. ⛔ Do not score a clock-driven clause on such a boot,
+  and do not file the unbound flow: it is the deployment policy working, not a trigger
+  defect. Records from before this default changed read the other way round.
 
 - **A package install lands in the install ledger of the boot's `OS_HOME` — and the
   canonical boot sets none, so it writes into the shared tree; boot every item that

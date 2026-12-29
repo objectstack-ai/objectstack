@@ -453,7 +453,7 @@ describe('#20281 stage ③: an unreadable tenancy posture fails closed — and i
 
     it('switch off: the posture is not read — the deployment-policy withholding answers, as before', async () => {
         const prior = process.env[SCHEDULED_WORK_ENV];
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         try {
             const h = harness();
             const out = await h.schedule([PULL_JOB]);

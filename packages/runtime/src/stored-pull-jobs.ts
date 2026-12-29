@@ -53,7 +53,7 @@ import {
     resolvePackageScopedName,
     type PackageScopedRegistry,
 } from '@objectstack/objectql';
-import { storedInEnvironment, type Plugin, type PluginContext } from '@objectstack/core';
+import { bootSeedSettled, storedInEnvironment, type Plugin, type PluginContext } from '@objectstack/core';
 import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type {
     MetadataAuthoringGateContext,
@@ -161,7 +161,11 @@ export class StoredPullJobsPlugin implements Plugin {
             if (evt?.type !== JOB_TYPE || evt.state === 'draft' || !evt.name) return;
             void this.enqueue(() => this.syncAndReport(evt.name)).catch(() => undefined);
         });
-        ctx.hook('kernel:ready', () => this.enqueue(() => this.syncAll()));
+        ctx.hook('kernel:ready', () => {
+            // While the boot's seed is still writing, `judgeStored` schedules nothing; this is when it does.
+            void bootSeedSettled(ctx)?.then(() => this.enqueue(() => this.syncAll())).catch(() => undefined);
+            return this.enqueue(() => this.syncAll());
+        });
         // A package switched off or on changes which stored jobs run, and says so here.
         ctx.hook('metadata:reloaded', () => this.enqueue(() => this.syncAll()));
     }
@@ -381,6 +385,9 @@ export class StoredPullJobsPlugin implements Plugin {
         }
         if (!servesPulls(this.ctx!)) {
             return deployment('no `automation` service serving `pullConnectorSource` is registered here, so nothing can run a pull');
+        }
+        if (bootSeedSettled(this.ctx!)) {
+            return deployment('the seed data of this start is still loading; the job is scheduled by itself once that has finished');
         }
         return { scheduled: true, job };
     }

@@ -401,9 +401,9 @@ export const TaskCompletedSlackFlow = defineFlow({
  * both read from the environment at boot, and neither is metadata:
  *
  *  1. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` — package-authored scheduled work
- *     is OFF by default in every tenancy posture. Unset, this flow is not
- *     armed, and the startup summary lists it as *disabled by deployment
- *     policy* — ⛔ not as a binding failure, and nothing here needs fixing.
+ *     runs by default. Set to `false`, this flow is not armed, and the startup
+ *     summary lists it as *disabled by deployment policy* — ⛔ not as a binding
+ *     failure, and nothing here needs fixing.
  *  2. The tenancy posture, once the switch is ON. Under `single` this flow
  *     binds and runs exactly as written: the run carries NO organization, and
  *     every tenant-scoped write beneath it resolves the deployment's one
