@@ -45,6 +45,9 @@ import type { SqliteJournalMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
 
+/** The cheapest question a server answers. Oracle before 23ai takes no `SELECT` without a `FROM`. */
+const askServer = (dialect: string): string => (dialect === 'oracle' ? 'SELECT 1 FROM DUAL' : 'SELECT 1');
+
 /**
  * The `SqlDriver` members the bodies of {@link LifecycleFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
@@ -80,6 +83,9 @@ export class LifecycleFacet {
       if (this.knex.client.dialect === 'mysql') await readMysqlServer(this.knex);
       // [#46605] Which names the server knows time zones by: a zoned date bucket binds one of them.
       if (this.knex.client.dialect === 'postgresql') await readPgZoneNames(this.knex);
+      // [#46597] knex opens a connection for the first statement only, so a dialect
+      // the lines above ask nothing would connect to a server that is not there.
+      if (!this.isSqlite && !['mysql', 'postgresql'].includes(this.knex.client.dialect)) await this.knex.raw(askServer(this.knex.client.dialect));
 
       if (this.isSqlite) {
         // Both pragmas below are persistent properties of the FILE, so one
@@ -411,7 +417,7 @@ export class LifecycleFacet {
   /** The body of `SqlDriver#checkHealth`; the method's docblock there is its contract. */
   static async checkHealth(this: Pick<LifecycleHost, 'knex'>): Promise<boolean> {
     try {
-      await this.knex.raw('SELECT 1');
+      await this.knex.raw(askServer(this.knex.client.dialect));
       return true;
     } catch {
       return false;
