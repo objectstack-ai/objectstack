@@ -9,9 +9,8 @@ import { definePermissionSet } from '@objectstack/spec';
 export const salesUser = definePermissionSet({
   name: 'crm_sales_user',
   objects: {
-    account: { allowRead: true, allowCreate: true, allowEdit: true }, // edits accounts it owns
-    lead: { allowRead: true, allowEdit: true, readScope: 'org', writeScope: 'org' }, // edits leads others own
-    contact: { allowRead: true, allowExport: true },
+    account: { allowRead: true, allowCreate: true, allowEdit: true },
+    lead: { allowRead: true, allowEdit: true, readScope: 'org', writeScope: 'org' },
   },
 });
 
@@ -24,8 +23,8 @@ export const salesUser = definePermissionSet({
   object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
   sharing; from v19 they open no field (use
   `viewAllFields`). Fields: § Field visibility.
-- **Whose rows.** On `private` / `public_read`, `allowEdit` alone edits only the caller's
-  rows. A position the description gives work on others' rows
+- **Whose rows.** `allowEdit` alone edits only the caller's rows, unless `sharingModel`
+  opens update to everyone or to the record's company. A position the description gives work on others' rows
   (organization-wide) takes `writeScope: 'org'` beside it, with `readScope: 'org'` on
   `private`: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
   detail follows its master's row: scopes go on the master; verbs stay its own.
@@ -106,8 +105,8 @@ none admits is denied, an unevaluable policy fails closed; when none applies the
 restrict nothing: an `update`/`delete` with no write-class `using` is bounded by the
 caller's `select` policies. But an `update`/`delete` policy only adds rows to those the
 caller could write without it (on a `controlled_by_parent` detail it bounds every row):
-on `update` the owner, `writeScope` depth, an `edit` share, the record's queue and, on
-`public_read_write`, every internal member, with no `using` stand-in. On `delete`, and
+on `update` the owner, `writeScope` depth, an `edit` share, the record's queue, its company
+where `sharingModel` opens update and, on `public_read_write`, every internal member, with no `using` stand-in. On `delete`, and
 on `update` of a `private`/`public_read` object, `modifyAllRecords` adds no row beside
 the policy: its holder keeps rows they own or created, and on `update` an `edit` share
 or the queue admits them as any member, with no stand-in. Rows they own get none.
@@ -129,7 +128,7 @@ definePermissionSet({ name: 'crm_own_rows', objects: {}, rowLevelSecurity: [
     check: 'owner_id == current_user.id',
   },
   {
-    name: 'own_tasks', // task.assignee: { type: 'user', defaultValue: 'current_user' }
+    name: 'own_tasks',
     object: 'task',
     operation: 'insert',
     check: 'assignee == current_user.id',
@@ -157,18 +156,17 @@ never dropped.
 | `current_user.KEY` | set an object's `membershipKeys.KEY` declares |
 
 - ⚠️ A `select` policy only narrows the rows `sharingModel` gives: on
-  `private`, a caller's own and shared rows. For others' rows choose
-  `public_read` / `public_read_write` and narrow it, or widen `private` by
+  `private`, a caller's own and shared rows. For others' rows choose a `sharingModel`
+  that opens them and narrow it, or widen `private` by
   `readScope` or a sharing rule. ⛔ Never a literal person id (`rep == 'e03'`):
   scope by `current_user.*`.
 
-## Membership keys — a `current_user.KEY` set the roster object declares
+## Membership keys
 
 <!-- os:check -->
 ```ts
 import { ObjectSchema } from '@objectstack/spec/data';
 
-// one row per (portal user, account)
 export const AccountMember = ObjectSchema.create({
   name: 'account_member',
   sharingModel: 'private',
@@ -209,7 +207,10 @@ The person is a record: roster `employee` declares
   one record, once → a manual share; a team's records → a
   sharing rule whose `sharedWith: { type: 'queue', value: '<queue name>' }`
   reaches an ownership queue's members (§ Ownership queues); the business
-  unit the record names → one rule with `expandAs` (next section).
+  unit the record names → one rule with `expandAs` (next section). A
+  `position` recipient takes `withinRecordCompany: true`: each record
+  goes only to the holders whose post covers its company, the group's top
+  included, one with no company to those at the top. It narrows this rule only.
 - A package's rule reads `value` as its package's queue, else the one
   holder in its declared `dependencies` closure plus `sys`, else (none
   declares it) an org's `sys_queue` row. Else it grants no one new, warned
@@ -386,7 +387,8 @@ First show who gains or loses: `POST access-impact` with one of
 `{ positionExtension: { extend, addSets, removeSets } }`,
 `{ permissionSet: { name, content } }`, `{ sharingModel: { object, sharingModel } }`
 writes nothing, like `?dryRun=true` on the set's request. A set giving its
-holders more, or a default visibility wider than the app's, needs
+holders more, or a default visibility letting more people read, or more update,
+than the app's, needs
 `confirmWidening: true` (the latter a `changeNote` too): ⛔ send it only once
 the person has confirmed.
 
@@ -432,7 +434,7 @@ One person holds a position once per unit. To give its depth where needed: set
 the assignment's unit, assign the same position in the other unit, or anchor it
 at a common parent unit (`unit_and_below`).
 
-## Ownership queues — park a record for a team to claim
+## Ownership queues
 
 Every `ownership: 'user'` object carries a platform-injected `queue` column
 beside `owner_id` (an object declaring its own `queue` field is refused). A
@@ -446,7 +448,7 @@ organization adds users and teams through `sys_queue_member` rows:
 import { defineQueue } from '@objectstack/spec/security';
 
 export const supportIntake = defineQueue({
-  name: 'crm_support_intake', // used by the `queue` column, rules, approvers
+  name: 'crm_support_intake',
   label: 'Support Intake',
   members: [{ type: 'position', value: 'crm_service_agent' }],
 });

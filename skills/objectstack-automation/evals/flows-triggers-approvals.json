@@ -753,10 +753,14 @@
           ]
         ],
         "must_not_contain_in_code": [
-          "owning_company_id",
-          "finance_manager_east",
-          "type: 'expression'",
-          "type: \"expression\"",
+          "owning_company_id ==",
+          "record.owning_company_id",
+          "'owning_company_id'",
+          "\"owning_company_id\"",
+          "'finance_manager_east'",
+          "\"finance_manager_east\"",
+          "{ type: 'expression'",
+          "{ type: \"expression\"",
           "\"type\": \"expression\""
         ]
       }

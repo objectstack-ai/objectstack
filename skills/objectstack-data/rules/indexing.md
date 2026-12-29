@@ -81,14 +81,14 @@ Notes an author has to know:
   `'organization'` is just the preferred spelling in new code. Only on a
   *declared index* is bare `true` refused (stored metadata converts it to `'global'`).
 - **`'company'` is for a number each company issues itself**: two companies of
-  one organization may each hold invoice `INV-0001`. It compares the company
+  one organization may each hold invoice `INV-0001`. Not on an `autonumber`:
+  its counter runs per organization. It compares the company
   the record names in `owning_company_id`
   ([A record's company](../references/examples-objects.md#a-records-company-owningcompany)),
   and records without one form one group per organization. What one value
-  must find for the whole organization (a customer number, an email) stays
-  `'organization'`. The object must be `ownership: 'user'`, stored by the
-  platform: elsewhere the declaration is refused at parse. MongoDB does not
-  serve an object that declares it.
+  must find for the whole organization stays `'organization'`. Refused at
+  parse unless the object is `ownership: 'user'`, stored by the platform.
+  MongoDB does not serve an object that declares it.
 - **You never write the posture.** The same declaration is correct under every
   tenancy posture — state the business boundary, not the deployment shape.
 - **`'tenant'` and `'org'` are rejected.** The word is `'organization'`.

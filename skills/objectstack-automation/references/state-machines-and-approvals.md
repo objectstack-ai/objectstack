@@ -233,9 +233,9 @@ pending request only and calls a closed record unlocked.
 
 **From an organization's second company on, a `position`** goes to the
 holders nearest the record's company (`owning_company_id`): in it, else in
-the next company above, one at a time, last at the top of the group.
-A record with no company goes to the top at once; no holder anywhere is an
-empty slate (`onEmptyApprovers`).
+the next company above, one by one, last at the group's top.
+A record with no company goes to the top at once; no holder at any of these
+is an empty slate (`onEmptyApprovers`).
 
 **A packaged flow's `queue` approver** (ADR-0150 D3) resolves `value` as a
 packaged assignment rule does (examples-flows.md § Assignment rules), from the package

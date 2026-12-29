@@ -270,7 +270,8 @@
 >   （`packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts`）。这样建的记录没有点名公司时，公司照规则 2 定，这一条不管。
 
 > **注记（2026-12-29，[#46240](https://github.com/objectstack-ai/objectstack/issues/46240)）。** 上一条注记已批准并落地（文首同日的修订，[#46513](https://github.com/objectstack-ai/objectstack/pull/46513)）。它的第三点按落地的代码读：
-> 自己没有公司、但在这个对象上有岗位够得到几家公司的人，界面请他选一家；自己没有公司、也没有这样的岗位的人，界面照那一点不要求选
+> 自己没有公司、但在这个对象上有写入范围是 `company` 的岗位够得到几家公司的人，界面请他选一家；写入范围是 `org` 或有「修改全部」的人，哪一家都可以选，界面不要求选；
+> 自己没有公司、也没有这样的岗位的人，界面照那一点不要求选
 > （`packages/rest/src/move-company-routes.ts#formHintsOf`、`ui/packages/plugin-form/src/formCompanyField.tsx#needsChoice`）。不点名公司的新建照旧由平台按规则 2 定。
 
 ### D3 不变量：`org_id` 由 BU 链推导

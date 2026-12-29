@@ -11,7 +11,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
 | `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
-| `ownership` | `'user'` | Whether `owner_id` exists. `'org'`, `'none'`, `'business_unit'`: it does not, and `sharingModel: 'private'` is refused |
+| `ownership` | `'user'` | Whether `owner_id` exists. `'org'`, `'none'`: it does not, and `sharingModel: 'private'` is refused |
 
 ### A record's company (`owningCompany`)
 
@@ -23,13 +23,15 @@ system its triggering record's, any other its owner's. A person names only a
 company they reach on the object (of a unit they belong to, of a post with
 `writeScope: 'company'`, any with `org` or Modify All): another is refused, `403`.
 
-Rules that say company go by that column, `unique: 'company'` among them.
+Rules that say company go by that column.
 Own company in `sharingModel` is the companies of the units a person is a
 MEMBER of (a unit above a company has each one below it); depth `company`
-and a sharing rule's `withinRecordCompany` go by the unit of the POST. Own
-company opens update, never delete or transfer, to internal members, and is
-refused where records name no company. With fewer than two companies it is
-everyone, depth `company` is `org` and `withinRecordCompany` changes nothing.
+and a sharing rule's `withinRecordCompany` go by the unit of the POST
+(without one, by membership). Own company never reaches a record without
+one. Of writes, own company opens only update, never delete or transfer, to
+internal members, and is refused where records name no company. With fewer
+than two companies it is everyone, depth `company` is `org` and
+`withinRecordCompany` changes nothing.
 
 A document made from another declares its sources:
 `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, each a
@@ -218,7 +220,7 @@ and CEL reads only this record's own fields, so it cannot hold the related title
 a `formula` entry in any `searchableFields` is refused — `os validate`
 `searchable-field-unsearchable`, a request `400 INVALID_FIELD`.
 
-**Mirror maintenance is the trade-off.** Cover both paths: a `beforeInsert` / `beforeUpdate` hook on `task`
+Cover both paths: a `beforeInsert` / `beforeUpdate` hook on `task`
 stamps `project_name` from the incoming `project_id`'s parent; an `afterUpdate`
 hook on `project` re-stamps its tasks when it is renamed. Rows written past the hooks (bulk import, direct SQL) need a
 one-off backfill.
