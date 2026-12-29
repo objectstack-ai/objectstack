@@ -134,6 +134,7 @@ import type { TenancyPosture } from '../security/tenancy-posture';
 // no per-site subset contracts). See item 3 of the module doc above for the
 // boundary that draws and why.
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
+import type { SharingRuleExpandAs } from '../security/sharing.zod.js';
 
 /**
  * Recipient categories a `sys_record_share` ROW may carry — mirrors the
@@ -613,7 +614,9 @@ export interface ISharingService {
  *                             matched record (`multiple: true` honoured; an
  *                             empty column shares with nobody). Expansion is
  *                             per record, not per rule, and re-materialises on
- *                             the record's own write. Executor: #15072.
+ *                             the record's own write. Executor: #15072. With
+ *                             {@link SharingRuleRow.recipient_expand_as} the
+ *                             field names a business unit (ADR-0172).
  * - `queue`                 — every member of an ownership queue, named by
  *                             its machine name (a declared queue or the
  *                             organization's `sys_queue` row; ADR-0142 D7),
@@ -654,6 +657,13 @@ export interface SharingRuleRow {
   recipient_type: SharingRuleRecipientType;
   recipient_id: string;
   /**
+   * [ADR-0172 D1] With `recipient_type: 'field'`, the field `recipient_id` names holds a
+   * BUSINESS UNIT and not a user, and this says how far below it the rule reaches: one of
+   * {@link SharingRuleExpandAs}. A stored word outside that list is answered as it is
+   * stored, and such a rule shares with nobody. Absent on every other rule.
+   */
+  recipient_expand_as?: string | null;
+  /**
    * [ADR-0117 D6] `true` on a `position` rule that shares each record only with
    * the holders whose post covers the record's company. Absent or `false`: with
    * every holder.
@@ -687,6 +697,12 @@ export interface DefineSharingRuleInput {
   criteria?: unknown;
   recipientType: SharingRuleRecipientType;
   recipientId: string;
+  /**
+   * [ADR-0172 D1] Only with `recipientType: 'field'`: `recipientId` names a business-unit
+   * field, and each matched record is shared with the unit it holds. Left out, the field
+   * names users, and a stored rule of the same name loses the width it had.
+   */
+  expandAs?: SharingRuleExpandAs;
   /**
    * [ADR-0117 D6] Share each record only with the holders of the position whose
    * post covers the record's company. Only with `recipientType: 'position'`;

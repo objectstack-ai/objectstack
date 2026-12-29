@@ -231,17 +231,65 @@ describe('a master-detail edit opens its lines in stored order and writes only w
   });
 });
 
-describe('the line read orders by the line-position field the spec names, and by the date of creation when the child has none', () => {
-  /** The invoice line with its position field renamed, or dropped for number fields the spec does not name. */
-  const lineSchemaWith = (sortFields: Record<string, unknown>) => ({
-    name: 'inv_line',
-    fields: {
-      invoice: LINE_SCHEMA.fields.invoice,
-      ...sortFields,
-      description: LINE_SCHEMA.fields.description,
-      quantity: LINE_SCHEMA.fields.quantity,
-    },
+/** The invoice line with its position field renamed, or dropped for fields that are no position. */
+const lineSchemaWith = (sortFields: Record<string, unknown>) => ({
+  name: 'inv_line',
+  fields: {
+    invoice: LINE_SCHEMA.fields.invoice,
+    ...sortFields,
+    description: LINE_SCHEMA.fields.description,
+    quantity: LINE_SCHEMA.fields.quantity,
+  },
+});
+
+/** objectstack#46726: the grid took a text or select field for the position by its name, and one drag wrote 0, 1, 2 into it. */
+describe('moving a line writes into no field but a number (objectstack#46726)', () => {
+  /** Drag line 3 onto line 2. */
+  const dragLastUp = async () => {
+    const target = screen.getByTestId('line-items-drag-1').closest('tr')!;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByTestId('line-items-drag-2'));
+      fireEvent.dragOver(target);
+      fireEvent.drop(target);
+    });
+  };
+  const typed = [
+    { id: 'l1', invoice: 'inv1', description: 'A', quantity: 1, sequence: 'A-10', sort: 'high' },
+    { id: 'l2', invoice: 'inv1', description: 'B', quantity: 2, sequence: 'A-2', sort: 'low' },
+    { id: 'l3', invoice: 'inv1', description: 'C', quantity: 3, sequence: 'B-7', sort: 'low' },
+  ];
+  const TYPED_FIELDS = {
+    sequence: { type: 'text', label: 'Sequence' },
+    sort: { type: 'select', label: 'Sort', options: [{ label: 'High', value: 'high' }, { label: 'Low', value: 'low' }] },
+  };
+
+  it('what people typed in a text `sequence` and picked in a select `sort` is kept', async () => {
+    const { container, ds, batch } = renderForm(typed, lineSchemaWith(TYPED_FIELDS));
+    await ready(container, ds, 3);
+    await dragLastUp();
+    expect(drawn()).toEqual(['A', 'C', 'B']);
+    // One edit beside the move, so that there is a save to look into.
+    await act(async () => {
+      fireEvent.change(qtys()[1], { target: { value: '9' } });
+    });
+    expect(await saveChildOps(batch)).toEqual([
+      { object: 'inv_line', action: 'update', id: 'l3', data: { quantity: 9 } },
+    ]);
   });
+
+  it('beside them the number is the position, and the only field written', async () => {
+    const lines = typed.map((line, i) => ({ ...line, position: i }));
+    const { container, ds, batch } = renderForm(lines, lineSchemaWith({ ...TYPED_FIELDS, position: { type: 'number', label: 'Position' } }));
+    await ready(container, ds, 3);
+    await dragLastUp();
+    expect(await saveChildOps(batch)).toEqual([
+      { object: 'inv_line', action: 'update', id: 'l3', data: { position: 1 } },
+      { object: 'inv_line', action: 'update', id: 'l2', data: { position: 2 } },
+    ]);
+  });
+});
+
+describe('the line read orders by the line-position field the spec names, and by the date of creation when the child has none', () => {
 
   it('a child whose sort-named field is `line_no` opens its lines ordered by it', async () => {
     const lines: Row[] = [

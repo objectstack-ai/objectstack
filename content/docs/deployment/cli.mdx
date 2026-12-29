@@ -5458,7 +5458,7 @@ Answering no to a question changes nothing and exits `0`.
 
 Brings the changes made in the interface of a running server into the files of a
 syncable package. A change made on both sides is left in the file with git
-conflict marks.
+conflict marks, and the output lists what each side changed.
 
 ```bash
 os pull                          # the project's one syncable package
@@ -5479,10 +5479,14 @@ bring the folder back from git, or pass `--replace` to write it again.
 | `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
 | `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
 
-Exits `0` when the files hold everything the server has published, and `1` when
-something is not in the files yet: a conflict to resolve, an item that could not
+Exits `0` when everything the server published since the last sync is in the files,
+and `1` when something is not yet: a conflict to resolve, an item that could not
 be written, or a stop. Each is named. Answering no to a question changes nothing
 and exits `0`.
+
+Where the files say something else than the server, it lists that too: your next
+push sends it. If you did not change it, the files are an older version, for
+example of another git branch.
 
 ### What the config file may export
 

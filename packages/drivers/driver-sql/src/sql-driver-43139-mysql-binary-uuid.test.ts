@@ -362,6 +362,22 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
         expect(await titles(ROWS, seamed({ $not: shared() }))).toEqual(['c']);
       });
 
+      it('two grants that spell one uuid differently are one record in a count (#46742)', async () => {
+        await knex(SHARES).insert([A, A.toUpperCase(), undashed(A), undashed(A).toUpperCase(), B].map((id, i) => grant(`g${i}`, id)));
+        const seen: string[] = [];
+        const onQuery = (q: { sql: string }) => void seen.push(q.sql);
+        knex.on('query', onQuery);
+        try {
+          expect(await driver.count(ROWS, { where: seamed(shared()) } as never, BYPASS)).toBe(2);
+        } finally {
+          knex.removeListener('query', onQuery);
+        }
+        // The key is bytes here, equal however it was spelled, so no `spelling` stands beside it to keep the two apart.
+        const sql = seen.find((q) => q.includes(SHARES))!;
+        expect(sql).toMatch(/from \(select distinct /);
+        expect(sql).not.toContain('spelling');
+      });
+
       it('a grant that is no uuid fails the statement, and never widens a negated one', async () => {
         for (const bad of ['abc', '1', `${A}\n`, `${undashed(A)}\n`, A.slice(1), 'g'.repeat(32), `${undashed(A).slice(0, 28)}----`]) {
           await knex(SHARES).del();

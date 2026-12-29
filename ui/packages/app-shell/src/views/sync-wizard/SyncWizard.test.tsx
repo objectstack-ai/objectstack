@@ -48,10 +48,10 @@ const DRAFTS: Record<string, unknown> = {
   // As the server drafts it, table and columns named by the same rule (`external-column-names-45293.test.ts` of service-datasource).
   '订单表': {
     definition: {
-      label: '订单表', external: { remoteName: '订单表', columnMap: { 订单编号: 'dingdan_bianhao', 客户名称: 'kehu_mingcheng' } },
-      fields: { dingdan_bianhao: { type: 'number', label: '订单编号' }, kehu_mingcheng: { type: 'text', label: '客户名称' } },
+      label: '订单表', external: { remoteName: '订单表', columnMap: { 订单编号: 'id', 客户名称: 'kehu_mingcheng' } },
+      fields: { id: { type: 'number', label: '订单编号' }, kehu_mingcheng: { type: 'text', label: '客户名称' } },
     },
-    primaryKey: ['dingdan_bianhao'], digits: { dingdan_bianhao: { scale: 0 } },
+    primaryKey: ['id'], digits: { id: { scale: 0 } },
   },
   'Заявки': { definition: { label: 'Заявки', external: { remoteName: 'Заявки' }, fields: { order_no: { type: 'number', label: 'Order No' } } }, primaryKey: ['order_no'], digits: { order_no: { scale: 0 } } },
   'Sales.Customers': {

@@ -94,7 +94,7 @@ describe('a table and columns named in Chinese', () => {
     expect(definition.name).toBe('crm_kehu');
     expect(definition.label).toBe('客户');
     expect(definition.fields).toEqual({
-      kehu_bianhao: { type: 'number', label: '客户编号' },
+      id: { type: 'number', label: '客户编号' },
       kehu_mingcheng: { type: 'text', label: '客户名称' },
       lianxi_dianhua: { type: 'text', label: '联系电话' },
       yinhang: { type: 'text', label: '银行' },
@@ -102,14 +102,14 @@ describe('a table and columns named in Chinese', () => {
     expect(definition.external).toEqual({
       remoteName: '客户',
       columnMap: {
-        客户编号: 'kehu_bianhao',
+        客户编号: 'id',
         客户名称: 'kehu_mingcheng',
         联系电话: 'lianxi_dianhua',
         银行: 'yinhang',
       },
     });
-    expect(primaryKey).toEqual(['kehu_bianhao']);
-    expect(review).toEqual([]);
+    expect(primaryKey).toEqual(['id']);
+    expect(review.map((r) => r.column)).toEqual(['客户编号']);
     expect(ObjectSchema.safeParse(definition).success).toBe(true);
   });
 
@@ -121,14 +121,14 @@ describe('a table and columns named in Chinese', () => {
     const { draft, import: importTable } = await over(driver);
     const imported = await importTable('客户');
     const { definition, digits } = await draft('客户');
-    expect(digits).toEqual({ kehu_bianhao: { scale: 0 } });
-    expect(imported).toEqual({ ...definition, fields: { ...definition.fields, kehu_bianhao: { ...definition.fields.kehu_bianhao, scale: 0 } } });
+    expect(digits).toEqual({ id: { scale: 0 } });
+    expect(imported).toEqual({ ...definition, fields: { ...definition.fields, id: { ...definition.fields.id, scale: 0 } } });
 
     driver.registerExternalObject(imported as never);
-    const all = await driver.find('crm_kehu', { orderBy: [{ field: 'kehu_bianhao', order: 'desc' }] } as never);
+    const all = await driver.find('crm_kehu', { orderBy: [{ field: 'id', order: 'desc' }] } as never);
     expect(all.map((row) => row.kehu_mingcheng)).toEqual(['上海远洋', '北京华星']);
     const one = await driver.find('crm_kehu', { where: { yinhang: '工商银行' } } as never);
-    expect(one).toMatchObject([{ kehu_bianhao: 1, kehu_mingcheng: '北京华星', lianxi_dianhua: '010-1' }]);
+    expect(one).toMatchObject([{ id: 1, kehu_mingcheng: '北京华星', lianxi_dianhua: '010-1' }]);
   });
 
   it('names a table as the sync wizard names the object it proposes for it', async () => {
@@ -137,7 +137,7 @@ describe('a table and columns named in Chinese', () => {
     const { draft } = await over(await remote('create table "订单表" ("订单编号" integer primary key, "客户名称" text)'));
     const { definition } = await draft('订单表');
     expect(definition.name).toBe('crm_dingdan_biao');
-    expect(definition.external.columnMap).toEqual({ 订单编号: 'dingdan_bianhao', 客户名称: 'kehu_mingcheng' });
+    expect(definition.external.columnMap).toEqual({ 订单编号: 'id', 客户名称: 'kehu_mingcheng' });
   });
 
   it('keeps the Latin part of a mixed name as it was spelled, and a name that fits as it is', async () => {
@@ -162,7 +162,7 @@ describe('a table and columns named in Chinese', () => {
 
 describe('names that would meet', () => {
   it('numbers two columns read alike, and leaves the name to the column that already has it', async () => {
-    const { draft } = await over(await remote('create table t ("客户" text, "客戶" text, kehu text)'));
+    const { draft } = await over(await remote('create table t (id integer primary key, "客户" text, "客戶" text, kehu text)'));
     const { definition, review } = await draft('t');
 
     expect(definition.external.columnMap).toEqual({ 客户: 'kehu_2', 客戶: 'kehu_3' });

@@ -24,7 +24,7 @@ import {
     assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal, resolveTenantFieldName,
 } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
-import { AUDIT_PROVENANCE_FIELDS, indexImportMappingTargets, isCompanyUnique, isUniqueDeclared, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { AUDIT_PROVENANCE_FIELDS, indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
@@ -49,38 +49,6 @@ function partMatchKeyRefusal(
             ok: false, status: 400, code: 'INVALID_REQUEST',
             error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
                 + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
-        };
-    }
-    return undefined;
-}
-
-/**
- * [ADR-0120, note of 2026-12-27 under D1] The refusal of a match key that is
- * unique inside a company only, or `undefined`. Each company may hold the value
- * once, so a row matched by it alone could update another company's record. A
- * key set that names more than such a field or index (the company column among
- * them), or that a wider unique covers too, is taken as before.
- */
-function companyMatchKeyRefusal(
-    matchFields: string[] | string[][],
-    objectSchema: any,
-    keyedBy: string,
-): ImportRefusal | undefined {
-    const indexes: any[] = Array.isArray(objectSchema?.indexes) ? objectSchema.indexes : [];
-    for (const keySet of (isMatchKeySets(matchFields) ? matchFields : [matchFields]) as string[][]) {
-        const set = new Set(keySet);
-        if (set.has(SystemFieldName.OWNING_COMPANY_ID)) continue;
-        const scopes: unknown[] = indexes
-            .filter((i) => Array.isArray(i?.fields) && new Set(i.fields).size === set.size && i.fields.every((f: string) => set.has(f)))
-            .map((i) => i.unique);
-        if (set.size === 1) scopes.push(objectSchema?.fields?.[keySet[0]!]?.unique);
-        if (!scopes.some(isCompanyUnique) || scopes.some((s) => isUniqueDeclared(s) && !isCompanyUnique(s))) continue;
-        const names = [...set].map((f) => `"${f}"`).join(' + ');
-        return {
-            ok: false, status: 400, code: 'INVALID_REQUEST',
-            error: `${keyedBy} matches by ${names}, which is unique inside each company only (\`unique: 'company'\`), so it does `
-                + 'not say which company\'s record is meant. Match on a field that is unique in the organization, or add '
-                + `"${SystemFieldName.OWNING_COMPANY_ID}" to the key and to each row.`,
         };
     }
     return undefined;
@@ -481,6 +449,8 @@ function readMatchFieldsBody(raw: unknown): { ok: true; matchFields: string[] | 
 export interface PreparedImport {
     rows: Array<Record<string, any>>;
     metaMap: Map<string, ExportFieldMeta>;
+    /** The object's declaration as this door read it: what the runner goes by where its own read of it fails (#44091). */
+    declaration?: unknown;
     writeMode: 'insert' | 'update' | 'upsert';
     /** One key set, or ordered key sets (first all-non-blank set per row). */
     matchFields: string[] | string[][];
@@ -886,8 +856,6 @@ export async function prepareImportRequest(
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
         const refusedPart = partMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
         if (refusedPart) return refusedPart;
-        const refusedCompany = companyMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
-        if (refusedCompany) return refusedCompany;
     }
 
     // [#45166] What the sheet can fill, read before a saved mapping renames it.
@@ -961,7 +929,7 @@ export async function prepareImportRequest(
     return {
         ok: true,
         prepared: {
-            rows, metaMap, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
+            rows, metaMap, declaration: schema, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
             treatAsHistorical,
             trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
             ...(documents ? { documents } : {}),

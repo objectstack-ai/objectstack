@@ -65,19 +65,15 @@ async function spaceIn(database: Database): Promise<{ config: Record<string, unk
       drop: async () => { rmSync(dir, { recursive: true, force: true }); },
     };
   }
-  if (database.id === 'postgres') {
-    await onServer(database, `CREATE SCHEMA ${space}`);
-    return {
-      config: { client: 'pg', connection: database.url, searchPath: [space] },
-      drop: () => onServer(database, `DROP SCHEMA IF EXISTS ${space} CASCADE`),
-    };
-  }
+  // ⛔ No schema of one PostgreSQL database: the lock of an object is the database's, so a test file
+  // that runs beside this one would hold it against this one.
   await onServer(database, `CREATE DATABASE ${space}`);
   const target = new URL(database.url!);
   target.pathname = `/${space}`;
+  const postgres = database.id === 'postgres';
   return {
-    config: { client: 'mysql2', connection: target.toString() },
-    drop: () => onServer(database, `DROP DATABASE IF EXISTS ${space}`),
+    config: { client: postgres ? 'pg' : 'mysql2', connection: target.toString() },
+    drop: () => onServer(database, `DROP DATABASE IF EXISTS ${space}${postgres ? ' WITH (FORCE)' : ''}`),
   };
 }
 
