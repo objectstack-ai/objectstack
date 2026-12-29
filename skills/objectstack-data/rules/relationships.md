@@ -284,7 +284,7 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`). A reader who may not read a
   field it reads is not served it; a related record not shared with them does
-  not hide it: set `readable: false` on the stored field or snapshot in each set
+  not hide it: set `readable: false` on the stored field or snapshot in every set
   that must not see it. The clock (`now()`, `today()`, `daysFromNow()`,
   `daysAgo()`), the acting user, `can()` and `hasCapability()` are fixed at the
   write (warning `stored-expression-volatile-input`): a `formula` keeps them
