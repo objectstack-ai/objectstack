@@ -3499,6 +3499,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Decrescente"
         }
       },
+      hideSubtotals: {
+        label: "Ocultar subtotais",
+        helpText: "Em um relatório de resumo com dois ou mais agrupamentos, mostra uma linha por grupo e o total, sem título nem subtotal para cada agrupamento externo. Útil quando os demais agrupamentos apenas descrevem o primeiro."
+      },
       hideZeroRows: {
         label: "Ocultar linhas zeradas",
         helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
@@ -3549,6 +3553,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.hideSubtotals": {
+        label: "Ocultar subtotais",
+        helpText: "Em um bloco de resumo com dois ou mais agrupamentos, mostra uma linha por grupo e o total, sem título nem subtotal para cada agrupamento externo."
       },
       "blocks.hideZeroRows": {
         label: "Ocultar linhas zeradas",

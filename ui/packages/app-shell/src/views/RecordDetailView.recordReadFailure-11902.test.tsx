@@ -32,7 +32,8 @@
  * reads at the adapter, not at the wire, so they say how often the PAGE asked.
  * Since objectstack#27627 the open's read is the record page payload
  * (`getRecordPage`, which answers each status as the record read does) and a
- * Retry is the record read alone (`findOne`); both are counted.
+ * Retry is the record alone with what lets the reader read it, which the failed
+ * open never said (`getRecordPage` again, objectstack#46763); both are counted.
  *
  * Copy is asserted in `en` and `zh`, from the packs (no `defaultValue` path):
  * each answer renders its own state, a refusal names the object and never says
@@ -254,7 +255,10 @@ describe('a failed load renders a retryable load error, not not-found (objectui#
     // The retry is the SAME record read: the same object, id and expansion as
     // the open's payload asked.
     expect(getRecordPage.mock.calls[0].slice(0, 2)).toEqual([OBJECT, REC]);
-    expect(findOne.mock.calls).toEqual([[OBJECT, REC, { $expand: (getRecordPage.mock.calls[0][2] as any).expand }]]);
+    expect(getRecordPage.mock.calls[1]).toEqual([
+      OBJECT, REC, { expand: (getRecordPage.mock.calls[0][2] as any).expand, related: [], readBasis: true },
+    ]);
+    expect(findOne).not.toHaveBeenCalled();
 
     expect((await screen.findAllByText(RECORD.name, undefined, { timeout: 5000 })).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('record-load-failed')).toBeNull();

@@ -95,6 +95,9 @@ const ko = {
     sameName_one: "파일 {{count}}개의 이름이 기존 첨부파일과 같습니다",
     sameName_other: "파일 {{count}}개의 이름이 기존 첨부파일과 같습니다",
   },
+  recordReadBasis: {
+    approvalStep: "이 레코드는 귀하의 승인을 기다리는 동안에만 열려 있습니다. 내용을 확인하고 결정할 수 있습니다.",
+  },
 };
 
 export default ko;
