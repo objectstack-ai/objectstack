@@ -88,6 +88,7 @@ import { objectNotFoundError, withTransientRetry, type RetryOptions } from '@obj
 import { WRITE_PRECONDITION_OPTION, planStoredExpressions } from './engine-top-level.js';
 import { CONCURRENT_UPDATE_CODE } from './concurrent-update-error.js';
 import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
+import { storedCurrencySourceOf } from './stored-currency-rounding.js';
 
 /** The engine surface the run needs: the declarations, a read, the stored-expression computation and the update. */
 export interface StoredExpressionBackfillEngine {
@@ -783,7 +784,7 @@ export function formatStoredExpressionBackfillReport(report: StoredExpressionBac
 /**
  * [#32527] What a stored computed field computes, as one comparable string:
  * the keys its value depends on — the expression, the type it is stored as
- * and the scale it is rounded to — in a key order that does not depend on
+ * and the scale, or [#46822] the currency, it is rounded to — in a key order that does not depend on
  * how the definition was spelled.
  */
 function storedExpressionSignature(def: Record<string, unknown>): string {
@@ -796,7 +797,7 @@ function storedExpressionSignature(def: Record<string, unknown>): string {
     }
     return value;
   };
-  return JSON.stringify(canonical({ type: def.type, expression: def.expression, scale: def.scale }) ?? null);
+  return JSON.stringify(canonical({ type: def.type, expression: def.expression, scale: def.scale, currency: storedCurrencySourceOf(def, undefined) }) ?? null);
 }
 
 /** `object`'s stored computed fields, each with its {@link storedExpressionSignature}. */
@@ -812,7 +813,7 @@ function storedExpressionSignatures(schema: { fields?: Record<string, unknown> }
  * [#32527] The stored computed fields of `after` that compute something new
  * relative to `before`: each one `before` did not have as a stored computed
  * field (added, or turned from a `formula` or from a plain field into one),
- * and each one whose expression, stored type or scale changed. In the order a
+ * and each one whose expression, stored type, scale or currency changed. In the order a
  * write computes them.
  */
 function changedSince(before: ReadonlyMap<string, string>, after: { fields?: Record<string, unknown> } | undefined): string[] {
