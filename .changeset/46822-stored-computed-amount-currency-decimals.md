@@ -15,7 +15,7 @@ An invoice line of 1.05 x 1.05 showed 1.10 and stored 1.1025. The total added up
 
 - **A `currency` field with an `expression` is now rounded before it is stored**: once, half away from zero, to the decimal places CLDR gives its currency (JPY 0, USD 2, KWD 3), the rule a home amount already follows. The currency is the field's own: the `fixed` code, the code on the record or on the parent it follows, or the organization's. A field that reads the amount, a roll-up over it and a home amount converted from it all take the rounded value.
 - **With no currency known, nothing is rounded.** The same holds for a `fixed` code outside the CLDR list, such as `BTC`.
-- **The field that says the currency is an input of the amount.** Changing the code, or moving a line to a parent in another currency, computes the amount again. Publishing another currency for the field (its `currencyMode`, `defaultCurrency` or `currencyField`) fills its stored rows.
+- **The field that says the currency is an input of the amount.** Changing the code, or moving a line to a parent in another currency, computes the amount again. Publishing another currency for the field (its `currencyMode`, the `defaultCurrency` of a `fixed` field, or its `currencyField`) fills its stored rows.
 - `@object-ui/fields`: the line grid rounds the amount it sends by the same rule. A half that binary arithmetic holds a little low (1.005) now goes up, and an amount in a code outside the list is no longer cut to two decimals when it is sent.
 - `@objectstack/spec`: the description of `expression` states the rounding. No key changes.
 

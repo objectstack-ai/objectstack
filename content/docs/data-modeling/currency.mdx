@@ -71,8 +71,8 @@ database that adds binary numbers can answer `3.3000000000000003` for three line
 - An amount a person or a client types is not rounded; only a computed one is. A client that
   sends its own unrounded product (`1.1025`) for a computed amount is told the value did not
   stand (`droppedFields`, reason `stored_expression`). Send the rounded amount, or none.
-- Publishing another currency for the field (its `currencyMode`, `defaultCurrency` or
-  `currencyField`) computes its stored rows again. Changing the
+- Publishing another currency for the field (its `currencyMode`, the `defaultCurrency` of a
+  `fixed` field, or its `currencyField`) computes its stored rows again. Changing the
   organization's currency does not: a `dynamic` amount keeps its decimals until its record is
   saved again.
 - A record stored before this rule keeps its longer value until it is saved again.
