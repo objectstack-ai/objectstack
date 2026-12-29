@@ -169,12 +169,14 @@ describe('a slash in a body', () => {
     ['after return, typeof, case, of and await', 'return typeof /«)»/; case /«)»/: for (const m of /«)»/.exec(a)) await /«)»/;'],
     ['after the head of an if, a while and a for', 'if (f(a)) /«)»/.test(b); while (a) /«)»/.test(b); for await (const x of y) /«)»/.test(b);'],
     ['after a spread and a comment', 'f(...«/* a / b */»/«)»/.exec(a))'],
-    ['a class that holds a slash', '/«[/)\\]]»/.test(a) / 2'],
+    ['a class that holds a slash, and an escaped one', '/«[/)\\]]»/.test(a) / 2 + /«\\/)»/.exec(b)'],
     ['a quote, a backtick and a comment mark', 'a.replace(/«\'»/g, b).replace(/«`»/g, c).replace(/«[//]»/g, d) + (1)'],
     ['a division after a name, a call, an index, a number and a string', "a / b / f(c) / xs[0] / 2 / '«x»' / d"],
-    ['a division after a step, a member named like a keyword, and a parenthesis', 'i++ / 2 / a.return / (b + c) / 2 / of / d'],
+    ['a division after a step, a member named like a keyword, and a parenthesis', 'i++ / 2 / a.return / (b + c) / 2 / of / (d) / 2'],
     ['a call named like a head', 'a.if(b) / 2 / $(c) / 3'],
     ['a template in the middle', 'const s = `«a/b ${c / 2} ${/`/.test(d)} )»` / 2;'],
+    ['a template inside another, whose own text is read as code', '`«a ${b ? »`x`« : 0} c»`; /«)»/.test(d)'],
+    ['a function named $', "if (a) { $(b); }\nf('«)»')"],
     ['one that never closes', 'a = /b\nc = 1 / 2'],
   ])('%s', (_label, marked) => check(marked));
 
