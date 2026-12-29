@@ -95,6 +95,7 @@ export const LATER: Scenario[] = [
     proof: there([DEFAULT, 'the next request follows the units: back to one company, and "own company" is everyone again']) },
   { key: 'scheduled', name: 'Scheduled exports and subscribed reports', proof: outside('The platform sends no report and no export on a schedule. An export a person asks for is scenario 28.') },
   { key: 'notices', name: 'Record names in notices and mentions', proof: HERE },
+  { key: 'recent items', name: 'Record names in recent items', proof: outside('The list the interface keeps of what a person opened. The server puts nothing on it.') },
   { key: 'search', name: 'Record names in global search', proof: there([WAYS, EVERY_WAY]) },
   { key: 'import', name: 'A company named in an import',
     proof: there(['name-only-reached-company-46272', 'an import by a person of East: the row of South fails, and the dry run says the same']) },

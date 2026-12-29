@@ -570,10 +570,11 @@ describe('three companies: one customer, from the first quote to a colleague who
     return who.filter(Boolean).join(' ');
   };
   proves('tasks', async () => {
-    // A contact follows its customer: the story. A task is read by who reads the record it is on, and by its assignee; the calendar is HotCRM's.
+    // A contact follows its customer: the story. A task is read by who reads the record it is on, and by its assignee; events are HotCRM's.
     const task = (who: Person, object: Obj, id: string, more: Row = {}) => ({ title: `Task of ${who}`, object_name: object, record_id: id, ...more });
     expect(await taskReaders(await w.create('li', 'sys_task', task('li', 'grp_customer', w.made.customer!)))).toBe(INSIDE);
-    expect(await taskReaders(await w.create('li', 'sys_task', task('li', 'grp_quote', w.made.east!)))).toBe('li luo finance gao both');
+    expect(await taskReaders(await w.create('li', 'sys_task', task('li', 'grp_quote', w.made.east!, { assignee_id: w.id.chen })))).toBe('li luo chen finance gao both');
+    expect(await w.readers('grp_quote', w.made.east!, ['chen'])).toBe('');
     expect((await w.call('chen', 'POST', '/data/sys_task', task('chen', 'grp_quote', w.made.east!))).code).toBe('VALIDATION_FAILED');
   });
 
