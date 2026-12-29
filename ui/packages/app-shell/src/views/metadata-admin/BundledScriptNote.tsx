@@ -25,10 +25,10 @@ export function useBundledScript(
   return {
     locked: !unlocked,
     note: (
-      <div role="note" data-testid="bundled-script-note" className="flex flex-wrap items-center gap-x-2 px-2 py-1.5 text-[11px] text-muted-foreground">
+      <div role="note" data-testid="bundled-script-note" className="flex flex-wrap items-center gap-x-2 px-2 py-1.5 text-2xs text-muted-foreground">
         <span>{tFormat('engine.form.bundledScript', locale, { name: origin.name, file: origin.file })}</span>
         {!readOnly && !unlocked && (
-          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[11px]" onClick={() => setUnlockedFor(from)}>
+          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-2xs" onClick={() => setUnlockedFor(from)}>
             {t('engine.form.bundledScript.unlock', locale)}
           </Button>
         )}
