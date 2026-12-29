@@ -49,6 +49,7 @@
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from './protocol.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
@@ -213,6 +214,10 @@ export function restoredBodyWriter(
         if (nameRefusal) throw nameRefusal;
         const ownerRefusal = permissionSetOwnerBindingRefusal(type, historyBody, name, binding, 'restore');
         if (ownerRefusal) throw ownerRefusal;
+        // [ADR-0146 D3, the note of 2026-12-29] The organization customization
+        // package's type gate, with the body: a translation is taken by its keys.
+        const typeRefusal = organizationCustomizationTypeRefusal(this.engine, { type, name, packageId: binding, item: historyBody }, 'rollback');
+        if (typeRefusal) throw typeRefusal;
         // [ADR-0146 D10, #28564] The `__c` reservation, on the same binding.
         const suffixRefusal = objectBodyExtensionFieldSuffixRefusal(type, historyBody, name, binding);
         if (suffixRefusal) throw suffixRefusal;

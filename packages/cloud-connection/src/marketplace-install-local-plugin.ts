@@ -483,7 +483,10 @@ import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody, plannedObjectsOf,
     removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
-import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
+import {
+    checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody,
+    requestObjectExtensionsOf, withTranslationsNamedAsStudioDoes,
+} from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -7536,21 +7539,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 2. The type gate, the whole body before any write.
-        const wrongTypes = plan.items
-            .map((entry) => {
-                const message = organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install');
-                return message === undefined ? undefined : `\`${entry.path}\`: ${message}`;
-            })
-            .filter((problem): problem is string => problem !== undefined);
+        const wrongTypes = plan.items.flatMap((entry) => {
+            const message = organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install', entry.item);
+            return message === undefined ? [] : [{ entry, message }];
+        });
         if (wrongTypes.length > 0) {
-            const named = plan.items
-                .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
-                .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
+            const named = wrongTypes.map(({ entry }) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions, permission sets, views and object extensions only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets, views, object extensions and translations of Users and Organizations only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
-                { problems: wrongTypes });
+                { problems: wrongTypes.map(({ entry, message }) => `\`${entry.path}\`: ${message}`) });
         }
 
         // 3. The manifest, as the export writes it.
@@ -7594,7 +7593,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         // 5. The whole package, asked of the save door before its first write.
         //    One order here and in the writes below ({@link inOrganizationWriteOrder}).
-        const items = inOrganizationWriteOrder(plan.items);
+        const items = inOrganizationWriteOrder(withTranslationsNamedAsStudioDoes(plan.items));
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         // The fields the body's object extensions remove or retype here, read

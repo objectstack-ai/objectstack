@@ -1064,12 +1064,41 @@ describe('install-local — the organization customization package is installed 
         }));
         expect(res.status).toBe(422);
         expect(res.payload.error.code).toBe('VALIDATION_ERROR');
-        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views and object extensions only/);
+        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views, object extensions and translations of Users and Organizations only/);
         expect(res.payload.error.message).toContain("dashboard 'rep_board'");
         expect(res.payload.error.details.problems).toHaveLength(2);
         expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
         expect(h.saveMetaItem).not.toHaveBeenCalled();
         expectNoOrgCodeInstall(h);
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] its translations are written last, one item per object and language under the name Studio gives a rename', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({
+            translations: [
+                { 'zh-CN': { objects: { sys_user: { fields: { name: { label: '旧名' }, email: { label: '邮件' } } } } } },
+                { 'zh-CN': { objects: { sys_user: { fields: { name: { label: '姓名甲' } } }, sys_organization: { label: '公司' } } } },
+            ],
+        }));
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(h.saveMetaItem.mock.calls.map(([request]: any[]) => `${request.type}/${request.name}`)).toEqual([
+            'permission/sales_read', 'position/sales_rep',
+            'translation/sys_user_fields_zh_cn', 'translation/sys_organization_fields_zh_cn',
+        ]);
+        expect(h.saveMetaItem.mock.calls.slice(2).map(([request]: any[]) => request.item)).toEqual([
+            { name: 'sys_user_fields_zh_cn', locale: 'zh-CN', objects: { sys_user: { fields: { name: { label: '姓名甲' }, email: { label: '邮件' } } } } },
+            { name: 'sys_organization_fields_zh_cn', locale: 'zh-CN', objects: { sys_organization: { label: '公司' } } },
+        ]);
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] a translation naming anything else refuses the body whole; nothing ensured or written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({ translations: [{ 'zh-CN': { objects: { sys_user: { label: '同事' }, crm_lead: { label: '线索' } } } }] }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.details.problems).toEqual([expect.stringMatching(/^`translations\.zh-CN`: Cannot install translation .*`objects\.crm_lead`/)]);
+        expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
     });
 
     it('a manifest its ensure door would not write is refused 400, naming what differs; nothing written', async () => {
@@ -1248,7 +1277,7 @@ describe('install-local — the organization customization package is installed 
             const h = await mount(dir, { judge: refuseGrants });
             const res = await h.install(threeSets());
             expect(res.status).toBe(422);
-            expect(res.payload.error.message).toContain('No object extension, permission set, position or view was written.');
+            expect(res.payload.error.message).toContain('No object extension, permission set, position, view or translation was written.');
             expect(res.payload.error.message).toContain('it was created and is empty');
             expect(res.payload.error.message).not.toContain('Nothing was installed or written');
             expect(h.deletePackage).not.toHaveBeenCalled();

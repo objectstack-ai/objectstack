@@ -472,13 +472,18 @@ export class ProtocolPackageMoveInFacet {
 
         // [#40333, ADR-0146 D3 merge question 18] The type gate, per item,
         // before any write: the organization customization package takes
-        // positions, permission sets, views and object extensions only. Judged here rather than left to
-        // each item's save, which would refuse only after the loose row was
+        // positions, permission sets, views, object extensions and
+        // translations of Users and Organizations only, each stored body
+        // asked. Judged here rather than left to each item's save, which would refuse only after the loose row was
         // deleted (and the move then undone). See
         // `organizationCustomizationTypeRefusal`.
         for (const item of items) {
-            const wrongType = organizationCustomizationTypeRefusal(host.engine, { type: item.type, name: item.name, packageId: target }, 'save');
-            if (wrongType) refuse(judgedRefusalOf(item, wrongType));
+            for (const { body } of bodiesOf(item)) {
+                const wrongType = organizationCustomizationTypeRefusal(host.engine, { type: item.type, name: item.name, packageId: target, item: body }, 'save');
+                if (!wrongType) continue;
+                refuse(judgedRefusalOf(item, wrongType));
+                break;
+            }
         }
 
         // An object, by the save door's own object judges, against the target:

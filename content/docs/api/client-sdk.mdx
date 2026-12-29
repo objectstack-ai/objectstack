@@ -394,9 +394,9 @@ const org = await client.packages.ensureOrganizationCustomization();
 ```
 
 `ensureOrganizationCustomization()` takes no argument: the package's id, namespace and
-name are the platform's. The package takes positions, permission sets, views and object
-extensions only. Its row in `packages.list()` and `packages.get()` serves
-`admittedTypes: ['position', 'permission', 'view', 'object_extension']`,
+name are the platform's. The package takes positions, permission sets, views, object
+extensions and translations of Users and Organizations only. Its row in `packages.list()` and `packages.get()` serves
+`admittedTypes: ['position', 'permission', 'view', 'object_extension', 'translation']`,
 `disableable: false` and `uninstallable: false`, and `disable`, `uninstall` and `duplicate` on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
 id. A save, move-in or rollback of another type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`. See

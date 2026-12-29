@@ -4,7 +4,7 @@
  * [#42515, ruling 7968260606] The whole-package check of an organization
  * customization package's install
  * (`MarketplaceInstallLocalPlugin.installOrganizationCustomization`): every
- * object extension, permission set, position and view of the file is asked of
+ * object extension, permission set, position, view and translation of the file is asked of
  * the save door before the first one is written, so the install writes all of
  * them or none, and one answer names everything that stands in its way.
  *
@@ -52,17 +52,39 @@ import { replacesLiveFields } from './marketplace-install-local-pair-check.js';
 /**
  * The order the install writes the types in: object extensions first, because
  * a permission set and a view may name a field one adds; permission sets
- * before the positions that may name them (both load at the same order); views
- * last. Keyed by the package's own type list, so a type added there does not
+ * before the positions that may name them (both load at the same order); then
+ * views, and translations last, which name what all of them hold. Keyed by the package's own type list, so a type added there does not
  * build here without a place.
  */
 const WRITE_RANK: Readonly<Record<(typeof ORGANIZATION_CUSTOMIZATION_METADATA_TYPES)[number], number>> =
-    { object_extension: 0, permission: 1, position: 2, view: 3 };
+    { object_extension: 0, permission: 1, position: 2, view: 3, translation: 4 };
 
 /** `items`, all of the package's types, in the order the install checks and writes them. */
 export function inOrganizationWriteOrder(items: readonly PairInstallItem[]): PairInstallItem[] {
     const rank = (item: PairInstallItem): number => WRITE_RANK[item.type as keyof typeof WRITE_RANK];
     return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * `items` with each language's translation split into the items Studio stores
+ * a rename under, one per object: `<object>_fields_<locale>`
+ * (`fieldTranslationName`, `ui/packages/app-shell/src/views/metadata-admin/inspectors/fieldDisplayTranslation.tsx`).
+ * The export's bundles carry no item names. Written under a name of the
+ * package's own, the file's texts would lose to a rename held here, because
+ * stored translations merge in the order of their names and `sys_…` is later;
+ * under Studio's name they replace it, as the file's object extension
+ * replaces the held one. Asked after the type gate, so the two objects are
+ * all a translation carries.
+ */
+export function withTranslationsNamedAsStudioDoes(items: readonly PairInstallItem[]): PairInstallItem[] {
+    return items.flatMap((entry) => {
+        const { locale, objects } = entry.item;
+        if (entry.type !== 'translation' || typeof locale !== 'string' || !isRecord(objects)) return [entry];
+        return Object.entries(objects).map(([object, node]) => {
+            const name = `${object}_fields_${locale.toLowerCase().replace(/-/g, '_')}`;
+            return { ...entry, name, path: `${entry.path}.objects.${object}`, item: { name, locale, objects: { [object]: node } } };
+        });
+    });
 }
 
 /** The bodies of the file's object extensions, as the check and each write state them to the save door. */
@@ -190,7 +212,7 @@ export async function checkOrganizationCustomizationItems(args: {
  */
 export function nothingWrittenSentence(packageCreated: boolean): string {
     return packageCreated
-        ? 'No object extension, permission set, position or view was written. The organization customization package did not exist here, so it was '
+        ? 'No object extension, permission set, position, view or translation was written. The organization customization package did not exist here, so it was '
             + 'created and is empty; it stays (it is never uninstalled), and installing again writes into it.'
         : 'Nothing was installed or written.';
 }
