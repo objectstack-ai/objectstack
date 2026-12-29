@@ -491,8 +491,9 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
     + 'listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and '
     + 'this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a '
-    + 'related record, the labels of the path joined by a dot). One that is not listed is shown by its name. '
-    + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
+    + 'related record, the labels of the path joined by a dot), or by its name when it is a select field with options '
+    + 'to show and no label. One that is not listed is shown by its name. '
+    + 'Absent when none is listed, never an empty list: no filter was sent, or it names no such field, '
     + 'or two of its fields would read the same',
   ),
   dateRanges: z.array(z.object({

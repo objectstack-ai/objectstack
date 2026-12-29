@@ -1,12 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * @object-ui/i18n — the `block-words` namespace: what four blocks that are
+ * @object-ui/i18n — the `block-words` namespace: what five blocks that are
  * never on the console's first screen say (objectstack#44828).
  *
  * ## What this is
  *
- * Four groups as one PARTIAL pack per platform locale table tag —
+ * Five groups as one PARTIAL pack per platform locale table tag —
  * `./<tag>.ts`, each the same shape as `../../locales/<tag>.ts` holding only
  * these groups (`./zh-Hant.ts` generated from `./zh-Hans.ts` by
  * `gen:zh-hant`):
@@ -21,11 +21,14 @@
  *     fields;
  *   - `attachmentVersions`, read by `@object-ui/app-shell`
  *     (`AttachmentVersionDialogs.tsx`): what the attachments panel's version
- *     dialogs say (objectstack#46526).
+ *     dialogs say (objectstack#46526);
+ *   - `recordReadBasis`, read by `@object-ui/app-shell`
+ *     (`RecordReadBasisNote.tsx`): why a record page offers a pending approver
+ *     the decision alone (objectstack#46763).
  *
  * Each of those files is its package's frame: no word is drawn until
  * {@link useBlockWordsNamespace} has the page's language. One namespace and not
- * four, because each group is a few short lines: a chunk apiece would cost
+ * five, because each group is a few short lines: a chunk apiece would cost
  * more than it saves.
  *
  * ## Why it is lazy
@@ -59,7 +62,7 @@ import {
 export const BLOCK_WORDS_NAMESPACE = 'block-words';
 
 /** The pack groups its catalogues hold. */
-export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm', 'attachmentVersions']);
+export const BLOCK_WORDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['chatWords', 'appPages', 'embeddableForm', 'attachmentVersions', 'recordReadBasis']);
 
 /**
  * A key every catalogue defines and no pack does: whether an instance can

@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
   },
+  '19:datasource-file-place-refused': {
+    class: 'deployment',
+    why: 'it judges the datasources Setup creates and installed packages declare, and never the ones a stack declares',
+  },
   '19:postgres-datasource-answers-for-its-connection': {
     class: 'deployment',
     why: 'its check is run against stored datasources and the variables of the server process, which no stack shows',
@@ -317,6 +321,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     why: 'saves, publishes and installs on a running server, and the object extensions it stores',
   },
   '19:object-field-target-missing-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the objects it stores',
+  },
+  '19:field-target-outside-closure-refused': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the objects it stores',
   },

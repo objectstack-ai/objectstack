@@ -698,6 +698,14 @@ export const ERROR_CODE_LEDGER = {
     'RECORD_LOCKED',
     'UPLOAD_SESSION_EXPIRED',     // chunk/complete against a session past its own expires_at (#7667)
     'UPLOAD_SESSION_NOT_FOUND',
+    // objectstack#46319 — `GET /storage/files/:fileId/watermarked`. None of them hands out the original.
+    'WATERMARKED_COPY_BUSY',               // 503: marking cannot take the file now, or the PDF copy of an Office file cannot be made now; carries Retry-After
+    'WATERMARKED_COPY_FAILED',             // 422: the file is damaged, or could not be marked (or converted) within its bounds
+    'WATERMARKED_COPY_LIMIT_REACHED',      // 403: the environment's watermarked copies for the month are used up. Not the standard QUOTA_EXCEEDED, for the reason PREVIEW_LIMIT_REACHED gives
+    'WATERMARKED_COPY_NOT_OFFERED',        // 404: this deployment makes no watermarked copy, or the organization has not turned it on
+    'WATERMARKED_COPY_PASSWORD_PROTECTED', // 422: a password is needed to open the file
+    'WATERMARKED_COPY_TOO_LARGE',          // 413: over the size limit of a watermarked copy, or of the preview converter for an Office file
+    'WATERMARKED_COPY_TYPE_UNSUPPORTED',   // 415: neither a PDF, a JPEG, PNG or WebP picture, nor a type the online preview converts
   ],
   '@objectstack/service-i18n': [
     'INTERNAL',

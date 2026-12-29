@@ -1272,8 +1272,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.publishUnlocated': 'Not published: the server refused this draft. Details say why.',
   'engine.studio.refusal.publishPlain': 'Not published: {reason}',
   // objectstack#44714 — an item that shows another package's object, and the way out.
-  'engine.studio.refusal.outsidePackage': 'it shows an object that is not available here.',
-  'engine.studio.refusal.outsidePackageUse': 'This shows {objects} from the package {owner}. To use objects of another package, {package} must name that package under its dependencies.',
+  'engine.studio.refusal.outsidePackage': 'it uses an object that is not available here.',
+  'engine.studio.refusal.outsidePackageUse': 'This uses {objects} from the package {owner}. To use objects of another package, {package} must name that package under its dependencies.',
   'engine.studio.refusal.outsidePackageDeclared': '{package} now names {owner} under its dependencies. Save or publish again.',
   'engine.studio.refusal.outsidePackageUnpublished': 'Not published yet: {objects}. Publish that first, then publish this again.',
   'engine.studio.refusal.outsidePackageWhoCan': 'Your account cannot edit this package’s information. Someone with the “Manage Metadata” permission can; platform administrators hold it.',

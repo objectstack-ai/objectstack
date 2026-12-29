@@ -242,6 +242,64 @@ describe('security-rollup-source-row-scoped — the linked object is read in par
     }
     for (const value of ['public_read', 'public_read_company_write']) expect(messages(value), value).toEqual([]);
   });
+
+  it("a grant with `readScope: 'org'` reads every row of a private object; CONTROL: every narrower scope, and a row policy", () => {
+    const rules = (grant: Rec, extra: Rec = {}) => viaRegistry(stackOf(
+      set({ objects: { invoice: READ, invoice_line: READ, product: { ...READ, ...grant } }, ...extra }),
+      [
+        invoice(),
+        invoiceLine({}, {
+          product: { type: 'lookup', label: 'Product', reference: 'product' },
+          amount: { type: 'currency', label: 'Amount', expression: 'record.product.cost * 1.0' },
+        }),
+        { name: 'product', label: 'Product', sharingModel: 'private', fields: { cost: { type: 'currency', label: 'Cost' } } },
+      ],
+    )).map((f) => f.rule);
+    expect(rules({ readScope: 'org' })).toEqual([]);
+    for (const readScope of ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company']) {
+      expect(rules({ readScope }), readScope).toEqual([ROW_SCOPED]);
+    }
+    // How far the set may WRITE says nothing about what it reads.
+    expect(rules({ writeScope: 'org' })).toEqual([ROW_SCOPED]);
+    const policy = { name: 'own_products', object: 'product', operation: 'select', using: 'created_by == current_user.id' };
+    expect(rules({ readScope: 'org' }, { rowLevelSecurity: [policy] })).toEqual([ROW_SCOPED]);
+  });
+});
+
+describe('security-rollup-source-row-scoped — the value is copied from the record that holds the total', () => {
+  /** A private invoice with a factor; `amount` copies it, and `summary` says where the total sits and by which reference. */
+  const run = (amount: string, lineFields: Rec = {}, summary: Rec = {}, extraObjects: Rec[] = [], extraGrants: Rec = {}) => {
+    const master = invoice({ sharingModel: 'private' });
+    const fields = master.fields as Record<string, Rec>;
+    fields.factor = { type: 'number', label: 'Factor' };
+    fields.total = { ...fields.total, summaryOperations: { ...(fields.total!.summaryOperations as Rec), ...summary } };
+    const child = invoiceLine({}, { amount: { type: 'currency', label: 'Amount', expression: amount }, ...lineFields });
+    return viaRegistry(stackOf(
+      set({ objects: { invoice: READ, invoice_line: READ, ...extraGrants } }), [master, child, ...extraObjects],
+    )).map((f) => [f.where, /read through "([^"]+)"/.exec(f.message)?.[1]]);
+  };
+
+  it('is not noted: whoever reads the total reads that very record', () => {
+    expect(run('record.invoice.factor * 2.0')).toEqual([]);
+    expect(run('record.invoice.factor * 2.0', {}, { relationshipField: 'invoice' })).toEqual([]);
+  });
+
+  it('CONTROL a second reference to the same object may point at another record', () => {
+    const second = { source_invoice: { type: 'lookup', label: 'Source', reference: 'invoice' } };
+    expect(run('record.source_invoice.factor * 2.0', second)).toEqual([[W_TOTAL, 'invoice_line.source_invoice']]);
+    // Beside the master's own value too, and where the roll-up reads its rows by the other reference.
+    expect(run('record.invoice.factor * record.source_invoice.factor', second)).toEqual([[W_TOTAL, 'invoice_line.source_invoice']]);
+    expect(run('record.invoice.factor * 2.0', second, { relationshipField: 'source_invoice' })).toEqual([[W_TOTAL, 'invoice_line.invoice']]);
+  });
+
+  it('CONTROL a roll-up on another object than the one the value is copied from', () => {
+    const batch = {
+      name: 'batch', label: 'Batch', sharingModel: 'public_read',
+      fields: { name: { type: 'text', label: 'Name' }, total: { type: 'summary', label: 'Total', summaryOperations: { object: 'invoice_line', field: 'amount', function: 'sum' } } },
+    };
+    expect(run('record.invoice.factor * 2.0', { batch: { type: 'lookup', label: 'Batch', reference: 'batch' } }, {}, [batch], { batch: READ }))
+      .toEqual([[W_TOTAL.replace('invoice.total', 'batch.total'), 'invoice_line.invoice']]);
+  });
 });
 
 describe('silent where the set cannot see the roll-up, or can see its source', () => {

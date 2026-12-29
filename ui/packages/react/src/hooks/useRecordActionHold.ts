@@ -17,7 +17,7 @@ import { useRecordChangesHold } from '../context/RecordChangesContext.js';
  * only opens an address, and an entry the host draws for itself (Edit, Save,
  * Refresh, Share, each a function it handed over), does not.
  */
-function runsOnStoredRecord(action: unknown): boolean {
+export function runsOnStoredRecord(action: unknown): boolean {
   const a = action as { onClick?: unknown; actionType?: unknown; type?: unknown; navigate?: unknown } | null | undefined;
   if (!a) return false;
   if (typeof a.onClick === 'function') return false;

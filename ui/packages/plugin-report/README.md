@@ -277,6 +277,13 @@ on every non-`joined` type. It draws above a `tabular` or `summary` table, and
 below the cross-tab of a `matrix` that declares `columns`; there `xAxis` may name
 a `rows` or a `columns` dimension.
 
+## Leaving out subtotals
+
+`hideSubtotals: true` on a `summary` with two or more `rows` draws the flat
+table, one line per group with every dimension on it, above the grand total. The
+selection's `totals.groupings` is then `[[]]` alone, so the server computes no
+subtotal. The other types do not read it. A `joined` report sets it per block.
+
 ## Leaving out zero rows
 
 `hideZeroRows: true` leaves out the rows whose every number is 0. The renderer

@@ -108,6 +108,12 @@ export interface PackageDatasourceOptions {
      * and the uninstall cleanup is registered.
      */
     installed?: boolean;
+    /**
+     * On a boot, the members of {@link datasources} that an installed package
+     * of the composition declares (`AppPlugin#installedDatasources`). An
+     * {@link installed} call declares every one of its own.
+     */
+    installedMembers?: readonly unknown[];
 }
 
 /** Each declared datasource with the package that declares it. */
@@ -125,6 +131,7 @@ interface ConnectionServiceLike {
         datasources: any[];
         objects?: ReadonlyArray<{ name?: string; datasource?: string }>;
         mappedObjects?: Readonly<Record<string, readonly string[]>>;
+        installed?: readonly any[];
     }) => Promise<Array<{ name: string; status: string }>>;
     getConnectionState?: (name: string) => { name: string; status: string } | undefined;
     disconnect?: (name: string) => Promise<void>;
@@ -272,6 +279,10 @@ export async function connectPackageDatasources(
             datasources: taken as any[],
             objects: options.objects ?? [],
             mappedObjects: options.mappedObjects ?? {},
+            // Who declares them, for the rule on the file a datasource names.
+            ...(installed
+                ? { installed: taken as any[] }
+                : options.installedMembers?.length ? { installed: options.installedMembers as any[] } : {}),
         });
         if (key) recordFound(key, appId, results);
         if (boot) settleBootNames(ctx, tag, boot, results);

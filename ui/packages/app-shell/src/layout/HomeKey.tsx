@@ -4,7 +4,9 @@
  * The way home from an app (objectstack#46560), from the desktop-home width up
  * (`useDesktopHome`): one key before the app's logo, in the sidebar's head and,
  * while the sidebar is collapsed, in the page's header. It opens the home page
- * itself, never the page of the workbench last visited.
+ * itself, never the page of the workbench last visited. It shows the product's
+ * mark in the bar's muted text color, so the app's logo beside it stays the
+ * brighter one; a deployment with a logo of its own gets a plain grid instead.
  *
  * The home's menu is where notifications and approvals are listed, and no bell
  * is drawn beside the key, so the key carries a dot while either waits. Its
@@ -20,10 +22,12 @@ import { Link } from 'react-router-dom';
 import { LayoutGrid } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { ObjectOsMark } from '../chrome/ObjectOsMark.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
 import { useInboxBell } from '../hooks/useInboxBell.js';
 import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
 import { useWaitingCounts } from '../hooks/useWaitingCounts.js';
+import { getLogoUrl } from '../runtime-config.js';
 import { SidebarAppMenu, SidebarDocsPortalMenu, type SidebarAppMenuProps } from './SidebarAppMenu.js';
 import { useOpenAppAreas } from './OpenAppAreasContext.js';
 
@@ -84,7 +88,11 @@ export function HomeKey() {
         data-testid="home-key"
         className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
       >
-        <LayoutGrid className="size-4" aria-hidden />
+        {getLogoUrl() ? (
+          <LayoutGrid className="size-4" aria-hidden />
+        ) : (
+          <ObjectOsMark variant="small" tone="mono" className="size-5" />
+        )}
         {waiting && <HomeKeyDot />}
       </Link>
       <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
