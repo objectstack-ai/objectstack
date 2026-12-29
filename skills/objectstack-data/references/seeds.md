@@ -20,7 +20,6 @@ export const statusSeed = defineSeed(Status, {
   mode: 'upsert',
   records: [
     { code: 'active',   label: 'Active' },
-    { code: 'inactive', label: 'Inactive' },
   ],
 });
 
@@ -40,8 +39,6 @@ export const SeedData = [statusSeed];
 | `fallback` | — | `true` on ONE `locale` set per object: also loads for a locale no set names |
 | `dependsOn` | — | Objects it loads after when no lookup links them (below) |
 | `records` | — | `Partial<Record<keyof object.fields, unknown>>[]` |
-
-Full Zod shape: `node_modules/@objectstack/spec/src/data/seed.zod.ts`.
 
 A `seed` saved at runtime names its `object` itself. One that resolves to
 nothing is refused: `422 INVALID_METADATA` at `object`, "which is not defined".
@@ -202,3 +199,5 @@ with `mappingName` and writes only the columns it maps.
   record blank there (the price for everybody); without it an upsert creates the row again
   at every import. ⛔ Not a field the object fills itself on create (a default, an
   `autonumber`, `owner_id`): that upsert is refused.
+- An `upsertKey` that is `unique: 'company'` on the object is matched among the
+  records of the row's own company.

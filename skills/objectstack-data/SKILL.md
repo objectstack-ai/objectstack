@@ -102,18 +102,19 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
 
 - `name` and field keys are immutable `snake_case`; a module prefix goes in
   `name` (`namespace` is not a key).
-- **Author `sharingModel` on every object**: Zod marks it optional, but a
-  publish without it is refused (`security-owd-unset`). Choose it from the
-  request. `public_read_write`: a business object a team shares
-  (`private` would hide every colleague's records). `private`: personal or
-  sensitive data only its owner should see (HR reviews, pay), widened by
-  sharing rules. `public_read`: reference
+- **Author `sharingModel` on every object**: a publish without it is refused
+  (`security-owd-unset`). Choose it from the request. `public_read_write`: a
+  business object a team shares. `private`: personal or sensitive data only
+  its owner should see (HR reviews, pay). `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
-  `controlled_by_parent`: a `master_detail` child.
+  `controlled_by_parent`: a `master_detail` child. In a group of companies:
+  `public_read_company_write` (all read, the record's company updates:
+  customers), `company_read` (its company reads, the owner updates: quotes),
+  `company_read_write`.
 - Author `pluralLabel` and `icon` beside `label`. The record title is
   `nameField`: one stored text or email field, never a text formula.
 
-Every other key: [examples-objects.md](./references/examples-objects.md#object-keys).
+Every other key, and whose company: [examples-objects.md](./references/examples-objects.md#object-keys).
 
 ### Field Type Selection
 
@@ -152,10 +153,10 @@ publish refuses it. **There is NO `unique` validation type**:
 uniqueness is a unique index with its scope
 ([Validation](./rules/validation.md#uniqueness--use-unique-indexes)).
 
-### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
+### Access depth
 
-Grants take `readScope` (`private` reads), `writeScope` (`private`,
-`public_read` writes; `public_read_write` deletes): `own` (default),
+Grants take `readScope` and `writeScope`, beyond what `sharingModel`
+opens: `own` (default),
 `own_and_reports`, `unit`, `unit_and_below`, `company` (the post's),
 `org`. The three after `own` follow managers and business units;
 declare nothing: [Security](./rules/security.md).
