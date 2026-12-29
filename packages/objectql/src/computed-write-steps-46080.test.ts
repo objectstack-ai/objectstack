@@ -88,7 +88,7 @@ const LIMITED = [
 ];
 /** What a computed field can be held to beside a `max`, one field for each, all from `n`; `twice` reads another of them. */
 const HELD = { name: 'ci_held', fields: {
-  title: { type: 'text' }, n: { type: 'number' }, locked: { type: 'number', readonlyWhen: 'record.title == "closed"' },
+  title: { type: 'text' }, n: { type: 'number' }, m: { type: 'number' }, locked: { type: 'number', readonlyWhen: 'record.title == "closed"' },
   low: { type: 'number', min: 10, expression: 'record.n * 1' },
   word: { type: 'text', maxLength: 3, minLength: 2, expression: 'record.n == 400 ? "long" : record.n == 401 ? "x" : "ok"' },
   tier: { type: 'select', options: ['small', 'big'].map((value) => ({ value, label: value })), expression: 'record.n == 300 ? "huge" : "small"' },
@@ -96,7 +96,7 @@ const HELD = { name: 'ci_held', fields: {
   half: { type: 'number', required: true, expression: 'record.n == 303 ? null : record.n / 2.0' },
   twice: { type: 'number', max: 5000, expression: 'record.low * 10' },
   fixed: { type: 'number', max: 500, readonly: true, expression: 'record.n * 2' },
-  dues: { type: 'number', max: 50, expression: 'coalesce(record.locked, 0) * 1' },
+  dues: { type: 'number', max: 50, expression: 'record.locked * record.m' },
 } };
 const ALL = [HELD, ...LIMITED, PRICED, RATE_OBJECT, BILL, PARCEL, CHAIN, LOOP, REQUIRED, RULED];
 
@@ -345,7 +345,10 @@ describe.each(LIMITED)('an edit by id judges a computed field on what the `befor
     expect(await edit(200, { title: 'x' }, {})).toEqual([null, 'x', 200, 800]);
     expect(await edit(200, { title: 'x' }, { n: 200 })).toEqual([null, 'x', 200, 800]);
     expect(await edit(200, { title: 'x' }, { title: 'hook' })).toEqual([null, 'hook', 200, 800]);
+    expect(await edit(200, { title: 'x' }, { fee: 9 })).toEqual([null, 'x', 200, 800]);
+    expect(await edit(200, { n: 300 }, { n: 200 })).toEqual([null, 'old', 200, 800]);
     expect(await edit(200, { title: 'x' }, { n: 201 })).toEqual([OVER, 'old', 200, 800]);
+    expect(await edit(200, { title: 'x', fee: 800 }, {}), 'unless the caller sends the field').toEqual([OVER, 'old', 200, 800]);
   });
 
   it('answers after another wrong value and before `strictReadonlyWrites`', async () => {
@@ -372,7 +375,7 @@ describe.each(LIMITED)('an edit by id judges a computed field on what the `befor
 });
 
 describe('an edit by id where a hook changes the input: what else a computed field is held to (#46864)', () => {
-  const HELD_ROW = { id: 'a', title: 'old', n: 100, locked: 10, low: 100, word: 'ok', tier: 'small', tags: ['a'], half: 50, twice: 1000, fixed: 200, dues: 10 };
+  const HELD_ROW = { id: 'a', title: 'old', n: 100, m: 1, locked: 10, low: 100, word: 'ok', tier: 'small', tags: ['a'], half: 50, twice: 1000, fixed: 200, dues: 10 };
   const edit = async (patch: Row, hooked: Row, over: Row = {}) => {
     t = await boot();
     t.storeFor('ci_held').set('a', { ...HELD_ROW, ...over });
@@ -406,6 +409,14 @@ describe('an edit by id where a hook changes the input: what else a computed fie
     expect(await edit({ locked: 90 }, {}, { title: 'closed' })).toBeNull();
     expect(t.row('ci_held', 'a')).toMatchObject({ locked: 10, dues: 10 });
     expect(await edit({ locked: 90 }, {})).toEqual(['VALIDATION_FAILED', 'dues max_value']);
+  });
+
+  it('a value computed on the row as it is read again for the write is judged too', async () => {
+    t.storeFor('ci_held').set('a', { ...HELD_ROW });
+    // Another write moves `m` after this one has read the row.
+    t.engine.registerHook('beforeUpdate', async () => { t.row('ci_held', 'a').m = 10; }, { object: 'ci_held' });
+    expect(said(await refusalOf(t.update('ci_held', { id: 'a', locked: 20 })))).toEqual(['VALIDATION_FAILED', 'dues max_value']);
+    expect(t.row('ci_held', 'a')).toMatchObject({ locked: 10, dues: 10 });
   });
 });
 

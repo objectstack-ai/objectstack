@@ -1958,9 +1958,14 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
-               // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the
-               // strict verdict. On a copy in the stored list form, as on the predicate branch.
-               if (computedNames.size > 0) judgeValues(inStoredMultiValueShape(hookContext.input.data as Record<string, unknown>), (name) => computedNames.has(name));
+               // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
+               // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
+               // holds the value already, unless the caller sent one.
+               if (computedNames.size > 0) {
+                 const stored = hookContext.input.data as Record<string, unknown>;
+                 judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+               }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
