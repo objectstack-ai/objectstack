@@ -12,11 +12,13 @@ export const entry: SemanticMigration = {
   surface:
     'objects[].fields and objectExtensions[].fields of an object whose records are edited as lines of a parent: a field '
     + 'named `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort` whose type is not `number`. The '
-    + 'line grid no longer writes the lines\' order into it, and it shows as a column of the grid and in the line\'s form '
-    + 'where those are derived',
+    + 'line grid no longer writes the lines\' order into it. It is an ordinary field: a derived grid and the line\'s form '
+    + 'show it where they show a field of its type',
   replacement:
-    'Where the field holds the order of the lines, make it a `number` field, or add a `number` field with one of these '
-    + 'names. Where it holds a value people type or pick, change nothing: it is kept now. To leave it out of the grid, '
+    'Where the field holds the order of the lines, add a `number` field with one of these names and copy the stored order '
+    + 'into it as numbers. Changing the type of the old field in place converts no stored value, and saving the '
+    + 'object that way answers 409 `destructive_change` until it is sent again with `force`. Where the field '
+    + 'holds a value people type or pick, change nothing: it is kept now. To leave it out of the grid, '
     + 'list the columns in the placing group\'s `formColumns`',
   reason:
     'The grid writes 0, 1, 2 into the position field of every line whenever a line is added, removed or moved. The field '

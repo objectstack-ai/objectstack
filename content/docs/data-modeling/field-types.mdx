@@ -690,8 +690,10 @@ which is the grid) the parent's form edits the children as rows of a table:
 - **Order.** When the child object has a `number` field named `position`, `sort_order`, `sequence`,
   `line_no`, `line_number` or `sort`, the grid stamps each row's index into it whenever a row is
   added, removed, duplicated or dragged, so the order is saved with the rows. Such a field is not
-  shown as a derived column. A field of another type with one of these names, such as a text
-  `sequence` or a select `sort`, is an ordinary field: it is shown, and the grid never writes to it.
+  shown as a derived column. Where every authored column gives its own `type`, the parent's create and
+  edit forms look up no such field, and a dragged order is not saved there. A field of another type with
+  one of these names, such as a text `sequence` or a select `sort`, is an ordinary field: it is shown
+  where a field of its type is, and the grid never writes to it.
 - **Total.** The group's `amountField` names the numeric child field summed into the footer. It need not
   be one of `formColumns`: the total then stands across the table with the field's label beside it, and a
   formula amount is still worked out as the lines are edited. An amount that reads more than its line
