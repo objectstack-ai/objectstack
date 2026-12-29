@@ -81,6 +81,7 @@ interface Case {
 /** Totals of the customer that are refused at every line, by a door of `aggregate`, by the filter compiler of the driver, or as a name. */
 const REFUSED = {
   'sums a text field': sum(LINE, 'status', 'customer'),
+  'names a function there is not': { ...sum(LINE, 'amount', 'customer'), summaryOperations: { ...sum(LINE, 'amount', 'customer').summaryOperations, function: 'median' } },
   'sums a field of a related record': sum(LINE, 'doc.id', 'customer'),
   'compares a number with a word': sum(LINE, 'amount', 'customer', { amount: { $gt: 'abc' } }),
   'filters by an operator there is not': sum(LINE, 'amount', 'customer', { status: { $bogus: 1 } }),
@@ -215,7 +216,8 @@ for (const cell of CELLS) {
     });
 
     const run = async (c: Case, eachLine: boolean) => {
-      for (const table of TABLES) await driver.knex(table).del();
+      // Emptied to its first page: the live PostgreSQL gives rows in the order of the space they took.
+      for (const table of TABLES) await (cell.id === 'live postgres' ? driver.knex(table).truncate() : driver.knex(table).del());
       await driver.knex(GRP).insert({ id: 'g1', total: 85 });
       await driver.knex(CUSTOMER).insert([{ id: 'c1', grp: 'g1', total: 50 }, { id: 'c2', grp: 'g1', total: 35 }]);
       await driver.knex(DOC).insert([{ id: 'd1', status: 'open' }, { id: 'd2', status: 'open' }]);
@@ -276,6 +278,23 @@ for (const cell of CELLS) {
       if (c.writes) expect([before.writes, after.writes]).toEqual(c.writes);
       // Only a refused total is left wrong, and the same one in both runs.
       expect(after.wrong).toEqual(before.wrong);
+    });
+
+    // The save goes on when such a hook fails, so its totals are stored at each line, where the next line repairs one.
+    it.each([[false, 1], [true, 0]] as const)("a hook with onError 'log' in a caller's transaction, one failure to store a total, caught at each line: %s: the same as with one recompute for each line", async (catches, wrong) => {
+      const body: Body = async (ctx) => { for (const id of IDS) await cancel(ctx, id).catch((error: unknown) => { if (!catches) throw error; }); };
+      const update = driver.update;
+      const failing = async (eachLine: boolean) => {
+        let faults = 0;
+        driver.update = function (this: Any, object: string, ...rest: Any[]) {
+          return object === CUSTOMER && faults++ === 0 ? Promise.reject(new Error('the disk is full')) : update.call(this, object, ...rest);
+        };
+        try { return await run({ title: '', outer: 'transaction', hooks: [onDoc(body, { onError: 'log' })] }, eachLine); } finally { driver.update = update; }
+      };
+      const before = await failing(true);
+      const after = await failing(false);
+      expect(after).toMatchObject({ answer: before.answer, trace: before.trace, stored: before.stored });
+      expect(after.wrong).toHaveLength(wrong);
     });
 
     // A fault no one can tell in advance. It comes when the hook ends, so a `catch` around a line's write does not see it.

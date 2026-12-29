@@ -80,7 +80,7 @@ export interface WrapDeclarativeOptions {
    * could not establish it.
    */
   owner?: AppAutomationOwner;
-  /** [#46908] Runs one attempt of the handler as a roll-up scope of its own (`summary-hook-scope.ts`), so that a parent refused at its end counts as the handler's own error. */
+  /** [#46908] Runs one attempt of the handler as a roll-up scope of its own (`summary-hook-scope.ts`), so that a parent refused at its end counts as the handler's own error. Not used where `onError` is `log`. */
   asRollUpScope?: (attempt: () => Promise<void>) => Promise<void>;
 }
 
@@ -442,6 +442,10 @@ export function wrapDeclarativeHook(
   const runAs: HookRunAs = hookRunAs(meta as { name?: unknown; runAs?: unknown });
   const appAuthored = opts.appAuthored === true;
 
+  // [#46908] Not for `log`: a total that cannot be stored when the scope ends would be logged with
+  // the rest and the save go on, with every line changed. At each line, the next one repairs it.
+  const asRollUpScope = onError === 'log' ? undefined : opts.asRollUpScope;
+
   const runWithTimeout = async (ctx: HookContext): Promise<void> => {
     if (!timeoutMs) {
       await handler(ctx);
@@ -483,7 +487,7 @@ export function wrapDeclarativeHook(
     // attempts = 1 + retryMax
     while (attempt <= retryMax) {
       try {
-        await (opts.asRollUpScope ? opts.asRollUpScope(() => runWithTimeout(ctx)) : runWithTimeout(ctx));
+        await (asRollUpScope ? asRollUpScope(() => runWithTimeout(ctx)) : runWithTimeout(ctx));
         return;
       } catch (err) {
         if (isResultNotCarried(err, ctx)) throw err;

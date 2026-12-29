@@ -154,14 +154,16 @@ function isPlainFilter(filter: unknown, fields: Record<string, Def>): boolean {
   });
 }
 const ORDERING: ReadonlySet<string> = new Set(['$gt', '$gte', '$lt', '$lte']);
+/** What the authoring schema lets a roll-up do; a stored row or a raw registration may name another. */
+const FUNCTIONS: ReadonlySet<unknown> = new Set(['count', 'sum', 'min', 'max', 'avg']);
 
 /**
  * Could the engine or the database refuse to compute or to store one of
  * `descriptors`, whatever the rows hold? Then its refusal belongs to each line.
  * What can be refused is judged in many places, down to the filter compiler of a
  * driver, so this does not ask them. It names the roll-ups that are known to be
- * computed, and every other one counts: a count, or an aggregate of a numeric
- * field, over the rows of a single link, with a filter that
+ * computed, and every other one counts: a count, or one of the four aggregates of a
+ * numeric field, over the rows of a single link, with a filter that
  * {@link isPlainFilter plainly compares} values each field can hold. An object of
  * an external database counts, because its columns are not the platform's. The
  * doors of `aggregate` have the last word on what is left.
@@ -171,6 +173,7 @@ export function mayRefuseToCompute(host: Pick<SummariesAndExpansionHost, '_regis
   return !descriptors.every(({ parentObject, childObject, fkField, fn, sourceField, filter }) => {
     const schema = schemaOf(childObject);
     const fields = (schema?.fields ?? {}) as Record<string, Def>;
+    if (!FUNCTIONS.has(fn)) return false;
     if (!schema || isFederatedObject(schema) || isFederatedObject(schemaOf(parentObject))) return false;
     if (!storesOne(fields[fkField]) || !TEXT_TYPES.has(fields[fkField]?.type)) return false;
     if (fn !== 'count' && !(sourceField !== undefined && Object.prototype.hasOwnProperty.call(fields, sourceField) && isNumeric(fields[sourceField]))) return false;
