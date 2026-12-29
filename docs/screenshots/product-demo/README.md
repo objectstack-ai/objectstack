@@ -13,8 +13,8 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out
 node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoterp ../hoterp --out /tmp/film
 ```
 
-The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs draft <film.mp4>` prints
-a link to look at one, and `upload.mjs archive <dir> <name>` keeps a film together with what it was made from.
+The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs film <film.mp4>` prints
+a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from.
 
 ## What the command does
 
