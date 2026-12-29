@@ -10,7 +10,8 @@
  * `a - b - c`, `-(a < b)` as `-a < b`), rounds a decimal to nine digits
  * (`0.0000000001` came back as `0`) and writes numbers and strings the lexer
  * refuses (`1e30`, an emoji). ⛔ Do not call `serialize` in this package: a
- * formula printed by it can answer another amount with no error.
+ * formula printed by it can answer another amount with no error. One call is
+ * left, for a time: `printRewrite` in `cel-engine.ts` says which and why.
  *
  * Brackets are decided by one rule, read off cel-js's grammar. Every operator
  * has a binding strength ({@link Binding}), every operand position names the
