@@ -1,5 +1,6 @@
 import React from 'react';
-import { Slider } from '@object-ui/components';
+import { Slider, cn } from '@object-ui/components';
+import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import type { SliderFieldMetadata } from '@object-ui/types';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -94,7 +95,9 @@ export function SliderField({
         max={max}
         step={step}
         disabled={readonly || props.disabled}
-        className={props.className}
+        // The root takes the pointer anywhere along its height, so below `sm`
+        // the touch floor is the slider's hit area, not only its 20 px thumb.
+        className={cn(PHONE_TOUCH_HEIGHT, props.className)}
         thumbProps={{
           ...thumbDomProps,
           // AFTER the spread so this widget's own computation wins, the #3222
