@@ -38,8 +38,8 @@
  *    its Cancel, and the extension's patch is left alone;
  *  - objectstack#44452: a platform object opened from the organization
  *    customization package takes the extension alone: the header names no
- *    base, the layout is read-only, and a shipped label is a patch of the
- *    extension in a translated console too.
+ *    base and the layout is read-only; a shipped label renamed in a translated
+ *    console is a translation there too (objectstack#46672).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -1094,12 +1094,13 @@ describe('a base field renamed in a translated console is the pair translation, 
     expect(extensionSaves()).toEqual([]);
   });
 
-  it('objectstack#44452 — the organization customization package takes no translation: the label itself is patched', async () => {
-    const label = await renderZh({ organization: true }, 'Account Name');
+  it('objectstack#46672 — the organization customization package takes it too: the rename is its zh-CN translation, and the label itself is not patched', async () => {
+    const label = await renderZh({ organization: true });
     await userEvent.type(label, ' 2');
     await pressStudioSave();
-    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
-    expect(extensionSaves()[0]![2]).toStrictEqual({ extend: OBJECT, fieldPatches: { name: { label: 'Account Name 2' } } });
-    expect(translationSaves()).toEqual([]);
+    await waitFor(() => expect(translationSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(translationSaves()[0]![2]).toMatchObject({ locale: 'zh-CN', objects: { [OBJECT]: { fields: { name: { label: '客户名称 2' } } } } });
+    expect(translationSaves()[0]![3]).toMatchObject({ packageId: PAIR });
+    expect(extensionSaves()).toEqual([]);
   });
 });

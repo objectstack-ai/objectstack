@@ -349,11 +349,14 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
   // draws the system entries alone. Of its chips only 变更 is kept, the one
   // that is not about comments (objectstack#30074).
   const commentsInPanel = React.useContext(RecordCommentsInPanelContext) && asStream;
+  // objectstack#46632 — an object with `enable.feeds: false` takes no comments,
+  // so the stream has none to filter for.
+  const discussionOffered = (ctx?.objectSchema as { enable?: { feeds?: unknown } } | undefined)?.enable?.feeds !== false;
   const streamFilters = commentsInPanel
     ? fieldHistoryShown
       ? PANEL_STREAM_FILTERS
       : NO_STREAM_FILTERS
-    : timelineStreamFilters(fieldHistoryShown);
+    : timelineStreamFilters(fieldHistoryShown, discussionOffered);
   const streamFilter: TimelineStreamFilter = streamFilters.includes(chosenStreamFilter) ? chosenStreamFilter : 'all';
 
   const discussionItems = discussion?.items as FeedItem[] | undefined;
