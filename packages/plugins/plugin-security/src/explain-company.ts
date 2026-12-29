@@ -1,0 +1,237 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0117 D6/D7] The companies behind the answer for one record: which
+ * company the record belongs to, which companies count for the person and why,
+ * and the one reason the row rules came to (`ExplainDecision.companies`).
+ *
+ * ⛔ Nothing here decides access. The record pass of the explain engine hands
+ * over what it found ({@link RecordStory}), the posts come from the function a
+ * record depth is added up from ({@link heldDepths}), and what each covers is
+ * the coverage that depth was judged by (`CompanyDepth.coverageOf`).
+ *
+ * Only the security service's explain asks for it, and only for a person who
+ * explains ANOTHER person and reads the record: a person who explains
+ * themselves could learn a company here that no list shows them.
+ */
+
+import { COMPANY_REACH_FIELD, companyReachAdmits, recordsNameACompany } from '@objectstack/core';
+import type { ExplainDecision, ExplainMatchedRule, PermissionSet } from '@objectstack/spec/security';
+import type { CompanyDepth } from './company-depth.js';
+import type { PermissionEvaluator } from './permission-evaluator.js';
+import { heldDepths, type HeldDepths, type PostDepth } from './record-depth.js';
+
+export type ExplainCompanies = NonNullable<ExplainDecision['companies']>;
+type Reason = NonNullable<ExplainCompanies['reason']>;
+type Row = Readonly<Record<string, unknown>>;
+
+const text = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : String(value));
+
+/** A share of the record that opens the operation for the person. */
+export interface OpeningShare {
+  readonly kind: 'share' | 'sharing_rule' | 'approval' | 'queue';
+  readonly rule?: string;
+  /** The rule's row, which says its label and whether it stays within the record's company. */
+  readonly ruleId?: string;
+}
+
+/** What the record pass found about one stored record, for one person and operation. */
+export interface RecordStory {
+  readonly object: string;
+  readonly opClass: 'read' | 'write';
+  readonly context: any;
+  readonly sets: readonly PermissionSet[];
+  readonly isPrivate: boolean;
+  readonly record: Row;
+  /** `row`: the row rules let the person do it, or refuse it. `parent`: the record it follows refuses it. `other`: another layer decided. */
+  readonly decided: 'row' | 'parent' | 'other';
+  readonly visible: boolean;
+  /** The record follows another one, and names it. */
+  readonly followsParent: boolean;
+  readonly owns: boolean;
+  /** What the object's default visibility opens for this operation. */
+  readonly byDefault: 'everyone' | 'own_company' | null;
+  readonly shares: readonly OpeningShare[];
+  /** The sets with View All, or Modify All for a write; empty where that does not count. */
+  readonly bypassSets: readonly string[];
+  /** The record depth reached the record. Read only where no other way did. */
+  readonly depthReached: boolean;
+  /**
+   * A write that stops because the person cannot read the record: what refuses
+   * that read, the row rules (`row`) or something else (`other`). The rest of
+   * the story is the write's, as it would be if they could read it.
+   */
+  readonly unread?: 'row' | 'other';
+}
+
+/** The shares that open `operation` for the person: a write needs more than a read share, and no share opens a delete. */
+export function openingShares(rules: readonly ExplainMatchedRule[], shares: ReadonlyArray<{ source_id?: unknown }>, operation: string): OpeningShare[] {
+  if (operation === 'delete') return [];
+  // The first rules are the shares', one each and in their order; what follows them is no share row.
+  return rules.flatMap((rule, index): OpeningShare[] => {
+    if (rule.effect !== 'admits' || (operation !== 'read' && rule.grants === 'read')) return [];
+    if (rule.kind === 'queue_membership') return [{ kind: 'queue' }];
+    if (rule.kind === 'queue_claim') return [];
+    if (index >= shares.length) return [{ kind: 'approval' }];
+    const ruleId = text(shares[index]!.source_id);
+    return rule.kind === 'sharing_rule' ? [{ kind: 'sharing_rule', rule: rule.name, ...(ruleId ? { ruleId } : {}) }] : [{ kind: 'share' }];
+  });
+}
+
+/** What the facts are read through. */
+export interface ExplainCompaniesHost {
+  readonly ql: any;
+  readonly permissionEvaluator: PermissionEvaluator;
+  readonly companyDepth: Pick<CompanyDepth, 'coverageOf'>;
+  /** Who asks: the names of the companies and the label of a rule are read as they may read them. */
+  readonly askerContext: any;
+  /** The record as the asker reads it; `undefined` where they cannot. */
+  readonly askerRow: Row | null | undefined;
+}
+
+/** The names of `sets` that satisfy `test`, each once, in the order they are held. */
+const namesWhere = (sets: readonly PermissionSet[], test: (set: PermissionSet) => boolean): string[] =>
+  [...new Set(sets.filter(test).map((set) => set.name))];
+
+/** Where a depth beyond the person's own records applies: a unit, or the people below them on the manager chain. */
+interface DepthPlace {
+  readonly scope: 'own_and_reports' | 'unit' | 'unit_and_below';
+  readonly unit: string | null;
+  readonly sets: Set<string>;
+}
+
+/**
+ * What the depths by unit and by reports reached the record with. The pass reads
+ * who the posts reach all together, and not which unit the owner is in, so a set
+ * is named as the one only where that is certain: it is held at every place the
+ * depth applies in. Else the answer is one of the sets it names.
+ */
+function unitScopeReason(declared: (set: PermissionSet) => string | undefined, posts: readonly PostDepth[]): Reason | undefined {
+  const places: DepthPlace[] = [];
+  for (const { depth, unit, sets } of posts) {
+    if (depth === 'own' || depth === 'org') continue;
+    const at = depth === 'own_and_reports' ? null : unit;
+    let place = places.find((one) => one.scope === depth && one.unit === at);
+    if (!place) places.push(place = { scope: depth, unit: at, sets: new Set() });
+    // A post's depth is the widest its own sets declare: a narrower one brings nothing there.
+    for (const name of namesWhere(sets, (set) => declared(set) === depth)) place.sets.add(name);
+  }
+  // `unit_and_below` reaches all that `unit` reaches at the same unit.
+  const apart = places.filter(({ scope, unit }) => scope !== 'unit' || !places.some((other) => other.scope === 'unit_and_below' && other.unit === unit));
+  if (apart.length === 0) return undefined;
+  const all = [...new Set(apart.flatMap(({ sets }) => [...sets]))];
+  const certain = all.filter((name) => apart.every(({ sets }) => sets.has(name)));
+  const [scope, ...others] = new Set(apart.map((place) => place.scope));
+  return {
+    kind: 'scope',
+    ...(others.length === 0 ? { scope } : {}),
+    permissionSets: certain.length > 0 ? certain : all,
+    ...(certain.length > 0 ? {} : { oneOf: true }),
+  };
+}
+
+/** The depth that reached the record, where no other way did: what `org` gives, then `company`, then the depths by unit and reports. */
+function scopeReason(evaluator: PermissionEvaluator, story: RecordStory, posts: readonly PostDepth[], reaches: (post: PostDepth) => boolean): Reason | undefined {
+  const { object, opClass, isPrivate } = story;
+  const declared = (set: PermissionSet) => evaluator.getDeclaredScope(opClass, object, [set], { isPrivate });
+  const all = posts.filter((post) => post.depth === 'org').flatMap((post) => post.sets);
+  if (all.length > 0) return { kind: 'scope', scope: 'org', permissionSets: namesWhere(all, (set) => declared(set) === 'org') };
+  // A write by company needs a record somebody owns (`company-depth-arm.ts`, plugin-sharing).
+  if (opClass === 'read' || text(story.record.owner_id) !== null) {
+    const company = posts.filter((post) => post.company && reaches(post)).flatMap((post) => post.sets);
+    if (company.length > 0) {
+      return { kind: 'scope', scope: 'company', permissionSets: namesWhere(company, (set) => evaluator.declaresCompanyDepth(opClass, object, [set], { isPrivate })) };
+    }
+  }
+  return unitScopeReason(declared, posts);
+}
+
+/** The one reason, in the order the report credits them; `undefined` where another layer decided. */
+function reasonOf(story: RecordStory, scope: () => Reason | undefined): Reason | undefined {
+  const [share] = story.shares;
+  if (story.decided === 'parent') return { kind: story.followsParent ? 'parent' : 'none' };
+  if (story.decided === 'other') return undefined;
+  if (!story.visible) return { kind: 'none' };
+  if (story.followsParent) return { kind: story.shares.some(({ kind }) => kind === 'approval') ? 'approval' : 'parent' };
+  if (story.owns) return { kind: 'owner' };
+  if (story.byDefault) return { kind: `default_${story.byDefault}` };
+  if (share) return { kind: share.kind };
+  if (story.bypassSets.length > 0) return { kind: 'view_all', permissionSets: [...story.bypassSets] };
+  return story.depthReached ? scope() : undefined;
+}
+
+/**
+ * The reason of a write that stops at the read before it. Where a way to write
+ * covers the record, what is missing is the read, and the reason says so with
+ * the sets of that way. Where none does, the write's own refusal stands.
+ */
+function unreadReason({ unread, visible }: RecordStory, write: Reason | undefined): Reason | undefined {
+  if (!visible || write?.kind === 'parent') return write;
+  if (unread !== 'row') return undefined;
+  const { permissionSets, scope, oneOf } = write ?? {};
+  return { kind: 'read_missing', ...(scope ? { scope } : {}), ...(permissionSets ? { permissionSets } : {}), ...(oneOf ? { oneOf } : {}) };
+}
+
+/** The names of `ids` as the asker may read them. A read that fails names none. */
+async function readableNames(host: ExplainCompaniesHost, ids: readonly string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  if (ids.length === 0) return names;
+  const rows = await Promise.resolve(host.ql.find('sys_business_unit', { where: { id: { $in: [...ids] } }, fields: ['id', 'name'], context: host.askerContext })).catch(() => []);
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const name = text((row as Row).name);
+    if (name !== null) names.set(String((row as Row).id), name);
+  }
+  return names;
+}
+
+/**
+ * The rule behind a share: the name the report carries already (`rules[].name`
+ * of the `sharing` layer), and what the rule's row adds, as the asker may read it.
+ */
+async function ruleOf(host: ExplainCompaniesHost, { rule = '', ruleId }: OpeningShare): Promise<NonNullable<Reason['rule']>> {
+  const row = ruleId === undefined ? null
+    : await Promise.resolve(host.ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: host.askerContext })).catch(() => null);
+  const label = text(row?.label);
+  // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
+  const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
+  return { name: rule, ...(label ? { label } : {}), ...(within ? { withinRecordCompany: true } : {}) };
+}
+
+/** The facts, or `undefined` where the report says nothing of companies. */
+export async function explainCompanies(host: ExplainCompaniesHost, story: RecordStory): Promise<ExplainCompanies | undefined> {
+  const { object, opClass, context, record } = story;
+  if (!context?.userId || context.onBehalfOf?.userId) return undefined;
+  if (!host.askerRow || !(COMPANY_REACH_FIELD in host.askerRow) || !recordsNameACompany(host.ql?.getSchema?.(object))) return undefined;
+  const held: HeldDepths | null = await heldDepths(host, opClass, object, context, story.sets, { isPrivate: story.isPrivate });
+  if (!held) return undefined;
+  const coverage = await host.companyDepth.coverageOf(
+    { context, anchor: held.anchor, places: [...held.places, { unit: null }] },
+    text(record.organization_id),
+  );
+  if (!coverage) return undefined;
+
+  const reaches = (post: { unit: string | null }) => companyReachAdmits(coverage.reach(post), record);
+  // The own-company rule, for each unit the person belongs to: a record that names no company is nobody's own.
+  const own = { ...coverage.reach({ unit: null }), withoutCompany: false };
+  const ways = [
+    { through: 'membership' as const, companies: coverage.of({ unit: null }).companies, coversRecord: companyReachAdmits(own, record) },
+    ...held.posts.filter((post) => post.company).map((post) => ({
+      through: 'scope' as const,
+      permissionSets: namesWhere(post.sets, (set) => host.permissionEvaluator.declaresCompanyDepth(opClass, object, [set], { isPrivate: story.isPrivate })),
+      ...(post.position ? { position: post.position } : {}),
+      companies: coverage.of(post).companies,
+      coversRecord: reaches(post),
+    })),
+  ];
+  const mark = text(record[COMPANY_REACH_FIELD]);
+  const names = await readableNames(host, [...new Set([...(mark ? [mark] : []), ...ways.flatMap((way) => [...way.companies])])]);
+  const named = (id: string) => ({ id, name: names.get(id) ?? null });
+  const found = reasonOf(story, () => scopeReason(host.permissionEvaluator, story, held.posts, reaches));
+  const reason = story.unread ? unreadReason(story, found) : found;
+  if (reason?.kind === 'sharing_rule') reason.rule = await ruleOf(host, story.shares[0]!);
+  return {
+    record: mark ? named(mark) : null,
+    counted: ways.map((way) => ({ ...way, companies: [...way.companies].map(named) })),
+    ...(reason ? { reason } : {}),
+  };
+}

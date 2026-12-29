@@ -190,6 +190,10 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  *   `view` and `object_extension`. Absent, the package restricts no type. A create offers a
  *   package for a type only where this admits it; a save, a publish or an
  *   install of another type into it is refused by the server's type gate.
+ * - `syncedTypes` — the metadata types `os pull` and `os push` carry (ADR-0171
+ *   D2), present only on a syncable package (`manifest.syncable`). No door
+ *   refuses another type there; the two commands stop on one, so a client says
+ *   so before it is created. ⛔ Not `admittedTypes`, which a server enforces.
  *
  * ⛔ Nor is `uninstallable` derived from `writable`: the organization
  * customization package is writable and not uninstallable. ⛔ And no client
@@ -200,6 +204,7 @@ const SERVED_ROW_VERDICTS = {
   disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
   uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server\'s own predicate, never stored'),
   admittedTypes: z.array(MetadataTypeSchema).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position, permission, view and object_extension. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
+  syncedTypes: z.array(MetadataTypeSchema).optional().describe('The metadata types that `os pull` and `os push` carry between this package and its files, present only on a syncable package (`manifest.syncable: true`). An item of another type is not refused, and both commands stop on it, so a client warns before one is created. Computed per read, never stored'),
 };
 
 /**

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { BaseResponseSchema } from './contract.zod';
 import { ErrorCode } from './error-code-ledger.zod';
 import { FlowSchema } from '../automation/flow.zod';
-import { ExecutionLogSchema, ExecutionStatus, FlowRunSummarySchema } from '../automation/execution.zod';
+import { ExecutionLogSchema, ExecutionStatus, FlowRefusedWritesSchema, FlowRunSummarySchema } from '../automation/execution.zod';
 import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
 import { FieldErrorSchema } from './errors.zod';
 
@@ -503,12 +503,24 @@ export const TriggerFlowResponseSchema = lazySchema(() => BaseResponseSchema.ext
       + 'field an `update_record` step wrote): the data engine\'s own drop events, one per object '
       + 'and reason in first-seen order; a field named means at least one write dropped it, not every '
       + 'write. The steps still succeeded and the run\'s outcome is unchanged - this tells '
-      + 'the caller which values never landed. Set on a terminal success only, and only when '
-      + 'a field was dropped. Delegated writes roll up here too: a `subflow` child\'s run and each '
+      + 'the caller which values never landed. Set on a terminal success only (a run that ended '
+      + '`refused` included), and only when a field was dropped. Delegated writes roll up here too: a `subflow` child\'s run and each '
       + '`map` item\'s run, whether it completed without pausing or paused and resumed. A child run '
       + 'that failed answers no drops, so where a `try_catch` or `fault` edge contains that failure '
       + 'an absent member is not proof the failed child dropped nothing. A `map` item whose paused run '
       + 'an operator cancelled answers none either (its slot in `results` holds the cancelled marker).',
+    ),
+    // Mirrors `AutomationResult.refusedWrites`.
+    refusedWrites: z.array(FlowRefusedWritesSchema).optional().describe(
+      'Records the run\'s steps were given and the platform refused to store, one entry per object with the '
+      + 'counts and the first refusal\'s reason. A `create_record` step with a list goes on past a refused record, '
+      + 'so the run can succeed with none of its records stored: read this beside `success`. Set on a terminal '
+      + 'success only (a run that ended `refused` included), and only when such a record was refused; the run\'s '
+      + 'outcome is unchanged. It covers the whole run, the steps before a pause included, so whoever resumes a '
+      + 'run can read a refusal met before the pause. A `subflow` child\'s run and each `map` item\'s run roll up '
+      + 'here as `droppedFields` does. An absent member is not proof that no write was refused: a refusal that '
+      + 'failed its step and that the flow handled (a `fault` edge, `try_catch`, `continue_on_error`) is counted '
+      + 'in `summary.failed`, and a child run that failed hands none up',
     ),
     // Mirrors `AutomationResult.unusedAnswer`.
     unusedAnswer: z.object({

@@ -230,7 +230,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "撤回",
-        description: "要撤回此請求嗎？核准人將無法再處理它，記錄也會隨即解鎖。",
+        description: "要撤回此請求嗎？核准人將無法再處理它，記錄也會隨即解鎖。記錄的值可能會恢復到提出請求之前。",
         successMessage: "已撤回「{{ result.request.record_title }}」",
         params: {
           comment: {

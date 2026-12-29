@@ -37,7 +37,7 @@ import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody, itemDi
 // sources, each read from its owner: the pair's id and a pair's base
 // (`@objectstack/spec/kernel`, the one spelling of the suffix), and the
 // activation ledger's one reader (`@objectstack/core`).
-import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_METADATA_TYPES, SYNCABLE_PACKAGE_METADATA_TYPES } from '@objectstack/spec/kernel';
 // [#36626, ADR-0146 D10] The arrangement keys an extension writes, read through
 // the spec's one reading of the frozen list (`CUSTOM_ARRANGEMENT_KEYS`), the one
 // the registry fold and the doors' judge read.
@@ -2192,18 +2192,22 @@ function withUninstallableVerdict<T extends { manifest?: { id?: unknown }; id?: 
  * Every verdict a read door stamps on a projected row, in one place
  * (`writable`, `disableable`, `uninstallable`), and [#40333, ADR-0146 D3 merge
  * question 18] `admittedTypes` on the organization customization package
- * alone — the types its type gate admits, absent on every other row.
+ * alone — the types its type gate admits, absent on every other row. A
+ * syncable package carries `syncedTypes` instead: the types the sync commands
+ * carry (ADR-0171 D2), which no gate enforces.
  */
-function withServedVerdicts<T extends { manifest?: { id?: unknown }; id?: unknown }>(
+function withServedVerdicts<T extends { manifest?: { id?: unknown; syncable?: unknown }; id?: unknown }>(
     engine: unknown,
     row: T,
-): T & { writable: boolean; disableable: boolean; uninstallable: boolean; admittedTypes?: string[] } {
+): T & { writable: boolean; disableable: boolean; uninstallable: boolean; admittedTypes?: string[]; syncedTypes?: string[] } {
     const stamped = withUninstallableVerdict(engine, withDisableableVerdict(engine, withWritableVerdict(engine, row)));
     const manifestId = row?.manifest?.id;
     const id = typeof manifestId === 'string' ? manifestId : (typeof row?.id === 'string' ? row.id : undefined);
     return isOrganizationCustomizationPackageIn(engine, id)
         ? { ...stamped, admittedTypes: [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES] }
-        : stamped;
+        : row?.manifest?.syncable === true
+            ? { ...stamped, syncedTypes: [...SYNCABLE_PACKAGE_METADATA_TYPES] }
+            : stamped;
 }
 
 /**

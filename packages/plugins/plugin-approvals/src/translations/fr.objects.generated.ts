@@ -230,7 +230,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "Rappeler",
-        description: "Rappeler cette demande ? Les approbateurs ne peuvent plus agir dessus et l’enregistrement est déverrouillé.",
+        description: "Rappeler cette demande ? Les approbateurs ne peuvent plus agir dessus et l’enregistrement est déverrouillé. L’enregistrement peut reprendre les valeurs qu’il avait avant la demande.",
         successMessage: "« {{ result.request.record_title }} » rappelée",
         params: {
           comment: {

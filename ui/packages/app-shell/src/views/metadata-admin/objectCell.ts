@@ -16,6 +16,12 @@ const ViewTypeNameCell = React.lazy(() =>
   import('./viewTypeNameCell.js').then((m) => ({ default: m.ViewTypeNameCell })),
 );
 
+/** The sharing rule list's Shared with cell (`./sharedWithCell.tsx`), loaded on first draw for the same reason. */
+const SharedWithCell = React.lazy(() => import('./sharedWithCell.js').then((m) => ({ default: m.SharedWithCell })));
+
+export const sharedWithCell = (value: unknown): React.ReactNode =>
+  React.createElement(React.Suspense, { fallback: null }, React.createElement(SharedWithCell, { value }));
+
 export const viewTypeCell = (type: string): React.ReactNode =>
   React.createElement(React.Suspense, { fallback: type }, React.createElement(ViewTypeNameCell, { type }));
 

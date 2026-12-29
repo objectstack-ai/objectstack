@@ -49,7 +49,7 @@ import type {
     ResumeSignal,
     ScreenSpec,
 } from '@objectstack/spec/contracts';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { WriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { resume, resumeInternal, resolveResumeTarget } from './run-resume.js';
 import { ResumeGate, watchLateBranches } from './late-branch-watch.js';
@@ -362,7 +362,7 @@ export class SuspensionModule {
      *   because it is engine-internal control flow, not data the parent's
      *   variable map should ever see — the reserved-name guard
      *   (`applyResumeSignal`) polices that map, and a refusal is not a variable.
-     * @param childDroppedFields - #33019: the drop events of the child run
+     * @param childReports - #33019: the drop events and the refused records of the child run
      *   whose completion triggered this resume (the up-bubble path), folded
      *   onto the awaiting step beside `childSummary`. A parameter for the same
      *   reason: the parent's answer reads them from its steps, never from its
@@ -379,7 +379,7 @@ export class SuspensionModule {
         skipBubble: boolean,
         childSummary?: FlowRunSummary,
         childRefusal?: ChildRunRefusal,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
+        childReports?: WriteReports,
     ): Promise<AutomationResult> {
         // [#46524] What the door read of the run ends here: the pause this
         // resume takes is read as it is stored now, and judged again on that.
@@ -433,7 +433,7 @@ export class SuspensionModule {
             failAncestors: (...a) => this.bubble.failAncestors(...a),
             renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
         };
-        return resumeInRecordChangeScope(() => resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields));
+        return resumeInRecordChangeScope(() => resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childReports));
     }
 
     // What the engine and its other modules call of the four, by its owner.

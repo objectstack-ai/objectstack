@@ -2475,7 +2475,7 @@ function MetadataResourceEditPageImpl({
       // remount the form mid-save. Cancel writes nothing.
       let activePackage = readActivePackageBinding() ?? (createMode ? chosenCreatePackageRef.current ?? undefined : undefined);
       if (createMode && !activePackage) {
-        const chosen = await askPackage({ typeLabel: translateMetadataType(type, locale, entry?.label ?? type) });
+        const chosen = await askPackage({ typeLabel: translateMetadataType(type, locale, entry?.label ?? type), type });
         if (!chosen) {
           setSaving(false);
           return;
