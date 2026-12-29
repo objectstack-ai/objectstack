@@ -34,6 +34,7 @@ import { FieldType } from '@objectstack/spec/data';
 import { validateActionParams } from '@objectstack/spec/ui';
 
 import { summarizeActionParams, summarizeFlowInputParams } from './action-execution.js';
+import { dispatchAction } from './action-dispatch.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 
 // ── 1. The walk ──────────────────────────────────────────────────────────
@@ -86,6 +87,20 @@ describe('[#46717] the listed type is the type the run accepts, for every field 
             expect(summarizeFlowInputParams({ variables: [input], nodes: [screen] })).toEqual([row]);
             expect(summarizeFlowInputParams({ variables: [{ ...input, type }] })).toEqual([row]);
         }
+    });
+
+    it('`ai.paramHints` is what the row says of a param: its words for the label and help, its enum for the options', () => {
+        const params = [
+            { name: 'level', type: 'select', label: 'Level', helpText: 'For the reader of the form', options: [{ value: 'a' }, { value: 'b' }] },
+            { name: 'lines', type: 'json', label: 'Lines' },
+            { name: 'note', type: 'text', label: 'Note' },
+        ];
+        const paramHints = { level: { description: 'How urgent it is', enum: ['a'] }, lines: { description: 'Rows of { product, quantity }' } };
+        expect(summarizeActionParams({ params, ai: { exposed: true, paramHints } }, undefined)).toEqual([
+            { name: 'level', type: 'string', required: false, description: 'How urgent it is', enum: ['a'] },
+            { name: 'lines', type: 'object', required: false, description: 'Rows of { product, quantity } — JSON list or object: send the value itself, not its text' },
+            { name: 'note', type: 'string', required: false, description: 'Note' },
+        ]);
     });
 
     it('a type that is no field type, or no type at all, stays a string', () => {
@@ -212,9 +227,10 @@ function boot() {
     const automation = { execute: vi.fn(), getFlow: async (name: string) => (name === FLOW.name ? FLOW : null) };
     const services: Record<string, unknown> = { objectql: ql, data: ql, metadata, automation };
     const resolve = (name: string) => services[name] ?? null;
-    const dispatcher: any = new HttpDispatcher({
+    const kernel: any = {
         getService: resolve, getServiceAsync: async (name: string) => resolve(name), context: { getService: resolve },
-    } as any);
+    };
+    const dispatcher: any = new HttpDispatcher(kernel);
     /** The session of a member with no system permission. */
     const context: any = {
         request: {}, environmentId: 'platform',
@@ -236,12 +252,16 @@ function boot() {
     };
     const rest = async (name: string, params: Record<string, unknown>) =>
         (await dispatcher.handleActions(`/${OBJECT}/${name}/${ID}`, 'POST', { params }, context)).response;
-    return { executeAction, tool, rest };
+    /** A host's own door (`dispatchAction`), under the posture of the caller it serves. */
+    const host = (posture: 'rest' | 'ai', params: Record<string, unknown>) => dispatchAction(kernel, {
+        executionContext: context.executionContext, environmentId: 'platform', objectName: OBJECT, actionName: 'declared', recordId: ID, params, posture,
+    });
+    return { executeAction, tool, rest, host };
 }
 
-describe('[#46717] list_actions, read by a member over MCP', () => {
+describe('[#46717] the full rows of list_actions, read by a member over MCP', () => {
     const listed = async () => {
-        const { isError, text } = await boot().tool('list_actions', {});
+        const { isError, text } = await boot().tool('list_actions', { objectName: OBJECT });
         expect(isError).toBe(false);
         const rows = JSON.parse(text).actions as any[];
         return { text, params: (name: string) => rows.find((r) => r.name === name)?.params };
@@ -338,7 +358,49 @@ describe('[#46717] a list or an object sent as JSON text is refused with what to
         expect(viaMcp.executeAction.mock.calls[0][2].params).toMatchObject(params);
     });
 
-    it('CONTROL — text a `json` param accepts today still runs: the listing asks for the value, nothing refuses', async () => {
+});
+
+describe('[#46717] a `json` param refuses the text of a list or an object from an agent, and nobody else', () => {
+    const LINES = [{ product: 'p_1', quantity: 2 }];
+    const run = (door: ReturnType<typeof boot>, payload: unknown) =>
+        door.tool('run_action', { actionName: 'declared', objectName: OBJECT, recordId: ID, params: { payload } });
+
+    it.each([
+        ['a list', JSON.stringify(LINES), 'expected array, received string. Send the list itself, not its JSON text'],
+        ['an object', '{"city":"Lyon"}', 'expected object, received string. Send the object itself, not its JSON text'],
+    ])('%s as text over MCP: 400 VALIDATION_ERROR, and no body', async (_what, payload, detail) => {
+        const door = boot();
+        const answer = await run(door, payload);
+        expect(answer.isError).toBe(true);
+        expect(JSON.parse(answer.text).error).toMatchObject({
+            code: 'VALIDATION_ERROR', status: 400,
+            message: expect.stringContaining(`Action param "payload" (json): Invalid input: ${detail}`),
+        });
+        expect(door.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('a host door that runs an action for an agent refuses it too, and the same door for a person does not', async () => {
+        const payload = JSON.stringify(LINES);
+        const agent = boot();
+        const refused = await agent.host('ai', { payload });
+        expect(refused.status).toBe(400);
+        expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Send the list itself') });
+        expect(agent.executeAction).not.toHaveBeenCalled();
+
+        const person = boot();
+        expect((await person.host('rest', { payload })).status).toBe(200);
+        expect((person.executeAction.mock.calls[0] as any[])[2].params).toMatchObject({ payload });
+    });
+
+    it('CONTROL — every other value reaches the body over MCP as it was sent', async () => {
+        for (const payload of [LINES, { city: 'Lyon' }, 'hello', '12', 'true', '[draft] order', 12]) {
+            const door = boot();
+            expect((await run(door, payload)).isError, JSON.stringify(payload)).toBe(false);
+            expect(door.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
+        }
+    });
+
+    it('CONTROL — at REST the text reaches the body as text, as before', async () => {
         const { rest, executeAction } = boot();
         const payload = JSON.stringify(LINES);
         expect((await rest('declared', { payload })).status).toBe(200);

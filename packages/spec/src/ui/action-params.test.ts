@@ -187,6 +187,36 @@ describe('validateActionParams (ADR-0104 D2)', () => {
  *    file cannot otherwise see.
  *  - Widen the match to fuzzy/Levenshtein → the two "no hint" cases go RED.
  */
+describe('refuseJsonText: the text of a list or an object on a `json` param', () => {
+  const json = [{ name: 'payload', type: 'json' }];
+  const issuesOf = (payload: unknown, refuseJsonText?: boolean) =>
+    validateActionParams(json, { payload }, refuseJsonText === undefined ? undefined : { refuseJsonText });
+
+  it.each([
+    ['a list', '[{"a":1}]', 'expected array, received string. Send the list itself, not its JSON text'],
+    ['an empty list, with space around it', ' [] ', 'expected array, received string. Send the list itself, not its JSON text'],
+    ['an object', '{"a":1}', 'expected object, received string. Send the object itself, not its JSON text'],
+  ])('refuses the text of %s with the issue the list and object params have', (_what, text, detail) => {
+    expect(issuesOf(text, true)).toEqual([
+      { param: 'payload', code: 'invalid_shape', message: `Action param "payload" (json): Invalid input: ${detail}` },
+    ]);
+  });
+
+  it.each([
+    ['a sentence', 'hello'], ['the text of a number', '12'], ['of a boolean', 'true'], ['of null', 'null'],
+    ['of a string', '"a"'], ['what only starts like a list', '[draft] order'], ['like an object', '{name}'],
+    ['a list', [{ a: 1 }]], ['an object', { a: 1 }], ['a number', 12],
+  ])('accepts %s', (_what, value) => {
+    expect(issuesOf(value, true)).toEqual([]);
+  });
+
+  it('is off unless asked for, and says nothing about a param of another type', () => {
+    for (const off of [undefined, false]) expect(issuesOf('[1]', off)).toEqual([]);
+    const text = [{ name: 'note', type: 'textarea' }, { name: 'open', type: undefined }];
+    expect(validateActionParams(text, { note: '[1]', open: '{"a":1}' }, { refuseJsonText: true })).toEqual([]);
+  });
+});
+
 describe('near-miss built-in hint on unknown_field', () => {
   const declaresFormat: ResolvedActionParam[] = [{ name: 'format', type: 'text' }];
 

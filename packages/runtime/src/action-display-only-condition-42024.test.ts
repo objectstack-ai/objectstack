@@ -2,8 +2,9 @@
 
 /**
  * [#42024] An action's `visible` / `disabled` condition only hides or greys its
- * button; `run_action` never reads it. The listing says so on the row of each
- * action that declares one, as `displayOnlyConditions`.
+ * button; `run_action` never reads it. The listing says so on the full row of
+ * each action that declares one, as `displayOnlyConditions`; the short row a
+ * plain call answers has no such member, and its note names it.
  *
  * Read where an agent reads it: the real bridge, through the real
  * `list_actions` tool of `@objectstack/mcp`. The slot rules themselves
@@ -48,7 +49,7 @@ const OBJECT = {
     ],
 };
 
-async function listActionsOverMcp() {
+async function listActionsOverMcp(args: Record<string, unknown>) {
     const ql: any = {
         executeAction: vi.fn(),
         // A script action is listed only when a handler is registered for it.
@@ -64,7 +65,7 @@ async function listActionsOverMcp() {
         request: {}, environmentId: 'platform',
         executionContext: { userId: 'u1', systemPermissions: [] },
     });
-    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_actions', arguments: {} } };
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_actions', arguments: args } };
     const res = await new MCPServerRuntime({ name: 'objectstack-test', version: '0.0.0' }).handleHttpRequest(
         new Request('http://localhost/api/v1/mcp', {
             method: 'POST',
@@ -76,13 +77,13 @@ async function listActionsOverMcp() {
     const { result } = await res.json() as any;
     expect(result.isError).toBeFalsy();
     const text: string = result.content[0].text;
-    const rows = JSON.parse(text).actions as any[];
-    return { text, row: (name: string) => rows.find((r) => r.name === name) };
+    const answer = JSON.parse(text);
+    return { text, note: answer.note, row: (name: string) => (answer.actions as any[]).find((r) => r.name === name) };
 }
 
 describe('list_actions names the conditions that only hide or grey an action\'s button', () => {
-    it('on the row of an action that declares one, and on no other', async () => {
-        const { row, text } = await listActionsOverMcp();
+    it('on the full row of an action that declares one, and on no other', async () => {
+        const { row, text } = await listActionsOverMcp({ objectName: 'invoice' });
         expect(row('conditional').displayOnlyConditions).toEqual(['visible', 'disabled']);
         expect(row('literal')).toBeDefined();
         expect(row('literal')).not.toHaveProperty('displayOnlyConditions');
@@ -90,6 +91,13 @@ describe('list_actions names the conditions that only hide or grey an action\'s 
         expect(row('plain')).not.toHaveProperty('displayOnlyConditions');
         // The names only: the expression can read a field this caller is not shown.
         expect(text).not.toContain(HIDDEN_FIELD);
+    });
+
+    it('and says on the short list that the full row has them', async () => {
+        const { row, note } = await listActionsOverMcp({});
+        expect(row('conditional')).toBeDefined();
+        expect(row('conditional')).not.toHaveProperty('displayOnlyConditions');
+        expect(note).toContain('displayOnlyConditions');
     });
 });
 

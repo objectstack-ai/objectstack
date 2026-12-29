@@ -81,7 +81,7 @@ const listedNames = async (bridge: ReturnType<typeof makeBridge>, allowSystemObj
 describe('[#27681] list_actions: a sys_* action is listed exactly when the bridge attests its opt-in', () => {
   it('lists the attested sys_* action and hides the unattested one', async () => {
     const names = await listedNames(makeBridge([EXPOSED, UNATTESTED, APP]));
-    expect(names).toEqual(['ban_user', 'complete_task']);
+    expect(names).toEqual(['complete_task', 'ban_user']);
   });
 
   it('a bridge that attests nothing keeps every sys_* action hidden, as before', async () => {
@@ -90,7 +90,7 @@ describe('[#27681] list_actions: a sys_* action is listed exactly when the bridg
   });
 
   it('`allowSystemObjects: true` keeps its meaning: the tool layer lists every entry the bridge serves', async () => {
-    expect(await listedNames(makeBridge([EXPOSED, UNATTESTED, APP]), true)).toEqual(['ban_user', 'unban_user', 'complete_task']);
+    expect(await listedNames(makeBridge([EXPOSED, UNATTESTED, APP]), true)).toEqual(['complete_task', 'ban_user', 'unban_user']);
   });
 });
 
