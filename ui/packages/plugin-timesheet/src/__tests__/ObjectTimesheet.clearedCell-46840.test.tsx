@@ -25,8 +25,7 @@ const objectSchema = {
   fields: {
     project: { name: 'project', type: 'text', label: 'Project' },
     work_date: { name: 'work_date', type: 'date', label: 'Date' },
-    hours: { name: 'hours', type: 'number', label: 'Hours', uiReadonlyWhen: 'record.approved == true' },
-    approved: { name: 'approved', type: 'boolean', label: 'Approved' },
+    hours: { name: 'hours', type: 'number', label: 'Hours' },
   },
 };
 
@@ -129,7 +128,15 @@ describe('ObjectTimesheet: clearing a cell somebody else has changed (objectstac
   });
 
   it('says it on a cell the change has locked', async () => {
-    const { ds, colleague, has } = makeServer([monday, tuesday]);
+    const { ds, colleague, has } = makeServer([{ ...monday, approved: false }]);
+    ds.getObjectSchema.mockResolvedValue({
+      ...objectSchema,
+      fields: {
+        ...objectSchema.fields,
+        hours: { ...objectSchema.fields.hours, uiReadonlyWhen: 'record.approved == true' },
+        approved: { name: 'approved', type: 'boolean', label: 'Approved' },
+      },
+    } as any);
     await open(ds);
     colleague('r1', { approved: true });
     type(MON, '');
