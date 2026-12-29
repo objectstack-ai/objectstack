@@ -7749,7 +7749,7 @@
         "ui/packages/app-shell/src/views/setup/RecycleBinPage.tsx",
         "ui/packages/app-shell/src/views/setup/recycleBin.ts#managesRecycleBin and #recycleBinPagePath",
         "packages/platform-objects/src/apps/setup-nav.contributions.ts (the nav_recycle_bin entry, componentRef data:recycle-bin)",
-        "ui/packages/i18n/src/locales/en.ts (recycleBin.page.*)",
+        "ui/packages/i18n/src/namespaces/settings-pages/en.ts (recycleBin.page.*)",
         "#31835 (the Setup page)"
       ],
       "history": [

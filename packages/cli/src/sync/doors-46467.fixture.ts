@@ -13,6 +13,8 @@ export class Doors {
   /** Items a publish refuses. */
   readonly invalid = new Set<string>();
   readonly undeletable = new Set<string>();
+  /** A server that does not read which drafts a publish names: it publishes them all, unpinned. */
+  publishesAll = false;
   /** What the publish door answers instead of publishing. */
   publishing: (() => { status: number; body: unknown }) | undefined;
   private n = 0;
@@ -42,10 +44,18 @@ export class Doors {
       if (name === 'export') return ok({ data: { id: ID, objects: [{}], viewItems: [{}], leftOut: [{ type: 'syncable', count: 1 }] } });
       if (name === 'publish-drafts') {
         if (this.publishing) return this.publishing();
-        const failed = [...this.drafts.keys()].filter((key) => this.invalid.has(key));
-        if (failed.length > 0) return ok({ data: { success: false, outcome: 'refused', failed: failed.map((key) => ({ type: key.split('/')[0], name: key.split('/')[1], error: 'no', issues: [{ message: 'Wrong column.', hint: 'Drop it' }] })) } });
-        const published = [...this.drafts].map(([key, { body: b }]) => { this.save(key, b); return { type: key.split('/')[0], name: key.split('/')[1], version: this.items.get(key)!.version }; });
-        this.drafts.clear();
+        const items: any[] = this.publishesAll ? [...this.drafts.keys()].map((key) => ({ type: key.split('/')[0], name: key.split('/')[1] })) : body.items;
+        const keyed = new Map(items.map((item) => [`${item.type}/${item.name}`, item]));
+        const failure = (code: string) => ({ error: code.toLowerCase(), code });
+        const why = (key: string, { draftVersion, parentVersion }: any): Record<string, unknown> | undefined => {
+          if (!this.drafts.has(key)) return failure('NO_DRAFT');
+          if (draftVersion !== undefined && draftVersion !== this.drafts.get(key)!.version) return failure('METADATA_CONFLICT');
+          if (parentVersion !== undefined && parentVersion !== (this.items.get(key)?.version ?? null)) return failure('METADATA_CONFLICT');
+          return this.invalid.has(key) ? { error: 'no', issues: [{ message: 'Wrong column.', hint: 'Drop it' }] } : undefined;
+        };
+        const refused = [...keyed].some(([key, item]) => why(key, item));
+        if (refused) return ok({ data: { success: false, outcome: 'refused', failed: [...keyed].map(([key, item]) => ({ type: item.type, name: item.name, ...(why(key, item) ?? failure('BATCH_ABORTED')) })) } });
+        const published = [...keyed].map(([key, { type: t, name: n }]) => { this.save(key, this.drafts.get(key)!.body); this.drafts.delete(key); return { type: t, name: n, version: this.items.get(key)!.version }; });
         return ok({ data: { success: true, outcome: 'published', published, commitId: 'c1' } });
       }
       if (method === 'PATCH') Object.assign(this.manifest, body);

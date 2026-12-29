@@ -52,7 +52,9 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { CredentialValueForm } from './CredentialValueForm.js';
@@ -118,7 +120,20 @@ interface ClearDraft {
   refusal: string | null;
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function ConnectorCredentialsPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-240">
+      <ConnectorCredentialsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function ConnectorCredentialsPageBody() {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const [nonce, setNonce] = useState(0);

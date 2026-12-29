@@ -51,6 +51,7 @@
 
 import { errorCodeIs, type ActionFieldError, type ActionRefusalLine } from '@object-ui/types';
 import { actionErrorDetail } from './actionErrorDetail.js';
+import { SERVER_FAULT, WITHHELD_FAULT_PHRASES } from '../utils/server-fault.js';
 
 export interface ActionResponseOutcome {
     ok: boolean;
@@ -117,22 +118,6 @@ export function isLegacyActionEnvelope(v: unknown): boolean {
         && typeof (v as any).success === 'boolean'
         && Object.keys(v).every((k) => LEGACY_ENVELOPE_KEYS.has(k));
 }
-
-/**
- * What a person reads when an action crashed on the server and the answer
- * says nothing more (objectstack#42846). `key` names the locale-pack entry
- * (`@object-ui/i18n`'s packs define it), `defaultValue` is the English source.
- */
-const SERVER_FAULT = {
-    key: 'actions.serverFault',
-    defaultValue: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
-} as const;
-
-/** The fixed phrases the server answers in place of a crash it withholds, by code. */
-const WITHHELD_FAULT_PHRASES: ReadonlyMap<string, string> = new Map([
-    ['INTERNAL_ERROR', 'Internal server error'],
-    ['DATABASE_ERROR', 'Internal data error'],
-]);
 
 /**
  * Whether the answer is a server crash that carries only the fixed phrase of

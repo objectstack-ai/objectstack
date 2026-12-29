@@ -2426,6 +2426,15 @@ export const ReferenceChipContext = React.createContext(false);
 const REFERENCE_CHIP_CLASS =
   'inline-flex max-w-full items-start gap-1.5 rounded-md bg-muted px-1.5 py-0.5 align-top text-foreground';
 
+/**
+ * A linked chip's phone tap area (objectstack#46632): the pill is 28 px high by
+ * design, so below `sm` an invisible `::after` takes the tap 44 px high. Only
+ * for a chip alone in its value: several of them wrap under each other, and
+ * there the areas would overlap.
+ */
+const REFERENCE_CHIP_TAP_CLASS =
+  "max-sm:only:relative max-sm:only:after:absolute max-sm:only:after:inset-x-0 max-sm:only:after:top-1/2 max-sm:only:after:h-11 max-sm:only:after:-translate-y-1/2 max-sm:only:after:content-['']";
+
 function ReferencedRecordLink({
   objectName,
   recordId,
@@ -2480,7 +2489,7 @@ function ReferencedRecordLink({
       <a
         href={href}
         className={cn(
-          chip ? cn(REFERENCE_CHIP_CLASS, 'transition-colors hover:bg-accent') : 'text-primary underline-offset-4 hover:underline',
+          chip ? cn(REFERENCE_CHIP_CLASS, REFERENCE_CHIP_TAP_CLASS, 'transition-colors hover:bg-accent') : 'text-primary underline-offset-4 hover:underline',
           className,
         )}
         data-record-chip={chip ? '' : undefined}

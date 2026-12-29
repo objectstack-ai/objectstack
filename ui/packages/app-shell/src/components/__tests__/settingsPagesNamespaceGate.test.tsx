@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#43743, #46041 — the pages whose strings are the lazy `settings-pages` namespace never
+ * objectstack#43743, #46041, #46949 — the pages whose strings are the lazy `settings-pages` namespace never
  * show them in English or as raw keys while it loads.
  *
  * The groups `SETTINGS_PAGES_NAMESPACE_GROUPS` names left the language packs for
@@ -27,6 +27,19 @@ import type { ComponentType } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
+const { NO_OBJECTS, METADATA, CREDENTIAL } = vi.hoisted(() => ({
+  NO_OBJECTS: {},
+  METADATA: { objects: [], ensureType: async () => [], getTypeStatus: () => 'ready', refresh: async () => {} },
+  CREDENTIAL: {
+    ref: 'BILLING_API_TOKEN',
+    status: 'missing' as const,
+    source: null,
+    writable: true,
+    declared: true,
+    connectors: [{ name: 'billing_api', packageId: 'com.acme.billing' }],
+  },
+}));
+
 /** The slow chunks, each held until its case lets it go, and the failing one. */
 const chunks = vi.hoisted(() => {
   const hold = () => {
@@ -36,7 +49,7 @@ const chunks = vi.hoisted(() => {
     });
     return { arrived, release };
   };
-  return { 'zh-Hans': hold(), de: hold(), ja: hold(), ko: hold(), fr: hold(), es: hold(), arFails: true, arRequests: 0 };
+  return { 'zh-Hans': hold(), de: hold(), ja: hold(), ko: hold(), fr: hold(), es: hold(), 'pt-BR': hold(), ru: hold(), 'zh-Hant': hold(), arFails: true, arRequests: 0 };
 });
 
 vi.mock('@object-ui/i18n/namespaces/settings-pages/zh-Hans', async (importOriginal) => {
@@ -63,6 +76,18 @@ vi.mock('@object-ui/i18n/namespaces/settings-pages/es', async (importOriginal) =
   await chunks.es.arrived;
   return { ...(await importOriginal<Record<string, unknown>>()) };
 });
+vi.mock('@object-ui/i18n/namespaces/settings-pages/pt-BR', async (importOriginal) => {
+  await chunks['pt-BR'].arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+vi.mock('@object-ui/i18n/namespaces/settings-pages/ru', async (importOriginal) => {
+  await chunks.ru.arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+vi.mock('@object-ui/i18n/namespaces/settings-pages/zh-Hant', async (importOriginal) => {
+  await chunks['zh-Hant'].arrived;
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
 vi.mock('@object-ui/i18n/namespaces/settings-pages/ar', async (importOriginal) => {
   chunks.arRequests += 1;
   if (chunks.arFails) throw new Error('chunk offline');
@@ -86,12 +111,24 @@ vi.mock('@object-ui/auth', async (importActual) => {
 // allowed" sentence and needs no adapter.
 vi.mock('@object-ui/permissions', async (importActual) => ({
   ...(await importActual<typeof import('@object-ui/permissions')>()),
-  usePermissions: () => ({ hasCapabilities: () => false }),
+  usePermissions: () => ({ hasCapabilities: () => false, can: () => false, isLoaded: true, effectiveObjects: NO_OBJECTS }),
+}));
+
+// The Recycle bin page's catalogue read answers no object.
+vi.mock('@object-ui/react', async (importActual) => ({
+  ...(await importActual<typeof import('@object-ui/react')>()),
+  useMetadata: () => METADATA,
 }));
 
 vi.mock('../../views/setup/connectorConnections.js', async (importActual) => ({
   ...(await importActual<typeof import('../../views/setup/connectorConnections.js')>()),
   fetchConnectionListing: async () => ({ kind: 'listed', rows: [] }),
+}));
+
+const credentialRefs = vi.hoisted(() => ({ listed: [] as unknown[] }));
+vi.mock('../../views/setup/connectorCredentials.js', async (importActual) => ({
+  ...(await importActual<typeof import('../../views/setup/connectorCredentials.js')>()),
+  fetchCredentialListing: async () => ({ kind: 'listed', refs: credentialRefs.listed }),
 }));
 
 import { I18nProvider } from '@object-ui/i18n';
@@ -112,8 +149,11 @@ import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-
 import { LinkedAccountsPage } from '../../console/linked-accounts/LinkedAccountsPage';
 import { MobileAppPage } from '../../console/mobile-app/MobileAppPage';
 import { NotificationSettingsPage } from '../../console/notification-settings/NotificationSettingsPage';
+import { ConnectorCredentialsStep } from '../../console/marketplace/ConnectorCredentialsStep';
 import { ConnectorConnectionsPage } from '../../views/setup/ConnectorConnectionsPage';
+import { ConnectorCredentialsPage } from '../../views/setup/ConnectorCredentialsPage';
 import { PublicFormsSetupPage } from '../../views/setup/PublicFormsSetupPage';
+import { RecycleBinPage } from '../../views/setup/RecycleBinPage';
 import { SlackSetupPage } from '../../views/setup/SlackSetupPage';
 
 const PACKS: Record<string, Record<string, unknown>> = {
@@ -129,9 +169,18 @@ interface Texts {
   mobileApp: { unpublishedBody: string };
   notificationSettings: { loadFailed: string };
   slackSetup: { notAllowed: string };
+  connectorCredentials: { emptyBody: string };
+  recycleBin: { page: { noObjectsBody: string } };
 }
 
-const RAW_KEY = /\b(?:linkedAccounts|connectorConnections|publicFormsSetup|mobileApp|notificationSettings|slackLink|slackSetup)\.[A-Za-z]/;
+/** The title and subtitle of the namespace group at `path`, in the language `tag` names. */
+function headingOf(tag: keyof typeof builtInLocales, path: string): { title: string; subtitle: string } {
+  let node: unknown = builtInLocales[tag];
+  for (const segment of path.split('.')) node = (node as Record<string, unknown>)[segment];
+  return node as { title: string; subtitle: string };
+}
+
+const RAW_KEY = /\b(?:linkedAccounts|connectorConnections|publicFormsSetup|mobileApp|notificationSettings|slackLink|slackSetup|connectorCredentials|recycleBin)\.[A-Za-z]/;
 
 afterEach(cleanup);
 
@@ -177,6 +226,9 @@ describe('the settings-pages namespace is waited for', () => {
     ['MobileAppPage', 'ko', 'ko', 'mobileApp', MobileAppPage, (texts: Texts) => texts.mobileApp.unpublishedBody],
     ['NotificationSettingsPage', 'fr', 'fr', 'notificationSettings', NotificationSettingsPage, (texts: Texts) => texts.notificationSettings.loadFailed],
     ['SlackSetupPage', 'es', 'es', 'slackSetup', SlackSetupPage, (texts: Texts) => texts.slackSetup.notAllowed.replace('{{capability}}', 'setup.write')],
+    // No connector asks for a credential, and the person manages no recycle bin.
+    ['ConnectorCredentialsPage', 'pt-BR', 'pt-BR', 'connectorCredentials', ConnectorCredentialsPage, (texts: Texts) => texts.connectorCredentials.emptyBody],
+    ['RecycleBinPage', 'ru', 'ru', 'recycleBin.page', RecycleBinPage, (texts: Texts) => texts.recycleBin.page.noObjectsBody],
   ] as const)('%s on a slow load (%s): the skeleton, then its own language, never English or a raw key', async (_name, language, tag, group, Page, lastSentence) => {
     const view = renderRecording(Page, language);
     // The English catalogue is in and the page's own is not: the moment a page
@@ -190,15 +242,39 @@ describe('the settings-pages namespace is waited for', () => {
     await act(async () => {
       chunks[tag].release();
     });
-    const title = builtInLocales[tag][group].title;
+    const { title } = headingOf(tag, group);
     expect((await screen.findAllByText(title)).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('settings-pages-namespace-loading')).toBeNull();
     await screen.findByText(lastSentence(builtInLocales[tag]));
 
     const shown = view.shown();
     expect(shown).toContain(title);
-    expect(shown).not.toContain(builtInLocales.en[group].title);
-    expect(shown).not.toContain(builtInLocales.en[group].subtitle);
+    expect(shown).not.toContain(headingOf('en', group).title);
+    expect(shown).not.toContain(headingOf('en', group).subtitle);
+    expect(shown).not.toMatch(RAW_KEY);
+  });
+
+  // It stands on the marketplace's pages, which wait for the marketplace's words, not for these.
+  it('ConnectorCredentialsStep on a slow load (zh-TW): the skeleton, then its own language', async () => {
+    credentialRefs.listed = [CREDENTIAL];
+    const view = renderRecording(() => <ConnectorCredentialsStep packageId="com.acme.billing" />, 'zh-TW');
+    await act(async () => {
+      await loadSettingsPagesCatalogue('en');
+    });
+    expect(await screen.findByTestId('settings-pages-namespace-loading')).toBeInTheDocument();
+    expect(view.container.textContent).toBe('');
+
+    await act(async () => {
+      chunks['zh-Hant'].release();
+    });
+    const words = builtInLocales['zh-Hant'].connectorCredentials;
+    expect(await screen.findByText(words.stepTitle)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: words.skip })).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-pages-namespace-loading')).toBeNull();
+
+    const shown = view.shown();
+    expect(shown).toContain(words.stepIntro);
+    expect(shown).not.toContain(builtInLocales.en.connectorCredentials.stepIntro);
     expect(shown).not.toMatch(RAW_KEY);
   });
 
