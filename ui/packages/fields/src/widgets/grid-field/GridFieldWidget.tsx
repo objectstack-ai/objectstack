@@ -64,6 +64,7 @@ import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
 import { dependentsEmptied, dependsOnLabelsOf, pickerKeysOf } from './lineDependents.js';
 import { LineKeys } from './lineKeys.js';
+import { positionOfAdded, positionOfCopy, positionsAfterMove } from './linePositions.js';
 import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
@@ -1032,7 +1033,8 @@ function GridFieldBody({
   // leaves every row's position as it was read (objectui#12286): renumbering
   // there wrote a position onto lines the user never touched whenever the
   // stored positions were not already 0, 1, 2, … in the order drawn (tied,
-  // empty, or gapped).
+  // empty, or gapped). Where the field is a column people type in, no change
+  // stamps an index: `linePositions.ts` has the rule (objectstack#46853).
   // Declared on `GridFieldMetadata`; its producer is `deriveDetail`
   // (`@object-ui/plugin-form`, through `MasterDetailForm`), which picks the
   // child object's `position` / `sort_order` / … field (objectui#11070 round 9).
@@ -1058,6 +1060,18 @@ function GridFieldBody({
     },
     [onChange, sortField, lineKeys],
   );
+
+  /**
+   * The position field when it is a column this person can type in, on a line
+   * that is there or on a new one; `undefined` when the grid numbers the lines
+   * itself. A column behind the chooser counts: whether somebody has it open
+   * does not decide what happens to the numbers typed in it.
+   */
+  const typedPosition = useCallback((): string | undefined => {
+    const c = allColumns.find((column) => column.name === sortField);
+    if (!c || c.computed) return undefined;
+    return [{}, ...rows].some((line) => !cellRulesOf(c, line, booleanColumns, contextRecord, fieldAccess).readonly) ? c.name : undefined;
+  }, [allColumns, sortField, rows, booleanColumns, contextRecord, fieldAccess]);
 
   const blankRow = useCallback((): Row => {
     const blank: Row = {};
@@ -1087,14 +1101,19 @@ function GridFieldBody({
       { scope: predicateScope, ruled: (line) => ruleRecordOf(booleanColumns, line) }) };
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        const line = workedOut(workedOutColumns, { ...held, ...patch });
+        const position = typedPosition();
+        const line = workedOut(workedOutColumns, {
+          ...held,
+          ...(position && { [position]: positionOfAdded(rows.map((r) => r[position]), held[position]) }),
+          ...patch,
+        });
         lineKeys.set(line, lineKeys.entry);
-        emit([...rows, line]);
+        emit([...rows, line], !position);
         return;
       }
       emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, workedOut(workedOutColumns, { ...touched(r), ...patch }, r)) : r)), false);
     },
-    [rows, allColumns, offGridColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys, predicateScope],
+    [rows, allColumns, offGridColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys, predicateScope, typedPosition],
   );
 
   const applyCell = useCallback(
@@ -1244,8 +1263,11 @@ function GridFieldBody({
     cellVisit.current = null;
     // objectstack#35816 — a line Add starts on the host's defaults is marked
     // untouched until its first edit (`UNTOUCHED_NEW_ROW`).
-    emit([...rows, newRowValues ? { ...blankRow(), [UNTOUCHED_NEW_ROW]: true } : blankRow()]);
-  }, [rows, blankRow, maxRows, emit, newRowValues]);
+    const line: Row = newRowValues ? { ...blankRow(), [UNTOUCHED_NEW_ROW]: true } : blankRow();
+    const position = typedPosition();
+    if (position) line[position] = positionOfAdded(rows.map((r) => r[position]), line[position]);
+    emit([...rows, line], !position);
+  }, [rows, blankRow, maxRows, emit, newRowValues, typedPosition]);
 
   const onCellKeyDown = useCallback(
     (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => {
@@ -1387,9 +1409,9 @@ function GridFieldBody({
       if (rows.length <= minRows) return;
       cellVisit.current = null;
       if (removeButton(rowIdx) === document.activeElement) removedWithFocus.current = rowIdx;
-      emit(rows.filter((_, i) => i !== rowIdx));
+      emit(rows.filter((_, i) => i !== rowIdx), !typedPosition());
     },
-    [rows, minRows, emit],
+    [rows, minRows, emit, typedPosition],
   );
 
   /** Duplicate a row (id stripped so the copy persists as a new record),
@@ -1400,15 +1422,17 @@ function GridFieldBody({
       const src = rows[rowIdx];
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
+      const position = typedPosition();
+      if (position) copy[position] = positionOfCopy(rows.map((r) => r[position]), rowIdx);
       const next = [...rows];
       const left = { ...removedChoicesNotCopied(copy, allColumns), ...cellsNotCopied(copy, fieldAccess, newRowValues) };
       // A copy is a line the user made, so it is not an untouched one.
       const line = touched({ ...copy, ...left });
       next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? workedOut([...allColumns, ...(offGridColumns ?? [])], line, src) : line);
       cellVisit.current = null;
-      emit(next);
+      emit(next, !position);
     },
-    [rows, maxRows, emit, allColumns, offGridColumns, newRowValues, workedOut, fieldAccess],
+    [rows, maxRows, emit, allColumns, offGridColumns, newRowValues, workedOut, fieldAccess, typedPosition],
   );
 
   /** Move a row from one position to another (drag-to-reorder). */
@@ -1419,9 +1443,13 @@ function GridFieldBody({
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
       cellVisit.current = null;
-      emit(next);
+      const position = typedPosition();
+      const places = position ? positionsAfterMove(rows.map((r) => r[position]), from, to) : [];
+      emit(position
+        ? next.map((r, i) => (Object.is(r[position], places[i]) ? r : lineKeys.carry(r, { ...r, [position]: places[i] })))
+        : next, !position);
     },
-    [rows, emit],
+    [rows, emit, typedPosition, lineKeys],
   );
   const dragRef = useRef<number | null>(null);
 
