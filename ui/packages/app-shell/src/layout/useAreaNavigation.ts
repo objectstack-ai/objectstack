@@ -65,11 +65,11 @@ function movedByApp(from: Location, to: Location, type: NavigationType): boolean
 }
 
 /**
- * The place in the browser's history, as `BrowserRouter` counts it. A link,
- * Back and Forward change it at once, before the router draws the page; a
- * replaced address keeps it.
+ * The history entry as `BrowserRouter` writes it, at once, while it may draw
+ * the page only later. A link, Back and Forward change `idx`, a replaced
+ * address keeps it; every one of them has a `key` of its own.
  */
-const historyIndex = (): unknown => (window.history.state as { idx?: unknown } | null)?.idx;
+const writtenEntry = () => (window.history.state ?? {}) as { idx?: unknown; key?: unknown };
 
 export function useAreaNavigation(): AreaNavigation {
   const navigate = useNavigate();
@@ -82,10 +82,15 @@ export function useAreaNavigation(): AreaNavigation {
   const locationRef = useRef(location);
   // The newest press wins: an answer for an earlier one opens nothing. A page the person went to counts as one.
   const press = useRef(0);
+  // The address written when an area was pressed, or when the app's own move was drawn: drawing it later
+  // is no newer press. An app's root can write its redirect more than once.
+  const writtenKey = useRef<unknown>(undefined);
   useEffect(() => {
     const from = locationRef.current;
     locationRef.current = location;
-    if (from.key !== location.key && !movedByApp(from, location, navigationType)) press.current += 1;
+    if (from.key === location.key || location.key === writtenKey.current) return;
+    if (movedByApp(from, location, navigationType)) writtenKey.current = writtenEntry().key;
+    else press.current += 1;
   }, [location, navigationType]);
   // Unmounted, this hears of no other page any more, so a late answer must not open one.
   useEffect(
@@ -141,13 +146,14 @@ export function useAreaNavigation(): AreaNavigation {
           return undefined;
         }
         // A record can be gone, or closed to this person, while its list is not.
-        const index = historyIndex();
+        const { idx, key } = writtenEntry();
+        writtenKey.current = key;
         let answered = false;
         const openIfStillHere = (path: string) => {
           if (answered) return;
           answered = true;
           clearTimeout(limit);
-          if (press.current === mine && historyIndex() === index) go(path);
+          if (press.current === mine && writtenEntry().idx === idx) go(path);
         };
         const limit = setTimeout(() => openIfStillHere(target), RECORD_CHECK_LIMIT_MS);
         return adapter.findOne(record.object, record.id).then(

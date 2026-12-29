@@ -19,7 +19,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { BrowserRouter, Link, Routes, Route, useLocation, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Link, Routes, Route, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 // ui/AGENTS.md, test discipline: the lazy page modules are stubbed, so no
@@ -244,6 +244,37 @@ describe("a pick outlives the app's own redirect to its landing page", () => {
     await pickBeforeTheRedirectIsDrawn();
     await answer(null);
     await waitFor(() => expect(drawn()).toBe(`${ROOT}/cost`));
+  });
+
+  it('opens it also when the redirect is written only after the pick, and written twice', async () => {
+    // `Navigate` can write its redirect again before the first one is drawn; here the second is drawn on its own.
+    function Root() {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate(LANDING, { replace: true })}>Land</button>;
+    }
+    function Landing() {
+      const navigate = useNavigate();
+      React.useLayoutEffect(() => void navigate(LANDING, { replace: true }), [navigate]);
+      return null;
+    }
+    render(
+      <BrowserRouter>
+        <Held />
+        <AreaButtons />
+        <Routes>
+          <Route path={ROOT} element={<Root />} />
+          <Route path={LANDING} element={<Landing />} />
+          <Route path="*" element={null} />
+        </Routes>
+      </BrowserRouter>,
+    );
+    await press('button', 'Costs');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    await press('button', 'Land');
+    expect(replace.mock.calls.map(([, , url]) => url)).toEqual([LANDING, LANDING]);
+    replace.mockRestore();
+    await answer({ id: '7' });
+    await waitFor(() => expect(drawn()).toBe(RECORD));
   });
 
   it('opens it also when the landing page then writes something into its own address', async () => {
