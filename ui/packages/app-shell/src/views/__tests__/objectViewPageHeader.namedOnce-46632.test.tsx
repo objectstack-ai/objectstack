@@ -3,6 +3,7 @@
  * row, where it holds the name alone, is not drawn there (objectstack#46632).
  * happy-dom lays nothing out: the case reads the breakpoint class.
  */
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import '@testing-library/jest-dom';
