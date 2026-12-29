@@ -232,7 +232,8 @@ describe('[#46717] list_actions on the CRM: the same budget', () => {
 
 describe('[#46717] a short row of the platform\'s says what its action ends for good', () => {
   type Declared = { name: string; mode?: string; variant?: string; ai?: { exposed?: boolean; description?: string; requiresConfirmation?: boolean } };
-  const objects = [...Object.values(platformObjects), SysApprovalRequest] as Array<{ name?: string; actions?: Declared[] }>;
+  // Widened before it is walked: the union of every platform object's own type is the largest one this package would check.
+  const objects = [...Object.values(platformObjects as Record<string, unknown>), SysApprovalRequest] as Array<{ name?: string; actions?: Declared[] }>;
   const exposed = new Map(objects
     .filter((o) => typeof o?.name === 'string' && Array.isArray(o.actions))
     .flatMap((o) => o.actions!.filter((a) => a.ai?.exposed === true).map((a) => [`${o.name}.${a.name}`, { objectName: o.name!, action: a }] as const)));
