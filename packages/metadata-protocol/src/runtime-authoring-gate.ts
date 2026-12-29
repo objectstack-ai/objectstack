@@ -1604,6 +1604,11 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     judgeFilter?: IObjectQLEngine['judgeFilter'];
     /**
+     * [#45489] The host engine's `summaryReadRefusal`, BOUND to that engine,
+     * for the roll-ups an object write stops. Absent, none is named.
+     */
+    summaryReadRefusal?: Parameters<typeof runRuntimeAuthoringRules>[0]['summaryReadRefusal'];
+    /**
      * [#20611] The positions in `body` where the write path will restore a
      * credential the read path withheld — dotted, item-relative
      * (`nodes.1.config.secret`), as `redactedPathsCarriedForward` answers
@@ -1901,6 +1906,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         },
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),
+        ...(args.summaryReadRefusal !== undefined ? { summaryReadRefusal: args.summaryReadRefusal } : {}),
         ...(args.sduiManifest !== undefined ? { sduiManifest: args.sduiManifest } : {}),
         ...(judgeFilter !== undefined ? { judgeFilter } : {}),
         ...(args.restoredCredentialPaths !== undefined

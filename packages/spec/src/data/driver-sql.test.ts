@@ -76,9 +76,9 @@ describe('SSLConfigSchema', () => {
   it('should accept SSL configuration with all fields', () => {
     const sslConfig: SSLConfig = {
       rejectUnauthorized: true,
-      ca: '/path/to/ca.pem',
-      cert: '/path/to/cert.pem',
-      key: '/path/to/key.pem',
+      ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+      cert: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+      key: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----',
     };
 
     expect(() => SSLConfigSchema.parse(sslConfig)).not.toThrow();
@@ -94,7 +94,7 @@ describe('SSLConfigSchema', () => {
 
   it('should use default for rejectUnauthorized', () => {
     const sslConfig = {
-      ca: '/path/to/ca.pem',
+      ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
     };
 
     const result = SSLConfigSchema.parse(sslConfig);
@@ -103,7 +103,7 @@ describe('SSLConfigSchema', () => {
 
   it('should reject SSL config with cert but no key', () => {
     const sslConfig = {
-      cert: '/path/to/cert.pem',
+      cert: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
       // missing key
     };
 
@@ -113,7 +113,7 @@ describe('SSLConfigSchema', () => {
 
   it('should reject SSL config with key but no cert', () => {
     const sslConfig = {
-      key: '/path/to/key.pem',
+      key: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----',
       // missing cert
     };
 
@@ -123,8 +123,8 @@ describe('SSLConfigSchema', () => {
 
   it('should accept SSL config with both cert and key', () => {
     const sslConfig = {
-      cert: '/path/to/cert.pem',
-      key: '/path/to/key.pem',
+      cert: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+      key: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----',
     };
 
     const result = SSLConfigSchema.safeParse(sslConfig);
@@ -152,7 +152,7 @@ describe('SQLDriverConfigSchema', () => {
       ssl: true,
       sslConfig: {
         rejectUnauthorized: true,
-        ca: '/etc/ssl/certs/ca.pem',
+        ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
       },
       poolConfig: {
         min: 2,
@@ -297,7 +297,7 @@ describe('SQLDriverConfigSchema', () => {
       ssl: true,
       sslConfig: {
         rejectUnauthorized: true,
-        ca: '/path/to/ca.pem',
+        ca: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
       },
       capabilities: {},
     };

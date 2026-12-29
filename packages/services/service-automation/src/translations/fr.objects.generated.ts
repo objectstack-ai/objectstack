@@ -526,6 +526,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Détient la position de lecture",
         help: "Oui pour une seule exécution par mappage (application et nom) et par organisation : la prochaine synchronisation part de sa position enregistrée. Le nettoyage des anciennes lignes ne la supprime jamais."
       },
+      degraded_reason: {
+        label: "Motif de l’état dégradé",
+        help: "Pourquoi la synchronisation s’est terminée en `degraded` : combien de lignes elle a refusées, combien de lignes refusées ne sont toujours pas écrites, ou le `paging.nextPath` où la réponse de la source ne contenait rien. Vide pour tout autre statut, et pour une exécution enregistrée avant l’ajout de ce champ."
+      },
       failure_reason: {
         label: "Motif de l’échec",
         help: "Pourquoi une exécution en échec s’est terminée : le code du refus si la synchronisation a été refusée, `interrupted` si le serveur s’est arrêté pendant l’exécution, sinon `failed`."
