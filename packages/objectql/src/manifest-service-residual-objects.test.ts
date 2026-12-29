@@ -523,6 +523,14 @@ describe('ADR-0130 D4 — the manifest service registers every other residual ty
     expect((container as { _packageId?: string })._packageId).toBeUndefined();
   });
 
+  it('a residual container with only `listViews` names a default list on the residual\'s own object, and none on a body\'s (#45030)', async () => {
+    const lists = (object: string) => ({ object, listViews: { mine: { type: 'grid', columns: ['title'] } } });
+    const { kernel } = await boot(registering('app', [residualStack(noteObj(), { views: [lists('acme_note'), lists('acme_case')] })]));
+    const views = engineOf(kernel).registry.listItems('view') as Array<{ name?: string; isDefault?: boolean }>;
+    expect(views.map((v) => v.name)).toContain('acme_case.mine');
+    expect(views.filter((v) => v.isDefault).map((v) => v.name)).toEqual(['acme_note.mine']);
+  });
+
   it('a residual view container whose own `name` disagrees with its object is refused, in the body seam\'s words', async () => {
     const container = { name: 'notes_grid', object: 'acme_note', list: { type: 'grid', columns: ['title'] } };
     const expected = viewContainerNameRefusal(container, 'manifest', RELEASE_ID);

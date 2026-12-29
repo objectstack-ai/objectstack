@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { isAskedByAWrite } from '@objectstack/core';
+import { askedByAWrite, isAskedByAWrite } from '@objectstack/core';
 import { isReadableIds } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
-import type { SecurityPlugin } from './security-plugin.js';
+import { CBP_MAX_CHAIN_DEPTH, unreadableUnderCallerRead, type SecurityPlugin } from './security-plugin.js';
 import { RLS_DENY_FILTER } from './rls-compiler.js';
 
 /**
@@ -292,4 +292,50 @@ async function everyMasterIsOpen(
   return parts.length === 1
     && isReadableIds((parts[0] as { $in?: unknown } | null)?.$in)
     && everyMasterIsOpen(host, relation.master, context, permissionSets);
+}
+
+/** The `SecurityPlugin` members {@link recordReadBasis} reads. */
+export type RecordReadBasisHost = PendingApproverUngrantedReadHost & {
+  readRowById: SecurityPlugin['readRowById'];
+};
+
+/**
+ * [#46763] The body of `SecurityPlugin#getRecordReadBasis`: does the caller read
+ * this record by a right of their own, or only because a step waits on them?
+ *
+ * The question is the write doors': the by-id read as the caller, asked under
+ * `askedByAWrite`, where everything this module admits stands down. A record
+ * that read leaves them without, and that they do read, is one only the step
+ * opens. ⛔ No second judge of who owns or shares what.
+ *
+ * It is asked only where a step could be what opens the record: one waits on the
+ * caller for this very record, or for a record of an object above it. For
+ * everyone else the answer is `'own'` with no read at all.
+ *
+ * It presumes a record the caller reads, and says nothing about any other: the
+ * answer for an id they do not read is not evidence that it exists.
+ */
+export async function recordReadBasis(
+  this: RecordReadBasisHost,
+  object: string,
+  recordId: string,
+  context: any,
+): Promise<'own' | 'approval_step'> {
+  if (!(await aStepMayOpen(this, object, recordId, context))) return 'own';
+  const withheld = await askedByAWrite(() => unreadableUnderCallerRead(() => this.readRowById(object, recordId, context)));
+  return withheld ? 'approval_step' : 'own';
+}
+
+/** Does a step wait on the caller for this record, or for any record of an object its reads derive from? */
+async function aStepMayOpen(host: RecordReadBasisHost, object: string, recordId: string, context: any): Promise<boolean> {
+  const own = await host.pendingApproverReadAdmission(object, 'findOne', context, null);
+  if (own !== null && (own.scope as { id: { $in: string[] } }).id.$in.includes(recordId)) return true;
+  let below = object;
+  for (let depth = 0; depth < CBP_MAX_CHAIN_DEPTH && host.declaresControlledByParent(below); depth += 1) {
+    const master = host.resolveCbpRelation(below)?.master;
+    if (!master) return false;
+    if ((await host.pendingApproverReadAdmission(master, 'findOne', context, null)) !== null) return true;
+    below = master;
+  }
+  return false;
 }
