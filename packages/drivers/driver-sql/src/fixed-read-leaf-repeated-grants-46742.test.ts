@@ -178,7 +178,7 @@ function declareRepeatedGrants(cell: DialectCell): void {
               }
             }
             const [first] = rows;
-            const opened = await driver.find(INVOICE, { where: { $and: [seamed(c.where()), { id: first.id }] } } as any);
+            const opened = await driver.find(INVOICE, { where: { $and: [seamed(c.where()), { id: first.id }] } });
             expect(opened.map((r: any) => r.id)).toEqual([first.id]);
             expect((await driver.distinct(INVOICE, 'region', seamed(c.where()))).sort()).toEqual([...new Set(rows.map((r) => r.region))].sort());
           });
