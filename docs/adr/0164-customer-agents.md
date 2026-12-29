@@ -166,6 +166,15 @@ The card, scope item 2, second clause: 「运行入口是 Studio agent 编辑页
   >   slice 1. "No page AI button" below is untouched: the entry is on the agent's own page in Studio and is for
   >   administrators. The customer's words are in `content/docs/ai/agents.mdx`, "Running an agent on records that
   >   already exist".
+  >
+  > **Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); from the contract
+  > review of PR [#45595](https://github.com/objectstack-ai/objectstack/pull/45595), merge `d8a965c5c0`) — the 500 are
+  > counted as sent.** "Its limits" in the Note of 2026-12-25 above says a batch takes "1 to 500 picked records of the
+  > `writeBack` object, an id sent twice counted once". That can be read as 500 different records. The limit is on the
+  > list of ids as it is sent (`packages/spec/src/api/ai-agent-batch.zod.ts#AiAgentBatchRequestSchema`, `recordIds`:
+  > "1 to 500 as sent; an id sent twice is one record"). So an id sent twice is one record of the batch and still uses
+  > two of the 500: a list of 501 ids is refused, whatever it repeats. No decision changes, and that bullet is left as
+  > written.
 - **No page AI button.** The ruling of 2026-11-27 is untouched. ADR-0160 D7 records it verbatim, 「"页面里加按钮"的需求 作废」, and ADR-0160 D6 states its effect: the shell's 「问 AI」 button is the one entry to the assistant, and no page declares an AI button of its own. This record adds no button to a record page, no action type that runs an agent, and no second entry to the assistant. The test panel is an authoring tool on the agent's own page. It is not a way for the people who work the records to reach the agent.
   > **Note (2026-12-21, card [#42616](https://github.com/objectstack-ai/objectstack/issues/42616)) — which ruling each part of this bullet rests on.** The bullet names three things this record does not add, and it names them under the ruling of 2026-11-27. That ruling is about the entry to the assistant (ADR-0160 D6 and D7). It covers a page button that opens the assistant and a second entry to the assistant, and for those the bullet stands as written. It does not cover a button or an action type that runs an agent on a record. That this record adds neither is the scope of this slice and not the effect of that ruling: the ruling of 2026-12-11 on topic objectstack-ai/cloud#5023 deferred such an action until after slice 2, as card #42616 records it, and did not rule it out. The Note of this date under [Not decided here](#not-decided-here) gives both rulings and the source of each. No decision of this section changes, and the bullet above is left as written.
 - **Administrators only.** The panel and the routes behind it are for the people [D3](#d3) lets author the agent (card #40905). In this slice nobody else runs a customer agent.

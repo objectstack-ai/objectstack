@@ -108,6 +108,19 @@ it rot silently" need.
 > [ADR-0044](./0044-approval-send-back-for-revision.md) name this record's "audit-first discipline"
 > on their "Builds on" lines; ADR-0044 carries a Note of this date.
 
+> **Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); built by
+> PR [#42978](https://github.com/objectstack-ai/objectstack/pull/42978), merge `1a183806b`) — a call
+> that keeps losing to a moved slate is refused in the end.** The third bullet of the Note of
+> 2026-12-25 above says that such a call "starts again from its own read, a few times at most, and
+> may take effect too". It does not say what the call is answered when those tries run out. The call
+> is tried five times in all
+> (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#CLAIM_ATTEMPTS`).
+> When the fifth loses as well, it is answered `409 INVALID_STATE`, the code that bullet gives the
+> call that met an ended or returned request, although the request is still pending. It leaves
+> nothing behind, and the same call can be sent again
+> (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#untilClaimed`).
+> No decision changes, and that bullet is left as written.
+
 ### 2. Machine decisions → reserved actor `system:sla`
 
 `auto_approve` / `auto_reject` call `decide()` with
