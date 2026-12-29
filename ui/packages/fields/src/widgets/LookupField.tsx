@@ -300,7 +300,8 @@ function recordValue(record: Record<string, unknown>, idField: string): unknown 
  * target declares `unique`, or its autonumber. An answer that says there are
  * more records than it holds settles neither, since a second fit can be on the
  * next page: there only a code spelled exactly as typed takes a record, and not
- * one that is unique within a company only.
+ * one that is unique within a company only. Where the target's definition could
+ * not be read, its codes are unknown, so only a single record is taken.
  */
 function soleFit(
   text: string,
@@ -310,14 +311,15 @@ function soleFit(
   wholeAnswer: boolean,
 ): LookupOption | undefined {
   if (wholeAnswer && options.length === 1) return options[0];
+  if (!fields) return undefined;
   const typed = text.trim();
-  const codes = Object.entries(fields ?? {})
+  const codes = Object.entries(fields)
     .filter(([, f]) => (f?.type === 'autonumber' ? f.unique !== false : !!f?.unique))
     .map(([name]) => name);
   const reads = (v: unknown) => v != null && String(v).trim().toLowerCase() === typed.toLowerCase();
   const fits = options.filter((o) => reads(o.label) || codes.some((c) => reads(rowOf(o)?.[c])));
   if (fits.length !== 1 || wholeAnswer) return fits.length === 1 ? fits[0] : undefined;
-  return codes.some((c) => fields?.[c]?.unique !== 'company' && String(rowOf(fits[0])?.[c] ?? '') === typed)
+  return codes.some((c) => fields[c]?.unique !== 'company' && String(rowOf(fits[0])?.[c] ?? '') === typed)
     ? fits[0]
     : undefined;
 }
@@ -1832,10 +1834,16 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // objectstack#46778 — a scanner sends its Enter a few milliseconds after the
   // last letter, ahead of the answer. The answer to that very text takes the one
   // record that fits it; in every other case the list stays open for the user.
-  // A record a multi-select field already holds is left alone: choosing it again
-  // would remove it unseen.
+  // It is dropped where a choice by hand has become impossible: the field takes
+  // no value any more, or its search was switched off and cleared. It waits for
+  // the target's definition, which names the codes.
   useEffect(() => {
-    if (!earlyEnter.current || !searchAnswered) return;
+    if (!earlyEnter.current) return;
+    if (readonly || props.disabled || !searchQuery) {
+      earlyEnter.current = false;
+      return;
+    }
+    if (!searchAnswered || !refSchemaSettled) return;
     earlyEnter.current = false;
     const fit = soleFit(
       searchQuery,
@@ -1844,9 +1852,16 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       refObjectSchema?.fields,
       totalCount <= popoverQuery.records.length && popoverQuery.records.length < LOOKUP_PAGE_SIZE,
     );
-    if (!fit || (multiple && Array.isArray(value) && value.map(normalizeId).includes(fit.value))) return;
+    if (!fit) return;
+    if (multiple) {
+      // The list stays open, and Enter on a held record takes it out. So no row
+      // is left active for a second Enter pressed out of habit, and a record
+      // the field already holds is not chosen again.
+      setActiveIndex(-1);
+      if (Array.isArray(value) && value.map(normalizeId).includes(fit.value)) return;
+    }
     handleSelectCandidate(fit);
-  }, [searchAnswered, searchQuery, visibleOptions, previewRows, refObjectSchema, totalCount, popoverQuery.records, multiple, value, normalizeId, handleSelectCandidate]);
+  }, [readonly, props.disabled, refSchemaSettled, searchAnswered, searchQuery, visibleOptions, previewRows, refObjectSchema, totalCount, popoverQuery.records, multiple, value, normalizeId, handleSelectCandidate]);
 
   const [creating, setCreating] = useState(false);
   // Open the referenced object's create form through the ActionProvider's modal

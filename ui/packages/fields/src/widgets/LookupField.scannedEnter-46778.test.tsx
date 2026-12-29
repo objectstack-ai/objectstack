@@ -35,7 +35,7 @@ const CODE_UNIQUE = {
 };
 
 /** A backend that holds each search until the test answers it, by its text. */
-function makeBackend(schema: unknown = CODE_UNIQUE) {
+function makeBackend(schema: unknown = CODE_UNIQUE, readSchema: () => Promise<unknown> = async () => schema) {
   const held = new Map<string, { resolve: (a: Answer) => void; reject: (e: Error) => void }>();
   const find = vi.fn((_object: string, params?: { $search?: string }) => {
     const term = params?.$search;
@@ -44,7 +44,7 @@ function makeBackend(schema: unknown = CODE_UNIQUE) {
   });
   const asked = (term: string) => waitFor(() => expect(held.has(term)).toBe(true), { timeout: 2000 });
   return {
-    ds: { find, findOne: vi.fn(async () => null), getObjectSchema: vi.fn(async () => schema) },
+    ds: { find, findOne: vi.fn(async () => null), getObjectSchema: vi.fn(readSchema) },
     asked,
     answer: async (term: string, data: Row[], total = data.length) => {
       await asked(term);
@@ -59,13 +59,18 @@ function makeBackend(schema: unknown = CODE_UNIQUE) {
 
 const onChange = vi.fn();
 
+let setProps: (props: Record<string, unknown>) => void;
+
 async function open(ds: unknown, props: Record<string, unknown> = {}, field: Row = {}) {
   function Host() {
+    const [later, setLater] = React.useState<Record<string, unknown>>({});
+    setProps = setLater;
     const [value, setValue] = React.useState<unknown>(props.value ?? null);
     return (
       <>
         <LookupField
           {...props}
+          {...later}
           value={value}
           onChange={(v: unknown) => { onChange(v); setValue(v); }}
           dataSource={ds as never}
@@ -159,6 +164,37 @@ describe('LookupField: an Enter pressed before the answer (objectstack#46778)', 
       await waitFor(() => expect(onCommit).toHaveBeenCalledTimes(1));
       expect(onChange.mock.calls).toEqual([['id-B1']]);
     });
+  });
+
+  it('waits for the definition that names the codes, then judges by it', async () => {
+    let define!: (schema: unknown) => void;
+    const b = makeBackend(undefined, () => new Promise((resolve) => { define = resolve; }));
+    await open(b.ds);
+    scan('B1');
+    await b.answer('B1', [shelf('C7', 'B1'), shelf('B1')]);
+    await staysOpen(['B1', 'Shelf B1']);
+    await act(async () => define(CODE_UNIQUE));
+    // One by its name and another by its code: the user has to look.
+    await staysOpen(['B1', 'Shelf B1']);
+    cleanup();
+
+    const again = makeBackend(undefined, () => new Promise((resolve) => { define = resolve; }));
+    await open(again.ds);
+    scan('B1');
+    await again.answer('B1', [shelf('B10'), shelf('B1')]);
+    await staysOpen(['Shelf B10', 'Shelf B1']);
+    await act(async () => define(CODE_UNIQUE));
+    await waitFor(() => expect(onChange.mock.calls).toEqual([['id-B1']]));
+  });
+
+  it('a second Enter pressed out of habit does not take the record out of a multi-select field', async () => {
+    const b = makeBackend();
+    await open(b.ds, { value: ['x'] }, { multiple: true });
+    scan('B1');
+    await b.answer('B1', [shelf('B1')]);
+    await waitFor(() => expect(onChange.mock.calls).toEqual([[['x', 'id-B1']]]));
+    press('Enter');
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   describe('leaves the list open', () => {
@@ -268,12 +304,55 @@ describe('LookupField: an Enter pressed before the answer (objectstack#46778)', 
       await staysOpen(['Shelf B1']);
     });
 
-    it('when a multi-select field already holds the record: it is not taken out unseen', async () => {
+    it('when a multi-select field already holds the record: neither this Enter nor a second one takes it out', async () => {
       const b = makeBackend();
       await open(b.ds, { value: ['id-B1'] }, { multiple: true });
       scan('B1');
       await b.answer('B1', [shelf('B1')]);
       await staysOpen(['Shelf B1']);
+      press('Enter');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it.each(['readonly', 'disabled'])('when the field became %s while the Enter waited', async (prop) => {
+      const b = makeBackend();
+      await open(b.ds);
+      scan('B1');
+      await b.asked('B1');
+      await act(async () => setProps({ [prop]: true }));
+      await b.answer('B1', [shelf('B1')]);
+      await act(async () => setProps({}));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('when the parent field was emptied while the Enter waited: a recent record is no answer', async () => {
+      pushRecentLookupId('erp_shelf', 'id-Z9');
+      const b = makeBackend();
+      await open(b.ds, { dependentValues: { site: 's1' } }, { dependsOn: ['site'] });
+      type('A');
+      await b.answer('A', []);
+      await waitFor(() => expect(options()).toEqual([]));
+      scan('B1');
+      await b.asked('B1');
+      await act(async () => setProps({ dependentValues: { site: null } }));
+      await b.answer('B1', [shelf('B1')]);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('when the definition cannot be read and more than one record fits', async () => {
+      const b = makeBackend(undefined, async () => { throw new Error('no definition'); });
+      await open(b.ds);
+      scan('B1');
+      await b.answer('B1', [shelf('C7', 'B1'), shelf('B1')]);
+      await staysOpen(['B1', 'Shelf B1']);
+    });
+
+    it('when an autonumber is declared not unique', async () => {
+      const b = makeBackend({ ...CODE_UNIQUE, fields: { name: { type: 'text' }, code: { type: 'autonumber', unique: false } } });
+      await open(b.ds);
+      scan('B1');
+      await b.answer('B1', [shelf('B10'), shelf('B1')]);
+      await staysOpen(['Shelf B10', 'Shelf B1']);
     });
   });
 
