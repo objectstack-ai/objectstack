@@ -105,7 +105,8 @@ is left out of the short list, and the app's own come before the platform's:
 
 | Member of a short row | When it is there |
 |:---|:---|
-| `name`, `objectName`, `description` | Always. `objectName` is `global` for an action on no object. |
+| `name`, `objectName` | Always. `objectName` is `global` for an action on no object. |
+| `description` | When the action has an `ai.description` or a `label`: the first, or the label where there is none. |
 | `namespace` | When a package owns the action. |
 | `face` | When another row has the same `name`: pass it as `actionName` to say which one. |
 | `requiresRecord`, `requiresConfirmation` | Only when true. |
@@ -168,8 +169,9 @@ own field, the whole row describes the other object's field, and the run does no
 refuse text there for being text.
 
 `ai.paramHints` is what a full row says of a param: its `description` takes the
-place of the param's label and help text, and its `enum` the place of its
-options.
+place of the param's label and help text, and its `enum`, where it holds text,
+the place of the param's options. The row lists text values only: numbers in the
+`enum` are left out, and an `enum` of numbers alone leaves the options in place.
 
 ### Describing an action for the LLM
 
