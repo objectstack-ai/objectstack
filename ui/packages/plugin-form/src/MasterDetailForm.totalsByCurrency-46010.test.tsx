@@ -46,10 +46,13 @@ type Line = Record<string, unknown>;
 const line = (id: string, currency_code: string | null, amount: number | null): Line => ({ id, name: id, currency_code, amount, claim: 'c1' });
 
 /** The edit form over stored lines, tax 10%, for a tenant in dollars. */
-async function open(collections: Record<string, { config?: object; lines: Line[] }>, header: Line = {}) {
+async function open(collections: Record<string, { config?: object; lines: Line[]; refused?: boolean }>, header: Line = {}) {
   const dataSource = {
     getObjectSchema: vi.fn(async (name: string) => (name === 'claim' ? CLAIM : child(name, collections[name].config))),
-    find: vi.fn(async (name: string) => ({ data: (collections[name]?.lines ?? []).map((l) => ({ ...l })) })),
+    find: vi.fn(async (name: string) => {
+      if (collections[name]?.refused) throw new Error('not now');
+      return { data: (collections[name]?.lines ?? []).map((l) => ({ ...l })) };
+    }),
     findOne: vi.fn(async () => ({ id: 'c1', title: 'Trip', tax_rate: 10, ...header })),
     batchTransaction: vi.fn(),
     onMutation: () => () => {},
@@ -117,6 +120,15 @@ describe('the document totals keep currencies apart (objectstack#46010)', () => 
     cleanup();
     await open({ bill: { lines: [line('a', null, 100)] }, fee: { lines: [line('f', null, 50)] } });
     await waitFor(() => expect(blocks()).toEqual([['$150.00', '$15.00', '$165.00']]));
+  });
+
+  it('while one table is not read, one block of dashes, whatever currencies the other holds', async () => {
+    await open({
+      bill: { config: BY_LINE, lines: [line('a', 'JPY', 1200), line('b', 'USD', 1200)] },
+      fee: { lines: [], refused: true },
+    });
+    await waitFor(() => expect(blocks()).toEqual([['—', '—', '—']]));
+    expect(document.querySelector('[data-cell="1-1"]')).not.toBeNull();
   });
 
   it('an amount that follows the header reads in the header\'s currency, as before', async () => {

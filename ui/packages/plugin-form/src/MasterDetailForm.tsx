@@ -1387,7 +1387,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
   const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
-  // No amount is stated over lines that were not read (objectstack#44936).
+  // No amount is stated over lines that were not read (objectstack#44936): one
+  // block of dashes, whatever currencies the lines that were read hold.
   const amountsRead = entries.every((e) => !e.config.amountField || linesStatusOf(e) === 'read');
   const money = (n: number, currency: string | undefined) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
 
@@ -1615,7 +1616,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       {showTaxStack && (
         <div className="flex justify-end">
           <div className="w-64 space-y-4 text-sm" data-testid="md-totals">
-            {subtotals.map(([currency, subtotal]) => {
+            {(amountsRead ? subtotals : subtotals.slice(0, 1)).map(([currency, subtotal]) => {
               const taxAmount = subtotal * (taxPct / 100);
               return (
                 <dl key={currency ?? ''} className="space-y-1.5" data-testid="md-totals-currency">
