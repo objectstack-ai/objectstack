@@ -37,16 +37,25 @@
 // Then South stops being a company, and the same doors answer for an
 // organization with one: "own company" is everyone, the scope is `org`.
 //
+// An import that finds its record by a number unique in a company is asked once
+// here, for the record of the other company. The rest of that rule (which
+// company a row is of, jobs, documents, one company or none) is proven in
+// import-match-in-company-44091.dogfood.test.ts.
+//
 // ── How much is asked ───────────────────────────────────────────────────────
 //
-// Every way, by each of the four people. Which of the three objects, and for a
-// door that takes one record which two of the four, takes turns, so that the
-// file stays near a minute. The local switch asks everything of everyone.
+// With two companies every way is asked by each of the four people, in six pairs
+// of person and object; with one company in two pairs, which take turns among the
+// four. A door that takes one record is asked for each pair about one record the
+// rule gives, one it refuses, and always the other company's where the rule
+// refuses that one. So the file stays near a minute. The local switch asks
+// everything of everyone.
 //
 // ── What a red run prints, and the local switch ─────────────────────────────
 //
-// How many questions, and no more. A way that shows too much is a hole, and this
-// output is public. For the way, the person and the records, on your own machine:
+// In CI, how many questions, and no more. A way that shows too much is a hole,
+// and that output is public. On your own machine the same run names the ways. For
+// the person and the records, and every question of everyone:
 //
 //   OS_TEST_RECORD_WAYS_DETAIL=1 pnpm --filter @objectstack/dogfood \
 //     exec vitest run test/record-ways-by-company-44098.dogfood.test.ts
@@ -55,6 +64,7 @@
 // gives goes to the maintainers in private, and in no issue, title or commit.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAPABILITY_PROVIDERS } from '@objectstack/core';
@@ -67,6 +77,7 @@ import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { MCP_DOOR_TOOL_NAMES } from '@objectstack/spec/system';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ROUTE_LEDGER } from '../../../runtime/src/route-ledger.js';
 import { DOMAINS, doorsOf, ENDPOINTS, namesOf, ROUTES, TOOLS } from './record-ways-by-company.classification.js';
 
 type Row = Record<string, any>;
@@ -102,6 +113,7 @@ const objectOf = (name: Obj, sharingModel: string) => ObjectSchema.create({
     name: Field.text({ label: 'Name', required: true, searchable: true }), note: text('Note'), stage: text('Stage'),
     weight: Field.number({ label: 'Weight' }), starts_at: Field.datetime({ label: 'Starts' }), ends_at: Field.datetime({ label: 'Ends' }),
     account: Field.lookup(ACCOUNT, { label: 'Account' }), tender: Field.boolean({ label: 'Tender' }),
+    no: Field.text({ label: 'No', unique: 'company' }),
   },
   listViews: {
     calendar: {
@@ -177,7 +189,7 @@ const app = defineStack({
   objects: [
     ObjectSchema.create({ name: ACCOUNT, label: 'Account', sharingModel: 'public_read_write', fields: { name: text('Name') } }),
     ObjectSchema.create({
-      name: LINK, label: 'Link', sharingModel: 'public_read_write',
+      name: LINK, label: 'Link', sharingModel: 'public_read_write', owningCompany: { inheritFrom: OBJECTS.map((o) => `to_${o}`) },
       fields: { name: text('Name'), ...Object.fromEntries(OBJECTS.map((o) => [`to_${o}`, Field.lookup(o, { label: o })])) } as never,
       actions: OBJECTS.map((o) => ({
         name: `${o}_walk`, label: 'Walk', type: 'flow', target: `${o}_show`, locations: ['record_page'],
@@ -206,7 +218,7 @@ const embedder = {
 const UNIT: Record<Person | 'owner', string> = { owner: 'rwc_east_sales', colleague: 'rwc_east_sales', rep: 'rwc_south', manager: 'rwc_south', finance: 'rwc_finance' };
 const listedRoutes = (verdict?: string) => ROUTES.filter((family) => !verdict || family.verdict === verdict).flatMap((family) => doorsOf(family.doors, family.under));
 const NEW_DOOR = 'not on the list: record-ways-by-company.classification.ts says in its header what to do with a new door';
-const HINT = 'Which way, who and what is local only: OS_TEST_RECORD_WAYS_DETAIL=1 (see the header).';
+const HINT = 'Which way is said on your own machine, who and what with OS_TEST_RECORD_WAYS_DETAIL=1 (see the header).';
 /** The local switch (header). */
 const DETAIL = process.env.OS_TEST_RECORD_WAYS_DETAIL === '1' && !process.env.CI;
 const LIMIT = DETAIL ? 240_000 : 60_000;
@@ -271,9 +283,10 @@ const listed = (object: Obj, answer: Answer): Key[] => {
 const weighed = (sum: unknown): Key[] => KEYS.filter((key) => (Number(sum ?? 0) & WEIGHT[key]) !== 0);
 /**
  * A door that takes one record is asked, for each person and object, about one
- * record the rule gives and one it refuses. Which ones moves on with every
- * question, so each door meets every record; a list, a sum and a batch are
- * always asked about all four.
+ * record the rule gives and one it refuses, which move on with every question.
+ * The other company's record is asked about each time the rule refuses it (see
+ * `agree`): a door that forgets the company gives that one away. A list, a sum
+ * and a batch are always asked about all four.
  */
 let sample: readonly Key[] = KEYS;
 let sampled = false;
@@ -377,6 +390,13 @@ const READS: Record<string, Way> = {
     return (await call(p, 'PUT', door, { resolved: false })).status === 200;
   }),
   lock: (p, o) => by(p, 'GET', (x, id) => `/data/${x}/${id}/lock`)(o),
+  'flows a change would start': (p, o) => by(p, 'POST', () => '/automation/_record-starts', (x, id) => ({ object: x, recordId: id, changes: { note: 'z' } }))(o),
+  // Finance has no company, so the only one this can name is that of the source record.
+  'company of a record made from it': among(['east', 'south'], (p, o) => each(async (key) => {
+    const { status, json, text: said } = await call(p, 'POST', `/data/${LINK}/move-company/default`, { record: { [`to_${o}`]: ids[o][key], owner_id: userId.finance } });
+    expect(status, said).toBe(200);
+    return json.companyId === `rwc_${key}`;
+  })),
   locks: async (p, o) => {
     const { json } = await call(p, 'POST', `/data/${o}/locks`, { recordIds: KEYS.map((key) => ids[o][key]) });
     return KEYS.filter((_, i) => json.records[i].locked !== null);
@@ -506,7 +526,7 @@ const importJob = async (p: string, o: Obj, note: string) => {
   return id;
 };
 /** A file on its way onto a record: a place for it, the bytes, and the door that puts it there. */
-const completed = async (p: Person, onto: Row): Promise<boolean> => {
+const completed = async (p: string, onto: Row): Promise<boolean> => {
   const { json } = await call(p, 'POST', '/storage/upload/presigned', { filename: 'n.txt', mimeType: 'text/plain', size: 1, scope: 'attachments' });
   const put = await stack.raw(String(json.uploadUrl).replace(/^https?:\/\/[^/]+/, ''), { method: 'PUT', headers: json.headers ?? { 'content-type': 'text/plain' }, body: 'x' });
   expect(put.status).toBeLessThan(300);
@@ -532,7 +552,10 @@ const CHANGES: Record<string, Way> = {
     for (const id of idList(o)) await driver.update(o, id, { note: before });
     const id = await importJob('admin', o, after);
     expect(await keysWhere(o, (row) => row?.note === after)).toEqual([...KEYS]);
-    await call(p, 'POST', `/data/import/jobs/${id}/undo`);
+    // An undo that takes longer than a request waits goes on by itself.
+    if ((await call(p, 'POST', `/data/import/jobs/${id}/undo`)).json?.running) {
+      await expect.poll(async () => (await call(p, 'GET', `/data/import/jobs/${id}`)).json?.undo?.state, { timeout: 30_000, interval: 50 }).not.toBe('running');
+    }
     return keysWhere(o, (row) => row?.note === before);
   },
   'flow as the person': lands((p, o, note) => perKey(o, (id) => call(p, 'POST', `/automation/${flowOf(o, 'mark')}/trigger`, { params: { note, target: id } }))),
@@ -549,6 +572,10 @@ const CHANGES: Record<string, Way> = {
   }),
   'attach a file': (p, o) => each((key) => completed(p, { attachTo: { parentObject: o, parentId: ids[o][key] } })),
   'next version of a file': (p, o) => each((key) => completed(p, { newVersionOf: { attachmentId: `att_${ids[o][key]}` } })),
+  'older version of a file': (p, o) => each(async (key) => {
+    expect(await completed('admin', { newVersionOf: { attachmentId: `att_${ids[o][key]}` } })).toBe(true);
+    return (await call(p, 'POST', `/attachments/att_${ids[o][key]}/versions/1/restore`, {})).status === 200;
+  }),
   'dispatcher update': lands((p, o, note) => perKey(o, (id) => throughDispatcher(p, 'PATCH', `/data/${o}/${id}`, { note }))),
   explanation: (p, o) => each(async (key) => (await call(p, 'GET', `/security/explain?object=${o}&operation=update&recordId=${ids[o][key]}`)).json?.record?.visible === true),
 };
@@ -693,6 +720,12 @@ const MOVES: Record<string, Way> = {
  *
  * An agent reads what its person reads, and changes what that person owns: today
  * neither a scope nor a share of the person's is handed on to it for a change.
+ *
+ * That line and two more restate what happens today, where the text does not
+ * decide: a rule for the sellers of the record's own company gives a record of
+ * the group to nobody, and with one company the manager manages the shares of
+ * every record. And one is not asked: a record of no company, or of the group,
+ * moved into the person's own company.
  */
 function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
   const own = person === 'rep' && key === 'south';
@@ -731,6 +764,7 @@ const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object): Pair => [pers
 /** What each way answers against what the rule gives. */
 async function agree(ways: Ways, verb: Verb) {
   const wrong: string[] = [];
+  const doors = new Set<string>();
   let asked = 0;
   for (const [n, [name, way]] of Object.entries(ways).entries()) {
     for (const [person, object] of DETAIL ? everyPair : pairsOf(n)) {
@@ -738,15 +772,18 @@ async function agree(ways: Ways, verb: Verb) {
       const refused = KEYS.filter((key) => !given.includes(key));
       turn += 1;
       asked += 1;
-      sample = DETAIL ? KEYS : [given[turn % given.length], refused[turn % refused.length]].filter((key): key is Key => key !== undefined);
+      const theirs = refused.find((key) => (key === 'east' || key === 'south') && `rwc_${key}` !== COMPANY[person]);
+      sample = DETAIL ? KEYS : [...new Set([given[turn % given.length], refused[turn % refused.length], theirs])].filter((key): key is Key => key !== undefined);
       sampled = false;
       const got = await way(person, object).catch((err: Error) => `threw ${err.message.slice(0, 400)}`);
       const want = given.filter((key) => (way.among ?? KEYS).includes(key) && (!sampled || sample.includes(key)));
       const same = typeof got === 'number' ? got === want.length : JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
-      if (!same) wrong.push(`${name}: ${person}, ${object}: got ${JSON.stringify(got)}, the rule gives ${JSON.stringify(want)}`);
+      if (same) continue;
+      doors.add(name);
+      wrong.push(`${name}: ${person}, ${object}: got ${JSON.stringify(got)}, the rule gives ${JSON.stringify(want)}`);
     }
   }
-  expect(wrong.length, DETAIL ? `\n${wrong.join('\n')}\n` : `of ${asked} questions not answered as the rule says. ${HINT}`).toBe(0);
+  expect(wrong.length, DETAIL ? `\n${wrong.join('\n')}\n` : `of ${asked} questions not answered as the rule says. ${process.env.CI ? HINT : `Ways: ${[...doors].join(', ')}`}`).toBe(0);
 }
 
 /** A print and a preview that are allowed end at an address where nothing listens; agents sign in. */
@@ -833,13 +870,13 @@ afterAll(async () => {
   for (const [name, value] of Object.entries(envBefore)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 });
 
-/** One case for each kind of question, in parts of at most 24 ways, so that a slow machine still ends each within its limit. */
+/** One case for each kind of question, in parts of at most 12 ways, so that a slow machine still ends each within its limit. */
 const verbs = (reads: Ways) => ([
   ['read', reads, 'read'], ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'], ['move', MOVES, 'move'],
   ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
 ] as Array<[string, Ways, Verb]>).flatMap(([name, ways, verb]) => {
   const all = Object.entries(ways);
-  const parts = Array.from({ length: Math.ceil(all.length / 24) }, (_, i) => Object.fromEntries(all.slice(i * 24, (i + 1) * 24)));
+  const parts = Array.from({ length: Math.ceil(all.length / 12) }, (_, i) => Object.fromEntries(all.slice(i * 12, (i + 1) * 12)));
   return parts.map((part, i): [string, Ways, Verb] => [parts.length > 1 ? `${name}, part ${i + 1}` : name, part, verb]);
 });
 
@@ -872,6 +909,11 @@ describe('the list is closed', () => {
 
     const domains: string[] = (dispatcher as any).domainRegistry.list().map((entry: Row) => entry.prefix);
     expect([...domains].sort(), NEW_DOOR).toEqual(['/data', ...namesOf(DOMAINS.mounted)].sort());
+    // The routes of `/data`, as the ledger declares them and as the handler asks for them.
+    const hosted = doorsOf(DOMAINS.asked);
+    const handler = readFileSync(new URL('../../../runtime/src/domains/data.ts', import.meta.url), 'utf8');
+    expect(ROUTE_LEDGER.filter((row) => row.domain === '/data').map((row) => row.route).sort(), NEW_DOOR).toEqual([...hosted].sort());
+    expect([...handler.matchAll(/\bm === '([A-Z]+)'/g)].map((arm) => arm[1]).sort(), NEW_DOOR).toEqual(hosted.map((door) => door.split(' ')[0]).sort());
     expect([...ApiEndpointSchema.shape.type.options].sort(), NEW_DOOR).toEqual(Object.keys(ENDPOINTS).sort());
   });
 
@@ -884,6 +926,21 @@ describe('the list is closed', () => {
 
 describe('two companies: every way gives what the rule gives', () => {
   it.each(verbs(READS))('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
+
+  it('an import by a number unique in a company leaves the record of the other company as it is', async () => {
+    for (const object of OBJECTS) {
+      const east = { id: ids[object].east, no: 'N-1', note: 'old' };
+      await ql.update(object, { ...east }, SYS);
+      // The rep of South, who may change this record of East where a rule shares it.
+      const answer = await call('rep', 'POST', `/data/${object}/import`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], rows: [{ no: 'N-1', name: 'imported', note: 'new' }] });
+      expect(answer.json?.results?.[0]?.action, answer.text).toBe('created');
+      expect(await store(object, { no: 'N-1' })).toEqual(expect.arrayContaining([
+        expect.objectContaining(east), expect.objectContaining({ name: 'imported', note: 'new', [COLUMN]: 'rwc_south' }),
+      ]));
+      await restore(object);
+      await ql.update(object, { id: east.id, no: null }, SYS);
+    }
+  });
 });
 
 describe('one company: every way answers as in an organization without companies', () => {
@@ -896,7 +953,8 @@ describe('one company: every way answers as in an organization without companies
     await snapshot();
   });
   // A unit that stops being the only company is told of none, so there is nothing to count.
-  const { 'a unit that is no company any more': _, ...reads } = READS;
+  // And South is no company, so its record gives none to a record made from it.
+  const { 'a unit that is no company any more': _, 'company of a record made from it': __, ...reads } = READS;
   it.each(verbs(reads))('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
 });
 
