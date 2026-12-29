@@ -367,6 +367,8 @@ describe('the title of a tool made from an action is the action’s own label', 
     renderZh(<Chat messages={waitingCall('action_crm_quote__close')} />, { bundle: BUNDLE, getObjectSchema: served({}) });
     await act(async () => {});
     expect(title()).toBe('关闭 · crm_quote');
+    // One long word: it has to break, or it pushes the badge out of a phone's card.
+    expect(screen.getByText('关闭 · crm_quote')).toHaveClass('[overflow-wrap:anywhere]');
   });
 
   it('does not change when the decision lands', async () => {

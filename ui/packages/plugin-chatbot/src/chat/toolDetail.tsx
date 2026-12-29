@@ -278,7 +278,10 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   const isRunning = state === 'input-streaming' || state === 'input-available';
   const titleNode = (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <span>{[friendlyTitle || tool.toolName, actionObject].filter(Boolean).join(' · ')}</span>
+      {/* A machine name is one long word: it breaks, so the badge stays in the card. */}
+      <span className="text-start [overflow-wrap:anywhere]">
+        {[friendlyTitle || tool.toolName, actionObject].filter(Boolean).join(' · ')}
+      </span>
       {showRawName ? (
         <code className="rounded bg-muted px-1 py-px text-[10px] font-mono text-muted-foreground">
           {tool.toolName}
