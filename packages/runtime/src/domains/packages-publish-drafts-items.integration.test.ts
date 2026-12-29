@@ -150,6 +150,7 @@ describe('publish-drafts with `items`', () => {
     it.each([
         ['empty', [], 'items'],
         ['no list', 'notes_open', 'items'],
+        ['null', null, 'items'],
         ['an entry with no name', [{ type: 'view' }], 'items.0.name'],
         ['an entry with another key', [view('notes_open', { force: true })], 'items.0'],
         ['a name twice, in two spellings of its type', [view('notes_open'), { type: 'views', name: 'notes_open' }], 'items.1'],

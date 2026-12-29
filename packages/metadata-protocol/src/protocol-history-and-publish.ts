@@ -2142,7 +2142,9 @@ export class ProtocolHistoryAndPublishFacet {
         // [#47009] A request that names its drafts publishes those alone: the
         // batch below is judged, promoted and recorded as if no other draft of
         // the package were pending. A named item with no draft refuses it
-        // whole, before anything is judged.
+        // whole, before anything is judged, and leaves no audit row: the
+        // per-item publish leaves none for `NO_DRAFT` either, and the name may
+        // be no item at all.
         const named = publishItems && draftsNamedByItems(pendingDrafts, publishItems);
         if (named && named.missing.length > 0) {
             return {
