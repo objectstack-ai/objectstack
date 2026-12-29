@@ -28,7 +28,9 @@
  *
  * Then, for each queue whose declaration came, went or changed, the rules that
  * share with it, stored ones included, are judged again as after a write of the
- * queue's members (`queue-hooks.ts`): withdrawn now, granted in the background.
+ * queue's members (`queue-hooks.ts`): withdrawn now, granted in the background. A
+ * declared one loses its recorded version and gets none back in this process: the
+ * version says nothing of the queue, which the next start may find declared again.
  *
  * A pass that began before the difference writes no grant after it
  * (`declared-rule-gate.ts`), so what the answer withdrew stays withdrawn. In the
@@ -43,8 +45,9 @@
  * ## A failure
  *
  * The change of what is declared stands, so a failure here never fails it. It is
- * reported at `error`, naming the rule or the queues, and the difference stays one:
- * the next look tries again, and so does the next start.
+ * reported at `error`, naming the rule or the queues, and the difference stays one
+ * until a withdrawal succeeds, also when what is declared is by then as it was
+ * before: the next look tries again, and so does the next start.
  */
 
 import { reportError } from './after-commit-repeat.js';
@@ -95,6 +98,11 @@ export class DeclaredSourceFollow {
   private seen: Look | null = null;
   private started = false;
   private running: Promise<void> = Promise.resolve();
+  /** The rules, and the queues, whose withdrawal failed: a difference whatever is declared since. */
+  private readonly failedRules = new Set<string>();
+  private readonly failedQueues = new Set<string>();
+  /** The declared rules a moved queue touched: no version is recorded for them before the next start. */
+  private readonly unrecorded = new Set<string>();
   private readonly due = new Map<string, Declared>();
   private queued = false;
   private settling: Promise<void> = Promise.resolve();
@@ -158,24 +166,34 @@ export class DeclaredSourceFollow {
     for (const name of new Set([...known.keys(), ...now.rules.keys()])) {
       const before = known.get(name);
       const after = now.rules.get(name);
-      if (before?.version === after?.version) continue;
+      if (before?.version === after?.version && !this.failedRules.has(name)) continue;
       try {
         await this.withdraw(before, after);
         if (after) known.set(name, after);
         else known.delete(name);
+        this.failedRules.delete(name);
       } catch (err) {
+        this.failedRules.add(name);
         this.reportFailure(name, after !== undefined, err);
       }
       this.due.set(name, (after ?? before)!);
     }
-    if (this.due.size > 0) this.settleLater();
-
-    const moved = new Set([...seen.queues.keys(), ...now.queues.keys()].filter((name) => seen.queues.get(name) !== now.queues.get(name)));
+    const moved = new Set([...seen.queues.keys(), ...now.queues.keys(), ...this.failedQueues]
+      .filter((name) => seen.queues.get(name) !== now.queues.get(name) || this.failedQueues.has(name)));
+    for (const [name, { rule }] of now.rules) {
+      if (rule.recipientType === 'queue' && moved.has(rule.recipientId)) this.unrecorded.add(name);
+    }
+    if (this.due.size > 0 || (moved.size > 0 && this.unrecorded.size > 0)) this.settleLater();
     if (moved.size === 0) return;
+    for (const name of moved) this.failedQueues.add(name);
     try {
+      // ⛔ A version that could not be removed does not keep the grants: they go, and then the failure is told.
+      const failure = await withdrawDeclaredRuleVersions(this.deps.engine, this.unrecorded).then(() => null, (error: unknown) => ({ error }));
       await recomputeQueueRecipientRules(
         this.deps.rules, moved, this.deps.logger, { object: 'queue', event: 'metadata:reloaded' }, { committed: true },
       );
+      if (failure) throw failure.error;
+      this.failedQueues.clear();
       seen.queues.clear();
       for (const [name, hash] of now.queues) seen.queues.set(name, hash);
     } catch (err) {
@@ -223,6 +241,8 @@ export class DeclaredSourceFollow {
   /** The whole pass of each rule of `due`, by what is declared now. Never rejects. */
   private async settle(due: readonly Declared[]): Promise<void> {
     const { engine, rules, logger, shouldStop } = this.deps;
+    // What the backfill recorded since; a failure leaves what the look has already reported or removed.
+    if (this.unrecorded.size > 0) await withdrawDeclaredRuleVersions(engine, this.unrecorded).catch(() => undefined);
     for (const was of due) {
       if (shouldStop?.()) return;
       const { name } = was.rule;
@@ -237,14 +257,14 @@ export class DeclaredSourceFollow {
         }
         const pass = await rules.reconcileDeclaredRule(name, { half: 'both', shouldStop });
         // Served nowhere, or records changed under the pass: no version, so the next start looks again.
-        if (pass && pass.changedDuringPass === 0) await recordDeclaredRuleVersion(engine, name, versionToRecord(rules, rule));
+        if (pass && pass.changedDuringPass === 0 && !this.unrecorded.has(name)) await recordDeclaredRuleVersion(engine, name, versionToRecord(rules, rule));
       } catch (err) {
         if (shouldStop?.()) return;
         if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
         this.reportFailure(name, declared, err);
       }
     }
-    logger?.info?.('[sharing-rule] what is declared changed — judged its sharing rules again', { rules: due.map(({ rule }) => rule.name) });
+    if (due.length > 0) logger?.info?.('[sharing-rule] what is declared changed — judged its sharing rules again', { rules: due.map(({ rule }) => rule.name) });
   }
 
   private reportFailure(rule: string, declared: boolean, err: unknown): void {

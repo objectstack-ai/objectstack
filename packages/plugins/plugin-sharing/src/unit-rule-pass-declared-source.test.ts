@@ -362,6 +362,94 @@ for (const database of DATABASES) {
       expect(await reads(HOLDER)).toEqual([]);
     });
 
+    /** Deletes of `object` fail, `times` of them, until the restore. */
+    const failDeletes = (object: string, times = Infinity) => {
+      const remove = t.one.ql.delete.bind(t.one.ql);
+      let left = times;
+      return vi.spyOn(t.one.ql, 'delete').mockImplementation(((asked: string, options: never) => {
+        if (asked !== object || left <= 0) return remove(asked, options);
+        left -= 1;
+        return Promise.reject(new Error('the database is away'));
+      }) as never);
+    };
+
+    describe.each(['sys_record_share', 'sys_sharing_rule_backfill'])('when removing from %s failed as the package went off', (object) => {
+      it.each([['once', 1], ['each time', Infinity]])('%s, the enable gives what the rule gives now', async (_times, times) => {
+        declare('sharing_rule', rule({ type: 'position', value: POSITION }));
+        const plugin = await start();
+        const failing = failDeletes(object, times);
+        registry().disablePackage(PACKAGE);
+        await plugin.trigger('metadata:reloaded');
+        await ruleRegrantQueue.whenIdle();
+        failing.mockRestore();
+        await t.one.driver.update(DEAL, 'd1', { stage: 'closed' } as never);
+        await t.one.driver.update(DEAL, 'd3', { stage: 'open' } as never);
+
+        registry().enablePackage(PACKAGE);
+        await plugin.trigger('metadata:reloaded');
+        expect(await reads(HOLDER)).not.toContain('d1');
+        await vi.waitFor(async () => expect(await reads(HOLDER)).toEqual(['d2', 'd3']), { timeout: 20_000, interval: 20 });
+        await settled();
+      });
+    });
+
+    it('a rule of another package for a queue of the package gives what it gives again on a server that starts with both', async () => {
+      const readsTheQueue = (server?: UnitServer) => {
+        registry(server).installPackage(
+          { id: OTHER_PACKAGE, name: OTHER_PACKAGE, version: '1.0.0', type: 'app', dependencies: { [PACKAGE]: '^1.0.0' } }, 'marketplace',
+        );
+        declare('sharing_rule', rule({ type: 'queue', value: QUEUE }), OTHER_PACKAGE, server);
+      };
+      readsTheQueue();
+      const plugin = await startWithQueues();
+      await settled();
+      expect(await t.rowsOf(RULE)).toHaveLength(2);
+      registry().disablePackage(PACKAGE);
+      await plugin.trigger('metadata:reloaded');
+      expect(await t.rowsOf(RULE)).toEqual([]);
+      await ruleRegrantQueue.whenIdle();
+      expect(await recorded()).toEqual([]);
+
+      const next = await t.boot();
+      for (const object of [SysQueue, SysQueueMember]) next.ql.registerObject(object as never);
+      readsTheQueue(next);
+      declare('queue', { name: QUEUE, label: 'Desk', members: [{ type: 'position', value: POSITION }] }, PACKAGE, next);
+      await start(next, { init: true });
+      await vi.waitFor(async () => expect(await t.rowsOf(RULE)).toHaveLength(2), { timeout: 20_000, interval: 20 });
+    });
+
+    it.each(KINDS)('a rule for $kind that goes off, on and off while a pass writes stays off', async ({ sharedWith, reader }) => {
+      await t.one.driver.bulkCreate(DEAL, Array.from({ length: 60 }, (_, i) => ({
+        id: `more_${i}`, stage: 'open', owner_id: 'u_owner', organization_id: ORG, unit_id: UNIT,
+      })) as never);
+      declare('sharing_rule', rule(sharedWith));
+      registry().disablePackage(PACKAGE);
+      const plugin = await start();
+      const insert = t.one.ql.insert.bind(t.one.ql);
+      let written = 0;
+      vi.spyOn(t.one.ql, 'insert').mockImplementation((async (object: string, data: never, options: never) => {
+        if (object === 'sys_record_share') {
+          written += 1;
+          await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+        return insert(object, data, options);
+      }) as never);
+      registry().enablePackage(PACKAGE);
+      await plugin.trigger('metadata:reloaded');
+      await vi.waitFor(() => expect(written).toBeGreaterThan(0));
+
+      registry().disablePackage(PACKAGE);
+      const off = plugin.trigger('metadata:reloaded');
+      registry().enablePackage(PACKAGE);
+      await Promise.all([off, plugin.trigger('metadata:reloaded')]);
+      registry().disablePackage(PACKAGE);
+      await plugin.trigger('metadata:reloaded');
+      expect(await reads(reader)).toEqual([]);
+      await ruleRegrantQueue.whenIdle();
+      expect([await reads(reader), await t.rowsOf(RULE), await recorded()]).toEqual([[], [], []]);
+      expect(plugin.said('error')).toEqual([]);
+    });
+
     it('leaves nothing of a pass that was still running when the rule went', async () => {
       declare('sharing_rule', rule({ type: 'position', value: POSITION }));
       const plugin = await start();

@@ -57,9 +57,10 @@ export class DeclaredRuleGate {
   async write<T>(rule: string, version: string, served: () => Promise<boolean>, write: () => Promise<T>): Promise<T> {
     let ended!: () => void;
     const open = new Promise<void>((resolve) => { ended = resolve; });
-    const underWay = this.writes.get(rule) ?? new Set();
+    const underWay: Set<Promise<void>> = this.writes.get(rule) ?? new Set<Promise<void>>();
     // ⛔ Before the turn is read: whoever turns the rule after that reading waits for this write.
-    this.writes.set(rule, underWay.add(open));
+    underWay.add(open);
+    this.writes.set(rule, underWay);
     try {
       for (let turn = this.turns.get(rule); turn && turn.version !== version; turn = this.turns.get(rule)) {
         if (!(await served())) throw new DeclaredRuleOvertaken(rule);
