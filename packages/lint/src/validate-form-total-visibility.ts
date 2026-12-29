@@ -259,6 +259,10 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
       `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }`;
     // The server refuses a roll-up of an amount in each line's own currency.
     const homeSummary = `${summaryOver(home ?? 'HOME_AMOUNT_FIELD')}, currencyConfig: { currencyMode: 'dynamic' }`;
+    // A currency path starts at a master_detail, never at a lookup.
+    const via = relationshipField && child.fields.get(relationshipField)?.type === 'master_detail'
+      ? relationshipField
+      : 'MASTER_DETAIL_FIELD';
     const likeAmount = 'Give the home amount and its rate the same field permissions as the amount. ';
     const storeHome = `store each line's home amount (currencyConfig.homeAmount on "${amountPath}")`;
     if (code) {
@@ -273,8 +277,9 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
             ? `make "${totalPath}" a roll-up of the home amount "${child.name}.${home}"`
             : `${storeHome} and make "${totalPath}" a roll-up of it`) +
           `: ${homeSummary}. ${likeAmount}` +
-          `Then delete totalField from this entry. If every line is in the document's currency, let the amount follow it ` +
-          `instead: currencyField: '${relationshipField ?? 'MASTER_DETAIL_FIELD'}.CODE_FIELD'`,
+          `Then delete totalField from this entry. If every line is in the document's currency, let the amount and the ` +
+          `total follow it instead: currencyField: '${via}.CODE_FIELD' on "${amountPath}", and currencyConfig: ` +
+          `{ currencyMode: 'record', currencyField: 'CODE_FIELD' } on "${totalPath}"`,
         userTextParams,
       });
     }

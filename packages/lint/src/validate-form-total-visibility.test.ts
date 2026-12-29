@@ -263,7 +263,16 @@ describe('validateFormTotalVisibility · amounts in several currencies', () => {
     });
     for (const name of ['"invoice.total"', '"invoice_line.amount"', '"currency_code"']) expect(findings[0].message).toContain(name);
     expect(findings[0].hint).toContain('currencyConfig.homeAmount on "invoice_line.amount"');
-    expect(findings[0].hint).toContain("currencyField: 'invoice.CODE_FIELD'");
+    // The total follows the document's currency with the amount: left in the organization's, it is emptied.
+    expect(findings[0].hint).toContain(`currencyField: 'invoice.CODE_FIELD' on "invoice_line.amount"`);
+    expect(findings[0].hint).toContain(`currencyConfig: { currencyMode: 'record', currencyField: 'CODE_FIELD' } on "invoice.total"`);
+  });
+
+  it('names no currency path through a lookup, which the spec refuses', () => {
+    const objects = inCurrency(LINE_CODE);
+    (objects[1].fields as AnyRec).invoice = { type: 'lookup', reference: 'invoice' };
+    const [finding] = validateFormTotalVisibility(over(objects));
+    expect(finding.hint).toContain("currencyField: 'MASTER_DETAIL_FIELD.CODE_FIELD'");
   });
 
   it('names the home amount the line stores already', () => {

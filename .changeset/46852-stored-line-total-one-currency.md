@@ -27,7 +27,7 @@ Two sums are still added as they stand: amounts whose currency is named by anoth
 
 A total that the server works out itself (a `summary`, a `formula`, a field with an `expression`) is the server's, and nothing is said about it.
 
-**For one total in the organization's currency**, let the server work it out: give the amount a home amount (`currencyConfig.homeAmount`), make the total a `summary` over it, and delete `totalField` from the block. If a document and its lines are always in one currency, keep the code on the document and let the amount follow it (`currencyField: 'MASTER_DETAIL_FIELD.CODE_FIELD'`).
+**For one total in the organization's currency**, let the server work it out: give the amount a home amount (`currencyConfig.homeAmount`), make the total a `summary` over it, and delete `totalField` from the block. If a document and its lines are always in one currency, keep the code on the document and let both follow it: the amount with `currencyField: 'MASTER_DETAIL_FIELD.CODE_FIELD'`, and the total with `currencyConfig: { currencyMode: 'record', currencyField: 'CODE_FIELD' }`. A total that stays in the organization's currency is empty for a document in another one.
 
 `os validate`, `os build`, `os lint` and publishing a page warn of a `totalField` over an amount in each line's own currency: `form-total-several-currencies`. Where `form-total-amount-unreadable` stands beside it, its advice names the home amount too: the server refuses a roll-up of an amount in each line's own currency.
 
