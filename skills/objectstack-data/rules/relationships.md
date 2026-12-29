@@ -169,10 +169,9 @@ Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`
 "average" → `avg`. A qualified roll-up — any "done / overdue / STATE" count
 or sum — carries that condition in `filter` (a query `where` FilterCondition,
 ANDed with the parent-FK match). Dropped, the field counts EVERY child: a
-plausible wrong total no check on the parent sees.
-Several totals over one child are several `summary` fields, each with its own
-`filter`. A select's value in `filter` is its option `value`, never its label;
-operator and compound forms work
+plausible wrong total no parent check sees. Several totals over one child are
+several `summary` fields, each with its own `filter`. A select's value in
+`filter` is its option `value`, never its label; operator and compound forms work
 (`filter: { status: { $in: ['received', 'partial'] } }`). A **rate**
 (occupancy = child count ÷ capacity) is a `formula` over a `summary` — author
 the summary first; the rate computes only once it does.
@@ -284,8 +283,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   the related object writes; left stored, it goes stale (warning
   `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`). A reader who may not read a
-  field it reads is not served it, but is served a snapshot, a plain field;
-  an unshared related record hides neither: set `readable: false` on the field in
+  field it reads is not served it, but is served a snapshot, a plain field; an
+  unshared related record hides neither: set `readable: false` on the field in
   every set that must not see it. The clock (`now()`, `today()`, `daysFromNow()`,
   `daysAgo()`), the acting user, `can()` and `hasCapability()` are fixed at the
   write (warning `stored-expression-volatile-input`): a `formula` keeps them
