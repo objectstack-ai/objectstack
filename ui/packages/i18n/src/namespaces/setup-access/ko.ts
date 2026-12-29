@@ -1099,7 +1099,7 @@ const ko = {
       search: "검색…",
       noMatch: "일치하는 필드 없음",
       pickField: "필드 선택",
-      fieldGone: "{{field}} (사용할 수 없음: 더 이상 사업부 하나를 담는 필드가 아님)",
+      fieldGone: "{{field}} (사용할 수 없음)",
       onRecord: "레코드의 사용자 또는 사업부",
       withBelow: "{{unit}} 및 하위 사업부",
       effect: {

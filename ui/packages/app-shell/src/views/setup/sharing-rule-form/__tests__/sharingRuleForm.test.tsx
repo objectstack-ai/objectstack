@@ -206,6 +206,17 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
     expect(dataSource.update).not.toHaveBeenCalled();
   });
 
+  it('a stored width is cleared in what is sent when the kind no longer takes one', async () => {
+    const record = { id: 'r1', ...NEW, recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'owning_unit', access_level: 'read' };
+    const { dataSource } = open({ record });
+    await pickKind('field');
+    fireEvent.click(await within(fieldRow('recipient_id')).findByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: /Signer/ }));
+    await save();
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0][2]).toMatchObject({ recipient_expand_as: null, recipient_id: 'signer' });
+  });
+
   it('a kind that is limited to one company gives the limit up with the kind', async () => {
     const record = { id: 'r1', ...NEW, recipient_type: 'position', recipient_id: 'manager', within_record_company: true, access_level: 'read' };
     const { dataSource } = open({ record });

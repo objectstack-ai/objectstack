@@ -1174,7 +1174,7 @@ const es = {
       search: "Buscar…",
       noMatch: "Ningún campo coincide",
       pickField: "Elija un campo",
-      fieldGone: "{{field}} (no se puede usar: ya no contiene una sola unidad de negocio)",
+      fieldGone: "{{field}} (no se puede usar)",
       onRecord: "Usuario o unidad de negocio del registro",
       withBelow: "{{unit}} y las unidades por debajo",
       effect: {

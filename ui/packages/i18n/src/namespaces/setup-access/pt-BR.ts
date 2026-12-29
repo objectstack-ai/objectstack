@@ -1173,7 +1173,7 @@ const pt = {
       search: "Pesquisar…",
       noMatch: "Nenhum campo correspondente",
       pickField: "Escolha um campo",
-      fieldGone: "{{field}} (não pode ser usado: não contém mais uma única unidade de negócios)",
+      fieldGone: "{{field}} (não pode ser usado)",
       onRecord: "Usuário ou unidade de negócios do registro",
       withBelow: "{{unit}} e as unidades abaixo dela",
       effect: {

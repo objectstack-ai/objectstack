@@ -1264,7 +1264,7 @@ const ar = {
       search: "بحث…",
       noMatch: "لا يوجد حقل مطابق",
       pickField: "اختر حقلًا",
-      fieldGone: "{{field}} (لا يمكن استخدامه: لم يعد يحمل وحدة أعمال واحدة)",
+      fieldGone: "{{field}} (لا يمكن استخدامه)",
       onRecord: "المستخدم أو وحدة الأعمال في السجل",
       withBelow: "{{unit}} والوحدات التابعة لها",
       effect: {

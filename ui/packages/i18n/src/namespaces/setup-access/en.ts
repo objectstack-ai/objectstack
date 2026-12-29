@@ -1130,7 +1130,7 @@ const en = {
       search: "Search…",
       noMatch: "No matching field",
       pickField: "Choose a field",
-      fieldGone: "{{field}} (cannot be used: it no longer holds one business unit)",
+      fieldGone: "{{field}} (cannot be used)",
       onRecord: "User or business unit on the record",
       withBelow: "{{unit}} and the units below it",
       effect: {

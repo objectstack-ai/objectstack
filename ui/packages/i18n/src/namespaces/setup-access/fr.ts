@@ -1180,7 +1180,7 @@ const fr = {
       search: "Rechercher…",
       noMatch: "Aucun champ correspondant",
       pickField: "Choisissez un champ",
-      fieldGone: "{{field}} (inutilisable : ne contient plus une seule unité commerciale)",
+      fieldGone: "{{field}} (inutilisable)",
       onRecord: "Utilisateur ou unité commerciale de l’enregistrement",
       withBelow: "{{unit}} et les unités en dessous",
       effect: {

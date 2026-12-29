@@ -1139,7 +1139,7 @@ const de = {
       search: "Suchen…",
       noMatch: "Kein passendes Feld",
       pickField: "Feld wählen",
-      fieldGone: "{{field}} (nicht verwendbar: enthält nicht mehr genau einen Geschäftsbereich)",
+      fieldGone: "{{field}} (nicht verwendbar)",
       onRecord: "Benutzer oder Geschäftsbereich im Datensatz",
       withBelow: "{{unit}} und die Bereiche darunter",
       effect: {

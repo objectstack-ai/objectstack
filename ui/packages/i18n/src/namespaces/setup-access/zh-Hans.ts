@@ -1079,7 +1079,7 @@ const zh = {
       search: "搜索…",
       noMatch: "没有匹配的字段",
       pickField: "请选择字段",
-      fieldGone: "{{field}}（不能用：它已经不是填一个业务单元的字段）",
+      fieldGone: "{{field}}（不能用）",
       onRecord: "记录上的用户或业务单元",
       withBelow: "{{unit}}及其下级单元",
       effect: {

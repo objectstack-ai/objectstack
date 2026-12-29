@@ -1076,7 +1076,7 @@ const zhHant = {
       search: "搜尋…",
       noMatch: "沒有匹配的欄位",
       pickField: "請選擇欄位",
-      fieldGone: "{{field}}（不能用：它已經不是填一個業務單位的欄位）",
+      fieldGone: "{{field}}（不能用）",
       onRecord: "記錄上的使用者或業務單位",
       withBelow: "{{unit}}及其下級單元",
       effect: {

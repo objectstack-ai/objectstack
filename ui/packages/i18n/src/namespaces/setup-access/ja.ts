@@ -1102,7 +1102,7 @@ const ja = {
       search: "検索…",
       noMatch: "一致するフィールドがありません",
       pickField: "フィールドを選択",
-      fieldGone: "{{field}}（使用できません：ビジネスユニットを 1 つ保持するフィールドではなくなりました）",
+      fieldGone: "{{field}}（使用できません）",
       onRecord: "レコード上のユーザーまたはビジネスユニット",
       withBelow: "{{unit}}とその下位ユニット",
       effect: {
