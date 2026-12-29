@@ -171,6 +171,88 @@ for (const database of DATABASES) {
       });
     });
 
+    describe.each(KINDS)('while a pass of a rule for $kind still writes', ({ sharedWith, reader }) => {
+      const RECORDS = 300;
+      /** Every version recorded for the rule since {@link holdAWrite}. */
+      let versions: string[] = [];
+      /** The first write of the rule's rows after `landed` of them stand waits here, and a while longer than the change takes to ask for it. */
+      const holdAWrite = (landed: number) => {
+        const insert = t.one.ql.insert.bind(t.one.ql);
+        let stood = 0;
+        versions = [];
+        let held = () => {};
+        const reached = new Promise<void>((resolve) => { held = resolve; });
+        vi.spyOn(t.one.ql, 'insert').mockImplementation((async (object: string, data: never, options: never) => {
+          if (object === 'sys_sharing_rule_backfill') versions.push((data as { version: string }).version);
+          if (object !== 'sys_record_share') return insert(object, data, options);
+          if (stood >= landed && stood !== Infinity) {
+            stood = Infinity;
+            held();
+            await new Promise((resolve) => { setTimeout(resolve, 300); });
+          }
+          stood += Array.isArray(data) ? (data as unknown[]).length : 1;
+          return insert(object, data, options);
+        }) as never);
+        return reached;
+      };
+
+      it.each([
+        ['its package goes off', 'the pass an enable began', 'off'],
+        ['its package goes off', 'the pass of the start', 'off'],
+        ['an upgrade narrows it', 'the pass an enable began', 'narrow'],
+        ['an upgrade narrows it', 'the pass of the start', 'narrow'],
+        ['an administrator switches it off', 'the pass an enable began', 'switch'],
+      ] as const)('gives nothing once %s, whatever %s had left to write', async (_change, pass, how) => {
+        for (let from = 0; from < RECORDS; from += 100) {
+          await t.one.driver.bulkCreate(DEAL, Array.from({ length: 100 }, (_, i) => ({
+            id: `more_${from + i}`, stage: 'open', owner_id: 'u_owner', organization_id: ORG, unit_id: UNIT,
+          })) as never);
+        }
+        declare('sharing_rule', rule(sharedWith));
+        if (pass !== 'the pass of the start') registry().disablePackage(PACKAGE);
+        await organizations(t.one);
+        const plugin = await startPlugin(t.one);
+        started.push(plugin);
+        let writing: Promise<void>;
+        let listening = Promise.resolve();
+        if (pass === 'the pass of the start') {
+          writing = holdAWrite(20);
+          listening = plugin.listening();
+        } else {
+          await plugin.listening();
+          writing = holdAWrite(20);
+          registry().enablePackage(PACKAGE);
+          await plugin.trigger('metadata:reloaded');
+        }
+        await writing;
+
+        if (how === 'switch') {
+          await t.one.ql.insert('sys_metadata_activation', { metadata_type: 'sharing_rule', name: RULE, active: false } as never, { context: SYSTEM } as never);
+        } else {
+          if (how === 'off') registry().disablePackage(PACKAGE);
+          else declare('sharing_rule', rule(sharedWith, { condition: "record.stage == 'closed'" }));
+          await plugin.trigger('metadata:reloaded');
+        }
+        const open = async () => (await reads(reader)).filter((id) => id !== 'd3');
+        expect(await open()).toEqual([]);
+
+        let ended = false;
+        const over = listening.then(() => ruleRegrantQueue.whenIdle()).then(() => { ended = true; });
+        while (!ended) {
+          expect(await open()).toEqual([]);
+          await new Promise((resolve) => { setTimeout(resolve, 10); });
+        }
+        await over;
+        if (how === 'narrow') await settled();
+        expect(await reads(reader)).toEqual(how === 'narrow' ? ['d3'] : []);
+        expect(await t.rowsOf(RULE)).toHaveLength(how === 'narrow' ? 1 : 0);
+        // Never the version the pass began with, which a start would take for current.
+        if (how !== 'switch') expect(versions).toEqual(how === 'narrow' ? await recorded() : []);
+        expect(plugin.said('error')).toEqual([]);
+        expect(plugin.said('warn').filter((line) => line.includes('not reconciled in some organizations'))).toEqual([]);
+      });
+    });
+
     it.each([
       ['a unit', 'people', KINDS[1], KINDS[0]],
       ['people', 'the unit on the record', KINDS[0], KINDS[2]],

@@ -30,8 +30,10 @@
  * share with it, stored ones included, are judged again as after a write of the
  * queue's members (`queue-hooks.ts`): withdrawn now, granted in the background.
  *
- * In the background each rule is judged by what is declared at that moment, so a
- * pass that was running meanwhile has the last word on nothing.
+ * A pass that began before the difference writes no grant after it
+ * (`declared-rule-gate.ts`), so what the answer withdrew stays withdrawn. In the
+ * background each rule is judged by what is declared at that moment, so such a pass
+ * has the last word on nothing.
  *
  * ## What it does not touch
  *
@@ -190,15 +192,19 @@ export class DeclaredSourceFollow {
   private async withdraw(before: Declared | undefined, after: Declared | undefined): Promise<void> {
     const { engine, rules, shouldStop } = this.deps;
     const { name } = (after ?? before)!.rule;
-    // ⛔ A version that could not be removed does not keep the grants: they go, and then the failure is told.
-    const failure = await withdrawDeclaredRuleVersions(engine, new Set([name])).then(() => null, (error: unknown) => ({ error }));
+    // ⛔ What fails here does not keep the grants: they go, and then the failure is told.
+    const failures: unknown[] = [];
+    const tried = (work: Promise<unknown>) => work.then(() => undefined, (error: unknown) => { failures.push(error); });
+    await tried(withdrawDeclaredRuleVersions(engine, new Set([name])));
+    // A pass that began before the change may still be writing: it ends first, so nothing follows the withdrawal.
+    await tried(rules.turnDeclaredRule(name, after?.rule));
     if (before && !(after && sharesWithTheSame(before.rule, after.rule))) {
       await rules.withdrawDeclaredRule(before.rule, (now) => versionToRecord(rules, now) === before.version);
     } else if ((await rules.declaredRulesHoldingGrants([name]))?.has(name) !== false) {
       // Without a grant there is nothing to withdraw, and the half that withdraws may be the whole pass (`declared-rule-backfill.ts`).
       await rules.reconcileDeclaredRule(name, { half: 'revoke', shouldStop });
     }
-    if (failure) throw failure.error;
+    if (failures.length > 0) throw failures[0];
   }
 
   private settleLater(): void {
