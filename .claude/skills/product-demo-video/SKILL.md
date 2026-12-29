@@ -52,6 +52,8 @@ only what the README does not say.
   new link.
 - Keep what the film was made from as well, for later changes: `upload.mjs dir <work dir> <film>`. Look through the
   directory first: no key and no customer's data goes there. Recorder scripts are code: they go into the repository.
+  To change a film later, `upload.mjs get <film> <new dir>` brings all of it back; `upload.mjs list` shows
+  what there is.
 - `upload.mjs delete <key>` cannot be undone. Run it only when the person has confirmed that very file.
 - Where the command says that a variable is not set, give the person the MP4 itself and say so. Never ask for a key
   in chat.

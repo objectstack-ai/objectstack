@@ -5,12 +5,13 @@
 //
 //   node docs/screenshots/product-demo/upload.mjs film <film.mp4>...    keep a film, and print a link that plays it
 //   node docs/screenshots/product-demo/upload.mjs dir <dir> <name>      keep everything in <dir>, under <name>/
+//   node docs/screenshots/product-demo/upload.mjs get <name> <dir>      fetch what is kept under <name>/ into <dir>
+//   node docs/screenshots/product-demo/upload.mjs list [<name>]         the keys of all that is kept, or of what is under <name>
 //   node docs/screenshots/product-demo/upload.mjs link <key>            a new link to a file that is kept
 //   node docs/screenshots/product-demo/upload.mjs delete <key>          delete that one file, for good
 //
-// The bucket is not public. A link opens one file, for whoever has it, and
-// stops working after 7 days. Nothing here publishes a film: www.objectos.ai does that, with its own command
-// and its own bucket.
+// The bucket is not public. A link opens one file, for whoever has it, and stops working after 7 days.
+// Nothing here publishes a film: www.objectos.ai does that, with its own command and its own bucket.
 //
 // It needs curl, and R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. It ignores R2_BUCKET, which
 // names the public bucket where the website's command runs. Exit codes: 2 for a missing option, file or
@@ -18,14 +19,14 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Refusal } from './refusal.mjs';
 
-const BUCKET = 'objectos-video-archive';
+const BUCKET = 'objectos-video-library';
 const WEEK = 7 * 24 * 3600; // the longest a signed link may last
-const USAGE = 'usage: upload.mjs film <film.mp4>... | dir <dir> <name> | link <key> | delete <key>';
+const USAGE = 'usage: upload.mjs film <film.mp4>... | dir <dir> <name> | get <name> <dir> | list [<name>] | link <key> | delete <key>';
 const TYPES = {
   '.mp4': 'video/mp4', '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
   '.json': 'application/json', '.md': 'text/markdown; charset=utf-8',
@@ -133,13 +134,35 @@ function directory(dir, name) {
   console.log(`${BUCKET}/${name}/: ${files.length} files, ${sent} of them sent now (${mb(bytes)}), all checked`);
 }
 
+/** Fetches what is kept under a name. Overwrites nothing: a file already there with other content stops it. */
+function get(name, dir) {
+  const prefix = `${name.replace(/\/+$/, '')}/`;
+  const held = listed(prefix);
+  if (!held.size) throw new Refusal(2, `nothing is kept under ${BUCKET}/${prefix}`);
+  const root = resolve(dir);
+  const wanted = [...held].map(([key, sum]) => ({ key, sum, file: resolve(root, key.slice(prefix.length)) }));
+  for (const { key, sum, file } of wanted) {
+    if (!file.startsWith(root + sep)) throw new Refusal(6, `${key} would land outside ${root}`);
+    if (existsSync(file) && md5(file) !== sum) throw new Refusal(2, `${file} is there already and differs from the one that is kept`);
+  }
+  for (const { key, sum, file } of wanted) {
+    if (existsSync(file)) continue;
+    mkdirSync(dirname(file), { recursive: true });
+    curl(sign({ method: 'GET', key }), `fetch ${key}`, ['--output', file]);
+    if (md5(file) !== sum) throw new Refusal(6, `${file} is not the file that is kept`);
+  }
+  console.log(`${root}: ${wanted.length} files from ${BUCKET}/${prefix}, all checked`);
+}
+
 function main([command, ...args]) {
-  const known = { film: args.length > 0, dir: args.length === 2, link: args.length === 1, delete: args.length === 1 };
+  const known = { film: args.length > 0, dir: args.length === 2, get: args.length === 2, list: args.length < 2, link: args.length === 1, delete: args.length === 1 };
   if (!Object.hasOwn(known, command ?? '') || !known[command]) throw new Refusal(2, USAGE);
   const missing = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'].filter((name) => !process.env[name]);
   if (missing.length) throw new Refusal(2, `not set: ${missing.join(', ')}. The person who looks after the environment adds them there; never ask for a key in chat`);
   if (command === 'film') film(args);
   else if (command === 'dir') directory(args[0], args[1]);
+  else if (command === 'get') get(args[0], args[1]);
+  else if (command === 'list') for (const key of listed(args[0] ?? '').keys()) console.log(key);
   else {
     curl(sign({ method: 'HEAD', key: args[0] }), `${BUCKET}/${args[0]}`, ['--head', '--output', '/dev/null']);
     if (command === 'link') console.log(link(args[0]));

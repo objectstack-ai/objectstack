@@ -14,7 +14,8 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoter
 ```
 
 The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs film <film.mp4>` prints
-a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from.
+a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from;
+`upload.mjs get <name> <dir>` brings that back.
 
 ## What the command does
 
