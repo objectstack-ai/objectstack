@@ -379,11 +379,11 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
     const message = (source: string) => nullGuardMessage("validation rule 'r'", 'qa_order', find(source)[0]!);
     for (const source of ['record.?a > 1', '1 < record.?a', '-record.?a < 0']) {
       expect(message(source), source).not.toContain(NULL_GUARD_HINT);
-      expect(message(source), source).toContain('the plain read `record.a` behind its guard: `has(record.a) && record.a != null && …`');
+      expect(message(source), source).toContain('the plain read `record.a` behind its guard: `has(record.a) && record.a != null && (…)`');
       expect(message(source), source).toContain('`record.?a.orValue(<default>)`');
     }
     // `has(previous.a)` is false on an insert, so the `previous` clause is not owed.
-    expect(message('previous.?a > 1')).toContain('`has(previous.a) && previous.a != null && …`');
+    expect(message('previous.?a > 1')).toContain('`has(previous.a) && previous.a != null && (…)`');
     expect(message('previous.?a > 1')).not.toContain('On an insert');
     expect(find('has(previous.a) && previous.a != null && previous.a > 1')).toEqual([]);
     // Still found and still dropped where it was before.

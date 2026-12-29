@@ -7534,7 +7534,7 @@ describe('an operator on an optional read names both ways out at every site (#46
   const stackWith = (over: { object?: Record<string, unknown>; fields?: Record<string, unknown>; stack?: Record<string, unknown> }) => ({
     objects: [{
       name: 'qa_order',
-      fields: { a: { type: 'number' }, b: { type: 'json' }, n: { type: 'text', required: true }, ...over.fields },
+      fields: { a: { type: 'number' }, b: { type: 'json' }, r: { type: 'lookup', reference: 'qa_order', required: true }, n: { type: 'text', required: true }, ...over.fields },
       ...over.object,
     }],
     ...over.stack,
@@ -7550,32 +7550,55 @@ describe('an operator on an optional read names both ways out at every site (#46
   const errorsOf = (stack: Record<string, unknown>) =>
     validateStackExpressions(stack).filter((i) => i.severity === 'error').map((i) => i.message);
 
-  it.each(SITES)('%s', (_site, at) => {
+  it.each(SITES)('%s', (site, at) => {
     for (const source of ['record.?a > 1', '1 < record.?a', 'has(record.a) && record.a != null && record.?a > 1']) {
       const messages = errorsOf(at(source));
       expect(messages.length, source).toBeGreaterThan(0);
       for (const message of messages) {
-        expect(message, source).toContain('`has(record.a) && record.a != null && …`');
+        expect(message, source).toContain(site === 'a formula field' && message.startsWith('invalid CEL')
+          ? '`has(record.a) && record.a != null ? (…) : <default>`' : '`has(record.a) && record.a != null && (…)`');
         expect(message, source).toContain('`record.?a.orValue(<default>)`');
         expect(message, source).not.toContain("Guard it with '!= null'");
       }
     }
     const nested = errorsOf(at('record.?b.?c > 1'));
     expect(nested.length).toBeGreaterThan(0);
-    expect(nested[0]).toContain('`has(record.b.c) && record.b.c != null && …`');
+    expect(nested[0]).toContain('`has(record.b) && has(record.b.c) && record.b.c != null ');
     expect(nested[0]).toContain('`record.?b.?c.orValue(<default>)`');
     // CONTROL: both ways out are clean where they are prescribed.
-    for (const source of ['record.?a.orValue(0) > 1', 'has(record.a) && record.a != null && record.a > 1', 'record.?b.?c.orValue(0) > 1']) {
+    for (const source of ['record.?a.orValue(0) > 1', 'has(record.a) && record.a != null && (record.a > 1)', 'record.?b.?c.orValue(0) > 1', 'has(record.b) && has(record.b.c) && record.b.c != null && (record.b.c > 1)']) {
       expect(errorsOf(at(source)), source).toEqual([]);
     }
+  });
+
+  it('a formula that returns a number is told a ternary, and what it is told is clean', () => {
+    const at = (expression: string) => stackWith({ fields: { t: { type: 'formula', returnType: 'number', expression } } });
+    const messages = errorsOf(at('record.?a * 2'));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('`has(record.a) && record.a != null ? (…) : <default>`');
+    for (const source of ['has(record.a) && record.a != null ? (record.a * 2) : 0', 'record.?a.orValue(0) * 2']) {
+      expect(errorsOf(at(source)), source).toEqual([]);
+    }
+  });
+
+  it('a read through a required reference is told what a validation rule and a formula accept', () => {
+    const rule = SITES[0]![1];
+    const formula = SITES[4]![1];
+    expect(errorsOf(rule('record.?r.n == 1'))[0]).toContain('`record.r.n != null && (…)`');
+    expect(errorsOf(rule("record.r.n != null && (record.r.n == 'x')"))).toEqual([]);
+    expect(errorsOf(formula('record.?r.n == 1'))[0]).toContain('`record.r.n != null ? (…) : <default>`');
+    expect(errorsOf(formula("record.r.n != null ? (record.r.n == 'x') : false"))).toEqual([]);
+    for (const at of [rule, formula]) expect(errorsOf(at("record.?r.n.orValue('') == 'x'"))).toEqual([]);
   });
 
   it('a sharing rule names the plain read alone: its condition compiles to a query filter', () => {
     const at = (condition: string) => stackWith({ stack: { sharingRules: [{ name: 's', object: 'qa_order', type: 'criteria', condition }] } });
     const messages = errorsOf(at('record.?a > 1'));
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('`record.a != null && …`');
+    expect(messages[0]).toContain('`record.a != null && (…)`');
     expect(messages[0]).not.toContain('orValue');
-    expect(errorsOf(at('record.a != null && record.a > 1'))).toEqual([]);
+    expect(errorsOf(at('record.a != null && (record.a > 1)'))).toEqual([]);
+    // A nested read does not become a filter in either spelling, so neither is named.
+    expect(errorsOf(at('record.?b.?c > 1'))[0]).toContain('it does not compile with the plain read either');
   });
 });

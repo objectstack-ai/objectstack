@@ -993,9 +993,9 @@ function optionalReadMessage(subject: string, owner: string, finding: NullGuardF
     `as nullable (no \`required: true\`, no \`defaultValue\`). At runtime the operand is an optional, not the ` +
     `field's value, CEL has no \`${operator}\` overload for one, and the whole predicate aborts — ` +
     `${OUTCOME_CLAUSE[outcome]}. ` +
-    `Write the plain read \`${operand}\` behind its guard: \`has(${operand}) && ${operand} != null && …\`. ` +
-    `Or give the optional read a default, \`${written}.orValue(<default>)\`: the default stands in only where ` +
-    `the field is missing, so a row that holds null still needs the guard.` +
+    `Write the plain read \`${operand}\` behind its guard: \`has(${operand}) && ${operand} != null && (…)\`, with ` +
+    `the condition in the parentheses. Or give the optional read a default, \`${written}.orValue(<default>)\`: the ` +
+    `default stands in only where the value is missing, so a stored null still reaches \`${operator}\`.` +
     (finding.optionalTest ? optionalTestClause(operand) : '')
   );
 }

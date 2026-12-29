@@ -9,6 +9,7 @@ import {
   CEL_STDLIB_FUNCTIONS,
 } from './validate';
 import { buildEnv, celEngine, firstUndeclaredReference, SCOPE_ROOTS } from './cel-engine';
+import { compileCelToFilter } from './cel-to-filter';
 
 describe('validateExpression (ADR-0032)', () => {
   describe('predicates (CEL)', () => {
@@ -1608,11 +1609,11 @@ describe('a record read ordered against a number ahead of a bare date\'s arithme
 /**
  * [#46194] An operator on an optional read was refused already, in the
  * engine's words alone (`no such overload: optional<dyn> > int`). The refusal
- * now names the author's own field and both spellings that work; the verdict,
- * the code and the params are what they were.
+ * now names the author's own field and the spellings that work.
  */
 describe('an operator on an optional read names both ways out (#46194)', () => {
-  const only = (source: string, schema?: ExprSchemaHint, role: 'predicate' | 'value' = 'predicate') => {
+  type Role = 'predicate' | 'value';
+  const only = (source: string, schema?: ExprSchemaHint, role: Role = 'predicate') => {
     const { ok, errors } = validateExpression(role, source, schema);
     expect(ok, source).toBe(false);
     expect(errors, source).toHaveLength(1);
@@ -1622,88 +1623,207 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
   const evaluates = (source: string, record: Record<string, unknown>) =>
     celEngine.evaluate({ dialect: 'cel', source }, { record, extra: { previous: null } });
 
+  /**
+   * The contract: each spelling the message names, taken word for word out of
+   * the message, passes this check and evaluates on the engine, on every row of
+   * its shape. A new shape or operator is one entry in a table here.
+   */
+  describe('every prescribed spelling passes the check and evaluates on every row', () => {
+    interface Shape { written: string; plain: string; rows: (value: unknown) => Array<Record<string, unknown>>; guarded: boolean }
+    const SHAPES: Record<string, Shape> = {
+      plain: { written: 'record.?a', plain: 'record.a', guarded: true, rows: () => [{}] },
+      'nested, both steps optional': { written: 'record.?b.?c', plain: 'record.b.c', guarded: true, rows: () => [{}, { b: null }, { b: {} }] },
+      'nested, the first step alone': { written: 'record.?b.c', plain: 'record.b.c', guarded: true, rows: () => [{}, { b: null }, { b: {} }] },
+      'nested, the last step alone': { written: 'record.b.?c', plain: 'record.b.c', guarded: true, rows: () => [{}, { b: null }, { b: {} }] },
+      'three steps': { written: 'record.?b.?c.?d', plain: 'record.b.c.d', guarded: true, rows: () => [{}, { b: null }, { b: {} }, { b: { c: null } }, { b: { c: {} } }] },
+      'a quoted key': { written: 'record[?"a"]', plain: 'record.a', guarded: true, rows: () => [{}] },
+      indexed: { written: 'record.?t[0]', plain: 'record.t[0]', guarded: false, rows: () => [{}, { t: null }, { t: [] }] },
+      'indexed, the index optional': { written: 'record.t[?0]', plain: 'record.t[0]', guarded: false, rows: () => [{}, { t: null }, { t: [] }] },
+      'a field of an indexed row': { written: 'record.t[0].?q', plain: 'record.t[0].q', guarded: false, rows: () => [{}, { t: null }, { t: [] }, { t: [null] }, { t: [{}] }] },
+    };
+    /** The row whose read holds `value`, null included. */
+    const holding = (shape: Shape, value: unknown): Record<string, unknown> =>
+      shape.plain
+        .replace('[0]', '.0').split('.').slice(1)
+        .reduceRight<unknown>((inner, key) => (key === '0' ? [inner] : { [key]: inner }), value) as Record<string, unknown>;
+
+    /** `X` is the read. `value`: what it holds on a filled row. `nullSafe`: the operator takes a null there. */
+    interface Op { source: string; value: unknown; fallback: string; boolean: boolean; nullSafe?: true }
+    const OPS: Op[] = [
+      ...['>', '>=', '<', '<='].flatMap((op): Op[] => [
+        { source: `X ${op} 1`, value: 5, fallback: '0', boolean: true },
+        { source: `1 ${op} X`, value: 5, fallback: '0', boolean: true },
+      ]),
+      ...['==', '!='].flatMap((op): Op[] => [
+        { source: `X ${op} 1`, value: 5, fallback: '0', boolean: true, nullSafe: true },
+        { source: `1 ${op} X`, value: 5, fallback: '0', boolean: true, nullSafe: true },
+      ]),
+      ...['+', '-', '*', '/', '%'].flatMap((op): Op[] => [
+        { source: `X ${op} 2`, value: 5, fallback: '1', boolean: false },
+        { source: `2 ${op} X`, value: 5, fallback: '1', boolean: false },
+        { source: `X ${op} 2 > 1`, value: 5, fallback: '1', boolean: true },
+      ]),
+      { source: '-X', value: 5, fallback: '0', boolean: false },
+      { source: '-X > 2', value: 5, fallback: '0', boolean: true },
+      { source: 'X in [1, 5]', value: 5, fallback: '0', boolean: true, nullSafe: true },
+      { source: '1 in X', value: [1], fallback: '[]', boolean: true },
+      { source: '!X', value: true, fallback: 'false', boolean: true },
+      { source: 'X && true', value: true, fallback: 'false', boolean: true },
+      { source: 'true && X', value: true, fallback: 'false', boolean: true },
+      { source: 'X || false', value: true, fallback: 'false', boolean: true },
+      { source: 'false || X', value: true, fallback: 'false', boolean: true },
+      { source: 'X ? true : false', value: true, fallback: 'false', boolean: true },
+      { source: 'X ? 1 : 2', value: true, fallback: 'false', boolean: false },
+      { source: "record.n == 'z' || X > 1", value: 5, fallback: '0', boolean: true },
+      { source: '[1].exists(i, i > X)', value: 5, fallback: '0', boolean: true },
+      { source: '[1].map(i, i * X).size() > 0', value: 5, fallback: '0', boolean: true },
+    ];
+    const CASES = Object.entries(SHAPES).flatMap(([name, shape]) =>
+      (['predicate', 'value'] as Role[]).map((role) => ({ name, shape, role })));
+
+    it.each(CASES)('$name, $role', ({ shape, role }) => {
+      for (const { source, value, fallback, boolean, nullSafe } of OPS) {
+        // A predicate is a boolean; anything else is a value's shape alone.
+        if (role === 'predicate' && !boolean) continue;
+        const authored = source.replace('X', shape.written);
+        const message = only(authored, undefined, role);
+        const guard = /behind its guard: `([^`]*)`/.exec(message)?.[1];
+        const defaulted = /read a default, `([^`]*)`/.exec(message)?.[1];
+        expect(guard !== undefined, authored).toBe(shape.guarded);
+        expect(defaulted, authored).toBeDefined();
+        if (!shape.guarded) expect(message, authored).not.toContain(`\`${shape.plain}\``);
+
+        const empty = shape.rows(value).map((row) => ({ n: 'y', ...row }));
+        const stored = { n: 'y', ...holding(shape, null) };
+        const filled = { n: 'y', ...holding(shape, value) };
+        const accepted = (prescribed: string) =>
+          expect(validateExpression(role, prescribed), prescribed).toEqual({ ok: true, errors: [], warnings: [] });
+        const answers = (prescribed: string, row: Record<string, unknown>) => {
+          const result = evaluates(prescribed, row);
+          expect(result.ok, `${prescribed} on ${JSON.stringify(row)}`).toBe(true);
+          if (boolean) expect(typeof (result as { value: unknown }).value, prescribed).toBe('boolean');
+          return (result as { value: unknown }).value;
+        };
+
+        if (guard) {
+          const prescribed = guard.replace('…', source.replace('X', shape.plain)).replace('<default>', boolean ? 'false' : '0');
+          accepted(prescribed);
+          for (const row of [...empty, stored]) expect([false, 0n, 0], prescribed).toContain(answers(prescribed, row));
+          // On a filled row the guard is out of the way.
+          expect(answers(prescribed, filled), prescribed).toEqual(answers(source.replace('X', shape.plain), filled));
+        }
+        const prescribed = source.replace('X', defaulted!.replace('<default>', fallback));
+        accepted(prescribed);
+        for (const row of [...empty, filled]) answers(prescribed, row);
+        // The one row the message excepts: a stored null reaches the operator.
+        expect(message, authored).toContain('so a stored null still reaches');
+        expect(evaluates(prescribed, stored).ok, prescribed).toBe(nullSafe === true);
+      }
+    });
+
+    it.each(Object.entries(SHAPES))('a null test, %s', (_name, shape) => {
+      for (const [source, onEmpty] of [['X != null', false], ['null != X', false], ['X == null', true], ['null == X', true]] as const) {
+        const authored = source.replace('X', shape.written);
+        const message = only(authored);
+        const prescribed = /(?:Test the plain read|null default), `([^`]*)`/.exec(message)![1]!;
+        expect(validateExpression('predicate', prescribed), prescribed).toEqual({ ok: true, errors: [], warnings: [] });
+        for (const row of [...shape.rows(5), holding(shape, null)]) expect(evaluates(prescribed, row), prescribed).toMatchObject({ ok: true, value: onEmpty });
+        expect(evaluates(prescribed, holding(shape, 5)), prescribed).toMatchObject({ ok: true, value: !onEmpty });
+        // The test guards what follows it, as its author meant.
+        const use = onEmpty ? `${prescribed} || ${shape.plain} > 1` : `${prescribed} && ${shape.plain} > 1`;
+        for (const row of [...shape.rows(5), holding(shape, null)]) expect(evaluates(use, row), use).toMatchObject({ ok: true, value: onEmpty });
+      }
+    });
+
+    it('a name a macro binds, inside its body, and the result of a `map()` in a predicate', () => {
+      const rows = [{ items: [] }, { items: [{}] }, { items: [{ q: null }] }, { items: [{ q: 5 }] }];
+      for (const body of ['record.items.exists(x, BODY)', 'record.items.filter(x, BODY).size() > 0', 'record.items.map(x, BODY).size() > 0']) {
+        const [read, plain] = body.includes('map') ? ['x.?q * 2', 'x.q * 2'] : ['x.?q > 1', 'x.q > 1'];
+        const guard = /behind its guard: `([^`]*)`/.exec(only(body.replace('BODY', read)))![1]!;
+        const prescribed = body.replace('BODY', guard.replace('…', plain).replace('<default>', '0'));
+        expect(validateExpression('predicate', prescribed).errors, prescribed).toEqual([]);
+        for (const row of rows) expect(evaluates(prescribed, row).ok, `${prescribed} on ${JSON.stringify(row)}`).toBe(true);
+      }
+    });
+
+    it('`previous`, on an insert too, where it is null', () => {
+      const message = only('previous.?b.?c > 1');
+      const guard = /behind its guard: `([^`]*)`/.exec(message)![1]!.replace('…', 'previous.b.c > 1');
+      const defaulted = /read a default, `([^`]*)`/.exec(message)![1]!.replace('<default>', '0');
+      for (const source of [guard, `${defaulted} > 1`]) expect(evaluates(source, {}), source).toMatchObject({ ok: true, value: false });
+    });
+  });
+
   it.each([
     ['record.?a > 1', '>'],
-    ['1 < record.?a', '<'],
-    ['record.a != null && record.?a >= 1', '>='],
-    ['record.?a <= 1', '<='],
-    ['record.?a == 1', '=='],
-    ['record.?a != 1', '!='],
-    ['record.?a + 1 > 2', '+'],
-    ['1 - record.?a > 2', '-'],
-    ['record.?a * 2 > 2', '*'],
-    ['record.?a / 2 > 2', '/'],
-    ['record.?a % 2 == 0', '%'],
-    ['-record.?a > 2', '-'],
     ['record.?a in [1, 2]', 'in'],
-    ['1 in record.?a', 'in'],
+    ['-record.?a > 2', '-'],
     ['!record.?a', '!'],
-    ['record.?a && true', '&&'],
-    ['false || record.?a', '||'],
     ['record.?a ? true : false', '?:'],
-    ["[1].exists(x, x > record.?a)", '>'],
-  ])('`%s`', (source, operator) => {
+  ])('names the read and the operator of `%s`, not the dialect', (source, operator) => {
     const message = only(source);
     expect(message).toContain(`\`record.?a\` is an optional read, and \`${operator}\` cannot be applied to one`);
-    expect(message).toContain('the plain read `record.a` behind its guard: `has(record.a) && record.a != null && …`');
-    expect(message).toContain('`record.?a.orValue(<default>)`');
     expect(message).not.toContain('are bare CEL');
-    expect(only(source, undefined, 'value')).toContain('`record.?a.orValue(<default>)`');
-  });
-
-  it.each([
-    ['record.?a.?b > 1', 'record.?a.?b', 'record.a.b'],
-    ['record.a.?b > 1', 'record.a.?b', 'record.a.b'],
-    ['record.?a.b > 1', 'record.?a.b', 'record.a.b'],
-    ['1 < previous.?a', 'previous.?a', 'previous.a'],
-    ["record[?'a'] > 1", 'record[?"a"]', 'record.a'],
-    ['record.items.exists(x, x.?q > 1)', 'x.?q', 'x.q'],
-  ])('spells a read as it was written: `%s`', (source, written, plain) => {
-    const message = only(source);
-    expect(message).toContain(`\`has(${plain}) && ${plain} != null && …\``);
-    expect(message).toContain(`\`${written}.orValue(<default>)\``);
-  });
-
-  it('tests each nested step, and leaves `has()` off a read through an index it cannot take', () => {
-    expect(only('record.?a.?b.?c > 1')).toContain('`has(record.a.b) && has(record.a.b.c) && record.a.b.c != null && …`');
-    expect(only('record.?a[0] > 1')).toContain('the plain read `record.a[0]` behind its guard: `record.a[0] != null && …`');
   });
 
   it('names both reads when both sides are optional, and one read once', () => {
     const both = only('record.?a > record.?b');
     expect(both).toContain('`record.?a.orValue(<default>)`');
-    expect(both).toContain('The same holds for `record.?b`: `has(record.b) && record.b != null && …`, or `record.?b.orValue(<default>)`.');
+    const second = /The same holds for `record\.\?b`: `([^`]*)`, or `record\.\?b\.orValue\(<default>\)`\./.exec(both)![1]!;
+    const first = /behind its guard: `([^`]*)`/.exec(both)![1]!;
+    const prescribed = first.replace('…', second.replace('…', 'record.a > record.b'));
+    for (const row of [{}, { a: 1 }, { b: 1 }, { a: null, b: null }]) expect(evaluates(prescribed, row)).toMatchObject({ ok: true, value: false });
+    expect(evaluates(prescribed, { a: 2, b: 1 })).toMatchObject({ ok: true, value: true });
     expect(only('record.?a > record.?a')).not.toContain('The same holds');
   });
 
-  it('answers a null test with the null test that works', () => {
-    expect(only('record.?a != null && record.a > 1')).toContain('Test the plain read, `record.a != null`, or `record.?a.orValue(null) != null`');
-    expect(only('null == record.?a')).toContain('Test the plain read, `record.a == null`, or `record.?a.orValue(null) == null`');
-  });
-
-  it('what it prescribes passes this check, and evaluates where it says it does', () => {
-    const guarded = 'has(record.a) && record.a != null && record.a > 1';
-    const nested = 'has(record.a.b) && record.a.b != null && record.a.b > 1';
-    for (const source of [guarded, nested, 'record.?a.orValue(0) > 1', 'record.?a.?b.orValue(0) > 1', 'record.?a.orValue(null) != null']) {
-      expect(validateExpression('predicate', source), source).toEqual({ ok: true, errors: [], warnings: [] });
+  it('where the source compiles to a query filter, names the plain read alone, and only where the condition then lowers', () => {
+    const schema: ExprSchemaHint = { scope: 'record', filterCompiled: true };
+    const lowers = (source: string) => compileCelToFilter(source, { variables: {} }).ok;
+    for (const [source, plain] of [['record.?a > 1', 'record.a > 1'], ['1 < record.?a', '1 < record.a'], ["record.?a in ['x']", "record.a in ['x']"], ["record.n == 'z' || record.?a > 1", "record.n == 'z' || record.a > 1"]] as const) {
+      const message = only(source, schema);
+      expect(lowers(/behind its guard: `([^`]*)`/.exec(message)![1]!.replace('…', plain)), source).toBe(true);
+      expect(message).not.toMatch(/orValue|has\(/);
     }
-    for (const record of [{}, { a: null }]) expect(evaluates(guarded, record)).toMatchObject({ ok: true, value: false });
-    for (const record of [{ a: null }, { a: {} }, { a: { b: null } }]) expect(evaluates(nested, record)).toMatchObject({ ok: true, value: false });
-    expect(evaluates('has(previous.a) && previous.a != null && previous.a > 1', {})).toMatchObject({ ok: true, value: false });
-    // The default stands in for a missing field alone, as the message says.
-    expect(evaluates('record.?a.orValue(0) > 1', {})).toMatchObject({ ok: true, value: false });
-    expect(evaluates('record.?a.orValue(0) > 1', { a: null }).ok).toBe(false);
+    expect(only('record.?a != null', schema)).toContain('Test the plain read, `record.a != null`.');
+    for (const source of ['record.?b.?c > 1', '!record.?a', 'record.?a + 1 > 2', 'record.?t[0] > 1', 'record.?b.?c != null']) {
+      const message = only(source, schema);
+      expect(message, source).toContain('it does not compile with the plain read either');
+      expect(message, source).not.toMatch(/orValue|has\(|behind its guard/);
+    }
+    expect(lowers('record.a == false')).toBe(true);
   });
 
-  it('names the plain read alone where the source compiles to a query filter, which takes no `has()` or `orValue()`', () => {
-    const message = only('record.?a > 1', { scope: 'record', filterCompiled: true });
-    expect(message).toContain('the plain read `record.a` behind its guard: `record.a != null && …`');
-    expect(message).not.toContain('orValue');
-    expect(message).not.toContain('has(');
+  it('a read through a reference: the null test alone where the site resolves it, and no hint where it does not', () => {
+    const fieldTypes = { r: 'lookup' };
+    const hint: ExprSchemaHint = { scope: 'record', fieldTypes };
+    for (const role of ['predicate', 'value'] as const) {
+      const message = only('record.?r.name == 1', { ...hint, traversalHydration: true }, role);
+      expect(message).toContain(`\`record.r.name != null ${role === 'value' ? '? (…) : <default>' : '&& (…)'}\``);
+      expect(message).toContain('`record.?r.name.orValue(<default>)`');
+      // CONTROL: `has(record.r)` would be a read of the reference as a value too.
+      expect(validateExpression(role, 'has(record.r) && record.r.name != null', { ...hint, traversalHydration: true }).ok).toBe(false);
+    }
+    expect(only('record.?r.name == 1', hint)).not.toContain('is an optional read');
+    expect(only('record.?r == 1', hint)).toContain('`has(record.r) && record.r != null && (…)`');
   });
 
-  it('CONTROL: a type fault that is no operator on an optional read keeps its trailer', () => {
-    for (const source of ["1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2", 'size(record.?a) > 1']) {
+  it('a brace inside quoted text is not the fault: the optional read is (it answered `cel-template-brace` before)', () => {
+    for (const source of ["record.?a == '{x}'", "record.?a == 'Dear {name}'"]) {
+      expect(only(source)).toContain('`record.?a` is an optional read');
+    }
+    // CONTROL: with no optional read, and with a real brace, the braces hint stands.
+    for (const source of ["1 + 'a' == '{x}'", '{record.a} > record.?b']) {
+      expect(validateExpression('predicate', source).errors[0]!.code, source).toBe('cel-template-brace');
+    }
+  });
+
+  it('CONTROL: a type fault that is no operator on an optional read keeps its trailer, an optional read beside it or not', () => {
+    for (const source of [
+      "1 + 'a' > 2", 'optional.of(1) > 1', "record.?a.orValue(0) > 1 && 1 + 'a' > 2", 'size(record.?a) > 1',
+      // The engine blames the first operator, which has no optional operand: no hint on the second.
+      "1 + 'a' > 2 && record.?a > 1", "(1 + 'a') > record.?a",
+    ]) {
       expect(only(source), source).toContain(' — predicates are bare CEL (e.g. `record.rating >= 4`).');
       expect(only(source), source).not.toContain('is an optional read');
     }

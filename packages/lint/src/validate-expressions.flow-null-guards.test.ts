@@ -1170,14 +1170,14 @@ describe('an operator on an optional read in a flow condition (#46194)', () => {
       const messages = errorsOf(at[site]!(source));
       expect(messages.length, source).toBeGreaterThan(0);
       for (const message of messages) {
-        expect(message, source).toContain('`has(record.budget) && record.budget != null && …`');
+        expect(message, source).toContain('`has(record.budget) && record.budget != null && (…)`');
         expect(message, source).toContain('`record.?budget.orValue(<default>)`');
         expect(message, source).not.toContain("Guard it with '!= null'");
       }
     }
     expect(errorsOf(at[site]!('record.?budget.?c > 1'))[0]).toContain('`record.?budget.?c.orValue(<default>)`');
     // CONTROL: both ways out are clean.
-    for (const source of ['record.?budget.orValue(0) > 5', 'has(record.budget) && record.budget != null && record.budget > 5']) {
+    for (const source of ['record.?budget.orValue(0) > 5', 'has(record.budget) && record.budget != null && (record.budget > 5)']) {
       expect(errorsOf(at[site]!(source)), source).toEqual([]);
     }
   });
