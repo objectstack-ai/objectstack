@@ -7,6 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SharingServicePlugin } from './sharing-plugin.js';
+import { SharingRuleService } from './sharing-rule-service.js';
 import { UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { storingPersonRows } from './unit-row-storage.testkit.js';
 import { RULE_WRITE_OBJECTS } from './unit-rule-rows.js';
@@ -65,6 +66,35 @@ describe('[ADR-0170 P3] the first pass of a boot', () => {
     } })).toHaveLength(5);
     expect(await t.rowsOf('srule_gone')).toEqual([]);
     expect(await t.rowsOf('srule_off')).toEqual([]);
+  });
+});
+
+describe('[ADR-0172 D5] a rule that takes its unit from the record, where grants are stored for each person', () => {
+  it('is named by the start, once the server listens and no visitor waits for the read', async () => {
+    const report = vi.spyOn(SharingRuleService.prototype, 'reportUnservedRecordUnitRules');
+    await start({ unitRows: false });
+    expect(report).not.toHaveBeenCalled();
+    await listening();
+    await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+  });
+
+  it('is not looked for where grants name a unit', async () => {
+    const report = vi.spyOn(SharingRuleService.prototype, 'reportUnservedRecordUnitRules');
+    await start();
+    await listening();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('the report names each active one and no other rule', async () => {
+    t = await bootUnitDatabase(DATABASES[0]!, { unitRows: false });
+    const fromRecord = { recipient_type: 'field', recipient_id: 'unit_id', recipient_expand_as: 'business_unit' };
+    await t.rule();
+    await t.rule({ id: 'srule_record', name: 'from_record', ...fromRecord });
+    await t.rule({ id: 'srule_record_off', name: 'from_record_off', active: false, ...fromRecord });
+    t.one.rules.storePersonRows('the test says so');
+    await t.one.rules.reportUnservedRecordUnitRules();
+    expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.message))
+      .toEqual([expect.stringMatching(/'from_record' takes its business unit from a field of the record, .+ so it shares with nobody/)]);
   });
 });
 

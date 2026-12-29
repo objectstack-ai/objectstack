@@ -1916,9 +1916,8 @@ export class SharingServicePlugin implements Plugin {
         }
         await this.unitRowUpkeep.beforeBootPasses();
       } else {
-        await ruleService.reportUnservedRecordUnitRules().catch((err: any) => ctx.logger.warn(
-          'SharingServicePlugin: the report of the rules that take a business unit from the record failed', { error: err?.message },
-        ));
+        // Nothing waits for this report, and each such rule already shares with nobody.
+        runAfterBoot(ctx, 'sharing: report of the rules that take a business unit from the record', () => ruleService.reportUnservedRecordUnitRules());
       }
       try {
         // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's
