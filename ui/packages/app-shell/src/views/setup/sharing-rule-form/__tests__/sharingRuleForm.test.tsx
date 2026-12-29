@@ -86,13 +86,15 @@ interface Opened {
   values?: Record<string, unknown>;
   mode?: 'create' | 'edit' | 'view';
   formType?: string;
+  /** The rule's object as the server serves it. */
+  rule?: Record<string, unknown>;
   /** The capabilities the server reported for the reader. */
   capabilities?: string[];
 }
 
-function open({ door = SERVED, record, values, mode = record ? 'edit' : 'create', formType, capabilities = [] }: Opened = {}) {
+function open({ door = SERVED, record, values, mode = record ? 'edit' : 'create', formType, rule = RULE, capabilities = [] }: Opened = {}) {
   const dataSource = {
-    getObjectSchema: vi.fn(async (name: string) => (name === RULE.name ? RULE : name === CONTRACT.name ? CONTRACT : { name, fields: {} })),
+    getObjectSchema: vi.fn(async (name: string) => (name === RULE.name ? rule : name === CONTRACT.name ? CONTRACT : { name, fields: {} })),
     find: vi.fn(async () => ({ data: [{ id: 'bu_east', name: 'East' }], total: 1 })),
     findOne: vi.fn(async () => (record ? { ...record } : null)),
     create: vi.fn(async (_object: string, data: Record<string, unknown>) => ({ id: 'r1', ...data })),
@@ -227,6 +229,22 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
     expect(dataSource.update.mock.calls[0][2]).toMatchObject({
       recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'owning_unit', within_record_company: false,
     });
+  });
+
+  it('where the form shows that limit, it stands beside a position only, and is not sent beside a unit', async () => {
+    const record = { id: 'r1', ...NEW, recipient_type: 'position', recipient_id: 'manager', within_record_company: true, access_level: 'read' };
+    const rule = { ...RULE, fields: { ...RULE.fields, within_record_company: { ...RULE.fields.within_record_company, hidden: false } } };
+    const { dataSource } = open({ record, rule });
+    expect(await screen.findByText('Within the company')).toBeInTheDocument();
+    await pickKind('record_unit_and_below');
+    await waitFor(() => expect(screen.queryByText('Within the company')).toBeNull());
+    fireEvent.click((await openFields())[0]);
+    await save();
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    const sent = dataSource.update.mock.calls[0][2];
+    expect(sent).toMatchObject({ recipient_type: 'field', recipient_expand_as: 'unit_and_subordinates', recipient_id: 'owning_unit' });
+    expect(sent).toHaveProperty('within_record_company');
+    expect(sent.within_record_company).toBeFalsy();
   });
 
   it('an object without such a field gets the sentence, and the rule cannot be saved', async () => {
