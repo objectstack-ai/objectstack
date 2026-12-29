@@ -4,17 +4,14 @@
 // render-product-demo: record a product film from the really running product.
 //
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
-//   node docs/screenshots/product-demo/render-product-demo.mjs --film platform [--lang zh --voice <dir>] --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoterp ../hoterp --out <dir>
-//   node docs/screenshots/product-demo/render-product-demo.mjs --film dx --voice <dir> --out <dir>
-//   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
 // app on a new database, photographs every screen of the story, speaks the narration offline, and
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
-// itself through the showcase app of this repository; `hoterp` films HotERP; `shorts` and `shorts-en` film
-// eight short films on HotCRM, in Chinese and in English, from one boot, with the spoken lines read from
-// `--voice`. README.md has the prerequisites, the licences of what is downloaded, and the exit codes.
+// itself through the showcase app of this repository; `hoterp` films HotERP. README.md has the prerequisites, the licences of
+// what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
 //
@@ -34,10 +31,8 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureDx } from './capture-dx.mjs';
 import { capturePlatform } from './capture-platform.mjs';
 import { captureHoterp } from './capture-hoterp.mjs';
-import { captureShorts } from './capture-shorts.mjs';
 import { captureStory } from './capture.mjs';
 import { Refusal } from './refusal.mjs';
 import { buildTimeline } from './timeline.mjs';
@@ -45,6 +40,7 @@ import { drawTitles } from './titles.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
+const LANG = 'en';
 const SIZE = { width: 3840, height: 2160, fps: 60 };
 
 // Downloaded at run time, never committed. `sha512` is the registry's integrity value of the tarball.
@@ -52,7 +48,6 @@ const PACKAGES = {
   model: { spec: 'kokoro-q8-shards@1.0.0', sha512: 'KoJQ203LxUOFrHAm12mu+hRmvqTmOcCgz61OVgTxmxX4isWaufLCF6kYz+QwOzVFYGNS62HHJWBHUbhzeoR43g==' },
   voices: { spec: '@beatsheet/voice-kokoro@0.3.0', sha512: 'UaK7CEA9ENtR267szuRAiIfytT8VVlW0KMiCgrspc1oq5dP9a0l+W7Mf8W+0dZr0jqtt7J9RLX5sjd4OIA0jTA==' },
   font: { spec: '@fontsource-variable/inter@5.3.2', sha512: 'uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==' },
-  cjk: { spec: '@fontsource-variable/noto-sans-sc@5.3.2', sha512: 'mb8U97YKhpQdxfVJMRQr0jVWtP5yXObNSHzKTQ4NzwOd/A20pi0cOl1UFX1ZffqQ+HkBu/WplAZtMN/yjh4P8A==' },
   mono: { spec: '@fontsource/ibm-plex-mono@5.3.2', sha512: 'FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==' },
 };
 
@@ -85,7 +80,7 @@ function run(cmd, argv, { code = 6, what = cmd, ...options } = {}) {
 
 // ── what the run needs ───────────────────────────────────────────────────────
 
-async function preflight(film, storyboard, lang) {
+async function preflight(film, storyboard) {
   const out = opt('--out');
   if (!out) throw new Refusal(2, 'say where the film goes: --out <dir>');
   const root = film.checkout();
@@ -93,7 +88,7 @@ async function preflight(film, storyboard, lang) {
     if (!existsSync(join(root, file)) || !readFileSync(join(root, file), 'utf8').includes(text)) throw new Refusal(5, `the film says "${says}", but ${file} no longer contains \`${text}\``);
   };
   for (const { says, file, text } of storyboard.sourceFacts) for (const t of text) holds(says, file, t);
-  for (const { chips = [] } of film.stories(storyboard, lang).flatMap((s) => s.scenes)) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
+  for (const { chips = [] } of storyboard.scenes) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
   const executablePath = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/opt/pw-browsers', 'chromium');
   if (!existsSync(executablePath)) throw new Refusal(2, `no preinstalled Chromium at ${executablePath}: set PLAYWRIGHT_BROWSERS_PATH; this script never runs playwright install`);
   for (const tool of ['ffmpeg', 'ffprobe', 'python3', 'npm', 'tar']) {
@@ -101,9 +96,6 @@ async function preflight(film, storyboard, lang) {
   }
   const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
-  if (lang === 'zh') preflightChinese();
-  if (opt('--voice')) preflightVoice(film.stories(storyboard, lang));
-  else if (lang === 'zh' || film.recorded) throw new Refusal(2, 'this film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), root, executablePath };
 }
@@ -212,16 +204,8 @@ function copyOf(checkout) {
 }
 
 /** Boot a copy of HotCRM, so neither its local state nor this run's touches the other. */
-async function bootHotcrm(hotcrm, locale) {
+async function bootHotcrm(hotcrm) {
   const app = copyOf(hotcrm);
-  if (locale) {
-    // The seed follows the app's default locale, and only the copy is changed.
-    const file = join(app, 'src', 'sales', 'index.ts');
-    const source = readFileSync(file, 'utf8');
-    const localised = source.replace(/defaultLocale: '[^']+'/, `defaultLocale: '${locale}'`);
-    if (localised === source) throw new Refusal(5, `${file} no longer sets a defaultLocale to replace with ${locale}`);
-    writeFileSync(file, localised);
-  }
   const port = await freePort();
   const base = `http://localhost:${port}`;
   await startServer({
@@ -267,58 +251,25 @@ function checkoutOf(name, title) {
 
 // ── the films ────────────────────────────────────────────────────────────────
 
-const hotcrmCheckout = () => checkoutOf('hotcrm', 'HotCRM');
-
-/** A Chinese film and the shorts take their voice from recordings; another English film is spoken here unless `--voice` is given. */
-const recording = (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`);
-
-function preflightVoice(stories) {
-  for (const story of stories) for (const i of story.scenes.keys()) if (!existsSync(recording(story, i))) throw new Refusal(2, `no recording at ${recording(story, i)}`);
-}
-
-function preflightChinese() {
-  // The screens are drawn with this machine's fonts, unlike the titles.
-  const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
-  if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
-}
-
-/** The short HotCRM films, one storyboard for each language they are recorded in. */
-const shorts = (lang, storyboard) => ({
-  langs: [lang],
-  storyboard,
-  recorded: true,
-  icon: null, // the ObjectOS mark, beside this script
-  playwright: 'package.json',
-  checkout: hotcrmCheckout,
-  /** Several films from one set of screens: they share the music and the colours, and each has its own scenes. */
-  stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-${lang}` })),
-  async record({ root, storyboard: board, ...run }) {
-    const base = await bootHotcrm(root, lang === 'en' ? undefined : board.languages[lang].browserLocale);
-    return captureShorts({ ...run, base, storyboard: board });
-  },
-});
-
 /**
  * What differs from film to film: where the app comes from, and how it is booted and walked through.
  * `icon` and `playwright` (the package whose @playwright/test drives the browser) are inside the checkout.
  */
 const FILMS = {
   hotcrm: {
-    langs: ['en'],
     storyboard: 'storyboard.json',
+    seconds: { min: 55, max: 80 },
     icon: 'assets/icon.svg',
     playwright: 'package.json',
-    checkout: hotcrmCheckout,
-    stories: (storyboard) => [{ ...storyboard, id: 'hotcrm', file: 'hotcrm-overview-en', seconds: { min: 55, max: 80 } }],
+    checkout: () => checkoutOf('hotcrm', 'HotCRM'),
     async record({ root, storyboard, ...run }) {
       const base = await bootHotcrm(root);
       return captureStory({ ...run, base, app: storyboard.app, persona: storyboard.persona });
     },
   },
   hoterp: {
-    langs: ['en'],
     storyboard: 'hoterp.json',
-    stories: (storyboard) => [{ ...storyboard, id: 'hoterp', file: 'hoterp-overview-en', seconds: { min: 70, max: 100 } }],
+    seconds: { min: 70, max: 100 },
     icon: 'assets/icon.svg',
     playwright: 'package.json',
     checkout: () => checkoutOf('hoterp', 'HotERP'),
@@ -327,9 +278,8 @@ const FILMS = {
     },
   },
   platform: {
-    langs: ['en', 'zh'],
     storyboard: 'platform.json',
-    stories: (storyboard, lang) => [{ ...storyboard, id: 'platform', file: `platform-overview-${lang}`, seconds: { min: 70, max: 125 } }],
+    seconds: { min: 70, max: 100 },
     icon: 'apps/docs/public/logo.svg',
     playwright: 'examples/app-showcase/package.json',
     checkout() {
@@ -345,36 +295,6 @@ const FILMS = {
       return capturePlatform({ ...run, base, repo: root, storyboard, bootLog: bootLog(), command: `pnpm ${argv.join(' ')}` });
     },
   },
-  dx: {
-    langs: ['zh'],
-    storyboard: 'dx.json',
-    stories: (storyboard) => [{ ...storyboard, id: 'dx', file: 'dx-code-and-studio-zh', seconds: { min: 80, max: 170 } }],
-    icon: 'apps/docs/public/logo.svg',
-    playwright: 'examples/app-showcase/package.json',
-    checkout: () => FILMS.platform.checkout(),
-    async record({ root, ...run }) {
-      const app = join(work, 'app');
-      cpSync(join(HERE, 'repair-app'), app, { recursive: true });
-      symlinkSync(join(root, 'examples', 'app-showcase', 'node_modules'), join(app, 'node_modules'));
-      const cli = join(root, 'packages', 'cli', 'bin', 'run.js');
-      /** One server at a time, each on a database of its own. */
-      const boot = async (wanted) => {
-        await stopServer();
-        const port = await freePort(wanted);
-        const base = `http://localhost:${port}`;
-        await startServer({
-          what: `the server on :${port}`, cwd: app, base, cmd: cli,
-          argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, `server-${port}.sqlite`)}`],
-          env: { NODE_ENV: 'development', OS_HOME: join(work, `home-${port}`) },
-        });
-        log(`  a server is up on :${port}, on a new database`);
-        return base;
-      };
-      return captureDx({ ...run, project: app, cli, boot });
-    },
-  },
-  shorts: shorts('zh', 'shorts.json'),
-  'shorts-en': shorts('en', 'shorts-en.json'),
 };
 
 // ── the film ─────────────────────────────────────────────────────────────────
@@ -396,15 +316,10 @@ async function main() {
   const name = opt('--film') ?? 'hotcrm';
   const film = Object.hasOwn(FILMS, name) ? FILMS[name] : undefined;
   if (!film) throw new Refusal(2, `there is no film "${name}": --film takes ${Object.keys(FILMS).join(' or ')}`);
-  const lang = opt('--lang') ?? film.langs[0];
-  if (!film.langs.includes(lang)) throw new Refusal(2, `the film "${name}" is made in ${film.langs.join(' and ')}, not "${lang}"`);
   const storyboard = JSON.parse(readFileSync(join(HERE, film.storyboard), 'utf8'));
-  const { out, root, executablePath } = await preflight(film, storyboard, lang);
+  const { out, root, executablePath } = await preflight(film, storyboard);
   log('→ tools');
-  const spoken = lang !== 'zh' && !opt('--voice'); // the narration is synthesised here, not handed in
-  const [inter, plex, cjk, model, voices] = await Promise.all([
-    PACKAGES.font, PACKAGES.mono, lang === 'zh' && PACKAGES.cjk, spoken && PACKAGES.model, spoken && PACKAGES.voices,
-  ].map((p) => p && fetchPackage(p)));
+  const [model, voices, inter, plex] = await Promise.all([PACKAGES.model, PACKAGES.voices, PACKAGES.font, PACKAGES.mono].map(fetchPackage));
   const fonts = { sans: join(inter, 'files', 'inter-latin-opsz-normal.woff2'), mono: join(plex, 'files', 'ibm-plex-mono-latin-400-normal.woff2') };
   const python = await pythonEnv();
 
@@ -415,43 +330,33 @@ async function main() {
     browser = await chromium.launch({ executablePath, args: ['--font-render-hinting=none', '--disable-gpu'] });
 
     log(`→ screens (${name})`);
-    const shots = await film.record({ root, storyboard, browser, fonts, text: { id: lang, ...storyboard.languages[lang] }, dir: work, log });
+    const shots = await film.record({ root, storyboard, browser, fonts, text: { id: LANG, ...storyboard.languages[LANG] }, dir: work, log });
     await stopServer();
-    writeFileSync(join(work, 'shots.json'), JSON.stringify(shots));
 
-    for (const story of film.stories(storyboard, lang)) {
-      const dir = join(work, story.file);
-      mkdirSync(dir);
-      log(`→ narration and titles (${story.file})`);
-      let files;
-      if (spoken) {
-        const lines = join(dir, 'lines.json');
-        writeFileSync(lines, JSON.stringify(story.scenes.map((s) => s.text[lang].say)));
-        await run(python, ['-I', join(HERE, 'narrate.py'), lines, join(dir, 'voice'), '--shards', model, '--voices', join(voices, 'voices')], { what: 'narrate.py' });
-        files = story.scenes.map((_, i) => join(dir, 'voice', `line-${i}.wav`));
-      } else {
-        files = story.scenes.map((_, i) => recording(story, i));
-      }
-      const takes = await Promise.all(files.map(async (file) => ({ file, seconds: await duration(file) })));
-      await drawTitles({
-        browser, scenes: story.scenes, lang, dir, font: fonts.sans, mono: fonts.mono, cjk: cjk && join(cjk, 'index.css'),
-        icon: film.icon ? join(root, film.icon) : join(HERE, 'objectos.svg'), gradient: story.theme?.text,
-      });
+    log('→ narration and titles');
+    const lines = join(work, 'lines.json');
+    writeFileSync(lines, JSON.stringify(storyboard.scenes.map((s) => s.text[LANG].say)));
+    const spoken = join(work, 'voice');
+    await run(python, ['-I', join(HERE, 'narrate.py'), lines, spoken, '--shards', model, '--voices', join(voices, 'voices')], { what: 'narrate.py' });
+    const takes = await Promise.all(storyboard.scenes.map(async (_, i) => { const file = join(spoken, `line-${i}.wav`); return { file, seconds: await duration(file) }; }));
+    await drawTitles({
+      browser, scenes: storyboard.scenes, lang: LANG, dir: work,
+      font: fonts.sans, mono: fonts.mono, icon: join(root, film.icon), gradient: storyboard.theme?.text,
+    });
 
-      log(`→ film (${story.file})`);
-      const timeline = buildTimeline({ storyboard: story, lang, shots, voices: takes });
-      const timelineFile = join(dir, 'timeline.json');
-      writeFileSync(timelineFile, JSON.stringify(timeline));
-      const mix = join(dir, 'mix.wav');
-      await run(python, ['-I', join(HERE, 'soundtrack.py'), timelineFile, mix], { what: 'soundtrack.py' });
-      const mastered = join(dir, 'mastered.wav');
-      await run('ffmpeg', ['-v', 'error', '-y', '-i', mix, '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '48000', mastered]);
-      const picture = join(dir, 'film.mp4');
-      await run(python, ['-I', join(HERE, 'compose.py'), timelineFile, picture, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
-      const target = join(out, `${story.file}.mp4`);
-      cpSync(picture, target);
-      await checkFilm(target, timeline.total, story.seconds);
-    }
+    log('→ film');
+    const timeline = buildTimeline({ storyboard, lang: LANG, shots, voices: takes });
+    const timelineFile = join(work, 'timeline.json');
+    writeFileSync(timelineFile, JSON.stringify(timeline));
+    const mix = join(work, 'mix.wav');
+    await run(python, ['-I', join(HERE, 'soundtrack.py'), timelineFile, mix], { what: 'soundtrack.py' });
+    const mastered = join(work, 'mastered.wav');
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', mix, '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '48000', mastered]);
+    const picture = join(work, 'film.mp4');
+    await run(python, ['-I', join(HERE, 'compose.py'), timelineFile, picture, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
+    const target = join(out, `${name}-overview-${LANG}.mp4`);
+    cpSync(picture, target);
+    await checkFilm(target, timeline.total, film.seconds);
   } finally {
     await stopServer();
     await browser?.close();
