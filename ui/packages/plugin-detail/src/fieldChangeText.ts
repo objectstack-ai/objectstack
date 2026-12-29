@@ -27,6 +27,11 @@ const STORED_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})/;
 /** A money side as the server stores it: a plain number. A side already written for the reader stays as written. */
 const STORED_NUMBER_SHAPE = /^-?\d+(?:\.\d+)?$/;
 
+/** The stored amount of a money side; `undefined` where the side holds none, or was already written for the reader. */
+function storedAmount(stored: unknown): number | undefined {
+  return typeof stored === 'number' || (typeof stored === 'string' && STORED_NUMBER_SHAPE.test(stored)) ? Number(stored) : undefined;
+}
+
 /** The option types that hold several values; a `select` does with `multiple`. */
 const SEVERAL_OPTIONS_TYPES: ReadonlySet<unknown> = new Set(['multiselect', 'checkboxes']);
 
@@ -60,7 +65,8 @@ const isolated = (text: string): string => `\u2068${text}\u2069`;
  * - A side, `null` when it is empty: an option by the field's option label in
  *   the reader's language (the served text, the label the writer read, when
  *   the field declares none for it), several options by each one's label, an
- *   amount of money in its field's currency, a yes/no by the pack's word, a
+ *   amount of money in its field's currency (as stored where the currency's
+ *   decimals would draw both sides alike), a yes/no by the pack's word, a
  *   `markdown` / `html` / `richtext` value by its plain text
  *   (`fieldValuePlainText`, objectstack#40112), a `date` / `datetime` value by
  *   the face the record page's own cell draws it with in the display locale
@@ -116,8 +122,16 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
         });
         if (labels.every((label) => label !== null)) return labels.join(', ');
       }
-      if (type === 'currency' && ((typeof stored === 'string' && STORED_NUMBER_SHAPE.test(stored)) || typeof stored === 'number')) {
-        return moneyText(Number(stored), resolveFieldCurrency(def as Parameters<typeof resolveFieldCurrency>[0], tenantCurrency), locale);
+      const amount = type === 'currency' ? storedAmount(stored) : undefined;
+      if (amount !== undefined) {
+        const currency = resolveFieldCurrency(def as Parameters<typeof resolveFieldCurrency>[0], tenantCurrency);
+        const text = moneyText(amount, currency, locale);
+        // A change smaller than the currency's decimals would read as none
+        // (`$10.10 → $10.10`): both sides are then drawn as stored.
+        const otherDisplay = side === 'old' ? change.newDisplayValue : change.oldDisplayValue;
+        const other = storedAmount(otherDisplay !== undefined && otherDisplay !== '' ? otherDisplay : side === 'old' ? change.newValue : change.oldValue);
+        const readsAsNoChange = other !== undefined && other !== amount && moneyText(other, currency, locale) === text;
+        return readsAsNoChange ? String(stored) : text;
       }
       if (type === 'date' || type === 'datetime') {
         const served = display !== undefined && display !== '' ? display : value;

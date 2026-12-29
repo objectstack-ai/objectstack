@@ -23,14 +23,17 @@ const schema = {
   },
 };
 
-function side(field: string, served: string, currency?: string): string | null {
+function wording(currency?: string) {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
       <LocalizationProvider value={{ locale: 'en-US', ...(currency ? { currency } : {}) }}>{children}</LocalizationProvider>
     </I18nProvider>
   );
-  const { result } = renderHook(() => useFieldChangeWording('task', schema), { wrapper });
-  return result.current.changeSideText({ field, oldValue: null, newValue: served, newDisplayValue: served } as never, 'new');
+  return renderHook(() => useFieldChangeWording('task', schema), { wrapper }).result.current;
+}
+
+function side(field: string, served: string, currency?: string): string | null {
+  return wording(currency).changeSideText({ field, oldValue: null, newValue: served, newDisplayValue: served } as never, 'new');
 }
 
 describe('a stored value in a change line (objectstack#46632)', () => {
@@ -49,6 +52,16 @@ describe('a stored value in a change line (objectstack#46632)', () => {
     expect(side('total', '1234.5')).toBe('$1,234.50');
     expect(side('yen', '-1234')).toBe('-¥1,234');
     expect(side('budget', '1234.5', 'EUR')).toBe('€1,234.50');
+  });
+
+  it('draws both amounts as stored where the currency\'s decimals would hide the change', () => {
+    const line = (field: string, before: string, after: string) =>
+      wording().changeLineText({ field, fieldLabel: 'Sum', oldValue: before, newValue: after, oldDisplayValue: before, newDisplayValue: after } as never);
+    expect(line('total', '10.1025', '10.1')).toContain('10.1025 → 10.1');
+    expect(line('total', '10.1025', '10.1')).not.toContain('$');
+    expect(line('yen', '1000.4', '1000')).toMatch(/ 1000\.4 → 1000$/);
+    expect(line('total', '10.1025', '10.2')).toContain('$10.10 → $10.20');
+    expect(line('total', '10.10', '10.1')).toContain('$10.10 → $10.10');
   });
 
   it('names no currency it does not know, and rounds nothing then', () => {

@@ -1957,12 +1957,16 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // and its `dependsOn` values, objectstack#35050), so the record the
         // user makes is one the scoped picker lists. The text the person
         // searched for, which the entry names (`Create new "ACME"`), opens as
-        // the record's name where the name is a text they may type
-        // (objectstack#46632); a value the picker filters by wins over it.
+        // the record's name where the name is a text they may type and the
+        // form shows it: a name off the form (`hidden`, `showOnCreate: false`)
+        // or shown on a condition (`visibleWhen`) would be saved unseen
+        // (objectstack#46632). A value the picker filters by wins over it.
         const titledByTemplate = !!refObjectSchema?.titleFormat && !declaredNameField(refObjectSchema);
         const nameField = declaredDisplayField ?? (titledByTemplate ? undefined : resolveNameField(refObjectSchema));
         const nameDef = nameField ? refObjectSchema?.fields?.[nameField] : undefined;
-        const namedSeed = nameField && label && TYPED_NAME_TYPES.has(nameDef?.type) && !nameDef.readonly && !nameDef.uiReadonly
+        const nameIsTyped = TYPED_NAME_TYPES.has(nameDef?.type) && !nameDef.readonly && !nameDef.uiReadonly
+          && !nameDef.hidden && nameDef.showOnCreate !== false && !nameDef.visibleWhen;
+        const namedSeed = nameField && label && nameIsTyped
           ? { [nameField]: label }
           : undefined;
         const result: any = await execute({

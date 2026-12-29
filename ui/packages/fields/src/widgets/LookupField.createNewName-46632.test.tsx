@@ -50,6 +50,9 @@ describe('LookupField — Create new "NAME" (objectstack#46632)', () => {
     ['a number the system gives', { type: 'autonumber' }],
     ['a formula', { type: 'formula' }],
     ['a text nobody may type', { type: 'text', readonly: true }],
+    ['hidden', { type: 'text', hidden: true }],
+    ['left out of the create form', { type: 'text', showOnCreate: false }],
+    ['shown on a condition', { type: 'text', visibleWhen: "record.region == 'EMEA'" }],
   ])('not where the name is %s', async (_case, nameField) => {
     expect(await openedWith(nameField)).toBeUndefined();
   });
