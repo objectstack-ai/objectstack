@@ -141,7 +141,7 @@ import {
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
   DefaultRecordPageConflict, ExtendedObjectOfUninstall, FoldedExtensionFields, FollowDoorLayer, ObjectContributor,
-  ObjectExtensionBody, ObjectExtensionFoldOptions, ObjectFoldScalarKey, PicklistItemLike, PicklistReferrer,
+  ObjectExtensionBody, ObjectExtensionFoldOptions, ObjectFoldScalarKey, ObjectLayerInSlot, PicklistItemLike, PicklistReferrer,
   RegistryLogLevel, RunRegisteredObject, SchemaRegistryOptions, SecurityCatalogNameConflict, ServedObjectLayer,
   TenantRuleSettings, UnboundActionTarget, WithheldExtensions,
 } from './registry-top-level.js';
@@ -2850,6 +2850,20 @@ export class SchemaRegistry {
   resolveObject(fqn: string): ServiceObject | undefined {
     // [#33949 codemod] The body moved to `registry-object-registration.ts` (see `ObjectRegistrationHost`).
     return ObjectRegistrationFacet.resolveObject.call(objectRegistrationHost.of(this), fqn);
+  }
+
+  /**
+   * [#46713] The object {@link resolveObject} would answer with each of
+   * `layers` in its slot, in place of what the slot holds now: the object as a
+   * write that has not landed will leave it. The other layers, their order and
+   * the merge are the served fold's own, a disabled package's extension
+   * withheld included. `undefined` when no owner would serve it.
+   *
+   * A layer is taken as authored: the system columns a registration injects
+   * into a base are not added to one given here. Uncached, and registers nothing.
+   */
+  resolveObjectWithLayers(fqn: string, layers: readonly ObjectLayerInSlot[]): ServiceObject | undefined {
+    return ObjectRegistrationFacet.resolveObjectWithLayers.call(objectRegistrationHost.of(this), fqn, layers);
   }
 
   /**
@@ -6144,6 +6158,7 @@ export class SchemaRegistry {
       resolveStorageObject: (...a) => registry.resolveStorageObject(...a),
       get restorePoint() { return registry.restorePoint; },
       get searchCompanion() { return registry.searchCompanion; },
+      resolveObjectWithLayers: (...a) => registry.resolveObjectWithLayers(...a),
       servedFoldWithLayer: (...a) => registry.servedFoldWithLayer(...a),
       get shadowedExtensionQueueWarned() { return registry.shadowedExtensionQueueWarned; },
       stripDeploymentTenancyFrom: (...a) => registry.stripDeploymentTenancyFrom(...a),

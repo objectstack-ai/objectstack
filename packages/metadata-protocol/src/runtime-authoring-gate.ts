@@ -98,7 +98,7 @@ import {
     // [ADR-0150 D3] The package an agent's batch skill drafts belong to.
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
-import { judgeOverWrite, objectsChangedByWrite } from './filter-judge-over-write.js';
+import { judgeOverWrite, objectsChangedByWrite, withFieldsServed, type FieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
 import {
     EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
@@ -1588,7 +1588,7 @@ export function evaluateRuntimeAuthoringGate(args: {
      * `validateRlsPredicateEnforceability` judges each read-scope RLS `using`
      * with it (ADR-0058 D2). [#46713] It is told the definitions of the objects
      * this write changes ({@link judgeOverWrite}), so a rule on an object that
-     * is itself a draft is judged on that draft. Absent (a host without the member, a test
+     * is itself a draft is judged on what it will be. Absent (a host without the member, a test
      * double), that judgement is skipped and every rule answers as before.
      */
     judgeFilter?: IObjectQLEngine['judgeFilter'];
@@ -1778,6 +1778,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      * batch's own extension draft of it (`pending.objectExtensions`).
      */
     ownObjectExtensionFields?: Readonly<Record<string, unknown>>;
+    /**
+     * [#46713] On an `object` or `permission` write: the fields each object the
+     * write changes will be served with once it lands, as the registry folds
+     * them (`fieldsServedAfterWrite`). A fact only the host holds, of the
+     * #6285 kind. {@link judgeFilter} is told those fields, and a permission
+     * set's names resolve against them. ⛔ An `object` write's own body is still
+     * resolved as `os build` sees it ({@link objectBodyAsJudged}). Absent, or
+     * for an object it leaves out, the drafted fields are read.
+     */
+    servedFields?: FieldsServedAfterWrite;
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1803,11 +1813,15 @@ export function evaluateRuntimeAuthoringGate(args: {
     // [#33152] …with the batch's extension drafts folded onto their targets,
     // bar an extension write's own (its rules fold the written entry).
     const extensionWriteTarget = objectExtensionWriteTarget(args.type, args.name, args.body);
-    const objects = foldPendingObjectExtensions(
+    // [#46713] …and on a permission-set write, each changed object with the
+    // fields the registry will serve it with: another package's extension of it
+    // is on it, as it is on every object no draft touches.
+    const drafted = foldPendingObjectExtensions(
         mergePendingDeclarations(args.objects ?? [], args.pending?.objects),
         args.pending?.objectExtensions,
         extensionWriteTarget,
     );
+    const objects = args.type === 'permission' ? withFieldsServed(drafted, args.servedFields) : drafted;
     // [#32666] The flows an object or permission-set write judges as subjects; none on any other type.
     const subjectFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
     // [#41954] …and the hooks an object write judges as subjects.
@@ -1854,7 +1868,7 @@ export function evaluateRuntimeAuthoringGate(args: {
     );
     const judgeFilter = judgeOverWrite(
         args.judgeFilter,
-        objectsChangedByWrite({ type: args.type, judgedBody, objects, pending: args.pending }),
+        objectsChangedByWrite({ type: args.type, judgedBody, objects, pending: args.pending, served: args.servedFields }),
     );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,

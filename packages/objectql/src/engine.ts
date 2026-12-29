@@ -3342,12 +3342,12 @@ export class ObjectQL implements IObjectQLEngine {
    * pipeline and why it is the same one every verb runs.
    *
    * A registered name resolves exactly as the verbs resolve it, and the field
-   * map is the one they read, so the verdict (and the object name inside its
-   * message) is the one execution would give. It calls no driver and sends
-   * nothing to a datasource; [#33876] it reads the object's driver's DECLARED
-   * capabilities for the one admission verdict that depends on them (a
-   * nested-relation condition on a driver without `readableIdsLeaf`), and
-   * skips that verdict when this engine routes the object to no driver.
+   * map is the one they read, or the one `options.objects` states and they will
+   * read, so the verdict (and the object name in its message) is execution's.
+   * It calls no driver and sends nothing to a datasource; [#33876] it reads
+   * the object's driver's DECLARED capabilities for the one admission verdict
+   * that depends on them (a nested-relation condition on a driver without
+   * `readableIdsLeaf`), and skips it where no driver of the object is known.
    *
    * It judges the FILTER, not the object's existence. For a name the registry
    * does not resolve, the verbs refuse the object itself (`OBJECT_NOT_FOUND`,

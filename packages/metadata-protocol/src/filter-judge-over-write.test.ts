@@ -2,16 +2,19 @@
 
 /**
  * [#46713] What the publish gate states to the engine's filter judge: the
- * definitions of the objects the write changes, and of no other object.
+ * definitions of the objects the write changes, each with the fields the registry
+ * will serve it with, and of no other object.
  *
  * The judge here records what it is asked. The engine's verdicts on a stated
  * definition are pinned in `packages/objectql/src/engine-judge-filter.test.ts`,
  * and the doors end to end in
  * `packages/runtime/src/row-rule-on-drafted-object.http.integration.test.ts`
- * (this package may not load the engine: the engine depends on it).
+ * (this package may not load the engine: the engine depends on it). What the
+ * registry answers is pinned in `packages/objectql/src/registry-object-with-layers.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest';
+import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { evaluateRuntimeAuthoringGate, type RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 
 type Args = Parameters<typeof evaluateRuntimeAuthoringGate>[0];
@@ -103,5 +106,82 @@ describe('the definitions the gate states to the engine judge', () => {
             batch({ objects: [{ name: 'crm_quote', fields: ['total'] }, { label: 'no name' }, null] }),
         );
         expect(calls).toEqual([{ object: 'crm_task', stated: undefined }]);
+    });
+});
+
+describe('the fields the registry will serve', () => {
+    const served = new Map([['crm_deal', { title: field('text'), region: field('text') }]]);
+    const FORMULA = field('formula', { expression: 'record.title' });
+
+    it('stand in for the drafted ones on a permission-set write, for the judge and for the names a rule reads', () => {
+        const body = setOn('crm_deal', "record.region == 'north'");
+        const redraft = batch({ objects: [deal({ title: field('text') })] });
+        const drafted = judge('permission', 'crm_reps', body, redraft);
+        expect(JSON.stringify((drafted.error as { issues?: unknown } | null)?.issues)).toContain('rls-predicate-unknown-field');
+        const { calls, error } = judge('permission', 'crm_reps', body, { ...redraft, servedFields: served });
+        expect(error).toBeNull();
+        expect(typesOf(calls[0]!.stated)).toEqual([['crm_deal', { title: 'text', region: 'text' }]]);
+    });
+
+    it('stand in for the judge on an object write, whose own names still resolve on the body as written', () => {
+        const scoped = (fields: Record<string, unknown>) =>
+            ({ ...deal(fields), defaultRowScope: { name: 'mine', operation: 'select', using: "record.region == 'north'" } });
+        const { calls, error } = judge('object', 'crm_deal', scoped({ title: field('text'), region: FORMULA }), { servedFields: served });
+        expect(error).toBeNull();
+        expect(calls.length).toBeGreaterThan(0);
+        for (const { stated } of calls) expect(typesOf(stated)).toEqual([['crm_deal', { title: 'text', region: 'text' }]]);
+
+        const absent = judge('object', 'crm_deal', scoped({ title: field('text') }), { servedFields: served });
+        expect(JSON.stringify((absent.error as { issues?: unknown } | null)?.issues)).toContain('rls-predicate-unknown-field');
+    });
+
+    /** The layers a registry is asked about, by object. */
+    function layersAsked(write: Partial<Parameters<typeof fieldsServedAfterWrite>[1]>, registry: Record<string, unknown> = {}) {
+        const asked: Record<string, unknown> = {};
+        const engine = {
+            registry: {
+                resolveObjectWithLayers: (name: string, layers: unknown) => {
+                    asked[name] = layers;
+                    return { fields: { [name]: field('text') } };
+                },
+                ...registry,
+            },
+        } as unknown as Parameters<typeof fieldsServedAfterWrite>[0];
+        const answer = fieldsServedAfterWrite(engine, { type: 'permission', name: 'crm_reps', body: {}, packageId: 'com.a', ...write });
+        return { asked, answer };
+    }
+
+    it('are asked for with each drafted layer in the slot it will register in', () => {
+        const own = deal({ region: FORMULA });
+        const pending = {
+            objects: [own],
+            objectExtensions: [{ extend: 'crm_deal', priority: 300, fields: { a: field('text') } }, { extend: 'crm_task', fields: { b: field('text') } }],
+        };
+        const { asked, answer } = layersAsked({ pending });
+        expect(asked).toEqual({
+            crm_deal: [
+                { ownership: 'own', packageId: 'com.a', definition: own },
+                { ownership: 'extend', packageId: 'com.a', definition: { fields: { a: field('text') } }, priority: 300 },
+            ],
+            crm_task: [{ ownership: 'extend', packageId: 'com.a', definition: { fields: { b: field('text') } } }],
+        });
+        expect([...answer.keys()]).toEqual(['crm_deal', 'crm_task']);
+        // Over a packaged owner the row registers as its overlay; a row of no package has no extension.
+        const packaged = { getPackagedObjectOwner: () => ({ packageId: 'com.a' }) };
+        expect(layersAsked({ pending }, packaged).asked).toMatchObject({ crm_deal: [{ ownership: 'overlay' }, { ownership: 'extend' }] });
+        expect(layersAsked({ type: 'object', name: 'crm_deal', body: own, packageId: null }).asked)
+            .toEqual({ crm_deal: [{ ownership: 'own', packageId: 'sys_metadata', definition: own }] });
+        expect(layersAsked({ pending, packageId: null }).asked).toEqual({ crm_deal: [{ ownership: 'own', packageId: 'sys_metadata', definition: own }] });
+    });
+
+    it('are left out where the registry cannot answer, so the drafted fields are judged', () => {
+        const pending = { objects: [deal({}), { fields: {} }, null] };
+        const none = (registry: Record<string, unknown>) => [...layersAsked({ pending }, registry).answer.keys()];
+        expect(none({ resolveObjectWithLayers: undefined })).toEqual([]);
+        expect(none({ resolveObjectWithLayers: () => undefined })).toEqual([]);
+        expect(none({ resolveObjectWithLayers: () => { throw new Error('fold'); } })).toEqual([]);
+        // Another package owns the object: the draft's own publish refuses it.
+        expect(none({ getPackagedObjectOwner: () => ({ packageId: 'com.other' }) })).toEqual([]);
+        expect(none({})).toEqual(['crm_deal']);
     });
 });

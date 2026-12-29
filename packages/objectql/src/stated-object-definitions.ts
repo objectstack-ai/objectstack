@@ -5,13 +5,15 @@
  * (`EngineFilterJudgementOptions.objects`), completed as registration would
  * complete them.
  *
- * A caller states a definition as authored: what an object will be once a write
- * that has not landed yet lands. The admission doors read a field map, and the
- * field map execution will read is the REGISTERED one, so what registration
- * writes into it is written here too, by the same two functions
- * `SchemaRegistry.registerObject` calls: the self-reference of a `tree` field
- * and the injected system columns. Without them `owner_id`, `created_at` or
- * `organization_id` in a row rule would read as an undeclared field.
+ * A caller states what an object will be once a write that has not landed yet
+ * lands, with the fields every extension will add to it
+ * (`SchemaRegistry.resolveObjectWithLayers` answers those). The admission doors
+ * read a field map, and the one execution will read has been through
+ * registration, so what registration writes into it is written here too, by the
+ * same two functions `SchemaRegistry.registerObject` calls: the self-reference
+ * of a `tree` field and the injected system columns. Without them `owner_id`,
+ * `created_at` or `organization_id` in a row rule would read as an undeclared
+ * field.
  */
 
 import { materializeTreeSelfReferences, type ServiceObject } from '@objectstack/spec/data';

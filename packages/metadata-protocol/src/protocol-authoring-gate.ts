@@ -75,6 +75,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { accessInForce } from './adjusted-access-definitions.js';
@@ -869,8 +870,9 @@ export async function judgeRuntimeAuthoringRules(
     // The method itself reads the LIVE registry. [#46713] The gate states to
     // it the definitions of the objects this write changes (the batch's
     // object and extension drafts, the written object:
-    // `filter-judge-over-write.ts`), so a row rule on an object that is itself
-    // a draft is judged on that draft, and every other object on its live
+    // `filter-judge-over-write.ts`), each with the fields the registry will
+    // serve it with once the write lands, so a row rule on an object that is
+    // itself a draft is judged on that, and every other object on its live
     // definition.
     //
     // ⚠️ What stays unjudged is an object in neither: one only an organization
@@ -881,6 +883,14 @@ export async function judgeRuntimeAuthoringRules(
         typeof this.engine.judgeFilter === 'function'
             ? (objectName, where, options) => this.engine.judgeFilter(objectName, where, options)
             : undefined;
+
+    // [#46713] …and those fields, a host fact of the same kind: the registry
+    // folds this write's drafted layers among the ones it holds. Asked on the
+    // two write types whose row rules are judged, and only where the write
+    // changes an object.
+    const servedFields = singular === 'object' || (singular === 'permission' && pending !== undefined)
+        ? fieldsServedAfterWrite(this.engine, { type: singular, name: evt.name, body: evt.body, packageId: evt.packageId, pending })
+        : undefined;
 
     // [#20312] The host's SDUI component manifest — a host fact of the
     // #6285 kind, read here per publish and passed in so the gate stays pure.
@@ -1057,6 +1067,8 @@ export async function judgeRuntimeAuthoringRules(
         // [ADR-0015 §10] With it the gate refuses an external object that states no organization scope.
         ...(bootTenancyPosture !== undefined ? { bootTenancyPosture } : {}),
         ...(engineJudge !== undefined ? { judgeFilter: engineJudge } : {}),
+        // [#46713] With them a row rule is judged on the fields the write will leave.
+        ...(servedFields !== undefined ? { servedFields } : {}),
         ...(restoredCredentialPaths !== undefined ? { restoredCredentialPaths } : {}),
         ...(evt.userTextLocales !== undefined ? { userTextLocales: evt.userTextLocales } : {}),
         // [#20312] The deployment's component manifest, read per publish;

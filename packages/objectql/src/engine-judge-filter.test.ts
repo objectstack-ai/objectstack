@@ -431,6 +431,12 @@ describe('[#20157] ObjectQL.judgeFilter: judge a where without executing it', ()
       expect(engine.judgeFilter('judge_unregistered', { is_open: true }, stating(NEW_OBJECT))).toEqual({ ok: true });
     });
 
+    it('an entry with no name is ignored, also by a question that names no object', () => {
+      const unnamed = { name: '', fields: { title: { type: 'text' } } };
+      expect(engine.judgeFilter('', { nope: 1 }, stating(unnamed))).toEqual({ ok: true });
+      expect(refused(engine.judgeFilter(NEW, { nope: 1 }, stating(unnamed, { fields: {} }, null, NEW_OBJECT))).code).toBe('INVALID_FIELD');
+    });
+
     it('registers nothing, leaves the stated body as it was and calls no driver', () => {
       const body = structuredClone(NEW_OBJECT);
       calls.length = 0;

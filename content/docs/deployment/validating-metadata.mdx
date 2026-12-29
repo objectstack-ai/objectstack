@@ -835,9 +835,12 @@ here four ids stopped agreeing, and one row cannot say two things. The RLS
 rule has since crossed on its own: to `permission` writes, and to
 `object` writes, where it judges an object's `defaultRowScope` and
 its membership keys' `filter`s and refuses an object write that breaks a stored
-policy, so it now has a row of its own. It asks the engine whether the rule can
-run on the object as the write will leave it: when a package is published with
-its drafts, on the object's draft. **When the next crossing lands on
+policy, so it now has a row of its own. It asks the engine's filter check
+whether it admits the rule on the object as the write will leave it: with the
+drafts of the package being published, and with the fields other enabled
+packages' published extensions add. What only the database driver refuses, on the
+first read, is not judged: a plain comparison on a field that holds a list or
+`json`, for example. **When the next crossing lands on
 a shared row, check the rule ids before the cell: if they disagree, split the
 row by the collection each id reads, and neither `✓` nor `—` has to lie.**
 

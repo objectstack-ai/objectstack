@@ -3,7 +3,8 @@
 /**
  * [#46713] A row rule on an object that is itself a draft is judged on that
  * draft: at the MCP and REST draft doors, at "Publish all", and as the first
- * read after the publish answers it.
+ * read after the publish answers it. The draft is judged as it will be served:
+ * with the fields other packages' published extensions add to the object.
  *
  * The verdict is the engine's own filter admission (`IObjectQLEngine.judgeFilter`).
  * It used to read the live registry alone, so a rule reading a formula of an
@@ -149,6 +150,31 @@ async function workspace(ns: string) {
       const read = await call('GET', `/meta/permission/${ns}_${short}?state=draft&package=${pkg}`);
       return (read.body?.item ?? read.body?.data?.item ?? read.body?.data)?._diagnostics;
     },
+    /** A second package that extends this one's object: its extension, saved live or as a draft, and its own sets. */
+    extender: async (short: string) => {
+      const from = `${pkg}${short}`;
+      const answer = await call('POST', '/packages', {
+        manifest: { id: from, name: `${ns}${short}`, version: '1.0.0', type: 'app', namespace: `${ns}${short}`, dependencies: { [pkg]: '^1.0.0' } },
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+      const put = async (extension: Record<string, unknown>, query = '') => {
+        const { status, body } = await call('PUT', `/meta/object_extension/${object}?package=${from}${query}`, { extend: object, ...extension });
+        expect(status, JSON.stringify(body)).toBe(200);
+      };
+      return {
+        pkg: from,
+        extend: (extension: Record<string, unknown>) => put(extension),
+        draftExtension: (extension: Record<string, unknown>) => put(extension, '&mode=draft&force=true'),
+        draftSet: async (name: string, using: string) => {
+          const { verdict } = await tool('save_metadata_draft', {
+            type: 'permission', name: `${ns}${short}_${name}`, item: setBody(`${ns}${short}_${name}`, using), package: from,
+          });
+          return { publishable: verdict?.publishable, rules: verdict?.refusals?.map((r: any) => r.rule) };
+        },
+      };
+    },
+    /** The types the object is served with, for the named fields; `undefined` where it has none. */
+    served: (...names: string[]) => names.map((name) => engine.registry.getObject(object)?.fields?.[name]?.type),
     /** The outcome, and the items that failed as the door answers them. */
     publishAll: async () => {
       const { status, body } = await call('POST', `/packages/${pkg}/publish-drafts`, {});
@@ -167,6 +193,9 @@ async function workspace(ns: string) {
     insert: (row: Record<string, unknown>) => engine.insert(object, row, { context: { isSystem: true } }),
   };
 }
+
+const text = (label: string) => ({ type: 'text', label });
+const formula = (label: string) => ({ type: 'formula', label, returnType: 'text', expression: 'record.title' });
 
 const IS_BIG = { is_big: { type: 'formula', label: 'Big', returnType: 'boolean', expression: 'record.amount > 100' } };
 
@@ -277,5 +306,116 @@ describe('an object saved live with a row scope or a membership key of its own',
       scoped("record.region == 'north'", { region: { type: 'formula', label: 'Region', returnType: 'text', expression: 'record.title' } }),
       '&force=true',
     );
+  }, 60_000);
+});
+
+// The registry lays the fields of every enabled package's extension over the
+// owner's, so what a drafted body declares is not always what is served.
+describe('an object that another package\'s published extension adds fields to', () => {
+  const REFUSED = { publishable: false, rules: [RULE] };
+  const ACCEPTED = { publishable: true, rules: [] };
+
+  it('a redraft of its owner is judged with that extension on it, and reads as judged once published', async () => {
+    const ws = await workspace('rrde');
+    await ws.draftObject();
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    const other = await ws.extender('q');
+    await other.extend({ fields: { region: text('Region'), code: text('Code'), computed: formula('Computed'), only: text('Only') } });
+
+    expect(await ws.draftObject({
+      region: formula('Own region'), code: { type: 'number', label: 'Own code' }, computed: text('Own computed'), local: formula('Local'),
+    })).toMatchObject(ACCEPTED);
+    // The extension's definition is the one served, whichever way they differ.
+    expect(await ws.draftSet('region', "record.region == 'north'")).toMatchObject(ACCEPTED);
+    expect(await ws.draftSet('code', "record.code.contains('5')")).toMatchObject(ACCEPTED);
+    expect(await ws.draftSet('computed', "record.computed == 'x'")).toMatchObject(REFUSED);
+    // A field only the extension adds, and one only the draft does.
+    expect(await ws.draftSet('only', "record.only == 'x'")).toMatchObject(ACCEPTED);
+    expect(await ws.draftSet('local', "record.local == 'x'")).toMatchObject(REFUSED);
+    await ws.dropSetDraft('computed');
+    await ws.dropSetDraft('local');
+
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    expect(ws.served('region', 'code', 'computed', 'only', 'local')).toEqual(['text', 'text', 'formula', 'text', 'formula']);
+    await ws.insert({ title: 'hit', region: 'north', code: '15', only: 'x' });
+    await ws.insert({ title: 'miss', region: 'south', code: '20', only: 'y' });
+    for (const set of ['region', 'code', 'only']) expect(await ws.readAs(set), set).toEqual(['hit']);
+  }, 60_000);
+
+  it('a disabled package\'s extension does not count', async () => {
+    const ws = await workspace('rrdf');
+    await ws.draftObject();
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    const other = await ws.extender('q');
+    await other.extend({ fields: { region: text('Region') } });
+    await ws.draftObject({ region: formula('Own region') });
+    expect(await ws.draftSet('region', "record.region == 'north'")).toMatchObject(ACCEPTED);
+    expect((await call('PATCH', `/packages/${other.pkg}/disable`, {})).status).toBe(200);
+    expect(await ws.draftSet('region', "record.region == 'north'")).toMatchObject(REFUSED);
+  }, 60_000);
+
+  it('a draft of the extension takes the live one\'s place, and `priority` decides between two packages', async () => {
+    const ws = await workspace('rrdg');
+    await ws.draftObject();
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    const first = await ws.extender('a');
+    const second = await ws.extender('b');
+    await first.extend({ priority: 300, fields: { region: text('Region') } });
+    await second.extend({ fields: { gone: text('Gone') } });
+
+    await second.draftExtension({ priority: 350, fields: { region: formula('Second region'), fresh: text('Fresh') } });
+    expect(await second.draftSet('region', "record.region == 'north'")).toEqual(REFUSED);
+    expect(await second.draftSet('fresh', "record.fresh == 'x'")).toEqual(ACCEPTED);
+    expect(await second.draftSet('gone', "record.gone == 'x'")).toEqual({ publishable: false, rules: ['rls-predicate-unknown-field'] });
+
+    await second.draftExtension({ priority: 250, fields: { gone: text('Gone'), region: formula('Second region') } });
+    expect(await second.draftSet('region', "record.region == 'north'")).toEqual(ACCEPTED);
+    expect(await second.draftSet('gone', "record.gone == 'x'")).toEqual(ACCEPTED);
+  }, 60_000);
+
+  it('an object and its own package\'s extension of it, drafted together, are judged as one', async () => {
+    const ws = await workspace('rrdh');
+    await ws.draftObject();
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    const drafted = await call('PUT', `/meta/object_extension/${ws.object}?package=com.pin.rrdh&mode=draft`, {
+      extend: ws.object, fields: { code: text('Code'), region: text('Region') },
+    });
+    expect(drafted.status, JSON.stringify(drafted.body)).toBe(200);
+    await ws.draftObject({ code: { type: 'number', label: 'Own code' } });
+    expect(await ws.draftSet('code', "record.code.contains('5')")).toMatchObject(ACCEPTED);
+    expect(await ws.draftSet('region', "record.region == 'north'")).toMatchObject(ACCEPTED);
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    expect(ws.served('code', 'region')).toEqual(['text', 'text']);
+  }, 60_000);
+
+  it('a row scope saved with the object is judged on the served field too', async () => {
+    const ws = await workspace('rrdi');
+    await ws.draftObject();
+    expect(await ws.publishAll()).toEqual({ outcome: 'published', failed: '[]' });
+    await (await ws.extender('q')).extend({ fields: { region: text('Region') } });
+    const saved = await ws.putObject({
+      ...ws.objectBody({ region: formula('Own region') }),
+      defaultRowScope: { name: 'mine', operation: 'select', using: "record.region == 'north'" },
+    }, '&force=true');
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(ws.served('region')).toEqual(['text']);
+  }, 60_000);
+});
+
+describe('a rollback of an object', () => {
+  it('is accepted when its row scope reads a field the rollback brings back', async () => {
+    const ws = await workspace('rrdj');
+    const versions = [
+      { ...ws.objectBody({ region: text('Region') }), defaultRowScope: { name: 'mine', operation: 'select', using: "record.region == 'north'" } },
+      ws.objectBody(),
+    ];
+    for (const body of versions) {
+      const saved = await ws.putObject(body, '&force=true');
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    }
+    expect(ws.served('region')).toEqual([undefined]);
+    const back = await call('POST', `/meta/object/${ws.object}/rollback`, { toVersion: 1 });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(ws.served('region')).toEqual(['text']);
   }, 60_000);
 });

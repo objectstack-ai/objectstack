@@ -273,14 +273,16 @@ export interface EngineFilterJudgementOptions {
      * changes, so a row rule is judged against the field map it will run on,
      * not the one being replaced (or against none, for a new object).
      *
-     * Each is taken as authored; the engine completes it as its registration
-     * would (the system columns it injects). The judged object and every object
-     * a relation condition reaches are looked up here first and in the registry
-     * after, so an object not stated is judged exactly as without this option.
-     * Nothing is registered. An entry that carries no name is ignored. The
-     * driver verdict is not judged for a stated object the registry does not
-     * know or holds on another datasource: where it will be routed is not known
-     * yet.
+     * Each is taken as the caller states it; the engine adds only the system
+     * columns a registration injects and a `tree` field's reference to its own
+     * object. A published extension of the object is NOT laid over it here: the
+     * caller states the fields the object will be served with. The judged object
+     * and every object a relation condition reaches are looked up here first and
+     * in the registry after, so an object not stated is judged exactly as
+     * without this option. Nothing is registered. An entry that carries no name
+     * is ignored. The driver verdict is not judged for a stated object the
+     * registry does not know or holds on another datasource: where it will be
+     * routed is not known yet.
      */
     objects?: readonly ServiceObject[];
 }

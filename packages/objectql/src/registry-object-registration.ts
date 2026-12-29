@@ -81,7 +81,7 @@ import {
 } from './registry-top-level.js';
 import type {
   BundleEntry, FoldedExtensionFields, FollowDoorLayer, ObjectContributor, ObjectExtensionBody,
-  ObjectExtensionFoldOptions, ObjectFoldScalarKey, PicklistReferrer, ServedObjectLayer, TenantRuleSettings,
+  ObjectExtensionFoldOptions, ObjectFoldScalarKey, ObjectLayerInSlot, PicklistReferrer, ServedObjectLayer, TenantRuleSettings,
   UnboundActionTarget, WithheldExtensions,
 } from './registry-top-level.js';
 import {
@@ -148,6 +148,7 @@ export interface ObjectRegistrationHost {
   resolveStorageObject: SchemaRegistry['resolveStorageObject'];
   readonly restorePoint: SchemaRegistry['restorePoint'];
   readonly searchCompanion: SchemaRegistry['searchCompanion'];
+  resolveObjectWithLayers: SchemaRegistry['resolveObjectWithLayers'];
   servedFoldWithLayer: SchemaRegistry['servedFoldWithLayer'];
   readonly shadowedExtensionQueueWarned: SchemaRegistry['shadowedExtensionQueueWarned'];
   stripDeploymentTenancyFrom: SchemaRegistry['stripDeploymentTenancyFrom'];
@@ -378,10 +379,25 @@ export class ObjectRegistrationFacet {
    * `undefined`. `undefined` when no owner would serve it. Uncached: it is a
    * question about a registry the caller has not written.
    */
-  static servedFoldWithLayer(this: Pick<ObjectRegistrationHost, 'foldExtenders' | 'foldExtendersOntoDefinition' | 'objectContributors' | 'withholdDisabledExtensions'>, fqn: string, ownership: ObjectOwnership, packageId: string | undefined, layer: ObjectContributor | undefined): ServiceObject | undefined {
-    const others = (this.objectContributors.get(fqn) ?? []).filter((c) => c.ownership !== ownership
-      || (ownership === 'extend' && c.packageId !== packageId));
-    const contributors = layer === undefined ? others : [...others, layer].sort((a, b) => a.priority - b.priority);
+  static servedFoldWithLayer(this: Pick<ObjectRegistrationHost, 'resolveObjectWithLayers'>, fqn: string, ownership: ObjectOwnership, packageId: string | undefined, layer: ObjectContributor | undefined): ServiceObject | undefined {
+    return this.resolveObjectWithLayers(fqn, [{ ownership, packageId, ...(layer === undefined ? {} : { definition: layer.definition, priority: layer.priority }) }]);
+  }
+
+  /** The body of `SchemaRegistry#resolveObjectWithLayers`; the method's docblock there is its contract. */
+  static resolveObjectWithLayers(this: Pick<ObjectRegistrationHost, 'foldExtenders' | 'foldExtendersOntoDefinition' | 'objectContributors' | 'withholdDisabledExtensions'>, fqn: string, layers: readonly ObjectLayerInSlot[]): ServiceObject | undefined {
+    let contributors: ObjectContributor[] = [...(this.objectContributors.get(fqn) ?? [])];
+    for (const { ownership, packageId, definition, priority } of layers) {
+      contributors = contributors.filter((c) => c.ownership !== ownership || (ownership === 'extend' && c.packageId !== packageId));
+      if (definition === undefined) continue;
+      contributors.push({
+        packageId,
+        namespace: '',
+        ownership,
+        priority: priority ?? (ownership === 'own' ? DEFAULT_OWNER_PRIORITY : ownership === 'overlay' ? DEFAULT_OVERLAY_PRIORITY : DEFAULT_EXTENDER_PRIORITY),
+        definition: { ...definition, name: fqn } as ServiceObject,
+      });
+    }
+    contributors.sort((a, b) => a.priority - b.priority);
     const owner = contributors.find((c) => c.ownership === 'own');
     if (!owner) return undefined;
     const base = contributors.find((c) => c.ownership === 'overlay') ?? owner;
