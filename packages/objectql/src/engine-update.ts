@@ -718,8 +718,8 @@ export class UpdateFacet {
          data: hookContext.input.data as Record<string, unknown>, supplied: opCtx.data as Record<string, unknown>,
          storedRows: isByIdWrite ? async () => [priorRecord] : () => readPriorRows(),
        });
-       // [#46822] The organizations' currencies, read once for the passes before and after the hooks.
-       const { homeCurrency } = this.homeAmountServing(opCtx.context);
+       // [#46822] The organizations' currency and time zone, one settings read for the passes before and after the hooks.
+       const { homeCurrency, timezone } = this.homeAmountServing(opCtx.context);
        const storedExpressionServing: StoredExpressionServing = {
          permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
          onFault: this.formulaFaultSink(object),
@@ -730,7 +730,7 @@ export class UpdateFacet {
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
          // [#46822] Before the hooks. The passes after them read a parent again (`storedServing`): a hook may have written it.
-         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
@@ -1928,11 +1928,11 @@ export class UpdateFacet {
                let homeServing: HomeAmountServing | undefined;
                const storedServing: StoredExpressionServing = {
                  ...storedExpressionServing,
-                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
                };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    if (homeAmounts.length > 0) {
-                       homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency };
+                       homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone };
                        Object.assign(converted, await this.projectHomeAmountsOntoPatch(
                          object, homeAmounts, priorRecord, hookContext.input.data as Record<string, unknown>, opCtx.context, hookContext.input.id, homeServing,
                        ));
@@ -1991,7 +1991,7 @@ export class UpdateFacet {
                  const currencyPayload = hookContext.input.data as Record<string, unknown>;
                  const currencyImage = { ...(priorRecord ?? {}), ...currencyPayload };
                  const followCodes = touchesRecordCurrency(currencyFields, currencyPayload)
-                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }).parentRows)
+                   ? await followParentCurrencyCodes(recordCurrencyPairs(currencyFields), [currencyImage], (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }).parentRows)
                    : undefined;
                  assertRecordCurrencyCodes(
                    object, currencyFields, followCodes ? followCodes(currencyImage) : currencyImage,
@@ -2483,14 +2483,14 @@ export class UpdateFacet {
                let homeServing: HomeAmountServing | undefined;
                const storedServing: StoredExpressionServing = {
                  ...storedExpressionServing,
-                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }, (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
                };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    const homePatch = hookContext.input.data as Record<string, unknown>;
                    const touched = homeAmountsTouched(homeAmounts, homePatch);
                    if (touched.length > 0) {
                        const matched = await matchedRows();
-                       const serving = homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency };
+                       const serving = homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone };
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const followCodes = await followParentCurrencyCodes(touched, matched.map((row) => ({ ...row, ...homePatch })), serving.parentRows);
                        const projected: Array<Record<string, unknown>> = [];
@@ -2553,7 +2553,7 @@ export class UpdateFacet {
                        // [ADR-0144 D2, amended] One parent read for every matched row.
                        const images = ((await readPriorRows()) ?? []).map((row) => ({ row, image: { ...row, ...currencyPayload } }));
                        const followCodes = await followParentCurrencyCodes(
-                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency }).parentRows,
+                         recordCurrencyPairs(currencyFields), images.map((i) => i.image), (homeServing ??= { ...this.homeAmountServing(opCtx.context), homeCurrency, timezone }).parentRows,
                        );
                        for (const { row, image } of images) {
                            assertRecordCurrencyCodes(object, currencyFields, followCodes(image), 'update', currencyPayload, row?.id, updateMsgCtx, parentCodeFieldServingOf(this._registry));
