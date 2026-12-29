@@ -395,11 +395,13 @@ describe('the SQL Server rule for a fraction, with no server', () => {
   });
 
   it('leaves digits outside ASCII to the server, which reads them as no number', async () => {
-    const { keys, filter } = column('decimal', 0);
+    const { raw, keys, filter } = column('decimal', 0);
     for (const id of OTHER_DIGITS) {
       await expect(keys(id), id).resolves.toBeUndefined();
       await expect(filter(id), id).resolves.toBeUndefined();
     }
+    // [#46598] One, to learn that the key is no uuid.
+    expect(raw).toHaveBeenCalledTimes(1);
   });
 
   it('takes such a text over a key that is no number', async () => {

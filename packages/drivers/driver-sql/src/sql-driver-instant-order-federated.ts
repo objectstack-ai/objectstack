@@ -73,8 +73,9 @@
  * A declared `datetime` whose remote column keeps more than three fractional
  * digits, by one catalog read per remote table and knex client. DDL made on
  * the remote system is not observable here (as with the other catalog primes
- * of these dialects), except where the statement fails on it: see
- * `instantColumnsRetyped`. A table the catalog does not answer for keeps the
+ * of these dialects), except where the statement fails on it (see
+ * `instantColumnsRetyped`) and before a value is refused for a uuid column of
+ * SQL Server ({@link federatedColumnTypes}, `maxAge`). A table the catalog does not answer for keeps the
  * stored order, and the next read asks again.
  */
 
@@ -145,6 +146,8 @@ export interface FederatedColumnType {
 
 /** What one catalog read of a remote table says: every column's type, and those finer than the presented millisecond. */
 interface TableReading {
+  /** [#46598] When the catalog was last asked for it, in milliseconds. */
+  askedAt: number;
   readonly types: ReadonlyMap<string, FederatedColumnType>;
   readonly instants: ReadonlyMap<string, FederatedInstant>;
 }
@@ -174,13 +177,19 @@ export async function federatedInstants(
   return (await tableReading(table, dialect, options))?.instants ?? new Map();
 }
 
-/** [#43021] The type of every column of `table`, from the same catalog read; none when the catalog does not answer. */
+/**
+ * [#43021] The type of every column of `table`, from the same catalog read; none
+ * when the catalog does not answer. [#46598] A reading that is `maxAge`
+ * milliseconds old, or older, is made again first; it is replaced only when the
+ * catalog answers, so a statement that is on its way keeps the one it read.
+ */
 export async function federatedColumnTypes(
   table: Knex.QueryBuilder,
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
+  maxAge?: number,
 ): Promise<ReadonlyMap<string, FederatedColumnType>> {
-  return (await tableReading(table, dialect, options))?.types ?? new Map();
+  return (await tableReading(table, dialect, options, maxAge))?.types ?? new Map();
 }
 
 /**
@@ -197,6 +206,7 @@ async function tableReading(
   table: Knex.QueryBuilder,
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
+  maxAge = Infinity,
 ): Promise<TableReading | undefined> {
   const address = addressOf(table);
   if (address === undefined) return undefined;
@@ -204,12 +214,16 @@ async function tableReading(
   let known = readingsByClient.get(client);
   if (known === undefined) readingsByClient.set(client, (known = new Map()));
   const cached = known.get(address.key);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    if (Date.now() - cached.askedAt < maxAge) return cached;
+    // Set before the question, so a catalog that does not answer is not asked by every caller.
+    cached.askedAt = Date.now();
+  }
   try {
     const columns = dialect === 'mssql' ? mssqlColumnsRead(table) : oracleColumnsRead(client, address.table, address.schema);
     if (options?.transaction) columns.transacting(options.transaction as Knex.Transaction);
     const rows = (await columns) as unknown as RemoteColumn[];
-    if (!Array.isArray(rows) || rows.length === 0) return undefined;
+    if (!Array.isArray(rows) || rows.length === 0) return cached;
     const types = new Map<string, FederatedColumnType>();
     const instants = new Map<string, FederatedInstant>();
     for (const row of rows) {
@@ -222,13 +236,14 @@ async function tableReading(
       const instant = dialect === 'mssql' ? mssqlColumnInstant(row) : oracleColumnInstant(row);
       if (instant !== undefined) instants.set(row.column_name, instant);
     }
-    const reading = { types, instants };
+    const reading = { askedAt: Date.now(), types, instants };
     known.set(address.key, reading);
     return reading;
   } catch {
     // A catalog that cannot be read records nothing: this read keeps the
-    // stored order it always had, and the next one asks again.
-    return undefined;
+    // stored order it always had, and the next one asks again. A reading that
+    // was to be made again stays.
+    return cached;
   }
 }
 

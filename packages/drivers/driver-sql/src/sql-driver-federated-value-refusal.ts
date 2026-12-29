@@ -14,7 +14,8 @@
  *    date, a number past its column) names no column. The written values are held
  *    against the types of their columns, which the write read from the catalog
  *    before its statement ({@link heldColumnTypes}). A column is named when its
- *    value cannot be stored there whatever else the statement does.
+ *    value cannot be stored there whatever else the statement does, so what the
+ *    judges below take is what the two servers were measured to store.
  *
  * An error that no written value explains is not claimed and stays the fault it
  * was: a cast inside a view, a comparison in the statement's own WHERE, a table
@@ -97,12 +98,29 @@ function spelled(names: Iterable<string>, name: string): string | undefined {
   return all.includes(name) ? name : all.find((other) => other.toLowerCase() === name.toLowerCase());
 }
 
-const PLAIN = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/;
-const WHOLE = /^\s*[+-]?\d+\s*$/;
-const NUMBER = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i;
-const BLANK = /^\s*$/;
+/**
+ * What each server stores was measured: SQL Server 2022, Oracle Database 23ai.
+ * A value that is stored is never named, so a text that is stored under one
+ * setting of a session and refused under another (`1,5`, `2024-13-01`) is not
+ * named either; the error it raises stays the fault it was.
+ *
+ * No two runs of the same characters touch in a pattern below: a written text
+ * can be long.
+ */
 
-/** The largest magnitude above and below zero of SQL Server's integers. */
+/** An integer or a `bit` of SQL Server: only spaces are skipped, after a sign too, and a text with no digit is 0. */
+const MSSQL_WHOLE_TEXT = /^ *(?:[+-] *)?(?:\d+ *)?$/;
+/** A `decimal`: the same spaces, a digit, no exponent. */
+const MSSQL_DECIMAL_TEXT = /^ *(?:[+-] *)?(?:\d+(?:\.\d*)?|\.\d+) *$/;
+/** A `float` or a `real`: any blank before it, `d` for `e`, and it is read up to a NUL. Nothing at all is 0. */
+const MSSQL_FLOAT_TEXT = /^(?:[\s\x85\u180e]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[de][+-]?\d+)?)? *(?:\0|$)/i;
+/** What a `money` never holds: it reads currency signs, thousands separators, a backslash and any blank. */
+const NO_MONEY = /[^\d\s\x85\u180e.,+\-\\\p{Sc}]/u;
+const MSSQL_GUID_TEXT = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\})/i;
+/** The first number that is no day of a `datetime`, which stores a number as the days since 1900. */
+const PAST_DATETIME = 2_958_464;
+
+/** The smallest and the largest value of SQL Server's integers. */
 const MSSQL_WHOLE: Readonly<Record<string, readonly [smallest: number, largest: number]>> = {
   tinyint: [0, 255],
   smallint: [-(2 ** 15), 2 ** 15 - 1],
@@ -111,76 +129,117 @@ const MSSQL_WHOLE: Readonly<Record<string, readonly [smallest: number, largest: 
   bigint: [-(2 ** 63), 2 ** 63],
 };
 
+/** Whether a `bit` stores `text`: a whole number, or `true` or `false`, whose comparison skips some characters outside ASCII. */
+const isBit = (text: string): boolean => MSSQL_WHOLE_TEXT.test(text) || /^ *(?:true|false) *$/i.test(text.replace(/[^\x01-\x7e]/g, ''));
+
 function mssqlMisfit(value: unknown, { name, digits, precision, bytes }: FederatedColumnType): FederatedMisfit | undefined {
+  const text = typeof value === 'string' ? value : undefined;
   const range = MSSQL_WHOLE[name];
   if (range !== undefined) {
-    // A blank is read as 0.
-    if (typeof value === 'string' && !BLANK.test(value) && !WHOLE.test(value)) return 'whole';
-    return isNumeric(value) && (Number(value) < range[0] || Number(value) > range[1]) ? 'range' : undefined;
+    if (text !== undefined && !MSSQL_WHOLE_TEXT.test(text)) return 'whole';
+    // A fraction of a number is cut off. A bare sign is no number here, and is in every range.
+    const whole = text !== undefined ? Number(text.replace(/ /g, '')) : isNumber(value) ? Math.trunc(Number(value)) : 0;
+    return whole < range[0] || whole > range[1] ? 'range' : undefined;
   }
-  if (name === 'bit') return typeof value === 'string' && !BLANK.test(value) && !/^\s*(?:true|false|[+-]?\d+)\s*$/i.test(value) ? 'boolean' : undefined;
+  if (name === 'bit') return text !== undefined && !isBit(text) ? 'boolean' : undefined;
   if (name === 'decimal' || name === 'numeric') {
-    // It reads neither a blank nor an exponent.
-    if (typeof value === 'string' && !PLAIN.test(value)) return 'number';
+    if (text !== undefined && !MSSQL_DECIMAL_TEXT.test(text)) return 'number';
     return pastPrecision(value, precision, digits) ? 'range' : undefined;
   }
-  // `money` reads a currency sign and thousands separators.
-  if (name === 'money' || name === 'smallmoney') return typeof value === 'string' && /[^\d\s.,+\-\p{Sc}]/u.test(value) ? 'number' : undefined;
-  if (name === 'float' || name === 'real') return typeof value === 'string' && !BLANK.test(value) && !NUMBER.test(value) ? 'number' : undefined;
-  if (name === 'uniqueidentifier') {
-    return typeof value === 'string' && !/^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(value) ? 'type' : undefined;
+  if (name === 'money' || name === 'smallmoney') return text !== undefined && NO_MONEY.test(text) ? 'number' : undefined;
+  if (name === 'float' || name === 'real') return text !== undefined && !MSSQL_FLOAT_TEXT.test(text) ? 'number' : undefined;
+  if (name === 'uniqueidentifier') return isNumber(value) || typeof value === 'boolean' || (text !== undefined && !MSSQL_GUID_TEXT.test(text)) ? 'type' : undefined;
+  if (/^(?:date|time|(?:small)?datetime|datetime2|datetimeoffset)$/.test(name)) {
+    const old = name.endsWith('datetime');
+    // A blank is the first day of 1900, and an old type stores a number, or a yes/no, as a day.
+    const no = text === undefined
+      ? (isNumber(value) && (!old || Math.abs(Number(value)) >= PAST_DATETIME)) || (typeof value === 'boolean' && !old)
+      // Only an old type reads the day before the month, where its session does, and not with a `T`.
+      : !BLANK.test(text) && (isNoDate(text, old && !/\dT\d/i.test(text)) || isNoDay(COMPACT_DATE.exec(text), false));
+    return no ? (name === 'time' ? 'time' : 'date') : undefined;
   }
-  if (name === 'time') return typeof value === 'string' && !BLANK.test(value) && !/\d/.test(value) ? 'time' : undefined;
-  if (/^(?:date|datetime2?|smalldatetime|datetimeoffset)$/.test(name)) return isNoDate(value) ? 'date' : undefined;
-  if (bytes === undefined || typeof value !== 'string') return undefined;
+  if (bytes === undefined || text === undefined) return undefined;
   // Spaces at the end that do not fit are dropped, not refused. A `varchar` can need more than one byte a character.
-  const length = value.trimEnd().length;
+  const length = text.trimEnd().length;
   if (name === 'nvarchar' || name === 'nchar') return length * 2 > bytes ? 'length' : undefined;
   return (name === 'varchar' || name === 'char') && length > bytes ? 'length' : undefined;
 }
 
+/** A text a `NUMBER` of Oracle reads, with the point its session may write as a comma. */
+const ORACLE_NUMBER_TEXT = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*$/i;
+/** What a `BINARY_DOUBLE` and a `BINARY_FLOAT` read besides: a sign behind the digits, and the values that are no number. */
+const ORACLE_BINARY_TEXT = /^\s*(?:(?:\d+(?:\.\d*)?|\.\d+)[+-]|[+-]?(?:nan|inf|infinity)\s*)$/i;
+
 function oracleMisfit(value: unknown, { name, digits, precision, bytes }: FederatedColumnType): FederatedMisfit | undefined {
+  // An empty text is no value on Oracle.
+  if (value === '') return undefined;
+  const text = typeof value === 'string' ? value : undefined;
+  const number = text?.replace(',', '.');
+  const reads = number === undefined || ORACLE_NUMBER_TEXT.test(number);
   if (name === 'NUMBER' || name === 'FLOAT') {
-    if (isNoOracleNumber(value)) return 'number';
+    if (!reads) return 'number';
     // Without a precision a number holds up to 1e126; a `FLOAT` states its precision in bits.
-    return pastPrecision(value, name === 'FLOAT' ? undefined : precision, digits, 126) ? 'range' : undefined;
+    return pastPrecision(number ?? value, name === 'FLOAT' ? undefined : precision, digits, 126) ? 'range' : undefined;
   }
-  if (name === 'BINARY_DOUBLE' || name === 'BINARY_FLOAT') return isNoOracleNumber(value) && !/^\s*[+-]?(?:nan|inf|infinity)\s*$/i.test(String(value)) ? 'number' : undefined;
-  if (name === 'DATE' || name.startsWith('TIMESTAMP')) return isNoDate(value) ? 'date' : undefined;
-  return /^N?(?:VAR)?CHAR2?$/.test(name) && typeof value === 'string' && bytes !== undefined && Buffer.byteLength(value) > Math.max(bytes, 4000) ? 'length' : undefined;
+  if (name === 'BINARY_DOUBLE' || name === 'BINARY_FLOAT') return reads || ORACLE_BINARY_TEXT.test(number!) ? undefined : 'number';
+  if (name === 'DATE' || name.startsWith('TIMESTAMP')) {
+    return isNumber(value) || typeof value === 'boolean' || (text !== undefined && isNoDate(text, true)) ? 'date' : undefined;
+  }
+  return /^N?(?:VAR)?CHAR2?$/.test(name) && text !== undefined && bytes !== undefined && Buffer.byteLength(text) > Math.max(bytes, 4000) ? 'length' : undefined;
 }
 
-const isNoOracleNumber = (value: unknown): boolean => typeof value === 'string' && !NUMBER.test(value);
+const isNumber = (value: unknown): value is number | bigint => typeof value === 'number' || typeof value === 'bigint';
 
-const isNumeric = (value: unknown): boolean =>
-  typeof value === 'number' || typeof value === 'bigint' || (typeof value === 'string' && NUMBER.test(value));
-
-/** Whether a number of `precision` digits, `scale` of them after the point, cannot hold `value` once it is rounded to them. */
+/**
+ * Whether a number of `precision` digits, `scale` of them after the point, cannot
+ * hold `value`, a number or a text that spells one, once it is rounded to them.
+ * Without a `precision` it holds what is below ten to the power of `unlimited`.
+ */
 function pastPrecision(value: unknown, precision: number | undefined, scale: number, unlimited?: number): boolean {
-  if (!isNumeric(value)) return false;
   const places = Number.isFinite(scale) ? scale : 0;
   const whole = precision === undefined ? unlimited : precision - places;
   if (whole === undefined) return false;
+  if (typeof value === 'string') return textReaches(value, whole, places);
+  if (!isNumber(value)) return false;
   const size = Math.abs(Number(value));
   return (size < 1e21 && places >= 0 && places <= 100 ? Number(size.toFixed(places)) : size) >= 10 ** whole;
 }
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d|$)/;
+/** Whether the number `text` spells reaches ten to the power of `whole` once it is rounded to `places` digits after the point. A double would round it first. */
+function textReaches(text: string, whole: number, places: number): boolean {
+  const [mantissa, exponent = '0'] = text.toLowerCase().split('e') as [string, string?];
+  const [integer, fraction = ''] = mantissa.replace(/[^\d.]/g, '').split('.') as [string, string?];
+  const digits = integer + fraction;
+  const first = digits.search(/[1-9]/);
+  if (first === -1) return false;
+  const point = integer.length + Number(exponent);
+  if (point - first !== whole) return point - first > whole;
+  return /^9+$/.test(digits.slice(first, point + places)) && digits.charAt(point + places) >= '5';
+}
+
+const BLANK = /^\s*$/;
+/** A date that begins with its year; what follows is a month and a day, in one order or the other, and perhaps a time. */
+const YEAR_FIRST = /^\s*(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?:[T ](\d{2}):(\d{2}))?(?!\d)/i;
+/** The same without separators, which SQL Server reads in this one order. */
+const COMPACT_DATE = /^\s*(\d{4})()(\d{2})(\d{2})(?!\d)/;
 
 /**
- * Whether `value` is no date in any reading: a number, a boolean, an ISO date
- * whose day does not exist, a text `Date` cannot read either. A text that spells
- * a real date is not one, though the server refused it (Oracle reads only the
- * spelling its session is set to): that refusal is not the caller's mistake.
+ * Whether no session reads `text` as a date: it has no digit, or begins with a
+ * year and names a day or a time that does not exist. `either` says that a
+ * session may read the day before the month. Any other text may be a date in
+ * some session (`13/01/2024`, `5 II 2024`).
  */
-function isNoDate(value: unknown): boolean {
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return true;
-  if (typeof value !== 'string') return false;
-  const text = value.trim();
-  const iso = ISO_DATE.exec(text);
-  if (iso === null) return Number.isNaN(Date.parse(text));
-  const [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+const isNoDate = (text: string, either: boolean): boolean => !/\p{N}/u.test(text) || isNoDay(YEAR_FIRST.exec(text), either);
+
+function isNoDay(parts: RegExpExecArray | null, either: boolean): boolean {
+  if (parts === null) return false;
+  const [year, second, third] = [Number(parts[1]), Number(parts[3]), Number(parts[4])];
+  if (Number(parts[5] ?? 0) > 23 || Number(parts[6] ?? 0) > 59) return true;
+  return !isDay(year, second, third) && !(either && isDay(year, third, second));
+}
+
+function isDay(year: number, month: number, day: number): boolean {
   const date = new Date(Date.UTC(2000, 0, 1));
   date.setUTCFullYear(year, month - 1, day);
-  return year === 0 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day || Number.isNaN(Date.parse(text));
+  return year !== 0 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }

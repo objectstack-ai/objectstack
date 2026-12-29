@@ -29,12 +29,100 @@ const BYPASS = { bypassTenantAudit: true } as never;
 const UUIDS = 'os46598_uuids';
 const TEXTS = 'os46598_texts';
 const TRIGGERED = 'os46598_triggered';
+const RETYPED = 'os46598_retyped';
+const CORNERS = 'os46598_corners';
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const SECRET = 'zq-secret';
 const refusedFilter = { code: 'INVALID_FILTER', status: 400 };
 const refusedField = (field: string, code: string) => ({ code: 'VALIDATION_FAILED', status: 400, fields: [expect.objectContaining({ field, code })] });
 /** Every field declared as text, so the database alone judges a value. */
 const FIELDS = Object.fromEntries(['id', 'title', 'n', 'amount', 'at', 'must', 'sku'].map((name) => [name, { type: 'text' }]));
+
+/** A text that spells the sentence PostgreSQL refuses a uuid with. */
+const SPELLS_UUID = ['invalid input syntax for type uuid: "z"', 'x - invalid input syntax for type uuid: "z"'];
+
+/**
+ * What each server does with a value its caller could send, by the type of the
+ * column. The live cell asks the server; the block with no server holds the
+ * judges to it: a value that is `stored` is never named.
+ */
+interface Corners {
+  readonly type: string;
+  /** The type as the catalog answers it. */
+  readonly catalog: { type: string; digits?: number; precision?: number; bytes?: number };
+  readonly stored: readonly unknown[];
+  readonly refused: readonly unknown[];
+  /** Refused in the session the driver opens, and stored in one where `session` was set. */
+  readonly bySession?: readonly string[];
+}
+
+const WHOLE_STORED = ['', ' ', '+', '-', ' - ', '- ', ' 5 ', '+ 5', '00', '-0', 5.9];
+const WHOLE_REFUSED = ['\t5', '5\n', '\u00a05', '1.5', '1.0', '.', '1e0', '$5', '1,000', '5-', '--5', 'true', 'yes', '5\0'];
+const MSSQL_CORNERS: readonly Corners[] = [
+  { type: 'tinyint', catalog: { type: 'tinyint', precision: 3 }, stored: [...WHOLE_STORED, '- 0', 255.5, -0.5], refused: [...WHOLE_REFUSED, 256, -1, '- 5'] },
+  { type: 'smallint', catalog: { type: 'smallint', precision: 5 }, stored: [...WHOLE_STORED, 32767.5], refused: [...WHOLE_REFUSED, 32768] },
+  { type: 'int', catalog: { type: 'int', precision: 10 }, stored: [...WHOLE_STORED, '- 5', 2147483647.5], refused: [...WHOLE_REFUSED, 2147483648, '- 99999999999'] },
+  { type: 'bigint', catalog: { type: 'bigint', precision: 19 }, stored: [...WHOLE_STORED, '- 5', '9223372036854775807'], refused: [...WHOLE_REFUSED, '99999999999999999999'] },
+  {
+    type: 'bit', catalog: { type: 'bit', precision: 1 }, stored: [...WHOLE_STORED, '- 5', '2', '99999999999999999999', ' TRUE ', 'false', 'tr\u200due', '\0true', 1.5],
+    refused: ['yes', 'no', 'on', 'T', '\u662f', 'true x', 'true.', '\ttrue', '1.0', '1e0', '.', '\t', '1\0'],
+  },
+  {
+    type: 'decimal(5,2)', catalog: { type: 'decimal', digits: 2, precision: 5 },
+    stored: [' 5 ', '+ 5', '- .5', '5.', '- 999.994', '999.9949999999999999999999', `${'0'.repeat(50)}1`, 999.994],
+    refused: ['', ' ', '+', ' - ', '.', '1e0', '$5', '\t5', '5\n', '1000', '- 1000', '999.995', 999.995, `1${'0'.repeat(60)}`],
+  },
+  { type: 'decimal(3,2)', catalog: { type: 'decimal', digits: 2, precision: 3 }, stored: ['9.994', 9.995], refused: ['9.995', 10] },
+  {
+    type: 'money', catalog: { type: 'money', digits: 4, precision: 19 },
+    stored: ['', '\t', '+', '.', ',', '$', '$5', '-$5', '$ - 5', '\\5', '\u20ac5', '\uff045', '1,000.5', '1,', '5,,5', '5\u00a0', '5\u180e'],
+    refused: ['abc', '1e0', 'true', '5\0'],
+  },
+  ...['float', 'real'].map((type): Corners => ({
+    type, catalog: { type },
+    stored: ['', ' ', ' 5 ', '\t5', '\u00855', '\u180e5', '1d2', '+1D+02', '1.e1', '.5', '1e-400', '5\0x', '5 \0', '\0'],
+    refused: ['+', '-', '.', '+ 5', '5\n', '1e', 'e5', '1,000', '$5', 'abc', 'NaN', '+\0', '\t'],
+  })),
+  {
+    type: 'uniqueidentifier', catalog: { type: 'uniqueidentifier' },
+    stored: [A, `{${A}}`, `${A}xyz`, `{${A}}zz`, `${A}}`], refused: ['', 'abc', `{${A}`, `{${A}zz`, ` ${A}`, `(${A})`, A.replace(/-/g, ''), 5, true],
+  },
+  {
+    type: 'date', catalog: { type: 'date' },
+    stored: ['', '  ', '\t', '2024', '20240229', '240229', '200101', '13:45', '5AM', '5 PM', '2/29/2024', '29 Feb 2024', 'Feb 2024', '2024-2-9', '2024-02-29Z', '2024-02-29T10:00:00.12345678Z'],
+    refused: ['abc', 'Feb', 'T', '-', '2024-02-30', '2024/02/30', '2024-13-01', '20240230', '2024-02-29 25:00', '2024-02-30T10:00:00Z', '0000-01-01', 5, true],
+    bySession: ['13/01/2024', '31-12-24'],
+  },
+  ...['datetime', 'smalldatetime'].map((type): Corners => ({
+    type, catalog: { type },
+    stored: ['', ' ', '20240229', '13:45', '5 PM', 5, 1.5, true, false], refused: ['abc', '2024-02-30', '2024-13-45', '20241301', '2024-13-01T10:00:00', 99_999_999],
+    bySession: ['2024-13-01', '2024/13/01', '13/01/2024'],
+  })),
+  ...['datetime2', 'datetimeoffset'].map((type): Corners => ({
+    type, catalog: { type }, stored: ['', '20240229', '13:45', '5AM', '2024-02-29T10:00:00+02:00'], refused: ['abc', '2024-02-30', '2024-13-01', 5, true], bySession: ['13/01/2024'],
+  })),
+  { type: 'time', catalog: { type: 'time' }, stored: ['', '\t', '5AM', '10:00 AM', '2024-02-29'], refused: ['abc', 'AM', ':', '2024-02-30', 5, true] },
+];
+const ORACLE_CORNERS: readonly Corners[] = [
+  {
+    type: 'number(5,2)', catalog: { type: 'NUMBER', digits: 2, precision: 5 },
+    stored: ['', ' 5 ', '\t5', '5\n', '.5', '5.', '+5', '1e2', '999.994', '999.9949999999999999999999', `${'0'.repeat(80)}1`, 9.995],
+    refused: [' ', '+', '-', '.', '+ 5', '1d2', '5-', 'true', 'yes', '$5', '1,000.5', '5\0', '1000', '1e5', '999.995', 999.995], bySession: ['1,5', ',5', '1,'],
+  },
+  { type: 'number(1)', catalog: { type: 'NUMBER', digits: 0, precision: 1 }, stored: ['', '9.4', true], refused: ['true', 'yes', '9.5', '1e2'] },
+  { type: 'number(5,-2)', catalog: { type: 'NUMBER', digits: -2, precision: 5 }, stored: ['9999949', '5'], refused: ['9999950', '10000000'] },
+  { type: 'number(2,5)', catalog: { type: 'NUMBER', digits: 5, precision: 2 }, stored: ['0.00099', '0.000994', '0.0009949999999999999999999'], refused: ['0.000995', '0.001', '1'] },
+  { type: 'number', catalog: { type: 'NUMBER' }, stored: ['1e125', '9.99e125', '1e-400'], refused: ['1e126', '1e400', 'inf', 'nan', '-'] },
+  {
+    type: 'binary_double', catalog: { type: 'BINARY_DOUBLE', bytes: 8 },
+    stored: ['', '5-', '.5+', '\v5', 'nan', ' inf ', '-Infinity', '1e400'], refused: ['+', '5--', '-5-', '- 5', '1e2-', 'infinit', 'abc'], bySession: ['1,5'],
+  },
+  ...['date', 'timestamp'].map((type): Corners => ({
+    type, catalog: { type: type === 'date' ? 'DATE' : 'TIMESTAMP(6)' },
+    stored: ['', '29-FEB-24', '29FEB24', '29-FEB-2024'], refused: [' ', 'abc', '-', '2024-02-30', '2024-13-45', '2024-02-29 25:00:00', '0000-01-01', 5, true],
+    bySession: ['2024-13-01'],
+  })),
+];
 
 const caught = (call: () => Promise<unknown>): Promise<any> =>
   call().then((answer) => { throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`); }, (error) => error);
@@ -57,7 +145,7 @@ function declareServer(label: string, server: Server): void {
     const run = (sql: string) => driver.getKnex().raw(sql);
     const drop = async () => {
       if (dialect === 'mssql') await run('drop trigger if exists os46598_trigger');
-      for (const table of [UUIDS, TEXTS, TRIGGERED, 'os46598_audit']) await driver.getKnex().schema.dropTableIfExists(table);
+      for (const table of [UUIDS, TEXTS, TRIGGERED, RETYPED, CORNERS, 'os46598_audit']) await driver.getKnex().schema.dropTableIfExists(table);
     };
 
     beforeAll(async () => {
@@ -158,6 +246,61 @@ function declareServer(label: string, server: Server): void {
       const long = await caught(() => driver.create(TEXTS, { id: SECRET }, BYPASS));
       expect(long).toMatchObject(refusedField('id', 'max_length'));
       expect(await driver.count(TEXTS, {} as never, BYPASS)).toBe(1);
+    });
+
+    it.skipIf(dialect !== 'pg')('a text that spells the sentence of a uuid is judged by the column it is compared with', async () => {
+      for (const value of SPELLS_UUID) {
+        expect(await caught(() => driver.find(TEXTS, { where: { n: value } } as never, BYPASS)), value).toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+        expect(await caught(() => driver.find(UUIDS, { where: { id: value } } as never, BYPASS)), value).toMatchObject(refusedFilter);
+      }
+    });
+
+    it.skipIf(dialect !== 'mssql')('a key that was changed from a uuid to a text is found again without a new connection pool', async () => {
+      await run(`create table [${RETYPED}] ([id] uniqueidentifier, [title] nvarchar(5))`);
+      driver.registerExternalObject({ name: RETYPED, external: { remoteName: RETYPED }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
+      const read = () => driver.find(RETYPED, { where: { id: 'abc' } } as never, BYPASS);
+      expect(await caught(read)).toMatchObject(refusedFilter);
+      await run(`alter table [${RETYPED}] alter column [id] nvarchar(50)`);
+      const now = Date.now.bind(Date);
+      const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 10_000);
+      try {
+        expect(await read()).toEqual([]);
+        await driver.create(RETYPED, { id: 'abc', title: 'a' }, BYPASS);
+        expect(await read()).toHaveLength(1);
+        expect(await driver.update(RETYPED, 'abc', { title: 'b' }, BYPASS)).toMatchObject({ title: 'b' });
+        expect(await driver.delete(RETYPED, 'abc', BYPASS)).toBe(true);
+      } finally {
+        later.mockRestore();
+      }
+    });
+
+    // What the judges below are held to. The value is sent as knex binds it.
+    it.skipIf(dialect !== 'mssql' && dialect !== 'oracle')('stores and refuses the corner spellings as the judges take them', async () => {
+      const corners = dialect === 'mssql' ? MSSQL_CORNERS : ORACLE_CORNERS;
+      const names = corners.map((_corner, at) => `c${at}`);
+      await run(`create table ${quoted(CORNERS)} (${corners.map(({ type }, at) => `${quoted(names[at]!)} ${type}`).join(', ')})`);
+      const wrong: string[] = [];
+      for (const [at, { type, stored, refused }] of corners.entries()) {
+        for (const [value, expected] of [...stored.map((v) => [v, 'stored'] as const), ...refused.map((v) => [v, 'refused'] as const)]) {
+          const said = await driver.getKnex()(CORNERS).insert({ [names[at]!]: value }).then(() => 'stored', () => 'refused');
+          if (said !== expected) wrong.push(`${type} ${JSON.stringify(value)}: ${said}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+      // The same connection for the setting and the insert, and given up after them.
+      const session = new SqlDriver({ ...server.config(), pool: { min: 1, max: 1 }, schemaMode: 'external' } as never);
+      try {
+        if (dialect === 'oracle') await session.getKnex().raw(`alter session set nls_numeric_characters = ',.' nls_date_format = 'YYYY-DD-MM' nls_timestamp_format = 'YYYY-DD-MM'`);
+        for (const [at, { type, bySession = [] }] of corners.entries()) {
+          for (const value of bySession) {
+            await expect(driver.getKnex()(CORNERS).insert({ [names[at]!]: value }), `${type} ${value}`).rejects.toThrow();
+            const insert = `insert into ${quoted(CORNERS)} (${quoted(names[at]!)}) values (?)`;
+            await session.getKnex().raw(dialect === 'mssql' ? `set dateformat dmy; ${insert}` : insert, [value]);
+          }
+        }
+      } finally {
+        await session.disconnect();
+      }
     });
 
     // The other two servers' triggers are in `sql-driver-42834-value-refusal.test.ts`.
@@ -270,6 +413,75 @@ describe('[#46598] a uuid key of SQL Server, with no server', () => {
     }
   });
 
+  it('asks the catalog again before it refuses by a reading ten seconds old, and refuses only if the column still is a uuid', async () => {
+    const columns = { id: { type: 'uniqueidentifier' }, ref: { type: 'uniqueidentifier' }, n: { type: 'int' } };
+    const { host, raw, filter } = over('mssql', columns);
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    const doors: Array<[string, () => Promise<unknown>]> = [
+      ['filter', () => filter('id', 'abc')],
+      ['filter $in under $or', async () => {
+        const where = { $or: [{ n: 1 }, { id: { $in: [A, 'abc'] } }] };
+        await primeKeyColumnTypes(host, 'ext', where);
+        assertExactKeyText(host, 'ext', 'id', 'id', '$in', [A, 'abc'], where);
+      }],
+      ['id', () => assertExactKeys(host, 'ext', ['abc'])],
+      ['stored id', () => assertExactRowKeys(host, 'ext', [{ id: 'abc' }])],
+    ];
+    try {
+      for (const [index, [door, call]] of doors.entries()) {
+        columns.id.type = 'uniqueidentifier';
+        at += 10_000;
+        // However often a bad value is sent, it costs one read in that time.
+        for (let i = 0; i < 20; i += 1) await expect(call(), door).rejects.toMatchObject({ status: 400 });
+        expect(raw, door).toHaveBeenCalledTimes(3 * index + 1);
+        columns.id.type = 'nvarchar';
+        at += 9_999;
+        await expect(call(), door).rejects.toMatchObject({ status: 400 });
+        expect(raw, door).toHaveBeenCalledTimes(3 * index + 1);
+        at += 1;
+        await expect(call(), door).resolves.toBeUndefined();
+        await expect(call(), door).resolves.toBeUndefined();
+        expect(raw, door).toHaveBeenCalledTimes(3 * index + 2);
+        // Back to a uuid for the next door, which the held reading does not know: `ref` makes it ask.
+        columns.id.type = 'uniqueidentifier';
+        at += 10_000;
+        await expect(filter('ref', 'abc')).rejects.toMatchObject({ status: 400 });
+        expect(raw, door).toHaveBeenCalledTimes(3 * index + 3);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('asks nothing again for a value it does not refuse, and keeps its reading when the catalog does not answer', async () => {
+    const { host, raw, filter } = over('mssql', { id: { type: 'uniqueidentifier' }, n: { type: 'int' } });
+    let at = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    try {
+      await expect(filter('n', '5')).resolves.toBeUndefined();
+      at += 60_000;
+      await expect(filter('n', '5')).resolves.toBeUndefined();
+      await expect(filter('id', A)).resolves.toBeUndefined();
+      await expect(assertExactRowKeys(host, 'ext', [{ id: A }])).resolves.toBeUndefined();
+      expect(raw).toHaveBeenCalledTimes(1);
+      for (const answer of [async () => { throw new Error('catalog unreachable'); }, async () => []]) {
+        raw.mockImplementation(answer);
+        raw.mockClear();
+        at += 10_000;
+        for (let i = 0; i < 3; i += 1) await expect(filter('id', 'abc')).rejects.toMatchObject(refusedFilter);
+        expect(raw).toHaveBeenCalledTimes(1);
+      }
+      // A door that cannot tell a field's column asks for any such value.
+      raw.mockClear();
+      at += 10_000;
+      await primeKeyColumnTypes({ getBuilder: host.getBuilder }, 'ext', { n: 'abc' });
+      expect(raw).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('refuses nothing when the catalog does not answer', async () => {
     const { host, raw, filter } = over('mssql', {});
     await expect(filter('id', 'abc')).resolves.toBeUndefined();
@@ -287,6 +499,11 @@ describe('[#46598] a uuid PostgreSQL could not read, with no server', () => {
     expect(refused.message + JSON.stringify(refused)).not.toContain(SECRET);
     // A cast inside a view.
     expect(predicateValueRefusal(pg(`invalid input syntax for type uuid: "${SECRET}"`))).toBeUndefined();
+    // A text can spell anything, that sentence too.
+    for (const text of SPELLS_UUID) {
+      expect(predicateValueRefusal(pg(`invalid input syntax for type integer: "${text}"`, `unnamed portal parameter $1 = '${text}'`)), text).toBeUndefined();
+      expect(predicateValueRefusal(pg(`invalid input syntax for type uuid: "${text}"`, `unnamed portal parameter $1 = '${text}'`)), text).toMatchObject(refusedFilter);
+    }
     // A number column is the engine's to judge (`sql-driver-42834-value-refusal.test.ts`).
     expect(predicateValueRefusal(pg(`invalid input syntax for type integer: "${SECRET}"`, "unnamed portal parameter $1 = 'x'"))).toBeUndefined();
   });
@@ -402,6 +619,28 @@ describe('[#46598] a value Oracle refused, with no server', () => {
     expect(await refusal({ n: 'x' }, oracle(2291, 'integrity constraint (OWNER.FK) violated - parent key not found'))).toBeUndefined();
     expect(await over('oracledb', {}).refusal({ n: 'x' }, number)).toBeUndefined();
   });
+});
+
+describe('[#46598] the corner spellings each server was measured to store, with no server', () => {
+  for (const [client, corners, error] of [
+    ['mssql', MSSQL_CORNERS, mssql(245, `Conversion failed when converting the nvarchar value '${SECRET}' to data type int.`)],
+    ['oracledb', ORACLE_CORNERS, oracle(1722, 'invalid number')],
+  ] as const) {
+    const spell = (value: unknown) => `${typeof value} ${JSON.stringify(value)}`;
+
+    it.each(corners)(`${client}: over $type, names what is refused and never what is stored`, async ({ catalog, stored, refused, bySession = [] }) => {
+      const { refusal } = over(client, { v: catalog, other: client === 'mssql' ? { type: 'int' } : { type: 'NUMBER' } });
+      for (const value of [...stored, ...bySession]) {
+        // Another value of the statement is the one at fault.
+        const named = (await refusal({ v: value, other: SECRET }, error)).fields.map((entry: { field: string }) => entry.field);
+        expect(named, spell(value)).toEqual(['other']);
+        expect(await refusal({ v: value }, error), spell(value)).toBeUndefined();
+      }
+      for (const value of refused) {
+        expect(await refusal({ v: value }, error), spell(value)).toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: [expect.objectContaining({ field: 'v' })] });
+      }
+    });
+  }
 });
 
 describe('[#46598] a constraint the two servers name, at the HTTP mapping, with no server', () => {

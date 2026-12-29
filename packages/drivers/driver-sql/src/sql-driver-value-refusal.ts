@@ -175,6 +175,15 @@ function refusedParameter(error: DialectError): number | undefined {
 }
 
 /**
+ * The type PostgreSQL says it could not read a text as, from its own sentence.
+ * The first one is its own: the statement in front of it holds `$n` for each
+ * value, and the text it quotes behind it is the caller's and can spell anything.
+ */
+function unreadType(message: string): string | undefined {
+  return /(?:^| - )invalid input syntax for type ([a-z][a-z ]*): "/.exec(message)?.[1];
+}
+
+/**
  * The `INVALID_FILTER` / 400 for a statement refused over a value it compares
  * against, or `undefined` when the database's error does not say that.
  *
@@ -196,7 +205,7 @@ export function predicateValueRefusal(error: unknown): Error | undefined {
       error,
     );
   }
-  if (e.code === '22P02' && refusedParameter(e) !== undefined && /invalid input syntax for type uuid: "/.test(e.message)) {
+  if (e.code === '22P02' && refusedParameter(e) !== undefined && unreadType(e.message) === 'uuid') {
     return unreadableComparandError(NOT_A_UUID, error);
   }
   const unreadable =
