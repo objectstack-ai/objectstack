@@ -648,7 +648,10 @@ A set marked `isDefault: true` does nothing until an administrator accepts it un
 the fields as columns.
 
 The package's export carries the fields to another environment, with the permission sets and
-views that name them and the translations of the two objects.
+views that name them and the translations of the two objects. An install writes those translations
+under the names Studio gives a rename (`sys_user_fields_zh_cn`), each saved whole over the item held under
+that name; the answer lists each text this takes away in `replacedTexts`. A text held in an item with a later
+name, such as `zh_cn`, [still wins](/docs/ui/translations) over the file's.
 
 ### Fields on Users and Organizations
 

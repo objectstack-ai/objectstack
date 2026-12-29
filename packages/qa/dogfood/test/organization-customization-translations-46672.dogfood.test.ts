@@ -186,16 +186,31 @@ describe('dogfood: Users and Organizations renamed in one language', () => {
     const refused = await call(target, targetAdmin, 'POST', INSTALL, { manifest: stray });
     expect(refused.status, JSON.stringify(refused.body)).toBe(422);
     expect(JSON.stringify(refused.body)).toContain('objects.q46672_note');
+    // Nor does one that declares an override, which only a pair may.
+    const declaring = structuredClone(manifest);
+    declaring.translations[0]['zh-CN'].overrides = { package: 'com.example.translated-target' };
+    const undeclared = await call(target, targetAdmin, 'POST', INSTALL, { manifest: declaring });
+    expect(undeclared.status, JSON.stringify(undeclared.body)).toBe(422);
+    expect(JSON.stringify(undeclared.body)).toContain('overrides');
     expect(await nameOfUser(target, targetAdmin, 'zh-CN')).toBe(shipped.zh);
 
     const ensured = await call(target, targetAdmin, 'POST', '/packages/ensure-organization-customization', {});
     expect([200, 201]).toContain(ensured.status);
-    expect((await save(target, targetAdmin, userName('本地'))).status).toBe(200);
+    // A name the file words another way, and one it does not carry.
+    const local = words(RENAME, { sys_user: { fields: { name: { label: '本地' }, email: { label: '邮件' } } } });
+    expect((await save(target, targetAdmin, local)).status).toBe(200);
     expect(await nameOfUser(target, targetAdmin, 'zh-CN')).toBe('本地');
 
     const installed = await call(target, targetAdmin, 'POST', INSTALL, { manifest });
     expect(installed.status, JSON.stringify(installed.body)).toBe(200);
     expect(await nameOfUser(target, targetAdmin, 'zh-CN')).toBe('姓名');
+    expect(installed.body.data.replacedTexts).toEqual([{
+      type: 'translation', name: RENAME, locale: 'zh-CN', removed: [{ key: 'sys_user.fields.email.label', held: '邮件' }],
+    }]);
+    // The same file again takes nothing away.
+    const again = await call(target, targetAdmin, 'POST', INSTALL, { manifest });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.data).not.toHaveProperty('replacedTexts');
     expect(await nameOfUser(target, targetAdmin, 'en')).toBe(shipped.en);
     expect((await served(target, targetAdmin, 'sys_organization', 'zh-CN')).label).toBe('公司');
 
