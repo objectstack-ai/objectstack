@@ -1290,6 +1290,13 @@ refused with `400 INVALID_FIELD` naming the key and the members the query does s
 is executed. `POST /analytics/sql` refuses the same keys. To order by a member, select it.
 </Callout>
 
+<Callout type="info">
+**Days are the organization's days.** `timezone` is optional. Without it, the query is read in the
+organization's time zone, as a dataset query is: the days of its filter, a window such as `today`,
+and the labels of a `day`, `week`, `month`, `quarter` or `year` bucket. Name an IANA zone, such as
+`"timezone": "UTC"`, to read it in another one. An anonymous request stays on UTC.
+</Callout>
+
 **Response**: the runtime dispatcher wraps the `AnalyticsResult` as `{ success: true, data: { rows, fields, sql?, totals? } }`:
 ```json
 {
@@ -1399,6 +1406,12 @@ automation calls; see the [Client SDK](/docs/api/client-sdk) page.
 Generate the SQL for a given analytics query **without executing it** (dry-run/debug).
 Accepts the same body shape as `/analytics/query`; support depends on the underlying
 driver/strategy.
+
+A date bucket in a time zone other than UTC has no single SQL statement on SQLite, MySQL or
+MongoDB, because the server groups it from the matching records. The dry run answers
+`501 NOT_IMPLEMENTED` there, also when the zone is the organization's own. The query itself is
+served. On SQLite and MySQL, send `"timezone": "UTC"` to see a statement for UTC days; MongoDB has
+none in any zone.
 
 **Response**: `{ success: true, data: { sql: string, params: unknown[] } }`
 

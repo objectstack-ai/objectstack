@@ -14,7 +14,9 @@ const OBJECT_REFERENCE_SITES =
   'flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node ' +
   '(`config.objectName`) or a standalone action (`objectName`) is bound to, and the one an action\'s ' +
   '`resultDialog` or `preflight` value opens a record of (`recordLink.object`, on a field or a table ' +
-  'column), where an object the stack extends (`objectExtensions`) also resolves. Interpolated names (`${…}`) resolve at render ' +
+  'column), where an object the stack extends (`objectExtensions`) also resolves. At the publish door only, ' +
+  'a `lookup`, `master_detail` or `summary` field an `object_extension` adds, whose target must exist in the ' +
+  'deployment: a build does not carry every package an extension reaches. Interpolated names (`${…}`) resolve at render ' +
   'time and are skipped.';
 
 /** The resolution ladder — both object-reference ids. Held to `PLATFORM_OBJECT_PREFIXES` by the rule's test. */

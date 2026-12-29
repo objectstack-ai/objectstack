@@ -467,8 +467,9 @@ export function declaredDefaultGranularity(
  * The caller negates the result for `desc`, so the null branch deliberately
  * returns its verdict BEFORE that negation can flip it — see `compareRows`.
  *
- * Numbers (and numeric strings, which is how some drivers return SUM results)
- * compare numerically so 9 sorts below 10; everything else compares as a string.
+ * Numbers, booleans and numeric strings (which is how some drivers return SUM
+ * results) compare numerically so 9 sorts below 10; everything else, a boolean
+ * beside the `(restricted)` bucket included, compares as a string.
  * Dates arrive here already bucketed to sort-stable keys ("2026-04", "2026-Q2"),
  * so lexicographic ordering is chronological for them too.
  */
@@ -478,9 +479,6 @@ function compareValues(a: unknown, b: unknown): number {
   if (aNull || bNull) return aNull && bNull ? 0 : aNull ? 1 : -1;
   if (a instanceof Date || b instanceof Date) {
     return Number(a instanceof Date ? a.getTime() : a) - Number(b instanceof Date ? b.getTime() : b);
-  }
-  if (typeof a === 'boolean' || typeof b === 'boolean') {
-    return Number(a) - Number(b);
   }
   const an = typeof a === 'number' ? a : Number(a);
   const bn = typeof b === 'number' ? b : Number(b);

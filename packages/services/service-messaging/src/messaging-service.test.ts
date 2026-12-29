@@ -242,7 +242,7 @@ describe('MessagingService', () => {
                 async insert(_o: string, row: any) { return { id: 'evt_1', ...row }; },
                 async find(object: string, query: any) {
                     if (object === 'sys_notification_preference') {
-                        return query?.where?.topic === 't' ? [prefRow] : [];
+                        return JSON.stringify(query?.where).includes('"topic":"t"') ? [prefRow] : [];
                     }
                     return [];
                 },

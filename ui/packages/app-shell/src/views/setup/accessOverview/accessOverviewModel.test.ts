@@ -23,6 +23,8 @@ import {
   detailsOf,
   isConfirmationRequired,
   isWidening,
+  sharingCopyKey,
+  isTightening,
   wideningCopyKind,
   masterOf,
   overviewRows,
@@ -172,6 +174,20 @@ describe('[#41795] widenings and the dialog\'s sentences', () => {
 
   it('no change says nothing', () => {
     expect(changeSentenceKeys('private', 'private')).toEqual([]);
+  });
+
+  it('with "own company" on either side, seeing and editing are said apart, each where it changes', () => {
+    expect(isWidening('public_read', 'company_read_write') && isTightening('public_read', 'company_read_write')).toBe(true);
+    expect(isTightening('private', 'company_read')).toBe(false);
+    expect(changeSentenceKeys('private', 'company_read')).toEqual(['owd.change.seeCompany', 'owd.change.external']);
+    expect(changeSentenceKeys('public_read', 'company_read_write')).toEqual(['owd.change.seeCompany', 'owd.change.editCompany', 'owd.change.external']);
+    expect(changeSentenceKeys('company_read_write', 'public_read')).toEqual(['owd.change.seeEveryone', 'owd.change.editOwner', 'owd.change.external']);
+    expect(changeSentenceKeys('public_read_write', 'public_read_company_write')).toEqual(['owd.change.editCompany']);
+    expect(changeSentenceKeys('company_read', 'private')).toEqual(['owd.change.toPrivate']);
+    expect(wideningCopyKind('company_read', 'company_read_write')).toBe('edit');
+    expect(wideningCopyKind('company_read_write', 'public_read')).toBe('see');
+    expect(sharingCopyKey('company_read')).toBe('value.company_read');
+    expect(sharingCopyKey('something_new')).toBe('value.private');
   });
 });
 

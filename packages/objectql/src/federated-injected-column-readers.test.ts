@@ -192,6 +192,16 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
   },
+  // [#46524] The reference check's second look, left out where the caller's read
+  // door shows the referenced row in the caller's own organization.
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated reference target keeps the second look, so its tenant column is never asked for and never judged',
+  },
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asked only after the federated target has been let through to the second look; the column it names is projected, never filtered on',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
