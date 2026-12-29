@@ -51,6 +51,7 @@ import {
 import { DEFAULT_TRAVERSAL_ROOT, type TraversalConflictKind } from './relationship-traversal';
 import { optionLabelFieldOf, optionlessLabelSentence } from './stdlib';
 import { dayOffsetFieldIssue } from './day-offset-call';
+import { firstTemporalOperandMismatch, temporalOperandHead, temporalOperandUse } from './temporal-operands';
 import type {
   CelFieldRole,
   ExprValidationCode,
@@ -753,6 +754,9 @@ const FILTER_DATE_USE =
  *    `date-arith`. A flattened condition's `record.<field>` / `previous.<field>`
  *    read takes the date-text family as its bare name does
  *    ({@link recordRootDateTextIssue}, #34662).
+ *  - `date-operand-mismatch` (**error**, #46195): a date, a moment or a length
+ *    of time beside an operand it has no overload for, where none of the above
+ *    answers ({@link temporalOperandIssue}).
  * `scope` selects `record.<field>` vs bare field binding, shaping the message.
  */
 function typeSoundnessIssue(
@@ -853,7 +857,14 @@ function typeSoundnessIssue(
       ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven, withBareNames)
       : null);
   };
-  if (!mismatch) return dateTextVerdict(celFieldTypes);
+  // [#46195] A date, moment or duration beside an operand it has no overload
+  // for. Asked last: every verdict above keeps its code and words, and one
+  // that is only a warning, or says its comparison does not fault, does not
+  // stand this error down.
+  const operandVerdict = () => temporalOperandIssue(
+    source, fieldTypes, scope, faultOutcome, shadowed, bareNamesUnproven, filterCompiled,
+  );
+  if (!mismatch) return dateTextVerdict(celFieldTypes) ?? operandVerdict();
   /**
    * [#38959] A text/boolean mismatch graded a WARNING (no declared outcome)
    * never stands a date-text ERROR in the same source down: the more severe
@@ -892,7 +903,7 @@ function typeSoundnessIssue(
       const found = dateTextVerdict(types);
       if (found && found.severity === 'error' && DATE_TEXT_FAMILY_RE.test(found.issue.code)) return found;
     }
-    return verdict;
+    return (verdict.severity === 'warning' || always ? operandVerdict() : null) ?? verdict;
   };
   const reference = mismatch.field
     ? (mismatch.root !== undefined
@@ -1189,6 +1200,57 @@ function dateArmFault(arm: DateTextArm, ref: string | null, held: 'date' | 'text
   if (arm === 'run-fails') return `this faults at runtime, and ${fails}`;
   return `this faults wherever ${ref ?? 'the field'} holds ${held === 'date' ? 'the date' : 'that text'} ` +
     `when the condition runs, and ${fails}`;
+}
+
+/**
+ * [#46195] `now() - record.start_at < now()`, `record.start_at + record.end_at
+ * > 5`: what {@link firstTemporalOperandMismatch} finds, as an error at every
+ * site, under the outcome arm the other date verdicts take there. In a flow
+ * condition the `record.<field>` / `previous.<field>` reads are asked alone
+ * first: a fault they prove keeps the row's outcome whatever binds the bare
+ * names (#30025), and one that leans on a bare name takes the bare name's.
+ */
+function temporalOperandIssue(
+  source: string,
+  fieldTypes: Readonly<Record<string, string>>,
+  scope: 'record' | 'flattened',
+  faultOutcome: ExprSchemaHint['faultOutcome'],
+  shadowed: ReadonlySet<string> | undefined,
+  bareNamesUnproven: boolean | undefined,
+  filterCompiled: boolean | undefined,
+): { issue: ExprValidationError; severity: 'error' } | null {
+  const kinds = Object.fromEntries(Object.entries(fieldTypes).map(([name, type]) => [
+    name,
+    SPEC_TYPE_TO_CEL[type] === 'timestamp' ? 'date' as const : NUMERIC_VALUE_TYPES.has(type) ? 'number' as const : 'other' as const,
+  ]));
+  let found;
+  let byRoots = false;
+  if (scope === 'record') {
+    found = firstTemporalOperandMismatch(source, kinds, scope);
+  } else {
+    const roots = RECORD_ROOT_DATE_TEXT_READ_RE.test(source) ? kinds : undefined;
+    found = roots ? firstTemporalOperandMismatch(source, {}, scope, roots) : null;
+    byRoots = found !== null;
+    const bare = shadowed ? Object.fromEntries(Object.entries(kinds).filter(([name]) => !shadowed.has(name))) : kinds;
+    found ??= firstTemporalOperandMismatch(source, bare, scope, roots);
+  }
+  if (!found) return null;
+  const reference = found.field === null ? undefined
+    : found.root !== undefined ? `${found.root}.${found.field}`
+      : scope === 'record' ? `record.${found.field}` : found.field;
+  const arm = dateArm(scope, faultOutcome, byRoots ? false : bareNamesUnproven);
+  const fault = arm ? dateArmFault(arm, reference !== undefined ? `\`${reference}\`` : null, 'date')
+    : filterCompiled ? FILTER_UNLOWERABLE_FAULT : RECORD_NO_OUTCOME_FAULT;
+  const use = !arm && filterCompiled ? FILTER_DATE_USE : temporalOperandUse(reference ?? 'd');
+  return {
+    severity: 'error',
+    issue: refusal(
+      arm ? `date-operand-mismatch-${arm}` : 'date-operand-mismatch',
+      { operands: found.operands, operator: found.operator, ...(reference !== undefined ? { reference } : {}) },
+      source,
+      `${temporalOperandHead(found)}${fault.charAt(0).toUpperCase()}${fault.slice(1)} ${use}`,
+    ),
+  };
 }
 
 /**

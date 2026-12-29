@@ -1,0 +1,277 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#46195] An operator handed a date, a moment or a length of time beside an
+ * operand it has no overload for, whatever the row holds:
+ * `now() - record.created_at < now()` (a length of time ordered against a
+ * moment), `record.start_at + record.end_at > 5` (two dates added, the sum
+ * ordered against a number).
+ *
+ * The checks in `cel-engine.ts` judge a date against a NUMBER
+ * (`firstTypeMismatch`) and arithmetic on a date field's TEXT
+ * (`firstDateTextVerdict`). Neither reads the shapes above. The Timestamp
+ * typing faults on them, but on two types of which none is a number or a text,
+ * so its verdict was dropped as another check's; the date-text typing faults on
+ * an ordering, or reads the sum as text, and answers for arithmetic only. This
+ * one is asked after both, and only about a source they pass.
+ *
+ * It refuses what NO row evaluates, and nothing else. A date field reaches the
+ * evaluator as its text from every SQL driver, and as a JS `Date` from a
+ * server-side writer or a MongoDB read, so the operator must fault with the
+ * field typed as each:
+ *  - as text (the `text` typing, where a call resolves on the text as it does
+ *    at run time): the first operator the check faults on;
+ *  - as a Timestamp: the same operator, on a moment or a length of time.
+ * An operand the check cannot type (`dyn`: a lookup, a select, a text or a
+ * formula field, a flow variable, `cond ? now() : null`) faults neither, so it
+ * is accepted. Equality is never judged: the checks of `cel-engine.ts` leave
+ * it alone too, and a row that holds a `Date` answers it.
+ */
+
+import { serialize } from '@marcbachmann/cel-js';
+import {
+  buildTypedEnv,
+  DATE_CEL_TYPES,
+  offendingField,
+  offendingRecordRead,
+  rewriteIndexedHas,
+  rewriteNullableTernary,
+  UNSOUND_OVERLOAD_RE,
+  type CelAstNode,
+  type FieldCelType,
+} from './cel-engine';
+
+/** The operator {@link firstTemporalOperandMismatch} found, and what it was handed. */
+export interface TemporalOperandMismatch {
+  readonly operator: string;
+  /** The operand types as the evaluator names them on a row that holds the date's text: `string > int`. */
+  readonly operands: string;
+  /** The date field read at the operator, else the first one in the source. */
+  readonly field: string | null;
+  /** Set where `field` is a flow condition's `record.<field>` / `previous.<field>` read. */
+  readonly root?: 'record' | 'previous';
+}
+
+/** What each field of the object holds, as far as this check tells them apart. */
+export type TemporalFieldKinds = Readonly<Record<string, 'date' | 'number' | 'other'>>;
+
+type Types = Readonly<Record<string, FieldCelType>>;
+
+interface CheckResult {
+  valid?: boolean;
+  type?: unknown;
+  error?: { message?: string; node?: { start?: unknown; end?: unknown } };
+}
+
+/** The operators whose text overloads against a Timestamp exist only for a date field's text ({@link joinedTextAgainstMoment}). */
+const TEXT_AGAINST_MOMENT_OPS: ReadonlySet<string> = new Set(['<', '<=', '>', '>=', '-']);
+
+/** The operators that take two operands. */
+const BINARY_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', 'in', '&&', '||']);
+
+/**
+ * `node` as source, each operand in its own parentheses. cel-js's `serialize`
+ * drops the ones around a right operand of the same precedence: it prints
+ * `now() - (a + b)` as `now() - a + b`, which is another expression with other
+ * operand types.
+ */
+function printNode(node: unknown): string {
+  const { op, args } = node as CelAstNode;
+  if (Array.isArray(args)) {
+    if (BINARY_OPS.has(op) && args.length === 2) return `(${printNode(args[0])}) ${op} (${printNode(args[1])})`;
+    if (op === 'call' && Array.isArray(args[1])) return `${String(args[0])}(${args[1].map(printNode).join(', ')})`;
+    if (op === 'rcall' && Array.isArray(args[2])) {
+      return `(${printNode(args[1])}).${String(args[0])}(${args[2].map(printNode).join(', ')})`;
+    }
+  }
+  return serialize(node as Parameters<typeof serialize>[0]);
+}
+
+/** One node of a parsed expression, checked on its own in `env`. */
+function checkNode(env: ReturnType<typeof buildTypedEnv>, node: unknown): CheckResult | undefined {
+  return env.parse(printNode(node)).check?.() as CheckResult | undefined;
+}
+
+const ARITHMETIC_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%']);
+
+/** Whether `root` holds arithmetic over an operand of no known type, or one the checker never reached. */
+function holdsUntypedArithmetic(root: unknown): boolean {
+  if (root === null || typeof root !== 'object') return false;
+  if (Array.isArray(root)) return root.some(holdsUntypedArithmetic);
+  const { op, args } = root as CelAstNode;
+  if (ARITHMETIC_OPS.has(op) && Array.isArray(args) && args.length === 2
+    && args.some((arg) => (arg as { checkedType?: { hasDynType?: boolean } }).checkedType?.hasDynType !== false)) return true;
+  return holdsUntypedArithmetic(args);
+}
+
+/**
+ * Whether an operand of `node` has a type the checker only guessed. Handed one
+ * operand of no known type, it takes the first overload that fits the other:
+ * it types `cutoff + duration('1h')` a Duration, and a `cutoff` that holds a
+ * moment makes it one, which orders against a date. Such an operator is
+ * accepted. In a macro body the variable's type comes from the list, so there
+ * the whole source is asked. `ast` is the checked source `node` is part of.
+ */
+function operandTypeGuessed(node: CelAstNode, ast: unknown): boolean {
+  const inMacro = (at: unknown, macro: boolean): boolean => {
+    if (at === node) return macro;
+    if (at === null || typeof at !== 'object') return false;
+    if (Array.isArray(at)) return at.some((child) => inMacro(child, macro));
+    const { op, args } = at as CelAstNode;
+    return inMacro(args, macro || op === 'rcall');
+  };
+  return holdsUntypedArithmetic(inMacro(ast, false) ? ast : node.args);
+}
+
+/**
+ * Whether `node` faults on a moment or a length of time with its date fields
+ * typed as Timestamps too: checked alone, or as the first fault of the whole
+ * `parsed` source, which is where a macro's variable has a type.
+ */
+function faultsOnMoments(timestampEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string): boolean {
+  const onMoment = (r: CheckResult | undefined): boolean => {
+    const m = r?.valid === false ? UNSOUND_OVERLOAD_RE.exec(r.error?.message ?? '') : null;
+    return m !== null && (DATE_CEL_TYPES.has(m[1]) || DATE_CEL_TYPES.has(m[3]));
+  };
+  if (onMoment(checkNode(timestampEnv, node))) return true;
+  const whole = timestampEnv.parse(parsed).check?.() as CheckResult | undefined;
+  const [at, here] = [whole?.error?.node, node as { start?: unknown; end?: unknown }];
+  return onMoment(whole) && typeof here.start === 'number' && at?.start === here.start && at?.end === here.end;
+}
+
+/**
+ * Two date fields joined by `+`, against a moment: `record.start_at +
+ * record.end_at < now()`. The `text` typing declares text against a Timestamp,
+ * since the evaluator reads a date field's text as its instant there. It does
+ * so for a field read, never for a text it computed, so a `+` faults on every
+ * row and the check passes it. Returns the operator's node.
+ */
+function joinedTextAgainstMoment(
+  ast: unknown,
+  textEnv: ReturnType<typeof buildTypedEnv>,
+  timestampEnv: ReturnType<typeof buildTypedEnv>,
+  parsed: string,
+): { node: CelAstNode; operands: string } | null {
+  const isSum = (node: unknown): boolean => (node as CelAstNode | null)?.op === '+';
+  const typeOf = (node: unknown): unknown => {
+    const r = checkNode(textEnv, node);
+    return r && r.valid !== false ? r.type : undefined;
+  };
+  let found: { node: CelAstNode; operands: string } | null = null;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== 'object') return;
+    if (Array.isArray(v)) { v.forEach(visit); return; }
+    const node = v as CelAstNode;
+    const args = node.args;
+    if (TEXT_AGAINST_MOMENT_OPS.has(node.op) && Array.isArray(args) && args.length === 2 && args.some(isSum)) {
+      const [left, right] = args.map(typeOf);
+      const moment = 'google.protobuf.Timestamp';
+      if (
+        ((isSum(args[0]) && left === 'string' && right === moment) || (isSum(args[1]) && right === 'string' && left === moment))
+        && !operandTypeGuessed(node, ast) && faultsOnMoments(timestampEnv, node, parsed)
+      ) {
+        found = { node, operands: `${String(left)} ${node.op} ${String(right)}` };
+        return;
+      }
+    }
+    visit(args);
+  };
+  visit(ast);
+  return found;
+}
+
+/**
+ * The first operator in `source` that faults on its date, moment or duration
+ * operand on every row, or `null`.
+ *
+ * `fields` are the fields the scope reads by name. A number field is typed
+ * only once the source checks clean without it, as `double` and then as `int`,
+ * for the reason `dateNumberFieldOrdering` (`validate.ts`) gives: a branch
+ * pair can unify with one and not the other. `recordRoots` (flattened scope)
+ * are the fields `record.<field>` / `previous.<field>` read, where a flow
+ * variable can shadow the bare name.
+ */
+export function firstTemporalOperandMismatch(
+  source: string,
+  fields: TemporalFieldKinds,
+  scope: 'record' | 'flattened',
+  recordRoots?: TemporalFieldKinds,
+): TemporalOperandMismatch | null {
+  const reads = (kind: 'date' | 'number'): boolean => [fields, recordRoots ?? {}].some((of) =>
+    Object.entries(of).some(([name, k]) => k === kind && source.includes(name)));
+  if (!reads('date')) return null;
+  const typed = (of: TemporalFieldKinds, number: FieldCelType): Types => Object.fromEntries(
+    Object.entries(of).map(([name, kind]): [string, FieldCelType] =>
+      [name, kind === 'date' ? 'timestamp' : kind === 'number' ? number : 'dyn']),
+  );
+  try {
+    const parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    const found = (types: Types, roots: Types | undefined, operands: string, node: { start?: unknown; end?: unknown }) => {
+      const span = parsed === source && typeof node.start === 'number' && typeof node.end === 'number'
+        ? { start: node.start, end: node.end }
+        : undefined;
+      const operator = operands.split(' ')[1];
+      const root = roots ? offendingRecordRead(source, roots, 'timestamp', true, span) : null;
+      return root
+        ? { operator, operands, field: root.field, root: root.root }
+        : { operator, operands, field: offendingField(source, types, 'timestamp', scope, span) };
+    };
+    for (const number of reads('number') ? (['dyn', 'double', 'int'] as const) : (['dyn'] as const)) {
+      const types = typed(fields, number);
+      const roots = recordRoots ? typed(recordRoots, number) : undefined;
+      const env = (temporal: 'text' | 'timestamp') => buildTypedEnv(types, scope, temporal, roots, true);
+      const program = env('text').parse(parsed);
+      const result = program.check?.() as CheckResult | undefined;
+      const m = result?.valid === false ? UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '') : null;
+      const node = result?.error?.node;
+      if (m && node) {
+        if (!operandTypeGuessed(node as CelAstNode, program.ast) && faultsOnMoments(env('timestamp'), node, parsed)) return found(types, roots, `${m[1]} ${m[2]} ${m[3]}`, node);
+      }
+      if (number === 'dyn' && source.includes('+')) {
+        const joined = joinedTextAgainstMoment(program.ast, env('text'), env('timestamp'), parsed);
+        if (joined) return found(types, roots, joined.operands, joined.node as { start?: unknown; end?: unknown });
+      }
+    }
+    return null;
+  } catch {
+    // A parse fault is the syntax check's to report (`celEngine.compile`).
+    return null;
+  }
+}
+
+/** What an operand type is, in the words of a person who writes the expression. */
+const OPERAND_WORDS: Readonly<Record<string, string>> = {
+  'google.protobuf.Timestamp': 'a moment in time',
+  'google.protobuf.Duration': 'a length of time',
+  string: 'text',
+  bool: 'a boolean',
+  int: 'a number',
+  uint: 'a number',
+  double: 'a number',
+};
+
+/**
+ * What is wrong, as the refusal's first sentence: the operand types the
+ * evaluator names, then the same in words. A date field that reaches the
+ * operator as text says so, since the author wrote a date.
+ */
+export function temporalOperandHead(found: TemporalOperandMismatch): string {
+  const [left, right] = found.operands.split(` ${found.operator} `);
+  const words = (type: string): string => OPERAND_WORDS[type] ?? `\`${type}\``;
+  const text = left === 'string' || right === 'string'
+    ? ' The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and `+` over ' +
+      'such text joins it, so two dates are never added.'
+    : '';
+  return `date operands that do not fit \`${found.operands}\` — \`${found.operator}\` is handed ${words(left)} and ` +
+    `${words(right)}, and CEL has no such operation.${text} `;
+}
+
+/**
+ * The spellings that work, over the author's own field. Each checks clean and
+ * evaluates as written, over a `date` and a `datetime` field alike.
+ */
+export function temporalOperandUse(reference: string): string {
+  return `Compare a length of time with a length of time (\`now() - ${reference} > duration('24h')\`: more than 24 ` +
+    `hours after \`${reference}\`), count whole days (\`daysBetween(${reference}, today()) > 1\`), or compare a date ` +
+    `with a date (\`${reference} < addDays(now(), -1)\`: earlier than one day ago).`;
+}
