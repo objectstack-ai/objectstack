@@ -14,7 +14,7 @@ A condition or formula that applies an operator to an optional read, such as `re
 - in a formula, which may return any value, the same guard as a ternary: `has(record.amount) && record.amount != null ? (record.amount * 2) : 0`
 - in both, a default for the optional read: `record.?amount.orValue(0) > 1`. The default is used only where the value is missing. A stored null still reaches the operator.
 
-A nested read is guarded from its first step (`has(record.a) && has(record.a.b) && record.a.b != null && (…)`), so it also works on a row without the parent. A read through an index, `record.?tags[0]`, is told the default alone, because `has()` takes no index. A condition that compiles to a query filter (a sharing rule) is told the plain read alone, and only where the condition then compiles.
+A nested read is guarded from its first step (`has(record.a) && has(record.a.b) && record.a.b != null && (…)`), so it also works on a row without the parent. A read through an index, `record.?tags[0]`, is told the default alone, because `has()` takes no index. A condition that compiles to a query filter (a sharing rule) is told the plain read alone, and only where the condition then compiles. A read through a reference (`record.?account.name`) is told a null test alone in a validation rule and in a formula, and elsewhere that the site does not resolve the reference.
 
 The null-guard finding for the same read no longer says to guard it with `!= null`, which led to a second error. It names the same two spellings. The finding for a plain read is unchanged.
 

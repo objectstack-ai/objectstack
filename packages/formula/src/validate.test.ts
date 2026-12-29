@@ -1794,7 +1794,7 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
     expect(lowers('record.a == false')).toBe(true);
   });
 
-  it('a read through a reference: the null test alone where the site resolves it, and no hint where it does not', () => {
+  it('a read through a reference: the null test alone where the site resolves it, and no spelling where it does not', () => {
     const fieldTypes = { r: 'lookup' };
     const hint: ExprSchemaHint = { scope: 'record', fieldTypes };
     for (const role of ['predicate', 'value'] as const) {
@@ -1804,7 +1804,11 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
       // CONTROL: `has(record.r)` would be a read of the reference as a value too.
       expect(validateExpression(role, 'has(record.r) && record.r.name != null', { ...hint, traversalHydration: true }).ok).toBe(false);
     }
-    expect(only('record.?r.name == 1', hint)).not.toContain('is an optional read');
+    // Nothing resolves `r` here, nor `previous.r` anywhere.
+    for (const message of [only('record.?r.name == 1', hint), only('previous.?r.name == 1', { ...hint, traversalHydration: true })]) {
+      expect(message).toMatch(/Compare `(record|previous)\.r` itself with an id\./);
+      expect(message).not.toMatch(/orValue|has\(|behind its guard/);
+    }
     expect(only('record.?r == 1', hint)).toContain('`has(record.r) && record.r != null && (…)`');
   });
 

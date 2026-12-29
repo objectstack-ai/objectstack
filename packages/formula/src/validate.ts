@@ -1882,7 +1882,7 @@ function operatorOf(node: CelAstNode): { symbol: string; operands: unknown[] } |
  * At a site that compiles to a query filter neither `has()` nor `.orValue()`
  * lowers, so the plain read is the only way out, named where the condition
  * lowers with it. A read through a reference the site does not resolve has no
- * way out at all, so it keeps the trailer, beside the finding that says so.
+ * spelling that works, so the sentence says that instead.
  */
 function optionalReadHint(
   tree: CelAstNode | null,
@@ -1917,12 +1917,20 @@ function optionalReadHint(
     const hop = /^(record|previous)\.(\w+)[.[]/.exec(printCelAst(plainReads(read)) ?? '');
     const throughReference = hop !== null && REFERENCE_VALUE_TYPES.has(schema?.fieldTypes?.[hop[2]!] ?? '');
     const served = throughReference && hop[1] === 'record' && schema?.traversalHydration === true;
-    const spelled = throughReference && !served ? null : spellingsOf(read, served);
+    const spelled = spellingsOf(read, served);
     if (!written || !spelled) return null;
     if (seen.has(written)) continue;
     seen.add(written);
     const { plain, guard, unset, optional } = spelled;
     const lead = `\`${written}\` is an optional read, and \`${symbol}\` cannot be applied to one. `;
+    if (throughReference && !served) {
+      const reference = `${hop[1]}.${hop[2]}`;
+      sentences.push(
+        `${lead}No other spelling reads it here either: \`${reference}\` is a reference, and this site does ` +
+          `not resolve it to the related record. Compare \`${reference}\` itself with an id.`,
+      );
+      break;
+    }
     const defaulted = `\`${optional}.orValue(<default>)\``;
     if (filterCompiled) {
       const rewritten = printCelAst(plainReads(tree));
