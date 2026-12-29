@@ -28,8 +28,7 @@
  * by what is written down: the delegator's half IS the delegator's own
  * composition, so every row here the delegator's own write admits is admitted
  * on its behalf. `delegated-write-follows-person-46791.test.ts` compares the
- * two over the whole table of scopes and shares. Explain still answers the
- * narrower composition for those rows (`explains`).
+ * two over the whole table of scopes and shares.
  *
  * Real stack: `ObjectQL` over better-sqlite3, the real `SecurityPlugin`, the
  * real sharing service and middleware, and contexts assembled by
@@ -376,11 +375,6 @@ interface Cell {
   shape: string;
   direct: Outcome;
   agent: Outcome;
-  /**
-   * Explain's verdict for the write on its behalf, where it is not the door's: a measured divergence, reported and
-   * not fixed here (`explain-enforce-parity.test.ts`, `EXPLAIN_KEEPS_FLOOR`).
-   */
-  explains?: boolean;
 }
 
 const CELLS: Cell[] = [
@@ -451,19 +445,19 @@ const CELLS: Cell[] = [
   // ownership or by its write depth.
   {
     delegator: BOUNDED, verb: 'delete', object: 'OBJ', rows: { direct: 'held_owned_del_direct', agent: 'held_owned_del_agent' },
-    shape: 'a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: ADMITTED, explains: false,
+    shape: 'a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: ADMITTED,
   },
   {
     delegator: BOUNDED, verb: 'update', object: 'OBJ', rows: { direct: 'held_owned_upd', agent: 'held_owned_upd' },
-    shape: 'a held row the delegator owns and did not create (its update allow admits its own update)', direct: ADMITTED, agent: ADMITTED, explains: false,
+    shape: 'a held row the delegator owns and did not create (its update allow admits its own update)', direct: ADMITTED, agent: ADMITTED,
   },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_1', agent: 'plain_1' },
-    shape: 'a row of someone else within the delegator\'s write depth', direct: ADMITTED, agent: ADMITTED, explains: false,
+    shape: 'a row of someone else within the delegator\'s write depth', direct: ADMITTED, agent: ADMITTED,
   },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_2', agent: 'plain_2' },
-    shape: 'a row the delegator owns and did not create', direct: ADMITTED, agent: ADMITTED, explains: false,
+    shape: 'a row the delegator owns and did not create', direct: ADMITTED, agent: ADMITTED,
   },
 ];
 
@@ -481,9 +475,9 @@ describe('an on-behalf-of by-id write never admits a row its delegator\'s own by
         const agent = await ask(true, c.rows.agent);
         expect(direct, 'the delegator\'s own write').toStrictEqual(c.direct);
         expect(agent, 'the write on its behalf').toStrictEqual(c.agent);
-        // Explain's record verdict is the door's, for both callers, but where the cell says otherwise.
+        // Explain's record verdict is the door's, for both callers.
         expect(explainedDirect, 'explain, the delegator\'s own write').toBe(c.direct.kind === 'admitted');
-        expect(explainedAgent, 'explain, the write on its behalf').toBe(c.explains ?? c.agent.kind === 'admitted');
+        expect(explainedAgent, 'explain, the write on its behalf').toBe(c.agent.kind === 'admitted');
       }, 60_000);
     }
 
