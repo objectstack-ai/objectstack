@@ -392,6 +392,21 @@ describe('[#46717] a `json` param refuses the text of a list or an object from a
         expect((person.executeAction.mock.calls[0] as any[])[2].params).toMatchObject({ payload });
     });
 
+    it('`OS_ALLOW_LAX_ACTION_PARAMS=1` turns it into a warning, as it does every other refusal of a param', async () => {
+        const payload = JSON.stringify(LINES);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubEnv('OS_ALLOW_LAX_ACTION_PARAMS', '1');
+        try {
+            const door = boot();
+            expect((await run(door, payload)).isError).toBe(false);
+            expect(door.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
+            expect(warn.mock.calls.flat().join(' ')).toContain('Send the list itself');
+        } finally {
+            vi.unstubAllEnvs();
+            warn.mockRestore();
+        }
+    });
+
     it('CONTROL — every other value reaches the body over MCP as it was sent', async () => {
         for (const payload of [LINES, { city: 'Lyon' }, 'hello', '12', 'true', '[draft] order', 12]) {
             const door = boot();
