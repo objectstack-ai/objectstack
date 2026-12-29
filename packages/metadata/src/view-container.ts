@@ -81,7 +81,7 @@ export function packageBodyDeclaresObject(body: unknown, object: string): boolea
  *
  * The runtime door (`expandRuntimeViewContainer` in
  * `@objectstack/metadata-protocol`) drops the flag from a stored container on
- * another package's object with or without a `list`; the two differ on `list`
+ * an object another package ships, with or without a `list`; the two differ on `list`
  * on purpose.
  */
 export function expandPackagedViewContainer(

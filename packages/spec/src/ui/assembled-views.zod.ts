@@ -53,7 +53,9 @@
  * schema it serves, so the producers cannot drift. The partition is the exact
  * inverse of the expansion the registration loop performs — deciding "is this
  * item re-derivable from its container?" requires running THE expansion, not a
- * re-implementation of it.
+ * re-implementation of it. That holds for a producer that passes its importer's
+ * expansion (the partition's `expand`): the source loaders take one flag off
+ * the spec's own, by who owns the object, which cannot be read from the items.
  */
 
 import { z } from 'zod';

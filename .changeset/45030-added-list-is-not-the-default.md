@@ -17,7 +17,7 @@ A list that an administrator shares on an object with lists of its own, without 
 
 Unchanged: a container that writes `list` names the default list wherever its object lives, and a container on an object of its own package with no `list` still makes its first `listViews` entry the default.
 
-If your app relied on its list being the default of another package's object, write that list as `list` in the app's source (a container saved in a running environment never names the default there):
+If your app relied on its list being the default of another package's object, write that list as `list` in the app's source (a container saved in a running environment never names the default of an object that another package ships):
 
 ```ts
 // before: the first of `listViews` became the default
