@@ -86,13 +86,23 @@ function serverOrder(rows: Row[], orderby: unknown): Row[] {
 /** The two members of a read's query the fake server answers. */
 type ReadParams = { $filter?: { invoice?: unknown }; $orderby?: unknown } | undefined;
 
+type ChildSchema = { name: string; fields: Record<string, unknown> };
+
 /** Mount an edit form over `table`, the server's lines in the server's own order. */
-function renderForm(table: Row[], lineSchema: { name: string; fields: Record<string, unknown> } = LINE_SCHEMA) {
+function renderForm(
+  table: Row[],
+  lineSchema: ChildSchema | Promise<ChildSchema> | Error = LINE_SCHEMA,
+  detail: Record<string, unknown> = DETAIL,
+) {
   const batch = vi.fn(async (ops: Op[]) => ({
     results: ops.map((op) => (op.action === 'delete' ? true : { id: op.id ?? 'new', ...op.data })),
   }));
   const ds = {
-    getObjectSchema: vi.fn(async (o: string) => (o === 'inv_line' ? lineSchema : INV_SCHEMA)),
+    getObjectSchema: vi.fn(async (o: string) => {
+      if (o !== 'inv_line') return INV_SCHEMA;
+      if (lineSchema instanceof Error) throw lineSchema;
+      return lineSchema;
+    }),
     findOne: vi.fn().mockResolvedValue({ id: 'inv1', ref: 'INV-1' }),
     find: vi.fn(async (o: string, params: ReadParams) =>
       o === 'inv_line'
@@ -111,7 +121,7 @@ function renderForm(table: Row[], lineSchema: { name: string; fields: Record<str
   };
   const view = render(
     <MasterDetailForm
-      schema={{ objectName: 'inv', mode: 'edit', recordId: 'inv1', fields: ['ref'], details: [DETAIL] } as never}
+      schema={{ objectName: 'inv', mode: 'edit', recordId: 'inv1', fields: ['ref'], details: [detail] } as never}
       dataSource={ds as never}
     />,
   );
@@ -286,6 +296,68 @@ describe('moving a line writes into no field but a number (objectstack#46726)', 
       { object: 'inv_line', action: 'update', id: 'l3', data: { position: 1 } },
       { object: 'inv_line', action: 'update', id: 'l2', data: { position: 2 } },
     ]);
+  });
+});
+
+/** objectstack#46750: such a grid never looked the position up, so its lines opened in id order and a dragged order was lost. */
+describe('a grid whose every column gives its `type` keeps the order of its lines (objectstack#46750)', () => {
+  /** Labels of its own, so that a column hydrated from the child's fields would show. */
+  const TYPED = {
+    ...DETAIL,
+    columns: [{ name: 'description', label: 'Description', type: 'text' }, { name: 'quantity', label: 'Qty', type: 'number' }],
+  };
+  const lines = [
+    { id: 'a', invoice: 'inv1', description: 'A', quantity: 1, position: 2, created_at: '2026-01-01T08:00:02.000Z' },
+    { id: 'b', invoice: 'inv1', description: 'B', quantity: 2, position: 0, created_at: '2026-01-01T08:00:01.000Z' },
+    { id: 'c', invoice: 'inv1', description: 'C', quantity: 3, position: 1, created_at: '2026-01-01T08:00:00.000Z' },
+  ];
+
+  it('opens them by position, reads them once, and a moved line saves the positions', async () => {
+    const { container, ds, batch } = renderForm(lines, LINE_SCHEMA, TYPED);
+    await ready(container, ds, 3);
+    expect(drawn()).toEqual(['B', 'C', 'A']);
+    expect(lineReads(ds).map((read) => read?.$orderby)).toEqual([[{ field: 'position', order: 'asc' }, { field: 'id', order: 'asc' }]]);
+    const target = screen.getByTestId('line-items-drag-1').closest('tr')!;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByTestId('line-items-drag-2'));
+      fireEvent.dragOver(target);
+      fireEvent.drop(target);
+    });
+    expect(await saveChildOps(batch)).toEqual([
+      { object: 'inv_line', action: 'update', id: 'a', data: { position: 1 } },
+      { object: 'inv_line', action: 'update', id: 'c', data: { position: 2 } },
+    ]);
+  });
+
+  it('opens them in the order they were created in when the child has no position', async () => {
+    const { container, ds } = renderForm(lines, lineSchemaWith({ created_at: { type: 'datetime', system: true } }), TYPED);
+    await ready(container, ds, 3);
+    expect(drawn()).toEqual(['C', 'B', 'A']);
+  });
+
+  it('keeps its columns as written, whatever the child\'s fields say', async () => {
+    const child = { ...LINE_SCHEMA, fields: { ...LINE_SCHEMA.fields, description: { type: 'text', label: 'From the child' } } };
+    const { container, ds } = renderForm(lines, child, TYPED);
+    await ready(container, ds, 3);
+    expect(screen.queryAllByLabelText('From the child')).toEqual([]);
+  });
+
+  it('reads the lines and offers Save only once the child\'s definition is there', async () => {
+    let answer!: (schema: ChildSchema) => void;
+    const { container, ds } = renderForm(lines, new Promise<ChildSchema>((resolve) => { answer = resolve; }), TYPED);
+    await waitFor(() => expect((container.querySelector('input[name="ref"]') as HTMLInputElement | null)?.value).toBe('INV-1'));
+    await act(async () => {});
+    expect(lineReads(ds)).toEqual([]);
+    expect(saveButton().disabled).toBe(true);
+    await act(async () => { answer(LINE_SCHEMA); });
+    await ready(container, ds, 3);
+    expect(drawn()).toEqual(['B', 'C', 'A']);
+  });
+
+  it('still opens when the child\'s definition cannot be read', async () => {
+    const { container, ds } = renderForm(lines, new Error('no definition'), TYPED);
+    await ready(container, ds, 3);
+    expect(drawn()).toEqual(['A', 'B', 'C']);
   });
 });
 

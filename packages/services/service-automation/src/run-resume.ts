@@ -36,7 +36,6 @@ import { endedWithCalledRun, wasEndedByJudge, type askResumeJudges } from './res
 import { deriveRunLinks, isRunLinkStamped, markResumed, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runGuestOrganization, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
@@ -47,7 +46,7 @@ import { carryResumedChildEnding, childEndingContextOf, decidingSignalOf, journa
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
+import { foldWriteReports, withWriteReports, type WriteReports } from './run-refused-writes.js';
 import { carryTenantCurrencyReadFault, noteTenantCurrencyReadFault } from './builtin/template.js';
 import { HeldValueCycleError, RESERVED_VARIABLE_KEY_REFUSAL, copyHeldValue, scopeContainer } from './scope-key-segments.js';
 import { mapItemCancelledVariable, type MapItemCancelledMarker } from './builtin/map-node.js';
@@ -1273,19 +1272,18 @@ export function creditChildRun(
     steps: StepLogEntry[],
     nodeId: string,
     child: FlowRunSummary | undefined,
-    childDroppedFields?: readonly DroppedFieldsEvent[],
+    childReports?: WriteReports,
 ): void {
-    if (!child && !childDroppedFields?.length) return;
+    const reported = foldWriteReports([childReports ?? {}]);
+    const reports = Object.keys(reported).length > 0;
+    if (!child && !reports) return;
     for (let i = steps.length - 1; i >= 0; i--) {
         if (steps[i].nodeId !== nodeId) continue;
-        // #33019 — the child's drop events land on the same awaiting step its
+        // #33019 — the child's drop events and refused records land on the same awaiting step its
         // totals do, through the one fold, so the terminal answer's
         // `droppedFields` (folded from the steps) credits every child run
         // `summary` does.
-        const droppedFields = childDroppedFields?.length
-            ? foldDropEvents([steps[i].droppedFields, childDroppedFields])
-            : undefined;
-        if (droppedFields) steps[i] = { ...steps[i], droppedFields };
+        if (reports) steps[i] = { ...steps[i], ...foldWriteReports([steps[i], reported]) };
         if (!child) return;
         const prior = steps[i].metrics ?? {};
         steps[i] = {
@@ -1889,7 +1887,7 @@ export async function resumeInternal(
     skipBubble: boolean,
     childSummary?: FlowRunSummary,
     childRefusal?: ChildRunRefusal,
-    childDroppedFields?: readonly DroppedFieldsEvent[],
+    childReports?: WriteReports,
 ): Promise<AutomationResult> {
     // Idempotency guard (set synchronously, before any await): reject a
     // concurrent duplicate resume of the same run so side effects can't run
@@ -2067,7 +2065,7 @@ export async function resumeInternal(
         // #4354 — up-bubble: the child that just finished did work this run
         // is accountable for. Credit it to the step that suspended awaiting
         // it, before traversal appends anything further.
-        this.creditChildRun(run.steps, run.nodeId, childSummary, childDroppedFields);
+        this.creditChildRun(run.steps, run.nodeId, childSummary, childReports);
 
         // [#18714] The refusal this run must end on instead of continuing
         // past its `subflow` / `map` node, if any. Seeded from the UP-BUBBLE
@@ -2306,8 +2304,8 @@ export async function resumeInternal(
                 );
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
-                // #33019 — and its drop events, onto the same step.
-                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childTotals) : childRes.summary, childRes.droppedFields);
+                // #33019 — and its drop events and refused records, onto the same step.
+                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childTotals) : childRes.summary, childRes);
             } else if (isEngineBuilt(signal) && childRunFailureOf(signal, run.nodeId)) {
                 // The called run failed after its pause, and its failure is handed
                 // to this step below (./child-run-failure.ts).
@@ -2858,9 +2856,9 @@ export async function resumeInternal(
             // #33019 — with this run's drop events, the ones its own answer
             // below carries, so the parent credits them where it credits
             // `summary`.
-            const droppedFields = dropEventsOf(steps);
+            const reports = withWriteReports(steps);
             if (!skipBubble) {
-                await this.bubbleToParent(run, output, summary, undefined, droppedFields, context);
+                await this.bubbleToParent(run, output, summary, undefined, reports, context);
             }
 
             // Surface the flow's friendly completion message so a screen-flow
@@ -2880,7 +2878,7 @@ export async function resumeInternal(
                 summary,
                 // #32861 — like `summary`, over the WHOLE run: a drop before
                 // the pause reaches the answer the run finally gives.
-                ...(droppedFields ? { droppedFields } : {}),
+                ...reports,
             }, context);
         } catch (err: unknown) {
             // [#15788] A resumed run reached a refusing `end` — the SECOND
@@ -2937,7 +2935,7 @@ export async function resumeInternal(
                         (refused.output ?? {}) as Record<string, unknown>,
                         refused.summary,
                         { message: err.message },
-                        undefined,
+                        refused,
                         context,
                     );
                 }
