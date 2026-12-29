@@ -1,8 +1,8 @@
 ---
-'@object-ui/app-shell': minor
-'@object-ui/core': minor
+'@object-ui/app-shell': patch
+'@object-ui/core': patch
 '@object-ui/i18n': patch
-'@objectstack/plugin-sharing': minor
+'@objectstack/plugin-sharing': patch
 ---
 
 feat(console): a sharing rule by position can be limited to the record's company in Setup
