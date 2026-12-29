@@ -1815,6 +1815,20 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
+   * Has `object` an active stored rule now, in any organization? One read, asked after a
+   * write on an object the rule hooks are not bound on by name (`rule-hooks-other-objects.ts`).
+   * Rejects when it cannot be read: that is never "no rule". `transaction`: the handle of an
+   * open transaction that is not the engine's own, on whose connection to read.
+   */
+  async hasStoredRuleOn(object: string, transaction?: unknown): Promise<boolean> {
+    const context = transaction === undefined ? SYSTEM_CTX : { ...SYSTEM_CTX, transaction };
+    const rows = await this.engine.find('sys_sharing_rule', {
+      where: { object_name: object, active: true }, fields: ['id'], limit: 1, context: context as any,
+    });
+    return rows.length > 0;
+  }
+
+  /**
    * [#44353] What the rules of `object` decide its grants by, as the rule hooks
    * tell the engine (`accessReads` of `IObjectQLEngine.registerHook`): each
    * rule's criteria, the column a `field` rule takes its recipients from, and
