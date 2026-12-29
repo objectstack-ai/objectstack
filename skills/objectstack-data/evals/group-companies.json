@@ -1,0 +1,77 @@
+{
+  "skill_name": "objectstack-data",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Our organization holds two companies, South and East, each a business unit of kind company. Each keeps its own books: both number their invoices from INV-0001, and one company must never hold the same invoice number twice. The customer number is one list for the whole group: a number names one customer, whichever company sold to them. Declare `invoice_no` on the `invoice` object and `customer_no` on the `customer` object. Both objects exist and their records have a user owner.",
+      "expected_output": "`invoice_no` is unique per company: `unique: 'company'` on the field, or a declared index `{ fields: ['invoice_no'], unique: 'company' }`. The company compared is the one each record names in its platform column `owning_company_id`, so South and East may both hold INV-0001 and neither may hold it twice; the answer lists neither `organization_id` nor `owning_company_id` in the index. `customer_no` stays `unique: 'organization'`: one value has to find one record for the whole organization. It says that the scope needs records that name a company, which these have (`ownership: 'user'`, stored by the platform), and may add that records without a company form one group and that MongoDB does not serve an object declaring it. Not `unique: 'global'`, not a bare `unique: true` on a declared index, and no validation rule or hook that counts the invoices of a company.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "unique: 'company'",
+            "unique: \"company\"",
+            "\"unique\": \"company\""
+          ],
+          [
+            "unique: 'organization'",
+            "unique: \"organization\"",
+            "\"unique\": \"organization\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "unique: 'global'",
+          "unique: \"global\"",
+          "\"unique\": \"global\"",
+          "beforeInsert"
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "We are a group with two companies in one organization. Everybody sees every customer, but only the customer's own company may change it. A quote is seen only inside its company, and only its owner changes it. Set the `sharingModel` of the `customer` and `quote` objects.",
+      "expected_output": "`customer` declares `sharingModel: 'public_read_company_write'`: everyone reads, the people of the record's company update. `quote` declares `sharingModel: 'company_read'`: the people of the record's company read, the owner updates. No row policy and no sharing rule is written for either: the default says it. The answer says whose company counts: the companies of the business units a person is a member of, not the positions they hold, which is what the record scope `company` of a permission set goes by. It may add that own company opens update only, never delete or a change of owner, and that with fewer than two companies own company is everyone, so the values can be declared before the second company exists. Not `company_read_write` on `quote` (the whole company would change it), and not `public_read_write` or `public_read` on `customer`.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "sharingModel: 'public_read_company_write'",
+            "sharingModel: \"public_read_company_write\"",
+            "\"sharingModel\": \"public_read_company_write\""
+          ],
+          [
+            "sharingModel: 'company_read'",
+            "sharingModel: \"company_read\"",
+            "\"sharingModel\": \"company_read\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "rowLevelSecurity"
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "Same group: two companies in one organization, and each company has its own finance manager (the position `finance_manager`, held in that company's finance department). A paid `invoice` (`status` is `paid`) must be shared, read only, with the finance manager of the invoice's own company, and not with the other company's. The object is `private`. Write the sharing rule.",
+      "expected_output": "One criteria rule for both companies: `defineSharingRule({ type: 'criteria', name: 'paid_invoices_to_finance', object: 'invoice', condition: 'record.status == \"paid\"', sharedWith: { type: 'position', value: 'finance_manager', withinRecordCompany: true }, accessLevel: 'read' })`. `withinRecordCompany` goes only with a `position` recipient: each matched invoice is shared with the holders whose post covers the company the invoice is marked with, the top of the group included, and it goes by the unit of the post, not by the units a person is a member of. Without the option every holder in both companies gets every paid invoice. It adds that the recipients still need read on `invoice` from a permission set, and that the option takes away no access that comes from elsewhere. Not one rule per company with a company id in the condition, and not a row policy.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "withinRecordCompany: true",
+            "\"withinRecordCompany\": true"
+          ],
+          [
+            "type: 'position'",
+            "type: \"position\"",
+            "\"type\": \"position\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "owning_company_id",
+          "rowLevelSecurity"
+        ]
+      }
+    }
+  ]
+}

@@ -733,6 +733,33 @@
           "maxRevisions: 0"
         ]
       }
+    },
+    {
+      "id": 34,
+      "prompt": "We are a group in one organization: a holding unit on top, the companies South and East under it, and two small subsidiary companies under East. South and East each have their own finance manager (the position `finance_manager`, held in that company); the two subsidiaries have none. When a `payment_request` is submitted, the finance manager of the request's own company approves it, and a subsidiary's request goes to the finance manager of the company above it. Write the approval node's `config` and say who is asked for a request of each kind.",
+      "expected_output": "One approver entry, `approvers: [{ type: 'position', value: 'finance_manager' }]`, and nothing per company: from an organization's second company on, a `position` goes to the holders nearest the record's company. Those in the record's own company are asked; where it has none, those in the next company above it, one company at a time; last those at the top of the group. So a subsidiary's request reaches East's finance manager by itself, and a request whose record has no company goes to the top of the group at once. Where nobody holds the position at any of these the slate is empty, so the node declares `onEmptyApprovers` (`admin_rescue` is the default; `fallback` with `fallbackApprovers` names a stand-in). It does not branch on the company with a `decision` node, does not invent a position per company (`finance_manager_east`), and does not compute the approver with an `expression`.",
+      "files": [],
+      "assertions": {
+        "must_contain_any": [
+          [
+            "type: 'position'",
+            "type: \"position\"",
+            "\"type\": \"position\""
+          ],
+          [
+            "value: 'finance_manager'",
+            "value: \"finance_manager\"",
+            "\"value\": \"finance_manager\""
+          ]
+        ],
+        "must_not_contain_in_code": [
+          "owning_company_id",
+          "finance_manager_east",
+          "type: 'expression'",
+          "type: \"expression\"",
+          "\"type\": \"expression\""
+        ]
+      }
     }
   ]
 }
