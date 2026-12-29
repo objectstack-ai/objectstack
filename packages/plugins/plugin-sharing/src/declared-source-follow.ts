@@ -151,15 +151,16 @@ export class DeclaredSourceFollow {
     const now = await this.look();
     if (!now || this.deps.shouldStop?.()) return;
     const seen = this.seen ??= { rules: new Map(), queues: new Map() };
+    const known: Map<string, Declared> = seen.rules;
 
-    for (const name of new Set([...seen.rules.keys(), ...now.rules.keys()])) {
-      const before = seen.rules.get(name);
+    for (const name of new Set([...known.keys(), ...now.rules.keys()])) {
+      const before = known.get(name);
       const after = now.rules.get(name);
       if (before?.version === after?.version) continue;
       try {
         await this.withdraw(before, after);
-        if (after) seen.rules.set(name, after);
-        else seen.rules.delete(name);
+        if (after) known.set(name, after);
+        else known.delete(name);
       } catch (err) {
         this.reportFailure(name, after !== undefined, err);
       }
