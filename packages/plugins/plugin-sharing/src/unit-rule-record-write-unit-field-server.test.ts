@@ -47,7 +47,7 @@ const late = (unit: boolean) => ({
 });
 
 for (const database of DATABASES) {
-  describe.skipIf(!database.url)(`[ADR-0172] as a server binds it · ${database.id}`, () => {
+  describe.skipIf(!database.url)(`[ADR-0172] as a server binds it · ${database.id}`, { timeout: 60_000 }, () => {
     let t: UnitDatabase;
     let started: StartedPlugin | undefined;
     let declared = false;

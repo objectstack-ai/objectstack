@@ -349,7 +349,8 @@ lists, forms and record pages to people who use the deployment's source
 language, even where the package ships a translation in that language. In every
 other language the package's translation stays until somebody changes the label
 there: App Studio saves the label of a field or an option typed in another
-language as that language's translation in the pair.
+language as that language's translation in the pair, and for Users and
+Organizations in the organization customization package.
 
 ## Organizing the files
 
@@ -388,6 +389,11 @@ export default defineTranslation({
 Published items are picked up at boot and again on every publish, without a
 restart. They layer **over** the file bundles, so an authored value wins over a
 shipped one for the same key, and deleting the item restores the shipped value.
+
+Two published items may translate one key for one locale, in one package or in two. The items
+of a locale are merged in the order of their names and the later name wins, whichever package
+holds it: `zh_cn` over `crm_lead_fields_zh_cn`. Two items of the same name go by their package
+ids, the later one winning.
 
 Two things to know:
 

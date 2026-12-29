@@ -290,3 +290,20 @@ describe('ObjectCalendar — a reschedule of a record gone for this session (#31
     );
   });
 });
+
+describe('ObjectCalendar — a reschedule the server crashed on (objectstack#46557)', () => {
+  it('speaks the session language, not the fixed English phrase', async () => {
+    const said = await rescheduleAndReadToast(normaliseClientError(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    })), {
+      wrap: (ui) => (
+        <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false, warnMissingKeys: false }}>
+          {ui}
+        </I18nProvider>
+      ),
+    });
+    expect(said).toBe('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。');
+  });
+});

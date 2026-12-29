@@ -37,9 +37,10 @@ const axisOf = (
   kind: CompareTo['kind'],
   granularity: DateGranularityValue,
   current: [string, string],
-): ComparedAxis => ({
-  dimension: 'day', kind, granularity, current, compared: shiftRange(current, kind), ordinalOfDay: bucketOrdinalOfDay,
-});
+): ComparedAxis => {
+  const compared = shiftRange(current, kind);
+  return { dimension: 'day', kind, granularity, current, compared, origin: [current[0], compared[0]], ordinalOfDay: bucketOrdinalOfDay };
+};
 
 /** The current window's buckets, and those of them no compared bucket is placed on. */
 function uncompared(kind: CompareTo['kind'], granularity: DateGranularityValue, current: [string, string]) {
