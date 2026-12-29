@@ -147,8 +147,9 @@ async function ruleOf(ql: any, { rule = '', ruleId }: OpeningShare): Promise<Non
   const row = ruleId === undefined ? null
     : await Promise.resolve(ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: SYSTEM_CTX })).catch(() => null);
   const label = text(row?.label);
-  const within = row?.within_record_company;
-  return { name: rule, ...(label ? { label } : {}), ...(within === true || within === 1 ? { withinRecordCompany: true } : {}) };
+  // As the rule is enforced: for a position alone (`sharesWithinRecordCompany`, plugin-sharing).
+  const within = row?.recipient_type === 'position' && (row.within_record_company === true || row.within_record_company === 1);
+  return { name: rule, ...(label ? { label } : {}), ...(within ? { withinRecordCompany: true } : {}) };
 }
 
 /** The facts, or `undefined` where the report says nothing of companies. */

@@ -103,10 +103,12 @@ describe('[ADR-0117 D7] the reason of one record', () => {
   it('a sharing rule is named by its label, and says when it stays within the record\'s company', async () => {
     const story = storyOf([plain], { shares: [{ kind: 'sharing_rule', rule: 'r1', ruleId: 'rule_1' }] });
     for (const stored of [true, 1]) {
-      expect((await ask(world({ rule: { label: 'Managers', within_record_company: stored } }), story))!.reason)
+      expect((await ask(world({ rule: { label: 'Managers', recipient_type: 'position', within_record_company: stored } }), story))!.reason)
         .toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers', withinRecordCompany: true } });
     }
-    expect((await ask(world({ rule: { label: 'Managers', within_record_company: false } }), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers' } });
+    for (const other of [{ recipient_type: 'position', within_record_company: false }, { recipient_type: 'user', within_record_company: true }]) {
+      expect((await ask(world({ rule: { label: 'Managers', ...other } }), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers' } });
+    }
     expect((await ask(world(), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1' } });
   });
 

@@ -79,6 +79,7 @@ describe('the record\'s company and the reason, in one sentence', () => {
       'ola read quote east': 'The record belongs to East; no company counts for Ola, and nothing else lets them view it.',
       'chen read quote east, shared': 'The record belongs to East; it is shared with Chen.',
       'ola read quote east, by a rule': 'The record belongs to East; sharing rule "Quotes to Ola" opens it to Ola.',
+      'mei update quote south, by a rule within the company': 'The record belongs to South; sharing rule "Quotes to managers" opens it to Mei, within the record\'s company.',
       'li read quote early': 'The record names no company; nothing lets Li view it.',
     });
   });
@@ -93,7 +94,6 @@ describe('the record\'s company and the reason, in one sentence', () => {
     const base = RECORDED['ola read quote east, by a rule']!;
     const because = (reason: NonNullable<ExplainDecision['companies']>['reason']) =>
       saidOf({ ...base, companies: { ...base.companies!, reason } }, 'Ola').lines.at(-1)!.split('; ')[1];
-    expect(because({ kind: 'sharing_rule', rule: { name: 'r1', withinRecordCompany: true } })).toBe('sharing rule "r1" opens it to Ola, within the record\'s company.');
     expect(because({ kind: 'approval' })).toBe('an approval of it is waiting for Ola.');
     expect(because({ kind: 'queue' })).toBe('Ola is a member of the queue it waits in.');
     expect(because({ kind: 'scope', scope: 'unit', permissionSets: ['enc_finance'] })).toBe('the record scope of permission set "Finance" reaches it.');

@@ -236,11 +236,17 @@ describe('[#44101] the explain report names the company', () => {
     // A share made by hand, then a rule's.
     await share('chen', 'quote east', { source: 'manual' });
     await keep('chen', 'read', 'quote east', 'chen read quote east, shared');
-    await ql.insert('sys_sharing_rule', {
-      id: 'enc_rule', name: 'enc_rule', label: 'Quotes to Ola', object_name: QUOTE, recipient_type: 'user', recipient_id: id.ola, access_level: 'read', active: true, organization_id: organization,
-      criteria_json: JSON.stringify({ name: 'quote east' }),
+    const rule = (ruleId: string, label: string, more: Record<string, unknown>) => ql.insert('sys_sharing_rule', {
+      id: ruleId, name: ruleId, label, object_name: QUOTE, active: true, organization_id: organization, ...more,
     }, SYS);
+    await rule('enc_rule', 'Quotes to Ola', { recipient_type: 'user', recipient_id: id.ola, access_level: 'read', criteria_json: JSON.stringify({ name: 'quote east' }) });
     await keep('ola', 'read', 'quote east', 'ola read quote east, by a rule');
+    // The managers of the record's company alone: Mei's South, and not East.
+    await rule('enc_managers', 'Quotes to managers', {
+      recipient_type: 'position', recipient_id: 'enc_manager_post', within_record_company: true, access_level: 'edit', criteria_json: JSON.stringify({ name: { $contains: 'quote' } }),
+    });
+    await keep('mei', 'update', 'quote south', 'mei update quote south, by a rule within the company');
+    expect((await about('mei', 'update', 'quote east')).companies?.reason).toEqual({ kind: 'none' });
     // A record nobody's company is named on.
     await ql.update(QUOTE, { id: record['quote early'], owning_company_id: null }, SYS);
     await keep('li', 'read', 'quote early');
