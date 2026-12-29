@@ -168,7 +168,7 @@ The first exchange rate, or the first record of an object that stores a [home am
 2. the currency recorded for the only organization, when there is exactly one and organizations are not isolated from each other;
 3. the settings: `OS_LOCALIZATION_CURRENCY`, else the setting of that only organization, else the deployment's.
 
-With several organizations it is never told the recorded currency or the setting of one of them, so without the variable or a value for the whole deployment `ctx.currency` is `undefined`. Declare the job's [`organization`](/docs/automation/jobs#the-organization-a-job-runs-as) to read that organization's.
+With several organizations it is never told the recorded currency or the setting of one of them, so when nothing is recorded or set for the deployment itself `ctx.currency` is `undefined`. Declare the job's [`organization`](/docs/automation/jobs#the-organization-a-job-runs-as) to read that organization's.
 
 ### Refuse a unit of measure by its name
 
