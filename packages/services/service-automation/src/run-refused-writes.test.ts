@@ -25,7 +25,7 @@ import { foldRefusedWrites, foldWriteReports } from './run-refused-writes.js';
 
 type Rec = Record<string, any>;
 
-/** Refuses `bad…` (400), `dup…` (409), `marked…` (422 with an end-user text); `boom` is a fault. Drops `locked`. */
+/** Refuses `bad…` (400), `dup…` (409), `marked…` (422 with an end-user text), `mute…` (a hook that crashed and declares a 4xx: no code); `boom` is a fault. Drops `locked`. */
 const store = {
     async insert(object: string, row: Rec, options: Rec) {
         const name = String(row.name);
@@ -34,6 +34,10 @@ const store = {
         if (name.startsWith('dup')) throw Object.assign(new Error(`${name} is taken`), { status: 409, code: 'RESOURCE_CONFLICT' });
         if (name.startsWith('marked')) {
             throw Object.assign(new Error('rule R1'), { status: 422, code: 'VALIDATION_FAILED', userMessage: 'Return it first.' });
+        }
+        if (name.startsWith('mute')) {
+            const innerMessage = "ReferenceError: 'nope' is not defined";
+            throw Object.assign(new Error(innerMessage), { name: 'SandboxError', innerMessage, status: 400 });
         }
         if ('locked' in row) options?.onFieldsDropped?.({ object, fields: ['locked'], reason: 'readonly' });
         return { id: `${object}_${name}`, ...row };
@@ -108,6 +112,13 @@ describe('AutomationResult.refusedWrites — one run', () => {
     it('carries the text its producer marked for the user', async () => {
         const res = await run(flow('enroll', [list('enroll', ['marked'])]));
         expect(res.refusedWrites?.[0]?.first).toEqual({ code: 'VALIDATION_FAILED', message: 'rule R1', userMessage: 'Return it first.' });
+    });
+
+    it('finds the first reason after more refusals without one than the step lists', async () => {
+        const res = await run(flow('enroll', [list('enroll', [...Array.from({ length: 200 }, (_, i) => `mute${i}`), 'dup1'])]));
+        expect(res.refusedWrites).toEqual([{
+            object: 'member', total: 201, written: 0, refused: 201, first: { code: 'RESOURCE_CONFLICT', message: 'dup1 is taken' },
+        }]);
     });
 
     it('is absent, never empty, when nothing was refused', async () => {
@@ -276,6 +287,12 @@ describe('foldRefusedWrites', () => {
     it('takes the first reason there is: a refusal without one does not hide the next', () => {
         const first = { code: 'VALIDATION_FAILED', message: 'm' };
         expect(foldRefusedWrites([[entry], [{ ...entry, first }]])).toEqual([{ object: 'a', total: 4, written: 2, refused: 2, first }]);
+    });
+
+    it('keeps the counts of an entry whose reason is off the shape', () => {
+        for (const first of [{ code: 'NOT_A_WIRE_CODE', message: 'm' }, { message: 'm' }, 'm']) {
+            expect(foldRefusedWrites([[{ ...entry, first }]])).toEqual([entry]);
+        }
     });
 
     it('skips what is off the shape, throws on nothing and changes no input', () => {
