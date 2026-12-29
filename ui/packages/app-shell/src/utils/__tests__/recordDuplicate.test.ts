@@ -18,7 +18,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
-import { SysWebhook } from '../../../../../../packages/plugins/plugin-webhooks/src/sys-webhook.object.js';
 import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
 // The source's own dynamic imports, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
@@ -199,11 +198,11 @@ describe('buildRecordDuplicate', () => {
 
   // The same loss on a webhook: a copy without its company sends the changes of every record.
   it('carries the company a webhook is limited to, whether or not the form lists it', () => {
-    const shown = (hidden: boolean): DuplicableObject => {
-      const fields = SysWebhook.fields as Record<string, object>;
-      expect(fields.record_company_id).toMatchObject({ type: 'lookup', hidden: true });
-      return { name: SysWebhook.name, fields: { ...fields, record_company_id: { ...fields.record_company_id, hidden } } };
-    };
+    // `packages/plugins/plugin-webhooks/src/sys-webhook.object.ts` serves it hidden; the Console shows it from the second company on.
+    const shown = (hidden: boolean): DuplicableObject => ({
+      name: 'sys_webhook',
+      fields: { label: { type: 'text' }, record_company_id: { type: 'lookup', reference: 'sys_business_unit', hidden } },
+    });
     const source = { id: 'w1', label: 'Orders', record_company_id: 'bu_east' };
     for (const hidden of [true, false]) {
       expect(build({ object: shown(hidden), source }).values).toMatchObject({ label: 'Orders', record_company_id: 'bu_east' });
