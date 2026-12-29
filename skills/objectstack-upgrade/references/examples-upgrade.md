@@ -125,7 +125,8 @@ is left. No run rewrites them, and which field each meant is the owner's call:
   listed, never red: check it.
 
 Edit a row in Studio (a row rule: the permission set's Record Scope Rules)
-or with a `PUT /api/v1/meta/{type}/{name}`.
+or with a `PUT /api/v1/meta/{type}/{name}`; for a row listed as `draft`,
+add `?mode=draft`.
 
 ## 2 · Semantic residue
 
@@ -134,8 +135,7 @@ declared block. It cannot make a decision. Everything it cannot do lands here.
 
 ### 2.1 Harvest the instruction sources — all of them ship
 
-The prescriptions ship inside the installed package, offline. **Measured**
-against the published `@objectstack/spec` file list:
+The prescriptions ship inside the installed package, offline:
 
 | Source | Where, in a consumer project | Carries |
 |:--|:--|:--|

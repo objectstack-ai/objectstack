@@ -3850,13 +3850,14 @@ export const CEILINGS = new Map([
   // modes has the floor). 20176 -> 20154 bytes. The entry file pays for its own pointer
   // (the `--yes` parenthetical, which the refusal says, and half a sentence of rationale):
   // 8994 -> 8996 bytes, its row unchanged at 2244 with headroom 0.
-  // 5039 -> 5039 (#46674): § A withdrawn field names the two ways to edit a listed row
-  // (Studio; the metadata `PUT`). PAID IN FULL inside the file: "(a removed package left the
+  // 5039 -> 5034 (#46674): § A withdrawn field names the two ways to edit a listed row
+  // (Studio; the metadata `PUT`, with `?mode=draft` for a draft). PAID IN FULL inside the file: "(a removed package left the
   // row)", which no run says; "the review of who can do what" after the matrix diff; and the
-  // sentence that the scaffold's `'^18'` names no minor, which source 2 says. 20154 -> 20154
-  // bytes; the row stays AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20154 / 4)
-  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5039],
+  // sentence that the scaffold's `'^18'` names no minor, which source 2 says; and "Measured against the
+  // published file list" in 2.1, which states no rule. 20154 -> 20136 bytes; the row is
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20136 / 4)
+  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5034],
   // NEW FILE, pinned AT the measurement: the context pack (`ai_context`, ADR-0160)
   // is a metadata kind no published skill taught beyond its key name. Card #37177
   // (the `Skills-docs: follow-up` of the PR that admitted the kind) asks for the

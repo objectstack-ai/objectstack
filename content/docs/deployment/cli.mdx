@@ -3261,7 +3261,8 @@ listed as not judged. An object that declares a field of that name itself is
 never listed. No run rewrites these rows: use the unit field your app declares,
 or declare the field on the object. Open the row in Studio (a row rule is under the
 permission set's Record Scope Rules), correct it and save, or send the corrected
-body with `PUT /api/v1/meta/{type}/{name}`. The run exits `1` until each is corrected.
+body with `PUT /api/v1/meta/{type}/{name}`; for a row the list marks `draft`, add
+`?mode=draft`: without it the draft stays listed. The run exits `1` until each is corrected.
 Under `--json` the list is `retiredFieldReferences` (entries carry `id`, `type`,
 `name`, `organizationId`, `packageId`, `state`, `field`, `path`, `object` and
 `status`, which is `missing` or `unread`). A server also logs one warning at each
