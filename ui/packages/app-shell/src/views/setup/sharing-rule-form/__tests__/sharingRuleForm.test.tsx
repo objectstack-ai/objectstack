@@ -247,6 +247,67 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
     expect(sent.within_record_company).toBeFalsy();
   });
 
+  describe('a rule by position that is limited to the record\'s company, with one company (objectstack#46941)', () => {
+    const LIMITED = { ...NEW, recipient_type: 'position', recipient_id: 'manager', within_record_company: true, access_level: 'read' };
+    const box = () => screen.findByRole('checkbox', { name: 'Within the company' });
+    const pickManager = async () => {
+      // No position catalogue here, so the picker is a text box.
+      fireEvent.change(await within(fieldRow('recipient_id')).findByRole('textbox'), { target: { value: 'manager' } });
+    };
+
+    it('shows the limit, and a tick taken off can be put back', async () => {
+      const { dataSource } = open({ record: { id: 'r1', ...LIMITED } });
+      expect(await box()).toBeChecked();
+      fireEvent.click(await box());
+      expect(await box()).not.toBeChecked();
+      fireEvent.click(await box());
+      expect(await box()).toBeChecked();
+      fireEvent.click(await box());
+      await save();
+      await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+      expect(dataSource.update.mock.calls[0][2]).toEqual({ within_record_company: false });
+    });
+
+    it('keeps it when the kind is turned away and back', async () => {
+      const { dataSource } = open({ record: { id: 'r1', ...LIMITED } });
+      await box();
+      await pickKind('team');
+      await pickKind('user');
+      expect(screen.queryByTestId('company-limit')).toBeNull();
+      await pickKind('position');
+      expect(await box()).toBeChecked();
+      await pickManager();
+      fireEvent.change(screen.getByDisplayValue(NEW.label), { target: { value: 'Renamed' } });
+      await save();
+      await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+      expect(dataSource.update.mock.calls[0][2]).toEqual({ label: 'Renamed' });
+    });
+
+    it('a copy of it that is turned to another kind is saved without the limit', async () => {
+      const { dataSource } = open({ values: LIMITED });
+      expect(await box()).toBeChecked();
+      await pickKind('record_unit');
+      fireEvent.click((await openFields())[0]);
+      await save();
+      await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
+      expect(dataSource.create.mock.calls[0][1]).toMatchObject({ recipient_type: 'field', recipient_id: 'owning_unit', within_record_company: false });
+    });
+
+    it('says nothing for a rule without the limit, and one box where the form draws it', async () => {
+      open({ record: { id: 'r1', ...LIMITED, within_record_company: false } });
+      await trigger();
+      expect(screen.queryByText('Within the company')).toBeNull();
+      cleanup();
+      const rule = { ...RULE, fields: { ...RULE.fields, within_record_company: { ...RULE.fields.within_record_company, hidden: false } } };
+      open({ record: { id: 'r1', ...LIMITED }, rule });
+      await box();
+      expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+      await pickKind('user');
+      await pickKind('position');
+      expect(await box()).toBeChecked();
+    });
+  });
+
   it('an object without such a field gets the sentence, and the rule cannot be saved', async () => {
     const { dataSource } = open({ values: { ...NEW, object_name: 'crm_note' } });
     await pickKind('record_unit');

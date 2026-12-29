@@ -768,7 +768,9 @@ on its records, because then only the top of the group would get them.
 
 In Setup, the form of a sharing rule shows **Only within the record's company** beside
 a position once the organization has a second company, and the list of rules says it
-after the recipient. Choosing another recipient type takes the option off the rule.
+after the recipient. A rule that already has the option shows it with one company too.
+Choosing another recipient type takes the option off the rule, and going back to the
+position before you save restores it.
 `POST {basePath}/sharing/rules` takes `withinRecordCompany` beside the recipient, and
 the record of the rule, `sys_sharing_rule`, holds it as `within_record_company`.
 
