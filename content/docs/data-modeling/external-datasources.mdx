@@ -176,6 +176,32 @@ named by this rule. If you imported the table under a `name` of your own, give t
 again; without it, a second object is made. Do the same if a Node.js upgrade on the server changes
 how a Chinese table name is split into words, and so the name an import gives it.
 
+**The key of a table becomes `id`.** A record is opened, edited and linked by the field `id`, so a
+draft and an import save the table's key column as `id`, whatever the table calls it: `order_no` is
+mapped with `columnMap: { order_no: 'id' }` and keeps the label "Order No". The `review` says so.
+A `rename` of your own wins. An OData datasource needs no such mapping, because
+[its driver answers the entity key as `id`](/docs/data-modeling/odata-datasources).
+
+When you create a record in such a table, send its key as `id`. Without one, a text key such as
+`order_no` is stored with a value the platform makes, which is no order number of yours. A number key
+that the database does not generate has to be sent too: on PostgreSQL and MySQL the create does not
+succeed without it. SQLite takes text in any key column but an `INTEGER PRIMARY KEY`, so there a
+`bigint`, `numeric` or `date` key is stored with the platform's text as well.
+
+Nothing is mapped by guess. In these cases the `review` names the table, the reason and what to do:
+
+- **The key is several columns, or the table has none.** No record of the object can be opened, edited
+  or created. If one column alone tells the rows apart, import the table with
+  `rename: { "<column>": "id" }`. If not, use the object for lists only.
+- **Another column is named `id` already.** Records are opened by that column. To open them by the
+  key, import with `rename: { "id": "line_id", "order_no": "id" }`.
+
+An object imported before this rule keeps its fields, and importing its table again does not change
+them. It lists its rows with an empty `id`. To repair it, delete the object and import the table
+again. Only the object's definition is deleted: the remote table and its rows stay. Views, flows and
+permissions that name the old field, such as `order_no`, must then name `id`. For an object defined in
+code, do the same by hand: rename the field to `id` and add the column to `external.columnMap`.
+
 **An imported number field takes the digits its column declares.** An import stores a `numeric(12,2)`
 column as a `number` field with `precision: 12` and `scale: 2`, and an integer column with `scale: 0`.
 On an object that allows writes, a value with more is refused with `400 VALIDATION_FAILED` and the

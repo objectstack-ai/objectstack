@@ -22,6 +22,8 @@ export type Model = (typeof MODELS)[number];
 export const KINDS = {
   org: { ownership: 'org' },
   none: { ownership: 'none' },
+  // Retired: no door saves it, and a stored object can still carry it, so it is
+  // put into the stack as stored, past `defineStack`.
   unit: { ownership: 'business_unit' },
   synced: { managedBy: 'synced' },
 } as const;
@@ -52,11 +54,15 @@ export const ORDER = 'eur_order';
 /** Lists every row of the open public object, as the person the run acts for. */
 export const LIST_FLOW = 'eur_list_items';
 
-const unownedObjects = UNOWNED.map(({ model, kind, name }) =>
+const unownedObjects = UNOWNED.filter(({ kind }) => kind !== 'unit').map(({ model, kind, name }) =>
   ObjectSchema.create({ name, label: name, sharingModel: model, ...KINDS[kind], fields: rowFields() } as never),
 );
+const storedUnitObjects = UNOWNED.filter(({ kind }) => kind === 'unit').map(({ model, kind, name }) => ({
+  ...ObjectSchema.create({ name, label: name, sharingModel: model, ownership: 'none', fields: rowFields() } as never),
+  ...KINDS[kind],
+}));
 
-export const externalUnownedStack = defineStack({
+const definedStack = defineStack({
   manifest: {
     id: 'com.dogfood.external-unowned-rows',
     namespace: 'eur',
@@ -107,7 +113,9 @@ export const externalUnownedStack = defineStack({
       ],
     },
   ],
-} as never);
+} as never) as unknown as { objects: unknown[] };
+
+export const externalUnownedStack = { ...definedStack, objects: [...definedStack.objects, ...storedUnitObjects] };
 
 const ALL_OBJECTS = [...UNOWNED.map((o) => o.name), ...Object.values(OWNED_BY_MODEL), MASTER, DETAIL, ORDER];
 
