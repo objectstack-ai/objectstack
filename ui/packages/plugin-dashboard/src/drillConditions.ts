@@ -262,17 +262,3 @@ export function drillColumnFields(
 ): string[] {
   return fields.filter((field) => field !== RECORD_ID_FIELD && definition?.fields?.[field]?.hidden !== true);
 }
-
-/**
- * The fields a drill's measure scope says hold a value — `{ field: { $null:
- * false } }`, which the dataset answer's `drillScopes` writes for a measure
- * over a field (the spec's `drillScopes` description). Those are the fields
- * the clicked number aggregates, so the list shows them by default.
- */
-export function measuredFieldsOf(scope: unknown): string[] {
-  return andParts(scope)
-    .filter(isPlainObject)
-    .map((part) => Object.entries(part)[0])
-    .filter(([field, c]) => !field.startsWith('$') && holdsAValue(c))
-    .map(([field]) => field);
-}

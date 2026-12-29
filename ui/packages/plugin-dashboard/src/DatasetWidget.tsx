@@ -91,6 +91,7 @@ import {
   // second time here.
   getSortValue,
   compareSortValues,
+  measuredFieldsOf,
   type ChartSegmentClickEvent,
   comparePeriodLabelKey,
   COMPARE_PERIOD_LABELS,
@@ -123,7 +124,6 @@ import { DrillDownDrawer, type DrillDownNotice } from './DrillDownDrawer';
 import { DatasetQueryCoalescerContext } from './datasetQueryBatch';
 import { metricDrillFilter, readMeasureDrillScope, withoutRangeWindows } from './metricDrill';
 import { sharedMeasureDrillScope, scopeDrillFilter, nestWidgetFilterPaths } from './measureDrill';
-import { measuredFieldsOf } from './drillConditions';
 import { pivotAxisOrder, type AxisPosition } from './pivotAxisOrder';
 import { specDefaultWidgetType } from './widgetDispatch';
 import { DASHBOARD_WIDGET_MULTI_MEASURE_TYPES } from '@objectstack/spec/ui';
