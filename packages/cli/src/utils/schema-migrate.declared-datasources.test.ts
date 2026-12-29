@@ -19,6 +19,8 @@
 import { describe, expect, it } from 'vitest';
 import { resolve } from 'node:path';
 import {
+// Pay this lazy load of the plugin's init at collection, not inside a clocked case (`check-test-source-alias`).
+import '@objectstack/runtime';
   DeclaredDatasourceConnectionPlugin,
   distinctDatabaseDrivers,
   type SqlDriverLike,
