@@ -141,6 +141,7 @@ import { validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { validateFlowReadSorts } from './validate-flow-read-sorts.js';
 import { validateNotifyEmailFieldRecipients } from './validate-notify-email-field-recipients.js';
 import { validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
+import type { StoredObjectExtension } from './object-graph.js';
 import { validateApprovalClosedStates } from './validate-approval-closed-states.js';
 import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
@@ -274,21 +275,35 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // a draft of the object in the same package accepted and the publish
   // promotion and restore doors left to the load, which a snapshot of served
   // objects cannot reproduce. A seed dataset's `object` is judged on the CLI.
+  //
+  // [#46695] `object_extension` joins, for the written entry's own fields: a
+  // lookup, master-detail or roll-up it adds must point at an object the
+  // deployment holds. The gate states the names of the whole collection, so an
+  // object outside the package's closure is not mistaken for a missing one.
+  // `object` still does not join: an unmanaged install saves the objects of a
+  // package one at a time, and two of them may point at each other.
   {
     name: 'validateObjectReferences',
-    runtimeTypes: ['flow', 'dataset', 'action'],
+    runtimeTypes: ['flow', 'dataset', 'action', 'object_extension'],
     // [#35143] `wholeCollection` as the list-view member states it (#24668):
     // a gated write that names no package is judged against everything the
     // host serves, so the flow-node site refuses there; the CLI advises.
     run: (stack, ctx) =>
-      validateObjectReferences(
-        stack,
-        ctx?.packageScope
+      validateObjectReferences(stack, {
+        ...(ctx?.packageScope
           ? { packageScope: ctx.packageScope }
           : ctx?.runtimeWriteType !== undefined
             ? { wholeCollection: true }
-            : {},
-      ),
+            : {}),
+        ...(ctx?.runtimeWriteType === 'object_extension'
+          ? {
+              extensionWrite: {
+                ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+                ...(ctx.liveObjectExtension !== undefined ? { live: ctx.liveObjectExtension } : {}),
+              },
+            }
+          : {}),
+      }),
   },
   // [#9313] `runtimeTypes` gains `view` on this member and its sort sibling:
   // both judge a LIST VIEW's field references, and a standalone list view is
@@ -1121,11 +1136,19 @@ export interface ReferenceIntegrityRunOptions {
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
   /**
-   * [#44031] On a page write under a closure, every object name the deployment
-   * holds; spells the same key as `AuthoringRuleContext.deploymentObjectNames`.
-   * Read by `validatePageObjectBindings` only.
+   * [#44031] On a page or object extension write under a closure, every object
+   * name the deployment holds; spells the same key as
+   * `AuthoringRuleContext.deploymentObjectNames`. Read by
+   * `validatePageObjectBindings` and, for the fields an extension adds
+   * (#46695), by `validateObjectReferences`.
    */
   deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * [#46695] On an object extension write, the extension that is live today;
+   * spells the same key as `AuthoringRuleContext.liveObjectExtension`. Read by
+   * `validateObjectReferences`.
+   */
+  liveObjectExtension?: StoredObjectExtension;
 }
 
 /**
