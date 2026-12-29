@@ -138,21 +138,3 @@ describe('RelatedList — the spec `label` reaches the adapter as `header` (#535
     await waitFor(() => expect(headers()).toEqual(['', '', '', 'SchemaLabel']));
   });
 });
-
-/**
- * objectstack#39768 — at 390 px the buttons left the title so little of its line
- * that it read "Li…". happy-dom lays nothing out, so the case reads the class
- * that lets the buttons take a row of their own below the phone breakpoint; the
- * measured pictures are with the card.
- */
-describe('RelatedList — the head on a phone', () => {
-  it('lets the buttons take a row of their own, on a phone only', async () => {
-    renderList(['status']);
-    const head = document.querySelector('[data-related-list-head]')!;
-    const line = Array.from(head.querySelectorAll('*')).find((el) => el.className.includes?.('justify-between'))!;
-    expect(line).toHaveClass('max-sm:flex-wrap');
-    expect(line).not.toHaveClass('flex-wrap');
-    // More buttons than one row holds take the next, instead of leaving the screen.
-    expect(line.lastElementChild).toHaveClass('max-sm:flex-wrap', 'max-sm:shrink');
-  });
-});

@@ -8,64 +8,61 @@
 
 import * as React from 'react';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@object-ui/components';
-import { Link2, MoreVertical, Upload } from 'lucide-react';
+import { MoreVertical, type LucideIcon } from 'lucide-react';
 import { useDetailTranslation } from './useDetailTranslation';
 
-/** One entry of the menu: what it does and whether it can be chosen now. */
-export interface RelatedTabMenuEntry {
+/** One thing the head of a related list offers: its name, and what choosing it does. */
+export interface RelatedHeadEntry {
+  key: string;
+  label: string;
+  icon?: LucideIcon | React.ElementType | null;
   disabled?: boolean;
   onSelect: () => void;
+  /** Marks its control carries, the same as a button and as a menu entry. */
+  marks?: Record<`data-${string}`, string>;
 }
 
 /**
- * The related tab's own `⋮` menu (objectstack#45922), beside its one button
- * where the child is linked by a plain lookup: the less used ways to add a
- * row, Link existing and Import. Draws nothing when neither is offered.
+ * The `⋮` menu in the head of a related list: what the head offers beside its
+ * one button, in the order given. On the related tab of a plain lookup the
+ * less used ways to add a row (objectstack#45922); on a phone everything but
+ * the one button (`RelatedPhoneActions`). Draws nothing without an entry.
  */
 export const RelatedTabMenu: React.FC<{
   /** The list's title, for the trigger's accessible name. */
   title: string;
-  linkExisting?: RelatedTabMenuEntry & { label: string };
-  importRows?: RelatedTabMenuEntry;
-}> = ({ title, linkExisting, importRows }) => {
+  entries: readonly RelatedHeadEntry[];
+}> = ({ title, entries }) => {
   const { t } = useDetailTranslation();
-  if (!linkExisting && !importRows) return null;
+  if (entries.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          className="h-11 w-11 shrink-0 p-0 sm:h-8 sm:w-8 text-muted-foreground"
+          className="h-11 w-11 shrink-0 p-0 md:h-8 md:w-8 text-muted-foreground"
           aria-label={t('detail.relatedCardMenu', { title, defaultValue: 'More for {{title}}' })}
           data-related-tab-menu=""
+          // The head folds its list on a press; the menu's own presses are not that.
+          onClick={(event) => event.stopPropagation()}
         >
           <MoreVertical className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-36">
-        {linkExisting && (
+      <DropdownMenuContent align="end" className="min-w-36" onClick={(event) => event.stopPropagation()}>
+        {entries.map(({ key, label, icon: Icon, disabled, onSelect, marks }) => (
           <DropdownMenuItem
-            className="min-h-11 gap-2 sm:min-h-0"
-            disabled={linkExisting.disabled}
-            onSelect={() => linkExisting.onSelect()}
-            data-related-link-existing=""
+            key={key}
+            className="min-h-11 gap-2 md:min-h-0"
+            disabled={disabled}
+            onSelect={() => onSelect()}
+            {...marks}
           >
-            <Link2 className="h-3.5 w-3.5" />
-            {linkExisting.label}
+            {Icon && <Icon className="h-3.5 w-3.5" />}
+            {label}
           </DropdownMenuItem>
-        )}
-        {importRows && (
-          <DropdownMenuItem
-            className="min-h-11 gap-2 sm:min-h-0"
-            disabled={importRows.disabled}
-            onSelect={() => importRows.onSelect()}
-            data-testid="related-list-import"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            {t('common.import')}
-          </DropdownMenuItem>
-        )}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
