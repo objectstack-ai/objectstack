@@ -148,6 +148,7 @@ import { parseAuditValue, collectAuditChanges, collectLookupIds, formatAuditValu
 import { useFavorites } from '../hooks/useFavorites.js';
 import { recordFavoriteItem } from '../context/FavoritesProvider.js';
 import { useRecordFavoriteElsewhere } from '../layout/favoriteOwner.js';
+import { usePhoneHomeOpener } from '../layout/phoneHomeReturn.js';
 import {
   RECORD_DETAILS_WIDTH_PREFERENCE,
   RECORD_RELATED_ARRANGEMENT_PREFERENCE,
@@ -4303,6 +4304,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   const [phoneMoreEl, setPhoneMoreEl] = useState<HTMLSpanElement | null>(null);
   const [pageScrollerEl, setPageScrollerEl] = useState<HTMLDivElement | null>(null);
   useRecordPageScrollMemory(phonePage ? pageScrollerEl : null, pageRecordStatus === 'loaded');
+  const phoneHomeOpener = usePhoneHomeOpener();
 
   // The trail and the way back the page's top bar is built from (objectstack#27524,
   // Target 7; objectstack#27058, Target 3). They are read before the guard
@@ -4429,16 +4431,22 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // by where it returns, its parent record (「‹ Acme Corp」): pushed from a
   // related row or a lookup it goes back in the history, so the parent comes
   // back where it was scrolled; reached by a `?from=` link it follows the
-  // trail's way back.
+  // trail's way back. A page the platform home opened reads 「‹ Home」 and
+  // returns to the home (objectstack#46639).
   // Right, the counter and ↓ ↑ when the page knows its siblings. No ⊟ (the
   // stack has no right column), no ⤡ (there is no drawer to collapse to).
   const phonePushed = phonePage && isRecordPagePushed(location.state);
   const phoneBackClass =
     'inline-flex min-h-[44px] min-w-0 items-center gap-0.5 rounded-md py-1 pe-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const phoneBack = phonePage ? (() => {
+    // objectstack#46639 — a record the platform home opened returns there; a
+    // page that says itself where it was opened from keeps saying it.
+    const home = pageTrail.length === 0 && !phonePushed && !originFromState?.pathname ? phoneHomeOpener : null;
     const plural = objectDef ? servedObjectPluralLabel(objectDef, language, objectPluralLabel) : objectName;
     const parent = pageTrail.length > 0 ? pageTrail[pageTrail.length - 1] : undefined;
-    const label = parent
+    const label = home
+      ? t('console.nav.phoneHome', { defaultValue: 'Home' })
+      : parent
       ? parent.t || shortRecordId(parent.i)
       // A page a list pushed (objectstack#29074) still reads the object's
       // plural, as Target 3 says; a page pushed from a record, of this
@@ -4461,7 +4469,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </button>
       );
     }
-    const to = pageTrail.length > 0
+    const to = home
+      ? home
+      : pageTrail.length > 0
       ? originFrom?.pathname
       : originFromState?.pathname
         ? (originIsObjectList ? withoutPaneParam(originFromState.pathname) : originFromState.pathname)
