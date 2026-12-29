@@ -628,6 +628,37 @@ widget whose date key no declared dimension answers, with the rule
 dashboard date-range field the widget is bound to and every `{ $gte, $lte }` date
 window in the widget's own `filter`, and names the dimension to declare.
 
+### The Days a Comparison Covers
+
+`previousPeriod` compares with the window just before the widget's own, and
+`previousYear` with the same dates one year earlier. A window of whole calendar
+months steps back by as many months, so March is compared with all of February.
+Any other window steps back by its number of days.
+
+The days are days of the workspace's time zone, for a widget on a dataset and for
+one on an object:
+
+| The window | Compared with |
+|------------|---------------|
+| Bare days, `2026-03-01` to `2026-03-31` | February |
+| The same March written with times, in a workspace in Shanghai: `2026-02-28T16:00:00Z` to `2026-03-31T15:59:59.999Z` | February of the workspace |
+| Whole days in UTC only, `2026-03-01T00:00:00Z` to `2026-03-31T23:59:59.999Z` in the same workspace | February in UTC |
+| A start partway through a day, such as `{24_hours_ago}` | On a dataset, the same length of time just before it, or its whole days when the answer is cut into days, weeks or longer. A widget on an object draws no comparison with `previousPeriod` |
+
+A window whose start opens a day in both calendars, as in London in winter, is read
+on the one where its end closes a day too.
+
+A window of UTC days cut into days, weeks or longer in another zone can add up to
+less than its total: the first or last hours of the earlier window can fall in a
+bucket that the widget's own window does not have.
+
+With `previousYear`, a window of date words that starts partway through a day is
+compared with the same hours one year earlier, on a dataset and on an object.
+
+The comparison of a dataset has no drill-through where the earlier window ends at a
+time instead of on a day of the workspace, as in the last two rows. Cut into days or
+longer, a window that starts partway through a day keeps it.
+
 ### Filtering on a Related Record's Field
 
 A dotted `relationship.field` filter — a global filter's `field`, a widget's
@@ -658,9 +689,9 @@ the base rows whose relationship points at a record it returned:
   related records is not limited. Where the engine reads the matching related
   ids first instead (a multi-valued relation, on every driver; a related object
   on another datasource, a federated one, one whose reads an object-scoped
-  middleware or an `afterFind` hook shapes, or one read under different driver
-  options than the queried object, its tenant scope most commonly; the full
-  list is in [Query Syntax](/docs/protocol/objectql/query-syntax)), more than
+  middleware shapes, one with an `afterFind` hook that runs on the read of its ids,
+  or one read under different driver options than the queried object, its tenant
+  scope most commonly; the full list is in [Query Syntax](/docs/protocol/objectql/query-syntax)), more than
   1,000 of them are refused (`400 INVALID_FILTER`), never truncated. Narrow the
   related condition. On a driver that cannot run it in one read (MongoDB,
   OData), a condition through a single-valued relation is refused before

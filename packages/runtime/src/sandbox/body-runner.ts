@@ -70,6 +70,7 @@ import {
   resolveRelatedTitleTarget,
   resolveServedRecordTitle,
   servedRecordTitle,
+  standaloneActionOwnerKey,
   refuseAppAuthoredPermanentDelete,
   type FormulaServingChannel,
 } from '@objectstack/objectql';
@@ -101,7 +102,8 @@ import {
 import { hookAnswerBy } from './hook-refusal-unit-names.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { actionTimeoutCodeOf, isRelayedSandboxRefusal } from './quickjs-runner.js';
-import { actionTimeoutMessage } from './action-timeout-message.js';
+import { actionCrashMessage, actionTimeoutMessage } from './action-timeout-message.js';
+import { actionBodyCrashOf, isCalledByDoor, markCalledByOther } from './action-crash-mark.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
 import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
@@ -945,7 +947,11 @@ export function actionBodyRunnerFactory(
     // the server stamped on the stored action as it read its row.
     const owner = opts.originPackageId ? shippedByPackage(opts.originPackageId) : appAutomationOwnerOf(action);
 
+    // The key both binders register this handler under.
+    const handlerKey = `${standaloneActionOwnerKey(action)}:${action.name}`;
+
     return async function boundActionHandler(actionCtx: any): Promise<unknown> {
+      const calledByDoor = isCalledByDoor(actionCtx, handlerKey); // Before the first `await`.
       // [#21594] A body is handed nothing of the stored-metadata family: an
       // action whose subject record is a family row is refused here, before
       // the body runs and before its sandbox context is built.
@@ -965,6 +971,7 @@ export function actionBodyRunnerFactory(
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
         text,
       );
+      if (!calledByDoor) markCalledByOther(sandboxCtx);
       installBodyDoors(
         sandboxCtx,
         opts,
@@ -998,6 +1005,9 @@ export function actionBodyRunnerFactory(
         const timeout = actionTimeoutCodeOf(err);
         // [#46424] Set on the error itself, which the runner knows by identity.
         if (timeout) err.userMessage = actionTimeoutMessage(timeout, action, actionCtx?.executionContext, opts.i18n);
+        // [#46713] Put on the mark, never on the error: a crash may carry a `userMessage` of the body's own.
+        const crash = actionBodyCrashOf(err);
+        if (crash) crash.userMessage = actionCrashMessage(crash, action, actionCtx?.executionContext, opts.i18n);
         const answered = await resolveActionRefusal(action, err, actionCtx, {
           i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
         });

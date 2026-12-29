@@ -613,9 +613,9 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions,
-            // permission sets, views and object extensions only. Registry reads only, before any store
-            // read. See {@link organizationCustomizationTypeRefusal}.
+            // organization customization package takes positions, permission
+            // sets, views, object extensions and translations of Users and
+            // Organizations only. Registry reads only, before any store read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
         }
@@ -1160,7 +1160,7 @@ export class ProtocolSaveFacet {
             // naming no package cannot extend another type in the
             // organization customization package either.
             const wrongTypeInherited = organizationCustomizationTypeRefusal(
-                host.engine, { type: singularType, name: request.name, packageId: inherited }, 'save',
+                host.engine, { type: singularType, name: request.name, packageId: inherited, item: request.item }, 'save',
             );
             if (wrongTypeInherited) throw wrongTypeInherited;
         }
