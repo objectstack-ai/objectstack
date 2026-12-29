@@ -52,6 +52,9 @@ describe('editHeaderWrite', () => {
   it('a total the header read does not carry is written', () => {
     expect(editHeaderWrite(handed({ name: 'INV-1' }), { total: 0 }, { id: 'i1' })).toEqual({ total: 0 });
     expect(editHeaderWrite(handed({ name: 'INV-1' }), { total: 0 }, undefined)).toEqual({ total: 0 });
+    // Lines with no one total: the field may hold a number this read left out.
+    expect(editHeaderWrite(handed({ name: 'INV-1' }), { total: null }, { id: 'i1' })).toEqual({ total: null });
+    expect(editHeaderWrite(handed({ name: 'INV-1' }), { total: null }, { id: 'i1', total: null })).toBeNull();
   });
 });
 

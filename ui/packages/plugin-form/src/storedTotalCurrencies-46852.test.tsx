@@ -40,18 +40,24 @@ interface Case {
   /** `[code, amount]` of each stored line. */
   lines: [string | null, number][];
   claim?: Record<string, unknown>;
+  /** More of the total's definition. */
+  totalDef?: Record<string, unknown>;
   /** The amount the server gives a line, where it computes it. */
   serverAmount?: (row: Record<string, any>) => number;
+  /** What the server sets on a line it stores. */
+  serverSets?: (row: Record<string, any>) => Record<string, any>;
+  /** The server answers a write with the id alone. */
+  answersIdAlone?: boolean;
 }
 
-function server({ amount, total, lines, claim, serverAmount }: Case) {
+function server({ amount, total, lines, claim, totalDef, serverAmount, serverSets, answersIdAlone }: Case) {
   const objects: Record<string, any> = {
     claim: {
       name: 'claim',
       fields: {
         title: { type: 'text', label: 'Title' },
         currency_code: { type: 'text', label: 'Currency' },
-        total: total === 'number' ? { type: 'number', label: 'Total' } : { type: 'currency', label: 'Total', ...(total ? { currencyConfig: total } : {}) },
+        total: { ...(total === 'number' ? { type: 'number' } : { type: 'currency', ...(total ? { currencyConfig: total } : {}) }), label: 'Total', ...totalDef },
       },
     },
     bill: {
@@ -73,11 +79,19 @@ function server({ amount, total, lines, claim, serverAmount }: Case) {
     bill: Object.fromEntries(lines.map(([code, n], i) => [`b${i}`, { id: `b${i}`, claim: 'c1', item: `Bill ${i}`, currency_code: code, amount: n }])),
   };
   const put = (object: string, id: string, data: Record<string, any>) => {
-    const row = { ...stored[object][id], ...data, id };
+    // As the engine does: a default stands in for an explicit null, on insert alone.
+    const born = !stored[object][id] && object === 'claim' && data.total == null && 'defaultValue' in (totalDef ?? {})
+      ? { total: totalDef!.defaultValue }
+      : {};
+    const row = { ...stored[object][id], ...data, ...born, id };
+    if (object === 'bill' && serverSets) Object.assign(row, serverSets(row));
     if (object === 'bill' && serverAmount) row.amount = serverAmount(row);
+    // A roll-up is the server's own: what a client sends for it is dropped.
+    if (object === 'claim' && totalDef?.type === 'summary') row.total = stored.claim[id]?.total;
     stored[object][id] = row;
-    return { ...row };
+    return answersIdAlone ? { id } : { ...row };
   };
+  let next = 0;
   const dataSource: any = {
     getObjectSchema: vi.fn(async (name: string) => objects[name]),
     find: vi.fn(async (name: string) => ({ data: Object.values(stored[name]).map((r) => ({ ...r })) })),
@@ -86,7 +100,14 @@ function server({ amount, total, lines, claim, serverAmount }: Case) {
     update: vi.fn(async (name: string, id: string, data: any) => put(name, id, data)),
     delete: vi.fn(),
     onMutation: () => () => {},
-    batchTransaction: vi.fn(async (ops: any[]) => ({ results: ops.map((op) => put(op.object, op.id, op.data ?? {})) })),
+    batchTransaction: vi.fn(async (ops: any[]) => {
+      const results: any[] = [];
+      for (const op of ops) {
+        const data = Object.fromEntries(Object.entries(op.data ?? {}).map(([k, v]: any) => [k, typeof v?.$ref === 'number' ? results[v.$ref].id : v]));
+        results.push(put(op.object, op.action === 'create' ? `new${++next}` : op.id, data));
+      }
+      return { results };
+    }),
   };
   return { dataSource, stored, objects };
 }
@@ -97,6 +118,25 @@ const DETAIL = {
   childObject: 'bill', relationshipField: 'claim', amountField: 'amount', totalField: 'total',
   columns: [{ name: 'item' }, { name: 'currency_code' }, { name: 'amount' }],
 };
+
+/** The reader the server leaves these fields out for. */
+const notSent = (...fields: string[]) => {
+  const Reader = (ui: React.ReactElement) => (
+    <MePermissionsProvider
+      initialPermissions={{
+        authenticated: true, userId: 'u1', tenantId: null, roles: [], permissionSets: [], systemPermissions: [],
+        objects: { claim: ALL, bill: ALL }, fields: Object.fromEntries(fields.map((f) => [f, { readable: false, editable: false }])),
+      } as any}
+    >
+      {ui}
+    </MePermissionsProvider>
+  );
+  return Reader;
+};
+
+const inUsd = (ui: React.ReactElement) => (
+  <LocalizationProvider value={{ locale: 'en-US', timezone: 'UTC', currency: 'USD' } as any}>{ui}</LocalizationProvider>
+);
 
 const hosts = {
   form: ({ dataSource }: ReturnType<typeof server>, detail: object) => (
@@ -119,9 +159,7 @@ const note = () => screen.queryByTestId('line-items-no-total')?.textContent ?? n
 /** Opens the lines, changes the last one's item so that a save has something to write, and saves. */
 async function editAndSave(host: keyof typeof hosts, of: Case, detail: object = DETAIL, within = (ui: React.ReactElement) => ui) {
   const held = server(of);
-  const { container } = render(
-    <LocalizationProvider value={{ locale: 'en-US', timezone: 'UTC', currency: 'USD' } as any}>{within(hosts[host](held, detail))}</LocalizationProvider>,
-  );
+  const { container } = render(inUsd(within(hosts[host](held, detail))));
   const item = await screen.findByDisplayValue(`Bill ${of.lines.length - 1}`);
   await act(async () => { fireEvent.change(item, { target: { value: 'Changed' } }); });
   const said = note();
@@ -176,22 +214,48 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
     expect(total()).toBeNull();
   });
 
+  it.each<[string, Partial<Case>]>([
+    ['answered with the line', {}],
+    ['read again', { answersIdAlone: true }],
+  ])('a currency the server changes on a line empties the total after the save: %s', async (_case, more) => {
+    const { dataSource, total, said } = await editAndSave(host, {
+      amount: LINE, lines: [['USD', 1200], ['USD', 100]],
+      serverAmount: (row) => row.amount, serverSets: (row) => (row.item === 'Changed' ? { currency_code: 'JPY' } : {}), ...more,
+    });
+    expect(said).toBeNull();
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledWith('claim', 'c1', { total: null }));
+    expect(total()).toBeNull();
+  });
+
+  it('a total the server rolls up itself is not said to be empty', async () => {
+    const { total, said } = await editAndSave(host, { amount: LINE, totalDef: { type: 'summary' }, lines: [['JPY', 1200], ['USD', 101]] });
+    expect(said).toBeNull();
+    expect(total()).toBe(1301);
+  });
+
   it('a reader who is not sent the lines\' currency writes no total: yen and dollars look alike to them', async () => {
-    // The server leaves the codes out of what it sends them.
-    const closed = { objects: { claim: ALL, bill: ALL }, fields: { 'bill.currency_code': { readable: false, editable: false } } };
+    // The server leaves the codes out of what it sends them. 1200 + 100 is not the stored 1301.
     const { dataSource, total, said } = await editAndSave(
-      host, { amount: LINE, lines: [[null, 1200], [null, 101]] }, DETAIL,
-      (ui) => (
-        <MePermissionsProvider
-          initialPermissions={{ authenticated: true, userId: 'u1', tenantId: null, roles: [], permissionSets: [], systemPermissions: [], ...closed } as any}
-        >
-          {ui}
-        </MePermissionsProvider>
-      ),
+      host, { amount: LINE, lines: [[null, 1200], [null, 100]] }, DETAIL, notSent('bill.currency_code'),
     );
     expect(said).toBeNull();
     expect(dataSource.batchTransaction.mock.calls[0][0].map((op: any) => op.object)).toEqual(['bill']);
     expect(total()).toBe(1301);
+  });
+
+  it('nor are they told that no total is saved, where a line of their own names its currency', async () => {
+    const { total, said } = await editAndSave(
+      host, { amount: LINE, lines: [[null, 1200], ['USD', 100]] }, DETAIL, notSent('bill.currency_code'),
+    );
+    expect(said).toBeNull();
+    expect(total()).toBe(1301);
+  });
+
+  it('an amount that follows the document\'s currency needs no code on the line', async () => {
+    const { total } = await editAndSave(
+      host, { amount: HEADER, total: OWN_CODE, claim: { currency_code: 'EUR' }, lines: [[null, 10], [null, 20]] }, DETAIL, notSent('bill.claim'),
+    );
+    expect(total()).toBe(30);
   });
 
   it('with no `totalField` nothing is stored and nothing is said', async () => {
@@ -204,9 +268,64 @@ describe.each(['form', 'panel'] as const)('the %s', (host) => {
 
 it('the note follows the lines: one currency again, and the total is back', async () => {
   const held = server({ amount: LINE, lines: [['USD', 1200], ['JPY', 101]] });
-  render(<LocalizationProvider value={{ locale: 'en-US', timezone: 'UTC', currency: 'USD' } as any}>{hosts.form(held, DETAIL)}</LocalizationProvider>);
+  render(inUsd(hosts.form(held, DETAIL)));
   const code = await screen.findByDisplayValue('JPY');
   await waitFor(() => expect(note()).toBe(SEVERAL));
   await act(async () => { fireEvent.change(code, { target: { value: 'USD' } }); });
   expect(note()).toBeNull();
+});
+
+it('lines nobody edits in the panel store no total, so nothing is said', async () => {
+  const held = server({ amount: LINE, lines: [['JPY', 1200], ['USD', 101]] });
+  render(inUsd(hosts.panel(held, { ...DETAIL, readonly: true })));
+  await screen.findByText('Bill 1');
+  expect(note()).toBeNull();
+});
+
+it('on the way to another document the form says nothing of the lines it still holds', async () => {
+  const held = server({ amount: LINE, lines: [['JPY', 1200], ['USD', 101]] });
+  held.stored.claim.c2 = { id: 'c2', title: 'Next trip', total: 5 };
+  const form = (recordId: string) => inUsd(
+    <MasterDetailForm
+      dataSource={held.dataSource}
+      schema={{ objectName: 'claim', mode: 'edit', recordId, fields: ['title', 'currency_code'], details: [DETAIL] } as any}
+    />,
+  );
+  const { rerender } = render(form('c1'));
+  await waitFor(() => expect(note()).toBe(SEVERAL));
+  held.dataSource.find.mockImplementation(() => new Promise(() => {}));
+  await act(async () => { rerender(form('c2')); });
+  expect(note()).toBeNull();
+});
+
+it.each([
+  ['a default of 0 on the total', { defaultValue: 0 }, 1],
+  ['no default', {}, 0],
+])('a new document with lines in two currencies has no total: %s', async (_case, totalDef, corrections) => {
+  const held = server({ amount: LINE, lines: [], totalDef });
+  const onSuccess = vi.fn();
+  const { container } = render(inUsd(
+    <MasterDetailForm
+      dataSource={held.dataSource}
+      schema={{ objectName: 'claim', mode: 'create', fields: ['title'], details: [DETAIL], onSuccess } as any}
+    />,
+  ));
+  for (const [row, code, amount] of [[0, 'JPY', '1200'], [1, 'USD', '101']]) {
+    const add = await screen.findByTestId('line-items-add');
+    await act(async () => { fireEvent.click(add); });
+    for (const [column, value] of [[0, 'Bill'], [1, code], [2, amount]]) {
+      const cell = await waitFor(() => {
+        const el = container.querySelector<HTMLInputElement>(`[data-cell="${row}-${column}"]`);
+        if (!el) throw new Error('not drawn yet');
+        return el;
+      });
+      await act(async () => { fireEvent.change(cell, { target: { value } }); });
+    }
+  }
+  expect(note()).toBe(SEVERAL);
+  await act(async () => { fireEvent.submit(container.querySelector('form')!); });
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  expect(held.stored.claim.new1.total).toBeNull();
+  expect(onSuccess.mock.calls[0][0].total).toBeNull();
+  expect(held.dataSource.update).toHaveBeenCalledTimes(corrections);
 });

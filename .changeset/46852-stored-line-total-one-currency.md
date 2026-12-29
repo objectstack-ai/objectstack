@@ -5,9 +5,9 @@
 '@objectstack/spec': minor
 ---
 
-fix(plugin-form): a document's stored total is never a sum of several currencies
+fix(plugin-form): the total a document stores is left empty when its lines are in several currencies
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: semantic
 
 A create or edit form with lines, and the line table on a record page, can save the sum of the lines into a field of the document (`totalField`). They added the numbers alone: a claim with ¥1,200 and $101 was stored with a total of 1301, and read as $1,301.00.
@@ -21,6 +21,12 @@ A create or edit form with lines, and the line table on a record page, can save 
 
 A total that is stored already is corrected when its document is saved with a change, not before. A list, a report or a condition that reads the total finds it empty for such a document, and a total field that is `required` refuses the save.
 
+Two sums are still added as they stand: amounts whose currency is named by another record than the document (`project.currency_code` on the lines of a claim), whose code the form does not have, and any amount while the line object's definition could not be read.
+
+A total that the server works out itself (a `summary`, a `formula`, a field with an `expression`) is the server's, and nothing is said about it.
+
 **For one total in the organization's currency**, let the server work it out: give the amount a home amount (`currencyConfig.homeAmount`), make the total a `summary` over it, and delete `totalField` from the block. If a document and its lines are always in one currency, keep the code on the document and let the amount follow it (`currencyField: 'MASTER_DETAIL_FIELD.CODE_FIELD'`).
 
-`os validate`, `os build`, `os lint` and publishing a page warn of a `totalField` over an amount in each line's own currency: `form-total-several-currencies`.
+`os validate`, `os build`, `os lint` and publishing a page warn of a `totalField` over an amount in each line's own currency: `form-total-several-currencies`. Where `form-total-amount-unreadable` stands beside it, its advice names the home amount too: the server refuses a roll-up of an amount in each line's own currency.
+
+New in the packages: the texts `form.lineItems.noTotalSeveralCurrencies` and `form.lineItems.noTotalOtherCurrency` (`@object-ui/i18n`), and the rule id `FORM_TOTAL_SEVERAL_CURRENCIES` (`@objectstack/lint`).

@@ -1412,7 +1412,12 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         );
         const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
         const lineStatus = linesStatusOf(entry);
-        const amounts = d.totalField && lineStatus === 'read' ? lineAmountFieldOf(entry) : undefined;
+        // For whose save empties the field: a reader who is not sent the lines'
+        // currency writes no total.
+        const amounts = d.totalField && lineStatus === 'read' && d.amountField
+          && lineCurrencyServed(d.amountField, { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms })
+          ? lineAmountFieldOf(entry)
+          : undefined;
         const noTotal = amounts && noLineTotalMessage(
           lineTotal(rowState[entry.id]?.rows ?? [], amounts, headerFieldDef(headerRecord.objectSchema, d.totalField), tenantCurrency, parentRecord),
           t,

@@ -251,10 +251,16 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
     const verdicts: FormTotalVerdict[] = [];
 
     const code = lineCurrencyField(amount);
+    const home = isRec(amount.currencyConfig) && isRec(amount.currencyConfig.homeAmount)
+      ? strName(amount.currencyConfig.homeAmount.field)
+      : undefined;
+    const summaryOver = (field: string): string =>
+      `type: 'summary', summaryOperations: { object: '${child.name}', function: 'sum', field: '${field}'` +
+      `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }`;
+    // The server refuses a roll-up of an amount in each line's own currency.
+    const homeSummary = `${summaryOver(home ?? 'HOME_AMOUNT_FIELD')}, currencyConfig: { currencyMode: 'dynamic' }`;
+    const storeHome = `store each line's home amount (currencyConfig.homeAmount on "${amountPath}")`;
     if (code) {
-      const home = isRec(amount.currencyConfig) && isRec(amount.currencyConfig.homeAmount)
-        ? strName(amount.currencyConfig.homeAmount.field)
-        : undefined;
       verdicts.push({
         rule: FORM_TOTAL_SEVERAL_CURRENCIES,
         message:
@@ -264,9 +270,8 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
           `For one total in the organization's currency, ` +
           (home
             ? `make "${totalPath}" a roll-up of the home amount "${child.name}.${home}"`
-            : `store each line's home amount (currencyConfig.homeAmount on "${amountPath}") and make "${totalPath}" a roll-up of it`) +
-          `: type: 'summary', summaryOperations: { object: '${child.name}', function: 'sum', field: '${home ?? 'HOME_AMOUNT_FIELD'}'` +
-          `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }, currencyConfig: { currencyMode: 'dynamic' }. ` +
+            : `${storeHome} and make "${totalPath}" a roll-up of it`) +
+          `: ${homeSummary}. ` +
           `Then delete totalField from this entry. If every line is in the document's currency, let the amount follow it ` +
           `instead: currencyField: '${relationshipField ?? 'MASTER_DETAIL_FIELD'}.CODE_FIELD'`,
         userTextParams,
@@ -304,9 +309,12 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
         (amount.type === 'formula'
           ? `A formula cannot be summed, so first store "${amountPath}": give it its number type and keep the expression. `
           : '') +
-        `Make "${totalPath}" a roll-up, which the server works out whoever saves: type: 'summary', summaryOperations: ` +
-        `{ object: '${child.name}', function: 'sum', field: '${amountField}'` +
-        `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }. Then delete totalField from this entry`,
+        (code
+          ? `Each line's amount is in its own currency, and the server refuses a roll-up of it. ` +
+            (home ? `Roll up its home amount "${child.name}.${home}" instead. ` : `First ${storeHome}, and roll that up. `)
+          : '') +
+        `Make "${totalPath}" a roll-up, which the server works out whoever saves: ` +
+        `${code ? homeSummary : summaryOver(amountField)}. Then delete totalField from this entry`,
       userTextParams,
     });
     return verdicts;

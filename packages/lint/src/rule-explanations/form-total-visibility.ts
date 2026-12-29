@@ -19,7 +19,9 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       '`amountField`: it draws the running total for people who may read the amounts. The server recomputes a ' +
       'summary over every line after each line write, whoever saves, and sends nobody an amount they may not ' +
       'read. A `sum` needs a stored number, so an amount that is a `formula` field first becomes a `currency` ' +
-      'or `number` field with the same `expression`.',
+      'or `number` field with the same `expression`. The server refuses a roll-up of an amount in each line\'s own ' +
+      'currency (`currencyMode: \'record\'` with a `currencyField` on the line): roll up its home amount, as ' +
+      '`form-total-several-currencies` tells.',
     'That holds for a stored amount that reads a linked record (`record.product.cost`) too: the server ' +
       'computes it with the platform\'s rights, whoever saves the line, so the roll-up counts every line.',
     'Changing an existing number or currency field into a summary keeps the values already stored. Each ' +
@@ -58,10 +60,14 @@ export const FORM_TOTAL_SEVERAL_CURRENCIES_EXPLANATION: RuleExplanation = {
       'report or a condition that reads the total then finds none, and a total that is `required` refuses the ' +
       'save.',
     'For one total in the organization\'s currency, let the server convert: give the amount a home amount ' +
-      '(`currencyConfig.homeAmount`, whose `field` names a stored `currency` field on the line), make the ' +
+      '(`currencyConfig.homeAmount`), make the ' +
       'parent field `type: \'summary\'` with `summaryOperations: { object, function: \'sum\', field, ' +
       'relationshipField }` over that field and `currencyConfig: { currencyMode: \'dynamic\' }`, and delete ' +
       '`totalField` from the entry. Keep `amountField`: it draws one running total for each currency.',
+    '`homeAmount` takes three field names, all required and all on the line: `field`, a `currency` field in ' +
+      '`currencyMode: \'dynamic\'` that receives the converted amount; `rateDate`, the `date` or `datetime` ' +
+      'field whose day picks the rate; and `rateField`, a `number` field that receives the rate used. Declare ' +
+      '`field` and `rateField` with `readonly: true`: the server alone writes them.',
     'If a document and its lines are always in one currency, keep the code on the document alone and let the ' +
       'amount follow it: `currencyField: \'MASTER_DETAIL_FIELD.CODE_FIELD\'`. A roll-up of the amount is then ' +
       'legal too, in the document\'s currency.',

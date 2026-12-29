@@ -41,7 +41,7 @@ export function editHeaderWrite(
 ): Record<string, unknown> | null {
   const write: Record<string, unknown> = isUnchangedEditPayload(values) ? {} : { ...values };
   for (const [field, sum] of Object.entries(totals)) {
-    if (isSameStoredValue(sum, storedTotals?.[field])) delete write[field];
+    if (storedTotals && field in storedTotals && isSameStoredValue(sum, storedTotals[field])) delete write[field];
     else write[field] = sum;
   }
   return Object.keys(write).length > 0 ? write : null;

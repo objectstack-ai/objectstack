@@ -15,6 +15,7 @@
 import React from 'react';
 import { recordCurrencyReadField, resolveFieldCurrency } from '@object-ui/i18n';
 import { decimalSum } from '@object-ui/fields';
+import { isExpressionComputedField } from '@object-ui/core';
 import { isBlankRow } from './masterDetailTx';
 import { followedColumnCurrencies, type parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { servedAmountField, type ServedColumnsOptions } from './servedColumns';
@@ -86,6 +87,11 @@ export type LineTotal =
   | { sum: null; why: 'several' }
   | { sum: null; why: 'other'; lines: string; total: string };
 
+function serverWorksOut(def: unknown): boolean {
+  const type = (def as { type?: unknown } | null | undefined)?.type;
+  return type === 'summary' || type === 'formula' || isExpressionComputedField(def);
+}
+
 /**
  * The total to store in the header's field `totalFieldDef` (objectstack#46852).
  *
@@ -98,6 +104,9 @@ export type LineTotal =
  * The second is judged only on a currency the amount field or its line STATES
  * (its own code, the header's, a fixed one). An amount that only defaults to the
  * organization's currency says nothing about the currency a document is in.
+ *
+ * A total the server works out (a `summary`, a `formula`, an `expression`) is the
+ * server's: what is written here is not kept, and nothing is left empty.
  */
 export function lineTotal(
   lines: readonly Record<string, any>[],
@@ -107,9 +116,10 @@ export function lineTotal(
   header: Row | null | undefined,
 ): LineTotal {
   const amounts = amountsByCurrency(lines, field, amountCurrencyOf(field, tenantCurrency, header));
-  if (amounts.size > 1) return { sum: null, why: 'several' };
   // Exactly: the stored total has no more decimals than the amounts.
   const sum = decimalSum([...amounts.values()].flat());
+  if (serverWorksOut(totalFieldDef)) return { sum };
+  if (amounts.size > 1) return { sum: null, why: 'several' };
   const [stated] = amountsByCurrency(lines, field, amountCurrencyOf(field, undefined, header)).keys();
   const total = (totalFieldDef as { type?: unknown } | null | undefined)?.type === 'currency'
     ? resolveFieldCurrency(totalFieldDef as CurrencyFieldDef, tenantCurrency, header)

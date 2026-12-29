@@ -1231,8 +1231,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
   }, [rows, saving, linesRead, childSchema, schema.relationshipField, schema.childObject, defaultsFacts, gridField, offGridColumns, perms, tenantCurrency, followedCurrencies, lineCurrencyFields, fieldAccess]);
 
-  // Lines nobody edits here store no total: the note is for who can save them.
+  // Lines nobody edits here store no total, and a reader who is not sent the
+  // lines' currency writes none: the note is for whose save empties the field.
   const noTotal = parentObject && schema.totalField && gridField.totalField && !schema.readonly
+    && lineCurrencyServed(gridField.totalField, { objectName: schema.childObject, objectSchema: childSchema, perms })
     ? noLineTotalMessage(totalOfLines(rows, gridField.totalField), t)
     : null;
 

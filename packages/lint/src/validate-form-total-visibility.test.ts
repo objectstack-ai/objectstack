@@ -277,6 +277,16 @@ describe('validateFormTotalVisibility · amounts in several currencies', () => {
     expect(rules(over(inCurrency(LINE_CODE), { permissions: [] }))).toEqual([FORM_TOTAL_SEVERAL_CURRENCIES]);
     const hidden = set('clerk', { fields: { 'invoice_line.amount': { readable: false } } });
     expect(rules(over(inCurrency(LINE_CODE), { permissions: [hidden] }))).toEqual([FORM_TOTAL_SEVERAL_CURRENCIES, FORM_TOTAL_AMOUNT_UNREADABLE]);
+    // Neither advises a roll-up of the amount itself, which the server refuses.
+    for (const [config, field, says] of [
+      [LINE_CODE, 'HOME_AMOUNT_FIELD', 'First store each line\'s home amount'],
+      [{ ...LINE_CODE, homeAmount: { field: 'amount_home' } }, 'amount_home', 'Roll up its home amount "invoice_line.amount_home"'],
+    ] as const) {
+      const hints = validateFormTotalVisibility(over(inCurrency(config), { permissions: [hidden] })).map((f) => f.hint);
+      expect(hints).toHaveLength(2);
+      for (const hint of hints) expect(hint).toContain(`field: '${field}', relationshipField: 'invoice' }, currencyConfig: { currencyMode: 'dynamic' }`);
+      expect(hints[1]).toContain(says);
+    }
   });
 
   it('judges a master-detail form\'s entry and <ObjectForm subforms> too', () => {
