@@ -83,7 +83,7 @@ for (const database of DATABASES) {
     const questions = () => t.one.reads.filter((read) => read === 'find sys_sharing_rule').length;
     const hooksOf = (packageId: string, object: string) => [...(t.one.ql as any).hooks.values()].flat()
       .filter((hook: any) => hook.packageId === packageId && hook.object === object).length;
-    const boundByName = () => vi.waitFor(() => { expect(hooksOf(SHARING_RULE_HOOK_PACKAGE, DEAL)).toBe(5); });
+    const boundByName = (object = DEAL) => vi.waitFor(() => { expect(hooksOf(SHARING_RULE_HOOK_PACKAGE, object)).toBe(5); });
 
     const AS_OWNER = { userId: 'u_owner', tenantId: ORG, organizationId: ORG, positions: [], permissions: [] };
     /** What is there, the one write, and what the rule for open records gives after it. */
@@ -155,10 +155,14 @@ for (const database of DATABASES) {
         await storedElsewhere({ ...rule, criteria_json: '{"stage":{"$in":["open","kept"]}}' });
         expect(await readBy(reader)).toHaveLength(ids.length + 1);
         let queued!: () => void;
-        ruleRegrantQueue.enqueue(() => new Promise<void>((resolve) => { queued = resolve; }));
-        await inTransaction(() => saveWhere('open', 'closed'));
-        expect(await recordsOf()).toEqual([]);
-        queued();
+        const held = new Promise<void>((resolve) => { queued = resolve; });
+        ruleRegrantQueue.enqueue(() => held);
+        try {
+          await inTransaction(() => saveWhere('open', 'closed'));
+          expect(await t.rowsOf()).toHaveLength(0);
+        } finally {
+          queued();
+        }
         while (ruleRegrantQueue.pending > 0) await ruleRegrantQueue.whenIdle();
         expect(await readBy(reader)).toEqual(['other']);
       }, 120_000);
@@ -223,17 +227,24 @@ for (const database of DATABASES) {
     it('a question that fails is said, with the object and what to do, and the next write asks again', async () => {
       const { said } = await found();
       await t.rule({ object_name: TASK });
-      const add = (id: string) => t.one.ql.insert(TASK, deal(id) as never, { context: IN_ORG } as never);
+      const add = (rows: unknown) => t.one.ql.insert(TASK, rows as never, { context: IN_ORG } as never);
       t.one.faults.read = (object) => object === 'sys_sharing_rule';
-      await add('t1');
-      await inTransaction(() => add('t2'));
+      await add(deal('t1'));
+      await inTransaction(() => add(deal('t2')));
       expect(said('error')).toEqual([1, 2].map(() => expect.stringMatching(
         new RegExp(`'${TASK}' was written, and the question whether the object has a sharing rule failed.*Remedy: evaluate each`),
       )));
       expect(await recordsOf()).toEqual([]);
       t.one.faults.read = undefined;
-      await add('t3');
+      await add(deal('t3'));
       expect(await recordsOf()).toEqual(['t3']);
+      // Within one write too: the record it failed on is left to a pass, and the next one asks.
+      let failed = 0;
+      t.one.faults.read = (object) => object === 'sys_sharing_rule' && failed++ === 0;
+      await boundByName(TASK);
+      t.one.ql.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
+      await add([deal('t4'), deal('t5')]);
+      expect(await recordsOf()).toEqual(['t3', 't5']);
     }, 60_000);
 
     it('an object without a rule is asked about once for one write, and once for one transaction', async () => {
