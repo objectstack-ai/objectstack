@@ -37,12 +37,16 @@ type HandOver = NonNullable<OwningCompanyBackfillOptions['handOver']>;
 export function sameReachAs(kernel: unknown, objects: readonly string[]): (later: unknown) => void {
   const reached = objects.filter((object) => unavailableDatasource(kernel, object) === null);
   return (later) => {
-    const lost = reached.flatMap((object) => {
+    const lost = new Map<string, string[]>();
+    for (const object of reached) {
       const unavailable = unavailableDatasource(later, object);
-      return unavailable ? [`${object} of the installed app ${unavailable.package}, kept in the datasource '${unavailable.datasource}'`] : [];
-    });
-    if (lost.length === 0) return;
-    throw new Error(`Refusing to run: ${lost.join('; ')} could be read when this run began and cannot be read now. No record was written. Make the datasource reachable, then run again.`);
+      if (unavailable === null) continue;
+      const kept = `kept in the datasource '${unavailable.datasource}' of the installed app ${unavailable.package}`;
+      lost.set(kept, [...(lost.get(kept) ?? []), object]);
+    }
+    if (lost.size === 0) return;
+    const named = [...lost].map(([kept, names]) => `${names.join(', ')} (${kept})`).join('; ');
+    throw new Error(`Refusing to run: ${named} could be read when this run began and cannot be read now. No record was written. Make what is named here reachable, then run again.`);
   };
 }
 

@@ -142,13 +142,12 @@ describe('sameReachAs', () => {
   };
   const objects = ['host_order', 'inst_bound', 'inst_default'];
 
-  it('refuses a boot that lost a datasource, and names the object, the app and the datasource', () => {
+  it('refuses a boot that lost a datasource, and names it once, with its app and its objects', () => {
     const refuseIfLost = sameReachAs(kernel(true), objects);
     expect(() => refuseIfLost(kernel(true))).not.toThrow();
-    for (const object of ['inst_bound', 'inst_default']) {
-      expect(() => refuseIfLost(kernel(false))).toThrow(`${object} of the installed app com.example.inst, kept in the datasource 'inst_store'`);
-    }
-    expect(() => refuseIfLost(kernel(false))).not.toThrow('host_order');
+    expect(() => refuseIfLost(kernel(false))).toThrow(
+      "Refusing to run: inst_bound, inst_default (kept in the datasource 'inst_store' of the installed app com.example.inst) could be read when this run began",
+    );
   });
 
   it('goes on where the first boot did not reach it either', () => {
