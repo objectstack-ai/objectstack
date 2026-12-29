@@ -436,7 +436,8 @@ describe('objectstack#39377 — inside the design mode, an ad-hoc filter does no
   it.each([true, false])('a view with a pending draft, design mode %s: the save menu says why only where the mode refuses it (objectstack#42846)', async (designMode) => {
     meta.client.getDraft.mockResolvedValue({ item: { ...SHARED, columns: ['amount'] } });
     mount(SHARED_NAME, { designMode });
-    await settle();
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    if (designMode) await waitFor(() => expect(meta.client.getDraft).toHaveBeenCalled());
     await hideAmount();
     const menu = await openSaveMenu();
     expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
