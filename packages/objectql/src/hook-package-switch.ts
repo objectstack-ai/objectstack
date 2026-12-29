@@ -108,9 +108,10 @@ export function isWithheldNow(entry: Pick<HookEntry, 'handler'>): boolean {
  * one for, and dispatches this. A package switched on in between would have its
  * hook run once for all the records, and learn of none.
  */
-function isWholeBulkWrite({ event, dispatch, input, previous }: HookContext): boolean {
-  return (event === 'afterUpdate' || event === 'afterDelete')
-    && dispatch?.mode === 'per-row' && previous === undefined && (input as { id?: unknown }).id === undefined;
+function isWholeBulkWrite(context: HookContext): boolean {
+  // The event first: the context of a `batch: true` insert hook throws where `dispatch` is read.
+  return (context.event === 'afterUpdate' || context.event === 'afterDelete')
+    && context.dispatch?.mode === 'per-row' && context.previous === undefined && (context.input as { id?: unknown }).id === undefined;
 }
 
 /** `run`, the bound handler of `hook`, but for the time its package is switched off. */
