@@ -1276,27 +1276,34 @@ const FIRST_LINES = 100;
  * {@link FIRST_LINES}, and the other lines follow once those are on the screen.
  * All of them end up in the page: scrolling, the browser's own search and the
  * printed page need nothing of their own. A print asked for in between draws
- * the rest first. An answer once drawn whole stays so.
+ * the rest first. A table once drawn whole stays so, also when its rows are
+ * read again in place after a record changed: whoever stands at line 5,000
+ * keeps the place. Another selection has no rows while it loads, and starts
+ * with its first lines again.
  */
 function useFirstLinesThenRest(answer: readonly Row[]): boolean {
-  const [whole, setWhole] = React.useState<readonly Row[] | null>(null);
-  const complete = answer.length <= FIRST_LINES || whole === answer;
+  const long = answer.length > FIRST_LINES;
+  const [whole, setWhole] = React.useState(false);
   React.useEffect(() => {
-    if (complete) return undefined;
+    if (!long) {
+      setWhole(false);
+      return undefined;
+    }
+    if (whole) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The frame that shows the first lines, then a turn of its own.
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => React.startTransition(() => setWhole(answer)));
+      timer = setTimeout(() => React.startTransition(() => setWhole(true)));
     });
-    const print = () => flushSync(() => setWhole(answer));
+    const print = () => flushSync(() => setWhole(true));
     window.addEventListener('beforeprint', print);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       window.removeEventListener('beforeprint', print);
     };
-  }, [answer, complete]);
-  return complete;
+  }, [long, whole]);
+  return !long || whole;
 }
 
 /**

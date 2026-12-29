@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { notifyDataChanged } from '@object-ui/react';
 import { DatasetReportRenderer } from '../DatasetReportRenderer';
 
 const LINES = 1_000;
@@ -33,6 +34,8 @@ beforeEach(() => {
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run));
   vi.stubGlobal('cancelAnimationFrame', () => {});
+  // The probe for the labels of the object an answer names: not what is tried here.
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ item: { fields: {} } }) })));
 });
 afterEach(() => {
   cleanup();
@@ -70,6 +73,38 @@ describe('a report of many lines', () => {
     nextFrame();
     await screen.findByTestId('dataset-report-total-row');
     rerender(<DatasetReportRenderer report={{ ...REPORT } as never} dataSource={source} className="again" />);
+    expect(drawn()).toHaveLength(LINES + 1);
+  });
+
+  it('rows read again after a record changed never fall back to the first lines', async () => {
+    const answers = [answerOf(LINES), answerOf(LINES + 1)];
+    const queryDataset = vi.fn(async () => ({ ...answers.shift()!, object: 'stock_ledger' }));
+    render(<DatasetReportRenderer report={REPORT as never} dataSource={{ queryDataset }} />);
+    await waitFor(() => expect(drawn()).toHaveLength(100));
+    nextFrame();
+    await screen.findByTestId('report-export');
+    const seen: number[] = [];
+    const watch = new MutationObserver(() => seen.push(drawn().length));
+    watch.observe(document.body, { childList: true, subtree: true });
+
+    await act(async () => notifyDataChanged({ objectName: 'stock_ledger', recordId: '1' }));
+    await waitFor(() => expect(drawn()).toHaveLength(LINES + 2));
+    watch.disconnect();
+    expect(queryDataset).toHaveBeenCalledTimes(2);
+    expect(Math.min(...seen)).toBeGreaterThan(LINES);
+    expect(screen.getByTestId('report-export')).toBeInTheDocument();
+  });
+
+  it('another selection draws its own first lines first', async () => {
+    const queryDataset = vi.fn(async () => answerOf(LINES));
+    const { rerender } = render(<DatasetReportRenderer report={REPORT as never} dataSource={{ queryDataset }} />);
+    await waitFor(() => expect(drawn()).toHaveLength(100));
+    nextFrame();
+    await screen.findByTestId('dataset-report-total-row');
+    rerender(<DatasetReportRenderer report={{ ...REPORT, runtimeFilter: { item: 'x' } } as never} dataSource={{ queryDataset }} />);
+    await waitFor(() => expect(drawn()).toHaveLength(100));
+    nextFrame();
+    await screen.findByTestId('dataset-report-total-row');
     expect(drawn()).toHaveLength(LINES + 1);
   });
 
