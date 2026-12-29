@@ -95,6 +95,21 @@ describe('extractDateWindows', () => {
     expect(windows).toEqual([{ dimension: 'close_date', dateRange: ['2026-05-01', '2026-05-31'] }]);
   });
 
+  // Sent as one window they would be a range whose first day is after its last,
+  // which the server refuses, naming two days nobody asked for together
+  // (objectstack#47076).
+  it('says that two windows on the SAME dimension do not meet', () => {
+    const march = { close_date: { $gte: '2026-03-01', $lte: '2026-03-31' } };
+    expect(extractDateWindows({ $and: [Q2, march] }).apart).toBe(true);
+    // They share a day.
+    expect(extractDateWindows({ $and: [Q2, { close_date: { $gte: '2026-03-01', $lte: '2026-04-01' } }] }).apart).toBeUndefined();
+    // One window the wrong way round is the reader's own, and goes to the server.
+    expect(extractDateWindows({ close_date: { $gte: '2026-12-31', $lte: '2026-12-01' } })).toEqual({
+      windows: [{ dimension: 'close_date', dateRange: ['2026-12-31', '2026-12-01'] }],
+      rest: undefined,
+    });
+  });
+
   it('keeps every dated dimension — picking one is the executor’s job', () => {
     const { windows } = extractDateWindows({
       close_date: { $gte: '2026-04-01', $lte: '2026-06-30' },
@@ -201,6 +216,23 @@ describe('DatasetWidget — lowering the comparison window (#3337 point 5)', () 
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(/ambiguous/);
     expect(screen.getByRole('alert')).toHaveTextContent(/"close_date", "created_at"/);
+  });
+});
+
+describe('DatasetWidget — two windows that do not meet (objectstack#47076)', () => {
+  it('sends the filter as it is and asks for no comparison', async () => {
+    const src = makeSource(oneRow);
+    const filter = { $and: [Q2, { close_date: { $gte: '2026-03-01', $lte: '2026-03-31' } }] };
+    render(
+      <DatasetWidget
+        dataSource={src}
+        widget={{ type: 'metric', dataset: 'sales', values: ['revenue'], filter, compareTo: { kind: 'previousPeriod' } }}
+      />,
+    );
+    await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
+    expect(selectionOf(src).runtimeFilter).toEqual(filter);
+    expect(selectionOf(src)).not.toHaveProperty('timeDimensions');
+    expect(selectionOf(src)).not.toHaveProperty('compareTo');
   });
 });
 

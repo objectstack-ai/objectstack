@@ -277,6 +277,12 @@ function boundedDateWindow(value: unknown): [string, string] | null {
   return [from, to];
 }
 
+/** Whether no moment lies from `from` to `to`: days where either names a day, times where both name one. */
+function endsBeforeItStarts([from, to]: readonly [string, string]): boolean {
+  if (from.length === 10 || to.length === 10) return from.slice(0, 10) > to.slice(0, 10);
+  return Date.parse(from) > Date.parse(to);
+}
+
 /**
  * Split a RESOLVED runtime filter into the bounded date windows it states and
  * the rest of the filter (objectui#3337 point 5).
@@ -305,14 +311,22 @@ function boundedDateWindow(value: unknown): [string, string] | null {
  * window, which is the failure class objectstack#5011 set out to end. The one
  * zero-window filter that never reaches the executor is a filter that dates
  * nothing at all — see `filterDatesField`, which the widget asks first.
+ *
+ * `apart` says that two windows on one dimension do not meet (a widget dated
+ * March under a dashboard set to January): together they name no period, so
+ * there is no window to send or to shift. One window the reader wrote the wrong
+ * way round is not that; the server refuses it and names its days
+ * (objectstack#47076).
  */
 export function extractDateWindows(filter: unknown): {
   windows: DatasetTimeWindow[];
   rest: Record<string, unknown> | undefined;
+  apart?: true;
 } {
   // Insertion-ordered so the lowered windows (and any executor message listing
   // them) are deterministic.
   const ranges = new Map<string, [string, string]>();
+  let apart: true | undefined;
 
   const walk = (node: unknown): unknown => {
     if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
@@ -344,12 +358,11 @@ export function extractDateWindows(filter: unknown): {
       // that dates its own filter under a dashboard date-range filter bound to
       // the same field.) Lexicographic comparison is chronological for ISO
       // dates, whose fixed-width prefix orders bare dates and timestamps alike.
-      ranges.set(
-        key,
-        prev
-          ? [prev[0] > range[0] ? prev[0] : range[0], prev[1] < range[1] ? prev[1] : range[1]]
-          : range,
-      );
+      const met: [string, string] = prev
+        ? [prev[0] > range[0] ? prev[0] : range[0], prev[1] < range[1] ? prev[1] : range[1]]
+        : range;
+      if (prev && !endsBeforeItStarts(prev) && !endsBeforeItStarts(range) && endsBeforeItStarts(met)) apart = true;
+      ranges.set(key, met);
     }
     if (conjuncts && conjuncts.length > 0) out.$and = conjuncts;
     return out;
@@ -368,6 +381,7 @@ export function extractDateWindows(filter: unknown): {
   return {
     windows: Array.from(ranges, ([dimension, dateRange]) => ({ dimension, dateRange })),
     rest,
+    ...(apart ? { apart } : {}),
   };
 }
 
@@ -1080,7 +1094,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const comparedKey = comparedDimension == null
     ? undefined
     : Object.keys(windowKeyMap).find((key) => windowKeyMap[key] === comparedDimension) ?? comparedDimension;
-  const compareTo = declaredCompareTo && filterDatesField(runtimeFilter, comparedKey)
+  // Two windows that do not meet leave no period to compare either: the filter
+  // is sent as it is, and the widget shows its number without a comparison.
+  const compareTo = declaredCompareTo && filterDatesField(runtimeFilter, comparedKey) && !extractDateWindows(runtimeFilter).apart
     ? (comparedKey != null && windowKeyMap[comparedKey]
       ? { ...declaredCompareTo, dimension: windowKeyMap[comparedKey] }
       : declaredCompareTo)
