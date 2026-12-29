@@ -1199,6 +1199,9 @@ the NUL character on PostgreSQL, an empty string on a date or datetime, or, on P
 boolean on a date, a datetime or a time and a number past the range of a `rating`. To find records
 with no value, compare with `null`.
 
+A list can be sorted by a field stored as JSON. PostgreSQL and SQLite order it by its stored text;
+MySQL has no order for a list or an object, so there the rows are ordered by the next sort key.
+
 ---
 
 ## How the Console renders a field
