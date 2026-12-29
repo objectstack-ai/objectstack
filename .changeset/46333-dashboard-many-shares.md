@@ -11,4 +11,4 @@ On PostgreSQL at the default `work_mem` (4 MB), once a person held more than abo
 
 The condition that leaves blank record ids out of the shared set is now written on PostgreSQL as `NULLIF(record_id, '') = record_id` in place of `record_id <> ''`, as lists already write it. It is true for the same rows, and the database keeps the hash table. The rows a person sees do not change, and neither does the SQL on any other database. No setting needs to be changed.
 
-Just under the old line a total is slower than before, because PostgreSQL no longer reads the records in parallel there: for a person with 160,000 shares, about 330 ms in place of about 180 ms over a million records. Up to 50,000 shares it takes the same time as before.
+Where the ids are many but stayed under the old line, a total is slower than before, because PostgreSQL no longer reads the records in parallel there. Measured over a million records: for a person with 160,000 shares, about 330 ms in place of about 180 ms; for a person whose business unit holds 500,000 shares, about 740 ms in place of about 490 ms. For a person with up to 50,000 shares it takes the same time as before.
