@@ -202,7 +202,7 @@ class World {
     return mark === null ? null : (Object.entries(this.unit).find(([, unit]) => unit === mark)?.[0] ?? String(mark));
   }
   /** Whether the person is let through. A refusal is a 403 or a 404: any other failure is no answer. */
-  async let(who: Person, method: string, path: string, body?: unknown) {
+  async may(who: Person, method: string, path: string, body?: unknown) {
     const answer = await this.call(who, method, path, body);
     expect([200, 403, 404], `${who} ${method} ${path}: ${answer.text.slice(0, 500)}`).toContain(answer.status);
     return { through: answer.status === 200, json: answer.json };
@@ -210,8 +210,8 @@ class World {
   /** Who reads the record, by its id and in the list, which have to agree. */
   async readers(object: Obj, id: string, people: readonly Person[] = VIEWERS): Promise<string> {
     const who = await Promise.all(people.map(async (person) => {
-      const { through: byId } = await this.let(person, 'GET', `/data/${object}/${id}`);
-      const list = await this.let(person, 'POST', `/data/${object}/query`, { where: { id }, fields: ['id'] });
+      const { through: byId } = await this.may(person, 'GET', `/data/${object}/${id}`);
+      const list = await this.may(person, 'POST', `/data/${object}/query`, { where: { id }, fields: ['id'] });
       const listed = list.through && (list.json.records as Row[]).length === 1;
       expect(listed, `${person} reads ${object}: by id ${byId}, in the list ${listed}`).toBe(byId);
       return byId ? person : null;
@@ -223,7 +223,7 @@ class World {
     const who: string[] = [];
     for (const person of people) {
       const note = `by ${person}, ${++this.notes}`;
-      const { through } = await this.let(person, 'PATCH', `/data/${object}/${id}`, { note });
+      const { through } = await this.may(person, 'PATCH', `/data/${object}/${id}`, { note });
       const changed = (await this.stored(object, id)).note === note;
       expect(changed, `${person} changes ${object}: answered ${through}, stored ${changed}`).toBe(through);
       if (changed) who.push(person);
@@ -325,7 +325,7 @@ const STORY: Step[] = [
       await w.ok('chen', 'PATCH', `/data/grp_quote/${w.made.south}`, { stage: 'submitted' });
       const { id } = await w.ql.findOne('sys_approval_request', { where: { record_id: w.made.south }, ...SYS });
       const opens: string[] = [];
-      for (const person of VIEWERS) if ((await w.let(person, 'GET', `/approvals/requests/${id}`)).through) opens.push(person);
+      for (const person of VIEWERS) if ((await w.may(person, 'GET', `/approvals/requests/${id}`)).through) opens.push(person);
       const decided = [];
       for (const person of ['luo', 'he'] as const) decided.push((await w.call(person, 'POST', `/approvals/requests/${id}/approve`, {})).status);
       return { opens: opens.join(' '), decided, stage: (await w.stored('grp_quote', w.made.south!)).stage };
@@ -632,7 +632,7 @@ describe('three companies: one customer, from the first quote to a colleague who
 
   /** Who opens the task by its address. */
   const taskReaders = async (id: string) => {
-    const who = await Promise.all(VIEWERS.map(async (person) => (await w.let(person, 'GET', `/data/sys_task/${id}`)).through && person));
+    const who = await Promise.all(VIEWERS.map(async (person) => (await w.may(person, 'GET', `/data/sys_task/${id}`)).through && person));
     return who.filter(Boolean).join(' ');
   };
   proves('tasks', async () => {
@@ -696,8 +696,8 @@ describe('one company: the group\'s settings answer as the plain ones, and both 
   }, LIMIT);
 
   PROVEN.push('33');
-  for (const { title, run, alone } of STORY) {
-    it(`33: ${title}`, async () => { expect(await both(run)).toEqual({ group: alone, plain: alone }); }, LIMIT);
+  for (const [i, { run, alone }] of STORY.entries()) {
+    it(`33: step ${i + 1} of the story, with one company`, async () => { expect(await both(run)).toEqual({ group: alone, plain: alone }); }, LIMIT);
   }
 
   proves('34', async () => {
