@@ -123,17 +123,22 @@ function operandTypeGuessed(node: CelAstNode, ast: unknown): boolean {
   return holdsUntypedArithmetic(inMacro(ast, false) ? ast : node.args);
 }
 
+/** A `timestamp()` call over a date field typed as a Timestamp: there is no such overload, so a row that holds a `Date` faults there. */
+const TIMESTAMP_OF_MOMENT_RE = /found no matching overload for 'timestamp\(google\.protobuf\.Timestamp\)'/;
+
 /**
  * Whether `node` faults on a moment or a length of time with its date fields
  * typed as Timestamps too: checked alone, or as the first fault of the whole
- * `parsed` source, which is where a macro's variable has a type.
+ * `parsed` source, which is where a macro's variable has a type. A
+ * `timestamp(<date field>)` inside `node` is such a fault by itself.
  */
 function faultsOnMoments(timestampEnv: ReturnType<typeof buildTypedEnv>, node: unknown, parsed: string): boolean {
   const onMoment = (r: CheckResult | undefined): boolean => {
     const m = r?.valid === false ? UNSOUND_OVERLOAD_RE.exec(r.error?.message ?? '') : null;
     return m !== null && (DATE_CEL_TYPES.has(m[1]) || DATE_CEL_TYPES.has(m[3]));
   };
-  if (onMoment(checkNode(timestampEnv, node))) return true;
+  const alone = checkNode(timestampEnv, node);
+  if (onMoment(alone) || TIMESTAMP_OF_MOMENT_RE.test(alone?.error?.message ?? '')) return true;
   const whole = timestampEnv.parse(parsed).check?.() as CheckResult | undefined;
   const [at, here] = [whole?.error?.node, node as { start?: unknown; end?: unknown }];
   return onMoment(whole) && typeof here.start === 'number' && at?.start === here.start && at?.end === here.end;

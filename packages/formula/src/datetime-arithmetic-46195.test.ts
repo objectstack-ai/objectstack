@@ -50,6 +50,7 @@ const EQUALITIES = ['==', '!=', 'in'];
 
 /** Operands whose type the check knows. */
 const TYPED = [
+  'timestamp(record.start_at)',
   'now()', 'datetime(record.start_at)', 'addDays(record.due, 1)',
   "duration('1h')", '(now() - record.start_at)', '(record.start_at - now())', '(today() - record.due)',
   'record.start_at', 'record.due', '(record.start_at + record.end_at)', '(record.due + record.closed)', '1', '1.5', 'record.amount',
@@ -85,7 +86,11 @@ describe('#46195 the check and the engine, one table', () => {
     // `%` and a number against a number are no date's.
     const dated = (c: Cell): boolean => /now|start_at|due|duration/.test(c.source);
     const passed = CELLS.filter((c) => c.typed && dated(c) && !c.evaluates && !EQUALITIES.includes(c.operator) && c.found.length === 0);
-    expect(passed.map((c) => c.source)).toEqual([]);
+    // A moment plus or minus a length of time is a pairing CEL has: these fault on
+    // the VALUES (`timestamp()` over a `Date`, the nested subtraction over text).
+    const lengths = ['(now() - record.start_at)', '(record.start_at - now())', '(today() - record.due)'];
+    expect(passed.map((c) => c.source).sort())
+      .toEqual(lengths.flatMap((l) => ['+', '-'].map((o) => `timestamp(record.start_at) ${o} ${l}`)).sort());
   });
 
   it('leaves equality and `in` alone', () => {
@@ -156,6 +161,7 @@ describe('#46195 what stays accepted', () => {
     for (const guessed of [
       source, "duration('1h') + record.owner < record.end_at", 'record.end_at < record.owner + now()',
       'now() < record.owner + record.start_at', "[record.owner].exists(d, d + duration('1h') < record.end_at)",
+      '[record.owner + now()].exists(d, d < record.end_at)',
     ]) expect(codes(guessed), guessed).toEqual([]);
     // Beside it, a pairing of known types is judged when it comes first.
     expect(codes(`now() - record.start_at < now() && ${source}`)).toEqual(['date-operand-mismatch']);
@@ -168,6 +174,13 @@ describe('#46195 what stays accepted', () => {
     // The record read still is.
     expect(codes('now() - record.start_at < now()', { ...FLOW, flowVariables: ['start_at'] }))
       .toEqual(['date-operand-mismatch-run-fails']);
+  });
+
+  it('a mismatch with no date in it is not this finding, beside a date field or not', () => {
+    for (const source of ["record.amount + 'x' == '3x' && record.due == today()", "record.due == today() && record.amount > 'x'"]) {
+      const { errors, warnings } = validateExpression('predicate', source, RECORD);
+      expect([...errors, ...warnings].map((e) => e.code).filter((c) => c.startsWith('date-')), source).toEqual([]);
+    }
   });
 
   it('an object with no date field is not judged', () => {
