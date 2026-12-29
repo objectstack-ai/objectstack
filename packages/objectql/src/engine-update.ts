@@ -1882,7 +1882,7 @@ export class UpdateFacet {
                const writtenReferences = () => referencesBesideStoredMembers(
                  hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field,
                );
-               const settleAndWrite = async (driverOptions: DriverOptions | undefined, readAgain = false): Promise<void> => {
+               const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
                // strict is about the payload the caller SENT, and reporting
@@ -2123,7 +2123,7 @@ export class UpdateFacet {
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
                      rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
                    }, (driverOptions) => writeNotingParents({
-                     driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && !readAgain ? [storedPreImage(hookContext, priorRecord)] : [],
+                     driver, schema: updateSchema, keys: summaryKeysOf(columns), payload: columns, read: priorRecord && parentsAtWrite.length === 0 ? [storedPreImage(hookContext, priorRecord)] : [],
                      target: { object, where: { id: hookContext.input.id } } as QueryAST, driverOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
                    }, async (_target, driverOptions) => increment
                      ? await (guard!.by === 'compare'
@@ -2155,7 +2155,8 @@ export class UpdateFacet {
                      },
                    }, async (row, options) => {
                      priorRecord = row;
-                     await settleAndWrite(options, true);
+                     parentsAtWrite.push(row);
+                     await settleAndWrite(options);
                    });
                } else {
                    await settleAndWrite(driverOptions);

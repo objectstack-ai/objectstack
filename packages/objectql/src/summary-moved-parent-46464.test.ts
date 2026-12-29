@@ -167,21 +167,21 @@ describe('[#46464] a line two saves move to different parents', () => {
     expect([s.totals().y, s.totals('bin', 'held').y]).toEqual([5, 5]);
   });
 
-  it('in a transaction, in a deferred batch, and through updateEach', async () => {
-    const works: Array<(s: Awaited<ReturnType<typeof scene>>) => Promise<unknown>> = [
-      (s) => s.engine.transaction((context: any) => save(s.engine, 'm', { shelf: 'z' }, { context })),
-      (s) => s.engine.transaction((context: any) => saveWhere(s.engine, { batch: 'one' }, { shelf: 'z' }, { context })),
-      (s) => s.engine.deferSummaryRecompute(async () => { for (const id of ['m', 'n']) await save(s.engine, id, { shelf: 'z' }); }),
-      (s) => s.engine.updateEach('line', [{ where: { id: 'm' }, data: { shelf: 'z' } }, { where: { id: 'n' }, data: { shelf: 'z' } }] as any),
-      (s) => s.engine.updateEach('line', [{ where: { id: 'm' }, data: { shelf: 'z' } }] as any),
-    ];
-    for (const [at, work] of works.entries()) {
-      const s = await scene();
-      s.meanwhile(() => save(s.other, 'm', { shelf: 'y' }));
-      await work(s);
-      expect(s.rowsOf('line').get('m'), `work ${at}`).toMatchObject({ shelf: 'z' });
-      expect(s.totals(), `work ${at}`).toEqual(s.right());
-    }
+  type Scene = Awaited<ReturnType<typeof scene>>;
+  const byOther = (s: Scene) => save(s.other, 'm', { shelf: 'y' });
+  it.each<[string, (s: Scene) => Promise<unknown>, (s: Scene) => Promise<unknown>]>([
+    ['by id in a transaction', (s) => s.engine.transaction((context: any) => save(s.engine, 'm', { shelf: 'z' }, { context })), byOther],
+    ['by a condition in a transaction', (s) => s.engine.transaction((context: any) => saveWhere(s.engine, { batch: 'one' }, { shelf: 'z' }, { context })), byOther],
+    ['in a deferred batch', (s) => s.engine.deferSummaryRecompute(async () => { for (const id of ['m', 'n']) await save(s.engine, id, { shelf: 'z' }); }), byOther],
+    ['through updateEach, one entry', (s) => s.engine.updateEach('line', [{ where: { id: 'm' }, data: { shelf: 'z' } }] as any), byOther],
+    // Its rows are locked before the hooks, so only a hook of its own can move one.
+    ['through updateEach, two entries', (s) => s.engine.updateEach('line', ['m', 'n'].map((id) => ({ where: { id }, data: { shelf: 'z' } })) as any), (s) => save(s.engine, 'm', { shelf: 'y' })],
+  ])('%s', async (_how, work, between) => {
+    const s = await scene();
+    s.meanwhile(() => between(s));
+    await work(s);
+    expect(s.rowsOf('line').get('m')).toMatchObject({ shelf: 'z' });
+    expect(s.totals()).toEqual(s.right());
   });
 
   it('a line that came to match the condition since the hooks: its old parent is visited, and one that comes later is not moved', async () => {
@@ -233,12 +233,23 @@ describe('[#46464] what it costs', () => {
     expect(await cost(work, capability)).toEqual(expected);
   });
 
-  it('a save that read its row again for a computed value does not read it a third time', async () => {
+  it.each<[string, (engine: ObjectQL) => Promise<unknown>, string]>([
+    ['by id', (e) => e.update('priced', { id: 'p', shelf: 'z' } as any), 'update in unit'],
+    ['by a condition', (e) => e.update('priced', { shelf: 'z' } as any, { where: { qty: 3 }, multi: true } as any), 'updateMany in unit'],
+  ])('a save that read its row again for a computed value does not read it a third time, %s', async (_name, work, write) => {
     const s = await scene();
     await s.engine.insert('priced', { id: 'p', shelf: 'x', qty: 3 } as any);
     s.meanwhile(() => s.other.update('priced', { id: 'p', shelf: 'y' } as any), 'priced');
-    await s.engine.update('priced', { id: 'p', shelf: 'z' } as any);
-    expect(s.log.slice(0, s.log.indexOf('commit'))).toEqual(['begin read_committed', 'read locked in unit', 'update in unit']);
+    await work(s.engine);
+    expect(s.log.slice(0, s.log.indexOf('commit'))).toEqual(['begin read_committed', 'read locked in unit', write]);
     expect(s.totals('cart')).toEqual({ x: 0, y: 0, z: 6 });
+  });
+
+  it('updateEach over two such rows', async () => {
+    const s = await scene();
+    await s.engine.insert('priced', [{ id: 'p', shelf: 'x', qty: 3 }, { id: 'q', shelf: 'x', qty: 1 }] as any);
+    s.meanwhile(() => s.engine.update('priced', { id: 'p', shelf: 'y' } as any), 'priced');
+    await s.engine.updateEach('priced', ['p', 'q'].map((id) => ({ where: { id }, data: { shelf: 'z' } })) as any);
+    expect(s.totals('cart')).toEqual({ x: 0, y: 0, z: 8 });
   });
 });
