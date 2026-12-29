@@ -14,4 +14,4 @@ Once the organization has a second company, the form of a sharing rule shows **O
 
 The list of sharing rules says it after the recipient, and so do the list of the apps' rules and the summary of the Clone dialog.
 
-The dialog that moves records to another company no longer says that nothing changes for everybody else: a default visibility of own company, and sharing rules and row rules that go by the company, use the new one too.
+The dialog that moves records to another company says what follows the new company: access that is set to “Own company”, and the sharing rules and row rules that go by the company. Other access stays the same.
