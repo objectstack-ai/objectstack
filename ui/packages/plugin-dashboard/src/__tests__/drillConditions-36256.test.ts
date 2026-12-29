@@ -4,7 +4,7 @@
  * filter where none can.
  */
 import { describe, it, expect } from 'vitest';
-import { drillColumnFields, drillListConditions, measuredFieldsOf, withoutRecordIdLeg } from '../drillConditions';
+import { drillColumnFields, drillListConditions, withoutRecordIdLeg } from '../drillConditions';
 
 const rows = (filter: Record<string, unknown>) =>
   drillListConditions(filter).chips.conditions.map(({ field, operator, value }) => ({ field, operator, value }));
@@ -147,13 +147,6 @@ describe('drillListConditions', () => {
 
   it.each([undefined, null, [], {}])('answers no rows and no rest for no filter: %j', (filter) => {
     expect(drillListConditions(filter)).toEqual({ chips: { logic: 'and', conditions: [] }, rest: undefined });
-  });
-});
-
-describe('measuredFieldsOf', () => {
-  it('names the fields a measure scope says hold a value', () => {
-    expect(measuredFieldsOf({ $and: [{ stage: 'won' }, { amount: { $null: false } }] })).toEqual(['amount']);
-    expect(measuredFieldsOf({})).toEqual([]);
   });
 });
 

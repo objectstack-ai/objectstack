@@ -55,26 +55,55 @@ export interface JsonMembershipEmitters {
 }
 
 /**
- * [#46607] A stored PostgreSQL JSON `column` read as `jsonb`, also where it holds a NUL.
+ * [#46607, #46785] A stored PostgreSQL JSON `column` read as `jsonb`, whatever text the column holds.
  *
- * A `json` column stores its text unread, so it can hold the escape `\u0000`.
- * `jsonb` cannot, and the plain cast fails the statement (`22P05`): one such row
- * broke the filter for every reader. Here the escape is read as `\uffff`, a code
- * point no text uses, so the row still answers by its other values and that one
- * value matches nothing a person can type. An escaped backslash before `u0000`
- * (`"\\u0000"`, six plain characters) is not the escape: pairs of backslashes are
- * set aside as U+0001 first, which JSON text cannot hold raw.
+ * A `json` column stores its text unread, so it can hold two escapes that `jsonb`
+ * refuses: the NUL character (`\u0000`), and half of a surrogate pair
+ * (`"cut\ud83d"`, what a program leaves that cuts a text inside an emoji). The
+ * plain cast then fails the statement, so one such row broke the filter for every
+ * reader. Here each of them, in a value or in a key, is read as `\uffff`, a code
+ * point no text uses. The row answers by its other values, and the broken value
+ * matches nothing a person can type. A whole pair keeps its value, raw or escaped.
  *
- * Only that escape is covered. Half of a surrogate pair (`"cut\ud83d"`), which
- * `jsonb` refuses too, still fails the statement: replacing it needs a regular
- * expression over every row, which more than doubled the time of the filter.
+ * Two values that differ only in such an escape read as equal here (`"a\ud83d"`,
+ * `"a\ud83e"` and `"a\u0000"`), and two such keys of one object read as one key.
+ * The stored text is untouched.
+ *
+ * An escaped backslash before `u0000` or `ud83d` (`"\\u0000"`, six plain
+ * characters) is not the escape: pairs of backslashes are set aside as U+0001
+ * first, which JSON text cannot hold raw.
+ *
+ * The four arms are there for time, cheapest test first: a text with no `\u` is
+ * cast as it is, and one with no surrogate escape needs no regular expression. Where
+ * every surrogate escape stands in a whole pair (how Python's `json.dumps` writes an
+ * emoji), one match says so; only a text that holds a half pays for the replacement,
+ * which costs several times the filter itself. `JSON.stringify` writes a whole emoji
+ * raw, so an ordinary row takes the first arm.
+ *
+ * `column` stands in the text more than once, because a subquery that names it once
+ * stops PostgreSQL 16 from reading the table in parallel. A caller that binds its
+ * column passes the function that emits one reference, called once for each.
  *
  * `chr(92)` is the backslash, so the text does not depend on
- * `standard_conforming_strings`, and it holds no `?` for a query builder to bind.
+ * `standard_conforming_strings`; `chr(63)` is the question mark, which a query
+ * builder would bind, and `chr(36)` the dollar sign, which starts a `$N` placeholder.
  */
-export function postgresStoredJsonbSql(column: string): string {
+export function postgresStoredJsonbSql(column: string | (() => string)): string {
+  const text = () => `CAST(${typeof column === 'string' ? column : column()} AS text)`;
   const pair = 'repeat(chr(92), 2)';
-  return `replace(replace(replace(CAST(${column} AS text), ${pair}, chr(1)), chr(92) || 'u0000', chr(92) || 'uffff'), chr(1), ${pair})::jsonb`;
+  const escape = "chr(92) || 'u'";
+  const readable = () => `replace(replace(${text()}, ${pair}, chr(1)), ${escape} || '0000', ${escape} || 'ffff')`;
+  const restored = (sql: string) => `replace(${sql}, chr(1), ${pair})`;
+  // In a regular expression `pair` is one literal backslash.
+  const high = `${pair} || 'u[dD][89abAB][0-9a-fA-F]{2}`;
+  const low = `${pair} || 'u[dD][c-fC-F][0-9a-fA-F]{2}`;
+  const half = `${high}(' || chr(63) || '!' || ${low})|(' || chr(63) || '<!' || ${high})' || ${low}'`;
+  // Every escape read in order; the match looks at nothing before or after, so it stays linear.
+  const whole = `'^([^' || ${pair} || ']|' || ${pair} || '([^u]|u[^dD]|u[dD][0-7]|u[dD][89abAB][0-9a-fA-F]{2}' || ${low}))*' || chr(36)`;
+  return `(CASE WHEN strpos(${text()}, ${escape}) = 0 THEN ${text()} `
+    + `WHEN strpos(${text()}, ${escape} || 'd') + strpos(${text()}, ${escape} || 'D') = 0 THEN ${restored(readable())} `
+    + `WHEN ${text()} ~ (${whole}) THEN ${restored(readable())} `
+    + `ELSE ${restored(`regexp_replace(${readable()}, ${half}, ${pair} || 'uffff', 'g')`)} END)::jsonb`;
 }
 
 /**
@@ -244,7 +273,7 @@ export function jsonMembershipPredicate(
       continue;
     }
     if (dialect === 'postgres') {
-      parts.push(`${postgresStoredJsonbSql(emit.column())} @> ${emit.value(`[${candidate}]`)}::jsonb`);
+      parts.push(`${postgresStoredJsonbSql(emit.column)} @> ${emit.value(`[${candidate}]`)}::jsonb`);
       continue;
     }
     if (dialect === 'mysql') {
