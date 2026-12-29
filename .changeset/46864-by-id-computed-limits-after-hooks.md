@@ -11,7 +11,7 @@ Skills-docs: none — no page under `skills/**` states which writes judge a comp
 A field with a column and an `expression` can declare its own `min`, `max`, `required`, length or options. An update by id judged the value computed before the `beforeUpdate` hooks and computed it again after them. When a hook, and not the caller, changed an input, the new value was stored without a word.
 
 - **The value stored is now the one judged**, once, with the same error as before. An update by a condition already did this.
-- **A value that never comes to be stored no longer refuses the update.** When a hook brings the value back within its limit, or a `readonlyWhen` lock takes the input the caller sent back out, the update is now stored. It was refused over the value from before.
+- **A value that never comes to be stored no longer refuses the update.** When a hook brings the value back within its limit or writes the computed field itself, or a `readonlyWhen` lock takes the input the caller sent back out, the update is now stored. It was refused over the value from before.
 - **When another field of the request is wrong too**, that field is named first and the computed one once it is corrected, as in an update by a condition. Both were named together before.
 
 **BREAKING**: an update by id that went through can now be refused.
