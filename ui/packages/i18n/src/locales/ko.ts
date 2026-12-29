@@ -6393,6 +6393,7 @@ const ko = {
       deleteFailed: "앱 삭제 실패: {{reason}}",
       nothingToDelete: "{{name}}에 삭제할 항목이 없습니다: {{reason}}",
       alreadyAtDefault: "이미 패키지 기본 상태입니다",
+      fromPackage: "이 앱은 패키지에 포함되어 있어 여기에서 변경할 수 없습니다",
       bulkEnabled: "앱 {{n}}개를 활성화했습니다",
       bulkDisabled: "앱 {{n}}개를 비활성화했습니다",
       bulkFailed: "{{n}}개 실패: {{details}}",

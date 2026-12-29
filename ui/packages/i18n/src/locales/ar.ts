@@ -7145,6 +7145,7 @@ const ar = {
       deleteFailed: "فشل حذف التطبيق: {{reason}}",
       nothingToDelete: "لا يوجد ما يُحذف لـ {{name}}: {{reason}}",
       alreadyAtDefault: "إنه بالفعل على الإعداد الافتراضي لحزمته",
+      fromPackage: "يأتي هذا التطبيق مع حزمة ولا يمكن تغييره هنا",
       bulkEnabled: "تم تفعيل {{n}} تطبيقات",
       bulkDisabled: "تم تعطيل {{n}} تطبيقات",
       bulkFailed: "فشل لـ {{n}}: {{details}}",

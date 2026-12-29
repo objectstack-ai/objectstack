@@ -182,6 +182,22 @@ describe('Set as default — issues a real mutation', () => {
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(toastError.mock.calls[0][0]).toContain('manage_metadata');
   });
+
+  it('says in its own words that a packaged app cannot be changed here (objectstack#46632)', async () => {
+    // The door's sentence is for whoever calls it: it names its own address.
+    saveItem.mockRejectedValueOnce(Object.assign(
+      new Error("'app/ops_app' is provided by a managed package and is sealed: it cannot be written here. GET /api/v1/meta/app lists the names in use."),
+      { httpStatus: 403, code: 'NOT_OVERRIDABLE' },
+    ));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Set Ops as default'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError.mock.calls[0][0]).toContain('comes with a package and can’t be changed here');
+    expect(toastError.mock.calls[0][0]).not.toContain('/api/');
+  });
 });
 
 /**
