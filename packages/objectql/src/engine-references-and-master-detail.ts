@@ -141,7 +141,16 @@ export class ReferencesAndMasterDetailFacet {
       }
       return hit;
     };
+    const languages = context as { locale?: unknown; workspaceLocale?: unknown } | undefined;
+    const language = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
     return memoizeHomeAmountServing({
+      // [objectstack#46460] The host that answers the currency also words its
+      // absence. Read at the refusal, not when the serving is built.
+      unsetCurrencyMessage: async (refused) => this.homeLocalizationResolver?.unsetCurrencyWording?.({
+        ...refused,
+        locale: language(languages?.locale),
+        workspaceLocale: language(languages?.workspaceLocale),
+      }),
       homeCurrency: async (organizationId) => (await localizationOf(organizationId))?.currency,
       timezone: async (organizationId) => (await localizationOf(organizationId))?.timezone,
       rateOn: async (organizationId, currency, onOrBefore) => {
