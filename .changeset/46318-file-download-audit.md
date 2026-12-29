@@ -1,8 +1,8 @@
 ---
-'@objectstack/plugin-audit': minor
-'@objectstack/service-storage': minor
+'@objectstack/plugin-audit': patch
+'@objectstack/service-storage': patch
 '@objectstack/lint': patch
-'@object-ui/fields': minor
+'@object-ui/fields': patch
 '@object-ui/app-shell': patch
 '@object-ui/console': patch
 ---
