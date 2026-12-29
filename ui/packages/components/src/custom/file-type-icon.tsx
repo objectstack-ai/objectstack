@@ -42,8 +42,11 @@ export type FileTypeKind =
   | 'text'
   | 'other';
 
-/** Types that say nothing about the file: only then does the extension decide. */
-const UNSPECIFIC_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+/**
+ * Types that say nothing about the file: only then does the extension decide.
+ * The common MIME tables give `application/vnd.ms-works` to every `.wps` file.
+ */
+const UNSPECIFIC_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream', 'application/vnd.ms-works']);
 
 /** Whole types, or prefixes covering a family (templates, macro-enabled files). */
 const TYPE_PREFIXES: ReadonlyArray<readonly [prefix: string, kind: FileTypeKind]> = [
@@ -53,9 +56,14 @@ const TYPE_PREFIXES: ReadonlyArray<readonly [prefix: string, kind: FileTypeKind]
   ['application/vnd.oasis.opendocument.text', 'word'],
   ['application/rtf', 'word'],
   ['text/rtf', 'word'],
+  ['application/x-rtf', 'word'],
+  ['application/wps-office.wps', 'word'],
+  ['application/kswps', 'word'],
   ['application/vnd.ms-excel', 'spreadsheet'],
   ['application/vnd.openxmlformats-officedocument.spreadsheetml', 'spreadsheet'],
   ['application/vnd.oasis.opendocument.spreadsheet', 'spreadsheet'],
+  ['application/wps-office.et', 'spreadsheet'],
+  ['application/kset', 'spreadsheet'],
   ['application/csv', 'spreadsheet'],
   ['text/csv', 'spreadsheet'],
   ['text/x-csv', 'spreadsheet'],
@@ -64,6 +72,8 @@ const TYPE_PREFIXES: ReadonlyArray<readonly [prefix: string, kind: FileTypeKind]
   ['application/vnd.ms-powerpoint', 'presentation'],
   ['application/vnd.openxmlformats-officedocument.presentationml', 'presentation'],
   ['application/vnd.oasis.opendocument.presentation', 'presentation'],
+  ['application/wps-office.dps', 'presentation'],
+  ['application/ksdps', 'presentation'],
   ['application/pdf', 'pdf'],
   ['application/x-pdf', 'pdf'],
   ['application/zip', 'archive'],
@@ -88,9 +98,9 @@ const TYPE_PREFIXES: ReadonlyArray<readonly [prefix: string, kind: FileTypeKind]
 ];
 
 const EXTENSIONS: Readonly<Record<Exclude<FileTypeKind, 'other'>, string>> = {
-  word: 'doc docx docm dot dotx dotm odt rtf',
-  spreadsheet: 'xls xlsx xlsm xlsb xlt xltx xltm ods csv tsv',
-  presentation: 'ppt pptx pptm pps ppsx pot potx odp',
+  word: 'doc docx docm dot dotx dotm odt rtf wps',
+  spreadsheet: 'xls xlsx xlsm xlsb xlt xltx xltm ods et csv tsv',
+  presentation: 'ppt pptx pptm pps ppsx pot potx odp dps',
   pdf: 'pdf',
   image: 'png jpg jpeg gif webp svg bmp tif tiff heic heif avif ico',
   archive: 'zip rar 7z tar gz tgz bz2 xz',

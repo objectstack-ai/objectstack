@@ -28,13 +28,13 @@
  * ## What is sent
  *
  * One `POST {converter}/forms/libreoffice/convert`, multipart, Basic Auth, the
- * file under a name this code generates (`source.<ext>`) — never the user's
+ * file under a name this code generates (`source.<sendAs>`) — never the user's
  * file name. Only the types on {@link PREVIEWABLE_TYPES} are ever sent: the
  * converter accepts many more (html among them), and nothing outside the list
  * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
  * not cut across pages. Only the first pages are converted
  * (`nativePages=1-<maxPages>`, default 50): conversion time follows the
- * page count, not the file size. An `.xlsx` is first cut to the first rows of
+ * page count, not the file size. An `.xlsx`, `.xlsm` or `.xltx` is first cut to the first rows of
  * each sheet (`maxSheetRows`, default 1,000, and `maxWorkbookRows` in all,
  * default 10,000; `preview-xlsx-cut.ts`), because the converter lays out the
  * whole workbook before its first page. The answer is accepted only when its bytes begin with
@@ -273,37 +273,86 @@ export function resolvePreviewConverter(
 
 // ── Which files are previewable ─────────────────────────────────────────────
 
-/** One previewable type: the extension the converter is told, and whether it is a spreadsheet. */
+/** One previewable type: what it is called, how the converter is told of it, and how it is laid out. */
 export interface PreviewableType {
-  ext: 'docx' | 'xlsx' | 'pptx' | 'doc' | 'xls' | 'ppt';
+  ext:
+    | 'docx' | 'docm' | 'dotx' | 'doc' | 'odt' | 'rtf' | 'wps'
+    | 'xlsx' | 'xlsm' | 'xltx' | 'xls' | 'ods' | 'et'
+    | 'pptx' | 'pptm' | 'potx' | 'ppsx' | 'ppt' | 'pps' | 'odp' | 'dps';
+  /**
+   * The extension the converter is told. The converter refuses a name whose
+   * extension is not on its own list before it looks at the bytes, and `et`
+   * and `dps` (WPS Office) are not on it: they go under the Microsoft type
+   * whose binary format they share. The document's type is read from its bytes.
+   */
+  sendAs: string;
+  /** Converted one page per sheet. */
   spreadsheet: boolean;
+  /** An OOXML workbook: long sheets are cut to their first rows before it is sent (`preview-xlsx-cut.ts`). */
+  cutRows: boolean;
+}
+
+function document(ext: PreviewableType['ext'], sendAs: string = ext): PreviewableType {
+  return { ext, sendAs, spreadsheet: false, cutRows: false };
+}
+
+function workbook(ext: PreviewableType['ext'], sendAs: string = ext): PreviewableType {
+  return { ext, sendAs, spreadsheet: true, cutRows: ext === 'xlsx' || ext === 'xlsm' || ext === 'xltx' };
 }
 
 /**
- * The previewable types, by recorded MIME type. Nothing outside this list is
- * ever sent to the converter.
+ * The previewable types, by recorded MIME type in lower case. Nothing outside
+ * this list is ever sent to the converter. A macro-enabled file is only turned
+ * into a PDF: a macro bound to a document's events does not run in the pinned converter.
  */
 export const PREVIEWABLE_TYPES: Readonly<Record<string, PreviewableType>> = Object.freeze({
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx', spreadsheet: false },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx', spreadsheet: true },
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { ext: 'pptx', spreadsheet: false },
-  'application/msword': { ext: 'doc', spreadsheet: false },
-  'application/vnd.ms-excel': { ext: 'xls', spreadsheet: true },
-  'application/vnd.ms-powerpoint': { ext: 'ppt', spreadsheet: false },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': document('docx'),
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': workbook('xlsx'),
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': document('pptx'),
+  'application/msword': document('doc'),
+  'application/vnd.ms-excel': workbook('xls'),
+  // A `.pps` is recorded under this type too: it is the same format.
+  'application/vnd.ms-powerpoint': document('ppt'),
+  'application/vnd.ms-word.document.macroenabled.12': document('docm'),
+  'application/vnd.ms-excel.sheet.macroenabled.12': workbook('xlsm'),
+  'application/vnd.ms-powerpoint.presentation.macroenabled.12': document('pptm'),
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.template': document('dotx'),
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.template': workbook('xltx'),
+  'application/vnd.openxmlformats-officedocument.presentationml.template': document('potx'),
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow': document('ppsx'),
+  'application/vnd.oasis.opendocument.text': document('odt'),
+  'application/vnd.oasis.opendocument.spreadsheet': workbook('ods'),
+  'application/vnd.oasis.opendocument.presentation': document('odp'),
+  'application/rtf': document('rtf'),
+  'text/rtf': document('rtf'),
+  'application/x-rtf': document('rtf'),
+  // WPS Office. Linux desktops record the first form, Windows the second.
+  'application/wps-office.wps': document('wps'),
+  'application/wps-office.et': workbook('et', 'xls'),
+  'application/wps-office.dps': document('dps', 'ppt'),
+  'application/kswps': document('wps'),
+  'application/kset': workbook('et', 'xls'),
+  'application/ksdps': document('dps', 'ppt'),
 });
 
 /** The same list by file extension: the fallback when the recorded MIME type names none of the above. */
-const PREVIEWABLE_BY_EXTENSION: Readonly<Record<string, PreviewableType>> = Object.freeze(
-  Object.fromEntries(Object.values(PREVIEWABLE_TYPES).map((t) => [t.ext, t])),
-);
+const PREVIEWABLE_BY_EXTENSION: Readonly<Record<string, PreviewableType>> = Object.freeze({
+  ...Object.fromEntries(Object.values(PREVIEWABLE_TYPES).map((t) => [t.ext, t])),
+  pps: document('pps'),
+});
+
+/** Every previewable extension, as a refusal names them. */
+export const PREVIEWABLE_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(PREVIEWABLE_BY_EXTENSION));
 
 /**
  * The MIME types an upload commonly records for a file whose real type only
  * its name tells: a browser or a client that does not know the type. Only for
  * these is the extension consulted; a file recorded as any other type (a PDF,
  * an image, HTML) is never re-read as an Office file because of its name.
+ * `application/vnd.ms-works` is here because the common MIME tables give it to
+ * every `.wps` file, WPS Office's included.
  */
-const UNSPECIFIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'application/zip', 'binary/octet-stream']);
+const UNSPECIFIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'application/zip', 'binary/octet-stream', 'application/vnd.ms-works']);
 
 /**
  * The previewable type of a file, decided from its recorded MIME type with the
@@ -378,7 +427,7 @@ export async function convertToPdf(
   fetchImpl: PreviewFetch = fetch as PreviewFetch,
 ): Promise<ConversionOutcome> {
   const form = new FormData();
-  form.append('files', new Blob([new Uint8Array(source)]), `source.${type.ext}`);
+  form.append('files', new Blob([new Uint8Array(source)]), `source.${type.sendAs}`);
   if (type.spreadsheet) form.append('singlePage', 'true');
   // Only the first pages are laid out: conversion time follows the page count.
   form.append('nativePages', `1-${converter.maxPages}`);
@@ -461,8 +510,8 @@ export async function readConverterVersion(
 
 /**
  * objectstack#42570 — what a stored copy was made with, as one short hash: the
- * converter version and the limits in force (the page cap, and for an `.xlsx`
- * the two row limits its copy was cut to). Recorded beside a preview outcome,
+ * converter version and the limits in force (the page cap, and for a workbook
+ * whose rows are cut the two row limits). Recorded beside a preview outcome,
  * so a changed limit allows a file one new attempt as a converter upgrade does.
  */
 export function previewRecipe(
@@ -471,6 +520,6 @@ export function previewRecipe(
   converterVersion: string,
 ): string {
   const parts: Array<string | number> = [converterVersion, converter.maxPages];
-  if (type.ext === 'xlsx') parts.push(converter.maxSheetRows, converter.maxWorkbookRows);
+  if (type.cutRows) parts.push(converter.maxSheetRows, converter.maxWorkbookRows);
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 }

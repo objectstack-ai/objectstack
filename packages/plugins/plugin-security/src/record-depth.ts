@@ -288,7 +288,7 @@ export interface RecordDepthHost {
  */
 const rereadHoldings = new WeakMap<object, { readonly of: string; readonly read: Promise<readonly HeldAddress[] | null> }>();
 
-function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonly HeldAddress[] | null> {
+function readHeldAddresses(host: Omit<RecordDepthHost, 'companyDepth'>, context: any): Promise<readonly HeldAddress[] | null> {
   const addresses: unknown = context.permissionSetAddresses;
   const key: object = Array.isArray(addresses) && addresses.length > 0 ? addresses : context;
   const of = JSON.stringify([String(context.userId), context.tenantId ? String(context.tenantId) : null]);
@@ -378,12 +378,46 @@ export async function resolveRecordDepth(
   return withCompanies(depth, async () => {
     const posts = depthByPost(evaluator, opClass, object, holdings, opts).filter((post) => post.company);
     if (posts.length === 0) return undefined;
-    return host.companyDepth.reachOf({
-      object, context, posts,
-      anchor: Array.isArray(addresses) && addresses.length > 0 ? addresses : context,
-      places: holdings.flatMap((holding) => holding.posts),
-    });
+    return host.companyDepth.reachOf({ object, context, posts, anchor: anchorOf(addresses, context), places: placesOf(holdings) });
   });
+}
+
+/** What one coverage is kept by: the address list the posts were read from, or the context where it has none. */
+const anchorOf = (addresses: unknown, context: any): object => (Array.isArray(addresses) && addresses.length > 0 ? addresses : context);
+
+/** Every place the person holds a right at. */
+const placesOf = (holdings: readonly PermissionSetHolding[]): HeldPost[] => holdings.flatMap((holding) => [...holding.posts]);
+
+/** The posts behind a person's record depth, for the explainer: what each brings, and what a coverage of them is asked with. */
+export interface HeldDepths {
+  readonly posts: readonly PostDepth[];
+  readonly places: readonly HeldPost[];
+  readonly anchor: object;
+}
+
+/**
+ * What {@link resolveRecordDepth} adds up for a person, post by post: from the
+ * same addresses, read again by the same read. `null` where they could not be
+ * read. Not for a context that acts for a person, whose depth is held at no post.
+ */
+export async function heldDepths(
+  host: Omit<RecordDepthHost, 'companyDepth'>,
+  opClass: 'read' | 'write',
+  object: string,
+  context: any,
+  sets: readonly PermissionSet[],
+  opts: { isPrivate?: boolean } = {},
+): Promise<HeldDepths | null> {
+  const carried: unknown = context?.permissionSetAddresses;
+  const stated = statedPosts(carried) !== undefined;
+  const addresses = stated ? carried : await readHeldAddresses(host, context);
+  if (addresses === null) return null;
+  const holdings = holdingsAt(sets, addresses, stated ? undefined : carried);
+  return {
+    posts: depthByPost(host.permissionEvaluator, opClass, object, holdings, opts),
+    places: placesOf(holdings),
+    anchor: anchorOf(addresses, context),
+  };
 }
 
 /** `depth` with what the `company` depth adds. `org` covers it, so it is not asked for then. */
