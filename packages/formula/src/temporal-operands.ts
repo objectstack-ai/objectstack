@@ -87,15 +87,42 @@ function isLabel(node: unknown): boolean {
   return op === 'value' && typeof args === 'string';
 }
 
+/**
+ * `node` as its author wrote it in `parsed`. A node's position leaves out a
+ * bracket at its edge (`(a + 1.0) * 2.0` starts at `a`), so the cut grows over
+ * the brackets beside it until it reads as this node; else the node is printed.
+ */
+function asWritten(node: unknown, parsed: string, env: ReturnType<typeof buildTypedEnv>): string {
+  const printed = printNode(node);
+  const { start, end } = node as { start?: unknown; end?: unknown };
+  if (typeof start !== 'number' || typeof end !== 'number') return printed;
+  const before = /[(\s]*$/.exec(parsed.slice(0, start))![0].length;
+  const after = /^[)\s]*/.exec(parsed.slice(end))![0].length;
+  for (let left = 0; left <= before; left += 1) {
+    for (let right = 0; right <= after; right += 1) {
+      const cut = parsed.slice(start - left, end + right);
+      try {
+        if (printNode(env.parse(cut).ast) === printed) return cut.trim();
+      } catch { /* a bracket is still open: grow the cut */ }
+      if (left + right > 16) return printed;
+    }
+  }
+  return printed;
+}
+
 /** The number `+` cannot join to a label, as written, or `undefined` where this is no such pair. */
-function joinedToLabel(node: CelAstNode, operands: string, parsed: string): string | undefined {
+function joinedToLabel(
+  node: CelAstNode,
+  operands: string,
+  parsed: string,
+  env: ReturnType<typeof buildTypedEnv>,
+): string | undefined {
   const args = node.args;
   if (node.op !== '+' || !Array.isArray(args) || args.length !== 2) return undefined;
   const [left, , right] = operands.split(' ');
   const text = left === 'string' && NUMBERS.has(right) ? 0 : right === 'string' && NUMBERS.has(left) ? 1 : -1;
   if (text < 0 || !isLabel(args[text])) return undefined;
-  const { start, end } = args[1 - text] as { start?: unknown; end?: unknown };
-  return typeof start === 'number' && typeof end === 'number' ? parsed.slice(start, end) : undefined;
+  return asWritten(args[1 - text], parsed, env);
 }
 
 /** The operators that take two operands. */
@@ -242,12 +269,14 @@ export function firstTemporalOperandMismatch(
   );
   try {
     const parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    const envOf = (types: Types, roots: Types | undefined, temporal: 'text' | 'timestamp') =>
+      buildTypedEnv(types, scope, temporal, roots, true);
     const found = (types: Types, roots: Types | undefined, operands: string, node: { start?: unknown; end?: unknown }) => {
       const span = parsed === source && typeof node.start === 'number' && typeof node.end === 'number'
         ? { start: node.start, end: node.end }
         : undefined;
       const operator = operands.split(' ')[1];
-      const joins = joinedToLabel(node as CelAstNode, operands, parsed);
+      const joins = joinedToLabel(node as CelAstNode, operands, parsed, envOf(types, roots, 'text'));
       const what = { operator, operands, ...(joins !== undefined ? { joins } : {}) };
       const rootTypes = scope === 'record' ? types : roots;
       const root = rootTypes ? offendingRecordRead(source, rootTypes, 'timestamp', true, span) : null;
@@ -258,7 +287,7 @@ export function firstTemporalOperandMismatch(
     for (const number of reads('number') ? (['dyn', 'double', 'int'] as const) : (['dyn'] as const)) {
       const types = typed(fields, number);
       const roots = recordRoots ? typed(recordRoots, number) : undefined;
-      const env = (temporal: 'text' | 'timestamp') => buildTypedEnv(types, scope, temporal, roots, true);
+      const env = (temporal: 'text' | 'timestamp') => envOf(types, roots, temporal);
       const program = env('text').parse(parsed);
       const result = program.check?.() as CheckResult | undefined;
       const m = result?.valid === false ? UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '') : null;

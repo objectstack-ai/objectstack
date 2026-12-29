@@ -726,7 +726,7 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['list-view', list({ type: 'calendar', calendar: { endDateField: G } }), 'calendar.endDateField'],
     ['list-view', list({ type: 'timesheet', timesheet: { dateField: G } }), 'timesheet.dateField'],
     ['list-view', list({ type: 'gallery', searchableFields: [G] }), 'searchableFields[0]'],
-    ['list-view', list({ type: 'map', userFilters: { element: 'tabs', tabs: [{ filter: RULES }] } }), 'userFilters.tabs[0].filter[0].field'],
+    ...['map', 'tree'].map((type): Row => ['list-view', list({ type, userFilters: { element: 'tabs', tabs: [{ filter: RULES }] } }), 'userFilters.tabs[0].filter[0].field']),
     ['element:number', { aggregate: 'sum', field: G }, 'field', { dataSource: bound }],
     ['record:related_list', lead({ columns: [G] }), 'columns[0]'],
     ['record:related_list', lead({ filter: RULES }), 'filter[0].field'],
@@ -736,6 +736,8 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['record:line_items', line({ relationshipField: G }), 'relationshipField'],
     ['record:line_items', line({ filter: RULES }), 'filter[0].field'],
     ['record:reference_rail', { entries: [{ objectName: 'crm_lead', relationshipField: G }] }, 'entries[0].relationshipField'],
+    // [#46174] An edit form reads its stored lines by the link.
+    ['object-master-detail-form', { ...detail({ relationshipField: G }), mode: 'edit', recordId: 'rec_1' }, 'details[0].relationshipField'],
   ];
 
   // [#45477] A rule that compares two fields: the second name is judged like the
@@ -853,6 +855,41 @@ describe('validatePageFieldBindings — a page block naming a field its object l
       'object-master-detail-form details[0].totalField',
       'record:line_items totalField',
     ]);
+  });
+
+  // [#46174] The form reads stored lines only when it edits, which takes a mode AND a record.
+  it.each<[string, Record<string, unknown>, 'error' | 'warning']>([
+    ['edit with a record', { mode: 'edit', recordId: 'rec_1' }, 'error'],
+    ['edit with a numeric record id', { mode: 'edit', recordId: 7 }, 'error'],
+    ['edit with no record, which creates', { mode: 'edit' }, 'warning'],
+    ['edit with an empty record id, which creates', { mode: 'edit', recordId: '' }, 'warning'],
+    ['create', { mode: 'create' }, 'warning'],
+    ['no mode, which creates', { recordId: 'rec_1' }, 'warning'],
+  ])('grades a master-detail link by what the form does: %s', (_label, form, severity) => {
+    const link = (relationshipField: string) =>
+      run(['object-master-detail-form', { ...detail({ relationshipField }), ...form }, '']);
+    const [finding, ...rest] = link(G);
+    expect(rest).toEqual([]);
+    expect([finding.rule, finding.severity, finding.path])
+      .toEqual([PAGE_FIELD_UNKNOWN, severity, at('properties.details[0].relationshipField')]);
+    expect(finding.userTextParams?.consequence).toBe(severity === 'error' ? undefined : 'unsaved');
+    expect(link('account')).toEqual([]);
+  });
+
+  // [#46174] The list draws its tabs only for `element: 'tabs'`; the default is a dropdown.
+  it.each(
+    ['kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'].flatMap((type) => [
+      [type, 'tabs', 'error'], [type, 'dropdown', 'warning'], [type, 'toggle', 'warning'], [type, undefined, 'warning'],
+    ] as const),
+  )('grades a %s list\'s tab filter with element %s by whether its tabs are drawn', (type, element, severity) => {
+    const userFilters = { ...(element ? { element } : {}), tabs: [{ filter: RULES }] };
+    expect(run(['list-view', list({ type, userFilters }), '']).map((f) => [f.rule, f.severity, f.path]))
+      .toEqual([[PAGE_FIELD_UNKNOWN, severity, at('properties.userFilters.tabs[0].filter[0].field')]]);
+  });
+
+  it('accepts a tree list whose tab filters by a field the object has', () => {
+    const filter = [{ field: 'status', operator: 'equals', value: 'x' }];
+    expect(run(['list-view', list({ type: 'tree', userFilters: { element: 'tabs', tabs: [{ filter }] } }), ''])).toEqual([]);
   });
 
   it('names the nearest field in the fix', () => {

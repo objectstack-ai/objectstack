@@ -293,6 +293,10 @@ describe('#46195 every spelling the message names works, taken word for word', (
     for (const [source, joins] of [
       ["'Due ' + record.due + ' ' + record.amount", 'record.amount'], ["record.amount + (' until ' + record.due)", 'record.amount'],
       ["'Due ' + record.due + ' in ' + record.amount * 2.0", 'record.amount * 2.0'],
+      // A bracket at the edge of the number stays with it.
+      ["'Due ' + record.due + ' in ' + (record.amount + 1.0) * 2.0", '(record.amount + 1.0) * 2.0'],
+      ["'Due ' + record.due + ' in ' + record.amount * (record.amount + 2.0)", 'record.amount * (record.amount + 2.0)'],
+      ["(((record.amount + 1.0) * 2.0) / (record.amount + 2.0)) + (' until ' + record.due)", '((record.amount + 1.0) * 2.0) / (record.amount + 2.0)'],
     ]) {
       const { errors } = validateExpression('value', source, RECORD);
       expect(errors.map((e) => e.code), source).toEqual(['date-operand-mismatch']);
