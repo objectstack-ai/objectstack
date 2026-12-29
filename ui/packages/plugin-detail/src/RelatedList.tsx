@@ -3416,6 +3416,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
      // a type-aware cell renderer resolved from the object schema.
      // Without this, page authors passing `columns: ['status', 'amount']`
      // would see raw values (e.g. `planned`, unformatted numbers).
+     const fieldHeader = (key: string, def: any): string =>
+       def?.label || resolveFieldLabel(relatedObjectName, key, def) || key;
      const normalizeColumn = (c: any): any => {
        if (typeof c !== 'string') {
          // Object column: resolve the identity ONCE, then hand the table an
@@ -3460,7 +3462,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
          // for the same reason `accessorKey` isn't: it addresses the table
          // directly.
          if (!c.header) {
-           const text = columnHeader(c);
+           // With no text of its own, the entry takes the field's label, as the
+           // string form does. An authored `''` stays: a blank header on purpose.
+           const def = (objectSchema?.fields as any)?.[key];
+           const blank = c.header === '' || c.label === '';
+           const text = columnHeader(c) ?? (def && !blank ? fieldHeader(String(key), def) : undefined);
            if (text) patch.header = text;
          }
          // Attach a cell renderer when it lacks one and we can resolve the
@@ -3475,7 +3481,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
          return Object.keys(patch).length > 0 ? { ...c, ...patch } : c;
        }
        const fieldDef = objectSchema?.fields?.[c] as any;
-       const header = fieldDef?.label || resolveFieldLabel(relatedObjectName, c, fieldDef) || c;
+       const header = fieldHeader(c, fieldDef);
        const col: any = { accessorKey: c, header, fieldDef, fieldType: fieldDef?.type };
        const cell = fieldDef ? makeCell(c, fieldDef) : undefined;
        if (cell) col.cell = cell;
@@ -5156,7 +5162,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         onClick={handleHeaderClick}
         data-related-list-head=""
       >
-        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', bodyTable && 'flex-wrap')}>
+        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', bodyTable ? 'flex-wrap' : 'max-sm:flex-wrap')}>
           <div className="flex items-center gap-2 min-w-0">
             {/* A document's lines are headed as the editor heads them, by
                 their name alone at the frame's edge (objectstack#46172); the
@@ -5190,7 +5196,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
           </div>
           {/* In a narrow column a document's lines keep their name whole: the
-              buttons take a row of their own. */}
+              buttons take a row of their own. On a phone every list does. */}
           <div className="ms-auto flex items-center gap-1 shrink-0">
             {/* Child-object list actions (e.g. Invite User) — the
                 related-list equivalent of the object list's toolbar buttons.
