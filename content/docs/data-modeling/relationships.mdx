@@ -111,6 +111,19 @@ parent_account: Field.lookup('account', {
 })
 ```
 
+### The target object must exist
+
+When an object goes live on the server, every `lookup`, `master_detail` and `summary` field it
+gains or points elsewhere must name an object the deployment holds. A live save, a publish, an
+install or a restore of one that does not is refused `422 INVALID_METADATA` with
+`object-reference-unknown` at the field.
+
+- **Two objects that point at each other** go live together: save both as drafts and publish the
+  package, or install them in one file. Saved live one at a time, the first is refused.
+- **A draft** always saves, because its target may be a draft too.
+- **A field that already points at an object that has gone since** does not block other changes to
+  its object.
+
 ### When the referenced record is deleted
 
 `deleteBehavior` on the lookup says what a delete of the referenced record does to the records that
