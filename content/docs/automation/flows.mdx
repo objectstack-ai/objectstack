@@ -808,6 +808,9 @@ does not read as done when nothing was created:
   run is paused. The answer that ends a paused run covers the steps before the
   pause as well, so the person who resumes it can read why one of those records
   was refused.
+- The console shows it as a warning beside the flow's own message.
+- When a flow retries (`strategy: 'retry'`), the answer covers the attempt that
+  completed. What an earlier attempt was refused, or stored, is not in it.
 - **An absent key does not prove that no write was refused.** Creating a single
   record, updating and deleting fail their step on a refusal. Where the flow
   handles that, with a `fault` edge, a `try_catch` or
