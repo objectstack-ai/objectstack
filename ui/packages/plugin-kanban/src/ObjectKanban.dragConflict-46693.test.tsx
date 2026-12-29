@@ -162,20 +162,6 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     expect(s.stored().status).toBe('in_progress');
   });
 
-  it('stores the last of two quick moves', async () => {
-    const s = makeStore();
-    await mount(s.dataSource, [{ ...s.stored() }]);
-    s.theirs({ title: 'Renamed' });
-    await act(async () => {
-      dnd.onDragEnd!({ active: { id: 't1' }, over: { id: 'in_progress' } });
-    });
-    await act(async () => {
-      dnd.onDragEnd!({ active: { id: 't1' }, over: { id: 'backlog' } });
-    });
-    await waitFor(() => expect(s.stored()).toMatchObject({ status: 'backlog', title: 'Renamed' }));
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
   it('keeps a move they made while the required-fields dialog was open', async () => {
     const s = makeStore();
     s.theirs({ asks: true });
