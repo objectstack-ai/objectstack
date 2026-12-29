@@ -863,6 +863,13 @@ export type MixedNumberReading = 'by-value' | 'by-left-operand';
  * numeric arithmetic. Pure `int op int` is untouched, so integer division
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
+ *
+ * `reading` is what the type check says of that result (#46986). `by-value`, the
+ * default, declares it `dyn`: the next step looks at the value, a `double`.
+ * `by-left-operand` declares nothing, and cel-js then takes the left operand's
+ * type: `100 - record.n` counts as an int, so `(100 - record.n) * 2` faults on
+ * every row and `100 - record.n == 93` is false. It stays only as the engine's
+ * second reading, `leftOperandReading` in `cel-engine.ts`.
  */
 export function registerNumericCoercions(env: Environment, reading: MixedNumberReading = 'by-value'): Environment {
   const ops: Record<string, (a: number, b: number) => number> = {
@@ -872,7 +879,6 @@ export function registerNumericCoercions(env: Environment, reading: MixedNumberR
     '/': (a, b) => a / b,
     '%': (a, b) => a % b,
   };
-  // With no declared result, cel-js takes the type of the left operand.
   const result = reading === 'by-value' ? ': dyn' : '';
   for (const [op, fn] of Object.entries(ops)) {
     const impl = (a: unknown, b: unknown) => fn(Number(a), Number(b));
