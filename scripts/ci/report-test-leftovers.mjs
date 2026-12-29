@@ -70,9 +70,9 @@
 //                         test file's duration and pass/fail there, and the next
 //                         run reads it only to order its files.
 //   own-build-output      the declared `outputs` of a task a test task depends on
-//                         WITHOUT `^` in turbo.json (today `@objectstack/cli#test`
-//                         and `@objectstack/metadata#test` depend on their own
-//                         `build`). The job's dependency-closure step builds the
+//                         WITHOUT `^` in turbo.json (`@objectstack/cli#test`, for
+//                         one, depends on its own `build`; turbo.json has the
+//                         rest). The job's dependency-closure step builds the
 //                         `^build` closure before the snapshot, but a package's
 //                         OWN build runs inside the test step, after it. Derived
 //                         from turbo.json on every run, never hand-listed.

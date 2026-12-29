@@ -53,9 +53,10 @@
  * bypass-actors half, where it was measured true -- bypass actors are not
  * carried by `GET /rules/branches/{branch}`, the endpoint this file reads. The
  * bullet left with objectstack#25712, when `ui/AGENTS.md` stopped restating the
- * root `AGENTS.md`'s merge-queue rules (that file names the required set the
- * merged repository's queue enforces); no carrier in this tree says the
- * ruleset cannot be read any more.
+ * root `AGENTS.md`'s merge-queue rules (the required set the merged
+ * repository's queue enforces is named in
+ * `.claude/skills/pm-dispatch/references/readings-ci.md`); no carrier in this
+ * tree says the ruleset cannot be read any more.
  *
  * The WRITE half of every one of them is still true and this file does not
  * touch it. ⛔ This script never writes: no enrolment, no removal, no ruleset
