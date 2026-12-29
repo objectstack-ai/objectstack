@@ -26,18 +26,21 @@ export const ROWS_PER_STEP = 100;
  * A table that opens with its rows draws all of them at once: a list that
  * returns to where it was scrolled needs its height from the start.
  *
+ * `atOnce` is for a table with keyboard cells: a key may move to any row, also
+ * one that has not arrived, and the focus needs its cell on the page.
+ *
  * `arrivingRef` tells the table that rows are still to come. What it reads off all
  * of its rows (the column sizes) waits for the last one, or every step would
  * cost the whole table again. `more` stands after the drawn rows meanwhile, for
  * the reader who gets to the end before the last row does.
  */
-export function RowsInSteps({ rows, arrivingRef, more }: { rows: ReactElement[]; arrivingRef: RefObject<boolean>; more: ReactNode }) {
+export function RowsInSteps({ rows, atOnce, arrivingRef, more }: { rows: ReactElement[]; atOnce: boolean; arrivingRef: RefObject<boolean>; more: ReactNode }) {
   const total = rows.length;
   const [state, setState] = useState({ drawn: total, total });
   let { drawn } = state;
-  if (state.total !== total) {
+  if (state.total !== total || (atOnce && drawn < total)) {
     const waiting = state.drawn < state.total;
-    drawn = !waiting && total - state.total <= ROWS_AT_ONCE ? total : Math.min(state.drawn, total);
+    drawn = atOnce || (!waiting && total - state.total <= ROWS_AT_ONCE) ? total : Math.min(state.drawn, total);
     setState({ drawn, total });
   }
   const waiting = drawn < total;

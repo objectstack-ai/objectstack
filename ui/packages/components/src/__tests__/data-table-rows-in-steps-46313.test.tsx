@@ -20,6 +20,7 @@ import '../renderers';
 // `react-page` reaches a dynamic `import('@object-ui/react-runtime')`: pay its load
 // at collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@object-ui/react-runtime';
+import { GridCellSelectionProvider } from '../context/gridCellSelection';
 
 const cell = vi.fn((value: unknown) => <span>{String(value)}</span>);
 const schema = (count: number, over: Record<string, unknown> = {}) => ({
@@ -141,6 +142,25 @@ describe('a table on the page that grows by many rows at once', () => {
     expect(onSelectionChange.mock.lastCall![0]).toHaveLength(450);
     while (arriving()) await step();
     expect(document.querySelectorAll('tbody > tr[data-state="selected"]')).toHaveLength(450);
+  });
+
+  it('draws a list with keyboard cells at once, so that the focus reaches the last row', async () => {
+    // Selected cells, as a list has them, and the plain keyboard grid.
+    for (const selection of [{}, null]) {
+      const list = (count: number) => (
+        <GridCellSelectionProvider value={selection}><SchemaRenderer schema={schema(count, { keyboardNavigation: true })} /></GridCellSelectionProvider>
+      );
+      const view = render(list(10));
+      const cellOf = (row: number) => document.querySelector<HTMLElement>(`[data-grid-cell="${row}:0"]`)!;
+      fireEvent.click(cellOf(0));
+      if (!selection) act(() => cellOf(0).focus());
+      view.rerender(list(450));
+      expect(arriving()).toBeNull();
+      fireEvent.keyDown(document.activeElement!, { key: 'End', ctrlKey: true });
+      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+      expect(cellOf(449).contains(document.activeElement)).toBe(true);
+      view.unmount();
+    }
   });
 
   it('draws at once: up to 300 new rows, fewer rows, and a table that opens with its rows', () => {

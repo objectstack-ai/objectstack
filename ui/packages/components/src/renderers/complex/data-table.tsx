@@ -5430,7 +5430,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               </TableRow>
             ) : (
               <>
-                <RowsInSteps arrivingRef={rowsArrivingRef} more={(
+                <RowsInSteps atOnce={keyboardNavigation} arrivingRef={rowsArrivingRef} more={(
                   <TableRow data-testid="data-table-rows-arriving">
                     <TableCell colSpan={fullRowColSpan} className="h-9 px-3 py-1.5 text-sm text-muted-foreground">
                       <span role="status">{t('common.loading')}</span>
