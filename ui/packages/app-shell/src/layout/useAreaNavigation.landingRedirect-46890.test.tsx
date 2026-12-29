@@ -53,17 +53,21 @@ vi.mock('./ConsoleLayout', () => ({
   ),
 }));
 
+const translation = vi.hoisted(() => ({
+  t: (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key),
+}));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key) }),
+  useObjectTranslation: () => translation,
+}));
+const auth = vi.hoisted(() => ({
+  user: { id: 'ada', name: 'Ada', email: 'ada@example.com', role: 'member', positions: [] },
+  getAuthConfig: async () => ({ features: {} }),
+  activeOrganization: null,
 }));
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({
-    user: { id: 'ada', name: 'Ada', email: 'ada@example.com', role: 'member', positions: [] },
-    getAuthConfig: async () => ({ features: {} }),
-    activeOrganization: null,
-  }),
+  useAuth: () => auth,
   useWorkspaceAdminStatus: () => ({ isAdmin: false, isResolved: true }),
 }));
 
@@ -76,11 +80,11 @@ vi.mock('../providers/AdapterProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => adapter,
 }));
-const actionRunner = vi.hoisted(() => ({ registerHandler: () => {}, getContext: () => ({}) }));
+const actions = vi.hoisted(() => ({ execute: () => {}, runner: { registerHandler: () => {}, getContext: () => ({}) } }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => adapter,
-  useActionRunner: () => ({ execute: () => {}, runner: actionRunner }),
+  useActionRunner: () => actions,
   useGlobalUndo: () => {},
   useMutationInvalidationBridge: () => {},
 }));

@@ -64,6 +64,13 @@ function movedByApp(from: Location, to: Location, type: NavigationType): boolean
   return page === '' || page === pageInApp(to.pathname);
 }
 
+/**
+ * The place in the browser's history, as `BrowserRouter` counts it. A link,
+ * Back and Forward change it at once, before the router draws the page; a
+ * replaced address keeps it.
+ */
+const historyIndex = (): unknown => (window.history.state as { idx?: unknown } | null)?.idx;
+
 export function useAreaNavigation(): AreaNavigation {
   const navigate = useNavigate();
   const location = useLocation();
@@ -73,7 +80,7 @@ export function useAreaNavigation(): AreaNavigation {
   const { userId, orgId } = useAreaPageScope();
   // The location when an answer arrives, not when it was asked for.
   const locationRef = useRef(location);
-  // The newest press wins: an answer for an earlier one opens nothing. Going to a page is a press too.
+  // The newest press wins: an answer for an earlier one opens nothing. A page the person went to counts as one.
   const press = useRef(0);
   useEffect(() => {
     const from = locationRef.current;
@@ -134,12 +141,13 @@ export function useAreaNavigation(): AreaNavigation {
           return undefined;
         }
         // A record can be gone, or closed to this person, while its list is not.
+        const index = historyIndex();
         let answered = false;
         const openIfStillHere = (path: string) => {
           if (answered) return;
           answered = true;
           clearTimeout(limit);
-          if (press.current === mine) go(path);
+          if (press.current === mine && historyIndex() === index) go(path);
         };
         const limit = setTimeout(() => openIfStillHere(target), RECORD_CHECK_LIMIT_MS);
         return adapter.findOne(record.object, record.id).then(
