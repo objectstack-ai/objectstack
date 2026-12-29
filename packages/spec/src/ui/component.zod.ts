@@ -2839,7 +2839,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
   amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional()
     .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
-    .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
+    .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused. Lines in several currencies, or in another currency than this field, have no one total: the save empties the field and the form says so'),
   title: I18nLabelSchema.optional()
     .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
@@ -7755,7 +7755,7 @@ function masterDetailDetailEntry() {
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.
     sortField: retiredKey(MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED),
-    totalField: z.string().optional().describe('Parent field to receive the rolled-up sum on save. Requires `amountField` on the same entry, the child column summed: `totalField` alone is refused'),
+    totalField: z.string().optional().describe('Parent field to receive the rolled-up sum on save. Requires `amountField` on the same entry, the child column summed: `totalField` alone is refused. Lines in several currencies, or in another currency than this field, have no one total: the save empties the field and the form says so'),
     title: z.string().optional().describe('Section title'),
     minRows: z.number().optional().describe('Minimum number of rows'),
     maxRows: z.number().optional().describe('Maximum number of rows'),

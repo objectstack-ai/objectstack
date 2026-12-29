@@ -444,6 +444,8 @@ const en = {
       loadFailed: 'Failed to load line items',
       saveFailed: 'Failed to save line items',
       totalNotSaved: 'The lines were saved, but the total could not be updated',
+      noTotalSeveralCurrencies: 'No total is saved: the lines are in several currencies',
+      noTotalOtherCurrency: 'No total is saved: the lines are in {{lines}} and the total is in {{total}}',
       // The notice after a save that skipped lines Add started on their
       // defaults and nobody edited (objectstack#35940): the master-detail
       // form and the record page's edit state. `{{count}}` is how many.

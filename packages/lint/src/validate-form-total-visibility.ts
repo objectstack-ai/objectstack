@@ -1,11 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A document total the FORM works out from line amounts some people may not read.
+ * A document total the FORM works out, and cannot always keep right: from line
+ * amounts some people may not read, or from amounts in several currencies.
  *
- * | Rule                           | Severity |
- * |--------------------------------|----------|
- * | `form-total-amount-unreadable` | warning  |
+ * | Rule                            | Severity |
+ * |---------------------------------|----------|
+ * | `form-total-amount-unreadable`  | warning  |
+ * | `form-total-several-currencies` | warning  |
  *
  * ## What goes wrong
  *
@@ -21,6 +23,18 @@
  * over every line, after each line write. The maintainer's ruling: the form
  * writes no total it cannot work out, and the author is told to use a summary.
  * Advisory: the form is legal, and is right for everyone who reads the amount.
+ *
+ * ## Amounts in several currencies
+ *
+ * An amount in `currencyMode: 'record'` whose `currencyField` is a field of the
+ * line itself is in the currency each line names, so two lines may be in two.
+ * Their sum is an amount in neither. The server refuses that sum where it works
+ * a total out itself (a roll-up at registration, an ungrouped aggregate), and
+ * the form stores no total for such a document. The author is told while the
+ * form is written, because the total is then empty for the very documents that
+ * use what the amount declares. An amount that follows the document's currency
+ * (`RELATION.CODE`), a `fixed` one and one in the home currency have one
+ * currency for each document, and are not reported.
  *
  * ## Where the entries are
  *
@@ -73,6 +87,7 @@ import {
 } from './validate-rollup-source-visibility.js';
 
 export const FORM_TOTAL_AMOUNT_UNREADABLE = 'form-total-amount-unreadable';
+export const FORM_TOTAL_SEVERAL_CURRENCIES = 'form-total-several-currencies';
 
 type AnyRec = Record<string, unknown>;
 
@@ -106,7 +121,7 @@ export interface FormTotalEntry {
 }
 
 /** What {@link formTotalJudge} answers; the caller adds where the entry stands. */
-export type FormTotalVerdict = Pick<FormTotalVisibilityFinding, 'message' | 'hint' | 'userTextParams'>;
+export type FormTotalVerdict = Pick<FormTotalVisibilityFinding, 'rule' | 'message' | 'hint' | 'userTextParams'>;
 
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -121,6 +136,13 @@ function expressionSource(def: AnyRec): string | undefined {
   const raw = def.expression;
   if (!isRec(raw)) return strName(raw);
   return raw.dialect === undefined || raw.dialect === 'cel' ? strName(raw.source) : undefined;
+}
+
+/** The line's own code field, when the amount is in the currency each line names. */
+function lineCurrencyField(amount: AnyRec): string | undefined {
+  const config = isRec(amount.currencyConfig) ? amount.currencyConfig : undefined;
+  const code = config?.currencyMode === 'record' ? strName(config.currencyField) : undefined;
+  return code?.includes('.') ? undefined : code;
 }
 
 /** The capabilities an object's per-operation gate asks for one write, beside the read gate. */
@@ -197,7 +219,7 @@ const capabilities = (missing: readonly string[]): string =>
  * Judge entries against one stack: the objects as served, every
  * `objectExtensions` field folded in, and the stack's permission sets.
  */
-export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTotalVerdict | undefined {
+export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTotalVerdict[] {
   const objects = new Map<string, ObjectView>();
   for (const obj of objectsAsServed(stack).objects) {
     const name = strName(obj.name);
@@ -210,12 +232,46 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
     const child = objects.get(strName(entry.childObject) ?? '');
     const totalField = strName(entry.totalField);
     const amountField = strName(entry.amountField);
-    if (!parent || !child || !totalField || !amountField) return undefined;
+    if (!parent || !child || !totalField || !amountField) return [];
     const total = parent.fields.get(totalField);
     const amount = child.fields.get(amountField);
-    if (!total || !amount) return undefined;
+    if (!total || !amount) return [];
     // The server works these out itself, whoever saves.
-    if (total.type === 'summary' || total.type === 'formula' || total.expression) return undefined;
+    if (total.type === 'summary' || total.type === 'formula' || total.expression) return [];
+
+    const totalPath = `${parent.name}.${totalField}`;
+    const amountPath = `${child.name}.${amountField}`;
+    const relationshipField = strName(entry.relationshipField);
+    const userTextParams = {
+      object: shown(parent.def, parent.name),
+      total: shown(total, totalField),
+      child: shown(child.def, child.name),
+      amount: shown(amount, amountField),
+    };
+    const verdicts: FormTotalVerdict[] = [];
+
+    const code = lineCurrencyField(amount);
+    if (code) {
+      const home = isRec(amount.currencyConfig) && isRec(amount.currencyConfig.homeAmount)
+        ? strName(amount.currencyConfig.homeAmount.field)
+        : undefined;
+      verdicts.push({
+        rule: FORM_TOTAL_SEVERAL_CURRENCIES,
+        message:
+          `The form adds up "${amountPath}" and saves it as "${totalPath}", but each line's amount is in the currency its own ` +
+          `"${code}" names. Lines in several currencies have no one total, so "${totalPath}" is left empty for them`,
+        hint:
+          `For one total in the organization's currency, ` +
+          (home
+            ? `make "${totalPath}" a roll-up of the home amount "${child.name}.${home}"`
+            : `store each line's home amount (currencyConfig.homeAmount on "${amountPath}") and make "${totalPath}" a roll-up of it`) +
+          `: type: 'summary', summaryOperations: { object: '${child.name}', function: 'sum', field: '${home ?? 'HOME_AMOUNT_FIELD'}'` +
+          `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }, currencyConfig: { currencyMode: 'dynamic' }. ` +
+          `Then delete totalField from this entry. If every line is in the document's currency, let the amount follow it ` +
+          `instead: currencyField: '${relationshipField ?? 'MASTER_DETAIL_FIELD'}.CODE_FIELD'`,
+        userTextParams,
+      });
+    }
 
     const writers = sets.filter((set) => changesLines(set, child));
     let found: WithheldBy | undefined;
@@ -229,10 +285,8 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
     }
     // No set here may change the lines: a set that holds nothing meets every capability a field asks for.
     if (writers.length === 0) found = withheldBy({}, objects, child.name, amountField);
-    if (!found) return undefined;
+    if (!found) return verdicts;
 
-    const totalPath = `${parent.name}.${totalField}`;
-    const amountPath = `${child.name}.${amountField}`;
     const hiddenPath = `${found.object}.${found.field}`;
     const missing = found.gate.cause === 'capability' ? found.gate.missing : [];
     const who =
@@ -241,8 +295,8 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
         : `permission set${names.length === 1 ? '' : 's'} ${quotedList(names)} may change the lines but not read`;
     const without = names.length > 0 && missing.length > 0 ? ` (it needs ${capabilities(missing)})` : '';
     const computed = hiddenPath === amountPath ? '' : `, which "${amountPath}" is computed from`;
-    const relationshipField = strName(entry.relationshipField);
-    return {
+    verdicts.push({
+      rule: FORM_TOTAL_AMOUNT_UNREADABLE,
       message:
         `The form adds up "${amountPath}" and saves it as "${totalPath}", but ${who} "${hiddenPath}"${without}${computed}. ` +
         `Their save changes the lines and leaves "${totalPath}" at its old value`,
@@ -253,13 +307,9 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
         `Make "${totalPath}" a roll-up, which the server works out whoever saves: type: 'summary', summaryOperations: ` +
         `{ object: '${child.name}', function: 'sum', field: '${amountField}'` +
         `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }. Then delete totalField from this entry`,
-      userTextParams: {
-        object: shown(parent.def, parent.name),
-        total: shown(total, totalField),
-        child: shown(child.def, child.name),
-        amount: shown(amount, amountField),
-      },
-    };
+      userTextParams,
+    });
+    return verdicts;
   };
 }
 
@@ -287,7 +337,7 @@ function totalEntriesOf(
 }
 
 /**
- * Warn on every page block whose saved total some people cannot keep right.
+ * Warn on every page block whose saved total the form cannot always keep right.
  * Returns findings (empty = clean); never an `error`. React page sources are
  * `validateReactPageProps`'s (see the module note).
  */
@@ -306,16 +356,15 @@ export function validateFormTotalVisibility(stack: AnyRec): FormTotalVisibilityF
       for (const { entry, path: at } of totalEntriesOf(type, component.properties, own, inheritedObject)) {
         if (!strName(entry.totalField)) continue;
         judge ??= formTotalJudge(stack);
-        const verdict = judge(entry);
-        if (!verdict) continue;
-        findings.push({
-          severity: 'warning',
-          rule: FORM_TOTAL_AMOUNT_UNREADABLE,
-          where: `page "${pageName}" · ${type}`,
-          path: `${path}.properties.${at}`,
-          ...verdict,
-          userTextParams: { page: shown(page, pageName), ...verdict.userTextParams },
-        });
+        for (const verdict of judge(entry)) {
+          findings.push({
+            severity: 'warning',
+            where: `page "${pageName}" · ${type}`,
+            path: `${path}.properties.${at}`,
+            ...verdict,
+            userTextParams: { page: shown(page, pageName), ...verdict.userTextParams },
+          });
+        }
       }
     }
   });

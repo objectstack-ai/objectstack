@@ -287,6 +287,8 @@ const fr = {
       loadFailed: "Échec du chargement des lignes",
       saveFailed: "Échec de l'enregistrement des lignes",
       totalNotSaved: "Les lignes ont été enregistrées, mais le total n’a pas pu être mis à jour",
+      noTotalSeveralCurrencies: "Aucun total n’est enregistré : les lignes sont dans plusieurs devises",
+      noTotalOtherCurrency: "Aucun total n’est enregistré : les lignes sont en {{lines}} et le total en {{total}}",
       untouchedNotSaved: "{{count}} ligne vide n’a pas été enregistrée",
       untouchedNotSaved_one: "{{count}} ligne vide n’a pas été enregistrée",
       untouchedNotSaved_many: "{{count}} de lignes vides n’ont pas été enregistrées",

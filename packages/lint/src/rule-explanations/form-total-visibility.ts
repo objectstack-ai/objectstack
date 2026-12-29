@@ -45,3 +45,34 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'React page\'s source is judged by the three commands only.',
   ],
 };
+
+export const FORM_TOTAL_SEVERAL_CURRENCIES_EXPLANATION: RuleExplanation = {
+  rule: 'form-total-several-currencies',
+  covers: 'why a total added up by a form is empty for some documents',
+  paragraphs: [
+    'A `record:line_items` block, an `object-master-detail-form` detail entry and a React page\'s ' +
+      '`<ObjectForm subforms>` entry can save a document total: the browser adds up `amountField` over the ' +
+      'lines and writes the sum to the parent\'s `totalField`. When the amount is in `currencyMode: \'record\'` ' +
+      'with a `currencyField` on the line, each line names its own currency. 1,200 yen and 100 dollars do not ' +
+      'add up to 1,300 of anything, so the form empties the total and says so under the lines. A list, a ' +
+      'report or a condition that reads the total then finds none, and a total that is `required` refuses the ' +
+      'save.',
+    'For one total in the organization\'s currency, let the server convert: give the amount a home amount ' +
+      '(`currencyConfig.homeAmount`, whose `field` names a stored `currency` field on the line), make the ' +
+      'parent field `type: \'summary\'` with `summaryOperations: { object, function: \'sum\', field, ' +
+      'relationshipField }` over that field and `currencyConfig: { currencyMode: \'dynamic\' }`, and delete ' +
+      '`totalField` from the entry. Keep `amountField`: it draws one running total for each currency.',
+    'If a document and its lines are always in one currency, keep the code on the document alone and let the ' +
+      'amount follow it: `currencyField: \'MASTER_DETAIL_FIELD.CODE_FIELD\'`. A roll-up of the amount is then ' +
+      'legal too, in the document\'s currency.',
+    'A roll-up of the amount as it stands is no way out: the server refuses a `summary` over an amount in each ' +
+      'line\'s own currency.',
+    'Not reported: an amount that follows the document\'s currency, a `fixed` one, one in the organization\'s ' +
+      'currency, a total the server already computes (a `summary`, a `formula`, or a field with an ' +
+      '`expression`), and an object this stack does not define. An amount that keeps its currency code in a ' +
+      'plain field, and does not declare it with `currencyMode: \'record\'`, cannot be told apart here.',
+    'This is a warning, not an error: a document whose lines are all in the total\'s currency stores its total. ' +
+      'Reach: `os validate`, `os build` and `os lint`. Publishing a page also reports the two page blocks; a ' +
+      'React page\'s source is judged by the three commands only.',
+  ],
+};

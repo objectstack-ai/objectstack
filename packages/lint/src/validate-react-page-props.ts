@@ -85,7 +85,7 @@ import {
   unprovisionedAnchorVerdict,
 } from './system-fields.js';
 import { collectionEntries } from './collection-entries.js';
-import { FORM_TOTAL_AMOUNT_UNREADABLE, formTotalJudge } from './validate-form-total-visibility.js';
+import { formTotalJudge } from './validate-form-total-visibility.js';
 
 // The TypeScript compiler must NOT be imported at module top level: it is
 // ~9 MB of CJS (~70 ms+ to parse, worse on container cold starts), and
@@ -939,8 +939,8 @@ function subformTotalWithoutAmountFindings(
 }
 
 /**
- * `<ObjectForm subforms>` entries whose saved parent total some people cannot
- * keep right, judged by the core `validateFormTotalVisibility` judges the two
+ * `<ObjectForm subforms>` entries whose saved parent total the form cannot
+ * always keep right, judged by the core `validateFormTotalVisibility` judges the two
  * page blocks with. Reported here because the entries fall out of this rule's
  * parse of the page source. Only a static entry is judged.
  */
@@ -955,10 +955,9 @@ function subformTotalVisibilityFindings(
   return value.flatMap((sub, i): ReactPropFinding[] => {
     if (!isRec(sub)) return [];
     const { childObject, totalField, amountField, relationshipField } = sub;
-    const verdict = judge({ parentObject, childObject, totalField, amountField, relationshipField });
-    if (!verdict) return [];
-    const { message, hint } = verdict;
-    return [{ severity: 'warning', rule: FORM_TOTAL_AMOUNT_UNREADABLE, where, path: `${basePath}[${i}].totalField`, message, hint }];
+    return judge({ parentObject, childObject, totalField, amountField, relationshipField }).map(({ rule, message, hint }) => (
+      { severity: 'warning', rule, where, path: `${basePath}[${i}].totalField`, message, hint }
+    ));
   });
 }
 

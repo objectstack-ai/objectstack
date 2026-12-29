@@ -39,7 +39,6 @@ import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type C
 import {
   formatDisplayNumber,
   pickLocalized,
-  resolveFieldCurrency,
   useDisplayLocale,
   useLocalization,
   useObjectTranslation,
@@ -51,6 +50,7 @@ import { collectionHeading } from './collectionHeading';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect, type TotalledLines } from './storedTotals';
+import { amountCurrencyOf, amountsByCurrency, lineCurrencyServed, lineTotal, NoLineTotal, noLineTotalMessage, type CurrencyFieldDef, type LineAmountField } from './lineTotal';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
 import { underLineHeader, useHeldHeader, useHeldValue, type LineHeaderHandoff } from './lineHeader';
@@ -68,7 +68,6 @@ import {
   editBatchParentIndex,
   idOf,
   isBlankRow,
-  sumRows,
   type BatchEditDetailInput,
   type ChildSchema,
 } from './masterDetailTx';
@@ -518,9 +517,6 @@ interface DetailEntry {
   currencyFields?: ReturnType<typeof currencyFieldDefsOf>;
 }
 
-/** The field shape `resolveFieldCurrency` reads — the one currency resolver. */
-type CurrencyFieldDef = Parameters<typeof resolveFieldCurrency>[0];
-
 /**
  * The child object's definition of `fieldName`, or `undefined` when the name is
  * unset or the child declares no such field.
@@ -534,25 +530,18 @@ function childFieldDef(
   return def && typeof def === 'object' ? (def as CurrencyFieldDef) : undefined;
 }
 
-/**
- * The currency of a collection's amounts, line by line (objectui#11132): the
- * header's code for an amount that follows the header (ADR-0144 D2 as amended),
- * else what `resolveFieldCurrency` answers for the amount field on that line,
- * as the line grid reads it: the line's own code (objectstack#45940), the
- * field's fixed currency, else the tenant default. `undefined` when none is
- * known. ⛔ No constant: the totals used to print a literal `¥`.
- */
-function amountCurrencyOf(
-  entry: DetailEntry,
-  tenantCurrency: string | undefined,
-  header: Readonly<Record<string, unknown>>,
-): (line?: Readonly<Record<string, unknown>>) => string | undefined {
-  const { amountField } = entry.config;
-  if (amountField && entry.parentCurrencyFields && amountField in entry.parentCurrencyFields) {
-    const followed = followedColumnCurrencies(entry.parentCurrencyFields, header, tenantCurrency)?.[amountField];
-    return () => followed;
-  }
-  return (line) => resolveFieldCurrency(entry.amountFieldDef, tenantCurrency, line);
+/** The header object's definition of `fieldName`, once the header form's read of it landed. */
+function headerFieldDef(objectSchema: unknown, fieldName: string | undefined): unknown {
+  const fields = (objectSchema as { fields?: Record<string, unknown> } | null | undefined)?.fields;
+  return fieldName ? fields?.[fieldName] : undefined;
+}
+
+/** An entry's amount field and what says its currency, or `undefined` when it names none. */
+function lineAmountFieldOf(entry: DetailEntry): LineAmountField | undefined {
+  const { amountField, relationshipField } = entry.config;
+  return amountField
+    ? { amountField, relationshipField, amountFieldDef: entry.amountFieldDef, parentCurrencyFields: entry.parentCurrencyFields }
+    : undefined;
 }
 
 /**
@@ -562,7 +551,7 @@ function amountCurrencyOf(
  * as in the line grid's total row. Before any line has an amount there is one
  * sum, 0, in the currency every collection's amount field states, if it is one.
  *
- * Counts what `sumRows` counts: a line the save skips adds nothing.
+ * A line the save skips adds nothing (`amountsByCurrency`).
  */
 function subtotalsByCurrency(
   entries: DetailEntry[],
@@ -573,14 +562,12 @@ function subtotalsByCurrency(
   const amounts = new Map<string | undefined, number[]>();
   const stated = new Set<string | undefined>();
   for (const entry of entries) {
-    const { amountField, relationshipField } = entry.config;
-    if (!amountField) continue;
-    const currencyOf = amountCurrencyOf(entry, tenantCurrency, header);
+    const field = lineAmountFieldOf(entry);
+    if (!field) continue;
+    const currencyOf = amountCurrencyOf(field, tenantCurrency, header);
     stated.add(currencyOf());
-    for (const line of linesOf(entry)) {
-      if (line[amountField] == null || line[amountField] === '' || isBlankRow(line, relationshipField)) continue;
-      const currency = currencyOf(line);
-      amounts.set(currency, [...(amounts.get(currency) ?? []), Number(line[amountField])]);
+    for (const [currency, counted] of amountsByCurrency(linesOf(entry), field, currencyOf)) {
+      amounts.set(currency, [...(amounts.get(currency) ?? []), ...counted]);
     }
   }
   if (amounts.size === 0) amounts.set(stated.size === 1 ? [...stated][0] : undefined, []);
@@ -1372,7 +1359,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     (declaredHeaderFieldNames ?? objectFields ?? []).includes(taxRateField);
   const taxRate = !headerCarriesTax ? null : taxPercentOf(
     parentRecord[taxRateField],
-    (headerRecord.objectSchema as { fields?: Record<string, unknown> } | undefined)?.fields?.[taxRateField],
+    headerFieldDef(headerRecord.objectSchema, taxRateField),
   );
   // ⚠️ Addressed by ENTRY ID. This reducer read `state[i]` — so a reorder did
   // not merely show a collection the wrong grid, it MIS-COMPUTED the document
@@ -1425,6 +1412,11 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         );
         const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
         const lineStatus = linesStatusOf(entry);
+        const amounts = d.totalField && lineStatus === 'read' ? lineAmountFieldOf(entry) : undefined;
+        const noTotal = amounts && noLineTotalMessage(
+          lineTotal(rowState[entry.id]?.rows ?? [], amounts, headerFieldDef(headerRecord.objectSchema, d.totalField), tenantCurrency, parentRecord),
+          t,
+        );
         return (
         // Keyed on the entry's SYNTHESIZED identity, not on the map index. The
         // old key put `d.childObject` — `undefined` for a declined entry —
@@ -1605,6 +1597,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               }
             />
           )}
+          {noTotal && <NoLineTotal>{noTotal}</NoLineTotal>}
         </section>
         </FormSlotPlacement>
         );
@@ -2736,8 +2729,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const sendBatch = useCallback(
     async (parentValues: Record<string, any>) => {
       if (!dataSource) throw new Error('MasterDetailForm: dataSource is required');
-      const totals: Record<string, number> = {};
-      const totalled = new Map<string, Pick<TotalledLines, 'amountField' | 'totalField'>>();
+      const totals: Record<string, number | null> = {};
+      const totalled = new Map<string, Pick<TotalledLines, 'amountField' | 'totalField' | 'totalOf'>>();
+      const headerFeed = headerReadRef.current?.feed;
+      const headerNow = headerFeed && headerAsStored(headerFeed);
       untouchedSkippedRef.current = entries
         .filter((e) => e.config.relationshipField)
         .reduce((n, e) => n + (rowStateRef.current[e.id]?.rows ?? []).filter(isUntouchedNewRow).length, 0);
@@ -2761,12 +2756,22 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         }
         // A sum of amounts this reader is not served is 0, and would replace
         // the stored total (objectstack#44800).
-        const amountField = servedAmountField(d.amountField, {
-          objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
-        }, linesAsReadRef.current[e.id]);
-        if (!amountField) return;
-        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
-        totalled.set(e.id, { amountField, totalField: d.totalField });
+        const served = { objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current };
+        const amountField = servedAmountField(d.amountField, served, linesAsReadRef.current[e.id]);
+        if (!amountField || !lineCurrencyServed(amountField, served)) return;
+        // Lines in several currencies have no one total: the field is emptied
+        // and the note under the lines says why (`lineTotal`).
+        const childFields = childSchemasRef.current[d.childObject]?.fields as Record<string, unknown> | undefined;
+        const field: LineAmountField = {
+          amountField,
+          amountFieldDef: e.amountFieldDef ?? childFieldDef(childSchemasRef.current[d.childObject], amountField),
+          parentCurrencyFields: e.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
+          relationshipField: d.relationshipField,
+        };
+        const totalOf = (lines: Record<string, any>[]) =>
+          lineTotal(lines, field, headerFieldDef(headerFeed?.objectSchema, d.totalField), homeCurrency, headerNow);
+        totals[d.totalField] = totalOf(rowStateRef.current[e.id]?.rows ?? []).sum;
+        totalled.set(e.id, { amountField, totalField: d.totalField, totalOf });
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes
@@ -2863,7 +2868,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       // The lines are stored, with the amounts the server gave them. A total
       // summed without one of those is written again (objectstack#45942). The
       // save itself has landed, so a refusal here is said and never thrown.
-      let corrected: Record<string, number> = {};
+      let corrected: Record<string, number | null> = {};
       const headerId = isEdit ? String(schema.recordId) : idOf(res?.results?.[parentIndex]);
       if (headerId != null && totalled.size > 0) {
         try {
@@ -2944,7 +2949,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         ? { ...header, ...corrected }
         : { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf, formInstanceId, t],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf, formInstanceId, t, homeCurrency],
   );
 
   /**

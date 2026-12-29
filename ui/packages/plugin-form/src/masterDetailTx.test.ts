@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { diffRows, sumRows, idOf, isBlankRow, editBatchParentIndex, buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
+import { diffRows, idOf, isBlankRow, editBatchParentIndex, buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
 import { UNTOUCHED_NEW_ROW } from '@object-ui/fields';
+import { lineTotal } from './lineTotal';
+
+/** What a form stores as the total of lines that state no currency. */
+const sumRows = (rows: Record<string, any>[], amountField: string) =>
+  lineTotal(rows, { amountField, amountFieldDef: undefined, parentCurrencyFields: undefined, relationshipField: undefined }, undefined, undefined, undefined).sum;
 
 describe('buildMasterDetailBatch — atomic master-detail ops', () => {
   it('puts the parent first and references it via $ref:0 on each child FK', () => {
@@ -138,10 +143,9 @@ describe('masterDetailTx — pure helpers', () => {
     expect(idOf(null)).toBeUndefined();
   });
 
-  it('sumRows sums a numeric column, ignoring blanks/NaN', () => {
+  it('the line total sums a numeric column, ignoring blanks/NaN', () => {
     expect(sumRows([{ amount: 10 }, { amount: 20.5 }, { amount: null }, { amount: 'x' }], 'amount')).toBe(30.5);
     expect(sumRows([], 'amount')).toBe(0);
-    expect(sumRows(undefined as any, 'amount')).toBe(0);
   });
 
   // A field with two decimals refuses a total that carries what binary addition
@@ -153,15 +157,15 @@ describe('masterDetailTx — pure helpers', () => {
     ['amounts of different scales', [4.35, 2.125, 0.1], 6.575],
     ['an amount in exponent form', [1e-7, 0.7, 0.1], 0.8000001],
     ['amounts given as text', ['71.05', '720', '1451851.84'], 1452642.89],
-  ])('sumRows adds %s exactly', (_name, amounts, total) => {
+  ])('the line total adds %s exactly', (_name, amounts, total) => {
     expect(sumRows(amounts.map((amount) => ({ amount })), 'amount')).toBe(total);
   });
 
-  it('sumRows keeps the decimals an amount has: it does not round them away', () => {
+  it('the line total keeps the decimals an amount has: it does not round them away', () => {
     expect(sumRows([{ amount: 1.005 }, { amount: 2 }], 'amount')).toBe(3.005);
   });
 
-  it('sumRows skips a seeded line nobody edited, as the save does', () => {
+  it('the line total skips a seeded line nobody edited, as the save does', () => {
     // Two seeded `initialRows` lines still on a non-zero default amount and one
     // edited line: only the edited line is saved, so only it counts.
     const rows = [

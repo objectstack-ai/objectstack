@@ -6,12 +6,15 @@
  * fixture is the shape measured on a real server: `amount` is computed from
  * `price`, a set hides `price` and edits the lines, and the stored total stays
  * at its old value while the lines change.
+ *
+ * And a total over amounts that are each in the currency their line names: the
+ * form stores none when the lines are in several.
  */
 
 import { describe, it, expect } from 'vitest';
 import { RuntimeAuthoringIssueSchema } from '@objectstack/spec/api';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
-import { FORM_TOTAL_AMOUNT_UNREADABLE, validateFormTotalVisibility } from './validate-form-total-visibility.js';
+import { FORM_TOTAL_AMOUNT_UNREADABLE, FORM_TOTAL_SEVERAL_CURRENCIES, validateFormTotalVisibility } from './validate-form-total-visibility.js';
 import { FORM_TOTAL_VISIBILITY_USER_TEXT } from './validate-form-total-visibility.user-text.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 import { validateRollupSourceVisibility } from './validate-rollup-source-visibility.js';
@@ -236,6 +239,79 @@ describe('validateFormTotalVisibility · where the entry stands', () => {
     expect(totalOf(stack({ pages: [react('entry')] }))).toEqual([]);
     // The page walk leaves a react page to that rule, so nothing is said twice.
     expect(rules(stack({ pages: [react(full)] }))).toEqual([]);
+  });
+});
+
+describe('validateFormTotalVisibility · amounts in several currencies', () => {
+  const LINE_CODE = { currencyMode: 'record', currencyField: 'currency_code' };
+  const inCurrency = (currencyConfig: AnyRec | undefined, total?: AnyRec): AnyRec[] => [
+    invoice(total),
+    line({ currency_code: { type: 'text' }, amount: { type: 'currency', label: 'Amount', ...(currencyConfig ? { currencyConfig } : {}) } }),
+    product(),
+  ];
+  const over = (objects: AnyRec[], more: AnyRec = {}) => stack({ objects, permissions: [set('clerk')], ...more });
+
+  it('names the total, the amount and the line\'s code field, and the way to one total', () => {
+    const findings = validateFormTotalVisibility(over(inCurrency(LINE_CODE)));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'warning',
+      rule: FORM_TOTAL_SEVERAL_CURRENCIES,
+      where: 'page "invoice_detail" · record:line_items',
+      path: 'pages[0].regions[0].components[0].properties.totalField',
+      userTextParams: { page: 'Invoice detail', object: 'Invoice', total: 'Total', child: 'Invoice line', amount: 'Amount' },
+    });
+    for (const name of ['"invoice.total"', '"invoice_line.amount"', '"currency_code"']) expect(findings[0].message).toContain(name);
+    expect(findings[0].hint).toContain('currencyConfig.homeAmount on "invoice_line.amount"');
+    expect(findings[0].hint).toContain("currencyField: 'invoice.CODE_FIELD'");
+  });
+
+  it('names the home amount the line stores already', () => {
+    const [finding] = validateFormTotalVisibility(over(inCurrency({ ...LINE_CODE, homeAmount: { field: 'amount_home' } })));
+    expect(finding.hint).toContain(
+      "summaryOperations: { object: 'invoice_line', function: 'sum', field: 'amount_home', relationshipField: 'invoice' }",
+    );
+  });
+
+  it('needs no permission set, and stands beside the finding on who may read the amount', () => {
+    expect(rules(over(inCurrency(LINE_CODE), { permissions: [] }))).toEqual([FORM_TOTAL_SEVERAL_CURRENCIES]);
+    const hidden = set('clerk', { fields: { 'invoice_line.amount': { readable: false } } });
+    expect(rules(over(inCurrency(LINE_CODE), { permissions: [hidden] }))).toEqual([FORM_TOTAL_SEVERAL_CURRENCIES, FORM_TOTAL_AMOUNT_UNREADABLE]);
+  });
+
+  it('judges a master-detail form\'s entry and <ObjectForm subforms> too', () => {
+    const form = { type: 'object-master-detail-form', properties: { objectName: 'invoice', details: [ENTRY] } };
+    expect(rules(over(inCurrency(LINE_CODE), { pages: [page(form)] }))).toEqual([FORM_TOTAL_SEVERAL_CURRENCIES]);
+    const react = {
+      name: 'invoice_entry',
+      kind: 'react',
+      source: `export default function Page() {
+        return <ObjectForm objectName="invoice" mode="create" subforms={[{ childObject: 'invoice_line', amountField: 'amount', totalField: 'total' }]} />;
+      }`,
+    };
+    const found = validateReactPageProps(over(inCurrency(LINE_CODE), { pages: [react] })).filter((f) => f.rule === FORM_TOTAL_SEVERAL_CURRENCIES);
+    expect(found.map((f) => [f.severity, f.path])).toEqual([['warning', 'pages[0].source › subforms[0].totalField']]);
+  });
+
+  it.each<[string, AnyRec[]]>([
+    ['the amount follows the document\'s currency', inCurrency({ currencyMode: 'record', currencyField: 'invoice.currency_code' })],
+    ['the amount is fixed', inCurrency({ currencyMode: 'fixed', defaultCurrency: 'EUR' })],
+    ['the amount is in the organization\'s currency', inCurrency({ currencyMode: 'dynamic' })],
+    ['the amount declares no currency', inCurrency(undefined)],
+    ['the server works the total out', inCurrency(LINE_CODE, { type: 'summary' })],
+  ])('says nothing when %s', (_case, objects) => {
+    expect(rules(over(objects))).toEqual([]);
+  });
+
+  it('renders in every platform locale, each naming what it is about', () => {
+    expect(Object.keys(FORM_TOTAL_VISIBILITY_USER_TEXT[FORM_TOTAL_SEVERAL_CURRENCIES]).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+    const [finding] = validateFormTotalVisibility(over(inCurrency(LINE_CODE)));
+    const sentences = PLATFORM_LOCALE_TAGS.map((tag) => findingUserMessage(finding, [tag]) ?? '');
+    expect(new Set(sentences).size).toBe(PLATFORM_LOCALE_TAGS.length);
+    for (const sentence of sentences) {
+      for (const name of ['Invoice detail', 'Invoice line', 'Amount', 'Total']) expect(sentence).toContain(name);
+      expect(sentence).not.toContain('undefined');
+    }
   });
 });
 

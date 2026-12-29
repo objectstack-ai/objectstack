@@ -18,9 +18,9 @@
  */
 
 import { isExpressionComputedField } from '@object-ui/core';
-import { decimalSum } from '@object-ui/fields';
 import type { BatchTransactionOperation, DataSource } from '@object-ui/types';
 import { idOf, isBlankRow, type ChildSchema } from './masterDetailTx';
+import type { LineTotal } from './lineTotal';
 
 /** One collection as the batch was built from it, and the total it is summed to. */
 export interface TotalledLines {
@@ -32,11 +32,13 @@ export interface TotalledLines {
   amountField?: string;
   /** The parent field the sum is written to. */
   totalField?: string;
+  /** The total these lines have (`lineTotal`): none when they are in several currencies. */
+  totalOf?: (lines: Record<string, any>[]) => LineTotal;
 }
 
 /**
- * The totals in `written` that differ from the sum of the stored amounts, each
- * with that sum. Empty when the save wrote every total right.
+ * The totals in `written` that differ from the total of the lines as stored, each
+ * with that total, `null` where the stored lines have none. Empty when the save wrote every total right.
  *
  * `results` answers `ops` index by index, a line's record as stored. A line the
  * batch did not write keeps the amount it was read with. An answer that holds
@@ -51,9 +53,9 @@ export async function totalsToCorrect(
   ops: readonly BatchTransactionOperation[],
   results: unknown,
   collections: readonly TotalledLines[],
-  written: Readonly<Record<string, number>>,
+  written: Readonly<Record<string, number | null>>,
   parentIndex: number,
-): Promise<Record<string, number>> {
+): Promise<Record<string, number | null>> {
   const answers: unknown[] = Array.isArray(results) ? results : [];
   const creating = ops[parentIndex]?.action === 'create';
   const creates = ops.flatMap((op, k) => (k !== parentIndex && op.action === 'create' ? [k] : []));
@@ -61,24 +63,25 @@ export async function totalsToCorrect(
     ops.flatMap((op, k): [string, number][] =>
       k !== parentIndex && op.action === 'update' && op.id != null ? [[JSON.stringify([op.object, String(op.id)]), k]] : []),
   );
-  const correct: Record<string, number> = {};
-  for (const { childObject, relationshipField, rows, childSchema, amountField, totalField } of collections) {
+  const correct: Record<string, number | null> = {};
+  for (const { childObject, relationshipField, rows, childSchema, amountField, totalField, totalOf } of collections) {
     const lines = rows.filter((row) => !isBlankRow(row, relationshipField));
     const at = lines.map((row) => {
       const id = creating ? undefined : idOf(row);
       return id == null ? creates.shift() : updates.get(JSON.stringify([childObject, String(id)]));
     });
-    if (!amountField || !totalField || !(totalField in written)) continue;
+    if (!amountField || !totalField || !totalOf || !(totalField in written)) continue;
     const computed = isExpressionComputedField(childSchema?.fields?.[amountField]);
-    const amounts = await Promise.all(lines.map(async (row, i) => {
+    const stored = await Promise.all(lines.map(async (row, i) => {
       const k = at[i];
       const answer = k === undefined ? undefined : (answers[k] as Record<string, unknown> | null | undefined);
-      if (answer && amountField in answer) return answer[amountField];
+      if (answer && amountField in answer) return { ...row, ...answer };
       const id = idOf(answer);
-      if (!computed || id == null) return row[amountField];
-      return ((await dataSource.findOne(childObject, id)) as Record<string, unknown> | null)?.[amountField] ?? row[amountField];
+      if (!computed || id == null) return row;
+      const read = (await dataSource.findOne(childObject, id)) as Record<string, unknown> | null;
+      return read?.[amountField] == null ? row : { ...row, ...read };
     }));
-    const sum = decimalSum(amounts.map(Number));
+    const { sum } = totalOf(stored);
     if (sum !== written[totalField]) correct[totalField] = sum;
   }
   return correct;

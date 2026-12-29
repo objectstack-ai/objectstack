@@ -297,6 +297,8 @@ const zh = {
       loadFailed: '明细行加载失败',
       saveFailed: '明细行保存失败',
       totalNotSaved: '明细已保存，但合计未能更新',
+      noTotalSeveralCurrencies: '不保存合计：明细有多种货币',
+      noTotalOtherCurrency: '不保存合计：明细的货币是 {{lines}}，合计的货币是 {{total}}',
       untouchedNotSaved: '{{count}} 行空白明细未保存',
       untouchedNotSaved_one: '{{count}} 行空白明细未保存',
       untouchedNotSaved_other: '{{count}} 行空白明细未保存',

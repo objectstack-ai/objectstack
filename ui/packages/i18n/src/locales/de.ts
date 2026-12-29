@@ -285,6 +285,8 @@ const de = {
       loadFailed: "Positionen konnten nicht geladen werden",
       saveFailed: "Positionen konnten nicht gespeichert werden",
       totalNotSaved: "Die Positionen wurden gespeichert, aber die Summe konnte nicht aktualisiert werden",
+      noTotalSeveralCurrencies: "Es wird keine Summe gespeichert: Die Positionen haben verschiedene Währungen",
+      noTotalOtherCurrency: "Es wird keine Summe gespeichert: Die Positionen sind in {{lines}}, die Summe ist in {{total}}",
       untouchedNotSaved: "{{count}} leere Position wurde nicht gespeichert",
       untouchedNotSaved_one: "{{count}} leere Position wurde nicht gespeichert",
       untouchedNotSaved_other: "{{count}} leere Positionen wurden nicht gespeichert",
