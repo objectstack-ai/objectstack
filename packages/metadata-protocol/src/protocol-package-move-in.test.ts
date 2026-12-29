@@ -310,6 +310,15 @@ describe('move-in into the organization customization package: the type gate bef
         expect(host.saveMetaItem).not.toHaveBeenCalled();
     });
 
+    it.each([['no body', null], ['a body that does not parse', '{']])('a loose flow with %s is judged by its type: refused, and the position beside it stays loose', async (_what, metadata) => {
+        const { host } = orgHost([{ ...flowRow('f1'), metadata }, positionRow('rep')]);
+        const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
+        expect(answer.outcome).toBe('refused');
+        expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
+        expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+        expect(host.saveMetaItem).not.toHaveBeenCalled();
+    });
+
     it('[#42766] a loose view moves in', async () => {
         const { host } = orgHost([storedRow('view', { name: 'loose_users', label: 'Loose users', object: 'sys_user' })]);
         const answer = await moveInto(host, [{ type: 'view', name: 'loose_users' }]);

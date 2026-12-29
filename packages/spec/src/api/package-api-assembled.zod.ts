@@ -187,7 +187,8 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  *   D3 merge question 18), each a `MetadataTypeSchema` member, present only on
  *   a package that restricts them:
  *   the organization customization package takes `position`, `permission`,
- *   `view`, `object_extension` and `translation`. Absent, the package restricts no type. A create offers a
+ *   `view`, `object_extension` and `translation` (one that names Users and
+ *   Organizations only). Absent, the package restricts no type. A create offers a
  *   package for a type only where this admits it; a save, a publish or an
  *   install of another type into it is refused by the server's type gate.
  * - `syncedTypes` — the metadata types `os pull` and `os push` carry (ADR-0171
