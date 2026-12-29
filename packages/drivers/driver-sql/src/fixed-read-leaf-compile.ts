@@ -45,15 +45,15 @@
  *    compiler applies none to the inner read. The outer statement's wall is
  *    untouched.
  *
- * On MySQL the inner read stands in a derived table that holds each id once
- * ({@link eachIdOnce}).
+ * On MySQL, in a statement that counts, the inner read stands in a derived table
+ * that holds each id once ({@link eachIdOnce}, {@link answersRecords}).
  *
  * `index.ts` re-exports this module for `@objectstack/driver-turso`.
  */
 
 import { describeFixedReadLeaf } from '@objectstack/core';
 import { fixedInnerReadOf, isComposedReadableIds, isFixedReadLeaf } from '@objectstack/spec/data';
-import type { FixedInnerRead, FixedReadLeaf } from '@objectstack/spec/data';
+import type { DriverOptions, FixedInnerRead, FixedReadLeaf } from '@objectstack/spec/data';
 import type { Knex } from 'knex';
 
 /** A fixed-read leaf the walk found where no compiler compiles one. */
@@ -227,6 +227,11 @@ export function fixedInnerReadPredicates(
  * twice with one person was counted more than once. With each id once in the
  * joined table there is nothing to repeat.
  *
+ * - ⛔ Only where a statement counts, adds up or groups. The derived table is
+ *   built in full before MySQL looks at the record asked for, so opening one
+ *   record would cost a read of all the person's grants: 118 ms with 50,000 of
+ *   them, against 0.6 ms. {@link answersRecords} says which statements keep the
+ *   plain subquery, and why they may.
  * - ⛔ Not a plain `SELECT DISTINCT` inside the `IN`: MySQL drops it there.
  * - ⛔ Not a form that is asked for each record (`CASE WHEN id IN (…)`, or the
  *   `NO_SEMIJOIN` hint): MySQL then no longer starts from the grants. With 20
@@ -243,4 +248,31 @@ export function fixedInnerReadPredicates(
 export function eachIdOnce(knex: Knex, inner: Knex.QueryBuilder, column: string, text: boolean): Knex.QueryBuilder {
   inner.distinct(...(text ? [knex.raw('CAST(?? AS BINARY) AS ??', [column, 'spelling'])] : []));
   return knex.select(column).from(inner.as('granted'));
+}
+
+/** Set on the options a statement's condition is compiled under. Never leaves the driver. */
+const ANSWERS_RECORDS = Symbol('driver-sql: the statement answers records');
+
+/**
+ * [#46742] The options to compile the condition of a statement that answers, or
+ * writes, the records of ONE table: `find` and its `explain`, `distinct`,
+ * `updateMany`, `deleteMany` and `increment`. There MySQL's plain subquery
+ * stays, because it finds one record without reading every grant.
+ *
+ * MySQL was seen to repeat a record only beside a join in the statement's own
+ * `FROM`, which none of these has. Their rows, order and page borders were
+ * compared with the records over 4,498 random data sets, under the default plan
+ * and with each strategy forced: no record twice, none lost
+ * (`fixed-read-leaf-repeated-grants-46742.test.ts` keeps a page of each kind).
+ *
+ * ⛔ Not for a statement whose answer a repeated row would change: `count`,
+ * `aggregate`, a window function. A door that says nothing is read as one.
+ */
+export function forRecords(options: DriverOptions | undefined): DriverOptions {
+  return { ...options, [ANSWERS_RECORDS]: true } as DriverOptions;
+}
+
+/** Were `options` made by {@link forRecords}? A nested scope is compiled under its statement's options, so it answers alike. */
+export function answersRecords(options: DriverOptions | undefined): boolean {
+  return (options as { [ANSWERS_RECORDS]?: true } | undefined)?.[ANSWERS_RECORDS] === true;
 }

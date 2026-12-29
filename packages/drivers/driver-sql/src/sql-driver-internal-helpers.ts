@@ -63,6 +63,8 @@ export interface FixedReadLeafOuter {
    * list bind its members as `HEXTORAW(?)`.
    */
   readonly oracleRawUuid?: boolean;
+  /** The statement answers records and counts none (`answersRecords`): MySQL reads the grants as they stand. */
+  readonly records?: boolean;
 }
 
 /**
@@ -249,9 +251,11 @@ export class InternalHelpersFacet {
    *   is uuid text is the 16 bytes the list binds, any other fails the
    *   statement (`binaryUuidProjection`). An external table with no reading is
    *   refused as on PostgreSQL, whatever its key.
-   * - **MySQL, each id once (#46742).** There the read above stands in a derived
-   *   table that holds each id once (`eachIdOnce`, `fixed-read-leaf-compile.ts`),
-   *   because MySQL can answer a record once per grant that names it.
+   * - **MySQL, each id once (#46742).** In a statement that counts, the read
+   *   above stands there in a derived table that holds each id once (`eachIdOnce`,
+   *   `fixed-read-leaf-compile.ts`), because MySQL can count a record once per
+   *   grant that names it. A statement that answers records (`outer.records`)
+   *   keeps the plain read.
    */
   static fixedReadLeafSubquery(this: Pick<InternalHelpersHost, 'getBuilder' | 'isOracle' | 'knex' | 'logger' | 'physicalSchemaByObject' | 'physicalTableByObject'>, leaf: FixedReadLeaf, outer?: FixedReadLeafOuter): Knex.QueryBuilder {
     const read = fixedInnerReadPredicates(leaf, { emptyStringIsNull: this.isOracle });
@@ -295,7 +299,8 @@ export class InternalHelpersFacet {
       if ((this.knex.client as { dialect?: string }).dialect === 'postgresql') inner.whereRaw('NULLIF(??, ?) = ??', [read.column, '', read.column]);
       else inner.where(read.column, '<>', '');
     }
-    return (this.knex.client as { dialect?: string }).dialect === 'mysql' ? eachIdOnce(this.knex, inner, read.column, typeof projection === 'string') : inner;
+    const countsOnMysql = (this.knex.client as { dialect?: string }).dialect === 'mysql' && outer?.records !== true;
+    return countsOnMysql ? eachIdOnce(this.knex, inner, read.column, typeof projection === 'string') : inner;
   }
 
   /** The body of `SqlDriver#injectTenantOnInsert`; the method's docblock there is its contract. */

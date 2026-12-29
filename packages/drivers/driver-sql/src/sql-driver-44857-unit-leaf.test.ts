@@ -178,17 +178,13 @@ function declareUnitLeaf(cell: DialectCell): void {
       const plain = (sql: string) => sql.replace(/[`"]/g, '').replace(/\$\d+/g, '?');
       // PostgreSQL spells `<> ''` its own way, for its planner (#45995).
       const notBlank = cell.id === 'pg' ? 'NULLIF(record_id, ?) = record_id' : 'record_id <> ?';
-      // MySQL reads each id once (#46742).
-      const [open, close] = cell.id === 'mysql'
-        ? ['select record_id from (select distinct record_id, CAST(record_id AS BINARY) AS spelling', ') as granted)']
-        : ['select record_id', ')'];
 
       it('the read form: one subquery, every value bound, the tenant scope outside it only', async () => {
         const seen = await statementsOf(knex, () => driver.find(DOC, { where: seamed({ id: { $in: read() } }) }, { tenantId: 'org_a' }));
         expect(seen).toHaveLength(1);
         expect(plain(seen[0].sql)).toContain(
-          `id in (${open} from ${GRANTS} where object_name = ? and recipient_type = ? and source = ? and organization_id = ? `
-          + `and recipient_id in (?, ?) and record_id is not null and ${notBlank}${close}`,
+          `id in (select record_id from ${GRANTS} where object_name = ? and recipient_type = ? and source = ? and organization_id = ? `
+          + `and recipient_id in (?, ?) and record_id is not null and ${notBlank})`,
         );
         // The wall's one, and the inner read's own; the person is no column of the read.
         expect(seen[0].sql.match(/organization_id/g)).toHaveLength(2);
@@ -204,9 +200,18 @@ function declareUnitLeaf(cell: DialectCell): void {
         });
         expect(seen).toHaveLength(2);
         for (const { sql } of seen) {
-          expect(plain(sql)).toContain(`and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and ${notBlank}${close}`);
+          expect(plain(sql)).toContain(`and recipient_id in (?, ?) and access_level in (?, ?) and record_id is not null and ${notBlank})`);
         }
         await seedDocs();
+      });
+
+      it('a count reads each id once on MySQL, and as every other statement elsewhere (#46742)', async () => {
+        const [{ sql }] = await statementsOf(knex, () => driver.count(DOC, { where: seamed({ id: { $in: read() } }) }));
+        const [open, close] = cell.id === 'mysql'
+          ? ['select record_id from (select distinct record_id, CAST(record_id AS BINARY) AS spelling', ') as granted)']
+          : ['select record_id', ')'];
+        expect(plain(sql)).toContain(`id in (${open} from ${GRANTS} where object_name = ?`);
+        expect(plain(sql)).toContain(`record_id is not null and ${notBlank}${close}`);
       });
 
       it('no organizations: the inner read carries no organization predicate', async () => {
@@ -341,10 +346,9 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
     const IN_A_PROJECTION = 'aggregate, the leaf in a measure filter';
     /** Here it is the composed scope, not the leaf in it, that MySQL would run for each record without the hint. */
     const COMPOSED = 'count, the leaf inside a composed ReadableIds scope';
-    /** `sql` with the grants read as they stand, not each id once (#46742): read once each, this data needs no hint. */
+    /** `sql` with the grants read as they stand, where a door that counts reads each id once (#46742): so read, this data needs no hint. */
     const asTheyStand = (sql: string): string => {
       const once = 'from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from';
-      expect(sql).toContain(once);
       return sql.split(once).join('from').split(') as `granted`)').join(')');
     };
     const doors: [string, (d: SqlDriver) => Promise<unknown>][] = [

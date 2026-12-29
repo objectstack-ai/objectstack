@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#46742] A record shared twice with one person is one record: in a page, a
- * count, a sum and a group, on every live dialect cell.
+ * [#46742] A record shared twice with one person is one record: in a list, a
+ * page of it, a count, a sum and a group, on every live dialect cell.
  *
  * `id IN (SELECT record_id …)` may never repeat a record. MySQL can run it as a
  * join all the same, and then answers the record once per grant that names it.
@@ -10,6 +10,11 @@
  * reading here is made under the default plan and with each of the server's
  * strategies forced in turn. What is asserted is rows and numbers, ⛔ never a
  * duration or a plan.
+ *
+ * A statement that counts reads each id once; a list, and a record opened by its
+ * id, read the grants as they stand (`forRecords`). So on MySQL the lists here
+ * are the evidence that a list needs no more: every row, its order, and each
+ * page's borders.
  *
  * The control sends one of these statements with the grants as they stand, not
  * each id once: under a forced plan it must count too many, or the data proves
@@ -162,6 +167,22 @@ function declareRepeatedGrants(cell: DialectCell): void {
         });
 
         for (const c of CASES) {
+          it(`${c.name}: every page of the list has the next records, none twice and none lost`, async () => {
+            // By a key that ties, then by id: one record too many would push the next one off its page.
+            const rows = invoices.filter(c.expected).sort((a, b) => (a.region < b.region ? 1 : a.region > b.region ? -1 : a.id < b.id ? -1 : 1));
+            const orderBy = [{ field: 'region', order: 'desc' }, { field: 'id', order: 'asc' }] as const;
+            for (const limit of [1, 5]) {
+              for (let offset = 0; offset <= rows.length; offset += limit) {
+                const page = await driver.find(INVOICE, { where: seamed(c.where()), orderBy: [...orderBy], limit, offset });
+                expect(page.map((r: any) => r.id), `${limit} from ${offset}`).toEqual(rows.slice(offset, offset + limit).map((r) => r.id));
+              }
+            }
+            const [first] = rows;
+            const opened = await driver.find(INVOICE, { where: { $and: [seamed(c.where()), { id: first.id }] } } as any);
+            expect(opened.map((r: any) => r.id)).toEqual([first.id]);
+            expect((await driver.distinct(INVOICE, 'region', seamed(c.where()))).sort()).toEqual([...new Set(rows.map((r) => r.region))].sort());
+          });
+
           it(`${c.name}: page, count, sum and groups have each record once`, async () => {
             const where = () => seamed(c.where());
             const rows = invoices.filter(c.expected);

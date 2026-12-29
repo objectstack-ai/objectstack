@@ -58,6 +58,7 @@ import { ORACLE_UUID_TEXT_MATCH, ORACLE_UUID_TEXT_PATTERN, isOracleUuidText } fr
 import { DIALECT_CELLS, ORACLE_CELL, PG_CELL, currentLiveSchema, declareDialectCell, type DialectCell, type FederationDialectCell } from './live-dialect-matrix.testkit.js';
 import { RELATION_GROUP_JOINS, type RelationGroupJoin } from './sql-driver-aggregation.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 
 const set = SHARED_RECORD_IDS_CASE_SET;
@@ -1285,9 +1286,9 @@ class CompileProbe extends SqlDriver {
     }
     await primeFixedReadLeafKeyTypes({ getBuilder: (o) => this.getBuilder(o) }, DOC, where);
   }
-  compileWhere(where: FilterCondition): { sql: string; bindings: readonly unknown[] } {
+  compileWhere(where: FilterCondition, options?: DriverOptions): { sql: string; bindings: readonly unknown[] } {
     const builder: Knex.QueryBuilder = this.getKnex()(DOC);
-    this.applyFilters(builder, where);
+    this.applyFilters(builder, where, options);
     const native = builder.toSQL().toNative();
     return { sql: native.sql, bindings: native.bindings };
   }
@@ -1385,6 +1386,20 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
       expect(write.bindings).toEqual([...inner, 'lvl_edit', 'lvl_full', ...guard]);
     });
   }
+
+  it('mysql: a statement that answers records reads the grants as they stand, at every depth; one that says nothing reads each id once (#46742)', () => {
+    const probe = new CompileProbe(COMPILE_CONFIGS.mysql);
+    const leaf = { id: { $in: SharedRecordIds.read(DOC, 'u1') } } as unknown as FilterCondition;
+    const nested = { parent: { $in: ReadableIds.compose(ReadableIds.of(DOC), leaf as never) } } as unknown as FilterCondition;
+    const once = 'from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from';
+    for (const where of [leaf, nested]) {
+      const counted = probe.compileWhere(where);
+      const listed = probe.compileWhere(where, forRecords(undefined));
+      expect(counted.sql.split(once)).toHaveLength(2);
+      expect(listed.sql).toBe(counted.sql.split(once).join('from').split(') as `granted`)').join(')'));
+      expect(listed.bindings).toEqual(counted.bindings);
+    }
+  });
 
   it('pg: a leaf compared with a table the catalog has not answered for is refused (INTERNAL_ERROR / 500), never compiled uncast', () => {
     const probe = new CompileProbe(COMPILE_CONFIGS.pg);
