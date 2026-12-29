@@ -15,7 +15,8 @@ import { SysSharingRule } from './sys-sharing-rule.object.js';
  * The face (objectui#12613, at this repository's `.objectui-sha`) reads the
  * row's `recipient_type` from the field's declared siblings, names a `user` id
  * by an exact-id `sys_user` read, and draws the stored text when the row
- * carries no kind. It reads `object_name` only for the `field` recipient kind.
+ * carries no kind. It reads `object_name` and `recipient_expand_as` only for the
+ * `field` recipient kind.
  *
  * Pinned here:
  *  1. the declaration, read off the object, is the sibling object's widget;
@@ -42,10 +43,10 @@ function selectValues(field: FieldDef): string[] {
 /**
  * The siblings the `recipient-picker` face reads for an object whose
  * `recipient_type` offers `kinds`: the kind itself always, and the shared
- * object's name only when the `field` kind can be stored.
+ * object's name and the width only when the `field` kind can be stored.
  */
 function siblingsTheFaceReads(kinds: readonly string[]): string[] {
-  return ['recipient_type', ...(kinds.includes('field') ? ['object_name'] : [])];
+  return ['recipient_type', ...(kinds.includes('field') ? ['object_name', 'recipient_expand_as'] : [])];
 }
 
 describe('sys_record_share.recipient_id — drawn through the recipient-picker face (#24701)', () => {
@@ -63,7 +64,7 @@ describe('sys_record_share.recipient_id — drawn through the recipient-picker f
     }
   });
 
-  it('control: the same rule gives sys_sharing_rule its object_name sibling, because it stores the field kind', () => {
+  it('control: the same rule gives sys_sharing_rule its object_name and recipient_expand_as siblings, because it stores the field kind', () => {
     const kinds = selectValues(ruleFields.recipient_type);
     expect(kinds).toContain('field');
     expect(ruleFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds));
