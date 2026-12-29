@@ -5755,7 +5755,7 @@ export class SecurityPlugin implements Plugin {
    * `getReadFilter(master)` answers the ADR-0090 D10 intersection through
    * {@link computeDelegatedReadFilter} (ADR-0139 D5.1 as amended). The
    * middleware's delegator half writes the same leaf, so a delegated read
-   * carries one subquery twice; correct rows, measured, left as it is.
+   * carries one subquery twice; the engine keeps it once in the statement.
    *
    * [ADR-0139 D1] The leaf is a READ scope and a write's predicate never
    * carries one: `null` for a write verb ({@link CBP_LEAF_READ_VERBS}). A
