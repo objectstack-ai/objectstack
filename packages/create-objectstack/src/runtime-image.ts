@@ -31,6 +31,15 @@
 // `latest`"): during an RC window a fixed tag skews protocol majors and `os
 // start` refuses to boot the artifact.
 //
+// WHY A SNAPSHOT IS NOT PINNED
+// ---------------------------
+// The daily `next` snapshot (ADR-0125) goes to npm alone: the `docker` job in
+// `.github/workflows/release.yml` runs on the stable lane's outputs, which also
+// carry the release candidates, and the snapshot lane builds no image. A
+// snapshot's version is therefore a valid tag that no registry holds, and
+// writing it would break the new project's `docker build`. The template's own
+// `FROM` line and comment stay, and `unpinnedWarning` tells the author why.
+//
 // WHY A FAILED PIN WARNS INSTEAD OF THROWING
 // ------------------------------------------
 // `rewrite-identity.ts` throws when its rewrite silently does nothing, because
@@ -51,12 +60,20 @@ const RUNTIME_FROM_RE =
 /** A version we are willing to write into a Dockerfile tag. */
 const PINNABLE_VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
+/**
+ * A `next` snapshot's version, `X.Y.Z-next.YYYYMMDD.N`. The eight-digit date is
+ * what tells it from a pre-mode prerelease such as `18.0.0-next.5`, which the
+ * stable lane released. `SNAPSHOT_VERSION` in `scripts/ci/snapshot-next.mjs` is
+ * the producer's own spelling; this package ships alone and cannot import it.
+ */
+const SNAPSHOT_VERSION_RE = /^\d+\.\d+\.\d+-next\.\d{8}\.[1-9]\d*$/;
+
 /** A comment line carrying prose (`# text`) — a bare `#` ends the paragraph. */
 const PROSE_COMMENT_RE = /^#[ \t]+\S/;
 
 export type PinResult =
   | { pinned: true; tag: string }
-  | { pinned: false; reason: string };
+  | { pinned: false; reason: string; snapshot?: true };
 
 /**
  * The version of `@objectstack/cli` actually installed into a scaffolded
@@ -102,6 +119,8 @@ function pinnedComment(version: string): string[] {
  * The comment paragraph is found by walking up from the `FROM` line over
  * contiguous prose comments — anchored on the line being rewritten, so there is
  * only one assumption about the template's shape, not two.
+ *
+ * A `next` snapshot leaves the file untouched: its version has no image.
  */
 export function pinRuntimeImage(targetDir: string, version: string): PinResult {
   if (!PINNABLE_VERSION_RE.test(version)) {
@@ -126,6 +145,14 @@ export function pinRuntimeImage(targetDir: string, version: string): PinResult {
     };
   }
 
+  if (SNAPSHOT_VERSION_RE.test(version)) {
+    return {
+      pinned: false,
+      snapshot: true,
+      reason: `no runtime image is published for the \`next\` snapshot ${version}`,
+    };
+  }
+
   let start = fromIdx;
   while (start > 0 && PROSE_COMMENT_RE.test(lines[start - 1])) start--;
 
@@ -145,4 +172,26 @@ export function pinRuntimeImage(targetDir: string, version: string): PinResult {
 
   fs.writeFileSync(dockerfile, pinnedText);
   return { pinned: true, tag: version };
+}
+
+/**
+ * What to tell the author when the runtime image was not pinned. For a snapshot
+ * the usual advice, pin it to the CLI's version, would name a tag that does not
+ * exist, so the line says what the tag is and when pinning becomes possible.
+ */
+export function unpinnedWarning(
+  result: Extract<PinResult, { pinned: false }>,
+  version: string,
+): string {
+  if (result.snapshot) {
+    return (
+      `Dockerfile runtime image not pinned: ${result.reason}. ` +
+      'It still reads `latest`, the newest stable release. Before deploying, move the ' +
+      'project to a released @objectstack version and pin the image to that version.'
+    );
+  }
+  return (
+    `Could not pin the Dockerfile runtime image (${result.reason}); ` +
+    `it still reads \`latest\` — pin it to ${version} before deploying.`
+  );
 }

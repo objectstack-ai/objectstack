@@ -89,7 +89,7 @@ import {
 } from './rewrite-identity.js';
 import { DEFAULT_TEMPLATE, TEMPLATES, lookupTemplate, templateNames } from './template-registry.js';
 import { composeStarter, findStarterCollisions } from './starter-compose.js';
-import { readResolvedCliVersion, pinRuntimeImage } from './runtime-image.js';
+import { readResolvedCliVersion, pinRuntimeImage, unpinnedWarning } from './runtime-image.js';
 import { summarizeTree, describeEntry } from './created-summary.js';
 import {
   DEFAULT_SKILLS_AGENT,
@@ -806,11 +806,10 @@ const program = new Command()
               printSuccess(`Dockerfile runtime image pinned to ${result.tag}`);
             } else {
               // Not fatal: the project is complete, the tag is just less
-              // precise than it could be. runtime-image.test.ts is the guard.
-              printWarning(
-                `Could not pin the Dockerfile runtime image (${result.reason}); ` +
-                  `it still reads \`latest\` — pin it to ${resolved} before deploying.`,
-              );
+              // precise than it could be. A `next` snapshot always lands here,
+              // because no image is published for one.
+              // runtime-image.test.ts is the guard.
+              printWarning(unpinnedWarning(result, resolved));
             }
             console.log('');
           }
