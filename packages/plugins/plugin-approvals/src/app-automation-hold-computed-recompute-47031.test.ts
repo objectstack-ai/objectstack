@@ -49,8 +49,8 @@ beforeEach(async () => {
   for (const def of [DOC, ITEM, SysApprovalRequest]) ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   await ql.init();
   await ql.syncSchemas();
-  await ql.insert('app_doc', { id: 'd1', name: 'd1', note: 'as sent', approval_status: 'pending', organization_id: ORG }, { context: SYS } as any);
-  for (const amount of [10, 20]) await ql.insert('app_item', { id: `i${amount}`, amount, doc: 'd1', organization_id: ORG }, { context: SYS } as any);
+  await ql.insert('app_doc', { id: 'd1', name: 'd1', note: 'as sent', approval_status: 'pending', organization_id: ORG }, { context: SYS });
+  for (const amount of [10, 20]) await ql.insert('app_item', { id: `i${amount}`, amount, doc: 'd1', organization_id: ORG }, { context: SYS });
   await driver.create('sys_approval_request', {
     id: 'r1', process_name: 'p', object_name: 'app_doc', record_id: 'd1', status: 'approved', organization_id: ORG, unjudged_since: new Date().toISOString(),
     node_config_json: JSON.stringify({ approvalStatusField: 'approval_status' }), created_at: new Date().toISOString(),
@@ -60,11 +60,11 @@ beforeEach(async () => {
 afterEach(async () => { await driver.disconnect(); });
 
 const doc = async () => {
-  const { note, total, due, left } = await ql.findOne('app_doc', { where: { id: 'd1' }, context: SYS } as any) as any;
+  const { note, total, due, left } = await ql.findOne('app_doc', { where: { id: 'd1' }, context: SYS }) as any;
   return { note, total, due, left };
 };
 const codeOf = (write: Promise<unknown>) => write.then(() => 'LANDED', (error: any) => String(error?.code ?? error));
-const setItem = (amount: number) => codeOf(ql.update('app_item', { id: 'i10', amount } as any, { context: JOB } as any));
+const setItem = (amount: number) => codeOf(ql.update('app_item', { id: 'i10', amount } as any, { context: JOB }));
 /** An app hook on the document, that runs before the lock (`priority: 50`) or after it. */
 const appHook = (priority: number, write: (data: any) => void) =>
   ql.registerHook('beforeUpdate', async (ctx: any) => { write(ctx.input.data); }, { object: 'app_doc', packageId: 'com.example.app', priority } as any);
@@ -75,10 +75,10 @@ const FOLLOWED = { note: 'as sent', total: 20, due: 40, left: 60 };
 describe('[#47031] the engine\'s recompute of a total, while the outcome of an approval is due', () => {
   it('lands with the stored values computed from it, for one record and for several', async () => {
     expect(await doc()).toEqual(AS_SENT);
-    expect(await codeOf(ql.update('app_doc', { id: 'd1', note: 'changed' } as any, { context: JOB } as any)), 'the document is held').toBe('RECORD_LOCKED');
+    expect(await codeOf(ql.update('app_doc', { id: 'd1', note: 'changed' } as any, { context: JOB })), 'the document is held').toBe('RECORD_LOCKED');
     expect(await setItem(0)).toBe('LANDED');
     expect(await doc()).toEqual(FOLLOWED);
-    expect(await codeOf(ql.update('app_item', { amount: 1 } as any, { where: { doc: 'd1' }, multi: true, context: JOB } as any))).toBe('LANDED');
+    expect(await codeOf(ql.update('app_item', { amount: 1 } as any, { where: { doc: 'd1' }, multi: true, context: JOB }))).toBe('LANDED');
     expect(await doc()).toEqual({ note: 'as sent', total: 2, due: 4, left: 96 });
   });
 
@@ -95,7 +95,7 @@ describe('[#47031] the engine\'s recompute of a total, while the outcome of an a
   });
 
   it('is known by the engine\'s option: the same fields without it are the automation\'s write', async () => {
-    const write = (data: object, more: object = {}) => codeOf(ql.update('app_doc', { id: 'd1', ...data } as any, { context: JOB, ...more } as any));
+    const write = (data: object, more: object = {}) => codeOf(ql.update('app_doc', { id: 'd1', ...data } as any, { context: JOB, ...more }));
     expect(await write({ total: 1, due: 2 })).toBe('RECORD_LOCKED');
     expect(await write({ due: 2 })).toBe('RECORD_LOCKED');
     expect(await write({ due: 2, note: 'changed' }, { [RECOMPUTE]: true })).toBe('RECORD_LOCKED');
