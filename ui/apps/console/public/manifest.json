@@ -2,7 +2,7 @@
   "name": "ObjectOS",
   "short_name": "ObjectOS",
   "description": "ObjectOS — runtime console",
-  "theme_color": "#4f46e5",
+  "theme_color": "#2563eb",
   "background_color": "#ffffff",
   "display": "standalone",
   "start_url": "./",
