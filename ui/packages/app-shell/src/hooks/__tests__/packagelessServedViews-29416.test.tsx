@@ -23,6 +23,7 @@
  *     names its reader asked, never of every name the shared entry holds.
  */
 
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
