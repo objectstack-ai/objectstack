@@ -121,7 +121,7 @@ const badge = () => header().querySelector('.rounded-full')?.textContent;
 const title = () => header().querySelector('.font-medium')?.textContent;
 /** The titles of every card on the page, in order. */
 const titles = () =>
-  [...document.querySelectorAll('button[aria-expanded] > div > .font-medium')].map((node) => node.textContent);
+  [...document.querySelectorAll('button[aria-expanded] .font-medium.text-sm')].map((node) => node.textContent);
 
 afterEach(() => {
   cleanup();
@@ -415,12 +415,17 @@ describe('the title of a tool made from an action is the action’s own label', 
     });
   });
 
-  it('names a shortened tool by the action whose tool it is', async () => {
+  it.each([
+    // One separator: only its length says the name may be a shortened one.
+    ['recalculate_line_discounts_for_the_contract', 1],
+    // Cut right after an underscore: the hash's own makes a second separator.
+    ['crm_opportunity_line_item_recalculate_discount', 2],
+  ])('names a shortened tool by the action whose tool it is: %s', async (name, separators) => {
     stubServer({});
     const objectName = 'crm_opportunity_line_item';
-    const name = 'crm_opportunity_line_item_recalculate_discount';
     const toolName = actionToolName({ name, objectName });
     expect(toolName).toHaveLength(64);
+    expect(toolName.split('__')).toHaveLength(separators + 1);
     renderZh(<Chat messages={waitingCall(toolName)} />, {
       getObjectSchema: served({
         [objectName]: { label: '商机明细', actions: [{ name: 'other', label: '别的' }, { name, label: '重新计算折扣' }] },
