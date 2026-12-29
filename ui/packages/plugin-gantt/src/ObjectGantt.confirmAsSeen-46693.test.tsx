@@ -7,6 +7,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { notifyDataChanged } from '@object-ui/react';
 import { ObjectGantt } from './ObjectGantt';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
@@ -68,6 +69,19 @@ async function dragDays(id: string, days: number) {
   act(() => { window.dispatchEvent(pointer('pointermove', 800 + days * 110)); });
   act(() => { window.dispatchEvent(pointer('pointerup', 800 + days * 110)); });
   await settle();
+}
+/** Stores the next write, runs `after`, and answers it only when the returned function is called. */
+function holdAnswer(s: ReturnType<typeof makeStore>, after: () => void = () => {}) {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const write = s.dataSource.update.getMockImplementation()!;
+  s.dataSource.update.mockImplementationOnce(async (...args) => {
+    const saved = await write(...args);
+    after();
+    await held;
+    return saved;
+  });
+  return () => act(async () => { answer(); });
 }
 const confirm = async (testId: string) => {
   fireEvent.click(screen.getByTestId(testId));
@@ -135,18 +149,35 @@ describe('ObjectGantt reschedule confirmed after a colleague moved a task', () =
     expect(s.dates('b')).toEqual(['2024-01-08', '2024-01-10']);
   });
 
-  it('pushes back a task dragged by hours over date fields', async () => {
+  it('keeps their dates when the chart read them before the drag was answered', async () => {
+    const s = makeStore();
+    await mount(s);
+    const answer = holdAnswer(s, () => s.theirs('b', { start: '2024-01-20', end: '2024-01-22' }));
+    await dragDays('b', -5);
+    const reads = s.dataSource.find.mock.calls.length;
+    act(() => { notifyDataChanged({ objectName: 'task' }); });
+    await waitFor(() => expect(s.dataSource.find.mock.calls.length).toBeGreaterThan(reads));
+    await settle();
+    await answer();
+    await confirm('gantt-conflict-confirm');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(s.dates('b')).toEqual(['2024-01-20', '2024-01-22']);
+  });
+
+  it.each([['after', false], ['before', true]])('pushes back a task dragged by hours over date fields, confirmed %s the drag was answered', async (_name, early) => {
     const s = makeStore();
     s.theirs('a', { end: '2024-01-02' });
     s.theirs('b', { start: '2024-01-04', end: '2024-01-05' });
     const bands = [{ label: 'Day', start: '00:00', end: '12:00' }, { label: 'Night', start: '12:00', end: '00:00' }];
     await mount(s, { timeSegments: { bands } });
     // Half days: B lands at noon, and the field keeps only the day.
+    const answer = early ? holdAnswer(s) : undefined;
     await dragDays('b', -1.5);
     expect(s.dates('b')[0]).toBe('2024-01-02');
     await confirm('gantt-conflict-confirm');
+    await answer?.();
+    await waitFor(() => expect(s.dates('b')[0]).toBe('2024-01-03'));
     expect(toast.error).not.toHaveBeenCalled();
-    expect(s.dates('b')[0]).toBe('2024-01-03');
   });
 
   it('pushes the dragged task back when nobody else changed it', async () => {

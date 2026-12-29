@@ -1423,12 +1423,27 @@ export function GanttView({
 
   // The reschedule a drag asks to confirm: each task to push as it was when the
   // dialog opened, and the edits that caused it. `landed` is an edited task as
-  // it was drawn when its write was answered: what the person sees of it.
+  // it was first drawn after the edit was handed on: what the person made of it.
   const [pendingConflict, setPendingConflict] = React.useState<{
     base: GanttTask[];
     updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
     applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date }; landed?: GanttTask }>;
   } | null>(null);
+
+  // The tasks handed on to the host. The first draw after that shows the edit
+  // itself; a later one may already show what somebody else made of the task.
+  const handedOnRef = React.useRef(new WeakSet<GanttTask>());
+  React.useLayoutEffect(() => {
+    setPendingConflict((open) => {
+      if (!open) return open;
+      const applied = open.applied.map((u) => {
+        if (u.landed || !handedOnRef.current.has(u.task)) return u;
+        const drawn = tasks.find((tk) => String(tk.id) === String(u.task.id));
+        return drawn && drawn !== u.task ? { ...u, landed: drawn } : u;
+      });
+      return applied.some((u, i) => u !== open.applied[i]) ? { ...open, applied } : open;
+    });
+  }, [tasks]);
 
   // Hand one history step to the host. Answered `false`, it changed nothing:
   // the record holds what somebody else wrote, or its old value. The step
@@ -1437,20 +1452,17 @@ export function GanttView({
   const sendStep = React.useCallback(
     (item: HistoryItem, task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
       if (!onTaskUpdate) return;
+      handedOnRef.current.add(task);
       void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
-        const landed = tasksRef.current.find((tk) => String(tk.id) === String(task.id));
+        if (answer !== false) return;
         setPendingConflict((open) => {
           if (!open?.applied.some((u) => u.task === task)) return open;
-          if (answer !== false) {
-            return { ...open, applied: open.applied.map((u) => (u.task === task ? { ...u, landed } : u)) };
-          }
           // A bar that did not move pushes nothing: what is left to ask about
           // is what the other bars of the same drag push.
           const applied = open.applied.filter((u) => u.task !== task);
           const updates = conflictsOf(open.base, applied);
           return updates.length ? { ...open, updates, applied } : null;
         });
-        if (answer !== false) return;
         const sameFields = (other: HistoryItem) =>
           other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
         const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
@@ -1549,7 +1561,7 @@ export function GanttView({
     // Written on what the person saw, also where the chart has read a newer
     // task behind the dialog. A bar the drag itself moved was seen where the
     // drag put it: the task read since stands for that while it is still there,
-    // else the one drawn when the drag was written. A `date` field keeps the day
+    // else the one that first drew the drag. A `date` field keeps the day
     // of a drag by hours, so that one need not be where the drag put it either.
     const updates = pendingConflict.updates.flatMap(({ task, changes }) => {
       const now = tasksRef.current.find((tk) => String(tk.id) === String(task.id));

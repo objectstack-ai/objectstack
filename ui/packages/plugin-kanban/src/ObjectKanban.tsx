@@ -2866,7 +2866,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       }],
       moreFields: (values: Record<string, unknown>) => collectRequiredWhenPromptFields(
         objectDef?.fields,
-        record,
+        loadedRecord(pendingMove.cardId) ?? record,
         { [schema.groupBy!]: pendingMove.toColumnId, ...values },
         { exclude: [schema.groupBy!] },
       ).map(labelPromptField),

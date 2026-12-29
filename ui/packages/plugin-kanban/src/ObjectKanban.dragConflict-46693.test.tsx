@@ -226,6 +226,26 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     expect(s.stored()).toMatchObject({ status: 'in_progress', reason: 'Theirs' });
   });
 
+  it('asks only for the required field they left empty while the card was held', async () => {
+    const s = makeStore();
+    s.theirs({ asks: true });
+    const other = { ...objectDef.fields.reason, label: 'Other' };
+    vi.mocked(s.dataSource.getObjectSchema).mockResolvedValue({ ...objectDef, fields: { ...objectDef.fields, other } });
+    const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
+    const view = render(board());
+    await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+    await act(async () => { await Promise.resolve(); });
+    act(() => { dnd.onDragStart!({ active: { id: 't1' } }); });
+    s.theirs({ reason: 'Theirs' });
+    view.rerender(board());
+    await drop('in_progress');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Mine' } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Move card' })); });
+    await waitFor(() => expect(s.stored()).toMatchObject({ status: 'in_progress', reason: 'Theirs', other: 'Mine' }));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('keeps a move they made while the required-fields dialog was open', async () => {
     const s = makeStore();
     s.theirs({ asks: true });
