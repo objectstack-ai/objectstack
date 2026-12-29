@@ -106,8 +106,6 @@ for (const posture of ['isolated', 'single'] as const) {
           expect(active.status, await active.clone().text()).toBe(200);
         }
         await storeWebhook('fbw_stored_b', orgB);
-        // One at a time: a save made while the enqueuer re-reads its subscriptions waits for the next re-read.
-        await settle();
       } else {
         orgA = String((await ql.find('sys_organization', { context: SYS }))[0].id);
         const membership = (await ql.find('sys_member', { where: { user_id: await userId('fbw-admin@x.test') }, context: SYS }))[0];
@@ -135,16 +133,22 @@ for (const posture of ['isolated', 'single'] as const) {
     const stagesOf = async (organization: string) =>
       (await allTasks()).filter((r) => String(r.organization_id) === organization).map((r) => r.stage).sort();
 
-    /** Run one flow; answer the bulk events of the object and the outbox rows it caused, as `[webhook, organization]`. */
+    /**
+     * Run one flow; answer the bulk events of the object and the outbox rows it caused, as `[webhook, organization]`.
+     * `held` are the rows that say a change naming no organization was not sent.
+     */
     const run = async (start: () => Promise<unknown>) => {
       const before = new Set((await deliveries()).map((r) => r.id));
       rt.bus.events.length = 0;
       await start();
       await settle();
-      const rows = (await deliveries()).filter((r) => !before.has(r.id));
+      const caused = (await deliveries()).filter((r) => !before.has(r.id));
+      const isHeld = (r: Row) => String(r.error ?? '').startsWith('Not sent: a bulk change');
+      const rows = caused.filter((r) => !isHeld(r));
       return {
         events: rt.bus.events.filter((e) => e.object === 'fbw_task').map((e) => e.payload as Row),
         delivered: rows.map((r) => [String(r.ref_id).startsWith('declared') ? 'declared' : 'stored', r.organization_id ?? null]).sort(),
+        held: caused.filter(isHeld),
       };
     };
     const startedBy = (who: string, flowName: string) => async () => {
@@ -230,6 +234,16 @@ for (const posture of ['isolated', 'single'] as const) {
         expect(seen.events[0].matched).toBe(4);
         expect(seen.events[0]).not.toHaveProperty('organizationId');
         expect(seen.delivered.filter(([hook]) => hook === 'stored')).toEqual([]);
+
+        // Its administrator finds a row that says so, and not how many records or by whom.
+        expect(seen.held).toHaveLength(1);
+        const [row] = seen.held;
+        expect(row).toMatchObject({ organization_id: orgA, status: 'dead', attempts: 0, label: 'data.records.updated' });
+        const payload = typeof row.payload_json === 'string' ? JSON.parse(row.payload_json) : row.payload_json;
+        expect(Object.keys(payload).sort()).toEqual(['action', 'object', 'timestamp']);
+
+        // A second change within the hour leaves no second row.
+        expect((await run(startedBy('admin', 'fbw_bulk_delete'))).held).toEqual([]);
       });
     }
   });

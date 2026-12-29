@@ -1196,7 +1196,7 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
         expect(named()).toEqual([ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG]);
       });
 
-      it('an organization written through this engine is counted at once in the same request, by whichever request wrote it', async () => {
+      it('an organization written in the request itself is counted at once', async () => {
         await withRequestGrantRows(async () => {
           await sweepUpdate(member);
           await organizations(OTHER_ORG);
@@ -1206,6 +1206,54 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
         });
         expect(counts()).toBe(3);
         expect(named()).toEqual([ACTIVE_ORG, undefined, ACTIVE_ORG]);
+      });
+
+      it('an organization written by ANOTHER request drops the count this one holds', async () => {
+        let written!: () => void;
+        let held!: () => void;
+        const otherWrote = new Promise<void>((resolve) => { written = resolve; });
+        const thisHolds = new Promise<void>((resolve) => { held = resolve; });
+        const reader = withRequestGrantRows(async () => {
+          await sweepUpdate(member);
+          await sweepUpdate(member);
+          held();
+          await otherWrote;
+          await sweepUpdate(member);
+        });
+        await thisHolds;
+        expect(counts()).toBe(1);
+        // Started outside the first request, so it is one of its own and not nested in it.
+        await withRequestGrantRows(() => organizations(OTHER_ORG));
+        written();
+        await reader;
+        expect(counts()).toBe(2);
+        expect(named()).toEqual([ACTIVE_ORG, ACTIVE_ORG, undefined]);
+      });
+
+      it('a count is held for 30 seconds and no longer, however long its request runs', async () => {
+        const clock = performance.now.bind(performance);
+        const start = clock();
+        let passed = 0;
+        // Stands still between the steps, so the boundary is exact.
+        const now = vi.spyOn(performance, 'now').mockImplementation(() => start + passed);
+        try {
+          await withRequestGrantRows(async () => {
+            await sweepUpdate(member);
+            passed = 29_999;
+            await sweepUpdate(member);
+            expect(counts()).toBe(1);
+            passed = 30_000;
+            await sweepUpdate(member);
+            expect(counts()).toBe(2);
+            // The new count is held for its own 30 seconds.
+            passed = 59_999;
+            await sweepUpdate(member);
+            expect(counts()).toBe(2);
+          });
+        } finally {
+          now.mockRestore();
+        }
+        expect(named()).toEqual([ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG]);
       });
 
       it('while a unit of work that wrote an organization is open nothing is held, and after it the request counts again', async () => {
@@ -1234,6 +1282,26 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
         expect(counts()).toBe(2);
         expect(named()).toEqual([undefined, ACTIVE_ORG]);
       });
+    });
+
+    it('a request that arrived before the engine’s first count holds none: each of its events counts', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const find = vi.spyOn(engine, 'find');
+      const counts = () => find.mock.calls.filter(([name]) => name === 'sys_organization').length;
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+      await withRequestGrantRows(async () => {
+        await pause();
+        await sweepUpdate(member);
+        await sweepUpdate(member);
+      });
+      expect(counts()).toBe(2);
+
+      // The same two writes in a request that arrives after it.
+      await pause();
+      await withRequestGrantRows(async () => { await sweepUpdate(member); await sweepUpdate(member); });
+      expect(counts()).toBe(3);
     });
 
     it('the count runs in the write’s own transaction, and a named verdict or a walled posture asks for none', async () => {
