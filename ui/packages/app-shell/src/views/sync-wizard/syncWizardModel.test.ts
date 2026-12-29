@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { injectedSystemColumnDefs, MappingSchema, ObjectSchema } from '@objectstack/spec/data';
 import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, JobSchema, translateObject } from '@objectstack/spec/system';
+import { loadHanRomanizer } from '@object-ui/react';
 
 import {
   canSync,
@@ -394,5 +395,18 @@ describe('the items for the tables the dogfood run pulls', () => {
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });
     expect(made.map((m) => m.type)).toEqual(['object', 'object', 'mapping', 'job']);
     expect(made.map((m) => m.item)).toEqual(items);
+  });
+
+  // The server's own answers. `service-datasource` pins the same pairs on its side (`key-own-name-46593.test.ts`), so a
+  // change of either rule turns a test red: change both rules and both lists together.
+  it.each([
+    ['order_no', 'order_no'], ['OrderNo', 'order_no'], ['ORDER_NO', 'order_no'], ['customerID', 'customer_id'], ['ERPCode', 'erp_code'],
+    ['Order No', 'order_no'], ['order-no', 'order_no'], ['1st_no', '_1st_no'], ['2024 No', '_2024_no'], ['_key', '_key'], ['_Key', 'key'],
+    ['order__no', 'order__no'], ['Order__No', 'order_no'], ['no_', 'no_'], [`k${'_long'.repeat(16)}`, `k${'_long'.repeat(16)}`],
+    [`K${'Long'.repeat(20)}`, `k${'_long'.repeat(20)}`], ['Größe', 'gr_e'], ['订单编号', 'dingdan_bianhao'], ['订单No', 'dingdan_no'],
+    ['1号订单', 'n_1_hao_dingdan'], ['ＫＥＹ', 'key'], ['订单编号'.repeat(12), Array(4).fill('dingdan_bianhao').join('_')],
+  ])('the key %s gets back the name the server gives that column where it is no key', async (remote, name) => {
+    await loadHanRomanizer();
+    expect(proposeSource(columnsOf({ id: { type: 'text' } }, { [remote]: 'id' }), ['id']).fields[0].field).toBe(name);
   });
 });

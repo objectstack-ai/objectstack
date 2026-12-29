@@ -144,6 +144,21 @@ describe('[#23174] storage — a catch-all 5xx withholds the caught text', () =>
   });
 });
 
+describe('[#46607] storage — a file id the database cannot compare', () => {
+  const SENTENCE = 'A text value this query compares against holds the NUL character (U+0000).';
+  const refusingStore = () => new StorageMetadataStore({
+    findOne: async () => { throw Object.assign(new Error(SENTENCE), { code: 'INVALID_FILTER', status: 400 }); },
+  } as never);
+
+  it.each(['', '/url', '/preview/url', '/preview'])('GET files/:fileId%s answers the declared 400, not a fault', async (suffix) => {
+    const spy = quietConsole();
+    const res = await drive(mount(await adapter(), refusingStore()), `GET:${BASE}/files/:fileId${suffix}`, { params: { fileId: 'a\u0000b' } });
+    expect(res.status).toBe(400);
+    expect(res.body?.error).toMatchObject({ code: 'INVALID_FILTER', message: SENTENCE });
+    expect(faultLines(spy)).toHaveLength(0);
+  });
+});
+
 describe('[#23174] storage — the raw byte routes log ONE line, keyed by the mounted pattern', () => {
   const inTenMinutes = () => Math.floor(Date.now() / 1000) + 600;
   const signed = (op: 'put' | 'get') => {

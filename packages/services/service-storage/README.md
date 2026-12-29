@@ -178,8 +178,16 @@ The attachment's own doors are at `/api/v1/attachments`, whatever `basePath` is:
 
 ### Office preview (optional converter)
 
-The two preview routes serve a PDF copy of a docx, xlsx, pptx, doc, xls or ppt
-file. They are gated exactly as the download routes; the copy is made by a
+The two preview routes serve a PDF copy of an Office file:
+
+- Word: docx, doc, docm, dotx
+- Excel: xlsx, xls, xlsm, xltx
+- PowerPoint: pptx, ppt, pptm, potx, ppsx, pps
+- OpenDocument: odt, ods, odp
+- RTF: rtf
+- WPS Office: wps, et, dps
+
+They are gated exactly as the download routes; the copy is made by a
 Gotenberg 9 converter this deployment runs, and stored at
 `_derived/preview/<fileId>.pdf`. With no converter configured they answer
 `404 PREVIEW_NOT_CONFIGURED`, read nothing, and Office files stay download-only.
@@ -209,10 +217,10 @@ plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
 | `maxSourceMb` | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | 30 |
 | `timeoutSeconds` | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | 25 (keep the converter's `API_TIMEOUT` above it) |
 | `maxPages` | `OS_STORAGE_PREVIEW_MAX_PAGES` | 50 (the first pages only) |
-| `maxSheetRows` | `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | 1000 (rows of each `.xlsx` sheet converted) |
-| `maxWorkbookRows` | `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | 10000 (rows of a whole `.xlsx` workbook converted) |
+| `maxSheetRows` | `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | 1000 (rows of each `.xlsx`, `.xlsm` or `.xltx` sheet converted) |
+| `maxWorkbookRows` | `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | 10000 (rows of a whole such workbook converted) |
 
-An `.xlsx` is converted from a copy cut to the first `maxSheetRows` rows of
+An `.xlsx`, `.xlsm` or `.xltx` is converted from a copy cut to the first `maxSheetRows` rows of
 each sheet and `maxWorkbookRows` in all, in the order of the sheet parts'
 numbers, `sheet1.xml`, `sheet2.xml`, … (not the tab order; a sheet met once
 the workbook's rows are spent keeps none): the converter lays out a whole
@@ -247,7 +255,7 @@ conversions in front of one may); the process answers it from memory for
 10 s, so a client that keeps asking does not send the file again each time.
 
 A stored copy and a recorded failure hold until the converter's version, the
-page cap or (for an `.xlsx`) a row limit changes; the next request then
+page cap or (for a workbook that is cut) a row limit changes; the next request then
 converts the file once more. The version is read beside requests, never while
 one waits, so the first request after a converter upgrade may still be answered
 from the old copy.
