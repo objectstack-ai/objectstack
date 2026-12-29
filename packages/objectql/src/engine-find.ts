@@ -34,6 +34,7 @@ import { RLS_DENY_FILTER, SortNodeSchema, lowerFilterCondition, resolveSearchFie
 import type { EngineAggregateOptions, EngineCountOptions, EngineQueryOptions, FilterCondition, FilterLoweringOptions, HookContext, QueryAST, QueryInput, ServiceObject } from '@objectstack/spec/data';
 import { mergeDriverOptionsIntoHookView, readScopeContextOf, recordedVerdictTenantScopeCheck, recordedWallDeniesRead, withRecordedWallOnUnscopedRead } from './engine-driver-options.js';
 import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-join.js';
+import { afterFindHookWouldRun } from './after-find-hook-verdict.js';
 import {
   assertLatestPerShape, latestPerFieldRefusal, latestPerJudgedSortKeys, latestPerRegistryRefusal, latestPerRequestOf,
   withLatestPerDirective, type LatestPerOrder,
@@ -668,7 +669,7 @@ export class FindFacet {
       if (plan !== undefined) {
           // A planned read is never a latest-per read: the planner reads ids.
           if (latestPer !== undefined) throw new Error(`find('${object}'): a planned read cannot carry a latest-per request.`);
-          plan.capture(deniedByWall ? RLS_DENY_FILTER : (driverAst!.where as FilterCondition | undefined), driverOptions);
+          plan.capture(deniedByWall ? RLS_DENY_FILTER : (driverAst!.where as FilterCondition | undefined), driverOptions, afterFindHookWouldRun(this.facade, hookContext));
           opCtx.result = plan.rows;
           return opCtx.result;
       }

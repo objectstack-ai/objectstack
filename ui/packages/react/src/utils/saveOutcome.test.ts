@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { SaveAlreadyStoredError, SaveNotConfirmedError } from '@object-ui/core';
+import { SaveAlreadyStoredError, SaveNotConfirmedError, serverFaultMessage } from '@object-ui/core';
 import { saveOutcomeMessage } from './saveOutcome';
 
 /** The key asked for, with its values: which sentence, not its words. */
@@ -50,6 +50,12 @@ describe('saveOutcomeMessage (objectstack#44545)', () => {
     'The Internet connection appears to be offline.',
   ])('a request nobody answered is not known to be stored: %s', (message) => {
     expect(saveOutcomeMessage(new TypeError(message), t, { inForm: true })).toBe('form.saveOutcome.unconfirmedList');
+  });
+
+  it('reads a commit whose answer was lost as `serverFaultMessage` does, key and English (objectstack#46557)', () => {
+    const lost = Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN' });
+    const both = (key: string, options: Record<string, unknown> = {}) => `${key}|${options.defaultValue}`;
+    expect(serverFaultMessage(lost, both)).toBe(saveOutcomeMessage(lost, both));
   });
 
   it('leaves every other failure to its own words', () => {

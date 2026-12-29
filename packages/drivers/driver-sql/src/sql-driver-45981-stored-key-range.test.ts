@@ -1,0 +1,335 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#45981] A related record's id that an external MySQL table cannot hold.
+ *
+ * Without strict mode MySQL stored `3000000000` in an `int` lookup as 2147483647,
+ * and a `null` in a NOT NULL one as 0, and every door reported success: the row
+ * was linked to a record that nobody chose. A NOT NULL lookup with no default that
+ * a new row left out was 0 as well. All are refused now, in either mode.
+ *
+ * The live block runs in the "Temporal Conformance (live PG + MySQL)" job.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { notNullViolationSite } from '@objectstack/types';
+import { SqlDriver } from './sql-driver.js';
+import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
+
+const T = 'os45981_orders';
+const FILLED = 'os45981_filled';
+const KEYED = 'os45981_keyed';
+const BARE = 'os45981_bare';
+const LOGGED = 'os45981_logged';
+const LOG = 'os45981_log';
+const MYISAM = 'os45981_myisam';
+const VIEW = 'os45981_view';
+const NULLED = 'os45981_nulled';
+const NULL_LOG = 'os45981_null_log';
+const BYPASS = { bypassTenantAudit: true } as never;
+const SILENT = { warn() {}, error() {}, info() {}, debug() {} };
+const refusing = (field: string, code: string) => ({
+  code: 'VALIDATION_FAILED', status: 400, fields: [expect.objectContaining({ field, code })],
+});
+
+/** By lookup column: its type, what it cannot hold, and the ends of what it can. */
+const COLUMNS = [
+  ['small', 'int', [[3_000_000_000, 'max_value'], ['3000000000', 'max_value'], [3_000_000_000n, 'max_value'], ['-3000000000', 'min_value']], ['2147483647', -2_147_483_648]],
+  ['positive', 'int unsigned', [[-3, 'min_value'], ['4294967296', 'max_value']], ['4294967295', 0]],
+  ['big', 'bigint', [['9223372036854775808', 'max_value']], ['9223372036854775807', '-9223372036854775808']],
+  ['exact', 'decimal(5,0)', [[123_456, 'max_value'], ['1e5', 'max_value'], ['-100000', 'min_value']], ['99999', '-99999']],
+  ['scaled', 'decimal(5,2)', [['1000', 'max_value'], [999.996, 'max_value']], ['999.99', -999.99]],
+  ['floating', 'double(5,0)', [[123_456, 'max_value']], [99_999]],
+] as const;
+
+declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => {
+  for (const mode of ['', 'STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES']) {
+    describe(`${cell.label}, sql_mode '${mode}'`, { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
+      let driver: SqlDriver;
+      const strict = mode !== '';
+      const run = (sql: string) => driver.getKnex().raw(sql);
+      const drop = async () => { await run(`drop view if exists ${VIEW}`); for (const table of [T, FILLED, KEYED, BARE, LOGGED, LOG, NULLED, NULL_LOG, MYISAM]) await run(`drop table if exists ${table}`); };
+      const reset = async () => {
+        await run(`delete from ${T}`);
+        await run(`insert into ${T} (id, title) values ('seed', 'seed')`);
+      };
+      const rows = async (table = T) => (await driver.getKnex()(table).select('*').orderBy('id')) as Array<Record<string, unknown>>;
+
+      const doors = (row: Record<string, unknown>): ReadonlyArray<readonly [string, () => Promise<unknown>]> => [
+        ['create', () => driver.create(T, { id: 'n1', title: 'new', ...row }, BYPASS)],
+        ['bulkCreate', () => driver.bulkCreate(T, [{ id: 'n2', title: 'new' }, { id: 'n3', title: 'new', ...row }], BYPASS)],
+        ['upsert', () => driver.upsert(T, { id: 'n4', title: 'new', ...row }, ['id'], BYPASS)],
+        ['update', () => driver.update(T, 'seed', row, BYPASS)],
+        ['updateMany', () => driver.updateMany(T, { where: { title: 'seed' } } as never, row, BYPASS)],
+        ['bulkUpdate', () => driver.bulkUpdate(T, [{ id: 'seed', data: { title: 'seed' } }, { id: 'seed', data: row }], BYPASS)],
+        ['incrementById', () => driver.incrementById(T, 'seed', { increment: { hits: { by: 1 } }, set: row } as never, BYPASS)],
+      ];
+
+      beforeAll(async () => {
+        driver = new SqlDriver({
+          ...cell.config(), schemaMode: 'external',
+          pool: {
+            min: 0, max: 2,
+            afterCreate: (conn: { query: (sql: string, done: (err: unknown) => void) => void }, done: (err: unknown, conn: unknown) => void) =>
+              conn.query(`set session sql_mode = '${mode}'`, (err) => done(err, conn)),
+          },
+        } as never);
+        (driver as unknown as { logger: unknown }).logger = SILENT;
+        await drop();
+        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x'";
+        await run(`create table ${T} (id varchar(20) primary key, title varchar(20), hits int not null default 1, quantity int, ` +
+          `${COLUMNS.map(([name, type]) => `${name} ${type}`).join(', ')}, ${required})`);
+        await run(`create table ${FILLED} (id varchar(20) primary key, parent int not null)`);
+        await run(`create trigger os45981_fill before insert on ${FILLED} for each row set new.parent = coalesce(new.parent, 77)`);
+        await run(`create table ${KEYED} (id int primary key auto_increment, title varchar(20))`);
+        await run(`create table ${BARE} (id varchar(20) primary key, title varchar(20), organization_id int not null, remote_parent int not null, preset int not null default 5)`);
+        await run(`create table ${LOG} (id int primary key auto_increment, note varchar(20), parent int not null)`);
+        await run(`create table ${LOGGED} (id varchar(20) primary key, parent int not null)`);
+        await run(`create trigger os45981_log_it before insert on ${LOGGED} for each row insert into ${LOG} (note) values (new.id)`);
+        await run(`create table ${MYISAM} (id varchar(20) primary key, parent int not null) engine=myisam`);
+        await run(`create view ${VIEW} as select * from ${MYISAM}`);
+        await run(`create table ${NULL_LOG} (remote_parent int not null)`);
+        await run(`create table ${NULLED} (id varchar(20) primary key, remote_parent int not null)`);
+        await run(`create trigger os45981_null_it before insert on ${NULLED} for each row insert into ${NULL_LOG} values (null)`);
+        const lookup = { type: 'lookup', reference: KEYED };
+        const fields = {
+          id: { type: 'text' }, title: { type: 'text' }, hits: { type: 'number' }, quantity: { type: 'number' },
+          ...Object.fromEntries(COLUMNS.map(([name]) => [name, lookup])), owner: lookup, must_text: lookup, must_uuid: lookup,
+        };
+        driver.registerExternalObject({ name: T, external: { remoteName: T, columnMap: { must: 'owner' } }, fields } as never);
+        driver.registerExternalObject({ name: FILLED, external: { remoteName: FILLED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
+        driver.registerExternalObject({
+          name: BARE, external: { remoteName: BARE, columnMap: { remote_parent: 'parent' } },
+          fields: { id: { type: 'text' }, title: { type: 'text' }, organization_id: lookup, parent: lookup, preset: lookup },
+        } as never);
+        for (const name of [MYISAM, VIEW]) {
+          driver.registerExternalObject({ name, external: { remoteName: name }, fields: { id: { type: 'text' }, parent: lookup } } as never);
+        }
+        driver.registerExternalObject({ name: LOGGED, external: { remoteName: LOGGED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
+        driver.registerExternalObject({
+          name: NULLED, external: { remoteName: NULLED, columnMap: { remote_parent: 'parent' } }, fields: { id: { type: 'text' }, parent: lookup },
+        } as never);
+        driver.registerExternalObject({ name: KEYED, external: { remoteName: KEYED }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
+      });
+      afterAll(async () => {
+        await drop();
+        await driver.disconnect();
+      });
+
+      it('one out of range is a 400 that names the field at every door, and no row is written', async () => {
+        await reset();
+        const before = await rows();
+        for (const [field, , refused] of COLUMNS) {
+          for (const [value, code] of refused) {
+            for (const [door, call] of doors({ [field]: value })) {
+              await expect(call(), `${door} ${field} ${value}`).rejects.toMatchObject(refusing(field, code));
+            }
+          }
+        }
+        expect(await rows()).toEqual(before);
+      });
+
+      it('the ends of the range are stored', async () => {
+        for (const [field, , , held] of COLUMNS) {
+          for (const value of held) {
+            for (const [door, call] of doors({ [field]: value })) {
+              await reset();
+              await call();
+              const id = { create: 'n1', bulkCreate: 'n3', upsert: 'n4' }[door] ?? 'seed';
+              expect(String((await rows()).find((row) => row.id === id)?.[field]), `${door} ${field} ${value}`).toBe(String(value));
+            }
+          }
+        }
+      });
+
+      it('null in a NOT NULL lookup is a 400 that names the field at every door, and no row is written', async () => {
+        await reset();
+        const before = await rows();
+        for (const field of ['owner', 'must_text', 'must_uuid']) {
+          for (const [door, call] of doors({ [field]: null })) {
+            const error = await call().then(() => undefined, (err: unknown) => err);
+            // The server refuses it itself in strict mode, and an INSERT of one row in any, and names the
+            // column, which the engine reads as the field. `owner` has a remote name of its own, so the
+            // driver names that one.
+            if ((!strict && !['create', 'upsert'].includes(door)) || field === 'owner') expect(error, `${door} ${field}`).toMatchObject(refusing(field, 'required'));
+            else expect(notNullViolationSite(error), `${door} ${field}`).toEqual({ column: field });
+          }
+        }
+        expect(await rows()).toEqual(before);
+      });
+
+      it('a quantity is no key: the server judges it alone', async () => {
+        await reset();
+        const write = driver.update(T, 'seed', { quantity: 3_000_000_000 }, BYPASS);
+        if (strict) await expect(write).rejects.toMatchObject(refusing('quantity', 'max_value'));
+        else expect(await write).toMatchObject({ quantity: 2_147_483_647 });
+      });
+
+      it("a row's own id follows the same rule, and the database still makes one", async () => {
+        await run(`delete from ${KEYED}`);
+        await expect(driver.create(KEYED, { id: '3000000000' }, BYPASS)).rejects.toMatchObject(refusing('id', 'max_value'));
+        await driver.create(KEYED, { id: null, title: 'made' }, BYPASS);
+        const [{ id }] = await rows(KEYED) as [{ id: number }];
+        await expect(driver.update(KEYED, id, { id: null }, BYPASS)).rejects.toThrow(/id/);
+        // A key no row can have finds none: it is compared, not stored.
+        expect(await driver.update(KEYED, '3000000000', { title: 'x' }, BYPASS)).toBeNull();
+        expect(await rows(KEYED)).toEqual([{ id, title: 'made' }]);
+      });
+
+      it('a trigger that fills the column still does, but where MySQL would store 0 without it', async () => {
+        const filled = { parent: 77 };
+        expect(await driver.create(FILLED, { id: 'a', parent: null }, BYPASS)).toMatchObject(filled);
+        expect(await driver.bulkCreate(FILLED, [{ id: 'b', parent: null }], BYPASS)).toMatchObject([filled]);
+        expect(await driver.upsert(FILLED, { id: 'c', parent: null }, ['id'], BYPASS)).toMatchObject(filled);
+        for (const write of [
+          () => driver.create(FILLED, { id: 'd' }, BYPASS),
+          () => driver.bulkCreate(FILLED, [{ id: 'e', parent: 1 }, { id: 'f', parent: null }], BYPASS),
+        ]) {
+          if (strict) await expect(write()).resolves.toBeTruthy();
+          else await expect(write()).rejects.toMatchObject(refusing('parent', 'required'));
+        }
+        expect((await rows(FILLED)).map((row) => row.parent)).toEqual(strict ? [77, 77, 77, 77, 1, 77] : [77, 77, 77]);
+      });
+
+      it('a new row that leaves out a NOT NULL lookup with no default is a 400 that names the field', async () => {
+        await run(`delete from ${BARE}`);
+        const whole = { title: 'x', organization_id: 1, parent: 2 };
+        const inserts = (row: Record<string, unknown>): ReadonlyArray<readonly [string, () => Promise<unknown>]> => [
+          ['create', () => driver.create(BARE, { id: 'n1', ...row }, BYPASS)],
+          ['bulkCreate', () => driver.bulkCreate(BARE, [{ id: 'n2', ...whole }, { id: 'n3', ...row }], BYPASS)],
+          ['upsert', () => driver.upsert(BARE, { id: 'n4', ...row }, ['id'], BYPASS)],
+        ];
+        for (const field of ['organization_id', 'parent'] as const) {
+          for (const [door, call] of inserts({ ...whole, [field]: undefined })) {
+            await expect(call(), `${door} ${field}`).rejects.toMatchObject(refusing(field, 'required'));
+          }
+        }
+        expect(await rows(BARE)).toEqual([]);
+        // A column with a default takes it, and an update names what it changes.
+        for (const [, call] of inserts(whole)) await call();
+        expect((await rows(BARE)).map((row) => row.preset)).toEqual([5, 5, 5, 5]);
+        expect(await driver.update(BARE, 'n1', { title: 'y' }, BYPASS)).toMatchObject({ title: 'y', parent: 2 });
+      });
+
+      it('the organization the driver stamps is not missing', async () => {
+        await run(`delete from ${BARE}`);
+        const inOrg = { tenantId: '7' } as never;
+        await driver.create(BARE, { id: 'a', parent: 2 }, inOrg);
+        await driver.bulkCreate(BARE, [{ id: 'b', parent: 2 }, { id: 'c', parent: 2, organization_id: null }], inOrg);
+        expect((await rows(BARE)).map((row) => row.organization_id)).toEqual([7, 7, 7]);
+      });
+
+      it('a refusal ends once the column is changed, without a new connection pool', async () => {
+        await run(`delete from ${BARE}`);
+        const row = { id: 'late', organization_id: 1, parent: 3_000_000_000 };
+        await expect(driver.create(BARE, row, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_value'));
+        await run(`alter table ${BARE} modify remote_parent bigint not null`);
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 5_000);
+        try {
+          await expect(driver.create(BARE, row, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_value'));
+          clock.mockReturnValue(now + 11_000);
+          expect(await driver.create(BARE, row, BYPASS)).toMatchObject({ parent: 3_000_000_000 });
+        } finally {
+          clock.mockRestore();
+          await run(`delete from ${BARE}`);
+          await run(`alter table ${BARE} modify remote_parent int not null`);
+        }
+      });
+
+      it('an organization the column cannot hold is refused, though the driver stamps it', async () => {
+        await expect(driver.create(BARE, { id: 'a', parent: 2 }, { tenantId: 'org_abc' } as never)).rejects.toMatchObject(refusing('organization_id', 'invalid_number'));
+      });
+
+      it("a null a trigger's own insert writes is no mistake of the caller", async () => {
+        await expect(driver.create(NULLED, { id: 'a', parent: 5 }, BYPASS)).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+      });
+
+      it('a view and a table without transactions', async () => {
+        const none = mode === '';
+        const loose = mode !== 'STRICT_ALL_TABLES';
+        for (const table of [MYISAM, VIEW]) {
+          await run(`delete from ${table}`);
+          const pair = (second: Record<string, unknown>) => driver.bulkCreate(table, [{ id: 'a', parent: 1 }, { id: 'b', ...second }], BYPASS);
+          // A later row of one statement is stored as 0 there under STRICT_TRANS_TABLES too.
+          for (const second of [{ parent: null }, {}]) {
+            if (loose) await expect(pair(second), table).rejects.toMatchObject(refusing('parent', 'required'));
+            else await expect(pair(second), table).rejects.toThrow();
+          }
+          await driver.create(table, { id: 'c', parent: 1 }, BYPASS);
+          const many = driver.updateMany(table, { where: {} } as never, { parent: null }, BYPASS);
+          if (loose) await expect(many, table).rejects.toMatchObject(refusing('parent', 'required'));
+          else await expect(many, table).rejects.toThrow();
+          // One row is refused by the server, which runs a trigger first.
+          const one = driver.update(table, 'c', { parent: null }, BYPASS);
+          if (none) await expect(one, table).rejects.toMatchObject(refusing('parent', 'required'));
+          else await expect(one, table).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+          await expect(driver.create(table, { id: 'd', parent: null }, BYPASS), table).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+        }
+      });
+
+      it("a column a trigger's own insert leaves out is no mistake of the caller", async () => {
+        const write = driver.create(LOGGED, { id: 'a', parent: 2 }, BYPASS);
+        if (strict) await expect(write).rejects.toMatchObject({ code: 'ER_NO_DEFAULT_FOR_FIELD' });
+        else expect(await write).toMatchObject({ parent: 2 });
+      });
+    });
+  }
+});
+
+describe('the rule, with no server', () => {
+  it('reads the range from the column type', () => {
+    for (const [type, least, most, scale] of [
+      ['tinyint(1)', -128n, 127n, 0], ['smallint unsigned', 0n, 65_535n, 0], ['mediumint', -8_388_608n, 8_388_607n, 0],
+      ['int(10) unsigned zerofill', 0n, 4_294_967_295n, 0], ['bigint', -(2n ** 63n), 2n ** 63n - 1n, 0], ['bigint(20) unsigned', 0n, 2n ** 64n - 1n, 0],
+      ['decimal(10,2)', -9_999_999_999n, 9_999_999_999n, 2], ['decimal(20,0) unsigned', 0n, 10n ** 20n - 1n, 0], ['float(7,3)', -9_999_999n, 9_999_999n, 3],
+    ] as const) {
+      expect(mysqlStoredRange(type), type).toEqual({ least, most, scale });
+    }
+    for (const type of ['varchar(20)', 'binary(16)', 'datetime(6)', 'bit(8)', "enum('int')", undefined]) expect(mysqlStoredRange(type), String(type)).toBeUndefined();
+  });
+
+  it('judges a value as the column rounds it', () => {
+    const side = (type: string, value: unknown) => outsideRange(value, mysqlStoredRange(type)!);
+    for (const [type, value, expected] of [
+      ['int', 2_147_483_647.4, undefined], ['int', 2_147_483_647.5, 'max_value'], ['int', ' +2147483648 ', 'max_value'], ['int', '-2147483648', undefined],
+      ['int', '0002147483647', undefined], ['int', 1e21, 'max_value'], ['int', '-0', undefined], ['int unsigned', '-0.4', undefined], ['int unsigned', '-1', 'min_value'],
+      ['decimal(5,2)', '999.994', undefined], ['decimal(5,2)', '999.995', 'max_value'], ['decimal(5,2)', '99999e-2', undefined], ['decimal(5,2)', '1e3', 'max_value'],
+      ['decimal(20,0)', '99999999999999999999', undefined], ['decimal(20,0)', '100000000000000000000', 'max_value'],
+      ['float', 1e39, 'max_value'], ['float', 3.4e38, undefined], ['double', 1.7e308, undefined], ['int', '1e999999999', 'max_value'], ['int', '1e-999999999', undefined],
+    ] as const) {
+      expect(side(type, value), `${type} ${value}`).toBe(expected);
+    }
+    for (const value of [null, undefined, '', 'abc', true, ['3000000000'], Number.NaN]) expect(side('int', value), String(value)).toBeUndefined();
+  });
+
+  it('judges a long run of digits in linear time', () => {
+    const range = mysqlStoredRange('int')!;
+    const started = performance.now();
+    expect(outsideRange('9'.repeat(200_000), range)).toBe('max_value');
+    expect(outsideRange(`${'0'.repeat(200_000)}7`, range)).toBeUndefined();
+    expect(outsideRange(`1.${'0'.repeat(200_000)}x`, range)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('knows the modes that refuse a missing value themselves', () => {
+    for (const [mode, engine, stores] of [
+      ['', 'InnoDB', 'each'], ['ONLY_FULL_GROUP_BY', 'InnoDB', 'each'], ['STRICT_ALL_TABLES', 'MyISAM', undefined],
+      ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES', 'InnoDB', undefined], ['STRICT_TRANS_TABLES', 'ndbcluster', undefined],
+      ['STRICT_TRANS_TABLES', 'MyISAM', 'several'], ['STRICT_TRANS_TABLES', null, 'several'], [undefined, 'InnoDB', undefined],
+    ] as const) {
+      expect(storesNullAsZero(mode, engine), `${mode} ${engine}`).toBe(stores);
+    }
+  });
+
+  it('leaves to the server what the server refuses', () => {
+    const doors = ['insertOne', 'insertSeveral', 'updateOne', 'updateSeveral'] as const;
+    const changed = (stores: 'each' | 'several' | undefined, sent: boolean) => doors.filter((door) => changesMissing(stores, door, sent));
+    expect(changed('each', true)).toEqual(['insertSeveral', 'updateOne', 'updateSeveral']);
+    expect(changed('each', false)).toEqual(['insertOne', 'insertSeveral']);
+    expect(changed('several', true)).toEqual(['insertSeveral', 'updateSeveral']);
+    expect(changed('several', false)).toEqual(['insertSeveral']);
+    expect(changed(undefined, true)).toEqual([]);
+  });
+});

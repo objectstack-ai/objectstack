@@ -125,6 +125,25 @@ function Names({ names }: { names: readonly string[] }) {
   );
 }
 
+/**
+ * Beyond this many lines the browser lays out only those near the screen
+ * (objectstack#46776): 10,000 lines of eight measures kept a phone busy for
+ * seconds. The others stay in the page, so its own search finds them.
+ */
+const MANY_LINES = 100;
+
+/**
+ * A line off the screen, with the height it is taken to have until it is drawn.
+ * It has to be close: lines that grow as they come near push the last one away
+ * from who jumps to the end. Both are the paddings and line heights below, with
+ * the measures two beside each other, as on a phone; a wider screen puts more
+ * in a row, and its lines shrink instead.
+ */
+const offScreenOf = (rem: number): React.CSSProperties => ({ contentVisibility: 'auto', containIntrinsicSize: `auto ${rem}rem` });
+const GROUP_REM = 2.25;
+const heightOf = (names: number, measures: number, beside: boolean): number =>
+  Math.max(2.75, 1 + (names > 0 ? 1.25 : 0) + (names > 1 ? 1 : 0) + (beside ? 0 : Math.ceil(measures / 2) * 3.125));
+
 export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: ReportPhoneLinesProps) {
   const dimensionLabels = snapshot.header.slice(0, dimensions);
   const measureLabels = snapshot.header.slice(dimensions);
@@ -137,6 +156,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
   // The group each level is in, which its subtotal names: on a phone the
   // group's own line is often off the screen by then.
   const groupAt: string[] = [];
+  const many = snapshot.rows.length > MANY_LINES;
 
   return (
     <div className="overflow-hidden rounded-md border" data-testid="report-phone-lines">
@@ -156,6 +176,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
               <li
                 key={at}
                 className={cn('border-t bg-muted/10 py-2 pe-3 text-sm font-semibold leading-5 wrap-anywhere', indentOf(line.level))}
+                style={many ? offScreenOf(GROUP_REM) : undefined}
                 data-testid="report-phone-group"
               >
                 {texts[line.level]}
@@ -210,6 +231,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
             <li
               key={at}
               className={cn('border-t', kind === 'subtotal' && 'bg-muted/20', kind === 'total' && 'bg-muted/30')}
+              style={many ? offScreenOf(heightOf(names.length, measureLabels.length, beside)) : undefined}
               data-testid={`report-phone-${kind}`}
             >
               {openLine ? (

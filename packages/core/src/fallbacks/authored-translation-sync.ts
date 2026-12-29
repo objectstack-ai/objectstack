@@ -26,8 +26,10 @@
  * then the item name when it looks like a BCP-47 tag — the name fallback
  * covers rows written before `locale` became required. Rows still carrying
  * the retired shape are skipped with a warning naming the row, since their
- * content can never resolve. Multiple items on one locale deep-merge in name
- * order (deterministic).
+ * content can never resolve. Multiple items on one locale deep-merge in the
+ * order of their names, whichever package holds them, and two of one name in
+ * the order of their package ids: for a key two items translate, the later one
+ * wins.
  *
  * Trigger points (wired by {@link wireAuthoredTranslationSync}):
  *   • `kernel:ready`      — cold-boot coverage;
@@ -155,7 +157,9 @@ export async function readAuthoredTranslationLayer(
   }
 
   const byLocale: Record<string, Record<string, unknown>> = {};
-  const sorted = [...rows].sort((a, b) => String(a?.name ?? '').localeCompare(String(b?.name ?? '')));
+  const sorted = [...rows].sort((a, b) =>
+    String(a?.name ?? '').localeCompare(String(b?.name ?? ''))
+    || String(a?.package_id ?? '').localeCompare(String(b?.package_id ?? '')));
   for (const row of sorted) {
     let data: any;
     try {

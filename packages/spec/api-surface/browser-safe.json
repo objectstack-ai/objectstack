@@ -164,6 +164,7 @@
     "WORK_CALENDAR_UNRESOLVED_CODE (const)",
     "WORK_CALENDAR_WEEKDAY_FIELDS (const)",
     "WellKnownCapabilities (type)",
+    "WindowDays (interface)",
     "anonymousFormIntakeSlug (function)",
     "asciiCaseInsensitiveContains (function)",
     "bucketKeyToCalendarRange (function)",
@@ -306,6 +307,8 @@
     "utcInstantMs (function)",
     "validateObjectNamespacePrefix (function)",
     "wallClockToUtcMs (function)",
+    "windowBoundMs (function)",
+    "windowDays (function)",
     "zonedWallClockToUtcMs (function)"
   ]
 }

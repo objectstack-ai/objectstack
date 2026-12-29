@@ -340,7 +340,7 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
  */
 describe('ObjectPicker — a package whose manifest the platform keeps fixed (objectstack#46631)', () => {
   const FIXED = { disableable: false, uninstallable: false };
-  const EXTENDS = { admittedTypes: ['position', 'permission', 'view', 'object_extension'] };
+  const EXTENDS = { admittedTypes: ['position', 'permission', 'view', 'object_extension', 'translation'] };
 
   const openOutside = async () => {
     await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());

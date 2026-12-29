@@ -37,6 +37,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Bell, CheckSquare, Home, Search } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useApprovalsServed } from '../hooks/useApprovalsServed.js';
 import { useInboxBell } from '../hooks/useInboxBell.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useCommandPalette } from '../context/CommandPaletteProvider.js';
@@ -71,6 +72,7 @@ export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps)
     () => groupNotifications(notifications).reduce((sum, g) => sum + (g.unreadCount > 0 ? 1 : 0), 0),
     [notifications],
   );
+  const approvalsServed = useApprovalsServed(apps);
   const host = resolveHostAppSegment(apps, activeAppName);
   const home = usePlatformHomePath();
   const page = phoneTabOf(location.pathname);
@@ -86,13 +88,14 @@ export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps)
       Icon: Bell,
       badge: unreadTopics,
     },
-    {
-      tab: 'approvals',
+    // Only where the deployment runs approvals, as the home's own entry (objectstack#46632).
+    ...(approvalsServed ? [{
+      tab: 'approvals' as const,
       to: `/apps/${host}/system/approvals`,
       label: t('console.nav.phoneApprovals', { defaultValue: 'Approvals' }),
       Icon: CheckSquare,
       badge: pendingApprovalsCount,
-    },
+    }] : []),
   ];
   const searchLabel = t('console.nav.phoneSearch', { defaultValue: 'Search' });
 

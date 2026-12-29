@@ -590,6 +590,24 @@ about the error of the write, not about a read made after it. A request that got
 no answer (a dropped connection, a timeout) and a plain `503` are never this
 answer: the server may have written the record.
 
+### serverFaultMessage
+
+When the server crashes on a write, its answer says only a fixed English phrase
+(`Internal server error`). `serverFaultMessage(error, t)` returns a sentence in
+the reader's language for that answer, or `null` for every other failure,
+including one with a sentence the server wrote. Ask it about the write alone,
+after `notExecutedSaveMessage` and before `extractWriteErrorMessage`:
+
+```tsx
+import { useObjectTranslation } from '@object-ui/i18n';
+import { extractWriteErrorMessage, serverFaultMessage } from '@object-ui/react';
+
+export function useRefusalText() {
+  const { t } = useObjectTranslation();
+  return (error: unknown) => serverFaultMessage(error, t) ?? extractWriteErrorMessage(error) ?? 'Save failed';
+}
+```
+
 ### saveTooLargeMessage
 
 A record and its lines are saved as one batch, all or nothing. A batch with more

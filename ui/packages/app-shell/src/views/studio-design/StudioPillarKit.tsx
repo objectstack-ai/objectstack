@@ -387,8 +387,8 @@ export interface StudioBaseCustomization {
   pairId: string | null;
   /**
    * objectstack#44452 — `pairId` is the organization customization package, not
-   * the base's pair. It takes an extension of the base's object, and neither
-   * the field layout, an action nor a translation of it.
+   * the base's pair. It takes an extension and a translation of the base's
+   * object, and neither its field layout nor an action of it.
    */
   organization?: true;
   /** The ensure door: resolves the pair's id from its answer, which every write names; rejects with its refusal. */
