@@ -53,6 +53,12 @@ import {
   datasourceEnvCredentialVar,
   type DatasourceEnvCredentialSource,
 } from './datasource-env-credential.js';
+import { urlCredentialKeys } from './datasource-credential-migration.js';
+
+/** Does this config bring a password itself, in a URL or beside it? */
+function bringsItsOwnPassword(config: Record<string, unknown> | undefined): boolean {
+  return Boolean(config?.password) || urlCredentialKeys(config).length > 0;
+}
 
 /** A datasource definition this service can connect (code- or runtime-origin). */
 export interface ConnectableDatasource {
@@ -535,8 +541,7 @@ export class DatasourceConnectionService {
       serverAddress?: boolean;
       /**
        * With {@link asDefault}: the declared datasource this `default` was
-       * resolved from, when it brings its own credential and
-       * `credentialDatasource` is therefore absent. A failed connect names it.
+       * resolved from. A failed connect that had no credential names it.
        */
       declared?: string;
     } = {},
@@ -979,13 +984,14 @@ export class DatasourceConnectionService {
         reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
           + `${datasourceEnvCredentialVar(slotName)} at connect only while ${DATASOURCE_ENV_CREDENTIALS_SWITCH} `
           + "is 'on', which it is not on this host)";
-      } else if (opts.asDefault && opts.declared !== undefined) {
-        // The secret store lives in the database this connect opens, so a
-        // `credentialsRef` of the default database can never be read for it.
-        reason += ` (note: this database is the datasource '${opts.declared}' the project declares. An `
-          + '`external.credentialsRef` is not read for the database a server starts on: leave it out and set '
-          + `${datasourceEnvCredentialVar(opts.declared)} with ${DATASOURCE_ENV_CREDENTIALS_SWITCH}=on, or name `
-          + 'the database in OS_DATABASE_URL)';
+      } else if (opts.asDefault && opts.declared && slotName === undefined && !bringsItsOwnPassword(record.config)) {
+        // The secret store lives in the database this connect opens, so what
+        // the declaration refers to can never be read for it. A declaration
+        // that brings its password in the URL needs none of this.
+        reason += ` (note: this database is the datasource '${opts.declared}' the project declares, and it was `
+          + 'opened without a credential. An `external.credentialsRef` or `external.connector` is not read for the '
+          + `database a server starts on: leave it out and set ${datasourceEnvCredentialVar(opts.declared)} with `
+          + `${DATASOURCE_ENV_CREDENTIALS_SWITCH}=on, or name the database in OS_DATABASE_URL)`;
       }
       return this.handleFailure(record, 'failed-degraded', reason, opts.context, opts.objects, opts.mappedObjects, err);
     }

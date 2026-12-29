@@ -431,8 +431,11 @@ A `postgres` datasource answers for its whole connection. It names its user
 refused. What else it leaves out is the default (host `localhost`, port 5432, the
 user's name as the database, no TLS), never a `PG*` variable or a password file of
 the server process. If the database asks for a password and none is bound, the
-connection fails and the message says to bind one. Only a database the operator
-names, with `OS_DATABASE_URL` or `--database`, reads the `PG*` variables.
+connection fails and the message says to bind one. TLS is written here too:
+`config.ssl: true`, the datasource's `ssl` block, or `?sslmode=verify-full` in the
+URL. Without one of them the connection is not encrypted, whatever `PGSSLMODE` says
+on the server. Only a database the operator names, with `OS_DATABASE_URL`,
+`--database` or a host's `standalone.databaseUrl`, reads the `PG*` variables.
 
 ### A datasource defined in code: the environment variable
 

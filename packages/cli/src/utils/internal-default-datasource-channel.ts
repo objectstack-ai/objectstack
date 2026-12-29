@@ -16,11 +16,10 @@
  * child believes it only while `OS_DATABASE_URL` is still that URL. So a copy
  * inherited by some other `os serve` that was given its own URL never pairs a
  * datasource's password with a database an operator named. The name is set only
- * for a declared URL with no credential in it
- * (`ResolvedProjectDatabaseUrl.credentialDatasource`). A declared URL that
- * brings its own is handed on as `-NAME URL`: declared, with no variable to
- * read. The channel never carries a secret, so such a URL is
- * written and compared with its credentials redacted.
+ * for a declared URL with no login credential in it
+ * (`ResolvedProjectDatabaseUrl.credentialDatasource`). Any other declared URL
+ * is handed on as `-NAME URL`: declared, with no variable to read. That URL may
+ * carry a credential, so it is written and compared redacted.
  *
  * Same naming and ownership rule as `internal-ceremony-database-channel.ts`:
  * private to the two processes, undocumented, and the parent OWNS the variable
@@ -37,9 +36,10 @@ export function writeDefaultDatasourceChannel(
   env: NodeJS.ProcessEnv,
   resolved: Pick<ResolvedProjectDatabaseUrl, 'url' | 'credentialDatasource'> & Partial<Pick<ResolvedProjectDatabaseUrl, 'datasourceName'>>,
 ): void {
-  const name = resolved.credentialDatasource ?? (resolved.datasourceName && `-${resolved.datasourceName}`);
-  if (name) {
-    env[INTERNAL_DEFAULT_DATASOURCE_ENV] = `${name} ${redactUrlCredentials(resolved.url)}`;
+  if (resolved.credentialDatasource) {
+    env[INTERNAL_DEFAULT_DATASOURCE_ENV] = `${resolved.credentialDatasource} ${resolved.url}`;
+  } else if (resolved.datasourceName) {
+    env[INTERNAL_DEFAULT_DATASOURCE_ENV] = `-${resolved.datasourceName} ${redactUrlCredentials(resolved.url)}`;
   } else {
     delete env[INTERNAL_DEFAULT_DATASOURCE_ENV];
   }

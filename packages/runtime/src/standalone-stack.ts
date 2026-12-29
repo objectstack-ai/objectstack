@@ -1164,7 +1164,9 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
             // definition and keeps precedence.
             ...(credentialDatasource && driverConfig.authToken === undefined ? { credentialDatasource } : {}),
             ...(operatorNamed ? { operatorNamedUrl: dbUrl } : {}),
-            ...(declared ? { declared } : {}),
+            // [#46604]'s question answers this one too: whatever no operator named
+            // is the project's, also when its declaration has no usable name.
+            ...(declared || !operatorNamed ? { declared: declared ?? '' } : {}),
         },
     );
 

@@ -138,7 +138,8 @@ export interface DefaultDatasourcePluginOptions {
    * connection of a declared one reads nothing of the process environment
    * (`DatasourceConnectionSpec.serverAddress`), and a failed connect names the
    * datasource. {@link credentialDatasource} implies it; that one is absent
-   * when the declaration brings a credential of its own.
+   * when the declaration brings a credential of its own. The empty string is a
+   * project's own database that no usable name goes with.
    */
   declared?: string;
 }

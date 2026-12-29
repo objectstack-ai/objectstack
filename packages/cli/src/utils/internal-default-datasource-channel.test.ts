@@ -99,5 +99,6 @@ describe('who speaks on it', () => {
   it('`os serve` reads it on each of the three routes that declare the `default` datasource', () => {
     expect(source('serve.ts').match(/readDefaultDatasourceChannel\(process\.env\)/g)).toHaveLength(3);
     expect(source('serve.ts').match(/readProjectDatabaseChannel\(process\.env\)/g)).toHaveLength(3);
+    expect(source('serve.ts').match(/readDefaultDatasourceDeclared\(process\.env\)/g)).toHaveLength(3);
   });
 });

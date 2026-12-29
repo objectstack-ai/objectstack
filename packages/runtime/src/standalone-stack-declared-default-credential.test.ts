@@ -159,6 +159,21 @@ describe('[#41907] the declared default datasource reads its own credential vari
     expect(await spec()).toMatchObject({ serverAddress: true });
     expect(await spec({ databaseUrlDeclared: 'qa_home' })).not.toHaveProperty('serverAddress');
     expect(await spec({ databaseUrlDatasource: 'qa_home' })).not.toHaveProperty('serverAddress');
+    // Who named the URL decides, not whether a name came with it.
+    expect(await spec({ databaseUrlFromProject: true })).not.toHaveProperty('serverAddress');
+    vi.stubEnv('OS_DATABASE_URL', undefined as never);
+    writeFileSync(join(root, 'unnamed.json'), JSON.stringify({
+      manifest: { id: 'com.test.declared-default', name: 'Declared default', version: '1.0.0', type: 'app' },
+      objects: [],
+      datasources: [{ name: '', driver: 'mysql', config: { url: URL } }],
+      datasourceMapping: [{ default: true, datasource: '' }],
+    }));
+    // The metadata door refuses that name later in the start; the connect comes first.
+    built.specs = [];
+    await expect(boot({ artifactPath: join(root, 'unnamed.json') })).rejects.toThrow();
+    expect(built.specs).toHaveLength(1);
+    expect(built.specs[0].config.url).toBe(URL);
+    expect(built.specs[0]).not.toHaveProperty('serverAddress');
   }, BOOT_TIMEOUT);
 
   it('a refused login names the variable to set', async () => {

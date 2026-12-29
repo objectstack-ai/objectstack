@@ -268,5 +268,26 @@ describe('a server that asks for a password', () => {
       expect((await connect({ serverAddress: true })).reason).not.toMatch(/the project declares/);
       expect(answers).toEqual([expect.stringContaining(FROM_ENV)]);
     });
+
+    it('the note is for a start without a credential: not when one was there and the host is down', async () => {
+      const start = (config: Record<string, unknown>, opts: Record<string, unknown> = {}, read?: string) => new DatasourceConnectionService({
+        factory: () => ({ supports: () => true, create: async () => { throw new Error('connect ECONNREFUSED'); } }),
+        engine: () => engine() as never,
+        ...(read ? { envCredentials: { isCodeDatasource: () => true, read: () => read } } : {}),
+      }).connect(
+        { name: 'default', driver: 'postgres', config },
+        { asDefault: true, declared: 'crm_primary', context: { origin: 'code', trigger: 'declared-auto' }, ...opts },
+      );
+      const url = 'postgresql://app@db.internal/app';
+      expect((await start({ url })).reason).toMatch(/the project declares/);
+      for (const { reason } of [
+        await start({ url: 'postgresql://app:own@db.internal/app' }),
+        await start({ url }, { credentialDatasource: 'crm_primary' }, 'bound'),
+        await start({ url }, { declared: '' }),
+      ]) {
+        expect(reason).toContain('connect ECONNREFUSED');
+        expect(reason).not.toMatch(/note:/);
+      }
+    });
   });
 });
