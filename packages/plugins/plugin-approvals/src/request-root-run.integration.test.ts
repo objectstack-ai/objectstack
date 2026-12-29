@@ -139,7 +139,7 @@ describe('ADR-0162 item 7 — each request records its root run, in columns the 
   /** A fresh automation process over `store`: the engine, its built-ins, the approval node, the service wired to it. */
   function boot(surfaceOf: (a: AutomationEngine) => ApprovalAutomationSurface = (a) => a as any): AutomationEngine {
     const a = new AutomationEngine(silent, store);
-    readsBatchItems(a, (object, id) => engine.find(object, { where: { id }, context: SYSTEM } as any) as any);
+    readsBatchItems(a, (object, id) => engine.find(object, { where: { id }, context: SYSTEM } satisfies EngineQueryOptions) as any);
     installBuiltinNodes(a, { logger: silent, getService() { throw new Error('none'); } } as any);
     registerApprovalNode(surfaceOf(a), svc, silent);
     a.registerFlow('deal_two_step', TWO_STEP as any);
