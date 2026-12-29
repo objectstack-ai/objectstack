@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // (#5286).
 import { ObjectSchema, ObjectExtensionSchema, ObjectCapabilities, IndexSchema, ObjectFieldGroupSchema, ObjectExternalBindingSchema, ObjectAccessConfigSchema, LifecycleSchema, TenancyConfigSchema, isTenancyDisabled, isPublicSharingEnabled, resolveCrudAffordances, type ServiceObject } from './object.zod';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
+import { parseAtRest } from '../automation/at-rest-tolerance';
 import { RETIRED_KEY_UPGRADE_GUIDE_SENTENCE } from '../shared/protocol-upgrade-guide';
 import { projectPublishedJsonSchema } from '../../scripts/lib/refinement-projection';
 import { collectDroppedRefinements } from '../../scripts/lib/dropped-refinements';
@@ -1197,7 +1198,7 @@ describe('ObjectSchema.create()', () => {
   // together.
   describe('ownership record-model field — declared, so the opt-out the registry reads can be authored', () => {
     it('accepts the record-ownership opt-out values the registry reads', () => {
-      for (const ownership of ['user', 'business_unit', 'org', 'none'] as const) {
+      for (const ownership of ['user', 'org', 'none'] as const) {
         const obj = ObjectSchema.create({ name: 'catalog', ownership, fields: { title: { type: 'text' } } });
         expect(obj.ownership).toBe(ownership);
       }
@@ -1217,65 +1218,63 @@ describe('ObjectSchema.create()', () => {
       })).toThrow(/record-ownership model|registerObject/);
     });
 
-    // [#4611 → #5678 / ADR-0117 D1] The REWRITTEN #4611 pin — direction flipped.
-    //
-    // History, because the flip is the point and a reader who only sees the
-    // current assertions will re-derive the wrong rule. #4611 pinned the
-    // OPPOSITE: `ownership: 'business_unit'` REJECTED, and the rejection message
-    // enumerating exactly three legal values. That pin was correct for its
-    // window and it named its own expiry — "when #5678 arrives, this test
-    // failing is the intended signal to REWRITE it (not to delete the guard)".
-    // This is that rewrite.
-    //
-    // The ordering the two pins encode, end to end:
-    //   #4611  — enum has 3 values; `applySystemFields` used a DENY-list
-    //            (`ownership !== 'org' && ownership !== 'none'`), so a fourth
-    //            value would have been stamped `owner_id` — the exact INVERSE of
-    //            D1's table. Rejecting it was the honest answer.
-    //   #5677  — flipped the judgement to an ALLOW-list in
-    //            `packages/objectql/src/registry.ts` and the shared derivation
-    //            `resolveInjectedSystemColumns` (`./injected-system-columns.ts`).
-    //            The engine now implements D1's `business_unit` row correctly.
-    //   #5678  — THIS change: the acceptance surface catches up. Strictly after
-    //            #5677, never before — a tier the schema emits before the engine
-    //            honours it gets the inverse result on its first appearance.
-    //
-    // What this pin now guards, and why each half is here:
-    //   • the fourth value is ACCEPTED — the D1 declaration surface exists;
-    //   • it takes no `owner_id`, asserted against the injection AUTHORITY, not
-    //     against prose, so the enum member cannot drift away from what the
-    //     engine does with it;
-    //   • a FIFTH value is still rejected, and the rejection enumerates all four
-    //     legal values — that enumeration is what tells an author (or an AI)
-    //     what to write instead, and it is the half that silently rots when a
-    //     later tier is added to the enum without updating the message.
-    //
-    // Still deliberately ABSENT: anything about the D2 stamping policy, the D4
-    // transfer guard, D5 legal-entity resolution or the D8 enablement gate.
-    // The unit column itself is gone from D1's row (ADR-0117, 2026-12-25): the
-    // platform adds `owning_business_unit_id` to no object.
-    it('accepts `business_unit` — owner_id withheld, and no unit column in its place', () => {
-      const obj = ObjectSchema.create({
+    // [ADR-0117 D1] `business_unit` was refused (#4611), accepted (#5678) and is
+    // retired: the platform never read which unit owns a record, so the value did
+    // what `'org'` does. Refused at every door that saves, kept where a body
+    // already stored or installed is loaded.
+    const unitOwned = (extra: Record<string, unknown> = {}) => ({
+      name: 'inventory_item',
+      ownership: 'business_unit',
+      fields: { sku: { type: 'text' } },
+      ...extra,
+    });
+
+    it('refuses the retired `business_unit` with what to write instead', () => {
+      expect(() => ObjectSchema.create({
         name: 'inventory_item',
+        // @ts-expect-error — retired: the authorable values are user, org and none
         ownership: 'business_unit',
         fields: { sku: { type: 'text' } },
-      });
-      expect(obj.ownership).toBe('business_unit');
+      })).toThrow(/ownership: 'business_unit'` was removed.*Use `'org'`.*choose `'user'`/s);
 
-      // Asserted against `resolveInjectedSystemColumns` — the single derivation both
-      // `applySystemFields` and author-time lint consume.
-      const plan = resolveInjectedSystemColumns(obj);
-      expect(plan.owner, 'business_unit is owned by a UNIT, not a person').toBe(false);
+      const strict = ObjectSchema.safeParse(unitOwned({ sharingModel: 'public_read' }));
+      expect(strict.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['ownership']);
+    });
+
+    it.each([['private'], ['public_read'], [undefined]])(
+      'keeps a stored `business_unit` where a body at rest is loaded, with one finding (sharingModel %s)',
+      (sharingModel) => {
+        const body = unitOwned(sharingModel === undefined ? {} : { sharingModel });
+        const loaded = parseAtRest(ObjectSchema, body);
+        expect(loaded.success && (loaded.data as { ownership?: unknown }).ownership).toBe('business_unit');
+        expect(loaded.findings.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+          ['object-ownership-business-unit-retired', 'ownership'],
+        ]);
+        // The posture ends with the call.
+        expect(ObjectSchema.safeParse(body).success).toBe(false);
+      },
+    );
+
+    it('loading the retired value excuses nothing else in the same object', () => {
+      const loaded = parseAtRest(ObjectSchema, unitOwned({ sharingModel: 'private', bogus: 1 }));
+      expect(loaded.success).toBe(false);
+      expect(JSON.stringify(loaded.success ? [] : loaded.error.issues)).toContain('bogus');
+      expect(parseAtRest(ObjectSchema, unitOwned({ ownership: 'team' })).success).toBe(false);
+    });
+
+    it('a loaded `business_unit` object still gets no owner column, and no unit column', () => {
+      const plan = resolveInjectedSystemColumns(unitOwned());
+      expect(plan.owner).toBe(false);
       expect(plan.names.has('owner_id')).toBe(false);
       expect(plan.names.has('owning_business_unit_id')).toBe(false);
     });
 
-    it('still rejects a fifth value, and the rejection enumerates all four legal values', () => {
+    it('rejects any other value, and the rejection enumerates the three legal ones and not the retired one', () => {
       let message = '';
       try {
         ObjectSchema.create({
           name: 'inventory_item',
-          // @ts-expect-error — 'team' is not an ADR-0117 tier; the enum has exactly four members
+          // @ts-expect-error — 'team' is not an ownership value
           ownership: 'team',
           fields: { sku: { type: 'text' } },
         });
@@ -1285,10 +1284,10 @@ describe('ObjectSchema.create()', () => {
       }
 
       expect(message).not.toContain('expected ObjectSchema.create to reject');
-      for (const legal of ['user', 'business_unit', 'org', 'none']) {
+      for (const legal of ['user', 'org', 'none']) {
         expect(message, `rejection should enumerate the legal value '${legal}'`).toContain(legal);
       }
-      expect(message).not.toBe('');
+      expect(message).not.toContain('business_unit');
     });
   });
 

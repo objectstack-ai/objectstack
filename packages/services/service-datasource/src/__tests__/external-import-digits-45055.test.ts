@@ -31,9 +31,11 @@ function shop(dialect = 'postgres') {
   } as never);
   return {
     store,
-    import: (next: IntrospectedColumn[], opts: ImportObjectOpts = {}) => {
+    import: async (next: IntrospectedColumn[], opts: ImportObjectOpts = {}) => {
       columns = next;
-      return service.importObject('shop', 'orders', opts);
+      const result = await service.importObject('shop', 'orders', opts);
+      // These tables declare no key, and the review says so of each (#46593); what is asked here is their digits.
+      return { ...result, review: result.review.filter((r) => r.remoteType !== 'table') };
     },
   };
 }

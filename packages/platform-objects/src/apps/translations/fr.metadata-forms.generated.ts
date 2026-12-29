@@ -554,7 +554,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Modèle de propriété des enregistrements. En l’absence de valeur, user s’applique.",
         options: {
           user: "Utilisateur — owner_id réattribuable plus owning_company_id",
-          business_unit: "Unité commerciale — sans owner_id",
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }

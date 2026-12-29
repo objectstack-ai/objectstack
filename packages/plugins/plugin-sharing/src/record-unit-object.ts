@@ -16,9 +16,9 @@
  */
 
 import { resolveTenantFieldName } from '@objectstack/objectql';
-import type { IDataDriver } from '@objectstack/spec/contracts';
+import type { IDataDriver, SharingRuleRow } from '@objectstack/spec/contracts';
 import { judgeRecordUnitField, recordUnitFields } from '@objectstack/spec/security';
-import { namesUnitOnRecord, type ServedSharingRule } from './record-unit-rule.js';
+import { namesUnitOnRecord } from './record-unit-rule.js';
 
 /** The table a grant is a row of, whose driver holds the lock: the grant and the record are one transaction. */
 const SHARE_TABLE = 'sys_record_share';
@@ -37,6 +37,16 @@ export function objectLockOf(engine: RecordUnitEngine, object: string): ReturnTy
 
 const INSTEAD = 'Name the business unit on the rule itself, or switch the rule off.';
 
+/**
+ * [ADR-0172 D5] Why no rule of this kind is served where the deployment stores a grant
+ * for each person. `because`: the first condition `unit-row-storage.ts` found unmet.
+ */
+export function personRowsRefusal(because?: string): string {
+  return 'This rule reads the business unit from a field of the record (`expandAs`). That needs one grant row per business unit, '
+    + `and this deployment stores one row per person${because ? `, because ${because}` : ''}. Name the business unit on the rule itself, `
+    + 'or run the deployment on PostgreSQL, on MySQL 8.0.1 or later, or on SQLite in a local file.';
+}
+
 /** Why no rule may take the unit from a record of `object`, whatever the field, or `null`. */
 function objectRefusal(engine: RecordUnitEngine, object: string): string | null {
   const never = `A sharing rule that takes the business unit from a field of the record would never share anything on '${object}': `;
@@ -50,7 +60,7 @@ function objectRefusal(engine: RecordUnitEngine, object: string): string | null 
 }
 
 /** Why `rule`, which takes its unit from the record, gives nothing on its object as the object is now; `null` for every other rule. */
-export function recordUnitRefusal(engine: RecordUnitEngine, rule: Pick<ServedSharingRule, 'object_name' | 'recipient_type' | 'recipient_id' | 'recipient_expand_as'>): string | null {
+export function recordUnitRefusal(engine: RecordUnitEngine, rule: Pick<SharingRuleRow, 'object_name' | 'recipient_type' | 'recipient_id' | 'recipient_expand_as'>): string | null {
   if (!namesUnitOnRecord(rule)) return null;
   const refused = objectRefusal(engine, rule.object_name);
   if (refused) return refused;

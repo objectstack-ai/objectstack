@@ -180,6 +180,11 @@ const ownCurrencyLine = (ns: string) => ({
         amount: { name: 'amount', type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
     },
 });
+/** The same line where no `own_total` object exists: a field may not point at one that does not (#46730). */
+const ownCurrencyLineOfInvoice = (ns: string) => {
+    const { own_total: _unused, ...fields } = ownCurrencyLine(ns).fields;
+    return { ...ownCurrencyLine(ns), fields };
+};
 /** A roll-up of the own-currency line's amount: refused by D6's roll-up door. */
 const ownCurrencyTotal = (ns: string) => ({
     name: `${ns}_own_total`, label: 'Own total', sharingModel: 'private',
@@ -197,7 +202,7 @@ describe('duplicatePackage: a copy the registry refuses is reported failed, and 
         await h.protocol.installPackage({ manifest: { id: P, name: 'Source', type: 'app' } });
         // Saved in this order, each on a face that asks the body alone, so the
         // source holds every pair as a batch would have written it.
-        for (const item of [
+        const items = [
             // [#29673] A good line BEFORE its invoice: the copy writes it first too.
             followingLine('dupsrc', 'early_line', 'invoice.currency_code'),
             // Follows the invoice's TEXT field: the follow door refuses the pair.
@@ -206,8 +211,12 @@ describe('duplicatePackage: a copy the registry refuses is reported failed, and 
             ownCurrencyLine('dupsrc'),
             // D6's roll-up door refuses it at registration.
             ownCurrencyTotal('dupsrc'),
-        ]) {
-            await h.protocol.saveMetaItem({ type: 'object', name: item.name, packageId: P, item });
+        ];
+        // [#46730] The names of the whole set, as a batch states them: a line
+        // here is written before the object it points at.
+        const plannedObjectNames = items.map((item) => item.name);
+        for (const item of items) {
+            await h.protocol.saveMetaItem({ type: 'object', name: item.name, packageId: P, item, plannedObjectNames });
         }
     }
 
@@ -693,7 +702,7 @@ describe('publishPackageDrafts: a promoted unit the registry refuses refuses the
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         await h.protocol.installPackage({ manifest: { id: P, name: 'Pub', type: 'app' } });
         // Live: the invoice, and a line whose amount carries its own currency.
-        const line = { ...ownCurrencyLine('pubpkg'), name: 'pubpkg_line' };
+        const line = { ...ownCurrencyLineOfInvoice('pubpkg'), name: 'pubpkg_line' };
         await h.protocol.saveMetaItem({ type: 'object', name: 'pubpkg_invoice', packageId: P, item: invoice('pubpkg') });
         await h.protocol.saveMetaItem({ type: 'object', name: 'pubpkg_line', packageId: P, item: line });
         // Drafted: the invoice gains a roll-up of the line's amount (alone,
@@ -834,7 +843,7 @@ describe('[#33593] an extension\'s record-mode amount on a single save and in th
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         await h.protocol.installPackage({ manifest: { id: P, name: 'Ledger', type: 'app' } });
         await saveObject(h, invoice('ledger'));
-        await saveObject(h, ownCurrencyLine('ledger'));
+        await saveObject(h, ownCurrencyLineOfInvoice('ledger'));
 
         const err = await caught(() => h.protocol.saveMetaItem({
             type: 'object_extension', name: 'ledger_invoice', packageId: P, mode: 'publish', writeFace: 'meta-envelope',
@@ -957,7 +966,12 @@ describe('[#33713] a metadata-API save of a `dynamic` roll-up over a child field
         const h = await boot();
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         await h.protocol.installPackage({ manifest: { id: P, name: 'Home roll-up', type: 'app' } });
-        await publish(h, 'object', expense);
+        // The child is saved before the project it points at, so its save names
+        // the project as the next one, as an install does (#46730).
+        await h.protocol.saveMetaItem({
+            type: 'object', name: expense.name, packageId: P, item: expense, mode: 'publish', writeFace: 'meta-envelope',
+            plannedObjectNames: ['homeroll_project'],
+        });
         return h;
     }
 

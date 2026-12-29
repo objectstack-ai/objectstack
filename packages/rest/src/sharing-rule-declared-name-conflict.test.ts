@@ -18,6 +18,8 @@
 import { describe, it, expect, vi } from 'vitest';
 // `.js` on purpose — NodeNext resolution requires the extension (#7248).
 import { RestServer } from './rest-server.js';
+// Loaded here so that no case pays for it: routes of the server import it on first use.
+import '@objectstack/objectql';
 import { HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 
 const RULES = '/api/v1/sharing/rules';
@@ -92,5 +94,22 @@ describe('[ADR-0131 D6 regime C] POST /sharing/rules — a declared rule’s nam
         const answer = await boot({ defineRule: vi.fn().mockRejectedValue(new Error('kaboom')) })(RULE);
         expect(answer.status).toBe(500);
         expect(answer.body?.code ?? answer.body?.error?.code).toBe('RULE_DEFINE_FAILED');
+    });
+});
+
+describe('[ADR-0172 D1] POST /sharing/rules — a rule that takes its business unit from the record', () => {
+    const BY_FIELD = { ...RULE, recipientType: 'field', recipientId: 'owning_unit' };
+
+    it.each([['expandAs'], ['recipient_expand_as']])('hands the width written as `%s` to the service', async (key) => {
+        const defineRule = vi.fn().mockResolvedValue({ id: 'srule_1' });
+        const answer = await boot({ defineRule })({ ...BY_FIELD, [key]: 'unit_and_subordinates' });
+        expect(answer.status).toBe(201);
+        expect(defineRule.mock.calls[0]![0]).toMatchObject({ recipientType: 'field', recipientId: 'owning_unit', expandAs: 'unit_and_subordinates' });
+    });
+
+    it('and nothing where the definition has none, so that a stored width goes', async () => {
+        const defineRule = vi.fn().mockResolvedValue({ id: 'srule_1' });
+        await boot({ defineRule })(BY_FIELD);
+        expect(defineRule.mock.calls[0]![0].expandAs).toBeUndefined();
     });
 });

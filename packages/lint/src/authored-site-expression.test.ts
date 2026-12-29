@@ -1072,6 +1072,29 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
     });
   });
 
+  // [#46678] A sweep's start condition is judged as its later conditions are,
+  // so the answer without `startCondition` is the save's at every slot.
+  it('PARITY: on a time-relative flow the entry says what the save adds, at every slot, `startCondition` given or not', () => {
+    const swept = { kind: 'time_relative' as const };
+    for (const opts of [swept, { ...swept, variables: [{ name: 'stage', type: 'text' }] }]) {
+      const refused = new Set<string>();
+      for (const expression of CORPUS) {
+        const start = added('start', expression, opts);
+        if (start.length > 0) refused.add(expression);
+        for (const slot of ['start', 'decision', 'edge'] as const) {
+          const at = `${slot}: ${expression}`;
+          expect(added(slot, expression, opts), at).toEqual(start);
+          expect(entry(slot, expression, opts), at).toEqual(start);
+          expect(entry(slot, expression, { ...opts, startCondition: 'true' }), at).toEqual(start);
+        }
+        expect(start.every(([severity, rule]) => severity === 'error' && rule === F_LABEL), expression).toBe(true);
+      }
+      expect(refused.has("record.stage == 'Closed Lost'")).toBe(true);
+      expect(refused.has("stage == 'Closed Lost'")).toBe(!('variables' in opts));
+      expect(refused.has("record.stage == 'closed_lost'")).toBe(false);
+    }
+  });
+
   it('a rule added to either door is carried, wherever it locates its finding, and says nothing of the probe itself', () => {
     const registry = AUTHORING_RULES as AuthoringRule[];
     const spells = (stack: unknown) => JSON.stringify(stack).includes('zz_marker');
@@ -1144,10 +1167,6 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
   // condition: what either refuses is refused.
   it('with no start condition given, both positions are judged', () => {
     const label = "record.stage == 'Closed Lost'";
-    const swept = { kind: 'time_relative' as const };
-    expect(added('start', label, swept)).toEqual([]);
-    expect(ids(added('edge', label, swept))).toEqual([F_LABEL]);
-    expect(entry('edge', label, swept)).toEqual(added('edge', label, swept));
 
     // A bare read of a name a variable shares with the field.
     const shadowing = { variables: [{ name: 'stage', type: 'text' }] };

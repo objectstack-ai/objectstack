@@ -13,7 +13,7 @@
 //
 //  1. {@link TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER} — the reference
 //     points at a parent in this stack that does not offer Change Owner
-//     (`ownership: 'org' | 'none' | 'business_unit'`, `managedBy`, a pinned or
+//     (`ownership: 'org' | 'none'`, `managedBy`, a pinned or
 //     unprovable owner, or `userActions.transfer` off). The cascade runs only
 //     inside a Change Owner of the parent, so it never runs. Cross-object, so
 //     no field or object parse can judge it. A `sys_` parent is the field

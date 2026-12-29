@@ -88,6 +88,19 @@ type SaveMetaItemRequest = {
      */
     copyPlanFlowNames?: readonly string[],
     /**
+     * [#46730] The objects a field of this item may point at beside the ones the
+     * deployment holds, stated by a door that writes several items one at a
+     * time: every object the same step writes, so two that point at each other
+     * pass in either order, and, where the body is a stored one the door
+     * carries to another address (`carried-field-targets.ts`), the objects its
+     * fields already point at, whether they still exist or not. Read on an
+     * `object` and an `object_extension` write only, by the publish gate
+     * (`pending.objectNames`).
+     * Additive only: a name can let a field through, never refuse one. Set by
+     * server code only; no HTTP door forwards it.
+     */
+    plannedObjectNames?: readonly string[],
+    /**
      * [#32656] The locales the findings' user sentences are composed in, in
      * ladder order: the request's locale, then the workspace default
      * (`SaveMetaItemRequestSchema.userTextLocales`). Stated by the door.

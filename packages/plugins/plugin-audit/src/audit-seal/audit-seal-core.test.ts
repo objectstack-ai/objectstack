@@ -105,11 +105,11 @@ describe('canonical form of a sealed row (D1)', () => {
     expect(leafHash(a).equals(leafHash(b))).toBe(true);
   });
 
-  it("takes sys_audit_log's declared fields: three value columns committed, the rest in clear", () => {
-    const set = sealedColumnSet(SysAuditLog.fields, ['old_value', 'new_value', 'metadata']);
+  it("takes sys_audit_log's declared fields: its value columns committed, the rest in clear", () => {
+    const set = sealedColumnSet(SysAuditLog.fields, SysAuditLog.lifecycle?.seal?.valueFields ?? []);
     expect(set).toEqual({
       clear: ['action', 'actor', 'created_at', 'id', 'ip_address', 'object_name', 'record_id', 'tenant_id', 'user_agent', 'user_id'],
-      committed: ['metadata', 'new_value', 'old_value'],
+      committed: ['file_name', 'metadata', 'new_value', 'old_value'],
     });
   });
 

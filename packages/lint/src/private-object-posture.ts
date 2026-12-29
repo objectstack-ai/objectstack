@@ -2,8 +2,8 @@
 
 /**
  * What the security-posture rules say about an object whose records carry no
- * owner the platform can read: `ownership: 'business_unit'`, `'org'` or
- * `'none'`, a managed bucket (`managedBy: 'synced'` and the rest) and
+ * owner the platform can read: `ownership: 'org'` or `'none'` (or the retired
+ * `'business_unit'`, still on some stored objects), a managed bucket (`managedBy: 'synced'` and the rest) and
  * `systemFields: false`, none of them with an `owner_id` field of its own.
  * `isPrivateObjectWithoutReadableOwner` (`@objectstack/spec/data`) is the test.
  *
@@ -42,7 +42,7 @@ export const SYNCED_OBJECT_WITHOUT_OWNER_WAY_OUT =
 
 /**
  * [ADR-0117 D1] The fix-line `security-owd-unset` gives an object whose
- * `ownership` names no person (`business_unit`, `org`, `none`): 'private' is
+ * `ownership` names no person (`org`, `none`, the retired `business_unit`): 'private' is
  * offered only with `ownership: 'user'`.
  */
 export const UNIT_OWNED_OBJECT_WAY_OUT =
@@ -74,7 +74,7 @@ export function privateWithoutOwnerVerdict(obj: AnyRec): { message: string; hint
     message:
       obj.ownership === 'business_unit'
         ? `sharingModel 'private' with ownership 'business_unit': a private object needs an owner the platform ` +
-          `can read, and the owning unit of a record is not one yet`
+          `can read, and the unit that owns a record is not one`
         : `sharingModel 'private' on an object whose records have no owner: a private object needs an owner the ` +
           `platform can read`,
     hint: privateObjectOwnerWayOut(obj),
