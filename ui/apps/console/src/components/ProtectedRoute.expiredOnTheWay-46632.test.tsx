@@ -95,7 +95,7 @@ describe('a session found expired returns to the page asked for (objectstack#466
     signedIn = false;
     await act(async () => { fireEvent.click(recheck); });
 
-    expect(await screen.findByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/dashboard\/ops\?range=week$/);
+    await waitFor(() => expect(screen.getByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/dashboard\/ops\?range=week$/));
   });
 
   it('with no navigation under way it returns to the page in view', async () => {
@@ -103,6 +103,6 @@ describe('a session found expired returns to the page asked for (objectstack#466
     const recheck = await screen.findByRole('button', { name: 'Re-check session' });
     signedIn = false;
     await act(async () => { fireEvent.click(recheck); });
-    expect(await screen.findByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/account\?tab=open$/);
+    await waitFor(() => expect(screen.getByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/account\?tab=open$/));
   });
 });
