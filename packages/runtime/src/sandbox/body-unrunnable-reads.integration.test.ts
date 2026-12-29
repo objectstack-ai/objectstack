@@ -212,6 +212,22 @@ describe('a read that always throws, in a sandboxed body', () => {
     }
   }, 30_000);
 
+  // The reading does not ask whether the call is reached or its failure heard,
+  // so these are refused although the body completes.
+  it.each([
+    ['caught', 'try { await repo.get(id); } catch (e) { /* none */ }'],
+    ['caught by the promise', 'await repo.findOne({ id }).catch(() => null);'],
+    ['guarded', 'if (repo.get) await repo.get(id);'],
+    ['never reached', "if (id === 'x') await repo.findOne();"],
+    ['not awaited', 'repo.findOne({ id });'],
+  ])('reported, and the body completes: %s', async (_label, call) => {
+    for (const face of ['action', 'hook'] as const) {
+      const source = sourceOf('repo.count()', face).replace('const got', `${call}\nconst got`);
+      expect(hints(face, source), face).toHaveLength(1);
+      expect(await run(face, source), face).toContain(`${ANSWER}3`);
+    }
+  }, 30_000);
+
   // Each hint, followed: the call beside it is what its words lead to, with
   // FIELD, LOOKUP_FIELD and the values filled in.
   it.each<[refused: string, says: string, followed: string, answer: string]>([

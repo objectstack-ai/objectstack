@@ -22,8 +22,9 @@ export const entry: SemanticMigration = {
     'ctx.api.findOne(\'NAME\', …) becomes ctx.api.object(\'NAME\').findOne({ where: { … } }), and find, count, '
     + 'aggregate and insert likewise; get and findById become findOne({ where: { id } }); list becomes '
     + 'find({ where: { … } }); first becomes findOne({ where: { … }, orderBy: [{ field, order }] }). A condition on a '
-    + 'field goes inside where; sort becomes orderBy: [{ field, order }] and select becomes fields: [ … ] on find and '
-    + 'findOne; on count and aggregate a sort, a projection and a limit are removed. Refused at error as '
+    + 'field goes inside where; sort becomes orderBy: [{ field, order }] (order is asc or desc), select becomes '
+    + 'fields: [ … ] and take becomes limit on find and findOne; on count and aggregate a sort, a projection and a '
+    + 'limit are removed. Refused at error as '
     + '`body-unrunnable-read` (422 INVALID_METADATA at the action, object and hook doors), and a stored draft holding '
     + 'such a body answers publishable: false.',
   reason:
@@ -31,8 +32,11 @@ export const entry: SemanticMigration = {
     + 'engine refuses an option it does not execute and a findOne that names no record. So the action failed on every '
     + 'use and the hook failed the write that ran it, while every authoring door accepted the body and the draft '
     + 'verdict called it publishable. Nothing changes at run time. Stored metadata still loads; the next publish of '
-    + 'the action, object or hook is refused until the call is replaced. A read that throws only for some values, '
-    + 'such as find({ id }), is not refused.',
+    + 'the action, object or hook is refused until the call is replaced, and so is a rollback to a version that holds '
+    + 'it; duplicating the package copies the other items and reports this one as failed. A read that throws only for '
+    + 'some values, such as find({ id }), is not refused. The source is read, not run: a call that is caught or '
+    + 'guarded, one on a path that never runs and a query that is not awaited are refused too, also where the body '
+    + 'completes today, and text in a template literal nested inside another is read as code.',
   acceptanceCriteria:
     'Load every action and hook (`os validate` or `os build`): no `body-unrunnable-read` finding at '
     + 'actions[N].body.source, objects[N].actions[M].body.source or hooks[N].body.source, and each replaced read '
