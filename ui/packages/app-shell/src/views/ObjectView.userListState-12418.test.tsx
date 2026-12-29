@@ -408,6 +408,19 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     expect(screen.getByTestId('list-draft')).toBeTruthy();
   });
 
+  it('a header drag names the hidden columns too, last, where the list draws them once shown again (objectstack#47052)', async () => {
+    mount(makeDataSource());
+    await listReady();
+
+    act(() => listProps.onHiddenFieldsChange(['name']));
+    // The grid draws, and so names, the other column alone.
+    act(() => listProps.onColumnStateChange({ order: ['amount'] }));
+    await waitFor(() => expect(draftOf().columnOrder).toEqual(['amount', 'name']));
+    // A width reported afterwards hands the same order back.
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'name'], widths: { amount: 120 } }));
+    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'name'], widths: { amount: 120 } }));
+  });
+
   it('the schema-level sort relay is the same draft write', async () => {
     const ds = makeDataSource();
     const layout = makeLayout();

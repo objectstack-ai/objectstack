@@ -247,3 +247,63 @@ describe('the toolbar\'s quick filters and a removed grouping (objectstack#43728
     expect(saved(SHARED, { url: {} }).grouping).toEqual(SHARED.grouping);
   });
 });
+
+/**
+ * objectstack#47052 — the reader's column order names the columns their list
+ * knows. A column it leaves out (`secret`, a field they may not read) is still
+ * in the stored view, for the people who may read it, and keeps its place.
+ */
+describe('a column the reader is not served keeps its place in the stored view', () => {
+  type State = NonNullable<Parameters<typeof layListStateOverView>[1]['preference']>;
+  const stored = (columns: unknown[], preference: State, view: Record<string, unknown> = {}) => {
+    const shared = layListStateOverView({ id: 'crm_lead.open', type: 'grid', columns, ...view }, { url: {}, preference });
+    if (!shared.ok) throw new Error(shared.reason);
+    // One of the reader's own views stores the same columns.
+    const own = buildPersonalViewConfig('crm_lead', { id: 'pv_1', type: 'grid', columns, ...view }, { url: {}, preference });
+    if (!own.ok) throw new Error(own.reason);
+    expect(ListViewSchema.safeParse(own.config).error?.issues ?? []).toEqual([]);
+    expect(own.config.columns).toEqual(shared.view.columns);
+    return shared.view.columns;
+  };
+  const order = (...names: string[]): State => ({ columnState: { order: names } });
+
+  it.each([
+    ['another column moves before it', ['a', 'b', 'secret', 'c', 'd'], ['b', 'a', 'c', 'd'], ['b', 'a', 'secret', 'c', 'd']],
+    ['another column moves behind it', ['a', 'b', 'secret', 'c', 'd'], ['a', 'b', 'd', 'c'], ['a', 'b', 'secret', 'd', 'c']],
+    ['another column moves past it', ['a', 'b', 'secret', 'c', 'd'], ['b', 'c', 'd', 'a'], ['b', 'secret', 'c', 'd', 'a']],
+    ['the column it stood behind moves away', ['a', 'b', 'secret', 'c', 'd'], ['a', 'c', 'd', 'b'], ['a', 'secret', 'c', 'd', 'b']],
+    ['its two neighbours trade places', ['a', 'b', 'secret', 'c', 'd'], ['a', 'c', 'b', 'd'], ['a', 'c', 'b', 'secret', 'd']],
+    ['several stand together', ['a', 'secret', 'salary', 'b', 'c'], ['a', 'c', 'b'], ['a', 'secret', 'salary', 'c', 'b']],
+    ['several stand apart', ['a', 'secret', 'b', 'salary', 'c'], ['b', 'a', 'c'], ['b', 'a', 'secret', 'salary', 'c']],
+    ['it stands first', ['secret', 'a', 'b'], ['b', 'a'], ['secret', 'b', 'a']],
+    ['it stands last', ['a', 'b', 'secret'], ['b', 'a'], ['b', 'a', 'secret']],
+  ])('%s', (_case, columns, named, expected) => {
+    expect(stored(columns, order(...named))).toEqual(expected);
+  });
+
+  it('its neighbour is hidden, whether or not the order names it', () => {
+    const columns = ['a', 'b', 'secret', 'c'];
+    expect(stored(columns, { hiddenFields: ['b'] })).toEqual(['a', 'secret', 'c']);
+    expect(stored(columns, { ...order('a', 'b', 'c'), hiddenFields: ['b'] })).toEqual(['a', 'secret', 'c']);
+    expect(stored(columns, { ...order('c', 'a'), hiddenFields: ['b'] })).toEqual(['c', 'a', 'secret']);
+  });
+
+  it('a hidden column shown again, and a field added, stand where the list draws them', () => {
+    const columns = ['a', 'b', 'secret', 'c'];
+    expect(stored(columns, { ...order('c', 'a', 'b'), hiddenFields: [] })).toEqual(['c', 'a', 'b', 'secret']);
+    expect(stored(columns, { ...order('b', 'a', 'c'), addedFields: ['d'] })).toEqual(['b', 'a', 'secret', 'c', 'd']);
+  });
+
+  it('is compared with the view as its own `fieldOrder` draws it', () => {
+    expect(stored(['a', 'b', 'secret', 'c'], order('b', 'c', 'a'), { fieldOrder: ['c', 'secret', 'b', 'a'] }))
+      .toEqual(['b', 'c', 'secret', 'a']);
+    // Untouched, a column the view's order leaves out is drawn last, and stays so.
+    expect(stored(['a', 'b', 'c'], { hiddenFields: [] }, { fieldOrder: ['c', 'a'] })).toEqual(['c', 'a', 'b']);
+  });
+
+  it('keeps its width, label and calculation', () => {
+    const secret = { field: 'secret', label: 'Margin', width: 240, align: 'right', summary: 'sum' };
+    expect(stored([{ field: 'a', width: 90 }, secret, { field: 'b' }], order('b', 'a')))
+      .toEqual([{ field: 'b' }, { field: 'a', width: 90 }, secret]);
+  });
+});
