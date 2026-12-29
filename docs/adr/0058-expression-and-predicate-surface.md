@@ -918,8 +918,8 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > as owned here, and the holder keeps the stand-in.
 > ⚠️ **Amended by the Note (2026-12-29) below
 > ([#46791](https://github.com/objectstack-ai/objectstack/issues/46791)).**
-> "A delegated write keeps the stand-in, whichever side the holder is on" still holds of a holder who acts for someone else, and no longer of a holder
-> someone acts for.
+> "A delegated write keeps the stand-in, whichever side the holder is on" still holds of a holder who
+> acts for someone else, and no longer of a holder someone acts for.
 >
 > By id and by filter alike. Code:
 > `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`
@@ -941,8 +941,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   row an `edit` share or the record's queue gives them, and a row they own, get no stand-in. Any other
 >   row keeps the stand-in that carries the owner term, as the notes above say.
 > - **The holder is the one who acts for someone else.** Unchanged: their own half keeps the stand-in.
-> - **The hand-over stays the person's own act.** The OAuth ceilings carry no `allowTransfer`, so an
->   assistant updates such a row and may not give it to another owner, queue or company.
+> - **What stays the person's own act.** The OAuth ceilings carry neither `allowTransfer` nor
+>   `modifyAllRecords`. So an assistant updates a row above and may not give it to another owner, queue or
+>   company, and a row without an owner that only `modifyAllRecords` opens stays refused to it.
+>   `content/docs/ai/agents.mdx` lists every subtraction.
 >
 > By id and by filter alike. Code:
 > `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#delegatorOwnWriteFloorOptions`,
