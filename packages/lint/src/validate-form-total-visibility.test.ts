@@ -286,6 +286,7 @@ describe('validateFormTotalVisibility · amounts in several currencies', () => {
       expect(hints).toHaveLength(2);
       for (const hint of hints) expect(hint).toContain(`field: '${field}', relationshipField: 'invoice' }, currencyConfig: { currencyMode: 'dynamic' }`);
       expect(hints[1]).toContain(says);
+      for (const hint of hints) expect(hint).toContain('Give the home amount and its rate the same field permissions as the amount. Then delete totalField');
     }
   });
 

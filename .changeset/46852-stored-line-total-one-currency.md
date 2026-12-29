@@ -19,7 +19,9 @@ A create or edit form with lines, and the line table on a record page, can save 
 - **Lines all in one currency that is not the total field's:** the field is emptied too, and the lines name both currencies. Ten bills in yen read as dollars before. This is judged where the amount states its currency (`currencyMode: 'record'` or `'fixed'`) and the total is a `currency` field.
 - **A person who is not sent the lines' currency code:** their save leaves the total as it is.
 
-A total that is stored already is corrected when its document is saved with a change, not before. A list, a report or a condition that reads the total finds it empty for such a document, and a total field that is `required` refuses the save.
+A total that is stored already is corrected when its document is saved with a change, not before. A list, a report or a condition that reads the total finds it empty for such a document, and a total field that is `required` refuses the save. On a new document whose `required` total has a default, the default stays, and the form says that the total could not be updated.
+
+A person who is not sent the total field and may not write it has their save refused for lines in several currencies, as it was refused for the sum.
 
 Two sums are still added as they stand: amounts whose currency is named by another record than the document (`project.currency_code` on the lines of a claim), whose code the form does not have, and any amount while the line object's definition could not be read.
 

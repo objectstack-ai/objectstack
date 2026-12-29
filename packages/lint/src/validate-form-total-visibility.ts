@@ -259,6 +259,7 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
       `${relationshipField ? `, relationshipField: '${relationshipField}'` : ''} }`;
     // The server refuses a roll-up of an amount in each line's own currency.
     const homeSummary = `${summaryOver(home ?? 'HOME_AMOUNT_FIELD')}, currencyConfig: { currencyMode: 'dynamic' }`;
+    const likeAmount = 'Give the home amount and its rate the same field permissions as the amount. ';
     const storeHome = `store each line's home amount (currencyConfig.homeAmount on "${amountPath}")`;
     if (code) {
       verdicts.push({
@@ -271,7 +272,7 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
           (home
             ? `make "${totalPath}" a roll-up of the home amount "${child.name}.${home}"`
             : `${storeHome} and make "${totalPath}" a roll-up of it`) +
-          `: ${homeSummary}. ` +
+          `: ${homeSummary}. ${likeAmount}` +
           `Then delete totalField from this entry. If every line is in the document's currency, let the amount follow it ` +
           `instead: currencyField: '${relationshipField ?? 'MASTER_DETAIL_FIELD'}.CODE_FIELD'`,
         userTextParams,
@@ -314,7 +315,7 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
             (home ? `Roll up its home amount "${child.name}.${home}" instead. ` : `First ${storeHome}, and roll that up. `)
           : '') +
         `Make "${totalPath}" a roll-up, which the server works out whoever saves: ` +
-        `${code ? homeSummary : summaryOver(amountField)}. Then delete totalField from this entry`,
+        `${code ? homeSummary : summaryOver(amountField)}. ${code ? likeAmount : ''}Then delete totalField from this entry`,
       userTextParams,
     });
     return verdicts;

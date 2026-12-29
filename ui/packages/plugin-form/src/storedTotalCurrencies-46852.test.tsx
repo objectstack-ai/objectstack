@@ -298,11 +298,12 @@ it('on the way to another document the form says nothing of the lines it still h
   expect(note()).toBeNull();
 });
 
-it.each([
-  ['a default of 0 on the total', { defaultValue: 0 }, 1],
+it.each<[string, Partial<Case>, number]>([
+  ['a default of 0 on the total', { totalDef: { defaultValue: 0 } }, 1],
+  ['a default of 0, and an answer that holds the id alone', { totalDef: { defaultValue: 0 }, answersIdAlone: true }, 1],
   ['no default', {}, 0],
-])('a new document with lines in two currencies has no total: %s', async (_case, totalDef, corrections) => {
-  const held = server({ amount: LINE, lines: [], totalDef });
+])('a new document with lines in two currencies has no total: %s', async (_case, more, corrections) => {
+  const held = server({ amount: LINE, lines: [], ...more });
   const onSuccess = vi.fn();
   const { container } = render(inUsd(
     <MasterDetailForm

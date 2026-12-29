@@ -67,7 +67,8 @@ export const FORM_TOTAL_SEVERAL_CURRENCIES_EXPLANATION: RuleExplanation = {
     '`homeAmount` takes three field names, all required and all on the line: `field`, a `currency` field in ' +
       '`currencyMode: \'dynamic\'` that receives the converted amount; `rateDate`, the `date` or `datetime` ' +
       'field whose day picks the rate; and `rateField`, a `number` field that receives the rate used. Declare ' +
-      '`field` and `rateField` with `readonly: true`: the server alone writes them.',
+      '`field` and `rateField` with `readonly: true`: the server alone writes them. ' +
+      'Give the home amount and its rate the same field permissions as the amount.',
     'If a document and its lines are always in one currency, keep the code on the document alone and let the ' +
       'amount follow it: `currencyField: \'MASTER_DETAIL_FIELD.CODE_FIELD\'`. A roll-up of the amount is then ' +
       'legal too, in the document\'s currency.',

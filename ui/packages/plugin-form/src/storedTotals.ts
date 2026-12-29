@@ -44,8 +44,8 @@ export interface TotalledLines {
  * batch did not write keeps the amount it was read with. An answer that holds
  * no amount the server computes (a data source that returns the id alone) is
  * read again; of a plain amount, what was sent is what is stored. A created
- * header that answers with a total where none was written holds the field's
- * default, 0 as a rule: no total of these lines, so it is emptied.
+ * header may hold the field's default, 0 as a rule, where no total was written:
+ * no total of these lines, so it is emptied unless the answer shows it empty.
  *
  * The builders put each collection's creates in the order the collections and
  * their rows were handed over, which is how a create finds its collection.
@@ -85,8 +85,9 @@ export async function totalsToCorrect(
     }));
     const { sum } = totalOf(stored);
     // A created header takes the field's own default where the save wrote none.
-    const header = creating ? (answers[parentIndex] as Record<string, unknown> | null | undefined) : undefined;
-    if (sum !== written[totalField] || (sum === null && header?.[totalField] != null)) correct[totalField] = sum;
+    const header = answers[parentIndex] as Record<string, unknown> | null | undefined;
+    const mayHoldDefault = creating && sum === null && header?.[totalField] !== null;
+    if (sum !== written[totalField] || mayHoldDefault) correct[totalField] = sum;
   }
   return correct;
 }
