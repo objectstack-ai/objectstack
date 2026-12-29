@@ -22,7 +22,7 @@
 import * as React from 'react';
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { registerMetadataResource, anchorByField } from './registry.js';
-import { objectCell } from './objectCell.js';
+import { objectCell, sharedWithCell } from './objectCell.js';
 
 /**
  * objectstack#39710 — the report list's 数据来源 cell names the dataset by its
@@ -675,12 +675,7 @@ export function registerBuiltinAnchors(): void {
       // objectstack#40579 — the protected object by its label, as the action
       // and dataset lists name theirs.
       object: { render: objectCell },
-      sharedWith: {
-        render: (value) => {
-          const v = value as { type?: unknown; value?: unknown } | null | undefined;
-          return v && typeof v === 'object' ? `${String(v.type ?? '')}: ${String(v.value ?? '')}` : '—';
-        },
-      },
+      sharedWith: { render: sharedWithCell },
     },
     listExtraColumns: [
       {
