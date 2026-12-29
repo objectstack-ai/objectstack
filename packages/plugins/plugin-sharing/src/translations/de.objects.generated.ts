@@ -155,6 +155,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Empfänger",
         help: "Der konkrete Benutzer, das Team, der Geschäftsbereich, die Position oder die Warteschlange, die Zugriff erhält — oder beim Empfängertyp „Feld“ der Name des Datensatzfelds, das den oder die Benutzer zum Teilen enthält."
       },
+      within_record_company: {
+        label: "Nur innerhalb des Unternehmens des Datensatzes",
+        help: "Nur für den Empfängertyp „Position“. Teilt jeden Datensatz nur mit den Inhabern der Position, deren Einsatz das Unternehmen des Datensatzes abdeckt: ein Einsatz in diesem Unternehmen oder darüber. Datensätze ohne Unternehmen gehen an die Inhaber an der Spitze der Gruppe. Ändert nichts, solange es weniger als zwei Unternehmen gibt."
+      },
       recipient_expand_as: {
         label: "Reichweite des Geschäftsbereichs",
         help: "Für eine Regel, die jeden Datensatz mit dem Geschäftsbereich teilt, der in einem seiner Felder steht: ob die untergeordneten Bereiche einbezogen sind."

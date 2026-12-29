@@ -2,7 +2,12 @@
 
 /**
  * #16394 — the character column's width is DIALECT-INVARIANT, measured rather
- * than assumed.
+ * than assumed, with ONE named exception.
+ *
+ * The exception: on MySQL, and only there, an unbounded text column whose field
+ * declares more characters than MySQL's `TEXT` holds is `LONGTEXT`. SQLite's
+ * and PostgreSQL's `text` have no such limit. The driver decides it in
+ * `declaresMysqlLongText`, and {@link expectedOn} asks that same predicate.
  *
  * ## The premise that nothing was holding
  *
@@ -43,7 +48,8 @@
  * would re-create #16091's own first mistake one layer up — a mirror that goes
  * stale the day the driver moves. What is asserted is EQUALITY between what the
  * SAME object produces on SQLite and on each length-enforcing dialect, both read
- * back from the server's own catalog through `columnInfo()`. A driver change
+ * back from the server's own catalog through `columnInfo()`, once
+ * {@link expectedOn} has applied that exception. A driver change
  * that moves every dialect together stays green here and is caught by #16091;
  * a change that moves ONE dialect is exactly what this file exists to see.
  *
@@ -59,7 +65,7 @@
  *     caught as surely as one that returns `null`.
  *   - TEXT FAMILY, unkeyed → unbounded TEXT, `maxLength` or not.
  *   - STRING FAMILY → `declaredVarcharLength`: the declaration verbatim, knex's
- *     255 for no usable one, TEXT past `MAX_VARCHAR_CHARS`.
+ *     255 for no usable one, TEXT past `MAX_VARCHAR_CHARS` (LONGTEXT on MySQL).
  *   - CATCH-ALL → a bare `table.string(name)`, which never reads `maxLength`.
  *
  * Opt-in for the live halves — they need real servers:
@@ -71,6 +77,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { SqlDriver } from './sql-driver.js';
+import { declaresMysqlLongText } from './mysql-long-text.js';
 import { MYSQL_CELL, PG_CELL, dialectCell, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os16394_widths';
@@ -151,6 +158,23 @@ async function shapesOn(driver: SqlDriver): Promise<Record<string, string>> {
   return probeShapes(driver, T);
 }
 
+/**
+ * What `dialect` must create, given what SQLite created: the same columns, but
+ * a `text` one is `longtext` on MySQL when its field declares more than MySQL's
+ * `TEXT` holds. It is decided per column from the declaration, never from what
+ * the server answered, so a `longtext` anywhere else is still a difference.
+ */
+function expectedOn(dialect: string, baseline: Record<string, string>): Record<string, string> {
+  if (dialect !== 'mysql') return baseline;
+  const fields: Record<string, unknown> = widthObject().fields;
+  return Object.fromEntries(
+    Object.entries(baseline).map(([column, shape]) => [
+      column,
+      shape === 'text' && declaresMysqlLongText(fields[column]) ? 'longtext' : shape,
+    ]),
+  );
+}
+
 // ── The baseline, on the dialect every runner has ──────────────────────────
 
 describe('character column widths — the SQLite baseline the CLI pin reads (#16394)', () => {
@@ -211,12 +235,17 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
       // The 60_000 budget is the live-cell convention this package already
       // carries (`LIVE_CELL_TIMEOUT_MS`); `declareDialectCell` applies it to
       // this describe, and these bodies do not override it.
-      it('creates the SAME character column this dialect that SQLite creates', async () => {
+      it('creates the SAME character column that SQLite creates, but for LONGTEXT on MySQL', async () => {
         sqlite = new SqlDriver(dialectCell('sqlite').config());
         live = new SqlDriver(c.config());
 
         const baseline = await shapesOn(sqlite);
         const actual = await shapesOn(live);
+        const expected = expectedOn(c.id, baseline);
+
+        // The exception is exactly one column on MySQL and none elsewhere.
+        expect(PROBE_COLUMNS.filter((column) => expected[column] !== baseline[column]))
+          .toEqual(c.id === 'mysql' ? ['huge_url'] : []);
 
         // ⭐ THE ASSERTION. Not a transcribed width table — the SAME object,
         // through the SAME chain, on two servers. A dialect gate anywhere on
@@ -227,8 +256,9 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
           actual,
           `the column ${c.label} creates differs from the column SQLite creates for the same ` +
             'object. The CLI migration-width pin (#16091) reads its oracle off SQLite and ' +
-            'asserts a PostgreSQL claim, which is only sound while these agree.',
-        ).toEqual(baseline);
+            'asserts a PostgreSQL claim, which is only sound while these agree. The one ' +
+            'difference allowed is LONGTEXT on MySQL, see `expectedOn`.',
+        ).toEqual(expected);
 
         // Non-vacuity, both halves: the comparison really had columns in it,
         // and the live server really answered rather than reporting nothing.

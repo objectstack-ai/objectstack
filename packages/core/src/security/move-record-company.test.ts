@@ -13,6 +13,7 @@ import {
   type MoveCompanyEngine,
 } from './move-record-company.js';
 import { USER_WORK_TRANSFER_ROW_CAP } from './user-assigned-work.js';
+import { EVERY_COMPANY_NAMEABLE } from '../nameable-companies.js';
 import { recordNotFoundError } from '../utils/record-not-found.js';
 
 type Row = Record<string, any>;
@@ -58,6 +59,8 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
   /** Thrown by the system's own read. */
   failSystemRead?: (object: string) => unknown;
   disabled?: string[];
+  /** The companies the caller may name on an object, and take a record out of; every one where absent. */
+  nameable?: (object: string) => string[] | undefined;
 } = {}) {
   const updates: Array<{ object: string; data: Row; options: Row }> = [];
   const systemReads: Array<{ object: string; where: Row; fields: string[] }> = [];
@@ -90,7 +93,13 @@ function fakeEngine(tables: Record<string, Row[]>, opts: {
     registry: { isObjectPackageDisabled: (name: string) => (opts.disabled ?? []).includes(name) },
     async owningCompanyTargets(object, options) {
       targetsAsked.push({ object, ...options });
-      return COMPANIES;
+      const ids = opts.nameable?.(object);
+      return ids ? COMPANIES.filter(({ id }) => ids.includes(id)) : COMPANIES;
+    },
+    async nameableOwningCompanies(object) {
+      const ids = opts.nameable?.(object);
+      if (!ids) return EVERY_COMPANY_NAMEABLE;
+      return { every: false, names: (id) => ids.includes(id), mayLeave: async (mark) => mark === null || ids.includes(mark) };
     },
     async count(object, q) { return read(object, q).length; },
     async find(object, q) {
@@ -296,6 +305,49 @@ describe('[#44086] previewMoveToCompany', () => {
     const { engine } = fakeEngine(scene(), { refuseRead: (o) => (o === 'contract' ? denied() : undefined) });
     expect((await previewMoveToCompany(engine, 'account', ['a1'], CALLER)).details.map((d) => d.object)).toEqual(['contact']);
     expect((await previewMoveToCompany(engine, 'account', ['a3'], CALLER)).details).toEqual([]);
+  });
+});
+
+describe('[#46272] a company the caller does not reach', () => {
+  const ALL = ['a1', 'a2', 'a3', 'a4'];
+  const MESSAGE = expect.stringMatching(/^You can move a record only between companies you belong to/);
+  const masters = { ...contract, name: 'contract', sharingModel: 'controlled_by_parent' };
+
+  it('the preview names the records that stay in it and counts their details, and asks once per company', async () => {
+    const { engine } = fakeEngine(scene(), { nameable: () => [SOUTH] });
+    const preview = await previewMoveToCompany(engine, 'account', ALL, CALLER, { companyId: SOUTH });
+    expect(preview.unreached).toEqual({ ids: ['a1', 'a2'], message: MESSAGE });
+    expect(preview.unreached!.message).not.toMatch(/East|bu_east/);
+    // The records are counted where they are, as before: only what stays is added.
+    expect(preview.records).toEqual([{ companyId: EAST, count: 2 }, { companyId: SOUTH, count: 1 }, { companyId: null, count: 1 }]);
+    expect(preview.details.map((d) => [d.object, d.unreached])).toEqual([['contract', { count: 2, message: MESSAGE }], ['contact', { count: 1, message: MESSAGE }]]);
+    for (const reaches of [[EAST, SOUTH], undefined]) {
+      const all = await previewMoveToCompany(fakeEngine(scene(), { nameable: () => reaches }).engine, 'account', ALL, CALLER, { companyId: SOUTH });
+      expect('unreached' in all || all.details.some((d) => 'unreached' in d)).toBe(false);
+    }
+  });
+
+  it('a detail with scopes of its own is asked about on its own; one that follows the record is not', async () => {
+    const nameable = (object: string) => (object === 'account' ? [EAST, SOUTH] : [SOUTH]);
+    const of = async (target: string | undefined, ids: string[]) =>
+      (await previewMoveToCompany(fakeEngine(scene(), { nameable }).engine, 'account', ids, CALLER, target ? { companyId: target } : {}))
+        .details.find((d) => d.object === 'contract')!.unreached?.count;
+    expect([await of(undefined, ['a1']), await of(SOUTH, ['a1'])]).toEqual([1, 1]);
+    // Into a company they may not put it in.
+    expect([await of(undefined, ['a4']), await of(EAST, ['a4']), await of(SOUTH, ['a4'])]).toEqual([undefined, 1, undefined]);
+    SCHEMAS.contract = masters;
+    try {
+      expect(await of(SOUTH, ['a1'])).toBeUndefined();
+    } finally {
+      SCHEMAS.contract = contract;
+    }
+  });
+
+  it('a target that is none says why only where the choice is limited', async () => {
+    const said = async (nameable?: () => string[]) =>
+      (await refusalOf(moveRecordsToCompany(fakeEngine(scene(), { nameable }).engine, 'account', ['a1'], 'nope', CALLER))).message;
+    expect(await said()).toBe('companyId "nope" is no company of the organization that you can choose');
+    expect(await said(() => [EAST])).toMatch(/you can choose a company you belong to/);
   });
 });
 

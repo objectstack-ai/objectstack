@@ -250,3 +250,33 @@ describe('ObjectQLPlugin.restoreMetadataFromDb — the pre-existing skip paths a
     expect(linesAt(ctx, 'debug').join('\n')).toMatch(/Protocol service unavailable/);
   });
 });
+
+describe('ObjectQLPlugin — stored rows that name a field the platform no longer adds', () => {
+  const restored = { loaded: 3, errors: 0, invalid: 0, storeUnavailable: false };
+
+  /** Hydrate over `result`, then run what the plugin asks once the boot is complete. */
+  async function boot(result: AnyRecord) {
+    const ctx = makeCtx(protocolReturning(result));
+    const plugin = makePlugin() as any;
+    await plugin.restoreMetadataFromDb(ctx);
+    expect(linesAt(ctx, 'warn')).toEqual([]);
+    plugin.logRetiredFieldNotice(ctx);
+    plugin.logRetiredFieldNotice(ctx);
+    return linesAt(ctx, 'warn');
+  }
+
+  it('says the line once a boot', async () => {
+    expect(await boot({ ...restored, retiredFieldNotice: () => 'two places' })).toEqual(['two places']);
+  });
+
+  it('says nothing when there is nothing to say', async () => {
+    expect(await boot(restored)).toEqual([]);
+    expect(await boot({ ...restored, retiredFieldNotice: () => undefined })).toEqual([]);
+  });
+
+  it('never stops the boot', async () => {
+    const lines = await boot({ ...restored, retiredFieldNotice: () => { throw new Error('unreadable'); } });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('were not checked');
+  });
+});

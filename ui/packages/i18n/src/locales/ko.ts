@@ -2746,6 +2746,13 @@ const ko = {
       envLockBadgeTitle: "플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다.",
       inUseLockBadge: "사용 중이라 잠김",
       inUseLockNote: "이 값을 무엇이 사용 중이고 언제 다시 변경할 수 있는지는 이 페이지 맨 위의 안내에서 확인하세요.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}}은(는) 사용 중인 언어를 바탕으로 한 제안이며 아직 저장되지 않았습니다. 기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyUnsetNote: '기본 통화는 저장한 뒤 환율이나 환산 금액이 있는 레코드가 입력되면 변경할 수 없습니다. 이미 입력되어 있다면 저장하는 즉시 변경할 수 없습니다.',
+      currencyChangeableNote: '기본 통화는 환율이나 환산 금액이 있는 레코드가 입력되기 전까지 변경할 수 있습니다. 입력된 뒤에는 변경할 수 없습니다.',
+      currencySuggestedConfirm: '{{currency}} 확인',
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
       clearSavedConfirm: "여기에 저장된 값을 지웁니다. 환경 변수를 제거해도 이 값으로 돌아가지 않습니다. 환경 변수 값은 계속 적용됩니다.",
@@ -2787,7 +2794,7 @@ const ko = {
     },
     firstRunChecklist: {
       title: "시스템 준비하기",
-      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
+      description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2810,7 +2817,7 @@ const ko = {
         nameRequired: "조직 이름을 입력하세요.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '현재 시스템 기본 이름 "{{name}}"이(가) 사용되고 있습니다. 조직 고유의 이름을 입력하세요.',
-        prefilled: "아직 설정하지 않은 항목은 브라우저 설정을 바탕으로 제안했습니다. 저장을 누르기 전에는 아무것도 저장되지 않습니다.",
+        prefilled: "아직 설정하지 않은 항목은 언어와 브라우저 설정을 바탕으로 제안했습니다. 저장을 누르기 전에는 아무것도 저장되지 않습니다.",
         save: "저장",
         saved: "조직 기본 정보를 저장했습니다",
       },
@@ -4312,6 +4319,8 @@ const ko = {
       allApps: '모든 앱',
       empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '홈 사용자 지정',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '먼저 무엇을 하시겠어요?',
@@ -4545,6 +4554,7 @@ const ko = {
       productHome: "{{product}} 홈",
       addApp: '앱 추가',
       areasOf: '{{app}}의 영역',
+      lastPage: '마지막 위치: “{{page}}”',
     },
     activityFeed: {
       title: "최근 활동",
@@ -4904,6 +4914,14 @@ const ko = {
         targetLine: "목표선",
         targetLabel: "목표",
         secondLayerTableOnly: "이 차트는 첫 번째 그룹화만 그립니다. 두 번째는 계산 값에 있습니다.",
+      },
+      readerFilters: {
+        label: "열람자 필터",
+        add: "필터 추가",
+        remove: "이 필터 제거",
+        hint: "보고서를 보는 사람이 필터링할 수 있는 항목입니다. 레코드를 가리키는 그룹화 항목만 표시됩니다. 레코드에 트리 필드가 있으면 선택한 항목 아래의 모든 항목이 포함됩니다. 선택한 내용은 저장되지 않습니다.",
+        none: "이 데이터 소스에는 레코드를 가리키는 그룹화 항목이 없어 필터링할 항목이 없습니다.",
+        cleared: "열람자 필터는 이전 데이터 소스의 것이어서 제거되었습니다.",
       },
       missing: {
         source: "데이터 소스를 선택하세요",

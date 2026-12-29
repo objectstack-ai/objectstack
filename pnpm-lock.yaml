@@ -1653,6 +1653,9 @@ importers:
         specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
+      '@objectstack/formula':
+        specifier: workspace:*
+        version: link:../formula
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -1810,6 +1813,9 @@ importers:
 
   packages/platform-objects:
     dependencies:
+      '@objectstack/core':
+        specifier: workspace:*
+        version: link:../core
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../metadata-core
@@ -1820,9 +1826,6 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
-      '@objectstack/core':
-        specifier: workspace:*
-        version: link:../core
       '@objectstack/formula':
         specifier: workspace:*
         version: link:../formula

@@ -53,10 +53,10 @@ import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProv
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 // The one constructor of app-authored code's system context, which carries the
 // app-automation elevation mark — see `buildActionExecutionContext`.
-import { appAuthoredSystemContext } from '@objectstack/core';
+import { appAuthoredSystemContext, askedByAWrite } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
-import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
+import { apiKeyManagementCredentialRefusal, carryAdmittedSession } from '@objectstack/core';
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import {
     PackageScopedNameRefusedError,
@@ -3107,7 +3107,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     );
     // Pass a proper AutomationContext (the engine never read the former
     // `triggerData` envelope).
-    const result: any = await automation.execute(action.target, {
+    const result: any = await automation.execute(action.target, carryAdmittedSession(ec, {
         record,
         // [#15168] The caller-scope load's verdict, a SIBLING of `record` —
         // never a key on it, and spread so it is ABSENT rather than `false`
@@ -3158,7 +3158,9 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // [#19846] Which of those keys the CALLER supplied, stated here where it
         // is known rather than inferred downstream from the merged bag.
         callerParamKeys: flowActionCallerParamKeys(action, objectName, params),
-    });
+        // The session that admitted the caller is carried beside these, for the
+        // hooks of the run's own writes (`admitted-session.ts`, `@objectstack/core`).
+    }));
     // [#9446] Rows 2-4, read off the PRODUCER's classification through the one
     // shared table. What stood here mapped every `success: false` to
     // `400 FLOW_FAILED` under a comment claiming "the flow RAN and rejected" —
@@ -4599,6 +4601,13 @@ export interface ActionSubjectRecordLoad {
  * in the caught error separates them, so this flag deliberately does not
  * pretend to, and carries no code/status: for an authorization decision the two
  * are ONE answer — this caller has not demonstrated read access to that row.
+ *
+ * ## A read granted for reading alone loads nothing
+ *
+ * [ruling 6429330267] The load decides what then runs on the row, so it is
+ * asked on that write's behalf (`askedByAWrite`, `@objectstack/core`). Every
+ * door that loads a row to run something on it loads it here: an action's
+ * subject, selection and reference params, a flow start, a resume.
  */
 export async function loadActionSubjectRecord(
     objectName: string,
@@ -4609,7 +4618,7 @@ export async function loadActionSubjectRecord(
     let recordLoadDenied = false;
     if (recordId && !isObjectLessActionKey(objectName)) {
         try {
-            const got: any = await getRecord();
+            const got: any = await askedByAWrite(getRecord);
             if (got?.record) record = got.record;
             // A resolved call that carried no row is the same fact as a thrown
             // one — the protocol's own 404 arrives as a throw, but a data

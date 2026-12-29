@@ -11,6 +11,7 @@
  */
 
 import {
+    carryAdmittedSession,
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
     matchInboundHookRoute, PackageScopedNameRefusedError,
 } from '@objectstack/core';
@@ -291,7 +292,9 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // `userId` stays the impersonated user. Absent on the user's own request.
     // `AutomationContext.impersonatedBy` names its readers.
     if (typeof ec?.impersonatedBy === 'string' && ec.impersonatedBy.trim()) automationContext.impersonatedBy = ec.impersonatedBy.trim();
-    return automationContext;
+    // The session that admitted the caller, for the hooks of the run's own
+    // writes (`admitted-session.ts`, `@objectstack/core`).
+    return carryAdmittedSession(ec, automationContext);
 }
 
 /**
@@ -892,7 +895,8 @@ export function connectorCredentialWalledMessage(posture: TenancyPosture): strin
     return (
         `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
         + 'where several organizations share it, so this door does not store or list them here. A declarative '
-        + "connector's credentialRef still resolves from a server environment variable of the same name."
+        + "connector's credentialRef still resolves from a server environment variable of the same name, unless the reference "
+        + 'is a setting of the platform or no name a variable can have.'
     );
 }
 

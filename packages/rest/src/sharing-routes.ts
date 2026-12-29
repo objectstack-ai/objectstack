@@ -785,6 +785,8 @@ export function registerSharingRuleEndpoints(this: SharingRuleRouteHost, basePat
                     recipientId: body.recipientId ?? body.recipient_id,
                     // [ADR-0172 D1] Absent, the definition names users: a stored width goes with it.
                     expandAs: body.expandAs ?? body.recipient_expand_as,
+                    // Not `??`: a `null` is a value that was sent, and the service refuses it.
+                    withinRecordCompany: body.withinRecordCompany !== undefined ? body.withinRecordCompany : body.within_record_company,
                     accessLevel: body.accessLevel ?? body.access_level,
                     active: body.active,
                 };

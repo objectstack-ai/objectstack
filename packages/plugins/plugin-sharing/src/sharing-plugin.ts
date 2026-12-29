@@ -27,6 +27,7 @@ import {
   rlsOperationForVerb,
   credentialUseClientFor,
   runAfterBoot,
+  runBesideBoot,
   storedHookRow,
   isServiceNotRegisteredError,
   admittingSessionAsk,
@@ -1530,7 +1531,8 @@ export class SharingServicePlugin implements Plugin {
 
       // A unit membership and a position assignment count within their dates,
       // and a date passes with no write for the hooks above to answer.
-      await this.startPassedDateRecompute(engine, ctx);
+      // [#46671] Its job row is read by nothing at this phase, so the boot goes on beside it.
+      void runBesideBoot(ctx, 'kernel:ready', 'sharing: passed-date job', () => this.startPassedDateRecompute(engine, ctx));
 
       // ── Share-Link service (capability tokens) ────────────────
       //
@@ -1809,21 +1811,29 @@ export class SharingServicePlugin implements Plugin {
       // set is reported, never bound. Before the rule passes below, so the
       // rule-row writes it makes are reconciled by them, not one by one. Never
       // fails the boot. See `stored-declaration-package-backfill.ts`.
-      try {
-        await backfillStoredDeclarationPackagesAtBoot(this.engine as any, (this.engine as any)?.registry, ctx.logger as any);
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: declared-item package backfill (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      const namePackages = async (): Promise<void> => {
+        try {
+          await backfillStoredDeclarationPackagesAtBoot(this.engine as any, (this.engine as any)?.registry, ctx.logger as any);
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: declared-item package backfill (kernel:bootstrapped) failed', { error: err?.message });
+        }
+      };
 
       // [#3865] Normalise retired `access_level: 'full'` rows FIRST, so the
       // rule reconcile below materialises grants from already-canonical rules
       // (and any `full` share rows it re-grants land as `edit` in one pass
       // instead of being rewritten on the next boot).
-      try {
-        if (this.engine) await backfillRetiredAccessLevels(this.engine, ctx.logger as any);
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      const normaliseLevels = async (): Promise<void> => {
+        try {
+          if (this.engine) await backfillRetiredAccessLevels(this.engine, ctx.logger as any);
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
+        }
+      };
+
+      // [#46671] Side by side: one writes the package columns and the other the
+      // access level, and neither selects its rows by what the other writes.
+      await Promise.all([namePackages(), normaliseLevels()]);
 
       // A person's grant stored as more than one row becomes one. After the
       // level normalisation above, so its levels compare. See

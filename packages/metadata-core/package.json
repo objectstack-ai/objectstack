@@ -49,6 +49,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@objectstack/formula": "workspace:*",
     "@types/node": "^26.6.5",
     "fast-check": "^4.10.2",
     "tsup": "^8.5.1",

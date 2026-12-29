@@ -89,8 +89,11 @@
  *
  * A record is remembered once read; this process's own writes and drops keep
  * that memory. "Nothing recorded" is remembered for {@link NONE_REMEMBERED_MS}
- * only, so a record another process wrote is read here that soon. A record
- * another process dropped is seen at this one's next boot (a known limit).
+ * only, so a record another process wrote is read here that soon. Outside a
+ * unit of work that read goes together with the cascade's own, so no settings
+ * read waits a round trip more for it (#46566); inside one the cascade is read
+ * after the record and the lock. A record another process dropped is seen at
+ * this one's next boot (a known limit).
  */
 
 import { storedHookRow } from '@objectstack/core';
@@ -192,7 +195,7 @@ export interface HomeCurrencyRecordHost {
   get(namespace: string, key: string, ctx?: SettingsContext): Promise<{ value: unknown }>;
   getCascade(namespace: string, key: string, ctx?: SettingsContext): Promise<{ value: unknown; source?: string }>;
   recordOnce(namespace: string, key: string, value: unknown): Promise<unknown>;
-  registerRecordedValue(namespace: string, key: string, provider: (ctx: SettingsContext, organization: () => Promise<string | null | undefined>) => Promise<ResolvedSettingValue | undefined>): void;
+  registerRecordedValue(namespace: string, key: string, provider: (ctx: SettingsContext, organization: () => Promise<string | null | undefined>, alongside?: () => void) => Promise<ResolvedSettingValue | undefined>): void;
 }
 
 export interface HomeCurrencyRecordLogger {
@@ -292,7 +295,7 @@ export class HomeCurrencyRecord {
     private readonly engineOf: () => HomeCurrencyRecordEngine | undefined,
     private readonly opts: { write: boolean; logger?: HomeCurrencyRecordLogger },
   ) {
-    host.registerRecordedValue('localization', 'currency', (ctx, organization) => this.answer(ctx, organization));
+    host.registerRecordedValue('localization', 'currency', (ctx, organization, alongside) => this.answer(ctx, organization, alongside));
   }
 
   /**
@@ -300,14 +303,29 @@ export class HomeCurrencyRecord {
    * locked, saying why. A caller that names no organization is answered the
    * deployment's own record first (rows of no organization were converted into
    * it), else the record of the organization the cascade names for it.
+   *
+   * `alongside` is called when a record is asked of the database outside a unit
+   * of work: the caller sends the cascade's reads with it. The organization's
+   * record is then asked at the same time as the deployment's, whose answer
+   * still comes first.
    */
-  private async answer(ctx: SettingsContext, organization: () => Promise<string | null | undefined>): Promise<ResolvedSettingValue | undefined> {
+  private async answer(ctx: SettingsContext, organization: () => Promise<string | null | undefined>, alongside?: () => void): Promise<ResolvedSettingValue | undefined> {
     let organizationId = ctx.tenantId || null;
-    let code = await this.recorded(organizationId);
-    if (code === undefined && organizationId === null) {
-      organizationId = (await organization()) ?? null;
-      if (organizationId !== null) code = await this.recorded(organizationId);
-    }
+    let sent = false;
+    const sending = () => {
+      sent = true;
+      alongside?.();
+    };
+    const own = this.recorded(organizationId, sending);
+    const ofNamed = async () => {
+      const id = (await organization()) ?? null;
+      return { id, code: id === null ? undefined : await this.recorded(id, sending) };
+    };
+    const early = organizationId === null && sent ? ofNamed() : undefined;
+    // Left unread where the deployment's record answers, or its read fails.
+    early?.catch(() => {});
+    let code = await own;
+    if (code === undefined && organizationId === null) ({ id: organizationId, code } = await (early ?? ofNamed()));
     if (code === undefined) {
       // Nothing is recorded. Inside the unit of a first row, hold the record's
       // key: the cascade then answers the code that row is recorded with.
@@ -322,15 +340,21 @@ export class HomeCurrencyRecord {
     return { value: code, source: scope, locked: true, lockedReason, cascadeChain: [{ scope, value: code, locked: true, lockedReason, effective: true }] };
   }
 
-  /** The code recorded for one key, `undefined` for none (or no engine to read it with). */
-  async recorded(organizationId: string | null): Promise<string | undefined> {
+  /**
+   * The code recorded for one key, `undefined` for none (or no engine to read it
+   * with). `sending` is called, before anything is awaited, when the database is
+   * asked outside a unit of work.
+   */
+  async recorded(organizationId: string | null, sending?: () => void): Promise<string | undefined> {
     const key = homeCurrencyRecordKey(organizationId);
     const known = this.known.get(key);
     if (known !== undefined) return known;
     if ((this.noneUntil.get(key) ?? 0) > Date.now() && !this.firstUseOpen(key)) return undefined;
     const engine = this.engineOf();
     if (!engine) return undefined;
-    const row = await this.readRow(engine, organizationId);
+    const reading = this.readRow(engine, organizationId);
+    if (sending && !this.unitOpen(engine)) sending();
+    const row = await reading;
     if (row === null) return undefined;
     // A row read inside an open unit may be that unit's own and roll back with
     // it: it is remembered at the commit (`recordInUnit`), never here.
@@ -726,6 +750,12 @@ export class HomeCurrencyRecord {
           engine.find(SystemObjectName.ORGANIZATION, { fields: ['id'], context: SYSTEM_CONTEXT }));
         for (const row of rows) if (isRecord(row) && !isUnset(row.id)) ids.push(String(row.id));
       }
+      // One read for every key's lock row, whatever the number of organizations.
+      const made = await absentReadsAs([PLATFORM_SETTING_OBJECT], null, () => engine.find(PLATFORM_SETTING_OBJECT, {
+        where: { namespace: HOME_CURRENCY_HOLD_NAMESPACE }, fields: ['key'], context: SYSTEM_CONTEXT,
+      }));
+      if (made === null) return;
+      for (const row of made) if (isRecord(row) && typeof row.key === 'string') this.slots.add(row.key);
       for (const id of ids) if (!this.known.has(homeCurrencyRecordKey(id))) await this.ensureSlot(engine, id);
     } catch (err: any) {
       this.opts.logger?.warn(`SettingsServicePlugin: could not prepare the home-currency rows (${err?.message ?? err}); a first writer makes its own.`);

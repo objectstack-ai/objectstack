@@ -313,6 +313,11 @@ export function reassignRefusedUserIdOf(
  * (`a@b.c`) and a `type:value` slot are left out: the door takes the id of the
  * person behind either.
  *
+ * [#46497] `excluded` are the people the step's `excludeUsersInFields` keeps
+ * from approving, whom the door refuses as well: handed in only for a caller
+ * who may reassign, since the ids are values of a field the others may not be
+ * allowed to read.
+ *
  * Empty on a request that is no longer pending: the door refuses every
  * reassign there, and no one by name.
  */
@@ -320,8 +325,9 @@ export function reassignRefusedUserIdsOf(
   status: unknown,
   pending: readonly string[],
   refusedUserId: string | null,
+  excluded: readonly string[] = [],
 ): string[] {
   if (status !== 'pending') return [];
   const waiting = pending.filter((entry) => !entry.includes(':') && !entry.includes('@'));
-  return [...new Set(refusedUserId === null ? waiting : [refusedUserId, ...waiting])];
+  return [...new Set([...(refusedUserId === null ? [] : [refusedUserId]), ...excluded, ...waiting])];
 }

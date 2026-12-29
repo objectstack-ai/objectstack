@@ -31,6 +31,7 @@ import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
+import { useAppOpenings } from '../../layout/useAppOpenings.js';
 import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
@@ -127,6 +128,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const addAppsKind = useWorkbenchAddAppsKind();
+  const openingOf = useAppOpenings();
   const [row, setRow] = useState<HTMLElement | null>(null);
   const capacity = useDockCapacity(row, true);
 
@@ -146,11 +148,14 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
   const emptyText = t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' });
   const appTile = (app: any, tileClasses: string) => {
     const label = appLabel(app);
+    // objectstack#46560 — a desktop opens the page last open in the app; a phone, the app's home.
+    const opening = grid ? null : openingOf(app);
     return (
       <Link
         // ADR-0048: the app's one address — its package id, or its
         // name when it is not its package's first app.
-        to={`/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`}
+        to={opening?.to ?? `/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`}
+        state={opening?.state}
         title={label}
         data-testid={`workbench-dock-app-${appIdentityKey(routeApps as any[], app)}`}
         className={tileClasses}

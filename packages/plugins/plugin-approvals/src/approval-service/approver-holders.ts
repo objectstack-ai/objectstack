@@ -2,7 +2,8 @@
 
 // Who holds a group an approver names: a team's members, a business unit's
 // subtree members, a queue's members through the ownership-queue service, a
-// position's holders and a membership tier's, a person's manager, the
+// position's holders (in the record's company, in an organization with several:
+// `approver-company-levels.ts`) and a membership tier's, a person's manager, the
 // organization's administrators (every one of them screened to the current
 // members of the organization asked about, `current-members.ts`), whether a
 // reassign target resolves to anyone, and the one keyset walk every holder
@@ -14,12 +15,17 @@
 // service's declaration stays the only one.
 
 import {
-  hasPlatformAdminStanding, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants, UNIT_MEMBERSHIP_DATE_COLUMNS,
+  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants,
+  UNIT_MEMBERSHIP_DATE_COLUMNS,
 } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import { addressedPosition, readsAsPlatformAdminAddress } from '../approver-address.js';
+import {
+  ApproverCompanyLevels, companyOf, groupedBy, recordCompanies, type ApprovalSubject, type HeldPlace, type ReadRows,
+} from './approver-company-levels.js';
+import { organizationsElsewhere, slotsLeftElsewhere } from './cross-organization-slots.js';
 import type { ApprovalEngine, ApprovalServiceOptions, ApproverQueueSource } from './options.js';
 import {
   type ApproverDirectoryUnreadableError,
@@ -499,13 +505,31 @@ export class ApproverHolders {
    * imported by the sibling `approver-resolver.ts` and IS applied to `sys_approval_delegation` in
    * `ApproverResolver.lookupActiveDelegation`. ⛔ So do not "fix" this by adding the window
    * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
+   *
+   * [ADR-0117 D6, the note of 2026-12-27] `subject` is the record the approval
+   * is about. In an organization with two or more counted companies the holders
+   * are then those at the nearest level of that record's company
+   * (`approver-company-levels.ts`), and nobody when none stands at a level. The
+   * dates are read there to rank the levels: a level of lapsed holders alone does
+   * not close the ones above it, and no holder is dropped for a date. With
+   * fewer, the answer is every holder, for one read of the companies, which the
+   * other positions of the same slate share. Every
+   * caller that asks about one record names it. A slate looked up in ANOTHER
+   * organization's directory (ADR-0105 D9) names none: the record's company is no
+   * unit of that directory.
    */
   async expandPositionUsers(
     positionName: string,
     organizationId?: string | null,
     memberOf: string | null | undefined = organizationId,
+    subject?: ApprovalSubject,
   ): Promise<string[]> {
     if (!positionName) return [];
+    const levels = subject ? await (subject.levels ??= this.companyLevels(organizationId)) : undefined;
+    if (levels && subject) {
+      subject.byCompany = true;
+      return this.nearestPositionUsers(levels, positionName, String(organizationId), memberOf, await this.companyOfRecord(subject));
+    }
     const filter: Record<string, unknown> = { position: positionName };
     if (organizationId) filter.organization_id = organizationId;
     // [#29503] Every assignment, read to completion — or a refusal, never the
@@ -525,6 +549,106 @@ export class ApproverHolders {
     // `org_membership_level` — the column is one, the two concepts are not.
     for (const uid of await this.expandMembershipTierUsers(positionName, organizationId)) users.add(uid);
     return Array.from(users);
+  }
+
+  /** The reads of `approver-company-levels.ts`: to completion, or a refusal. */
+  private readonly readRows: ReadRows = (object, where, fields, scope, pageSize) =>
+    this.readRowsToCompletion(object, where, fields, scope, pageSize);
+
+  /** The company levels of `organizationId`; `undefined` while fewer than two companies count there. */
+  async companyLevels(organizationId: string | null | undefined): Promise<ApproverCompanyLevels | undefined> {
+    return organizationId ? ApproverCompanyLevels.of(this.readRows, String(organizationId)) : undefined;
+  }
+
+  /** The company the record is marked with now; where the record is not stored, the one the caller's copy carries. */
+  private async companyOfRecord({ object, recordId, record }: ApprovalSubject): Promise<string | null> {
+    const stored = (await this.recordCompanies(object, [recordId])).get(recordId);
+    return stored === undefined ? companyOf(record) : stored;
+  }
+
+  private recordCompanies(object: string, recordIds: readonly string[]): Promise<ReadonlyMap<string, string | null | undefined>> {
+    return recordCompanies(this.readRows, this.engine.getSchema?.bind(this.engine), object, recordIds);
+  }
+
+  /** {@link expandPositionUsers} in an organization with several companies, for a record of `company`. */
+  private async nearestPositionUsers(
+    levels: ApproverCompanyLevels, positionName: string, organizationId: string, memberOf: string | null | undefined, company: string | null,
+  ): Promise<string[]> {
+    const assignments = await this.readRowsToCompletion(
+      'sys_user_position', { position: positionName, organization_id: organizationId },
+      ['user_id', 'business_unit_id', 'valid_from', 'valid_until'],
+      `the assignments of position '${positionName}' in organization '${organizationId}'`, HOLDER_PAGE_ROWS,
+    );
+    const places: HeldPlace[] = [];
+    /** Who holds it without a unit, and whether one of those posts is current. */
+    const withoutUnit = new Map<string, boolean>();
+    const assigned = new Set<string>();
+    const nowMs = Date.now();
+    for (const row of assignments ?? []) {
+      const user = String(row.user_id ?? '');
+      if (!user) continue;
+      assigned.add(user);
+      const current = isGrantActive(row, nowMs);
+      if (row.business_unit_id) places.push({ user, unit: String(row.business_unit_id), current });
+      else withoutUnit.set(user, current || withoutUnit.get(user) === true);
+    }
+    // Who is no member of the organization fills no level.
+    const users = new Set(await this.currentMembersAmong([...assigned], memberOf, `position '${positionName}'`));
+    const tier = await this.expandMembershipTierUsers(positionName, organizationId);
+    for (const user of tier) { users.add(user); withoutUnit.set(user, true); }
+    places.push(...await levels.memberPlaces(new Map([...withoutUnit].filter(([user]) => users.has(user)))));
+    const nearest = await levels.nearest(places.filter(({ user }) => users.has(user)), company);
+    return [...users].filter((user) => nearest.has(user));
+  }
+
+  /**
+   * The `slots` the person `userId`, who holds the position each one names, may
+   * take: `position:POSITION` slots of requests.
+   *
+   * Such a slot stands where nobody was found for the position when the step
+   * opened, or where a hand-off addressed one. In an organization with several
+   * companies it is open to the people the position is looked up to for the
+   * request's record now, and to no other holder. With fewer than two companies
+   * it is open to every holder, and nothing but the companies is read. So is the
+   * slot an entry naming another organization left (ADR-0105 D9), however many
+   * companies there are ({@link slotsLeftElsewhere}). A failed read throws.
+   */
+  async positionSlotsOpenTo<Slot extends { readonly request: any; readonly position: string }>(
+    userId: string, slots: readonly Slot[],
+  ): Promise<Slot[]> {
+    const open: Slot[] = [];
+    for (const [organizationId, inOrganization] of groupedBy(slots, ({ request }) => String(request.organization_id ?? ''))) {
+      const levels = await this.companyLevels(organizationId);
+      if (!levels) {
+        open.push(...inOrganization);
+        continue;
+      }
+      const elsewhere = await this.positionSlotsLeftElsewhere(organizationId, inOrganization);
+      open.push(...elsewhere);
+      const byCompany = inOrganization.filter((slot) => !elsewhere.has(slot));
+      for (const [object, ofObject] of groupedBy(byCompany, ({ request }) => String(request.object_name))) {
+        const companies = await this.recordCompanies(object, ofObject.map(({ request }) => String(request.record_id)));
+        const alike = groupedBy(ofObject, ({ request, position }) => JSON.stringify([position, companies.get(String(request.record_id)) ?? null]));
+        for (const [key, same] of alike) {
+          const [position, company] = JSON.parse(key) as [string, string | null];
+          const users = await this.nearestPositionUsers(levels, position, organizationId, organizationId, company);
+          if (users.includes(userId)) open.push(...same);
+        }
+      }
+    }
+    return open;
+  }
+
+  /** [ADR-0105 D9] Of `slots`, those an entry naming another organization left ({@link slotsLeftElsewhere}). */
+  positionSlotsLeftElsewhere<Slot extends { readonly request: any; readonly position: string }>(
+    organizationId: string, slots: readonly Slot[],
+  ): Promise<ReadonlySet<Slot>> {
+    return slotsLeftElsewhere(this.readRows, organizationId, slots);
+  }
+
+  /** [ADR-0105 D9] Those of `named` that are not `organizationId` ({@link organizationsElsewhere}). */
+  organizationsElsewhere(organizationId: string, named: readonly string[]): Promise<ReadonlySet<string>> {
+    return organizationsElsewhere(this.readRows, organizationId, named);
   }
 
   /**
@@ -754,7 +878,7 @@ export class ApproverHolders {
    * approver's resolution in `ApproverResolver.resolveApproverSpec` (#27397); its contract
    * is that docblock's.
    */
-  async reassignTargetRefusal(to: string, organizationId: string | null): Promise<string | undefined> {
+  async reassignTargetRefusal(to: string, organizationId: string | null, subject?: ApprovalSubject): Promise<string | undefined> {
     // Judged first, on the slate as the doors read it back once `to` is stored
     // on it: a hand-off never puts the platform administrators' slot there.
     if (readsAsPlatformAdminAddress(to)) {
@@ -762,8 +886,10 @@ export class ApproverHolders {
     }
     const position = addressedPosition(to);
     if (position !== undefined) {
-      if ((await this.expandPositionUsers(position, organizationId)).length) return undefined;
-      return `no one holds position '${position}' in this request's organization.`;
+      if ((await this.expandPositionUsers(position, organizationId, organizationId, subject)).length) return undefined;
+      return subject?.byCompany
+        ? `no one holds position '${position}' in the company of this request's record or above it.`
+        : `no one holds position '${position}' in this request's organization.`;
     }
     if (to.includes(':')) {
       return 'it is a slot literal no approver acts under, so no one could ever decide the request.';

@@ -2164,7 +2164,7 @@ export default class MigrateMeta extends Command {
         );
       }
 
-      const { formatStoredMigrationReport, storedMigrationClean } =
+      const { formatStoredMigrationReport, retiredFieldReferenceIsOpen, storedMigrationClean } =
         await import('@objectstack/metadata-protocol');
 
       // No `canonicalizeFlow` is threaded from here. The automation engine
@@ -2199,6 +2199,7 @@ export default class MigrateMeta extends Command {
         rows: [],
         decisionModeReview: [],
         viewAllFieldsReview: [],
+        retiredFieldReferences: [],
       };
       const report: StoredMigrationReport = reads.absent('sys_metadata')
         ? noStoredRows
@@ -2280,6 +2281,15 @@ export default class MigrateMeta extends Command {
             `${servedInvalid} stored row(s) are served INVALID by the runtime on protocol ${report.protocol} — `
             + 'each is listed above with its id, the site the schema refuses and its fix. The run is not clean '
             + 'until each is fixed.',
+          );
+        }
+        // The same for a row rule, view or flow that names a field the platform
+        // no longer adds: listed above with its place, and nothing rewrites it.
+        const retired = (report.retiredFieldReferences ?? []).filter(retiredFieldReferenceIsOpen).length;
+        if (retired > 0) {
+          printError(
+            `${retired} place(s) in stored row rules, views or flows name a field the platform no longer adds. `
+            + 'Each is listed above. The run is not clean until each row is corrected by hand.',
           );
         }
       }

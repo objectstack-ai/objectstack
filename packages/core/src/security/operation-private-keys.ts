@@ -87,6 +87,7 @@
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { carryAdmittedSession } from './admitted-session.js';
 
 /**
  * The prefix marking a key as private to the operation plugin-security has in
@@ -120,7 +121,8 @@ export const OPERATION_PRIVATE_KEY_PREFIX = '__';
  * five-field projections these call sites replaced produced.
  *
  * @param exec the caller's envelope, as a bare record
- * @returns a new envelope carrying only the non-operation-private keys
+ * @returns a new envelope carrying only the non-operation-private keys, and the
+ *   mark of the session that admitted the caller (`admitted-session.ts`)
  */
 export function withoutOperationPrivateKeys(exec: Record<string, unknown>): ExecutionContext {
   const out: Record<string, unknown> = {};
@@ -128,5 +130,5 @@ export function withoutOperationPrivateKeys(exec: Record<string, unknown>): Exec
     if (key.startsWith(OPERATION_PRIVATE_KEY_PREFIX)) continue;
     out[key] = value;
   }
-  return out as ExecutionContext;
+  return carryAdmittedSession(exec, out) as ExecutionContext;
 }

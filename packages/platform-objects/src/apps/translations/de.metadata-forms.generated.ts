@@ -160,6 +160,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Standardmäßig ausgeblendet",
         helpText: "Die Spalte beginnt in der Spaltenauswahl des Rasters statt auf dem Bildschirm; der Benutzer kann sie einblenden. Eine Spalte eines Pflichtfelds wird immer angezeigt."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Sichtbar wenn",
+        helpText: "CEL-Prädikat über den übergeordneten Datensatz (z. B. parent.has_shelves == true). Das Raster enthält die Spalte nur, solange es TRUE ist oder eine Zeile einen Wert darin hat. Nicht gesetzt: immer vorhanden."
+      },
       "fieldGroups.inlineEdit": {
         label: "Inline-Bearbeitung",
         helpText: "Wie die Formulare des übergeordneten Datensatzes das untergeordnete Objekt bearbeiten: ein bearbeitbares Raster oder eine Liste, deren Zeilen das vollständige Formular öffnen. Nicht gesetzt: das Raster. Nur zusammen mit Verwandte Liste erlaubt.",
@@ -3867,6 +3871,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.balance": {
         label: "Saldo",
         helpText: "Liest alles vor dem gewählten Zeitraum oder bis zu dessen letztem Tag, statt nur das innerhalb des Zeitraums. Für Summen und Anzahlen, etwa den Bestand am Monatsanfang und Monatsende."
+      },
+      "measures.reverseSign": {
+        label: "Umgekehrtes Vorzeichen",
+        helpText: "Zeigt die Summe mit umgekehrtem Vorzeichen, etwa verkaufte Waren, die als negative Werte gespeichert sind. Nur für Summen."
       },
       "measures.synonyms": {
         label: "Synonyme",

@@ -432,25 +432,41 @@ function unparseablePostgresDsnMessage(args: { datasource?: string; cause: unkno
 }
 
 /**
+ * What `pg`'s `ConnectionParameters` reads and its client's constructor does
+ * not, `password` aside: the bound secret takes its place. Pinned against the
+ * installed `pg` in `postgres-dsn-bound-secret.test.ts`.
+ */
+export const POSTGRES_DSN_PARAMETERS: readonly string[] = [
+  'user', 'database', 'port', 'host', 'options', 'ssl', 'sslnegotiation', 'client_encoding', 'replication',
+  'application_name', 'fallback_application_name', 'statement_timeout', 'lock_timeout',
+  'idle_in_transaction_session_timeout', 'query_timeout',
+];
+
+/**
  * `pg`'s own decomposition of a DSN, used as the connection config itself.
  *
  * Parsing with the client's parser rather than a hand-rolled one is the whole
  * safety argument for {@link buildSqlConnection}'s postgres DSN branch: the
  * fields handed to `pg` are the fields `pg` would have derived from the same
  * string, by construction, so there is no second dialect of `postgresql://…`
- * in this repo to drift out of agreement with the client. It also carries the
- * parts a partial parse would silently drop — `pg-connection-string` copies
- * EVERY query parameter into the config, which is how `?sslmode=`,
- * `?application_name=`, `?options=` and `?connect_timeout=` reach the client at
- * all (the same mechanism that makes `?password=` a credential spelling, which
+ * in this repo to drift out of agreement with the client. `pg-connection-string`
+ * copies EVERY query parameter into the config, which is how `?sslmode=`,
+ * `?application_name=` and `?options=` reach the client at all (the same
+ * mechanism that makes `?password=` a credential spelling, which
  * `PostgresConfigSchema` refuses at authoring since #8337).
+ *
+ * Passed on are the connection parameters among them, {@link POSTGRES_DSN_PARAMETERS}:
+ * the names `pg` itself takes from a url. An option of the client's constructor
+ * is the host's to set and is not read from a url, with or without a secret.
  */
 function postgresDsnFields(url: string, datasource?: string): Record<string, unknown> {
+  let parsed: Record<string, unknown>;
   try {
-    return parsePostgresConnectionString(url) as unknown as Record<string, unknown>;
+    parsed = parsePostgresConnectionString(url) as unknown as Record<string, unknown>;
   } catch (err) {
     throw new Error(unparseablePostgresDsnMessage({ datasource, cause: err }));
   }
+  return Object.fromEntries(POSTGRES_DSN_PARAMETERS.filter((name) => name in parsed).map((name) => [name, parsed[name]]));
 }
 
 /** Build the Knex `connection` for a SQL driver from a spec's config + secret. */

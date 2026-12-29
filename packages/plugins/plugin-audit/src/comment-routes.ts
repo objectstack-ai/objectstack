@@ -4,6 +4,7 @@ import {
   ANONYMOUS_DENY_CODE,
   ANONYMOUS_DENY_MESSAGE,
   ANONYMOUS_DENY_STATUS,
+  askedByAWrite,
   evaluateAuthGate,
   isApiKeyLifecycleRefusalError,
   isAuthzStoreUnavailableError,
@@ -228,8 +229,9 @@ export async function resolveCommentThread(
   const callerId = context.userId;
   if (!callerId) throw new Error('resolveCommentThread: the caller context names no user');
 
-  // Step 5: read the comment as the caller, so every read gate decides.
-  const row = (await engine.findOne(COMMENT_OBJECT, { where: { id }, context })) as
+  // Step 5: read the comment as the caller, so every read gate decides, on
+  // behalf of the write below.
+  const row = (await askedByAWrite(() => engine.findOne(COMMENT_OBJECT, { where: { id }, context }))) as
     | Record<string, unknown>
     | null
     | undefined;

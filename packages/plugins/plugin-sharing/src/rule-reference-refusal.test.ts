@@ -55,6 +55,7 @@ const TABLES: Record<string, Fields> = {
     ),
     active: { type: 'boolean', name: 'active', label: 'Active' },
     customized: { type: 'boolean', name: 'customized', label: 'Customized' },
+    within_record_company: { type: 'boolean', name: 'within_record_company', label: 'Within the company' },
   },
   sys_record_share: fieldsOf(
     'organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level',
@@ -97,7 +98,7 @@ const OPERATOR = {
 } as unknown as ExecutionContext;
 const SYSTEM_A = { isSystem: true, tenantId: ORG_A, positions: [], permissions: [] } as unknown as ExecutionContext;
 
-interface Rule { object: string; recipientType: string; recipientId: string; expandAs?: string; criteria: Record<string, unknown> }
+interface Rule { object: string; recipientType: string; recipientId: string; expandAs?: string; withinRecordCompany?: boolean; criteria: Record<string, unknown> }
 const GOOD: Rule = { object: DEAL, recipientType: 'position', recipientId: 'sales_rep', criteria: { stage: 'won' } };
 
 const open: SqlDriver[] = [];
@@ -383,6 +384,28 @@ describe('[ADR-0172 D1, D4, D5] a rule that takes its business unit from the rec
       .toMatch(/holds users, .+ or share with the business unit this field holds: add expandAs, "business_unit" or "unit_and_subordinates"\.$/);
     expect(await h.define({ recipientType: 'field', recipientId: 'reviewer' }, ADMIN_A, 'r')).toBeNull();
     expect(await h.stored()).toEqual([expect.objectContaining({ recipient_id: 'reviewer', recipient_expand_as: null })]);
+  });
+
+  it('no door stores the width beside "only within the record\'s company", whichever recipient carries both', async () => {
+    const h = await boot('isolated', 'unit rows');
+    const within = /within/i;
+    // Beside a field the company is refused, beside a position the width is.
+    expect((await h.define({ ...unit(), withinRecordCompany: true }))?.message).toMatch(within);
+    expect(await h.insertRow({ ...columns(unit()), within_record_company: true })).toMatchObject(about('within_record_company', within));
+    const position = { ...unit('sales_rep'), recipientType: 'position' };
+    expect((await h.define({ ...position, withinRecordCompany: true }))?.message).toMatch(/belongs to/);
+    expect(await h.insertRow({ ...columns(position), within_record_company: true })).toMatchObject(about('recipient_expand_as', /belongs to/));
+    expect(await h.stored()).toEqual([]);
+    // A stored rule turned from the one to the other takes the first option off, and back again.
+    await h.seed('srule_turned', {}, { within_record_company: true });
+    expect(await h.update('srule_turned', { recipient_expand_as: 'business_unit' })).toMatchObject(about('recipient_expand_as', /belongs to/));
+    expect(await h.update('srule_turned', columns(unit()))).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'field', recipient_expand_as: 'business_unit', within_record_company: false });
+    expect(await h.update('srule_turned', { within_record_company: true })).toMatchObject(about('within_record_company', within));
+    expect(await h.define({ withinRecordCompany: true }, ADMIN_A, 'srule_turned')).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'position', recipient_expand_as: null, within_record_company: true });
+    expect(await h.define(unit(), ADMIN_A, 'srule_turned')).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'field', recipient_expand_as: 'business_unit', within_record_company: false });
   });
 
   it('with one row for each person every such rule is refused in one sentence that says why and what to do', async () => {

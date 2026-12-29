@@ -68,6 +68,8 @@ import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
 import { useAdornmentInset } from '../adornmentInset.js';
+import { columnIsAway } from '../columnsInView.js';
+import { useShownColumns, type LineGridOf } from './shownColumnsStore.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
 // lookup-pick patch and the row marks. They live beside the public face in
 // `../GridField.ts`, in the eager chunk, because `@object-ui/fields` exports
@@ -490,6 +492,10 @@ function removedChoicesNotCopied(line: Row, columns: readonly GridColumn[]): Row
   return left;
 }
 
+/** Has the column a rule {@link cellRulesOf} judges against the header? */
+const hasCellRule = (c: GridColumn): boolean =>
+  !!(c.readonlyWhen || c.requiredWhen || (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen);
+
 /**
  * Per-cell CEL rule state (B2 in grids). A column with no readonlyWhen/
  * requiredWhen resolves to its static flags (cheap fast-path — no engine
@@ -707,6 +713,10 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  stored line (objectstack#45719), whatever edits have made of it since.
    *  Absent, or for a line it does not hold: the line is judged as it stands. */
   storedRows?: readonly Row[];
+  /** The document lines this grid draws: what the column chooser's choice is
+   *  remembered for in this browser (objectstack#46578, `shownColumnsStore.ts`).
+   *  Absent: the choice lasts until the grid is closed. */
+  linesOf?: LineGridOf;
 };
 
 /**
@@ -892,6 +902,7 @@ function GridFieldBody({
   offGridColumns,
   fieldAccess,
   storedRows,
+  linesOf,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -970,25 +981,26 @@ function GridFieldBody({
 
   // Column visibility — a curated default-visible set with the rest revealable
   // via the column chooser (mainstream "personalize columns" pattern). Required
-  // columns are always visible; nothing is ever silently dropped.
-  const [extraShown, setExtraShown] = React.useState<Set<string>>(() => new Set());
-  const optionalColumns = allColumns.filter((c) => c.defaultHidden && !c.required);
-  const columns: GridColumn[] = allColumns.filter(
+  // columns are always visible; nothing is ever silently dropped. The choice is
+  // remembered for these lines, but not on a print page: what one person likes
+  // to see on screen must not add a column to the paper others receive.
+  const [extraShown, toggleColumn] = useShownColumns(onPaper ? undefined : linesOf);
+  // A column whose `visibleWhen` is FALSE is not in the grid at all, so the
+  // chooser does not offer it either. The one the person is in stays until they
+  // leave the cell: emptying its last value must not take the cell from under
+  // them (objectstack#46538).
+  const [visitedColumn, setVisitedColumn] = React.useState<string | null>(null);
+  const columnsHere = allColumns.filter((c) => c.name === visitedColumn || !columnIsAway(c, rows, contextRecord));
+  const optionalColumns = columnsHere.filter((c) => c.defaultHidden && !c.required);
+  const columns: GridColumn[] = columnsHere.filter(
     (c) => isShownByDefault(c) || extraShown.has(c.name),
   );
+  const optionalShown = optionalColumns.filter((c) => extraShown.has(c.name)).length;
   // Every column an edit works out, drawn or not (objectstack#45096).
   const workedOutColumns: GridColumn[] = [
     ...columns,
     ...[...allColumns, ...(offGridColumns ?? [])].filter((c) => !columns.includes(c) && !!c.expr),
   ];
-  const toggleColumn = useCallback((fieldName: string) => {
-    setExtraShown((prev) => {
-      const next = new Set(prev);
-      if (next.has(fieldName)) next.delete(fieldName);
-      else next.add(fieldName);
-      return next;
-    });
-  }, []);
 
   const allowAdd = cfg.allowAdd !== false && !readonly && !disabled;
   const allowDelete = cfg.allowDelete !== false && !readonly && !disabled;
@@ -1286,8 +1298,14 @@ function GridFieldBody({
     if (!cell || !key || !gridRef.current?.contains(cell)) return null;
     return { key, rowIdx: Number(key.slice(0, key.indexOf(':'))) };
   };
+  /** The column of the cell `key`, when a `visibleWhen` may take it out of the grid. */
+  const conditionalColumnAt = (key: string | undefined): string | null => {
+    const name = key?.slice(key.indexOf(':') + 1);
+    return allColumns.some((c) => c.name === name && c.visibleWhen != null) ? name! : null;
+  };
   const onGridFocus = (e: React.FocusEvent) => {
     const at = cellKeyOf(e.target);
+    if (gridRef.current?.contains(e.target)) setVisitedColumn(conditionalColumnAt(at?.key));
     if (!at || cellVisit.current?.key === at.key) return;
     const row = rowsRef.current[at.rowIdx];
     cellVisit.current = row ? { key: at.key, rowIdx: at.rowIdx, row, count: rowsRef.current.length } : null;
@@ -1297,6 +1315,12 @@ function GridFieldBody({
     // Into a cell's own panel (portaled out of the table) is still the visit.
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
+    // The person is still in the cell when the window loses the focus, and in a
+    // dialog the cell opened, as a lookup's on a phone. A dialog the grid itself
+    // stands in is not that.
+    const dialog = to?.closest('[role="dialog"]');
+    if (e.target === document.activeElement || (dialog && !dialog.contains(gridRef.current))) return;
+    setVisitedColumn(null);
   };
   // Tab has landed on `target`. A browser counts a control under the pinned
   // buttons as in view, so it is brought clear of them here ({@link LINE_ACTIONS_ROOM}).
@@ -1502,9 +1526,9 @@ function GridFieldBody({
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
           {t('table.columns', { defaultValue: 'Columns' })}
-          {extraShown.size > 0 && (
+          {optionalShown > 0 && (
             <span className="rounded-full bg-primary/10 px-1.5 text-xs font-medium text-primary">
-              +{extraShown.size}
+              +{optionalShown}
             </span>
           )}
         </Button>
@@ -1690,8 +1714,11 @@ function GridFieldBody({
    * (`hostFailedEmpty` itself is computed above, beside `hasGhost`.)
    */
 
+  // A line reads the header for its cells' rules alone, so without a rule an
+  // edit of the header draws no line again (objectstack#46538).
+  const lineHeader = columns.some(hasCellRule) ? contextRecord : undefined;
   const face: LineFace = {
-    columns, booleanColumns, contextRecord, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
+    columns, booleanColumns, contextRecord: lineHeader, fieldAccess, columnCurrencies, columnFields, tenantCurrency, displayLocale, timeZone, t,
     cellSource, cellIdBase, disabled, isList, allowReorder, allowDelete, allowDuplicate, showExpand,
     canDuplicate: maxRows == null || rows.length < maxRows,
     canRemove: rows.length > minRows,
@@ -1840,6 +1867,7 @@ interface LineActions {
 interface LineFace {
   columns: GridColumn[];
   booleanColumns: readonly string[];
+  /** The header, when a drawn column has a rule that may read it ({@link hasCellRule}). */
   contextRecord: Record<string, unknown> | undefined;
   fieldAccess: LineFieldAccess | undefined;
   columnCurrencies: ColumnCurrencies | undefined;

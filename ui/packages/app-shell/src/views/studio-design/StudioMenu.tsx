@@ -328,9 +328,10 @@ export interface StudioMenuProps {
    * An entry re-enters the page already open on another query (the default
    * sharing overview, on the Access pillar). The host asks about unsaved work
    * and remounts that page once the router shows `search` (the entry's query,
-   * `?` included); `false` keeps the author where they are.
+   * `?` included); `false` keeps the author where they are. `href` is the link
+   * as written, so a click the shell's link guard has asked about is not asked twice.
    */
-  onReenterPillar?: (search: string) => boolean;
+  onReenterPillar?: (search: string, href: string) => boolean;
   /**
    * objectstack#37456 — what the column draws above its search: the top
    * left's two rows (`StudioTopLeft`), or the rail's head while collapsed.
@@ -433,7 +434,7 @@ function StudioMenuBody({
               if (e.defaultPrevented) return;
               const [to, query = ''] = entry.to.split('?');
               const reenters = to === pathname && `?${query}` !== search;
-              if (reenters && onReenterPillar && !onReenterPillar(query ? `?${query}` : '')) {
+              if (reenters && onReenterPillar && !onReenterPillar(query ? `?${query}` : '', e.currentTarget.getAttribute('href') ?? '')) {
                 e.preventDefault();
                 return;
               }

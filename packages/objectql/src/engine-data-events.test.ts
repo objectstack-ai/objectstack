@@ -31,6 +31,7 @@ import { dirname, join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { BulkDataEventSchema, DataEventSchema } from '@objectstack/spec/api';
 import type { IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/contracts';
+import { withRequestGrantRows } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1065,6 +1066,263 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
     expect(published).toHaveLength(1);
     expect(hasOrgKey()).toBe(false);
     expect(() => bulkEvent()).not.toThrow();
+  });
+
+  describe('under `single` there is no wall to name one: the install’s only organization is named (ADR-0131 D9)', () => {
+    const organization = {
+      name: 'sys_organization',
+      label: 'Organization',
+      tenancy: { enabled: false },
+      fields: { id: { name: 'id', type: 'text' as const, primaryKey: true }, name: { name: 'name', type: 'text' as const } },
+    };
+    const settings = {
+      name: 'settings_row',
+      label: 'Settings row',
+      tenancy: { enabled: false },
+      fields: { id: { name: 'id', type: 'text' as const, primaryKey: true }, status: { name: 'status', type: 'text' as const } },
+    };
+
+    beforeEach(() => {
+      engine.setTenancyPostureProvider(() => 'single');
+      engine.registry.registerObject(organization as any);
+      // The wall answers `none` for every operation of a `single` install.
+      recorded = { kind: 'none' };
+    });
+
+    const organizations = async (...ids: string[]) => {
+      for (const id of ids) await engine.insert('sys_organization', { id, name: id }, { context: { isSystem: true } } as any);
+    };
+    const rows = () => seed([
+      { amount: '1', status: 'open', organization_id: ACTIVE_ORG },
+      { amount: '2', status: 'open', organization_id: ACTIVE_ORG },
+    ]);
+
+    it.each([
+      ['a person', { userId: 'usr_member', tenantId: ACTIVE_ORG, posture: 'MEMBER' }],
+      ['a person whose active organization is some other value', { userId: 'usr_member', tenantId: OTHER_ORG, posture: 'MEMBER' }],
+      ['a system context that carries none', { isSystem: true }],
+    ])('exactly one organization: a predicate update and delete by %s name it', async (_who, context) => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+
+      await sweepUpdate(context);
+      await sweepDelete(context);
+
+      expect(published.map((e) => e.type)).toEqual(['data.records.updated', 'data.records.deleted']);
+      for (const i of [0, 1]) {
+        expect(bulkEvent(i).matched).toBe(2);
+        expect(bulkEvent(i).organizationId).toBe(ACTIVE_ORG);
+      }
+    });
+
+    it('two organizations: ABSENT, never the caller’s active one, and an organization added later is seen', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      await organizations(OTHER_ORG);
+      published.length = 0;
+      await sweepUpdate(member);
+
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+    });
+
+    it('an organization created through another engine over the same database is counted: ABSENT', async () => {
+      const { driver } = makeStubDriver();
+      const boot = async () => {
+        const one = new ObjectQL();
+        one.registerDriver(driver, true);
+        await one.init();
+        one.registry.registerObject(invoice);
+        one.registry.registerObject(organization as any);
+        one.setTenancyPostureProvider(() => 'single');
+        return one;
+      };
+      engine = await boot();
+      engine.setRealtimeService(realtime);
+      const other = await boot();
+      const organizationReads = vi.spyOn(driver, 'find');
+      const reads = () => organizationReads.mock.calls.filter(([name]) => name === 'sys_organization').length;
+
+      await organizations(ACTIVE_ORG);
+      // An insert that carries no organization fills this engine's own memo.
+      await engine.insert('invoice', { amount: '1', status: 'open' }, { context: { isSystem: true } } as any);
+      published.length = 0;
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      await other.insert('sys_organization', { id: OTHER_ORG, name: OTHER_ORG }, { context: { isSystem: true } } as any);
+      await other.insert('invoice', { amount: '2', status: 'open', organization_id: OTHER_ORG }, { context: sysCtx } as any);
+      published.length = 0;
+      const before = reads();
+      // Each in a request of its own, which arrives after the organization was created.
+      await withRequestGrantRows(() => sweepUpdate(member));
+      await withRequestGrantRows(() => sweepDelete(member));
+
+      expect(published.map((e) => e.type)).toEqual(['data.records.updated', 'data.records.deleted']);
+      for (const i of [0, 1]) {
+        expect(bulkEvent(i).matched).toBe(2);
+        expect(hasOrgKey(i)).toBe(false);
+      }
+      expect(reads() - before, 'one count per request').toBe(2);
+    });
+
+    describe('one inbound request counts once', () => {
+      const system = { context: { isSystem: true } } as any;
+      let find: ReturnType<typeof vi.spyOn>;
+      const counts = () => find.mock.calls.filter(([name]: unknown[]) => name === 'sys_organization').length;
+      const named = () => published.filter((e) => e.type.startsWith('data.records.')).map((e) => (e.payload as any).organizationId);
+
+      beforeEach(async () => {
+        await organizations(ACTIVE_ORG);
+        await rows();
+        // The engine's first count registers the watch; a request that arrives later may hold one.
+        await sweepUpdate(member);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        published.length = 0;
+        find = vi.spyOn(engine, 'find');
+      });
+
+      it('two bulk writes in one request count once, two requests count twice, and outside one each event counts', async () => {
+        const twice = async () => { await sweepUpdate(member); await sweepUpdate(member); };
+        await withRequestGrantRows(twice);
+        expect(counts()).toBe(1);
+        await withRequestGrantRows(() => sweepUpdate(member));
+        expect(counts()).toBe(2);
+        await twice();
+        expect(counts()).toBe(4);
+        expect(named()).toEqual([ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG]);
+      });
+
+      it('an organization written through this engine is counted at once in the same request, by whichever request wrote it', async () => {
+        await withRequestGrantRows(async () => {
+          await sweepUpdate(member);
+          await organizations(OTHER_ORG);
+          await sweepUpdate(member);
+          await engine.delete('sys_organization', { where: { id: OTHER_ORG }, ...system });
+          await sweepUpdate(member);
+        });
+        expect(counts()).toBe(3);
+        expect(named()).toEqual([ACTIVE_ORG, undefined, ACTIVE_ORG]);
+      });
+
+      it('while a unit of work that wrote an organization is open nothing is held, and after it the request counts again', async () => {
+        await withRequestGrantRows(async () => {
+          await sweepUpdate(member);
+          await engine.transaction(async () => {
+            await organizations(OTHER_ORG);
+            await sweepUpdate(member);
+            await sweepUpdate(member);
+          });
+          await sweepUpdate(member);
+          await sweepUpdate(member);
+        });
+        expect(counts()).toBe(4);
+        expect(named()).toEqual([ACTIVE_ORG, undefined, undefined, undefined, undefined]);
+      });
+
+      it('a count that fails is not held', async () => {
+        const real = ObjectQL.prototype.find.bind(engine);
+        let fail = true;
+        find.mockImplementation((async (name: string, query?: any) => {
+          if (name === 'sys_organization' && fail) { fail = false; throw new Error('connection reset'); }
+          return real(name, query);
+        }) as any);
+        await withRequestGrantRows(async () => { await sweepUpdate(member); await sweepUpdate(member); });
+        expect(counts()).toBe(2);
+        expect(named()).toEqual([undefined, ACTIVE_ORG]);
+      });
+    });
+
+    it('the count runs in the write’s own transaction, and a named verdict or a walled posture asks for none', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const find = vi.spyOn(engine, 'find');
+      const counts = () => find.mock.calls.filter(([name]) => name === 'sys_organization');
+      const transaction = { handle: 'trx' };
+
+      await sweepUpdate({ ...member, transaction });
+      expect(counts()).toEqual([
+        ['sys_organization', { fields: ['id'], limit: 2, context: { isSystem: true, transaction } }],
+      ]);
+
+      find.mockClear();
+      recorded = { kind: 'organization', organizationId: ACTIVE_ORG };
+      await sweepUpdate(member);
+      recorded = NOT_SET;
+      engine.setTenancyPostureProvider(() => 'isolated');
+      await sweepUpdate(member);
+      expect(counts()).toEqual([]);
+    });
+
+    it('a federated object, whose rows are the remote’s: ABSENT, with exactly one organization here', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const local = engine.registry.getObject('invoice') as any;
+      const getObject = engine.registry.getObject.bind(engine.registry);
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      vi.spyOn(engine.registry, 'getObject').mockImplementation(((name: string) =>
+        name === 'invoice' ? { ...local, external: { remoteName: 'invoices', writable: true } } : getObject(name)) as any);
+      published.length = 0;
+      await sweepUpdate(member);
+
+      expect(published).toHaveLength(1);
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+    });
+
+    it('no organization, and an object not scoped to one: ABSENT', async () => {
+      await engine.insert('invoice', [{ amount: '1', status: 'open', organization_id: ACTIVE_ORG }], { context: sysCtx } as any);
+      published.length = 0;
+      await sweepUpdate(member);
+      expect(published).toHaveLength(1);
+      expect(hasOrgKey()).toBe(false);
+
+      await organizations(ACTIVE_ORG);
+      engine.registry.registerObject(settings as any);
+      await engine.insert('settings_row', [{ status: 'open' }], { context: sysCtx } as any);
+      published.length = 0;
+      await engine.update('settings_row', { status: 'done' }, { multi: true, where: { status: 'open' }, context: member } as any);
+      expect(published).toHaveLength(1);
+      expect(hasOrgKey()).toBe(false);
+    });
+
+    it('a count that cannot be read is reported, and the event is still published, ABSENT', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const find = engine.find.bind(engine);
+      vi.spyOn(engine, 'find').mockImplementation(async (name: string, query?: any) => {
+        if (name === 'sys_organization') throw new Error('connection reset');
+        return find(name, query);
+      });
+
+      await sweepUpdate(member);
+
+      expect(published).toHaveLength(1);
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+      expect((engine as any).logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("The organization of a bulk event for 'invoice' could not be read"),
+        expect.objectContaining({ object: 'invoice' }),
+      );
+    });
+
+    it('a walled posture never takes it: one organization in the install, no verdict ⇒ ABSENT', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      recorded = NOT_SET;
+      for (const posture of ['isolated', 'group']) {
+        engine.setTenancyPostureProvider(() => posture);
+        published.length = 0;
+        await sweepUpdate(member);
+        expect(published).toHaveLength(1);
+        expect(hasOrgKey()).toBe(false);
+      }
+    });
   });
 
   it('BulkDataEventSchema.parse at the publish site stays the validator, the key is fed THROUGH it, and the resolver reads the verdict ALONE', () => {

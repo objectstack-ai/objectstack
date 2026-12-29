@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -166,7 +166,10 @@ const SIGNED_OUT_KEPT_KEYS: ReadonlySet<string> = new Set([
  *  - `grid-columns-OBJECT[-VIEW]` — `@object-ui/plugin-grid`'s own browser
  *    copy (`objectGridColumnState.ts`): column widths and column order, the
  *    copy a record page's related tab reads (browser-only by the ruling on
- *    objectstack#35892).
+ *    objectstack#35892). `@object-ui/fields`' line grid keeps the columns a
+ *    person switched on in the same family
+ *    (`grid-columns-PARENT-lines:CHILD.FK`, `shownColumnsStore.ts`,
+ *    objectstack#46578).
  *
  * After objectstack#35955 there is no server copy of any of this, so sweeping
  * it reset every list at every sign-out. What it holds is object names, field
@@ -235,12 +238,13 @@ function holdsOnlyListLayout(value: unknown): boolean {
   );
 }
 
-/** `{ order?: FIELD[], widths?: { FIELD: px } }` and nothing else. */
+/** `{ order?: FIELD[], widths?: { FIELD: px }, shown?: FIELD[] }` and nothing else. */
 function holdsOnlyGridColumns(value: unknown): boolean {
   return (
     isLayoutObject(value) &&
-    hasOnlyKeys(value, ['order', 'widths']) &&
+    hasOnlyKeys(value, ['order', 'widths', 'shown']) &&
     (value.order === undefined || isNameList(value.order)) &&
+    (value.shown === undefined || isNameList(value.shown)) &&
     (value.widths === undefined || isWidthMap(value.widths))
   );
 }

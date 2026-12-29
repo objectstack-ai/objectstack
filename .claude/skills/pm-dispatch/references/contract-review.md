@@ -5,7 +5,6 @@
 - 欠不欠按面判 ⛔ 不按车道:diff 或认领申报碰下列任一面即欠达档 L2,交付后当轮完成。
 - L2 面 = 契约四面:`Clause-②: yes` 申报、收窄申报、已发布 schema(`packages/spec/src/**` 非测试)、governed 规则文本(定义见 SKILL.md);`.changeset`/CHANGELOG、`content/docs/**`、`apps/docs/**` 散文面 ⛔ 不在其列。
 - 档随面定:已发布 schema 或 governed 规则文本 ⇒ `CONTRACT_REVIEW_TIER`,混合 diff 一处命中即此档;PR 正文与 changeset 行首 `Clause-②: no (narrowing)` 申报的收窄亦此档,范围为散文面外全 diff;仅凭 `Clause-②: yes` 申报而欠 ⇒ `TIER_DEFAULT`;档恰等不作下限。
-- L2 席会话恒默认判断档 `medium`,⛔ 永不 `CONTRACT_REVIEW_TIER`(`lanes/l2-review.md`)。
 - 混合 diff 的达档 L2 范围 = `reviewFace` 的 `hits` + diff 内直接实现或执行它的文件;后者审其合契约,diff 外被引代码只读;`Scope:` 行分列两者,可放宽、⛔ 不窄于 `hits`。
 - 余部归车道席位 `TIER_DEFAULT` 的 ACCEPT,同单独开 PR 并点名;Tier H 人批与队列守卫仍整张 PR。
 - 面读 PR 已提交树的文件清单(同队列守卫判 governed 路径)与申报行;⛔ 不读席位自述。
@@ -32,6 +31,7 @@
 - 不碰已发布契约面的纯文字 delta(`execution-duties.md` 定档节):其达档 L2 delta 记录即全部审核,免 L1 delta;记录写明纯文字并点名范围,其内散文面一并读;读出不合 ⇒ 不写该句,L1 delta 照欠;head 后移例外:纯重生成或只动散文面原记录续管,一行 `Regen-provenance:`,⛔ 不另起 L2。
 - 另记作者:PR `user.login` 非 `objectstack-fleet[bot]` ⇒ ③ 注点名该 login(脱中继写),落地前读。
 - ③ 恒查(席位自读同):SQL 可下推处新增 id 物化或应用内 join 无因由 ⇒ 记发现(AGENTS.md)。
+- 卡有读写清单(`decision-analysis.md` 触发 3)⇒ ③ 逐条对,缺结论或测试即发现。
 - 简报从 `--brief-template` 起稿:只读条款与输入集内建,⛔ 不删 ⛔ 行。
 - 独立性对、`Security-touching:`、`Rule-change-verified:` 行取值见 `--template`;子代理记采纳席位。
 - ④ 恒由起草者之外的 agent 达档跑,起草已达档不免;喂入同上,⛔ 不喂起草者的结论。

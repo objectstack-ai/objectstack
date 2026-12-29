@@ -47,7 +47,8 @@
  * | `objects[].fields[].options`           | `FieldSchema`                     |
  * | `options[].value` / `.visibleWhen`     | `SelectOptionSchema`              |
  * | `objects[].fieldGroups`               | `ObjectSchema`                    |
- * | `fieldGroups[].key` / `.visibleWhen`   | `ObjectFieldGroupSchema`          |
+ * | `fieldGroups[].key` / `.visibleWhen` / `.formColumns` | `ObjectFieldGroupSchema` |
+ * | `formColumns[].name` / `.visibleWhen`  | `InlineGridColumnSchema`          |
  * | `actions[].objectName`                 | the action schema                 |
  * | `sharingRules[].condition` / `.object` | `SharingRuleSchema`               |
  *
@@ -131,6 +132,7 @@ import {
   ruleMessageTranslationIssues,
   VALIDATION_MESSAGE_SLOT,
 } from './validate-rule-message-templates.js';
+import { gridColumnVisibleWhenIssue } from './grid-column-condition-reads.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
 // composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
@@ -160,6 +162,7 @@ import {
 } from '@objectstack/spec/data';
 import {
   isStoredMetadataBodyObject,
+  OWN_READ_NAME_OBJECTS,
   STORED_METADATA_BODY_PRESCRIPTION,
   PUBLIC_AUTH_FEATURE_NAMES,
   featureGatePredicate,
@@ -215,10 +218,12 @@ export interface ExprIssue {
   path?: string;
   /**
    * The rule id the finding is reported under, when it is not the pass's
-   * own `expression-invalid`: set only by the stored-expression input member
-   * (`stored-expression-inputs.ts`), whose two findings each carry an id of
-   * their own so `os explain` can name them. Absent, the finding is
-   * `expression-invalid`.
+   * own `expression-invalid`. Two places set it: the stored-expression input
+   * member (`stored-expression-inputs.ts`), whose two findings each carry an
+   * id of their own so `os explain` can name them; and [#46630]
+   * `judgeAuthoredSiteExpression` (`authored-site-expression.ts`), on every
+   * finding of the save's rules it runs beside this walk. Absent, the finding
+   * is `expression-invalid`.
    */
   rule?: string;
 }
@@ -2445,6 +2450,35 @@ function storedMetadataBodyReferencesOf(obj: AnyRec): Map<string, string> {
 }
 
 /**
+ * An object's reference fields that declare `referenceNameVisible` and whose
+ * target is a table whose row name the table's own read alone serves
+ * (`OWN_READ_NAME_OBJECTS`, `@objectstack/spec/kernel`), field → target. The
+ * stored-metadata-body tables are left to {@link storedMetadataBodyReferencesOf}:
+ * a reference into one is refused outright, and one finding says so.
+ */
+function ownReadNameVisibleReferencesOf(obj: AnyRec): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [name, def] of fieldEntries(obj)) {
+    if (typeof def.type !== 'string' || !REFERENCE_VALUE_TYPES.has(def.type) || def.referenceNameVisible !== true) continue;
+    const ref = referenceCarrierOf({ reference: def.reference }, 'validate-expressions ownReadNameVisibleReferencesOf')?.trim();
+    if (ref !== undefined && OWN_READ_NAME_OBJECTS.has(ref) && !isStoredMetadataBodyObject(ref)) out.set(name, ref);
+  }
+  return out;
+}
+
+/**
+ * The advisory for {@link ownReadNameVisibleReferencesOf}: what the key serves
+ * for such a target, and why. A warning, never an error: the declaration
+ * loads and the id half of the key is served as declared.
+ */
+function ownReadNameVisibleReferenceMessage(field: string, target: string): string {
+  return `\`${field}\` declares \`referenceNameVisible\` and its \`reference\` names '${target}'. `
+    + `The name of a row of '${target}' is served by that table's own read alone, so a reader who is refused the `
+    + 'row is shown `Record #<id>` in place of its name; the id is served as the key declares. '
+    + 'Drop the key, or keep it for the id.';
+}
+
+/**
  * [#24316] The refusal of a one-hop read into a stored-metadata-body table, at
  * one of the two sites that serve a hop. It names the reference, the table and
  * the columns read, and never anything a row holds.
@@ -3343,6 +3377,34 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (!source) return null;
     const issue = fieldRuleRootIssue(slot, source);
     return issue ? { ...issue, source } : null;
+  };
+
+  /**
+   * [#46538] The `visibleWhen` of each line grid column a field group declares
+   * (`formColumns`). The group sits on the header, so `headerName` is the
+   * object the predicate reads as `parent`; what it may read is
+   * {@link gridColumnVisibleWhenIssue}'s. Syntax and functions stay with
+   * {@link check}, which gets no object: it would judge `record.FIELD` reads,
+   * and this slot binds no `record`.
+   *
+   * `gridColumn.visibleWhen` is read LITERALLY so #5017's source scan checks it
+   * against `InlineGridColumnSchema`.
+   */
+  const judgeGridColumns = (fieldGroup: AnyRec, headerName: string | undefined, locus: string): void => {
+    const groupKey = typeof fieldGroup.key === 'string' ? fieldGroup.key : '?';
+    for (const gridColumn of recordsOf(fieldGroup.formColumns)) {
+      const raw: unknown = gridColumn.visibleWhen;
+      const columnName = typeof gridColumn.name === 'string' ? gridColumn.name : '?';
+      const where = `${locus} · field group '${groupKey}' · column '${columnName}' visibleWhen`;
+      const source = celSourceOf(raw);
+      const message = source && gridColumnVisibleWhenIssue(source, {
+        name: headerName,
+        fields: headerName ? fieldIndex.get(headerName) : undefined,
+        types: headerName ? fieldTypeIndex.get(headerName) : undefined,
+      });
+      if (message) issues.push({ where, message, source, severity: 'error' });
+      else check(where, raw, undefined, 'record');
+    }
   };
 
   /**
@@ -4851,6 +4913,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           severity: 'error',
         });
       }
+      // A `referenceNameVisible` reference into a table whose name its own
+      // read alone serves: the run time names such a row by the floor, so the
+      // author is told where the key is declared. Advisory: it loads.
+      for (const [fname, target] of ownReadNameVisibleReferencesOf(obj)) {
+        issues.push({
+          where: `object '${objectName}' · field '${fname}' referenceNameVisible`,
+          message: ownReadNameVisibleReferenceMessage(fname, target),
+          source: '',
+          severity: 'warning',
+        });
+      }
     }
 
     // [#20078] The roots a field-level predicate binds, each with the record
@@ -4948,6 +5021,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (verdict) {
         issues.push({ where, message: verdict.message, source: celSourceOf(raw) ?? verdict.source, severity: 'error' });
       }
+      judgeGridColumns(fieldGroup, objectName, `object '${objectName}'`);
     }
   }
 
@@ -5091,6 +5165,12 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           rulePath: `${entryPath}.validations[${ruleIndex}]`,
         });
       }
+    }
+    // [#46538] The line grid columns of each field group an entry declares: the
+    // target is the header their `visibleWhen` reads, as for its own groups.
+    for (const { path: entryPath, fieldGroups, stored } of entries) {
+      if (stored) continue;
+      for (const fieldGroup of fieldGroups) judgeGridColumns(fieldGroup, target, `object '${target}' · ${entryPath}`);
     }
     // [#33153] The formula-cycle pass, over the target as served
     // (`fieldDefs`: on a declared target its served body, every kept entry's

@@ -620,3 +620,34 @@ describe('sharedWith.expandAs — the field names a business unit', () => {
     expect(issues.map((issue) => issue.message).join(' ')).toContain('The key here is `expandAs`');
   });
 });
+
+describe('sharedWith — `expandAs` and `withinRecordCompany` on one recipient', () => {
+  it.each(ShareRecipientType.options)('no `%s` recipient takes both', (type) => {
+    const result = SharingRuleSchema.safeParse({
+      name: 'open_deals', object: 'deal', type: 'criteria', condition: "record.stage == 'open'",
+      sharedWith: { type, value: 'some_name', expandAs: 'business_unit', withinRecordCompany: true },
+    });
+    const refused = [...(type === 'field' ? [] : ['expandAs']), ...(type === 'position' ? [] : ['withinRecordCompany'])];
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual(refused.map((key) => ['sharedWith', key]));
+  });
+});
+
+describe('sharedWith.withinRecordCompany', () => {
+  const rule = (sharedWith: Record<string, unknown>) => SharingRuleSchema.safeParse({
+    name: 'open_deals', object: 'deal', type: 'criteria', condition: "record.stage == 'open'", sharedWith,
+  });
+
+  it('is accepted beside a position, and says nothing when it is not written', () => {
+    expect(rule({ type: 'position', value: 'closer', withinRecordCompany: true }).data?.sharedWith)
+      .toEqual({ type: 'position', value: 'closer', withinRecordCompany: true });
+    expect(rule({ type: 'position', value: 'closer' }).data?.sharedWith).toEqual({ type: 'position', value: 'closer' });
+  });
+
+  it.each(['user', 'team', 'business_unit', 'unit_and_subordinates', 'queue', 'field'])('is refused beside `%s`, whatever it says', (type) => {
+    for (const withinRecordCompany of [true, false]) {
+      const refused = rule({ type, value: 'closer', withinRecordCompany });
+      expect(refused.error?.issues.map(({ code, path }) => [code, path])).toEqual([['custom', ['sharedWith', 'withinRecordCompany']]]);
+    }
+    expect(rule({ type, value: 'closer' }).success).toBe(true);
+  });
+});

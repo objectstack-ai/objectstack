@@ -2748,6 +2748,13 @@ const ja = {
       envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       inUseLockBadge: "使用中のためロック",
       inUseLockNote: "この値を何が使用しているか、いつ再び変更できるかは、このページ上部のお知らせをご覧ください。",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} はお使いの言語からの提案で、まだ保存されていません。既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyUnsetNote: '既定の通貨は、保存した後、為替レートまたは換算金額のあるレコードが入力されると変更できなくなります。すでに入力されている場合は、保存した時点で変更できなくなります。',
+      currencyChangeableNote: '既定の通貨は、為替レートまたは換算金額のあるレコードが入力されるまで変更できます。入力された後は変更できません。',
+      currencySuggestedConfirm: '{{currency}} で確定',
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
@@ -2789,7 +2796,7 @@ const ja = {
     },
     firstRunChecklist: {
       title: "システムの準備",
-      description: "同僚が使い始める前に設定しておく項目です。どの項目も後から「セットアップ」で変更できます。",
+      description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2812,7 +2819,7 @@ const ja = {
         nameRequired: "組織名を入力してください。",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "現在はシステムの既定名「{{name}}」が使われています。組織独自の名前を入力してください。",
-        prefilled: "未設定の項目はブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
+        prefilled: "未設定の項目は言語とブラウザーの設定から提案しています。「保存」を押すまで何も保存されません。",
         save: "保存",
         saved: "組織の基本情報を保存しました",
       },
@@ -4314,6 +4321,8 @@ const ja = {
       allApps: 'すべてのアプリ',
       empty: '利用できるアプリはまだ設定されていません',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'ホームをカスタマイズ',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'まず何から始めますか？',
@@ -4548,6 +4557,7 @@ const ja = {
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
       areasOf: '{{app}} のエリア',
+      lastPage: '前回:「{{page}}」',
     },
     activityFeed: {
       title: "最近の活動",
@@ -4907,6 +4917,14 @@ const ja = {
         targetLine: "目標線",
         targetLabel: "目標",
         secondLayerTableOnly: "このグラフは最初のグループ化のみを描画します。2 つ目は計算値にあります。",
+      },
+      readerFilters: {
+        label: "閲覧者フィルター",
+        add: "フィルターを追加",
+        remove: "このフィルターを削除",
+        hint: "閲覧者がレポートを見るときに絞り込める項目です。レコードを参照するグループ化項目だけが表示されます。レコードにツリー項目がある場合、選択するとその下にあるものもすべて含まれます。選択した内容は保存されません。",
+        none: "このデータソースにはレコードを参照するグループ化項目がないため、絞り込めるものがありません。",
+        cleared: "閲覧者フィルターは以前のデータソースのものだったため、削除されました。",
       },
       missing: {
         source: "データソースを選択してください",

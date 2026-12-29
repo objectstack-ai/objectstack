@@ -158,6 +158,8 @@ export const SysMetadataHistoryObject = ObjectSchema.create({
       required: false,
       readonly: true,
       description: 'JSON-serialized metadata snapshot at this version (null for deletes).',
+      // More than MySQL's TEXT holds (64 KB), so the column is LONGTEXT there.
+      maxLength: 1_073_741_823,
     }),
 
     /** SHA-256 checksum of metadata content (null for deletes). */

@@ -20,11 +20,15 @@ import '@objectstack/lint';
  */
 describe('armed from assembleMetadataProtocol', () => {
     /** The assembly over a recording seam; returns the statements each handler of `event` issued. */
-    async function statementsOf(event: string, runPlatformMigrations: boolean): Promise<string[]> {
+    async function statementsOf(
+        event: string,
+        runPlatformMigrations: boolean,
+        answer: (sql: string) => unknown[] = () => [],
+    ): Promise<string[]> {
         const statements: string[] = [];
         const execute = async (sql: string) => {
             statements.push(String(sql));
-            return [];
+            return answer(String(sql));
         };
         const driver = { execute, raw: execute, config: { client: 'better-sqlite3' } };
         const ql = { registerApp: () => {}, driver, getDriver: () => driver, getDriverForObject: () => driver };
@@ -57,6 +61,20 @@ describe('armed from assembleMetadataProtocol', () => {
         const statements = await statementsOf('objectql:schema-synced', gate);
         for (const table of [NOTIFICATION_PREFERENCE_TABLE, SYS_SETTING_TABLE, ACTIVATION_LEDGER_TABLE]) {
             expect(statements.some((sql) => sql.includes(table)), table).toBe(true);
+        }
+    });
+
+    it('[#46588] on a 17.x database without the ownership marker, only kernel:ready says that the boot went on', async () => {
+        // Every table is there, and the organization column of each takes NULL.
+        const nullable = (sql: string) => (/^SELECT/.test(sql) ? [{ present: 1, tenant_takes_null: 1 }] : []);
+        const ddl = async (event: string) =>
+            (await statementsOf(event, true, nullable)).filter(
+                (sql) => /^(CREATE|DROP)/.test(sql) && /sys_setting|sys_notification_preference/.test(sql),
+            );
+        expect(await ddl('objectql:schema-synced')).toEqual([]);
+        const built = (await ddl('kernel:ready')).filter((sql) => sql.startsWith('CREATE'));
+        for (const table of [NOTIFICATION_PREFERENCE_TABLE, SYS_SETTING_TABLE]) {
+            expect(built.some((sql) => sql.includes(`ON ${table} (COALESCE(organization_id, '__global__')`)), table).toBe(true);
         }
     });
 });

@@ -30,7 +30,7 @@
  */
 
 import { holdsSuperuserBypass } from '@objectstack/core';
-import { effectiveSharingModel } from '@objectstack/plugin-sharing';
+import { defaultVisibilityOf, defaultVisibilityReach } from '@objectstack/spec/data';
 
 import { rowOwner } from '../row-owner.js';
 import type { ScenarioArtifactCard } from './scenario-tags.js';
@@ -42,9 +42,16 @@ const isBag = (value: unknown): value is Bag => !!value && typeof value === 'obj
 /** `reached` with `owned` when only the persona's own seeded rows are reached; not `reached` with the count of seeded rows none of which it owns. */
 export type PersonaReadReach = { reached: true; owned?: number } | { reached: false; seeded: number };
 
+/**
+ * Does the default visibility of `schema` keep a record to its owner? An "own
+ * company" read does not: a run has one company, or none, and there it is
+ * everyone's.
+ */
+export const defaultKeepsReadsToOwner = (schema: Bag): boolean => defaultVisibilityReach(defaultVisibilityOf(schema)).read === 0;
+
 export function personaReadReach(card: ScenarioArtifactCard, schema: Bag | undefined, set: Bag, object: string, persona: string): PersonaReadReach {
   if (!schema) return { reached: true };
-  if ((schema.ownership ?? 'user') !== 'user' || effectiveSharingModel(schema) !== 'private') return { reached: true };
+  if ((schema.ownership ?? 'user') !== 'user' || !defaultKeepsReadsToOwner(schema)) return { reached: true };
   if (holdsSuperuserBypass(set as { objects?: Record<string, unknown> }, object, 'view')) return { reached: true };
   const objects = isBag(set.objects) ? set.objects : {};
   const entry = objects[object] ?? objects['*'];

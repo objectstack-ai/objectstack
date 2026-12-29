@@ -47,11 +47,13 @@ import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
 import { serveByArrival } from './connection-line.js';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
+export { withReportedConnectFailure } from './pg-connect-attempt.js';
 import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
+import { pgZoneName } from './pg-zone-names.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link ClassHeadFacet} read — every one of
@@ -151,7 +153,9 @@ export class ClassHeadFacet {
 
   /** The body of `SqlDriver#dateBucketSql`; the method's docblock there is its contract. */
   static dateBucketSql(this: Pick<ClassHeadHost, 'buildDateBucketExpr' | 'knex'>, objectName: string, field: string, granularity: DateGranularityValue, timezone?: string): string | null {
-    const bucket = this.buildDateBucketExpr(field, granularity, objectName, field, timezone);
+    // [#46605] Under the name the server knows the zone by, as `aggregate` binds it.
+    const zone = timezone === undefined ? undefined : pgZoneName(this.knex, timezone);
+    const bucket = this.buildDateBucketExpr(field, granularity, objectName, field, zone);
     return bucket ? this.knex.raw(bucket.sql, bucket.bindings).toQuery() : null;
   }
 

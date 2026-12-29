@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -33,7 +33,7 @@
 import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
+import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
@@ -447,6 +447,8 @@ interface DetailEntry {
    * schema) or the child has no such field.
    */
   sortField?: string;
+  /** objectstack#46624 — the order the lines are read in: `deriveDetail`'s, like `sortField`. */
+  lineOrder?: LineOrderEntry[];
   /**
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
@@ -1514,6 +1516,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
             <LineItemsField
               value={rowState[entry.id]?.rows ?? []}
               storedRows={rowState[entry.id]?.original}
+              linesOf={{ parentObject: parentObjectName, childObject: d.childObject, relationshipField: d.relationshipField }}
               onChange={(rows) => setRows(entry.id, rows)}
               // The grid's own `disabled`: cells locked, and no add,
               // duplicate, remove or reorder while the save is in flight
@@ -1879,6 +1882,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 config: { ...d, columns: derived.columns, amountField },
                 status: 'ready',
                 sortField: derived.sortField,
+                lineOrder: derived.lineOrder,
                 amountFieldDef: childFieldDef(childSchema, amountField),
                 columnsWith,
                 lookupAutofill: lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
@@ -1899,6 +1903,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 amountField,
               },
               sortField: derived.sortField,
+              lineOrder: derived.lineOrder,
               amountFieldDef: childFieldDef(childSchema, amountField),
               columnsWith,
               lookupAutofill: lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
@@ -2291,9 +2296,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           // lines on one position, or none on any), so the same lines always
           // open in the same order. Unsorted, the grid drew the server's order
           // and its next renumber wrote that order over every line.
-          ...(entry.sortField
-            ? { $orderby: [{ field: entry.sortField, order: 'asc' as const }, { field: 'id', order: 'asc' as const }] }
-            : {}),
+          // objectstack#46624 — lines with no position field open in the order
+          // every other surface reads them in.
+          $orderby: entry.lineOrder ?? documentLineOrder(undefined),
           $top: 500,
         });
         rows = (res?.data ?? []) as Record<string, any>[];
@@ -2474,7 +2479,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // / Total stack.
   const taxRateField = schema.taxRateField || 'tax_rate';
 
-  const openLines = (expanded && rowState[expanded.entryId]?.rows) || [];
+  const openEntryRows = expanded ? rowState[expanded.entryId]?.rows : undefined;
+  const openLines = openEntryRows || [];
   const expandedRow = expanded ? openLines[expanded.rowIdx] : undefined;
   const expandedEntry = expanded ? entries.find((e) => e.id === expanded.entryId) : undefined;
   const expandedDetail = expandedEntry?.config;
@@ -2501,9 +2507,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       columnCurrencies: () => followedColumnCurrencies(followed, header(), homeCurrency),
       columnFields: childSchema?.fields,
       storedRows: openStoredRows,
+      lines: openEntryRows,
       parent: () => header() ?? undefined,
     };
-  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows]);
+  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows, openEntryRows]);
 
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".

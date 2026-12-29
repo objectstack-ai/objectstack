@@ -134,6 +134,7 @@ import {
 } from './security-plugin-write-tenant-wall.js';
 // [#44848] The field-write check's verdict for the write preview, handed over with the wall's.
 import { fieldWriteVerdict } from './security-plugin-field-write-verdict.js';
+import { companyNamingVerdict } from './company-naming-gate.js';
 // [#25223 cut 6] The context prologue of the engine middleware (ADR-0096 D5,
 // ADR-0090 D10) and its guest organization refusal (ADR-0138 D4); the methods
 // of the same names below hand each body the members it reads
@@ -2198,8 +2199,12 @@ export class SecurityPlugin implements Plugin {
           submitted?: readonly Record<string, unknown>[],
         ): Promise<WriteWallRowVerdict[] | null> => {
           const fields = submitted ? await this.fieldWriteVerdict(ctx, ql, object, operation, context, submitted) : null;
+          // [#46272] …then the company a row names, as step 3.5 judges it.
+          const companies = submitted ? await companyNamingVerdict(this.companyNamingHost(), ctx, object, operation, context, submitted) : null;
           const wall = await this.writeWallVerdict(object, operation, context, rows);
-          return fields ? rows.map((_, i) => fields[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false }) : wall;
+          return fields || companies
+            ? rows.map((_, i) => fields?.[i] ?? companies?.[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false })
+            : wall;
         },
       );
     } else {
@@ -5477,6 +5482,19 @@ export class SecurityPlugin implements Plugin {
       resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
     };
     return writeWallVerdict.call(host, object, operation, context, rows);
+  }
+
+  /** [#46272] What the company a previewed create names is judged with (`company-naming-gate.ts`). */
+  private companyNamingHost(): Parameters<typeof companyNamingVerdict>[0] {
+    return {
+      companyDepth: this.companyDepth,
+      permissionEvaluator: this.permissionEvaluator,
+      ql: this.ql,
+      logger: this.logger,
+      resolveKernelService: this.resolveKernelService,
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
   }
 
   /** [#44848] The field-write check's verdict on each row of a write preview (`security-plugin-field-write-verdict.ts`). */

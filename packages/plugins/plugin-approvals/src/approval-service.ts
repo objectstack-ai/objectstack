@@ -68,6 +68,7 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   admitsOrganizationRecord,
+  carryAdmittedSession,
   omitInternalFieldsFromWriteResponse,
   readAccountRow,
 } from '@objectstack/core';
@@ -79,6 +80,7 @@ import {
   actorAddresses,
   addressedPosition,
   equivalentApproverAddresses,
+  heldPositionAt,
   heldSlot,
   isPlatformAdminAddress,
   withoutPlatformAdminAddress,
@@ -100,7 +102,7 @@ import {
   type SubmitterExclusionNote,
 } from './submitter-exclusion-note.js';
 import {
-  NO_APPROVER_NOTE_SNAPSHOT_KEY,
+  NO_APPROVER_NOTE_SNAPSHOT_KEY, noApproverNotesOf,
   namesNoOneBut,
   noApproverNoteText,
   noApproverNotice,
@@ -113,7 +115,8 @@ import {
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
 import {
-  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal,
+  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
+  type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
@@ -243,8 +246,17 @@ import {
   sameHeldValue,
   storedHeldReadings,
 } from './approval-service/held-readings-store.js';
+import {
+  excludedUserFields, excludedUserIdsOf, excludedUserIdsShown, readExcludedUsers, slotsOfUsers, type ExcludedUsersDeps,
+} from './approval-service/excluded-users.js';
+import {
+  APPROVALS_ASKED_SNAPSHOT_KEY, approvalsAskedAfter, fillPlaces, groupNeeds, openPlacesOf, quorumNeed, STAND_INS_SNAPSHOT_KEY,
+  type CountedStep,
+} from './approval-service/excluded-places.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
+import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
+import { ESCALATION_NOT_APPLIED, reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -395,6 +407,13 @@ export { runStoredLabel } from './approval-service/run-step-record.js';
  */
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
+/** What a participant probe reads beside the request id: whom the row names, and the organization of a slot. */
+const PROBE_SLOT_COLUMNS: Record<ParticipantProbe['object'], readonly string[]> = {
+  sys_approval_approver: ['approver', 'organization_id'],
+  sys_approval_request: [],
+  sys_approval_action: ['actor_id', 'acted_as', 'organization_id'],
+};
+
 /**
  * The stored row request `requestId` names inside `tenantOrg` (every
  * organization when `null`), read as the system — the one read a by-id serve
@@ -480,6 +499,20 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
   if (!source) {
     throw new Error('[approvals] no slot label source is registered for this ApprovalService instance');
   }
+  return source;
+}
+
+/**
+ * [ADR-0117 D6] Each service's own second look-up of the pending position steps
+ * of an organization that has several companies now, for the hook and the boot
+ * pass (`approvals-plugin.ts`). In-package only, as {@link SLOT_LABELS} is.
+ */
+const POSITION_STEPS = new WeakMap<ApprovalService, PositionStepSource>();
+
+/** [ADR-0117 D6] What the plugin asks when the companies change, and at start. */
+export function positionStepSourceOf(service: ApprovalService): PositionStepSource {
+  const source = POSITION_STEPS.get(service);
+  if (!source) throw new Error('positionStepSourceOf: not an ApprovalService instance');
   return source;
 }
 
@@ -628,9 +661,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the service's own messaging slot and its one display module.
    */
   private readonly notifier: ApprovalNotifier;
+  /** [#46497] What reading the people an `excludeUsersInFields` names needs (`approval-service/excluded-users.ts`). */
+  private readonly excludedUsersDeps: ExcludedUsersDeps;
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
+    this.excludedUsersDeps = { engine: opts.engine, systemContext: SYSTEM_CTX, logger: opts.logger };
     // [#42744] Each door that moves a request takes effect by a claim on it, and
     // a door whose claim did not land is run again or refused 409 here, so no
     // door handles that in its own body.
@@ -752,6 +788,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
     CONFIRM_PAGE_APPROVER_NAMES.set(this, (slot) => confirmPageApproverName(this.display, slot));
+    POSITION_STEPS.set(this, (organizationId) => reresolvePositionSteps({
+      transitions: this.transitions, systemContext: SYSTEM_CTX, holders: this.holders, resolver: this.resolver,
+      actors: this.actors, display: this.display, notifier: this.notifier,
+      packageOf: async (request) => this.runs.flowPackageOf(await this.runs.requestFlowKey(request)),
+      isSatisfied: (cfg, slots, approved) => approved.size > 0
+        && this.isApprovalSatisfied(cfg.behavior ?? 'first_response', cfg, slots, cfg.__approverGroups ?? {}, approved),
+      syncMovedSlate: (requestId, org, now) => this.syncMovedSlate(requestId, org, now),
+      now: () => this.clock.now(),
+    }, organizationId));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
     });
@@ -790,7 +835,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (!who) return [];
         const scope = this.orgScopeOf(context, who);
         if (scope.empty) return [];
-        return (await this.approverRequestIds(actingAddresses(who), scope)) ?? [];
+        return (await this.approverRequestIds(actingAddresses(who), scope, who)) ?? [];
       },
     });
   }
@@ -1341,10 +1386,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     request: { id?: unknown; object_name?: unknown; record_id?: unknown; root_run_id?: unknown } | null | undefined,
     door: string,
     decided?: { requestId: string; actorId: string | null },
-    opts?: { ageBoundMs?: number },
+    opts?: { ageBoundMs?: number; by?: ExecutionContext },
   ): Promise<ApprovalJudgement> {
     const answer = await this.judgeApproval(request, door, decided, opts);
-    if (answer !== 'in_progress' && answer !== 'undetermined') await this.judgeWaitingApprovals(request, door);
+    if (answer !== 'in_progress' && answer !== 'undetermined') await this.judgeWaitingApprovals(request, door, opts?.by);
     return answer;
   }
 
@@ -1356,6 +1401,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async judgeWaitingApprovals(
     request: { id?: unknown; object_name?: unknown; record_id?: unknown; root_run_id?: unknown } | null | undefined, door: string,
+    by?: ExecutionContext,
   ): Promise<void> {
     if (request?.object_name == null || request.record_id == null) return;
     const marked = await passageRequestsFor(this.engine as any, String(request.object_name), [String(request.record_id)]);
@@ -1367,7 +1413,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const root = String(r.root_run_id ?? '');
       if (!root || seen.has(root)) continue;
       seen.add(root);
-      await this.judgeApproval(r, door);
+      await this.judgeApproval(r, door, undefined, { by });
     }
   }
 
@@ -1376,7 +1422,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     request: { id?: unknown } | null | undefined,
     door: string,
     decided?: { requestId: string; actorId: string | null },
-    opts?: { ageBoundMs?: number },
+    opts?: { ageBoundMs?: number; by?: ExecutionContext },
   ): Promise<ApprovalJudgement> {
     const requestId = request?.id != null ? String(request.id) : '';
     if (!requestId) return 'unstamped';
@@ -1388,7 +1434,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const stamp = stampOf(row);
       if (!row || stamp === undefined || !row.root_run_id) {
         if (!isStopped(row) || !isMarked(row)) return 'unstamped';
-        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs);
+        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs, opts?.by);
       }
 
       const approval: any[] = (await this.engine.find('sys_approval_request', {
@@ -1406,7 +1452,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // further request, or as its flow was about to go on after it: its run is
       // ended, and the record's status is not written.
       if (isStopped(latest) && approval.some(isMarked)) {
-        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs);
+        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs, opts?.by);
       }
       if (await hasOpenRequest(this.engine, approval)) {
         // [the seat's reading 7257555103 of ruling A3, point 1] "At each
@@ -3820,6 +3866,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const requestOrg = subjectOrg ?? ctxOrg;
     const resolvedFrom: Record<string, unknown> = {};
     const exprCtx = { trigger: input.record ?? null, vars: input.variables ?? null, timezone: input.timezone };
+    // [ADR-0117 D6] The record, whose company a position's holders are looked up by.
+    const subject: ApprovalSubject = { object: input.object, recordId: input.recordId, record: liveRecord };
     // [ADR-0150 D3] The package this step is declared in — its flow's — which
     // every slate below reads a `queue` approver's name from. [#31696] Read
     // from the run's own slot, whose package the request records (D8 R7).
@@ -3862,16 +3910,58 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `onEmptyApprovers` route like any slate that names no one; that route is
     // never `auto_approve`, which the spec refuses beside `excludeSubmitter:
     // true`. Off (the default), no slate is touched and nothing is read.
-    const submitterSlots = await this.actors.excludedSubmitterSlots(input.config, submitterId);
-    /** The slates the exclusion took the submitter off, for the route note. */
+    //
+    // [#46497] `excludeUsersInFields` screens the same slates at the same seam
+    // for the people the record names (`approval-service/excluded-users.ts`).
+    // A submitter those fields name too is one of these people: what the step
+    // asks is counted with them, before they are taken off.
+    const excludedFields = excludedUserFields(input.config);
+    const excludedUsers = excludedFields.length
+      ? await readExcludedUsers(this.excludedUsersDeps, {
+        fields: excludedFields, object: input.object, recordId: input.recordId, nodeId: input.nodeId, record: storedRecord,
+      })
+      : undefined;
+    const excludedSlots = excludedUsers
+      ? await slotsOfUsers(this.excludedUsersDeps, [...new Set(Object.values(excludedUsers).flat())])
+      : [];
+    const submitterSlots = (await this.actors.excludedSubmitterSlots(input.config, submitterId))
+      .filter((slot) => !slotsName(excludedSlots, slot));
+    /** The slates an exclusion took somebody off, for the route note; and those the record's people were taken off. */
     const excludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
-    const withoutSubmitter = (
+    const usersExcludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
+    /** Every slot an exclusion took off a slate. */
+    const takenOff = new Set<string>();
+    /**
+     * The slate that would have decided with the record's people on it, and its
+     * places then: a slate is looked at only where the one before it names
+     * nobody, so it is the first of them these people were taken off.
+     */
+    let countedOn: 'approvers' | 'fallback' | 'administrators' | undefined;
+    let placesBefore: Record<string, string[]> | undefined;
+    const withoutExcluded = (
       slate: string[], from: 'approvers' | 'fallback' | 'administrators', slateGroups: Record<string, string[]>,
     ): string[] => {
-      const kept = slate.filter((slot) => !submitterSlots.includes(slot));
+      let kept = slate.filter((slot) => !submitterSlots.includes(slot));
       if (kept.length !== slate.length) {
         excludedFrom.add(from);
-        for (const slot of submitterSlots) delete slateGroups[slot];
+        for (const slot of submitterSlots) {
+          delete slateGroups[slot];
+          takenOff.add(slot);
+        }
+      }
+      const users = kept.filter((slot) => slotsName(excludedSlots, slot));
+      if (users.length) {
+        excludedFrom.add(from);
+        usersExcludedFrom.add(from);
+        if (!countedOn) {
+          countedOn = from;
+          placesBefore = Object.fromEntries(Object.entries(slateGroups).filter(([slot]) => kept.includes(slot)));
+        }
+        for (const slot of users) {
+          delete slateGroups[slot];
+          takenOff.add(slot);
+        }
+        kept = kept.filter((slot) => !users.includes(slot));
       }
       return kept;
     };
@@ -3879,12 +3969,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let slateSource: 'approvers' | 'fallback' | 'administrators' | 'no_one' = 'approvers';
     // `let`, not `const`: the `fallback` empty-slate policy below REPLACES this
     // slate with the node's declared fallback approvers.
-    let approvers = withoutSubmitter(await this.resolver.expandApprovers(
+    let approvers = withoutExcluded(await this.resolver.expandApprovers(
       { approvers: input.config.approvers }, liveRecord, requestOrg, {
         now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
         resolvedFrom,
-        callerPackageId,
+        callerPackageId, subject,
       },
     ), 'approvers', groups);
 
@@ -3902,6 +3992,46 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Set when the request opens on the slate that names no one: the remedy,
     // written to its timeline and told to its submitter (`no-approver-note.ts`).
     let noApproverNote: NoApproverNote | undefined;
+    /** The declared `fallbackApprovers` as people, through the resolver the primary slate went through. */
+    const expandFallback = async (declared: readonly unknown[], slateGroups: Record<string, string[]>): Promise<string[]> => {
+      const fallbackResolvedFrom: Record<string, unknown> = {};
+      const slate = withoutExcluded(await this.resolver.expandApprovers(
+        { approvers: declared as any }, liveRecord, requestOrg, {
+          now: nowDate.getTime(), substitutions, groups: slateGroups, origins, originLabels,
+          exprCtx,
+          resolvedFrom: fallbackResolvedFrom,
+          callerPackageId, subject,
+        },
+      ), 'fallback', slateGroups);
+      // Keep the primary slate's resolution inputs (they explain WHY the
+      // fallback fired) and namespace the fallback's own, so neither
+      // clobbers the other in the `__resolvedFrom` audit snapshot.
+      for (const [k, v] of Object.entries(fallbackResolvedFrom)) {
+        resolvedFrom[`fallback:${k}`] = v;
+      }
+      return slate;
+    };
+    /** The request organization's administrators as people, with the group each counts for, and why there is none. */
+    const expandAdministrators = async () => {
+      const found = await this.holders.organizationAdministrators(requestOrg);
+      const administrators = 'ids' in found ? found.ids : [];
+      // [#25573] Expanded into collectors of its own, and adopted only when
+      // the slate still names someone once the submitter is off it: an
+      // organization whose only administrator submitted the request has no
+      // one here.
+      const administratorGroups: Record<string, string[]> = {};
+      const administratorSlate = administrators.length
+        ? withoutExcluded(await this.resolver.expandApprovers(
+          {
+            approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
+          },
+          liveRecord, requestOrg, {
+            now: nowDate.getTime(), groups: administratorGroups, exprCtx, slotsFollowDelegation: false,
+          },
+        ), 'administrators', administratorGroups)
+        : [];
+      return { found, administrators, administratorGroups, administratorSlate };
+    };
     if (!slateNamesAPerson(approvers)) {
       const emptyPolicy = (input.config as any).onEmptyApprovers ?? 'admin_rescue';
       // Why a `fallback` node degraded to admin_rescue, for the reason below.
@@ -3909,9 +4039,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (emptyPolicy === 'fail') {
         throw new Error(
           `NO_APPROVERS: approval node '${input.nodeId}' on ${input.object}/${input.recordId} resolved to no `
-          + `concrete approver${excludedFrom.has('approvers')
-            ? " other than the request's submitter, whom the node's excludeSubmitter removes,"
-            : ''} and its onEmptyApprovers policy is 'fail'. Check that the approver target(s) `
+          + `concrete approver${usersExcludedFrom.has('approvers')
+            ? " other than people the node's excludeUsersInFields removes,"
+            : excludedFrom.has('approvers')
+              ? " other than the request's submitter, whom the node's excludeSubmitter removes,"
+              : ''} and its onEmptyApprovers policy is 'fail'. Check that the approver target(s) `
           + `are staffed / the routing field or expression yields user ids at node entry.`,
         );
       }
@@ -3941,21 +4073,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // throw: this is a rescue path, and killing the run is the one outcome
         // the policy was chosen to avoid.
         if (Array.isArray(declared) && declared.length) {
-          const fallbackResolvedFrom: Record<string, unknown> = {};
-          const fallbackApprovers = withoutSubmitter(await this.resolver.expandApprovers(
-            { approvers: declared }, liveRecord, requestOrg, {
-              now: nowDate.getTime(), substitutions, groups, origins, originLabels,
-              exprCtx,
-              resolvedFrom: fallbackResolvedFrom,
-              callerPackageId,
-            },
-          ), 'fallback', groups);
-          // Keep the primary slate's resolution inputs (they explain WHY the
-          // fallback fired) and namespace the fallback's own, so neither
-          // clobbers the other in the `__resolvedFrom` audit snapshot.
-          for (const [k, v] of Object.entries(fallbackResolvedFrom)) {
-            resolvedFrom[`fallback:${k}`] = v;
-          }
+          const fallbackApprovers = await expandFallback(declared, groups);
           if (slateNamesAPerson(fallbackApprovers)) {
             this.logger?.warn?.(
               `[approvals] approval node '${input.nodeId}' on ${input.object}/${input.recordId} resolved to no `
@@ -4015,24 +4133,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // Re-tested rather than assumed: a `fallback` that landed people above
       // has already turned this into a normal request.
       if (!slateNamesAPerson(approvers)) {
-        const reason = adminRescueReason(approvers, fallbackDegraded, excludedFrom.has('approvers'));
-        const found = await this.holders.organizationAdministrators(requestOrg);
-        const administrators = 'ids' in found ? found.ids : [];
-        // [#25573] Expanded into collectors of its own, and adopted only when
-        // the slate still names someone once the submitter is off it: an
-        // organization whose only administrator submitted the request has no
-        // one here.
-        const administratorGroups: Record<string, string[]> = {};
-        const administratorSlate = administrators.length
-          ? withoutSubmitter(await this.resolver.expandApprovers(
-            {
-              approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
-            },
-            liveRecord, requestOrg, {
-              now: nowDate.getTime(), groups: administratorGroups, exprCtx, slotsFollowDelegation: false,
-            },
-          ), 'administrators', administratorGroups)
-          : [];
+        const reason = adminRescueReason(
+          approvers, fallbackDegraded,
+          usersExcludedFrom.has('approvers') ? 'users' : excludedFrom.has('approvers') ? 'submitter' : undefined,
+        );
+        const { found, administrators, administratorGroups, administratorSlate } = await expandAdministrators();
         if (slateNamesAPerson(administratorSlate)) {
           // Every per_group tag collected so far describes a slot that is no
           // longer on this request (the primary slate's literals, and a failed
@@ -4055,7 +4160,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             action_id: uid('aact'),
             abandoned: [...approvers],
             ...(fallbackDegraded ? { fallback: fallbackDegraded } : {}),
-            ...(excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
+            ...(usersExcludedFrom.has('approvers')
+              ? { users_excluded: true as const }
+              : excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
             // [#39801] The slate it opens on, so a read can tell a request
             // still waiting on the administrators from one handed on.
             opened_on: [...administratorSlate],
@@ -4074,8 +4181,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const why = 'failure' in found
             ? `the administrators of organization '${requestOrg}' could not be read (${found.failure})`
             : administrators.length
-              ? `every administrator of organization '${requestOrg}' resolves to the request's submitter, whom `
-                + `the node's excludeSubmitter removes`
+              ? usersExcludedFrom.has('administrators')
+                ? `every administrator of organization '${requestOrg}' is somebody the node keeps from approving`
+                : `every administrator of organization '${requestOrg}' resolves to the request's submitter, whom `
+                  + `the node's excludeSubmitter removes`
               : requestOrg
               ? `organization '${requestOrg}' has no administrator`
               : 'the request has no organization, so it has no organization administrators';
@@ -4088,6 +4197,56 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           );
         }
       }
+    }
+
+    // [#46497] What the step asks is counted before the people its record names
+    // were taken off, and the places they leave are filled by the same
+    // `onEmptyApprovers` route (`approval-service/excluded-places.ts`).
+    const slateReplaced = slateSource !== countedOn;
+    const asked = placesBefore && approvalsAskedAfter(
+      input.config, placesBefore, Object.keys(placesBefore).filter((slot) => slotsName(excludedSlots, slot)),
+      { everyGroup: slateReplaced },
+    );
+    /** The people on the slate only because somebody was taken off it, and which slate they come from. */
+    let standIns: string[] = [];
+    let standInsFrom: 'fallback' | 'administrators' | 'no_one' | undefined;
+    if (asked) {
+      const places: SlotSnapshot = { __approverGroups: groups, __approvalsAsked: asked };
+      // The whole slate was replaced: whoever decides instead stands in every group the step asked.
+      if (asked.groups && slateReplaced && (slateSource === 'fallback' || slateSource === 'administrators')) {
+        standIns = [...approvers];
+        for (const slot of standIns) groups[slot] = Object.keys(asked.groups);
+      }
+      let open = openPlacesOf(places);
+      // A place open among the approvers or the fallback approvers goes one route on; among the administrators it stays open.
+      if (open && !slateReplaced && slateSource !== 'administrators') {
+        const emptyPolicy = input.config.onEmptyApprovers ?? 'admin_rescue';
+        if (emptyPolicy === 'fail') {
+          throw new Error(
+            `NO_APPROVERS: approval node '${input.nodeId}' on ${input.object}/${input.recordId} asks for more approvals `
+            + 'than the people left on it can give, once its excludeUsersInFields took the people the record names off '
+            + `it${open.groups.length ? ` (group ${open.groups.map((g) => `'${g}'`).join(', ')})` : ''}, and its `
+            + "onEmptyApprovers policy is 'fail'. Name more approvers, or a policy that says who decides in their place.",
+          );
+        }
+        const declared = input.config.fallbackApprovers;
+        const found = slateSource === 'approvers' && emptyPolicy === 'fallback' && Array.isArray(declared) && declared.length
+          ? (await expandFallback(declared, {})).filter((slot) => !slot.includes(':'))
+          : [];
+        standInsFrom = found.length ? 'fallback' : 'administrators';
+        const people = found.length ? found : (await expandAdministrators()).administratorSlate;
+        if (!people.length) standInsFrom = 'no_one';
+        fillPlaces(places, open, people);
+        standIns = people.filter((slot) => !approvers.includes(slot));
+        approvers = [...approvers, ...standIns];
+        this.logger?.warn?.(
+          `[approvals] approval node '${input.nodeId}' on ${input.object}/${input.recordId} keeps people its record names `
+          + 'from approving, and fewer are left than it asks for, so others were asked in their place per onEmptyApprovers.',
+          { object: input.object, recordId: input.recordId, node: input.nodeId, groups: open.groups, standIns: people },
+        );
+        open = openPlacesOf(places);
+      }
+      if (open && !noApproverNote) noApproverNote = { action_id: uid('aact'), place: true };
     }
 
     const now = nowDate.toISOString();
@@ -4110,6 +4269,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (input.config.behavior && input.config.behavior !== 'first_response') {
       configSnapshot.__approverGroups = groups;
     }
+    delete configSnapshot[APPROVALS_ASKED_SNAPSHOT_KEY];
+    delete configSnapshot[STAND_INS_SNAPSHOT_KEY];
+    if (asked) configSnapshot[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
+    if (standIns.length) configSnapshot[STAND_INS_SNAPSHOT_KEY] = standIns;
     // Every behavior: the origin of each slot the request opens on, for display.
     delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
     delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
@@ -4125,6 +4288,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       configSnapshot.__resolvedFrom = resolvedFrom;
     }
     if (adminRescueNote) configSnapshot[ADMIN_RESCUE_NOTE_SNAPSHOT_KEY] = adminRescueNote;
+    // [ADR-0117 D6] Its positions were looked up by company, so the step is not looked up again.
+    delete configSnapshot[BY_COMPANY_SNAPSHOT_KEY];
+    if (subject.byCompany) configSnapshot[BY_COMPANY_SNAPSHOT_KEY] = true;
     // [#34218] Whether a `platform_admin` step opened the platform
     // administrators' slot: the record the doors honour the slot on
     // ({@link pendingSlateOf}). Written here alone, from this judgement alone.
@@ -4135,7 +4301,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#25573] The record shows when the exclusion changed the route: the
     // route the request took once the submitter was off its slate.
     const exclusionNote: SubmitterExclusionNote | undefined = excludedFrom.size
-      ? { action_id: uid('aact'), route: slateSource === 'approvers' ? 'remaining_approvers' : slateSource }
+      ? {
+        action_id: uid('aact'),
+        route: standInsFrom ?? (slateSource === 'approvers' ? 'remaining_approvers' : slateSource),
+        ...(usersExcludedFrom.size ? { people: true as const } : {}),
+      }
       : undefined;
     if (exclusionNote) configSnapshot[SUBMITTER_EXCLUSION_NOTE_SNAPSHOT_KEY] = exclusionNote;
     if (noApproverNote) configSnapshot[NO_APPROVER_NOTE_SNAPSHOT_KEY] = noApproverNote;
@@ -4197,6 +4367,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
         record: input.record, previous: input.previous, stored: storedRecord ?? null,
         statusField: input.config.approvalStatusField ?? null, ...(first ? { first } : {}),
+        ...(excludedUsers ? { excludedUsers } : {}),
       }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
@@ -4307,11 +4478,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // trail of identities, served as written by the timeline and the action
     // lists. Display names belong in read-time `*_name` companions (the
     // `reassign` hand-off's shape), not frozen into an audit row.
-    const oooNames = await this.display.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
+    //
+    // [#46497] A chain that ended at somebody an exclusion took off the slate
+    // put nobody in the slot: it is not recorded, and nobody is told of it.
+    // The exclusion's own note says what became of the slot.
+    const handedTo = new Map(substitutions.map((sub) => [sub.from, sub.to] as const));
+    const chainEnd = (at: string): string => {
+      const seen = new Set<string>();
+      while (handedTo.has(at) && !seen.has(at)) {
+        seen.add(at);
+        at = handedTo.get(at)!;
+      }
+      return at;
+    };
+    const substituted = substitutions.filter((sub) => {
+      const end = chainEnd(sub.to);
+      return !takenOff.has(end) || approvers.includes(end);
+    });
+    const oooNames = await this.display.resolveUserNames(substituted.flatMap((sub) => [sub.from, sub.to]));
     const oooPerson = (userId: string): string => oooNames.get(userId) || userId;
     // [#26181] The record each body names is the recipient's to read (`notify()`).
     const subjectRecord = { object: input.object, recordId: input.recordId };
-    for (const sub of substitutions) {
+    for (const sub of substituted) {
       await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: uid('aact'), request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'ooo_substitute',
@@ -4393,7 +4581,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `crm_deal/...` — so a grouped bell entry tells its reader which kind of
     // record is waiting; [#26181] and by its title as each approver may read
     // it, else its id (`notify()`).
-    const toldByOoo = new Set(substitutions.map((sub) => sub.to));
+    const toldByOoo = new Set(substituted.map((sub) => sub.to));
     const openedOn = new Set(approvers.filter((a) => a && !a.includes(':') && !toldByOoo.has(a)));
     //
     // [#24978] And it rides as catalog keys beside that literal, so each
@@ -4421,26 +4609,33 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#36308] A position is named as the timeline note names it: the
     // recipient's pack label (resolved per recipient, at delivery, from the
     // key the notice carries), else its declared label, else its name. The
-    // declared half is read here, once, through the timeline's resolver.
-    if (noApproverNote && submitterId) {
-      const declared = await this.display.notePositionLabels(noApproverPositions(noApproverNote), undefined);
-      const { id: body, params } = noApproverNotice(noApproverNote, (name) => declared.get(name));
-      await this.notifier.notify({
-        topic: 'approval.comment',
-        organizationId: requestOrg,
-        audience: [String(submitterId)],
-        source: { object: 'sys_approval_request', id },
-        dedupKey: `approval-no-approver-${id}`,
-        about: { object: input.object, recordId: input.recordId },
-        text: (subject) => approvalNotificationText({
-          title: 'approvalNoApproverTitle', body, params: { ...subject, ...params },
-        }),
-      });
-    }
+    // declared half is read there, once, through the timeline's resolver.
+    // [#46497] While somebody still has to decide, the note stands alone: the
+    // submitter is told once the request waits on nobody.
+    if (noApproverNote && !noApproverNote.place) await this.tellSubmitterOfNoApprover(row, noApproverNote);
 
     const opened = rowFromRequest(row);
     await this.actors.projectWorkingTimeDue([row], [opened]);
     return opened;
+  }
+
+  /** Tell the submitter of request `row` what its no-approver note says: nobody can decide it yet. */
+  private async tellSubmitterOfNoApprover(row: any, note: NoApproverNote): Promise<void> {
+    if (!row.submitter_id) return;
+    const declared = await this.display.notePositionLabels(noApproverPositions(note), undefined);
+    const { id: body, params } = noApproverNotice(note, (name) => declared.get(name));
+    await this.notifier.notify({
+      topic: 'approval.comment',
+      organizationId: row.organization_id ?? null,
+      audience: [String(row.submitter_id)],
+      source: { object: 'sys_approval_request', id: row.id },
+      // A request can come to wait on nobody more than once: each time is news.
+      dedupKey: `approval-no-approver-${row.id}${note.earlier ? `-${note.earlier.length}` : ''}`,
+      about: { object: String(row.object_name), recordId: String(row.record_id) },
+      text: (subject) => approvalNotificationText({
+        title: 'approvalNoApproverTitle', body, params: { ...subject, ...params },
+      }),
+    });
   }
 
   /**
@@ -4449,7 +4644,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - `quorum` — at least `minApprovals` distinct approvals (default = all).
    *  - `per_group` — every group reached `minApprovals` approvals (default 1).
    * Thresholds are clamped to the resolvable count / group size, so a mis-set
-   * value can never deadlock a request.
+   * value can never deadlock a request. [#46497] Where the step's
+   * `excludeUsersInFields` took somebody off, the number asked is the one the
+   * request keeps (`approval-service/excluded-places.ts`).
    */
   private isApprovalSatisfied(
     behavior: string,
@@ -4462,20 +4659,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return original.length > 0 && original.every(a => approved.has(a));
     }
     if (behavior === 'quorum') {
-      const n = original.length || 1;
-      const need = Math.min(Math.max(1, config.minApprovals ?? n), n);
+      const need = quorumNeed(config as CountedStep & SlotSnapshot, original.length || 1);
       // Count distinct approvals (robust to OOO/reassign changing who holds a slot).
       return approved.size >= need;
     }
     if (behavior === 'per_group') {
-      const perGroupNeed = Math.max(1, config.minApprovals ?? 1);
-      const size: Record<string, number> = {};
-      for (const gs of Object.values(groupMap)) for (const g of gs) size[g] = (size[g] ?? 0) + 1;
-      const groups = Object.keys(size);
+      const needs = groupNeeds(config as CountedStep & SlotSnapshot, groupMap);
+      const groups = Object.keys(needs);
       if (!groups.length) return true; // nothing to gate
       const got: Record<string, number> = {};
       for (const a of approved) for (const g of (groupMap[a] ?? [])) got[g] = (got[g] ?? 0) + 1;
-      return groups.every(g => (got[g] ?? 0) >= Math.min(perGroupNeed, size[g]));
+      return groups.every(g => (got[g] ?? 0) >= needs[g]);
     }
     return true; // first_response and unknown → first approval finalizes
   }
@@ -4514,6 +4708,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
           // [#31696] read from the request's own slot.
           callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(row)),
+          subject: subjectOfRequest(row),
         },
       );
     return {
@@ -4600,6 +4795,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     outputs: Record<string, unknown>,
     defs: ReturnType<typeof normalizeDecisionOutputs>,
     organizationId: string | null,
+    subject: ApprovalSubject,
   ): Promise<void> {
     const problems: string[] = [];
     for (const def of defs) {
@@ -4643,7 +4839,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         continue;
       }
       for (const v of seen) {
-        const why = await this.decisionOutputValueRefusal(kind, v, organizationId);
+        const why = await this.decisionOutputValueRefusal(kind, v, organizationId, subject);
         if (why) problems.push(`${path}: '${v}' ${why}`);
       }
     }
@@ -4667,7 +4863,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
    *  - `team`: a `sys_team` row ({@link ApproverHolders.readTeamRow}) not owned by another
    *    organization.
-   *  - `position`: a machine name someone in the organization holds —
+   *  - `position`: a machine name someone the request's record routes to holds —
    *    {@link ApproverHolders.expandPositionUsers}, which matches `sys_user_position.position`
    *    by name. A `sys_position` id names no holder there, so it is refused.
    *
@@ -4678,6 +4874,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     kind: string,
     value: string,
     organizationId: string | null,
+    subject: ApprovalSubject,
   ): Promise<string | undefined> {
     try {
       if (kind === 'user') {
@@ -4696,8 +4893,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        return (await this.holders.expandPositionUsers(value, organizationId)).length
-          ? undefined : 'is not a position anyone holds in this request\'s organization (a position is named by its machine name)';
+        if ((await this.holders.expandPositionUsers(value, organizationId, organizationId, subject)).length) return undefined;
+        return `is not a position anyone holds in ${subject.byCompany
+          ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
       }
     } catch {
       return undefined;
@@ -4747,7 +4945,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // hold no slot — the escape hatch for an approval routed to an unstaffed
     // position or to approvers who have all left.
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
-    const slot = await this.actors.takenSlot(pendingApprovers, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     const isSlotHolder = slot !== undefined;
     if (!isSlotHolder && !isOverride) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
@@ -4782,10 +4980,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // decider's language, as the error's `userMessage`
     // (`submitterRefusalUserMessage`), which the REST door carries to the
     // wire. The `message` is unchanged byte for byte.
-    const noOneElse = namesNoOneBut(pendingApprovers, String(raw.submitter_id ?? ''));
     const refuseOwnApproval = async (
       refusal: SubmitterApprovalRefusal,
       message: (remedy: string | undefined) => string,
+      noOneElse = namesNoOneBut(pendingApprovers, String(raw.submitter_id ?? '')),
     ): Promise<never> => {
       const reader = this.display.readerLabels(context);
       const labels = noOneElse
@@ -4807,6 +5005,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         `FORBIDDEN: '${decider}' submitted this request, and its approval step sets excludeSubmitter, so they `
         + `cannot approve it. ${remedy
           ?? 'Another approver on the step decides it; if the submitter holds the only slot, reassign it to someone else.'}`);
+    }
+    // [#46497] The people the step's `excludeUsersInFields` keeps out, by the
+    // same check at the same place: whatever put a slot in their hands after
+    // the request opened, and through the override too. The refusal does not
+    // say which field names them.
+    const excludedIds = input.decision === 'approve' ? excludedUserIdsOf(raw) : [];
+    if (decider && excludedIds.includes(decider)) {
+      await refuseOwnApproval('excludeUsers', (remedy) =>
+        `FORBIDDEN: '${decider}' is somebody this approval step keeps from approving (excludeUsersInFields), so they `
+        + `cannot approve it. ${remedy
+          ?? 'Another approver on the step decides it; if they hold the only slot, reassign it to someone else.'}`,
+      namesNoOneBut(pendingApprovers, ...excludedIds));
     }
     // [Maintainer ruling 2026-11-17, option B] The #3424 override never
     // approves a request its actor submitted, whatever `excludeSubmitter`
@@ -4899,7 +5109,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // reads it. On a reject too: the outputs ride the reject's resume and the
     // `__decisionOutputs` snapshot just as they ride an approve's.
     if (acceptedOutputs) {
-      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org);
+      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org, subjectOfRequest(raw));
     }
 
     // A decision attaches only files its caller uploaded, refused before any write.
@@ -4971,6 +5181,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const tally = await this.tallyApprovals(raw, config, behavior, slot);
       if (!tally.satisfied) {
         const stillPending = tally.stillAsked;
+        // [#46497] Everybody left has approved and the step asks for one more
+        // person: the request waits on nobody, and says so.
+        const earlier = noApproverNotesOf(config);
+        const waitsOnNobody: NoApproverNote | undefined = !stillPending.length && openPlacesOf(config as SlotSnapshot)
+          ? { action_id: uid('aact'), ...(earlier.length ? { earlier } : {}) } : undefined;
         const claim = await claimTransition(this.transitions, raw, {
           pending_approvers: stillPending.join(','), updated_at: now,
           pending_approver_labels: await this.display.slateLabels(stillPending),
@@ -4978,9 +5193,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // per_group co-sign, each approver contributing their declared keys)
           // — accumulate them on the snapshot so the FINALIZING decision hands
           // the merged set to the flow.
-          ...(acceptedOutputs || settled ? {
+          ...(acceptedOutputs || settled || waitsOnNobody ? {
             node_config_json: JSON.stringify({
               ...config,
+              ...(waitsOnNobody ? { [NO_APPROVER_NOTE_SNAPSHOT_KEY]: waitsOnNobody } : {}),
               ...(acceptedOutputs ? { __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs } } : {}),
             }),
           } : {}),
@@ -4991,6 +5207,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // completes the tally.
         const completed = await this.rowOfCompletedTally(requestId, behavior);
         if (!completed) {
+          if (waitsOnNobody) {
+            await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+              id: waitsOnNobody.action_id, request_id: requestId, organization_id: org,
+              step_name: nodeId, step_index: 0, action: 'comment', actor_id: null,
+              comment: noApproverNoteText(waitsOnNobody), created_at: this.clock.now().toISOString(),
+            }), { context: SYSTEM_CTX });
+            await this.tellSubmitterOfNoApprover(raw, waitsOnNobody);
+          }
           await this.syncMovedSlate(requestId, org, now);
           // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
           await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
@@ -5314,7 +5538,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0162 Execution item 8] After the resume, the door judges the
     // approval: the outcome is written only once it is over.
     const judge = () => this.judgeApprovalAfterDoor(
-      result.request, `the ${result.decision} decision`, { requestId: String(requestId), actorId: actingUserId(context) },
+      result.request, `the ${result.decision} decision`, { requestId: String(requestId), actorId: actingUserId(context) }, { by: context },
     );
 
     let resumed = false;
@@ -5349,7 +5573,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
-          {
+          // The session that admitted the decider goes with their decision,
+          // for the hooks of the resumed run's writes (`@objectstack/core`).
+          carryAdmittedSession(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5361,7 +5587,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             ...(impersonatedBy ? { impersonatedBy } : {}),
             ...(delegation ?? {}),
             ...(deciderCredential ? { deciderCredential } : {}),
-          },
+          }),
           result.decision,
         );
       } catch (err) {
@@ -5513,7 +5739,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
-    const delegated = continuationDelegationOf(context, 'recall an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'recall an approval request'));
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
     // A recall goes on down the step's `reject` branch, the out-edge that
@@ -5690,7 +5916,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [ADR-0162 Execution item 8] After the resume or the cancel the recall
     // made, the door judges the approval.
-    await this.judgeApprovalAfterDoor(raw, 'the recall');
+    await this.judgeApprovalAfterDoor(raw, 'the recall', undefined, { by: context });
 
     // [#40763] The approvers it was waiting on are told, and the notices that
     // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
@@ -5947,8 +6173,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     refuseDelegatedSendBack(context);
     const actorId = await this.actors.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
-    const pending = pendingSlateOf(raw);
-    const slot = await this.actors.takenSlot(pending, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
@@ -6064,16 +6289,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         try {
           outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
-            {
+            carryAdmittedSession(context, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
               ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
               ...(senderImpersonator ? { impersonatedBy: senderImpersonator } : {}),
-            },
+            }),
             'reject',
           );
         } catch (err) {
-          await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
+          await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) }, { by: context });
           throw err;
         }
         resumed = outcome.resumed;
@@ -6081,7 +6306,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       // [ADR-0162 Execution item 8] The auto-rejection is a decision: the door judges the approval.
       // An abandoned approval has told its submitter already, on its own topic.
-      const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
+      const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) }, { by: context });
       if (raw.submitter_id && judged !== 'abandoned') {
         await this.notifier.notify({
           topic: 'approval.returned',
@@ -6125,23 +6350,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
-          {
+          carryAdmittedSession(context, {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
             // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
             ...(chainEndedBy ? { chainEndedBy } : {}),
-          },
+          }),
           'revise',
         );
       } catch (err) {
-        await this.judgeApprovalAfterDoor(raw, 'the send-back');
+        await this.judgeApprovalAfterDoor(raw, 'the send-back', undefined, { by: context });
         throw err;
       }
       resumed = outcome.resumed;
       resumeError = outcome.resumeError;
     }
     // [ADR-0162 Execution item 8] The door judges the approval after the send-back.
-    await this.judgeApprovalAfterDoor(raw, 'the send-back');
+    await this.judgeApprovalAfterDoor(raw, 'the send-back', undefined, { by: context });
 
     if (raw.submitter_id) {
       // [#24978] The approver's own words, when they wrote some, are the body
@@ -6199,7 +6424,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
-    const delegated = continuationDelegationOf(context, 'resubmit an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'resubmit an approval request'));
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
@@ -6277,14 +6502,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           'resubmit', windows,
         );
       } catch (err) {
-        await this.judgeApprovalAfterDoor(raw, 'the resubmission');
+        await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
         throw err;
       }
       resumed = outcome.resumed;
       resumeError = outcome.resumeError;
     }
     // [ADR-0162 Execution item 8] The door judges the approval after the resubmission.
-    await this.judgeApprovalAfterDoor(raw, 'the resubmission');
+    await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, resumed, ...(resumeError ? { resumeError } : {}) };
@@ -6364,7 +6589,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const caller = await this.actors.actingCaller(context);
     // The slot the actor takes (`takenSlot`) — and, when `from` is not named,
     // the slot being handed over.
-    const slot = await this.actors.takenSlot(pending, actorId, context, caller);
+    const [open] = await this.slatesOpenTo([raw], caller);
+    const slot = await this.actors.takenSlot(open!, actorId, context, caller);
     // #4466 — same rule as `decideNode`: the marker records that the actor was
     // admitted only by the privileged branch, holding no slot themselves. A
     // reassign is the other action #3424 lets an admin take over a slate they
@@ -6376,6 +6602,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `from` stays the actor it names.
     const replaced = viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined;
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
+    /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
+    let wholeRequest = replaced !== undefined;
     let next: string[];
     if (pending.includes(from)) {
       // Normal hand-off: the actor holds the slot being moved (or is a
@@ -6398,7 +6626,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // slot test reads; an omitted `actorId` names the caller). Moving any
       // other slot is the system's or the override's (`isOverride` admits the
       // system), never a fellow approver's.
-      if (!isOverride && !actorAddresses(actorId, caller).includes(from)) {
+      if (!isOverride && !(actorAddresses(actorId, caller).includes(from) && open!.includes(from))) {
         throw new Error(
           `FORBIDDEN: actor '${actorId}' may move only a slot it holds, and does not hold '${from}': `
           + `that slot moves only for its holder, an administrator, or the system`,
@@ -6410,19 +6638,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.
       next = [to];
+      wholeRequest = true;
     } else {
       throw new Error(`FORBIDDEN: '${from}' is not a pending approver on this request`);
     }
     // #25485 — the new slot must name someone who can take it. Asked only
     // AFTER the authorization branches above, so a caller who may not move
     // this slot learns nothing about the directory from the answer.
-    await this.assertReassignTargetResolves(to, raw.organization_id ?? null);
+    await this.assertReassignTargetResolves(to, raw);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
+    await this.assertReassignTargetIsNotExcluded(raw, to, context);
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
-    const configPatch = handedOnSnapshot(raw.node_config_json, pending.filter((a) => !next.includes(a)), [to]);
+    const configPatch = handedOnSnapshot(
+      raw.node_config_json, pending.filter((a) => !next.includes(a)), [to], { withOpenPlaces: wholeRequest },
+    );
     const claim = await claimTransition(this.transitions, raw, {
       pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
@@ -6488,9 +6720,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
    *     deployment that keeps no memberships;
-   *   - `position:<p>` — someone holds `p` in the request's organization
+   *   - `position:<p>` — someone the request's record routes to holds `p`
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
-   *     opens on);
+   *     opens on, by the record's company);
    *   - any other `type:value` literal — never: no actor takes a `team:` /
    *     `department:` / `org_membership_level:` / stored `role:` address
    *     (`approver-address.ts`), so such a slot is the stranded slate itself.
@@ -6500,8 +6732,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `sys_user` read propagates — the caller is told, and nothing moved — while
    * an unreadable `sys_member` judges nobody, as in every slate screen.
    */
-  private async assertReassignTargetResolves(to: string, organizationId: string | null): Promise<void> {
-    const why = await this.holders.reassignTargetRefusal(to, organizationId);
+  private async assertReassignTargetResolves(to: string, raw: any): Promise<void> {
+    const why = await this.holders.reassignTargetRefusal(to, raw.organization_id ?? null, subjectOfRequest(raw));
     if (why === undefined) return;
     throw new Error(
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${why} The request and its approvers are unchanged. `
@@ -6553,7 +6785,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const actorIsSubmitter = viaOverride && overrideApprovesOwnRequest(raw, recordedActor(context));
     const position = addressedPosition(to);
     const holders = position !== undefined
-      ? await this.holders.expandPositionUsers(position, raw.organization_id ?? null)
+      ? await this.holders.expandPositionUsers(
+        position, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+      )
       : [];
     const handsBack = position !== undefined
       ? holders.every((holder) => slotsName(submitterSlots, holder))
@@ -6610,6 +6844,39 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
     );
+  }
+
+  /**
+   * [#46497] Refuse a reassign to somebody the step's `excludeUsersInFields`
+   * keeps from approving, by any address of theirs, or to a position nobody
+   * else holds in the request's organization, the submitter not counted where
+   * the step excludes them too. Who may reassign makes no difference: the
+   * override hands these people a slot no more than an approver does.
+   */
+  private async assertReassignTargetIsNotExcluded(raw: any, to: string, context: ExecutionContext): Promise<void> {
+    const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
+    if (!excluded.length) return;
+    const position = addressedPosition(to);
+    const org = raw.organization_id ?? null;
+    if (position !== undefined) {
+      const kept = [...excluded, ...(stepExcludesSubmitter(raw) ? await this.actors.submitterSlots(raw.submitter_id) : [])];
+      const holders = await this.holders.expandPositionUsers(position, org, org, subjectOfRequest(raw));
+      if (!holders.length || !holders.every((holder) => slotsName(kept, holder))) return;
+    } else if (!slotsName(excluded, to)) {
+      return;
+    }
+    const reader = this.display.readerLabels(context);
+    const target = position !== undefined
+      ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
+      : { person: (await this.display.resolveUserNames([to])).get(to) };
+    const err = new Error(
+      `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
+        ? `everyone who holds position '${position}' in this request's organization is`
+        : 'it names'} somebody this approval step keeps from approving (excludeUsersInFields). The request and its `
+      + 'approvers are unchanged. Reassign to someone else.',
+    ) as Error & { userMessage?: string };
+    err.userMessage = reassignUserExcludedUserMessage(target, reader?.sentence);
+    throw err;
   }
 
   /**
@@ -7023,8 +7290,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const actorId = await this.actors.resolveActor(input?.actorId, context);
     if (!input?.comment?.trim()) throw new Error('VALIDATION_FAILED: comment is required');
     const raw = await this.loadPendingRow(requestId, context);
-    const pending = pendingSlateOf(raw);
-    const slot = await this.actors.takenSlot(pending, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
@@ -7067,7 +7333,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const isSubmitter = raw.submitter_id && String(raw.submitter_id) === String(actorId);
     // The submitter speaks as themselves; anyone else speaks from the slot
     // they take (`takenSlot`).
-    const slot = isSubmitter ? undefined : await this.actors.takenSlot(pending, actorId, context);
+    const slot = isSubmitter ? undefined : await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && !isSubmitter && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not on this request`);
     }
@@ -8678,7 +8944,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       try {
-        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(escalateTo, raw.organization_id ?? null));
+        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
+          escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        ));
       } catch { escalatees = []; }
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
@@ -8690,7 +8958,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `notify` branch), and the audit row says why. A failed `sys_user` read
     // throws before the audit row, so the next sweep retries the request.
     const unresolved = action === 'reassign' && literalTarget
-      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
+      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null, subjectOfRequest(raw))
       : undefined;
     if (unresolved !== undefined) escalatees = [];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
@@ -8699,14 +8967,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the submitter alone hands it to no one, so the slate stays and is told
     // the SLA lapsed, as for a target that resolves to no one.
     let submitterLeftOff = false;
+    let leftOff: string[] = [];
     if (action === 'reassign' && escalatees.length) {
       const submitterSlots = await this.actors.excludedSubmitterSlots(
         parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null), raw.submitter_id,
       );
       const kept = escalatees.filter((slot) => !submitterSlots.includes(slot));
       submitterLeftOff = kept.length !== escalatees.length;
-      escalatees = kept;
+      // [#46497] And never onto the people its `excludeUsersInFields` keeps out.
+      const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
+      escalatees = kept.filter((slot) => !slotsName(excluded, slot));
+      leftOff = kept.filter((slot) => slotsName(excluded, slot));
     }
+    /** What the escalation writes of the tally's snapshot on `row`: the number the step asks is counted with those left off. */
+    const handedOn = (row: any) =>
+      handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees, { withOpenPlaces: true, leftOff });
     // The action this sweep TAKES: a reassign with no one to hand to notifies.
     const taken = action === 'reassign' && !escalatees.length ? 'notify' : action;
 
@@ -8721,11 +8996,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'escalate',
       actor_id: null,
       comment: `${action}${escalateTo ? ` → ${escalateTo}` : ''}`
-        + (unresolved !== undefined ? ` — not applied: ${unresolved} The pending approvers were kept and notified.` : '')
-        + (submitterLeftOff
+        + (unresolved !== undefined ? `${ESCALATION_NOT_APPLIED}${unresolved} The pending approvers were kept and notified.` : '')
+        + (leftOff.length
+          ? escalatees.length
+            ? ' — people this step does not let approve were left off the new slate.'
+              + (openPlacesOf(parseJson<SlotSnapshot>(handedOn(raw).node_config_json, {}))
+                ? ' The step asks for more approvals than the people left on it can give.' : '')
+            : `${ESCALATION_NOT_APPLIED}the step does not let anyone the target names approve. The pending approvers were kept `
+              + 'and notified.'
+          : submitterLeftOff
           ? escalatees.length
             ? " — the request's submitter was left off the new slate: the step sets excludeSubmitter."
-            : " — not applied: the target is the request's submitter, whom the step's excludeSubmitter keeps off "
+            : `${ESCALATION_NOT_APPLIED}the target is the request's submitter, whom the step's excludeSubmitter keeps off `
               + 'the slate. The pending approvers were kept and notified.'
           : ''),
       created_at: now,
@@ -8745,7 +9027,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // As in `reassign`, the tally's snapshot moves with the slate: the new
           // approvers hold the slots of everyone pending on the row claimed.
           await claimTransition(this.transitions, row, {
-            ...slate, ...handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees),
+            ...slate,
+            ...handedOn(row),
           });
           break;
         } catch (err) {
@@ -9341,15 +9624,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * literal a slot opened on an unstaffed position stores, is the one spelling
    * (a stored 15.x-era `role:<p>` row is no position address, ADR-0090 D3, and
    * matches only itself). ⛔ Never a second fold written here.
+   *
+   * [ADR-0117 D6] A slot addressed to a position `caller` holds counts only
+   * where they may take it ({@link requestsAt}).
    */
   private async approverRequestIds(
     targets: string[],
     scope: ApprovalOrgScope,
+    caller: ActingCaller | null,
   ): Promise<string[] | null> {
     const where = this.approverIndexWhere(targets, scope);
     if (!where) return null;
     const rows = await this.engine.find('sys_approval_approver', {
-      where, fields: ['request_id'],
+      where, fields: ['request_id', 'approver', 'organization_id'],
       limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
     });
     const list: any[] = Array.isArray(rows) ? rows : [];
@@ -9358,7 +9645,72 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         cap: ApprovalService.APPROVER_INDEX_CAP, targets: targets.length,
       });
     }
-    return [...new Set<string>(list.map(r => String(r.request_id)))];
+    return [...await this.requestsAt(list.map((r) => ({ ...r, slot: String(r.approver ?? '') })), caller)];
+  }
+
+  /**
+   * [ADR-0117 D6] The request ids of `rows`, each a slot of a request: all of
+   * them, less those reached only by the address of a position `caller` holds
+   * and may not take there. In an organization with several companies such a
+   * slot is for the people the position is looked up to for the record
+   * ({@link ApproverHolders.positionSlotsOpenTo}); with fewer, or where an entry
+   * naming another organization left it, for every holder.
+   */
+  private async requestsAt(
+    rows: readonly { request_id?: unknown; organization_id?: unknown; slot: string }[], caller: ActingCaller | null,
+  ): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const asked: Array<{ id: string; org: string; position: string }> = [];
+    for (const row of rows) {
+      const position = heldPositionAt(row.slot, caller);
+      if (position === undefined) ids.add(String(row.request_id));
+      else asked.push({ id: String(row.request_id), org: String(row.organization_id ?? ''), position });
+    }
+    const open = asked.filter(({ id }) => !ids.has(id));
+    for (const [org, slots] of groupedBy(open, (slot) => slot.org)) {
+      if (!await this.holders.companyLevels(org)) {
+        for (const { id } of slots) ids.add(id);
+        continue;
+      }
+      const wanted = [...new Set(slots.map(({ id }) => id))];
+      const requests = new Map<string, any>();
+      for (let at = 0; at < wanted.length; at += 500) {
+        const found = await this.engine.find('sys_approval_request', {
+          where: { id: { $in: wanted.slice(at, at + 500) } }, fields: ['id', 'organization_id', 'object_name', 'record_id', 'node_config_json'],
+          limit: 500, context: SYSTEM_CTX,
+        });
+        for (const request of found ?? []) requests.set(String(request.id), request);
+      }
+      const located = slots.flatMap(({ id, position }) => (requests.has(id) ? [{ request: requests.get(id), position }] : []));
+      for (const { request } of await this.holders.positionSlotsOpenTo(caller!.userId, located)) ids.add(String(request.id));
+    }
+    return ids;
+  }
+
+  /**
+   * [ADR-0117 D6] The pending slate of each request, less the slots addressed to
+   * a position `caller` holds and may not take there ({@link requestsAt} is the
+   * same rule for a list of ids). What a slot is compared with the caller on.
+   */
+  private async slatesOpenTo(raws: readonly any[], caller: ActingCaller | null): Promise<string[][]> {
+    const slates = raws.map(pendingSlateOf);
+    const asked = slates.flatMap((slate, at) => slate.flatMap((address) => {
+      const position = heldPositionAt(address, caller);
+      return position === undefined ? [] : [{ request: raws[at], at, address, position }];
+    }));
+    if (!asked.length) return slates;
+    const open = new Set(await this.holders.positionSlotsOpenTo(caller!.userId, asked));
+    const closed = asked.filter((slot) => !open.has(slot));
+    return slates.map((slate, at) => slate.filter((address) => !closed.some((slot) => slot.at === at && slot.address === address)));
+  }
+
+  /** The slot `actorId` takes on the request ({@link ApprovalActors.takenSlot}), of those open to the caller. */
+  private async slotTakenOn(
+    raw: any, actorId: string, context: ExecutionContext,
+  ): Promise<string | undefined> {
+    const caller = await this.actors.actingCaller(context);
+    const [open] = await this.slatesOpenTo([raw], caller);
+    return this.actors.takenSlot(open!, actorId, context, caller);
   }
 
   /**
@@ -9494,9 +9846,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const ids = new Set<string>();
     const cap = ApprovalService.APPROVER_INDEX_CAP;
-    const add = (rows: unknown, { object, key }: ParticipantProbe) => {
+    const add = async (rows: unknown, { object, key }: ParticipantProbe) => {
       const list: any[] = Array.isArray(rows) ? rows : [];
-      for (const r of list) if (r?.[key] != null) ids.add(String(r[key]));
+      const slots: Array<{ request_id: string; organization_id?: unknown; slot: string }> = [];
+      for (const r of list) {
+        if (r?.[key] == null) continue;
+        // The submitter, and who acted, are so by their person; anyone else by a slot.
+        if (object === 'sys_approval_request' || r.actor_id === who.userId) ids.add(String(r[key]));
+        else slots.push({ request_id: String(r[key]), organization_id: r.organization_id, slot: String(r.approver ?? r.acted_as ?? '') });
+      }
+      for (const id of await this.requestsAt(slots.filter(({ request_id }) => !ids.has(request_id)), who)) ids.add(id);
       if (list.length >= cap) {
         this.logger?.warn?.(
           '[approvals] participant-visibility probe hit its window — some requests may be hidden from a legitimate participant',
@@ -9512,9 +9871,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // then the submitter, then already acted: a past approver whose slot has
       // moved on, or a commenter, who saw it legitimately and keeps it.
       for (const probe of this.participantProbes(who, scope)) {
-        add(
+        await add(
           await this.engine.find(probe.object, {
-            where: probe.where, fields: [probe.key], limit: cap, context: SYSTEM_CTX,
+            where: probe.where, fields: [probe.key, ...PROBE_SLOT_COLUMNS[probe.object]], limit: cap, context: SYSTEM_CTX,
           }),
           probe,
         );
@@ -9735,8 +10094,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     targets: string[],
     scope: ApprovalOrgScope,
     pending: ReadonlySet<string>,
+    caller: ActingCaller | null,
   ): Promise<string[] | null> {
-    const ids = await this.approverRequestIds(targets, scope);
+    const ids = await this.approverRequestIds(targets, scope, caller);
     if (!ids || pending.size === 0 || !filterAsksForPlatformSlot(targets)) return ids;
     return [...new Set([...ids, ...pending])];
   }
@@ -9761,7 +10121,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
     // always engine-side and correct at any table size.
-    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending, caller);
     if (ids) {
       if (ids.length === 0) return [];
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -9808,7 +10168,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     list.forEach((row, i) => { if (asEditor.has(row.id)) list[i] = requestRowAlone(row); });
     const raws = Array.isArray(rows) ? rows : [];
-    this.attachViewers(list, context, caller, raws, await supersededReturnedIds(this.engine, raws));
+    this.attachViewers(
+      list, context, caller, raws, await supersededReturnedIds(this.engine, raws), await this.slatesOpenTo(raws, caller),
+    );
     await attachCanRecallAsEditor(list, raws, mayRecallAsEditor);
     // [#43126] The runs behind the rows, read once for the page.
     const page = await this.runs.readPage(askedToSendBack(list, raws));
@@ -9824,7 +10186,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const { where, scope, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
     if (scope.empty) return 0;
 
-    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending, caller);
     if (ids) {
       if (ids.length === 0) return 0;
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -10165,7 +10527,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       await this.attachFlowSteps(row, labels, raw);
       await this.attachDecisionProgress(row, labels, raw);
     }
-    this.attachViewers([row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]));
+    this.attachViewers(
+      [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), await this.slatesOpenTo([raw], caller),
+    );
     await attachCanRecallAsEditor([row], [raw], mayRecallAsEditor);
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
@@ -10203,16 +10567,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
       const progress: any = { behavior, got: approved.size, need: total };
       if (behavior === 'quorum') {
-        progress.need = Math.min(Math.max(1, cfg?.minApprovals ?? total), total);
+        progress.need = quorumNeed(cfg, total);
       } else if (behavior === 'per_group' && snapshot) {
-        const perGroupNeed = Math.max(1, cfg?.minApprovals ?? 1);
-        const size: Record<string, number> = {};
-        for (const gs of Object.values(snapshot)) for (const g of gs) size[g] = (size[g] ?? 0) + 1;
+        const needs = groupNeeds(cfg, snapshot);
         const got: Record<string, number> = {};
         for (const a of approved) for (const g of (snapshot[a] ?? [])) got[g] = (got[g] ?? 0) + 1;
         const flow = flowNameOfProcess(row.process_name);
-        progress.groups = Object.keys(size).sort().map(g => {
-          const need = Math.min(perGroupNeed, size[g]);
+        progress.groups = Object.keys(needs).sort().map(g => {
+          const need = needs[g];
           const label = flow && row.current_step ? labels?.groupLabel(flow, row.current_step, g) : undefined;
           return { group: g, ...(label ? { label } : {}), got: Math.min(got[g] ?? 0, need), need, satisfied: (got[g] ?? 0) >= need };
         });
@@ -10297,6 +10659,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     caller: ActingCaller | null,
     raws: readonly any[],
     superseded: ReadonlySet<string>,
+    openSlates: readonly string[][],
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
@@ -10304,15 +10667,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const pending = row.pending_approvers ?? [];
       const canOverride = row.status === 'pending'
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
-      const canAct = row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined;
+      const canAct = row.status === 'pending' && !!caller && heldSlot(openSlates[i]!, caller.userId, caller) !== undefined;
       const refusedUserId = reassignRefusedUserIdOf(raws[i], { canAct, canOverride });
+      // [#46497] Whom the step keeps from approving; a request that does not say who they are is approved by nobody.
+      const excluded = row.status === 'pending' && (canAct || canOverride) ? excludedUserIdsShown(raws[i]) : [];
       (row as any).viewer = {
         can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
         can_override: canOverride,
-        can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
+        can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person)
+          && excluded !== undefined && !(person !== null && excluded.includes(person)),
         reassign_refused_user_id: refusedUserId,
-        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId),
+        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId, excluded),
         superseded: superseded.has(String(row.id)),
       };
     });
@@ -10711,9 +11077,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let hit: unknown;
       try {
         const rows = await this.engine.find(probe.object, {
-          where, fields: [probe.key], limit: 1, context: SYSTEM_CTX,
+          where, fields: [probe.key, ...PROBE_SLOT_COLUMNS[probe.object]], limit: 1, context: SYSTEM_CTX,
         });
-        hit = Array.isArray(rows) ? rows[0]?.[probe.key] : undefined;
+        const row = Array.isArray(rows) ? rows[0] : undefined;
+        hit = row?.[probe.key];
+        // [ADR-0117 D6] A slot of a position they hold may not be theirs to
+        // take: the door's own answer then says whether any request is.
+        const slot = String(row?.approver ?? row?.acted_as ?? '');
+        if (hit != null && row.actor_id !== who.userId && heldPositionAt(slot, who) !== undefined
+          && await this.holders.companyLevels(row.organization_id)) {
+          return ((await this.visibleRequestIds(context, scope, undefined, who))?.size ?? 1) > 0;
+        }
       } catch (err) {
         // Never widen on error, and ask no further fact: the door's probe
         // stops collecting at the first failure too.
