@@ -369,6 +369,24 @@ describe('import_reference_scope_unqueryable — names the value and the scope i
 });
 
 /**
+ * `reference_not_found`: one sentence for a record that exists nowhere and for
+ * one the caller cannot read. It must be true of both, so it speaks of what the
+ * caller may read: it neither denies that the record exists nor hints that it
+ * does.
+ */
+describe('reference_not_found — true of a missing record and of one the caller cannot read', () => {
+  it.each([
+    ['en', 'File: no sys_file record that you have permission to read has id "f1"'],
+    ['zh-CN', 'File:在你有权限读取的sys_file记录中,没有 id 为“f1”的记录'],
+    ['ja-JP', 'File:閲覧権限のあるsys_fileレコードの中に、id が「f1」のものはありません'],
+    ['es-ES', 'File: ningún registro de sys_file que usted tenga permiso para leer tiene el id «f1»'],
+  ])('%s', (locale, sentence) => {
+    const params = { target: 'sys_file', value: 'f1' };
+    expect(renderValidationMessage({ messageKey: 'reference_not_found', label: 'File', params }, { locale })).toBe(sentence);
+  });
+});
+
+/**
  * `public_form_file_refused`: the public form submit door's refusal of a value
  * in a file field. Every locale names the field by its label, and a locale
  * other than `en` reads its own sentence, not the English fallback.
