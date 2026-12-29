@@ -38,7 +38,8 @@
 // carry the release candidates, and the snapshot lane builds no image. A
 // snapshot's version is therefore a valid tag that no registry holds, and
 // writing it would break the new project's `docker build`. The template's own
-// `FROM` line and comment stay, and `unpinnedWarning` tells the author why.
+// `FROM` line and comment stay: that comment says a snapshot has no image and
+// what to do first, and `unpinnedWarning` says the same on the terminal.
 //
 // WHY A FAILED PIN WARNS INSTEAD OF THROWING
 // ------------------------------------------
@@ -186,8 +187,9 @@ export function unpinnedWarning(
   if (result.snapshot) {
     return (
       `Dockerfile runtime image not pinned: ${result.reason}. ` +
-      'It still reads `latest`, the newest stable release. Before deploying, move the ' +
-      'project to a released @objectstack version and pin the image to that version.'
+      'It still reads `latest`, the newest stable release, which is older than the ' +
+      "snapshot's packages. Before deploying, move the project to a released " +
+      '@objectstack version and pin the image to that version.'
     );
   }
   return (

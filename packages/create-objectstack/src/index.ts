@@ -46,7 +46,9 @@
  * (#9017). The generated package.json pins that version exactly, but the
  * installed copy is what builds the artifact, so it is the one read. With
  * `--skip-install` there is no resolved version, so the template keeps `latest`
- * and its comment keeps telling the reader to pin by hand — true in that path.
+ * and its comment keeps telling the reader to pin by hand. That comment is
+ * worded for every path that keeps it: no install, a failed one, or a `next`
+ * snapshot, which has no image to pin to.
  *
  * Finally we (best-effort) install the ObjectStack skills catalog, for ONE
  * agent runtime, from the `@objectstack/skills` package the install just put in
@@ -797,7 +799,8 @@ const program = new Command()
         // generated package.json pins it exactly, but the install is what
         // builds the artifact, so the tag follows it. Skipped without an
         // install: with no node_modules there is no resolved version, and the
-        // template's own comment then correctly tells the user to pin by hand.
+        // template's own comment, which holds on every path that keeps it,
+        // tells the user to pin by hand.
         if (installed) {
           const resolved = readResolvedCliVersion(targetDir);
           if (resolved) {

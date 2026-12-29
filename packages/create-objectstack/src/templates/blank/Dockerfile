@@ -28,10 +28,11 @@ RUN npx os build              # → dist/objectstack.json
 # /api/v1/health HEALTHCHECK, and OS_ARTIFACT_PATH/OS_PORT preset (port 8080)
 # — see the self-hosting guide linked above.
 #
-# Dependencies were not installed while scaffolding, so the tag below could
-# not be resolved for you. `latest` floats to whatever release is newest,
-# which is unrelated to the @objectstack/cli your app resolves — pin it to
-# that version, the CLI that builds your artifact, before you deploy.
+# Scaffolding left the tag below unpinned. `latest` floats to the newest stable
+# release, which is unrelated to the @objectstack/cli your app resolves, so
+# pin it to that version, the CLI that builds your artifact, before you deploy.
+# A daily snapshot (X.Y.Z-next.YYYYMMDD.N) has no image: move the
+# @objectstack/* packages to a released version first, then pin that one.
 FROM ghcr.io/objectstack-ai/objectstack:latest
 COPY --from=build --chown=node:node /app/dist/objectstack.json /srv/app/objectstack.json
 

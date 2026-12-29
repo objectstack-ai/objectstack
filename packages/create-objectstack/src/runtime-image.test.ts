@@ -120,7 +120,8 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
     it('stops instructing a manual pin the scaffolder just performed', () => {
       const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
       expect(dockerfile).not.toMatch(/pin it to that version/i);
-      expect(dockerfile).not.toMatch(/could not be resolved for you/i);
+      expect(dockerfile).not.toMatch(/left the tag below unpinned/i);
+      expect(dockerfile).not.toMatch(/snapshot/i);
       expect(dockerfile).toMatch(/Pinned at scaffold time/);
     });
 
@@ -146,12 +147,16 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
     });
 
     // Honest fallback: nothing was resolved, so nothing is pinned — and the
-    // comment's imperative is TRUE on this path, because the user really does
-    // have to pin by hand.
+    // comment stays, because the user really does have to pin by hand. It also
+    // stays after a failed install and for a snapshot, so it may not say WHY the
+    // tag is unpinned, and it must say a snapshot moves to a release first.
     it('keeps `latest` and keeps telling the reader to pin it', () => {
       expect(runtimeTag(dir)).toBe('latest');
       const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
-      expect(dockerfile).toMatch(/pin it to\s+# that version/s);
+      expect(dockerfile).toMatch(/left the tag below unpinned/);
+      expect(dockerfile).toMatch(/pin it to that version/);
+      expect(dockerfile).toMatch(/snapshot \(X\.Y\.Z-next\.YYYYMMDD\.N\) has no image/);
+      expect(dockerfile).not.toMatch(/dependencies were not installed/i);
       expect(dockerfile).not.toMatch(/Pinned at scaffold time/);
     });
 
