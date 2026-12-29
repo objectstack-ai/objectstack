@@ -525,14 +525,17 @@ for (const cell of CELLS) describe(`on ${cell.label}`, () => {
       expect(reads[0], find.join('\n')).not.toMatch(/in \(select/i);
     });
 
-    it('a delegated find is one statement too: both halves write the leaf, the engine composes the master once, the subquery is carried twice', async () => {
+    it('a delegated find is one statement too: both halves write the leaf, the engine composes the master once and keeps one of the two equal subqueries [#46830]', async () => {
       const context = await rig.onBehalfOf(HUMAN);
       const find = await rig.statementsDuring(() => rig.engine.find(CONTACT, { context: { ...context } } as never));
       const all = `delegated find:\n${find.join('\n')}`;
       const reads = find.filter((sql) => readsTable(CONTACT)(sql) || readsTable(ACCOUNT)(sql));
       expect(reads, all).toHaveLength(1);
-      expect(reads[0].match(new RegExp(`in \\(select .id. from .${ACCOUNT}.`, 'gi')) ?? [], all).toHaveLength(2);
+      expect(reads[0].match(new RegExp(`in \\(select .id. from .${ACCOUNT}.`, 'gi')) ?? [], all).toHaveLength(1);
       expect(find.filter(readsTable(ACCOUNT)), all).toHaveLength(0);
+      // The kept subquery still answers for both people: a_open and a_shared,
+      // not every account the person may read, and not every account the agent's ceiling admits.
+      expect(await rig.read(CONTACT, context)).toEqual(['c_open', 'c_shared']);
     });
 
     it('the two-level chain is one statement with the subqueries nested: quote inside the line, account inside the quote', async () => {
