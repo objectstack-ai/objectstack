@@ -60,13 +60,17 @@ export function useHomeKeyNotice(enabled: boolean): { label: string; waiting: bo
   };
 }
 
-/** The dot of a way home, at its top end corner. The element around it is `relative`. */
+/**
+ * The dot of a way home, at its top end corner. The element around it is
+ * `relative`. In the danger TEXT color, which stays bright on a dark bar where
+ * the danger surface does not.
+ */
 export function HomeKeyDot({ className }: { className?: string }) {
   return (
     <span
       aria-hidden
       data-testid="home-key-dot"
-      className={cn('absolute end-0.5 top-0.5 size-[7px] rounded-full bg-red-500', className)}
+      className={cn('absolute end-0.5 top-0.5 size-[7px] rounded-full bg-current text-destructive', className)}
     />
   );
 }

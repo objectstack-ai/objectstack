@@ -231,8 +231,8 @@ export function ShellSidebarExpandFallback() {
  * (objectstack#46560): wider than a corner button, it would cover the page's
  * title, so it takes a bar of its own above the page, as high as a page's
  * header. Mounted beside the route's slot, never in it, so a page that fills
- * the slot stays within the window. A page still loading has no header yet and
- * shows this bar where its header will be.
+ * the slot stays within the window. The skeletons that draw a page's bar while
+ * it loads place the button themselves, so this bar does not come and go there.
  */
 export function ShellCollapsedBar() {
   const registry = React.useContext(ExpandHeaderRegistryContext);

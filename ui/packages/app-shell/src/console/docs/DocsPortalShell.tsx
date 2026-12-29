@@ -9,7 +9,8 @@
  * same `AppShell` and `UnifiedSidebar` an app's docs pages draw in
  * (objectstack#37150), so the two entry points to the same documents share one
  * frame (ruling A on objectstack#36107). No top bar; the sidebar's head carries
- * search (when there is an app to search) and the bell, its foot the account,
+ * search (when there is an app to search) and the home key, or the bell where
+ * there is none (`HomeKey`), its foot the account,
  * and the collapse button works as on every app page. The standing banners
  * (impersonation, read rate, storage) and the connection notice sit at the top
  * of the content area, the content's width, as in an app (`ChromeBannerHost`,

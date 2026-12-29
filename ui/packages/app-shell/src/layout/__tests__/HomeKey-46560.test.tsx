@@ -84,6 +84,8 @@ import { OpenAppAreasProvider } from '../OpenAppAreasContext';
 import { PageHeader } from '../PageHeader';
 import { ShellCollapsedBar, ShellPageActionsScope, ShellSidebarExpandFallback } from '../ShellPageActions';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+import { SkeletonGrid } from '../../skeletons/SkeletonGrid';
+import { SkeletonPage } from '../../skeletons/SkeletonPage';
 
 const object = (name: string) => ({ id: `nav_${name}`, type: 'object', label: name, objectName: name });
 const WORKBENCH = {
@@ -118,7 +120,16 @@ function Probe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
-function Shell({ app, collapsed, header }: { app: string; collapsed: boolean; header: boolean }) {
+/** What heads the page: its own header, none, or what is drawn while it loads. */
+type Header = 'page' | 'none' | 'loading list' | 'loading page';
+const HEADS: Record<Header, React.ReactNode> = {
+  page: <PageHeader title="The page" />,
+  none: <p>a page without a header</p>,
+  'loading list': <SkeletonGrid />,
+  'loading page': <SkeletonPage />,
+};
+
+function Shell({ app, collapsed, header }: { app: string; collapsed: boolean; header: Header }) {
   const navigate = useNavigate();
   const openApp = (segment: string) => navigate(`/apps/${segment}`);
   return (
@@ -128,14 +139,14 @@ function Shell({ app, collapsed, header }: { app: string; collapsed: boolean; he
         <ShellPageActionsScope on={false} sidebarExpand appHead={<CollapsedAppHead activeAppName={app} onAppChange={openApp} />}>
           <ShellCollapsedBar />
           <ShellSidebarExpandFallback />
-          {header ? <PageHeader title="The page" /> : <p>a page without a header</p>}
+          {HEADS[header]}
         </ShellPageActionsScope>
       </SidebarProvider>
     </OpenAppAreasProvider>
   );
 }
 
-function open(path: string, { apps = [WORKBENCH, ERP, CRM] as any[], collapsed = false, header = true } = {}) {
+function open(path: string, { apps = [WORKBENCH, ERP, CRM] as any[], collapsed = false, header = 'page' as Header } = {}) {
   metadataState = { apps, objects: [] };
   const tree = () => (
     <MemoryRouter initialEntries={[path]}>
@@ -258,10 +269,17 @@ describe('with the sidebar collapsed', () => {
   });
 
   it('a page without a header gets a bar that holds them', () => {
-    open('/apps/crm/ticket', { collapsed: true, header: false });
+    open('/apps/crm/ticket', { collapsed: true, header: 'none' });
     const bar = screen.getByTestId('shell-collapsed-bar');
     expect(within(bar).getByTestId('home-key')).toBeInTheDocument();
     expect(within(bar).getByTestId('sidebar-app-menu-trigger')).toBeInTheDocument();
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it.each(['loading list', 'loading page'] as const)('a %s holds them in its own bar, so no second bar comes and goes', (header) => {
+    open('/apps/crm/ticket', { collapsed: true, header });
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-collapsed-bar')).toBeNull();
     expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
   });
 });

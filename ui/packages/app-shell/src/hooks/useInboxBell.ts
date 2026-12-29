@@ -149,7 +149,11 @@ export function useInboxBell(): InboxBell {
   // server-side keyed by the notification EVENT id. Rows without a
   // `notification_id` (legacy/synthetic) can't be keyed, so they update
   // optimistically but don't persist.
-  const postMarkRead = postInboxReadReceipts;
+  const postMarkRead = useCallback<typeof postInboxReadReceipts>(async (...receipts) => {
+    await postInboxReadReceipts(...receipts);
+    // The counts of the home's menu and its key are cut from the same feed.
+    refreshSharedInbox();
+  }, []);
 
   /** Flip rows read in the local overlay — never in the shared feed's rows. */
   const markLocallyRead = useCallback((ids: readonly string[]) => {
@@ -165,11 +169,7 @@ export function useInboxBell(): InboxBell {
     const target = notifications.find(n => n.id === id);
     markLocallyRead([id]);
     if (!target?.notification_id) return;
-    try {
-      await postMarkRead('read', [target.notification_id]);
-      // The counts of the home's menu and its key are cut from the same feed.
-      refreshSharedInbox();
-    } catch { /* best-effort */ }
+    try { await postMarkRead('read', [target.notification_id]); } catch { /* best-effort */ }
   }, [notifications, markLocallyRead, postMarkRead]);
 
   const markAllRead = useCallback(async () => {

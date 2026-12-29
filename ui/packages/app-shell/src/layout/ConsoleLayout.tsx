@@ -387,8 +387,8 @@ export function ConsoleLayout({
         )
       }
       // objectstack#36112 — from 768 px up an app draws no top bar: the app
-      // menu, search, bell and account are the sidebar's, the page's buttons
-      // its own header's. An app's docs pages are no exception
+      // menu, search, account and the home key (the bell where there is none,
+      // objectstack#46560) are the sidebar's, the page's buttons its own header's. An app's docs pages are no exception
       // (objectstack#37150). A phone keeps its bar (and its record page draws
       // its own instead, objectstack#28483).
       //

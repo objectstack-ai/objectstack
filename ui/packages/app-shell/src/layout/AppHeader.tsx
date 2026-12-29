@@ -312,11 +312,13 @@ export function AppBarCrumbTrail({
 function ProductHomeMark({
   homePath,
   label,
+  title,
   waiting = false,
   className,
 }: {
   homePath: string;
   label: string;
+  title: string;
   /** A notification or an approval waits at the home it leads to. */
   waiting?: boolean;
   className?: string;
@@ -328,7 +330,7 @@ function ProductHomeMark({
       to={homePath}
       data-testid="app-bar-product-home"
       aria-label={label}
-      title={productName}
+      title={title}
       className={cn('relative flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
     >
       <span className="flex size-6 items-center justify-center overflow-hidden rounded-md bg-primary text-primary-foreground">
@@ -746,10 +748,12 @@ export function AppHeader({
             whose Home is its app list; from 768 px up, where the home page is
             retired (objectstack#36732), 「Back to app start page」, the app
             pill's words for the same place (objectstack#37163). The product's
-            name stays its tooltip. */}
+            name stays its tooltip, except where the mark is the home key: there
+            the tooltip says what waits, as the accessible name does. */}
         <ProductHomeMark
           homePath={homeKey ?? homePath}
           waiting={homeNotice.waiting}
+          title={homeKey !== null ? homeNotice.label : getProductName()}
           label={
             homeKey !== null ? homeNotice.label : phone
               ? t('layout.appSwitcher.productHome', {

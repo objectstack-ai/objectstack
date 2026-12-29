@@ -27,7 +27,7 @@
  * Each row keeps its own gate.
  *
  * objectstack#46242 — an app that has areas (two or more this viewer sees)
- * carries them: the first row reads 「App / Area」, and in the menu they stand
+ * carries them: the first row says which is open, and in the menu they stand
  * under the app's row as a grid. The open app's are shown, another app's open
  * in place from the arrow at the end of its row. Pressing one opens the page
  * last open in it. In a menu that offers such an app the list opens when a
@@ -37,8 +37,8 @@
  * objectstack#46560 — another app opens on the page last open in it, which its
  * row names (`useAppOpenings`).
  *
- * From the desktop-home width up the first row reads the open area's name alone,
- * its tooltip 「App / Area」, and the list leaves the workbench out: the home key
+ * The first row reads 「App / Area」 below the desktop-home width. From there up it
+ * reads the open area's name alone, its tooltip 「App / Area」, and the list leaves the workbench out: the home key
  * beside the row leads there (`HomeKey`). While the sidebar is collapsed the row
  * stands in the page's header as the app's logo (`logoOnly`).
  *

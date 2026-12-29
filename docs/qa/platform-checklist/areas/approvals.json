@@ -1197,7 +1197,7 @@
       "title": "A non-admin reaches the full Approvals Inbox from the workbench's Approvals entry",
       "since": "v17",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P0",
       "surface": "browser",
       "personas": ["a NON-ADMIN business user who is a pending approver and has no Setup access"],
@@ -1213,7 +1213,7 @@
         "build the console from this checkout (`pnpm console:build`), or take the build the dispatcher made of this checkout at the run SHA, and keep its ready line; boot the showcase on its own port and DB (dogfood §0); then compare the entry chunk the served /_console/ page loads with packages/console/dist's (acceptance[0])",
         "grep the BUILT bundle for the registration key: `grep -o 'approvals:inbox' packages/console/dist/assets/index-*.js` — the entry chunk must carry the register call, because the unit pin (#7231) stubs the page at its module boundary and does not assert main.tsx performs the side-effect import",
         "sign in as the non-admin persona and record where the console lands (the landing order: a deep link, the product isDefault app, a permission-set default_on app, the last app, else the workbench); GET /api/v1/meta/app and record which apps the server returns for this session — the workbench (com.objectstack.workbench) must be among them",
-        "open the workbench from the app switcher, where it is the first app row from inside any app (desktop: the sidebar's app menu; phone: the app pill's sheet), then click its Approvals entry (nav_workbench_approvals, packages/platform-objects/src/apps/workbench.app.ts) — it lands on /_console/apps/com.objectstack.workbench/component/approvals/inbox; screenshot. The Account app carries no Approvals entry since objectstack#39886, so do not look for one there",
+        "open the workbench (from 1024 px up: the home key at the top left of any app, data-testid home-key, as the app menu does not list it there; from 768 to 1023 px: its row in the sidebar's app menu; phone: the app pill's sheet), then click its Approvals entry (nav_workbench_approvals, packages/platform-objects/src/apps/workbench.app.ts) — it lands on /_console/apps/com.objectstack.workbench/component/approvals/inbox; screenshot. The Account app carries no Approvals entry since objectstack#39886, so do not look for one there",
         "read the resulting URL and the rendered surface (tabs, list rows, keyboard hint bar)",
         "open a request from its inbox row — it navigates to the request's served record page, /apps/APP/sys_approval_request/record/ID — and read the rendered action set; execute one decision and re-read the request",
         "cold-load the same request via ?request= on this component route and read the URL it lands on",
@@ -1319,7 +1319,8 @@
         { "revision": 11, "date": "2026-11-29", "change": "acceptance[3].verify re-pointed, and acceptance[4].verify's cross-reference to it (stale text, card #38426; QA run #38417, at ff69bcab, its clause-3 note). Since objectstack#35412 a queue row opens in the app the inbox is mounted in (ApprovalsInboxPage.tsx openRequest), so from the account app an invoice sign-off opens under com.objectstack.account, not com.example.showcase; only an inbox with no app segment, and the ?request= deep link of acceptance[4], go to the record's host app (objectHostAppSegment, objectstack#32667). No clause changed: the decision still has to render and move the request. Read from source at base 0c1b2ffe; no product change", "ref": "#38426" },
         { "revision": 12, "date": "2026-12-08", "change": "Re-hosted on the workbench (objectstack#39886): the Account app's Approvals entry is removed so the inbox has one menu home, the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox). title, steps[2] (landing and the meta/app read), steps[3] (reach it from the app switcher, not the avatar menu), acceptance[2], [3], [5] and [6] (segments com.objectstack.workbench / workbench; zh nav label 审批, the destination, while the tab keeps 待我审批), negative[1] plus a new negative[2] (no Account Approvals entry), and source re-pointed (workbench.app.ts; approvals-nav-entry.test.ts, renamed from account-approvals-nav.test.ts). The id keeps its historical slug so run records stay attached", "ref": "#39886" },
         { "revision": 13, "date": "2026-12-19", "change": "acceptance[6].verify: the avatar menu has a direct Language row that opens a dialog, not a Preferences › Language submenu. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (AccountMenu.tsx). Parked on #41775 by comment 7828266788", "ref": "#41775" },
-        { "revision": 14, "date": "2026-12-22", "change": "acceptance[3].verify: 'Open next after deciding' is on by default, so the page moves on after a decision. QA record #42725 read it. Not re-run", "ref": "#42853" }
+        { "revision": 14, "date": "2026-12-22", "change": "acceptance[3].verify: 'Open next after deciding' is on by default, so the page moves on after a decision. QA record #42725 read it. Not re-run", "ref": "#42853" },
+        { "revision": 15, "date": "2026-12-29", "change": "steps[3]: from 1024 px up the app menu lists the workbench no more; the home key at the top left of every app opens it (#46560). Not re-run", "ref": "#46739" }
       ]
     },
     {
@@ -1394,10 +1395,10 @@
     },
     {
       "id": "approvals.pending-count-surfaces",
-      "title": "The bell badge and Home's action card agree on the pending-approval count and lead to an app the user can open",
+      "title": "The home key, the bell badge and Home's action card agree on the pending-approval count and lead to an app the user can open",
       "since": "v17",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "browser",
       "personas": ["a non-admin pending approver", "an admin with >9 combined unread notifications + pending approvals"],
@@ -1414,16 +1415,16 @@
       },
       "steps": [
         "boot the showcase on its own port and DB; seed >9 combined notifications + pending approvals for a NON-ADMIN member (knownGaps: a runtime flow routing {type:'user', value:<the member>} on showcase_field_zoo, one create per approval — coalesced notifications count once, so the pending approvals carry the total); sign in as that member through the form",
-        "at desktop width read the bell's badge (sidebar, data-testid inbox-bell-badge), click it and confirm it opens the full-page inbox and no panel; read the page's Notifications and Approvals tab counts. Then at a phone width (390 px) open the bell's panel (data-testid inbox-panel) and screenshot its header line (data-testid inbox-badge-breakdown)",
+        "at desktop width (1024 px or wider) confirm no bell is drawn, and inside an app read the home key's tooltip (data-testid home-key: N unread topics, M pending approvals, with its red dot home-key-dot); press it, then the home menu's Notifications entry, and read the inbox page's Notifications and Approvals tab counts. At 900 px read the bell's badge (sidebar, data-testid inbox-bell-badge), click it and confirm it opens the full-page inbox and no panel. Then at a phone width (390 px) open the bell's panel (data-testid inbox-panel) and screenshot its header line (data-testid inbox-badge-breakdown)",
         "open /_console/home; screenshot the 'Awaiting approval' section",
         "click a pending-approval row there, then the section's View all, and record the URL each navigates to",
         "GET the approvals API for the same session and compare the counts"
       ],
       "acceptance": [
         {
-          "clause": "the phone panel's header reads `<total> total · N unread topics + M pending approvals`, UNCLAMPED, while the bell button badge clamps at 9+; from 768 px up the bell opens the full-page inbox instead, and its tabs carry N and M",
+          "clause": "the phone panel's header reads `<total> total · N unread topics + M pending approvals`, UNCLAMPED, while the bell button badge clamps at 9+; from 768 to 1023 px the bell opens the full-page inbox instead, and its tabs carry N and M; from 1024 px up the home key stands in for the bell and its tooltip carries N and M",
           "oracle": "screenshot",
-          "verify": "with a combined total above 9: the button shows 9+ at both widths; the phone panel's header shows the real numbers with the breakdown spelled out; the desktop inbox page's Notifications and Approvals tabs read the same N and M",
+          "verify": "with a combined total above 9: the bell shows 9+ at 900 px and at phone width; the home key's tooltip shows N and M; the phone panel's header shows the real numbers with the breakdown spelled out; the desktop inbox page's Notifications and Approvals tabs read the same N and M",
           "evidence": "phone screenshot of the badge and the panel header together + desktop screenshot of the inbox page's tabs"
         },
         {
@@ -1453,7 +1454,8 @@
         { "revision": 2, "date": "2026-10-17", "change": "knownGaps[0] said a plain member's notification count is structurally 0, so the >9 case was admin-only (#7344); #7344 closed on 2026-08-11 and the #23878 run saw a member read 2 notifications. Re-run on main c91af8ed6 with the console at objectui f8267df93aba as a baseline-only member seeded with 10 pending approvals and 2 notification groups: the bell button read 9+, the popover header '12 total · 2 notifications + 10 pending approvals', Home's Awaiting approval card 10, the inbox's My Pending tab 10 and the approvals API 10; the card's View all opened /_console/apps/com.example.showcase/system/approvals inside the Showcase app. The knownGap, step 1 and clause 3's verify now say so", "ref": "#24036" },
         { "revision": 3, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
         { "revision": 4, "date": "2026-11-01", "change": "negative[1] moved to fixtures.knownGaps[1]: it was a scope note (the bell's and Home's 'View all' links are out of this item's scope), which no run can decide, so it could only score skipped; it carries the tracked objectui#4074 routing defect, so it lands with the known gaps rather than as a source cross-ref. Its text is unchanged. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries). No clause changed. Wave anchor #27377", "ref": "#28345" },
-        { "revision": 5, "date": "2026-12-22", "change": "steps, acceptance[0], [1], negative[0] and knownGaps[0]: from 768 px up the bell opens the full-page inbox and draws no panel (#36741, pinned by ui/packages/app-shell/src/layout/__tests__/InboxPopover.fullPage-36741.test.tsx), so the breakdown header is the phone's panel; the counted noun is unread topics (en.ts badgeNotifications), and Home's section is Awaiting approval. knownGaps[0]: the seeding flow is saved into the showcase's pair, since POST /api/v1/automation is retired (#38174; FOLLOW-UPS §21). QA record #42765. Not re-run", "ref": "#42853" }
+        { "revision": 5, "date": "2026-12-22", "change": "steps, acceptance[0], [1], negative[0] and knownGaps[0]: from 768 px up the bell opens the full-page inbox and draws no panel (#36741, pinned by ui/packages/app-shell/src/layout/__tests__/InboxPopover.fullPage-36741.test.tsx), so the breakdown header is the phone's panel; the counted noun is unread topics (en.ts badgeNotifications), and Home's section is Awaiting approval. knownGaps[0]: the seeding flow is saved into the showcase's pair, since POST /api/v1/automation is retired (#38174; FOLLOW-UPS §21). QA record #42765. Not re-run", "ref": "#42853" },
+        { "revision": 6, "date": "2026-12-29", "change": "title, steps[1] and acceptance[0]. From 1024 px up the console draws no bell (#46560): the home key at the top left carries a dot, its tooltip and accessible name both counts, and the inbox page is the home's Notifications entry; from 768 to 1023 px the sidebar's bell stays. Not re-run", "ref": "#46739" }
       ]
     },
     {
