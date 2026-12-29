@@ -364,8 +364,9 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 > This note qualifies that one bullet. The note's first and third bullets are not re-read here.
 
 > **Amendment note (2026-12-29, carried by [#45768](https://github.com/objectstack-ai/objectstack/issues/45768);
-> PR [#45677](https://github.com/objectstack-ai/objectstack/pull/45677), merge `e079194895`, and PR
-> [#45819](https://github.com/objectstack-ai/objectstack/pull/45819), merge `3d4f3c2cec`).** The second bullet of the
+> the read is as PR [#45819](https://github.com/objectstack-ai/objectstack/pull/45819), merge `3d4f3c2cec`, built
+> it; PR [#45677](https://github.com/objectstack-ai/objectstack/pull/45677), merge `e079194895`, which the card
+> names beside it, changed writes that name no package, of which this note says nothing).** The second bullet of the
 > 2026-12-25 note above says that a package which holds the name by a stored row of its own alone "hides nothing",
 > and that "The reads withhold nothing" for a package-less row or draft beside it. **Of a published row that no
 > longer describes `main`: beside the stored rows of disabled packages alone, the reads withhold a row of no package,

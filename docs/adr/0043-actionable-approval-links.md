@@ -107,15 +107,17 @@ written.
    links these messages carry, and says the plugin "builds the e-mail's
    link and the action links" under the public origin. On `main` the
    plugin builds no action link, and no message it sends carries one.
-   - **No notification carries a link or a raw token**, since PR
+   - **No notification carries an action link or a raw token**, since PR
      [#24620](https://github.com/objectstack-ai/objectstack/pull/24620)
      (merge `65a8eeb7d4`). Messaging keeps the payload it is handed, so
      by the storage row of the TL;DR table a payload carries neither
      (`packages/plugins/plugin-approvals/src/approval-service/notice.ts#ApprovalNotificationPayload`).
      So `remind()` issues no token. "Wired into `remind()`" and "one-tap
      links remain `remind()`-only" in the Issue bullet, "One-tap links
-     stay `remind()`-only" on the Status line, and the first bullet under
-     Consequences describe the slice as it was first built.
+     stay `remind()`-only" on the Status line, "the links ride the
+     existing messaging payloads" in the second bullet under Non-goals,
+     and the first bullet under Consequences describe the slice as it
+     was first built.
    - **The method that joined a link is gone.** PR
      [#44426](https://github.com/objectstack-ai/objectstack/pull/44426)
      (merge `81e3f26072`) removed `ApprovalService.actionLinkUrl`,
@@ -132,6 +134,9 @@ written.
      token as `token`. A raw token, or a link that carries one, may
      travel only in a message that is sent and not kept
      (`packages/plugins/plugin-approvals/src/approval-service.ts#issueActionTokens`).
+     Where the Note of 2026-12-24 under Non-goals says that "a link is
+     issued" for a slot, what `issueActionTokens` issues is that slot's
+     two tokens; the rule that Note gives is theirs.
      The token table, the confirm page, redemption and every row of the
      TL;DR table are unchanged.
 

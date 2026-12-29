@@ -457,16 +457,31 @@ the same change as this addendum; the 2026-11-07 amendment below brought in a th
 > [#46548](https://github.com/objectstack-ai/objectstack/pull/46548), merge `37370d5b28`; the maintainer's
 > ruling of 2026-12-28, as that PR's `Ruling-ref:` line records it, verbatim:
 > 「助手邀请成员、改组织信息前，要不要先请人确认？ 同意。」): bucket E's cell says "confirmation is the
-> author's choice (none is declared today)". Three E actions now declare it. `invite_user`, on `sys_user`,
-> `sys_invitation`, `sys_organization` and `sys_member`, `sys_organization.update_organization` and
-> `sys_organization.rename_organization` each declare
-> `ai: { exposed: true, description, requiresConfirmation: true }`: six declarations. That is the author's
-> choice the bucket allows. The three stay in E, no action moves, and the bucket's test and the counts
-> (H 24 / C 18 / E 19) are unchanged. A call of one of them meets the gate a C action meets: it is refused
-> `428 ACTION_CONFIRMATION_REQUIRED`, nothing run, until it carries `confirm: true`
-> (`packages/runtime/src/action-execution.ts#actionConfirmationRefusal`). So where "How the declarations
-> reach an agent" and the paragraph after it say that a C action is refused `428`, these six declarations
-> are refused so too. Every other E declaration is exposed by plain declaration, as before.
+> author's choice (none is declared today)". Six of the nineteen E actions now declare it: `invite_user` on
+> each of `sys_user`, `sys_invitation`, `sys_organization` and `sys_member` (one name, which the E list
+> counts once for each object), `sys_organization.update_organization` and
+> `sys_organization.rename_organization`. Each declares
+> `ai: { exposed: true, description, requiresConfirmation: true }`. The bucket leaves that choice to the
+> author, and for these six the ruling quoted above made it: taking the flag off one of them would reverse
+> that ruling. The six stay in E, no action moves, and the bucket's test and the counts
+> (H 24 / C 18 / E 19) are unchanged. A call of one of the six meets the gate a C action meets: the gate
+> reads the declared flag and no bucket (`packages/runtime/src/action-execution.ts#aiDoorConfirmation`),
+> and it answers as the Notes of 2026-11-15 and 2026-12-17 under
+> [Confirmation](#confirmation-hitl-approval-queue) record. Over the MCP `run_action` tool the caller's own
+> `confirm` does not count, and a call that carries it is refused, on these six as on every action
+> (`packages/mcp/src/mcp-http-tools.ts#RETIRED_CONFIRMATION_MEMBER`). Where the client and the door allow
+> it, the person the call runs as is asked in their client: the action runs on their accept, and any other
+> answer is refused `428`. Where they do not, the call is handed to that person and answered
+> `status: 'pending_confirmation'`, with nothing run until they approve it in the app
+> (`packages/runtime/src/action-execution.ts#handOffActionConfirmation`); on a host that registers no
+> pending-confirmation service it is refused `428 ACTION_CONFIRMATION_REQUIRED` with
+> `details.reason: 'no_confirmation_service'` instead. An AI service account acting for itself is refused
+> `428` whatever it sends. The addendum's paragraph "How the declarations reach an agent" and its last
+> paragraph name only "a C action" at this gate, and have it refused `428` until the call carries
+> `confirm: true`, or "is confirmed". The Note of 2026-12-17 marks both superseded on what the two MCP
+> tools run, and they stay so. This note adds one thing to them: the gate they name stands before these six
+> declarations as it stands before a C action. Every other E declaration is exposed by plain declaration,
+> as before.
 
 **H — human-only (24):** `sys_user.impersonate_user` · `sys_user.set_user_password` ·
 `sys_user.create_user` · `sys_user.delete_my_account` · `sys_user.change_my_password` ·
