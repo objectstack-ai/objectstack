@@ -14,8 +14,9 @@
  * Only the days are read, never how they were picked: "last 30 days" on a day its
  * window is exactly 1 to 31 March is a window of one whole month.
  *
- * Pure calendar-day arithmetic: no clock and no time zone. A caller that holds an
- * instant names the day it falls on first, in its own zone. Links no zod.
+ * {@link previousWindow} is pure calendar-day arithmetic: no clock and no time
+ * zone. {@link windowDays} is the step before it, for a window that may be written
+ * with instants: it names the days the window covers. Links no zod.
  */
 
 import { bucketDateKey } from '../data/date-bucket';
@@ -72,4 +73,65 @@ export function previousWindow(start: string, end: string): PreviousWindow | und
     }
   }
   return { start: dayKey(startMs - (endMs - startMs + DAY_MS)), end: previousEnd };
+}
+
+/** The days {@link windowDays} answers, both ends inclusive `YYYY-MM-DD` days. */
+export interface WindowDays {
+  start: string;
+  end: string;
+  /**
+   * The days are those of the UTC calendar, not of the workspace's: the window was
+   * written with instants that open a day in UTC and none in the workspace's zone.
+   * The window before it is then sent as instants, because a bare day is read in
+   * the workspace's zone and would move the window by the zone's offset.
+   */
+  utc?: true;
+}
+
+const BARE_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const NO_ZONE_RE = /^\d{4}-\d{2}-\d{2}[T ][\d:.]+$/;
+
+/**
+ * The first (`start`) or last (`end`) millisecond one inclusive bound of a window
+ * names: a bare day is read whole in the workspace's zone, `timeZone`, and any
+ * other bound is the instant it states. `NaN` when it is no date.
+ */
+export function windowBoundMs(bound: string, side: 'start' | 'end', timeZone?: string): number {
+  if (BARE_DAY_RE.test(bound)) {
+    const day = dayMs(bound);
+    if (day === undefined) return NaN;
+    return side === 'start' ? zonedDateStartToUtcMs(bound, timeZone) : zonedDateStartToUtcMs(dayKey(day + DAY_MS), timeZone) - 1;
+  }
+  // A date and time without a zone is UTC (ADR-0053), whatever clock the host runs on.
+  return Date.parse(NO_ZONE_RE.test(bound) ? `${bound.replace(' ', 'T')}Z` : bound);
+}
+
+/**
+ * The days a window covers, both bounds inclusive, for {@link previousWindow} to
+ * step back from. The one statement of the rule, for the dataset executor and the
+ * Console alike: a second reading of the same bounds names other days outside UTC.
+ *
+ * A bare `YYYY-MM-DD` bound is a day of the workspace's zone, `timeZone`. A window
+ * written with instants covers
+ *
+ *  - days of that zone, when it opens at the start of one;
+ *  - otherwise UTC days, when it opens at the start of one, and says so (`utc`);
+ *  - no whole days, when it opens partway through a day: `undefined`. The two
+ *    callers part here. The Console draws no comparison; the executor, which has
+ *    to answer, compares with the same length of time just before the window.
+ *
+ * Only the start decides. An end partway through a day counts that day, so a month
+ * written to `23:59:59` is a whole month. `undefined` also when a bound is no date.
+ */
+export function windowDays(start: string, end: string, timeZone?: string): WindowDays | undefined {
+  const from = windowBoundMs(start, 'start', timeZone);
+  const to = windowBoundMs(end, 'end', timeZone);
+  if (Number.isNaN(from) || Number.isNaN(to)) return undefined;
+  for (const zone of [timeZone, undefined]) {
+    const first = String(bucketDateKey(from, 'day', zone));
+    if (zonedDateStartToUtcMs(first, zone) !== from) continue;
+    const days = { start: first, end: String(bucketDateKey(to, 'day', zone)) };
+    return zone === timeZone ? days : { ...days, utc: true };
+  }
+  return undefined;
 }

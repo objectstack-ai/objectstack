@@ -6,13 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   shiftFilterByCompareTo,
   shiftRepeatedPeriod,
   comparedBucketPairing,
   compareToTrendLabelKey,
   comparePeriodLabelKey,
+  type CompareToConfig,
 } from '../compare-to';
 import { setDisplayTimeZone } from '../date-display';
 
@@ -576,5 +577,129 @@ describe('comparedBucketPairing', () => {
     expect(on('signed_on')).toBeUndefined();
     expect(on('created')).toBeUndefined();
     expect(on('d')!('2026-02')).toBe('2026-03');
+  });
+});
+
+/**
+ * objectstack#46033, points 2 and 3. The server reads a bare day in the zone of
+ * the workspace, and an instant as itself; each expected filter below is written
+ * for that reading. The dataset executor's own cases over the same windows are in
+ * `compare-window.test.ts` of `@objectstack/service-analytics`.
+ */
+describe('a window written with instants, or with $gt, in a workspace outside UTC', () => {
+  afterEach(() => setDisplayTimeZone(undefined));
+
+  const now = new Date('2026-06-15T12:00:00.000Z');
+  const DATETIME = { at: { type: 'datetime' } };
+  const DATE = { at: { type: 'date' } };
+  const back = (at: Record<string, unknown>, fields?: Record<string, { type: string }>, kind: CompareToConfig['kind'] = 'previousPeriod') =>
+    (shiftFilterByCompareTo({ at }, { kind }, now, fields) as { at: Record<string, unknown> } | undefined)?.at;
+
+  it.each([
+    ['Asia/Shanghai', { $gte: '2026-02-28T16:00:00.000Z', $lte: '2026-03-31T15:59:59.999Z' }, { $gte: '2026-02-01', $lte: '2026-02-28' }],
+    ['Asia/Shanghai', { $gte: '2026-02-28T16:00:00.000Z', $lt: '2026-03-31T16:00:00.000Z' }, { $gte: '2026-02-01', $lt: '2026-03-01' }],
+    // New York's clock goes forward on 8 March 2026: March opens at 05:00Z and closes at 04:00Z.
+    ['America/New_York', { $gte: '2026-03-01T05:00:00.000Z', $lt: '2026-04-01T04:00:00.000Z' }, { $gte: '2026-02-01', $lt: '2026-03-01' }],
+    ['America/New_York', { $gte: '2026-03-05T05:00:00.000Z', $lt: '2026-03-12T04:00:00.000Z' }, { $gte: '2026-02-26', $lt: '2026-03-05' }],
+  ])('days of the workspace step back as its days (%s, %o)', (zone, at, expected) => {
+    setDisplayTimeZone(zone);
+    expect(back(at, DATETIME)).toEqual(expected);
+  });
+
+  it.each(['Asia/Shanghai', 'America/New_York'])('days of UTC stay instants, which no zone moves (%s)', (zone) => {
+    setDisplayTimeZone(zone);
+    const march = { $gte: '2026-03-01T00:00:00.000Z', $lt: '2026-04-01T00:00:00.000Z' };
+    expect(back(march, DATETIME)).toEqual({ $gte: '2026-02-01T00:00:00.000Z', $lt: '2026-03-01T00:00:00.000Z' });
+    expect(back(march, DATETIME, 'previousYear')).toEqual({ $gte: '2025-03-01T00:00:00.000Z', $lt: '2025-04-01T00:00:00.000Z' });
+    expect(back({ $between: ['2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z'] }, DATETIME))
+      .toEqual({ $between: ['2026-02-01T00:00:00.000Z', '2026-02-28T23:59:59.999Z'] });
+    expect(back({ $gt: '2026-02-28T23:59:59.999Z', $lte: '2026-03-31T23:59:59.999Z' }, DATETIME))
+      .toEqual({ $gt: '2026-01-31T23:59:59.999Z', $lte: '2026-02-28T23:59:59.999Z' });
+  });
+
+  it('a workspace in UTC has one answer, the bare days', () => {
+    setDisplayTimeZone('UTC');
+    expect(back({ $gte: '2026-03-01T00:00:00.000Z', $lte: '2026-03-31T23:59:59.999Z' }, DATETIME)).toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+  });
+
+  it('a window that opens partway through a day has nothing to compare with', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    expect(back({ $gte: '2026-03-10T10:00:00.000Z', $lt: '2026-03-11T10:00:00.000Z' }, DATETIME)).toBeUndefined();
+  });
+
+  it('$gt with a bare day starts on that day on a datetime field, and on the next one on a date field', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    // On a datetime the server counts from the first moment of 1 March: the window is March, compared with February.
+    expect(back({ $gt: '2026-03-01', $lte: '2026-03-31' }, DATETIME)).toEqual({ $gt: '2026-02-01', $lte: '2026-02-28' });
+    expect(back({ $gt: '2026-02-28', $lte: '2026-03-31' }, DATE)).toEqual({ $gt: '2026-01-31', $lte: '2026-02-28' });
+    expect(back({ $gt: '2026-02-28', $lte: '2026-03-31' })).toEqual({ $gt: '2026-01-31', $lte: '2026-02-28' });
+  });
+
+  it('$gt with an instant keeps the moment it starts at', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    const until = { $lt: '2026-03-31T16:00:00.000Z' };
+    // The last millisecond before 1 March, and the first of it, in Shanghai.
+    expect(back({ $gt: '2026-02-28T15:59:59.999Z', ...until }, DATETIME)).toEqual({ $gt: '2026-01-31T15:59:59.999Z', $lt: '2026-03-01' });
+    expect(back({ $gt: '2026-02-28T16:00:00.000Z', ...until }, DATETIME)).toEqual({ $gt: '2026-01-31T16:00:00.000Z', $lt: '2026-03-01' });
+  });
+
+  it('an instant on a date field is the day it is written on', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    expect(back({ $gte: '2026-03-01T00:00:00.000Z', $lte: '2026-03-31T23:59:59.999Z' }, DATE)).toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+  });
+
+  it('two bounds on one side are one start, whichever way each is written', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    const filter = { $and: [{ at: { $gte: '2026-03-10' } }, { at: { $gte: '2026-03-09T16:00:00.000Z' } }, { at: { $lte: '2026-03-12' } }] };
+    expect(shiftFilterByCompareTo(filter, { kind: 'previousPeriod' }, now, DATETIME))
+      .toEqual({ $and: [{ at: { $gte: '2026-03-07' } }, { at: { $gte: '2026-03-07' } }, { at: { $lte: '2026-03-09' } }] });
+  });
+
+  it('a drill filter that repeats the period moves with it', () => {
+    setDisplayTimeZone('America/New_York');
+    const march = { at: { $gte: '2026-03-01T00:00:00.000Z', $lt: '2026-04-01T00:00:00.000Z' } };
+    expect(shiftRepeatedPeriod(march, march, { kind: 'previousPeriod' }, now, DATETIME))
+      .toEqual({ at: { $gte: '2026-02-01T00:00:00.000Z', $lt: '2026-03-01T00:00:00.000Z' } });
+  });
+
+  it('pairs the groups by the days of the workspace', () => {
+    setDisplayTimeZone('America/New_York');
+    // March in UTC opens there on the evening of 28 February, and February on that of 31 January.
+    const pair = comparedBucketPairing(
+      { at: { $gte: '2026-03-01T00:00:00.000Z', $lt: '2026-04-01T00:00:00.000Z' } }, { kind: 'previousPeriod' }, 'at', 'day', now, DATETIME)!;
+    expect(pair('2026-01-31')).toBe('2026-02-28');
+    expect(pair('2026-02-01')).toBe('2026-03-01');
+  });
+
+  it('pairs the days of a week of date words with those of the week a year earlier', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    // Monday 25 May 2026 there; the week of 25 May 2025, a Sunday, is 19 to 25 May.
+    const week = { at: { $gte: '{current_week_start}', $lte: '{current_week_end}' } };
+    const pair = comparedBucketPairing(week, { kind: 'previousYear' }, 'at', 'day', new Date('2026-05-25T04:00:00.000Z'), DATETIME)!;
+    expect(['2025-05-19', '2025-05-25'].map(pair)).toEqual(['2026-05-25', '2026-05-31']);
+  });
+
+  it('is named by the month it covers', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    const march: [string, string] = ['2026-02-28T16:00:00.000Z', '2026-03-31T15:59:59.999Z'];
+    expect(comparePeriodLabelKey({ kind: 'previousPeriod' }, march, now)).toBe('vsPreviousMonth');
+    expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { at: { $gt: '2026-03-01', $lte: '2026-03-31' } }, now, DATETIME)).toBe('vsPreviousMonth');
+  });
+});
+
+describe('previousYear beside a hand-picked date that cannot be moved', () => {
+  const now = new Date('2026-06-15T12:00:00.000Z');
+  it.each([
+    ['an open end', { signed: { $gte: '2026-03-01' }, due: { $lte: '{today}' } }],
+    ['inside $or', { $or: [{ signed: { $gte: '2026-03-01', $lte: '2026-03-31' } }, { stage: 'won' }], due: { $lte: '{today}' } }],
+  ])('compares with nothing: %s', (_name, filter) => {
+    // The date would stay, so most of the same records would be on both sides.
+    expect(shiftFilterByCompareTo(filter, { kind: 'previousYear' }, now)).toBeUndefined();
+  });
+
+  it('beside a closed window of date words it is a plain condition, and stays', () => {
+    const filter = { signed: { $gte: '2020-01-01' }, due: { $gte: '{current_year_start}', $lte: '{current_year_end}' } };
+    expect(shiftFilterByCompareTo(filter, { kind: 'previousYear' }, now))
+      .toEqual({ signed: { $gte: '2020-01-01' }, due: { $gte: '2025-01-01', $lte: '2025-12-31' } });
   });
 });

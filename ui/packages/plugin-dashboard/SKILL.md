@@ -88,7 +88,28 @@ asks for no comparison and shows its numbers alone, because a reader brings that
 about by picking All time. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
-comparison (`previousYear` still moves a date macro that stands alone).
+comparison (`previousYear` still moves a date macro that stands alone, unless the
+filter also states a date by hand: that date would not move with it).
+
+#### Which days the window is
+
+The days are those of the workspace's time zone, for every widget, on a dataset
+or on an object: `windowDays` (`@objectstack/spec`) is the one rule the server
+and the Console read.
+
+- A bare day (`2026-03-01`) is a day of the workspace.
+- Bounds written with a time cover days of the workspace when the start is the
+  first moment of one. In Shanghai, `2026-02-28T16:00:00Z` up to
+  `2026-03-31T16:00:00Z` is March, compared with February.
+- A start that is the first moment of a day in UTC only covers UTC days, and is
+  compared with the UTC days before them.
+- **A start partway through a day** (`{24_hours_ago}`, `2026-03-10T10:00:00Z`) has
+  no days to step back by, and the two paths part here: an `object-metric` tile
+  and an `object-chart` draw no comparison, and a widget on a dataset compares
+  with the same length of time just before the window.
+- On a `date` field a bound with a time is the day it is written on. `$gt` with a
+  bare day starts on the next day on a `date` field, and on that day itself on a
+  `datetime` field.
 
 ### Trend label i18n
 
@@ -195,5 +216,5 @@ running over a window nobody asked for.
 - Date macros: `@object-ui/core` → `resolveDateMacros`
 - Comparison utilities: `@object-ui/core` → `shiftFilterByCompareTo`,
   `comparePeriodLabelKey`, `compareToTrendLabelKey`, `CompareToConfig`
-- The rule: `@objectstack/spec` → `previousWindow`
+- The rule: `@objectstack/spec` → `previousWindow`, `windowDays`
 - Spec: `@objectstack/spec` → `DashboardWidgetSchema.compareTo`

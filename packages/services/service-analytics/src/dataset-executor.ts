@@ -26,6 +26,7 @@ import {
 } from '@objectstack/core';
 import type { CompiledDataset, DerivedMeasureSpec } from './dataset-compiler.js';
 import { explicitDateRangeWindow } from './date-range-array-arm.js';
+import { comparedWindow } from './compare-window.js';
 import { datasetInvalidError } from './dataset-refusal.js';
 import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
@@ -1279,11 +1280,17 @@ function inclusiveDayBounds(dateRange: string | readonly unknown[], timezone: st
 
 /**
  * [#45463] What `compareTo` counted, for the drill behind a `<measure>__compare`
- * number: a caller hands the slot down and reads `outcome` after the call. It
+ * number: a caller hands the slot down and reads `outcome` after the call. That
  * stays empty when no exact range says what a row's comparison counted: an
  * anchor grouped by its raw instants, which the comparison is not lined up with.
  */
 export interface ComparisonReadRequest {
+  /**
+   * [#46033] Set by the caller: whether a dimension's column stores days
+   * (`date`), which decides what a bound written as an instant names
+   * ({@link comparedWindow}). Omit for a host that cannot name the type.
+   */
+  isDateColumn?: (dimension: string) => boolean;
   outcome?: {
     /** The time dimension whose window was shifted. */
     readonly dimension: string;
@@ -2053,8 +2060,11 @@ export class DatasetExecutor {
     // one day, in opposite directions either side of the meridian, under an
     // ordinary `200`. One zone, resolved once, carried to both steps.
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
-    const range = inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone);
-    const shifted = shiftRange(range, cmp.kind);
+    // [#46033] And a THIRD time, for a window the caller wrote with instants.
+    const { dateRange: shifted, current, compared } = comparedWindow(
+      inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone), cmp.kind, timezone,
+      (bounds) => shiftRange(bounds, cmp.kind), comparison?.isDateColumn?.(dimension),
+    );
     const shiftedTd = (selection.timeDimensions ?? []).map((t) =>
       t.dimension === dimension ? { ...t, dateRange: shifted } : t,
     );
@@ -2114,7 +2124,7 @@ export class DatasetExecutor {
       const renamed: Record<string, unknown> = {};
       for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
-        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
+        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, current, compared);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
@@ -2132,7 +2142,7 @@ export class DatasetExecutor {
     return {
       rows: out,
       ...(granularity
-        ? { axis: { dimension, granularity, kind: cmp.kind, current: range, compared: shifted, ordinalOfDay: bucketOrdinalOfDay } }
+        ? { axis: { dimension, granularity, kind: cmp.kind, current, compared, ordinalOfDay: bucketOrdinalOfDay } }
         : {}),
     };
   }

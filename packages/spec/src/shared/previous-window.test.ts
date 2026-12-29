@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { previousWindow } from './previous-window';
+import { previousWindow, windowBoundMs, windowDays } from './previous-window';
 
 describe('previousWindow — whole calendar months step back by that many months', () => {
   it.each([
@@ -63,5 +63,56 @@ describe('previousWindow — a bound that is not a calendar day answers undefine
   it.each(['', '2026-02-30', '2026-13-01', '2026-03-01T00:00:00.000Z', '{current_month_start}', 'this_month'])('%j', (bound) => {
     expect(previousWindow(bound, '2026-03-31')).toBeUndefined();
     expect(previousWindow('2026-03-01', bound)).toBeUndefined();
+  });
+});
+
+describe('windowDays — the days a window covers, on the calendar of the workspace', () => {
+  it.each([undefined, 'UTC', 'Asia/Shanghai', 'America/New_York'])('bare days are those days (%s)', (zone) => {
+    expect(windowDays('2026-03-01', '2026-03-31', zone)).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+  });
+
+  it.each([
+    ['Shanghai, March', 'Asia/Shanghai', '2026-02-28T16:00:00.000Z', '2026-03-31T15:59:59.999Z', '2026-03-01', '2026-03-31'],
+    ['the same with the offset written', 'Asia/Shanghai', '2026-03-01T00:00:00+08:00', '2026-03-31T23:59:59+08:00', '2026-03-01', '2026-03-31'],
+    // The clock goes forward on 8 March: the month opens at 05:00Z and closes at 04:00Z.
+    ['New York, March, over the change of its clock', 'America/New_York', '2026-03-01T05:00:00.000Z', '2026-04-01T03:59:59.999Z', '2026-03-01', '2026-03-31'],
+    ['New York, the day of the change', 'America/New_York', '2026-03-08T05:00:00.000Z', '2026-03-09T03:59:59.999Z', '2026-03-08', '2026-03-08'],
+    // Cairo's clock skips the midnight of 24 April 2026: the day opens at 01:00 of its own clock.
+    ['Cairo, a day without a midnight', 'Africa/Cairo', '2026-04-23T22:00:00.000Z', '2026-04-24T20:59:59.999Z', '2026-04-24', '2026-04-24'],
+    ['a bare start and an end written as an instant', 'Asia/Shanghai', '2026-03-01', '2026-03-31T15:59:59.999Z', '2026-03-01', '2026-03-31'],
+  ])('instants that open a day of the workspace: %s', (_name, zone, start, end, first, last) => {
+    expect(windowDays(start, end, zone)).toEqual({ start: first, end: last });
+  });
+
+  it.each(['Asia/Shanghai', 'America/New_York'])('instants that open a day in UTC only are UTC days, and say so (%s)', (zone) => {
+    expect(windowDays('2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z', zone))
+      .toEqual({ start: '2026-03-01', end: '2026-03-31', utc: true });
+  });
+
+  it.each([undefined, 'UTC', 'Not/AZone'])('a workspace in UTC has one answer, not two (%s)', (zone) => {
+    expect(windowDays('2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z', zone)).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+  });
+
+  it('reads a date and time without a zone as UTC', () => {
+    expect(windowDays('2026-03-01T00:00:00', '2026-03-31 23:59:59', 'UTC')).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+  });
+
+  it('counts the day an end falls in, and has no answer for a start partway through a day', () => {
+    expect(windowDays('2026-03-01T00:00:00Z', '2026-03-10T09:00:00Z', 'UTC')).toEqual({ start: '2026-03-01', end: '2026-03-10' });
+    expect(windowDays('2026-03-01T09:00:00Z', '2026-03-10T09:00:00Z', 'UTC')).toBeUndefined();
+    expect(windowDays('2026-03-01T09:00:00Z', '2026-03-10T09:00:00Z', 'Asia/Shanghai')).toBeUndefined();
+  });
+
+  it.each([['2026-02-30', '2026-03-01'], ['2026-03-01', 'never'], ['', '2026-03-01']])('has no answer for what is no date: %s to %s', (start, end) => {
+    expect(windowDays(start, end, 'UTC')).toBeUndefined();
+  });
+
+  it('a bare bound is the whole day in the workspace, and an instant is itself', () => {
+    const at = (bound: string, side: 'start' | 'end', zone?: string) => new Date(windowBoundMs(bound, side, zone)).toISOString();
+    // The day New York's clock goes forward is 23 hours long.
+    expect(at('2026-03-08', 'start', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+    expect(at('2026-03-08', 'end', 'America/New_York')).toBe('2026-03-09T03:59:59.999Z');
+    expect(at('2026-03-08T12:00:00+08:00', 'end', 'America/New_York')).toBe('2026-03-08T04:00:00.000Z');
+    expect(windowBoundMs('2026-02-30', 'start')).toBeNaN();
   });
 });

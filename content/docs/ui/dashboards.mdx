@@ -628,6 +628,26 @@ widget whose date key no declared dimension answers, with the rule
 dashboard date-range field the widget is bound to and every `{ $gte, $lte }` date
 window in the widget's own `filter`, and names the dimension to declare.
 
+### The Days a Comparison Covers
+
+`previousPeriod` compares with the window just before the widget's own, and
+`previousYear` with the same dates one year earlier. A window of whole calendar
+months steps back by as many months, so March is compared with all of February.
+Any other window steps back by its number of days.
+
+The days are days of the workspace's time zone, for a widget on a dataset and for
+one on an object:
+
+| The window | Compared with |
+|------------|---------------|
+| Bare days, `2026-03-01` to `2026-03-31` | February |
+| The same March written with times, in a workspace in Shanghai: `2026-02-28T16:00:00Z` to `2026-03-31T15:59:59.999Z` | February of the workspace |
+| Whole days in UTC only, `2026-03-01T00:00:00Z` to `2026-03-31T23:59:59.999Z` in the same workspace | February in UTC |
+| A start partway through a day, such as `{24_hours_ago}` | On a dataset, the same length of time just before it. A widget on an object draws no comparison |
+
+The comparison of a dataset has no drill-through where the earlier window ends at a
+time instead of on a day of the workspace, as in the last two rows.
+
 ### Filtering on a Related Record's Field
 
 A dotted `relationship.field` filter — a global filter's `field`, a widget's
