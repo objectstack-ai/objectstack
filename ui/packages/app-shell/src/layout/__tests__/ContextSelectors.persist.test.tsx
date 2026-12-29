@@ -331,3 +331,17 @@ describe('collision warning follows the URL medium', () => {
     warn.mockRestore();
   });
 });
+
+describe('the options come from every envelope the server answers in', () => {
+  it.each([
+    ['a list', ROWS],
+    ['packages', { data: { packages: ROWS } }],
+    // `/api/v1/data/OBJECT` (objectstack#46632): the list stayed empty.
+    ['the records of an object', { success: true, data: { object: 'team', records: ROWS, total: 2 } }],
+    ['bare records', { object: 'team', records: ROWS }],
+  ])('%s', async (_shape, body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ headers: new Headers(), ok: true, json: async () => body })));
+    mount(QUERY_SEL);
+    await optionsReady();
+  });
+});

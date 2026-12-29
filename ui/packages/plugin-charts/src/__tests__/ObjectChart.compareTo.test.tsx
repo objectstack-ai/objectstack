@@ -230,6 +230,17 @@ describe('ObjectChart — the window and the values of the earlier period', () =
     expect(lastSchema.series[1].label).toBe('vs previous year');
   });
 
+  it('a $gt with a bare day on a datetime field compares with the days just before (objectstack#46033)', async () => {
+    const src = {
+      getObjectSchema: vi.fn(async () => ({ name: 'deal', fields: { stage: { type: 'text' }, close_date: { type: 'datetime' } } })),
+      aggregate: vi.fn(async (_object: string, q: any) => [{ stage: 'won', amount: q.filter.close_date.$gt === '2026-03-01' ? 120 : 100 }]),
+    };
+    chart({ close_date: { $gt: '2026-03-01', $lte: '2026-03-31' } }, 'sum', src);
+    await waitFor(() => expect(lastSchema?.series?.length).toBe(2));
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toContainEqual({ $gt: '2026-02-01', $lte: '2026-02-28' });
+    expect(lastSchema.series[1].label).toBe('vs previous month');
+  });
+
   it('draws no comparison when the filter closes no window', async () => {
     const src = { aggregate: vi.fn(async () => [{ stage: 'won', amount: 120 }]) };
     chart({ close_date: { $gte: '{current_year_start}' } }, 'sum', src);

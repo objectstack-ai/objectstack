@@ -9,7 +9,7 @@ import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
 import type { BucketGranularity } from '@objectstack/spec/browser-safe';
 import { asDrilled } from './drilledFilter';
 import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, comparedBucketPairing, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, balanceDrillPeriod, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, comparedBucketPairing, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DatasetBalanceRanges, type DimensionFieldMeta, type CompareToConfig, type CompareToFields, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -583,6 +583,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
   });
   // The failure's KIND, never its message: the message is written for a
   // developer and stays in the console (`chartLoadFailure.ts`).
+  // The fields of the object a comparison was counted on: the drill and the label
+  // read its period by the types the count read it by (objectstack#46033).
+  const [comparedFields, setComparedFields] = useState<CompareToFields | undefined>(undefined);
   const [error, setError] = useState<ChartLoadFailureKind | null>(null);
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
@@ -950,18 +953,26 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // this chart is, is `chartFamily`: the one it draws, on either family
           // channel (objectui#11530).
           const wantsComparison = !!compareTo && !chartTypeIgnoresCompareTo(chartFamily);
+          // Started at once, awaited beside the comparison: that one reads the object first.
+          const currentRead = runAggregate(ds, resolvedFilter);
+          currentRead.catch(() => undefined);
           // shiftFilterByCompareTo expects the raw filter (with date macros),
           // and answers nothing when the filter states no window to step back,
           // so no comparison is drawn. It only understands the date vocabulary,
           // so the session tokens still need their pass over the result —
           // otherwise the comparison series silently ignores the owner clause
           // that the primary series honours.
+          // The type of a date field decides which day a `$gt` bound starts on.
+          const fields: CompareToFields | undefined = wantsComparison && schema.objectName && typeof ds.getObjectSchema === 'function'
+            ? (await Promise.resolve(ds.getObjectSchema(schema.objectName)).catch(() => undefined))?.fields
+            : undefined;
+          if (mounted.current) setComparedFields(fields);
           const comparisonFilter = wantsComparison
-            ? resolveContextTokens(shiftFilterByCompareTo(schema.filter, compareTo!), filterScope)
+            ? resolveContextTokens(shiftFilterByCompareTo(schema.filter, compareTo!, undefined, fields), filterScope)
             : null;
 
           const [currentRowsRaw, comparisonRows] = await Promise.all([
-            runAggregate(ds, resolvedFilter),
+            currentRead,
             comparisonFilter ? runAggregate(ds, comparisonFilter) : Promise.resolve([]),
           ]);
 
@@ -1015,7 +1026,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               // Grouped by the compared date, the two periods share no key: each
               // earlier group goes beside its counterpart (objectstack#46033).
               const pairing = group?.granularity
-                ? comparedBucketPairing(schema.filter, compareTo!, group.field, group.granularity as BucketGranularity)
+                ? comparedBucketPairing(schema.filter, compareTo!, group.field, group.granularity as BucketGranularity, undefined, fields)
                 : undefined;
               const compared = new Map<string | null, Record<string, unknown>>();
               for (const row of comparisonRows) {
@@ -1338,7 +1349,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // them by the filter it was counted with. An authored filter that repeats
     // the chart's period moves with it.
     const inPeriod = <T,>(filter: T): T => (compareToConfig && !!comparisonKey && drillEvent.series === comparisonKey
-      ? shiftRepeatedPeriod(filter, own.filter, compareToConfig)
+      ? shiftRepeatedPeriod(filter, own.filter, compareToConfig, undefined, comparedFields)
       : filter);
     try {
       return {
@@ -1355,7 +1366,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, resolvedDrillFilter, drillBalance, drillDown, drillField, filterKey, compareToKey, comparisonKey]);
+  }, [drillEvent, resolvedDrillFilter, drillBalance, drillDown, drillField, filterKey, compareToKey, comparedFields, comparisonKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1414,7 +1425,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
 
   // The words the dashboard tile, the dataset widgets and the report name the
   // same comparison with. A string, so the memo below keys on the text.
-  const compareLabelKey = compareToConfig ? compareToTrendLabelKey(compareToConfig, schema.filter) : undefined;
+  const compareLabelKey = compareToConfig ? compareToTrendLabelKey(compareToConfig, schema.filter, undefined, comparedFields) : undefined;
   const compareLabel = compareLabelKey
     ? tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey])
     : '';
