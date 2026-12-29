@@ -48,12 +48,14 @@ interface Setup {
   order?: Row;
   /** The fields this person may not write. */
   refused?: string[];
+  /** The line's definition cannot be read. */
+  unreadable?: boolean;
 }
 
 const NEW_LINE: Row[] = [];
 const STORED: Row[] = [{ id: 'l1', order: 'o1', product: null, qty: 2, price: null, note: null }];
 
-async function mount({ lines = NEW_LINE, fields = {}, columns = {}, productFields = {}, extraColumns = [], order = {}, refused }: Setup = {}) {
+async function mount({ lines = NEW_LINE, fields = {}, columns = {}, productFields = {}, extraColumns = [], order = {}, refused, unreadable }: Setup = {}) {
   const lineFields: Record<string, Row> = {
     order: { type: 'master_detail', label: 'Order', reference: 'order' },
     product: { type: 'lookup', label: 'Product', reference: 'product' },
@@ -87,7 +89,10 @@ async function mount({ lines = NEW_LINE, fields = {}, columns = {}, productField
   gridColumns.push(...(extraColumns as typeof gridColumns));
   const stored = lines.map((r) => ({ ...r }));
   const dataSource: any = {
-    getObjectSchema: vi.fn(async (name: string) => schemas[name]),
+    getObjectSchema: vi.fn(async (name: string) => {
+      if (unreadable && name === 'order_line') throw new Error('unreadable');
+      return schemas[name];
+    }),
     find: vi.fn(async (name: string, params?: { $filter?: { id?: { $in?: unknown[] } } }) => {
       const wanted = params?.$filter?.id?.$in;
       const all = name === 'product' ? PRODUCTS.filter((r) => !wanted || wanted.includes(r.id)) : stored;
@@ -212,8 +217,8 @@ describe.each(STATES)('%s: a pick in the full form fills what the same pick in t
 
   it('a declared pair fills its own source, and its target is not copied by name', async () => {
     const answer = await inBoth(
-      // A column without its type makes the grid read the line's fields, and
-      // with them the pairs they declare.
+      // One column without its type, so the grid derives its columns from the
+      // line's fields. A grid with every type written: objectstack#46433 below.
       { lines, fields: { product: { lookupAutofill: [{ target: 'price', source: 'cost' }] } }, columns: { note: { type: undefined } } },
       async (line) => { await line.pick('Widget'); return [line.value('Price'), line.value('Note')]; },
     );
@@ -297,6 +302,66 @@ describe.each(STATES)('%s: a pick in the full form fills what the same pick in t
       });
       expect(answer).toBe(price);
     }
+  });
+});
+
+describe.each(STATES)('%s: a grid whose every column gives its type follows the declared pairs (objectstack#46433)', (_state, lines) => {
+  const withPairs = (...pairs: Row[]): Setup => ({ lines, fields: { product: { lookupAutofill: pairs } } });
+
+  it('a pair fills its own source, in the grid and in the full form, and both save it', async () => {
+    const answer = await inBoth(withPairs({ target: 'price', source: 'cost' }), async (line) => {
+      await line.pick('Widget');
+      const shown = [line.value('Price'), line.value('Note')];
+      if (screen.queryByTestId('md-row-form')) await line.apply();
+      const [op] = await line.save();
+      return [shown, op.data.product, op.data.price, op.data.note];
+    });
+    expect(answer).toEqual([['11', 'A widget'], 'p1', 11, 'A widget']);
+  });
+
+  it('a pair that overwrites replaces a typed value', async () => {
+    const answer = await inBoth(withPairs({ target: 'price', source: 'price', overwrite: true }), async (line) => {
+      await line.type('Price', '9');
+      await line.pick('Widget');
+      return line.value('Price');
+    });
+    expect(answer).toBe('25');
+  });
+
+  it('a pair applies where the column turns the same-named copy off', async () => {
+    const answer = await inBoth(
+      { ...withPairs({ target: 'price', source: 'cost' }), columns: { product: { autofill: false } } },
+      async (line) => { await line.pick('Widget'); return [line.value('Price'), line.value('Note')]; },
+    );
+    expect(answer).toEqual(['11', '']);
+  });
+});
+
+describe('what the pairs leave alone in a grid whose every column gives its type (objectstack#46433)', () => {
+  const PAIRS = { lookupAutofill: [{ target: 'price', source: 'cost' }] };
+
+  it('the columns stay as written, whatever the field definitions say', async () => {
+    const line = await mount({
+      lines: STORED,
+      fields: { product: PAIRS, qty: { label: 'Quantity ordered' }, note: { type: 'select', options: [{ label: 'Short', value: 's' }] } },
+      columns: {
+        qty: { label: 'Pieces', width: 77 },
+        note: { type: 'select', label: 'Remark', options: [{ label: 'Written by the author', value: 'a' }] },
+      },
+    });
+    const headers = () => within(line.container).getAllByRole('columnheader').map((th) => th.textContent);
+    expect(headers()).toEqual(expect.arrayContaining(['Pieces', 'Remark']));
+    expect(headers().join()).not.toContain('Quantity ordered');
+    expect(within(line.container).getAllByRole('columnheader').find((th) => th.textContent === 'Pieces')!.style.width).toBe('77px');
+    await act(async () => { fireEvent.click(within(line.container).getByRole('combobox', { name: /Remark/ })); });
+    expect(screen.getAllByRole('option', { hidden: true }).map((o) => o.textContent)).toContain('Written by the author');
+    expect(screen.queryByText('Short')).toBeNull();
+  });
+
+  it('a definition that cannot be read leaves the same-named copy', async () => {
+    const line = await lineIn('grid', { fields: { product: PAIRS }, unreadable: true });
+    await line.pick('Widget');
+    expect([line.value('Price'), line.value('Note')]).toEqual(['25', 'A widget']);
   });
 });
 

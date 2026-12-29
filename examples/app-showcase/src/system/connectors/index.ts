@@ -40,7 +40,8 @@ import { resolveShowcaseSelfUrl } from '../self-url.js';
  * {@link file://../../automation/flows/index.ts | ShowcaseDeclarativeConnectorPingFlow}
  * can dispatch `GET /api/v1/health` through it with no external dependency and no
  * credentials. `auth: { type: 'none' }` keeps boot self-contained; a real
- * upstream would use `auth: { type: 'bearer', credentialRef: '<env var>' }`.
+ * upstream would use `auth: { type: 'bearer', credentialRef: '<name>' }`, its value stored
+ * in Setup or in a server variable the operator lists.
  */
 export const StatusApiConnector = defineConnector({
   name: 'showcase_status_api',

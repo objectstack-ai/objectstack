@@ -48,6 +48,8 @@ import {
   ShieldAlert,
   RotateCw,
   Maximize2,
+  Link2,
+  Upload,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
@@ -134,7 +136,8 @@ import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
-import { RelatedTabMenu } from './RelatedTabMenu';
+import { RelatedPhoneActions } from './RelatedPhoneActions';
+import { RelatedTabMenu, type RelatedHeadEntry } from './RelatedTabMenu';
 import { LINES_FRAME, LINES_TABLE, relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { drawsFigures } from './relatedColumnAlign';
 import { normalizeSortSpec } from './relatedListSort';
@@ -186,6 +189,14 @@ export interface RelatedListProps {
   onRowEdit?: (row: any) => void;
   /** Callback when a row Delete action is clicked */
   onRowDelete?: (row: any) => void;
+  /**
+   * The server refuses this reader any row put under the parent record
+   * (objectstack#46763), so the list derives no picker for it either. An
+   * authored `add` is its host's to leave out.
+   */
+  addWithheld?: boolean;
+  /** …and refuses them every edit of the rows, so no cell opens for editing. */
+  rowEditWithheld?: boolean;
   /**
    * Add-existing-via-picker config (generic m2m/junction assignment). When set,
    * the toolbar shows an "Add" button that opens a record picker on
@@ -519,10 +530,10 @@ function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>, fields
 }
 
 /**
- * One `list` action button on a related-list header (e.g. "Invite
- * User" on an organization's Invitations list). Extracted into its own
- * component so the action's `visible` CEL predicate can be evaluated with a
- * hook (`useCondition`) without violating the rules-of-hooks inside a `.map()`.
+ * Whether one `list` action of a related-list header (e.g. "Invite
+ * User" on an organization's Invitations list) is shown: its `visible` CEL
+ * predicate, evaluated with a hook (`useCondition`). Asked by one component per
+ * action, so that no hook runs inside a `.map()`.
  *
  * The SAME bridge (`RelatedRecordActionsBridge.deriveActions`) feeds both a
  * child object's row actions (`record_row`) and these header toolbar actions
@@ -545,10 +556,7 @@ function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>, fields
  * objectui#11244), never by truthiness: `visible: false` is a declared gate and
  * hides the button, while a blank predicate (`''`, whitespace) is no gate.
  */
-export const RelatedToolbarButton: React.FC<{
-  action: RelatedRowActionDef;
-  onToolbarAction: (action: RelatedRowActionDef) => void | Promise<void>;
-}> = ({ action, onToolbarAction }) => {
+function useToolbarActionShown(action: RelatedRowActionDef): boolean {
   const visiblePred = action.visible;
   // A toolbar action is list-level: there is no row to bind, so the context is
   // the ambient predicate scope alone.
@@ -556,7 +564,40 @@ export const RelatedToolbarButton: React.FC<{
     throwOnError: true,
     label: `related-list toolbar action "${action.name}" (visible)`,
   });
-  if (hasDeclaredVisibilityGate(visiblePred) && !isVisible) return null;
+  return !hasDeclaredVisibilityGate(visiblePred) || isVisible;
+}
+
+/**
+ * The toolbar actions that are shown, handed to `children` together: a phone's
+ * head must know how many there are before it draws one. One component per
+ * action, for the verdict is a hook.
+ */
+const ShownToolbarActions: React.FC<{
+  actions: readonly RelatedRowActionDef[];
+  shown?: readonly RelatedRowActionDef[];
+  children: (shown: readonly RelatedRowActionDef[]) => React.ReactNode;
+}> = ({ actions, shown = [], children }) =>
+  actions.length === 0 ? <>{children(shown)}</> : (
+    <ShownToolbarAction key={actions[0].name} action={actions[0]}>
+      {(isShown) => (
+        <ShownToolbarActions actions={actions.slice(1)} shown={isShown ? [...shown, actions[0]] : shown}>
+          {children}
+        </ShownToolbarActions>
+      )}
+    </ShownToolbarAction>
+  );
+
+const ShownToolbarAction: React.FC<{
+  action: RelatedRowActionDef;
+  children: (shown: boolean) => React.ReactNode;
+}> = ({ action, children }) => <>{children(useToolbarActionShown(action))}</>;
+
+/** One `list` action as a button; {@link useToolbarActionShown} says whether it is drawn. */
+export const RelatedToolbarButton: React.FC<{
+  action: RelatedRowActionDef;
+  onToolbarAction: (action: RelatedRowActionDef) => void | Promise<void>;
+}> = ({ action, onToolbarAction }) => {
+  if (!useToolbarActionShown(action)) return null;
   const ActionIcon = action.icon ? resolveIconComponent(action.icon) : null;
   return (
     <Button
@@ -1468,6 +1509,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   toolbarActions,
   onToolbarAction,
   add: authoredAdd,
+  addWithheld = false,
+  rowEditWithheld = false,
   redactFields,
   maxColumns = 6,
   pageSize,
@@ -1640,8 +1683,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // when the page authored none (`derivedAddOf`). The rest of this component
   // reads `add` alone, so a derived add takes the authored one's path.
   const derivedAdd = React.useMemo(
-    () => (enlargedFace && !authoredAdd && !schema ? derivedAddOf(objectSchema?.fields, referenceField, api, parentRecord) : undefined),
-    [enlargedFace, authoredAdd, schema, objectSchema, referenceField, api, parentRecord],
+    () => (enlargedFace && !authoredAdd && !addWithheld && !schema ? derivedAddOf(objectSchema?.fields, referenceField, api, parentRecord) : undefined),
+    [enlargedFace, authoredAdd, addWithheld, schema, objectSchema, referenceField, api, parentRecord],
   );
   const add = authoredAdd ?? derivedAdd;
   const catalogLimit = authoredAdd ? undefined : derivedAdd?.picker.limit;
@@ -3126,6 +3169,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       : t('detail.add', { defaultValue: 'Add' }));
   const openPicker = () => { setAddError(null); setPickerOpen(true); };
   const linkInMenu = relinksChildren && pickerOffered && !!onNew;
+  const pickerEntry: RelatedHeadEntry = {
+    key: 'picker',
+    label: pickerLabel,
+    icon: relinksChildren ? Link2 : Plus,
+    disabled: addBusy,
+    onSelect: openPicker,
+    marks: relinksChildren ? { 'data-related-link-existing': '' } : { 'data-related-add': '' },
+  };
+  const importEntry: RelatedHeadEntry | null = onImport
+    ? { key: 'import', label: t('common.import'), icon: Upload, disabled: importDisabled, onSelect: () => onImport(), marks: { 'data-testid': 'related-list-import' } }
+    : null;
   const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered && !linkInMenu
     ? { label: pickerLabel, disabled: addBusy, onClick: openPicker }
     : onNew
@@ -4163,7 +4217,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#35892 — the related tab edits cells where the list page
   // would: the `listInlineEdit` row of the affordance-to-grant map, asked of
   // the child object.
-  const tabInlineEdit = tabList
+  const tabInlineEdit = tabList && !rowEditWithheld
     && resolveAffordance('listInlineEdit', { objectSchema, objectName: api, perms }).allowed;
   // The bulk bar's delete is one batch call to the data source, so it reads
   // the child object's `relatedRowDelete` row itself, beside the row delete
@@ -4979,6 +5033,37 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     );
   }
 
+  // On a phone the head is one line on every face: the title, one button and
+  // the ⋮ that holds the rest (`RelatedPhoneActions`). `emptyRowAdds`: an empty
+  // body table offers New and Import in its own row instead.
+  const phoneActions = ({ emptyRowAdds = false, elsewhere = [] }: { emptyRowAdds?: boolean; elsewhere?: RelatedHeadEntry[] } = {}) => {
+    const newEntry: RelatedHeadEntry | undefined = onNew && !emptyRowAdds
+      ? { key: 'new', label: t('detail.new'), icon: Plus, disabled: newDisabled, onSelect: () => onNew(), marks: { 'data-testid': 'related-list-new' } }
+      : undefined;
+    return (
+      <ShownToolbarActions actions={onToolbarAction ? permittedToolbarActions : []}>
+        {(shown) => (
+          <RelatedPhoneActions
+            title={title}
+            lead={newEntry ?? (pickerOffered ? pickerEntry : undefined)}
+            entries={[
+              ...shown.map((action): RelatedHeadEntry => ({
+                key: `action:${action.name}`,
+                label: action.label || action.name,
+                icon: action.icon ? resolveIconComponent(action.icon) : null,
+                onSelect: () => { void onToolbarAction?.(action); },
+                marks: { 'data-testid': `related-toolbar-action-${action.name}` },
+              })),
+              ...(newEntry && pickerOffered ? [pickerEntry] : []),
+              ...(importEntry && !emptyRowAdds ? [importEntry] : []),
+              ...elsewhere,
+            ]}
+          />
+        )}
+      </ShownToolbarActions>
+    );
+  };
+
   // objectstack#35892 — the record page's related tab is the child object's
   // full list (it was objectstack#35601's bare table). Row one: the child
   // list's tile and name on the left; the child object's toolbar actions and
@@ -5017,6 +5102,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             className="flex shrink-0 flex-wrap items-center justify-end gap-1"
             data-related-enlarged-toolbar=""
           >
+            {isMobile ? phoneActions() : (<>
             {onToolbarAction && permittedToolbarActions.map((a) => (
               <RelatedToolbarButton key={a.name} action={a} onToolbarAction={onToolbarAction} />
             ))}
@@ -5039,10 +5125,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {relinksChildren && (
               <RelatedTabMenu
                 title={title}
-                linkExisting={linkInMenu ? { label: pickerLabel, disabled: addBusy, onSelect: openPicker } : undefined}
-                importRows={onImport ? { disabled: importDisabled, onSelect: () => onImport() } : undefined}
+                entries={[...(linkInMenu ? [pickerEntry] : []), ...(importEntry ? [importEntry] : [])]}
               />
             )}
+            </>)}
           </div>
         </div>
         {conditionRow && <div className="min-w-0" data-related-enlarged-conditions="">{conditionRow}</div>}
@@ -5162,7 +5248,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         onClick={handleHeaderClick}
         data-related-list-head=""
       >
-        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', bodyTable ? 'flex-wrap' : 'max-sm:flex-wrap')}>
+        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', bodyTable && !isMobile && 'flex-wrap')}>
           <div className="flex items-center gap-2 min-w-0">
             {/* A document's lines are headed as the editor heads them, by
                 their name alone at the frame's edge (objectstack#46172); the
@@ -5188,17 +5274,38 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
             {bodyTable && foldMark}
             {/* A body table says it under its header instead, where its
-                table would be (objectstack#29944). */}
-            {isEmpty && !bodyTable && (
+                table would be (objectstack#29944). On a phone the count says
+                it: beside one button and the ⋮ the sentence would cut the name. */}
+            {isEmpty && !bodyTable && !isMobile && (
               <span className="text-xs text-muted-foreground/70 italic ms-1 truncate">
                 {t('detail.noRelatedRecords')}
               </span>
             )}
           </div>
           {/* In a narrow column a document's lines keep their name whole: the
-              buttons take a row of their own. On a phone every list does, and
-              buttons too wide for one row take the next. */}
-          <div className="ms-auto flex items-center gap-1 shrink-0 max-sm:shrink max-sm:flex-wrap max-sm:justify-end">
+              buttons take a row of their own. */}
+          {isMobile ? phoneActions({
+            emptyRowAdds: bodyTable && isEmpty && !collapsed && !loadFailure,
+            elsewhere: [
+              ...(bodyTable && enlargeRelated && ownRelationshipId ? [{
+                key: 'enlarge',
+                label: bodyTableNarrow
+                  ? t('detail.relatedCardAllColumns', { defaultValue: 'All columns' })
+                  : t('detail.relatedCardEnlarge', { defaultValue: 'Enlarge' }),
+                icon: Maximize2,
+                onSelect: () => enlargeRelated(ownRelationshipId),
+                marks: { 'data-related-card-enlarge': '' },
+              }] : []),
+              ...((bodyTable || isEmpty) && onViewAll ? [{
+                key: 'open-list',
+                label: t('detail.viewAll'),
+                icon: ArrowUpRight,
+                onSelect: () => onViewAll(),
+                marks: { 'data-related-open-list': '' },
+              }] : []),
+            ],
+          }) : (
+          <div className="ms-auto flex items-center gap-1 shrink-0">
             {/* Child-object list actions (e.g. Invite User) — the
                 related-list equivalent of the object list's toolbar buttons.
                 Rendered before Add/New so the domain action leads. */}
@@ -5313,6 +5420,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
               </Button>
             )}
           </div>
+          )}
         </CardTitle>
       </CardHeader>
       {!collapsed && loadFailure && (

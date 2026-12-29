@@ -95,6 +95,9 @@ const ja = {
     sameName_one: "{{count}} 件のファイルが既存の添付ファイルと同じ名前です",
     sameName_other: "{{count}} 件のファイルが既存の添付ファイルと同じ名前です",
   },
+  recordReadBasis: {
+    approvalStep: "このレコードは、あなたの承認を待っている間だけ表示できます。内容の確認と承認の判断ができます。",
+  },
 };
 
 export default ja;

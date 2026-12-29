@@ -236,6 +236,16 @@ export type RegistryComponentMetaExtras = {
    */
   labelling?: 'control' | 'group' | 'display';
   /**
+   * What a record form calls a field drawn by this component, where that follows
+   * the record's other values: a control that asks for something else once a
+   * sibling changes (`recipient-picker` asks for a person, or for a field of the
+   * record). The form asks on every render with the live record, and draws the
+   * label and the help under the answered i18n keys; `undefined` keeps the
+   * field's own. A pure reading of the record, like {@link labelling} a fact the
+   * host cannot infer from what the component renders.
+   */
+  captionFor?: (record: Readonly<Record<string, unknown>>) => { label: string; description: string } | undefined;
+  /**
    * That authoring this type is DEPRECATED, and on which surfaces
    * (objectui#6674). Absent ⇒ not deprecated anywhere; see
    * {@link ComponentDeprecation} for why the surfaces are part of the

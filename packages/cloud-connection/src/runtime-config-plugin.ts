@@ -871,13 +871,13 @@ export interface RuntimeConfigPluginConfig {
     /** Absolute or relative URL for the favicon. Falls back to OS_FAVICON_URL env var. */
     faviconUrl?: string;
     /**
-     * Primary brand hex color (e.g. '#4F46E5'). Falls back to OS_BRAND_COLOR env var.
+     * Primary brand hex color (e.g. '#2563EB'). Falls back to OS_BRAND_COLOR env var.
      * A saved `branding.accent_color` setting outranks both, read per request (#24766).
      */
     brandColor?: string;
     /** PWA manifest description. Falls back to OS_PWA_DESCRIPTION env var. Default: "<productName> — runtime console". */
     pwaDescription?: string;
-    /** PWA theme color hex. Falls back to OS_PWA_THEME_COLOR env var. Default: brandColor or '#4f46e5'. */
+    /** PWA theme color hex. Falls back to OS_PWA_THEME_COLOR env var. Default: brandColor or '#2563eb'. */
     pwaThemeColor?: string;
     /**
      * The Console's client error-reporting sink and the closed set of knobs
@@ -1407,7 +1407,7 @@ export class RuntimeConfigPlugin implements Plugin {
             faviconUrl: this.faviconUrl,
             brandColor,
             pwaDescription: this.configuredPwaDescription ?? `${productName} — runtime console`,
-            pwaThemeColor: this.configuredPwaThemeColor ?? brandColor ?? '#4f46e5',
+            pwaThemeColor: this.configuredPwaThemeColor ?? brandColor ?? '#2563eb',
         };
     }
 

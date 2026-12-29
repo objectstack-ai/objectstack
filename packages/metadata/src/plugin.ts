@@ -258,6 +258,7 @@ import { isAggregatedViewContainer, expandViewContainer } from '@objectstack/spe
 // chain of their own; it carries the same order #13407 settled at the runtime
 // door (`expandRuntimeViewContainer` in `packages/metadata-protocol`).
 import { deriveViewContainerObject } from './view-container-expansion.js';
+import { expandPackagedViewContainer, packageBodyDeclaresObject } from './view-container.js';
 // [#21412] The divergent container `name` refusal — the one judge the boot
 // loop, `os validate` and the runtime save door call too. See the container
 // branch of `registerArtifactBodyCollections`.
@@ -516,6 +517,9 @@ export function unclaimedTopLevel(stack: unknown): UnclaimedTopLevel | undefined
  *   same stack. Two items of one name inside one body still register as they
  *   always have (last wins): suppressing that would be a behaviour change on
  *   the single-package branch D7 pins.
+ * @param ownBodies - Every body registered under `provenance.packageId`, read
+ *   for the objects the package declares ({@link packageBodyDeclaresObject}).
+ *   This body alone, except for a residual whose id is also a package's.
  * @returns How many items this body registered.
  */
 /**
@@ -588,6 +592,7 @@ async function registerArtifactBodyCollections(
     body: Record<string, unknown>,
     provenance: { packageId?: string; packageVersion?: string },
     sourceLabel: string,
+    ownBodies: readonly unknown[] = [body],
 ): Promise<number> {
     const { packageId, packageVersion } = provenance;
     let totalRegistered = 0;
@@ -630,7 +635,8 @@ async function registerArtifactBodyCollections(
                 });
                 await sink.register('view', viewObject, item);
                 totalRegistered++;
-                for (const vi of expandViewContainer(viewObject, item)) {
+                const ownsObject = ownBodies.some((own) => packageBodyDeclaresObject(own, viewObject));
+                for (const vi of expandPackagedViewContainer(viewObject, item, ownsObject)) {
                     for (const w of vi._diagnostics?.warnings ?? []) {
                         sink.warn(`[MetadataPlugin] View expansion warning for '${vi.name}': ${w.message}`);
                     }
@@ -1715,6 +1721,10 @@ export class MetadataPlugin implements Plugin {
             body,
             { packageId: unclaimed.ownerId, packageVersion: unclaimed.ownerVersion },
             source.door === 'artifact' ? 'artifact' : 'manifest',
+            // A composed stack keeps one member's manifest, so the residual's
+            // id can be a body's too, and that body's objects are its own.
+            [body, ...resolveArtifactPackageOrder(stack, { posture: 'at-rest' })
+                .filter((own) => unclaimed.ownerId !== undefined && artifactPackageId(own) === unclaimed.ownerId)],
         );
         if (residual > 0) {
             sink.warn(unclaimedTopLevelWarning(source, residual, unclaimed.bodyCount, unclaimed.ownerId));

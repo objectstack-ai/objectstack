@@ -66,6 +66,26 @@ describe('mergeViewsIntoObjects', () => {
     expect(obj.listViews['crm_activity.all'].isDefault).toBe(true);
   });
 
+  describe('which list comes first, the one that opens when none is the default (objectstack#45030)', () => {
+    // A platform object declares its lists inline; an app adds one of its own.
+    const platform = { name: 'sys_approval_request', fields: {}, listViews: { all_requests: { label: 'All' }, my_pending: { label: 'Mine' } } };
+    const added = (isDefault?: boolean) => ({
+      name: 'sys_approval_request.closed', object: 'sys_approval_request', viewKind: 'list', label: 'Closed', isDefault, config: { type: 'grid' },
+    });
+
+    it('with no default list, the object keeps its own lists ahead of the added one', () => {
+      const [obj] = mergeViewsIntoObjects([platform], [added()]);
+      expect(Object.keys(obj.listViews)).toEqual(['all_requests', 'my_pending', 'sys_approval_request.closed']);
+      expect(obj).not.toHaveProperty('list');
+    });
+
+    it('with a default list, the order and the primary list are as before', () => {
+      const [obj] = mergeViewsIntoObjects([platform], [added(true)]);
+      expect(Object.keys(obj.listViews)).toEqual(['sys_approval_request.closed', 'all_requests', 'my_pending']);
+      expect(obj.list.name).toBe('sys_approval_request.closed');
+    });
+  });
+
   it('skips the legacy aggregated container when expanded ViewItems exist', () => {
     const container = {
       name: 'crm_activity',

@@ -27,7 +27,6 @@ Not refused:
 - two objects that point at each other, or at one written later, in one package publish or one install: the set is judged whole. Saved live one at a time, the first of the two is refused until the other exists, so save them as drafts and publish the package;
 - a save over a published object for a field that already points at the same missing object, so its other fields can still be changed after an app is uninstalled;
 - a copy of a package and a move into one, which judge no field target and carry each field as it is;
-- an object that exists in a package the object's package does not declare in `dependencies`, as before;
 - a restart.
 
 `os validate`, `os build` and `os lint` judge what they judged before. `validateObjectReferences` of `@objectstack/lint` gains an optional `objectWrite` option, and `runRuntimeAuthoringRules` an optional `plannedObjectNames`; without them both answer as before. In-process callers of `saveMetaItem` and `judgeMetaItemSave` that write several objects one at a time may state their names in `plannedObjectNames`, as the installs do; no HTTP door reads it. `OS_ALLOW_UNLINTED_METADATA_WRITES=1` lets such a save through with a log line while a deployment migrates.
