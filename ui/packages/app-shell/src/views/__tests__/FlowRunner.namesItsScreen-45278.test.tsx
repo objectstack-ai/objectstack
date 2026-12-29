@@ -217,6 +217,6 @@ describe('FlowRunner names the one showing of a step', () => {
     await user.type(await screen.findByLabelText('Account name'), 'Acme');
     await user.click(screen.getByRole('button', { name: 'Save account' }));
     expect(await screen.findByText('Second account')).toBeInTheDocument();
-    expect(await screen.findByLabelText('Account name')).toHaveValue('');
+    await waitFor(() => expect(screen.getByLabelText('Account name')).toHaveValue(''));
   });
 });
