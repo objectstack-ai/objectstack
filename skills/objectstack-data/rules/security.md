@@ -25,8 +25,8 @@ export const salesUser = definePermissionSet({
   `viewAllFields`). Fields: § Field visibility.
 - **Whose rows.** `allowEdit` alone edits only the caller's rows, unless `sharingModel`
   opens update to everyone or to the record's company. A position the description gives work on others' rows
-  (organization-wide) takes `writeScope: 'org'` beside it, with `readScope: 'org'` on
-  `private`: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
+  takes `writeScope: 'org'` beside it, with `readScope: 'org'` unless
+  everyone reads them: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
   detail follows its master's row: scopes go on the master; verbs stay its own.
 - `allowDelete` removes only the caller's rows, `public_read_write` included: ⚠️ not a
   creator no longer owning it; no `edit` share widens it. `writeScope: 'org'` beside
@@ -107,9 +107,9 @@ caller's `select` policies. But an `update`/`delete` policy only adds rows to th
 caller could write without it (on a `controlled_by_parent` detail it bounds every row):
 on `update` the owner, `writeScope` depth, an `edit` share, the record's queue, its company
 where `sharingModel` opens update and, on `public_read_write`, every internal member, with no `using` stand-in. On `delete`, and
-on `update` of a `private`/`public_read` object, `modifyAllRecords` adds no row beside
-the policy: its holder keeps rows they own or created, and on `update` an `edit` share
-or the queue admits them as any member, with no stand-in. Rows they own get none.
+on `update` not open to everyone, `modifyAllRecords` adds no row beside
+the policy: its holder keeps rows they own or created, and on `update` an `edit` share,
+the queue or its company as above admits them as any member, with no stand-in. Rows they own get none.
 Transferring a row they own, whoever created it, needs no `allowTransfer`; one only a
 share or the queue gives them does. Their other updates still get the stand-in: the
 stored row must match a `using` or be one they own or created. To restrict edit, tighten
