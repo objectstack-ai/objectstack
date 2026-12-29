@@ -133,6 +133,8 @@ const pt = {
           declared: "Declarado no código do projeto",
           accepted: "Sugerido por um aplicativo para todos, aceito",
           notInForce: "Sem efeito: os titulares não o recebem agora, porque o conjunto ou este cargo está desativado",
+          closed: "Sem efeito: não é possível aplicar o ajuste que sua organização fez neste conjunto; por isso, o conjunto não concede nada até que o ajuste seja excluído ou reparado.",
+          closedOpen: "Abrir este conjunto de permissões",
           added: "Adicionado pela sua organização",
           supplemental: "Usado apenas por este cargo · adicionado pela sua organização",
         },

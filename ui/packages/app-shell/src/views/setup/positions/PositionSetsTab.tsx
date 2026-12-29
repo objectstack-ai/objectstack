@@ -14,6 +14,11 @@
  *    position is switched off, so holders do not get it. The definition's
  *    names stay the rows, since removing acts on them; with no granted list
  *    served, nothing is marked.
+ *  - A set the organization's adjustment closed (the server serves it
+ *    `unreadable`, so it grants nothing, ADR-0168 D4.7) stays on the granted
+ *    list, so its card says so itself and links to the set's own page, which
+ *    repairs it. A card's summary and preview read the set as it is in force,
+ *    never the app's original (`inForceDefinitionOf`, the set page's reading).
  *  - An app's position is adjusted in place (objectstack#41800, ADR-0168
  *    D3.2) by a caller who may author: the cards are the sets it distributes
  *    as the server's `_adjustment` lists them — the app's own less the
@@ -50,6 +55,7 @@
 
 import * as React from 'react';
 import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_OWNER } from '@objectstack/spec/identity';
+import { Link, useLocation } from 'react-router-dom';
 import { Button, Card } from '@object-ui/components';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
@@ -105,7 +111,11 @@ import {
   refusalSentence,
   writePositionLive,
 } from './positionWrites.js';
-import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
+import {
+  adjustmentOf as setAdjustmentOf,
+  inForceDefinitionOf,
+  setCarriesAdministratorCapability,
+} from '../permission-sets/permissionSetAdjustment.js';
 import { NotInForceReason } from './NotInForceReason.js';
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
@@ -138,13 +148,19 @@ function SetCard({ name, set, source, state, actions, tone, notInForce, locale }
   const { c } = usePositionsCopy();
   const { data } = usePositionsContext();
   const summary = useSetSummary();
+  const { pathname } = useLocation();
   const [open, setOpen] = React.useState(false);
+  const adjustment = set ? setAdjustmentOf(set) : null;
+  const closed = adjustment?.status === 'unreadable';
+  const inForce = set ? inForceDefinitionOf(set, adjustment) : undefined;
+  // The set's page sits beside this one in the access directory: `…/position/P/sets` → `…/permission/NAME`.
+  const setPage = `${pathname.replace(/\/position\/.*$/, '/permission')}/${encodeURIComponent(name)}`;
   return (
     <Card
       className={tone === 'pending' ? 'border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/30' : 'p-3'}
       data-testid="position-set-card"
       data-set={name}
-      data-in-force={notInForce ? 'false' : undefined}
+      data-in-force={notInForce || closed ? 'false' : undefined}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
         <div className="min-w-0 flex-1">
@@ -153,11 +169,22 @@ function SetCard({ name, set, source, state, actions, tone, notInForce, locale }
             {source && <SourceBadge source={source} />}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground" data-testid="position-set-summary">
-            {set ? summary(set) : c('sets.notFound')}
+            {inForce ? summary(inForce) : c('sets.notFound')}
           </p>
           {notInForce && (
             <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="position-set-not-in-force">
               {notInForce}
+            </p>
+          )}
+          {closed && (
+            <p
+              className="mt-1.5 rounded-md bg-warning-subtle px-2 py-1.5 text-xs text-warning-subtle-foreground"
+              data-testid="position-set-closed"
+            >
+              {c('sets.state.closed')}{' '}
+              <Link to={setPage} className="font-medium underline" data-testid="position-set-closed-open">
+                {c('sets.state.closedOpen')}
+              </Link>
             </p>
           )}
           {state && (
@@ -183,9 +210,9 @@ function SetCard({ name, set, source, state, actions, tone, notInForce, locale }
           {actions}
         </div>
       </div>
-      {open && set && (
+      {open && inForce && (
         <div className="mt-3" data-testid="position-set-preview">
-          <PermissionPreview type="permission" name={name} draft={set} locale={locale} />
+          <PermissionPreview type="permission" name={name} draft={inForce} locale={locale} />
         </div>
       )}
     </Card>
