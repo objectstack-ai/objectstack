@@ -11,7 +11,7 @@
  */
 
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useHref, useLocation } from 'react-router-dom';
 import { AuthGuard, useAuth } from '@object-ui/auth';
 import {
   ConnectedShell,
@@ -23,12 +23,34 @@ import {
 import { LocalizationFetchProvider } from '../LocalizationFetchProvider';
 
 /**
+ * The page the browser's address names, as a path inside the router.
+ *
+ * It is the router's own location, except while a navigation is under way: the
+ * address moves on the click, and `useLocation()` still answers the page before
+ * it until the next one can be drawn. A session found expired in that window
+ * (a dashboard reads before its page is drawn) sent the person, after signing
+ * in, back to the page they had left (objectstack#46632). The history entry's
+ * `key` tells the two apart; a router that keeps no history entry of the
+ * browser's (a test's memory router) has none, and keeps its own location.
+ */
+function useAddressInRouter(): Pick<ReturnType<typeof useLocation>, 'pathname' | 'search' | 'hash'> {
+  const location = useLocation();
+  const mount = useHref('/').replace(/\/$/, '');
+  const key = (window.history.state as { key?: unknown } | null)?.key;
+  if (typeof key !== 'string' || key === location.key) return location;
+  const { pathname, search, hash } = window.location;
+  if (pathname !== mount && !pathname.startsWith(`${mount}/`)) return location;
+  return { pathname: pathname.slice(mount.length) || '/', search, hash };
+}
+
+/**
  * Where an unauthenticated visitor to a protected route goes.
  *
- * The `?redirect=` target is read off the ROUTER's location, never
- * `window.location` — the Console is mounted under a `<base href>` basename in
- * every embedded deployment, so a window-derived path would carry the `/_console`
- * mount into a value that `LoginPage` then re-prefixes with it (objectui#4168).
+ * The `?redirect=` target is a path inside the router (`useAddressInRouter`),
+ * never a bare `window.location` — the Console is mounted under a `<base href>`
+ * basename in every embedded deployment, so a window-derived path would carry
+ * the `/_console` mount into a value that `LoginPage` then re-prefixes with it
+ * (objectui#4168).
  *
  * After an explicit sign-out it carries no return link at all
  * (objectstack#30125): the person left, so whoever signs in next is nobody in
@@ -47,7 +69,7 @@ import { LocalizationFetchProvider } from '../LocalizationFetchProvider';
  * file's name and type from it (objectstack#46121).
  */
 export function LoginRedirect() {
-  const location = useLocation();
+  const location = useAddressInRouter();
   const { sessionEndedBySignOut } = useAuth();
   if (sessionEndedBySignOut) return <RedirectWithSplash to="/login" replace />;
   const params = new URLSearchParams(location.search);
