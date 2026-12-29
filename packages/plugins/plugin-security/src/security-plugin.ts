@@ -740,7 +740,10 @@ interface RlsFilterOptions {
    * `masterGovernsRowWrites`). The maintainer ruling that removes this floor
    * removes it "only where the master gate demonstrably covers the same
    * operation; otherwise the change is a bare widening" — and coverage is a
-   * property of the CALL SITE, not of the object:
+   * property of the CALL SITE, not of the object. [ADR-0090 D10] Each site that
+   * sets it does so for the half of a principal who acts for nobody else: the
+   * caller's, or on an on-behalf-of write the delegator's. The half of a caller
+   * who acts for someone keeps the floor its own sets carry:
    *
    *   • the by-id write pre-image gate (step 2.7) sets it, because step 2.8
    *     sits directly below it on the same middleware pass, guarded by a
@@ -748,24 +751,25 @@ interface RlsFilterOptions {
    *     `ql` triple, same single target id, one extra operation — `insert`);
    *   • [#23093] the chain walk's master-edit leg
    *     ({@link SecurityPlugin.assertMasterRowEditable}) sets it on a hop whose
-   *     master is itself `controlled_by_parent`, on a non-delegated write. Why
+   *     master is itself `controlled_by_parent`. Why
    *     the walk covers that master's write is stated once, at that call site's
    *     `masterGateCoversThisWrite` bullet — not restated here;
    *   • [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] the
-   *     addressed PREDICATE write (`multi: true` update or delete) sets it,
-   *     for a caller not acting on another user's behalf, once step 2.8 has
-   *     judged the write on that caller's pass and refused nothing: with no
-   *     single id, `assertControlledByParentWrite` judges every master of the
+   *     addressed PREDICATE write (`multi: true` update or delete) sets it
+   *     once step 2.8 has judged the write and refused nothing, on the
+   *     caller's pass and on an on-behalf-of write on the delegator's too:
+   *     with no single id, `assertControlledByParentWrite` judges every master of the
    *     rows the write selects, and each selected row that names none by the
    *     owner rule, and refuses the write whole on the first it may not write
    *     under. The vouch is the gate's own record of the rows it judged
-   *     (`predicateWriteRowIdsJudgedByMasterGate`), and the write is scoped to
+   *     (`predicateWriteRowIdsJudgedByMasterGate`), those both passes judged
+   *     where there are two, and the write is scoped to
    *     those rows, so the floor is handed over for no row whose master went
    *     unjudged. The ruling applies the precondition quoted above to this
    *     path; it replaces an earlier bullet here that kept the floor on it
    *     as "a separate decision". A write the gate did not judge (a shape the
    *     engine does not route down its predicate path, a nested or
-   *     referential write, a delegated one) carries no record and keeps the
+   *     referential write) carries no record and keeps the
    *     floor: the posture alone still drops nothing;
    *   • `getReadFilter` and `checkAuthoredRowWrite` do not, and need not: the
    *     floor is `update`/`delete`-only so the read path never carries it, and
@@ -3101,14 +3105,15 @@ export class SecurityPlugin implements Plugin {
    *    no reason to spend a sharing probe.
    *  - `allow` alone drops it; `abstain` and `deny` leave it standing
    *    ({@link resolveSharingWriteVerdict} has the reasons).
-   *  - [ADR-0090 D10] The on-behalf-of path is deliberately EXCLUDED. The
-   *    bypass predicate the verdict folds through already fails closed for a
-   *    delegated context (`hasWriteBypass`: "no D10 delegator intersection on
-   *    this path", ADR-0111 D2), so composing here could only produce a verdict
-   *    resolved against the wrong identity. The delegated write keeps both
-   *    principals' floors, exactly as before — and beside the delegator's
-   *    floor-standing filter it also ANDs the delegator's own composition,
-   *    asked here AS the delegator ({@link delegatorOwnWriteFloorOptions}).
+   *  - [ADR-0090 D10] The half of a caller who acts for someone (`delegated`)
+   *    is deliberately EXCLUDED. The bypass predicate the verdict folds through
+   *    already fails closed for a delegated context (`hasWriteBypass`: "no D10
+   *    delegator intersection on this path", ADR-0111 D2), so composing here
+   *    could only produce a verdict resolved against the wrong identity. That
+   *    half keeps the floor its own sets carry (an OAuth ceiling carries none).
+   *    [#46791] The delegator's half is asked here AS the delegator, not
+   *    delegated ({@link delegatorOwnWriteFloorOptions}), so their floor comes
+   *    off where it comes off their own write.
    */
   private resolvePreImageFloorDrop(
     rlsOperation: string,
@@ -3162,17 +3167,16 @@ export class SecurityPlugin implements Plugin {
    * its own context, not delegated) and the coverage vouch the caller makes
    * for that write.
    *
-   * An on-behalf-of principal never exceeds its delegator. Every delegated
-   * row gate composes the delegator's filter with the floor standing (the
-   * delegated path's exclusion), which is a different composition from the one
-   * the delegator's own write of the same row gets, so on its own it does not
-   * bound the delegated write by what the delegator may write. Each such gate
-   * therefore also composes the delegator's filter with THESE options and ANDs
-   * the two: the by-id pre-image (step 2.7), its post-image check (step 3.6)
-   * and the master gate's delegator pass ({@link assertMasterRowEditable}).
-   * The AND only ever narrows — a row passes only where today's composition
-   * AND the delegator's own both admit it — so nothing refused before is
-   * admitted by it.
+   * An on-behalf-of principal never exceeds its delegator, and [#46791, on
+   * ruling of record 5578140650] what the ceiling takes away beside that is
+   * written down. So the delegator's half of the by-id pre-image (step 2.7),
+   * and of its post-image check (step 3.6), is composed with THESE options and
+   * no others: it admits what the delegator's own write of the row admits, no
+   * more and no less, and is ANDed beside the caller's half. It used to be
+   * ANDed with a second composition whose floor always stood, which refused
+   * rows the delegator may write. The master gate's delegator pass
+   * ({@link assertMasterRowEditable}) makes the same decision for the master
+   * row itself, from the context of that pass.
    *
    * `masterGateCoversThisWrite` is the vouch the caller's own direct
    * composition makes, passed rather than assumed, because coverage is a fact
@@ -6369,7 +6373,8 @@ export class SecurityPlugin implements Plugin {
    * ({@link readableRowsScopeForPredicateWrite}), so every row that write can
    * reach is among them. They can be MORE than it writes: the write-class
    * scopes (the detail's own write policy, and the platform ownership floor
-   * on a write this gate does not vouch for, a delegated one) still
+   * on a write this gate does not vouch for, or in the own sets of a caller
+   * who acts for someone) still
    * leave some of them unwritten, and a row among them under a master the
    * caller may not edit refuses the write all the same. The caller named that
    * row and can read it, and its master too (the detail's read scope is the

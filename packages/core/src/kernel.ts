@@ -969,7 +969,7 @@ export class ObjectKernel {
             await this.raceStartupTimeout(
                 plugin.init(this.context),
                 timeout,
-                `Plugin ${plugin.name} init timeout after ${timeout}ms`
+                `Plugin ${plugin.name} init`
             );
             this.initializedPlugins.add(plugin.name);
         } finally {
@@ -1001,13 +1001,37 @@ export class ObjectKernel {
      * is what `vitest --detectAsyncLeaks` names here. Both halves now live in
      * `TimeoutGuard.reclaim()`, shared with `shutdown()`, so the two sites
      * cannot drift into doing one half each again.
+     *
+     * `limitNow` is asked when the limit runs out (#46946). A plugin whose
+     * start waits for work that is under way, and that has a sign of it, raises
+     * its own `startupTimeout` meanwhile, and the race goes on for the rest of
+     * the higher limit. A limit nobody raised ends the hook at once, as before,
+     * and so does a plugin that is stuck, because it raises nothing.
      */
     private async raceStartupTimeout<T>(
         operation: T | PromiseLike<T>,
         timeout: number,
-        message: string
+        what: string,
+        limitNow: () => number = () => timeout
     ): Promise<T> {
-        return raceWithTimeout(operation, timeout, () => new Error(message));
+        const startedAt = Date.now();
+        let limit = timeout;
+        let wait = timeout;
+        for (;;) {
+            const expired = new Error(`${what} timeout after ${limit}ms`);
+            try {
+                return await raceWithTimeout(operation, wait, () => expired);
+            } catch (error) {
+                if (error !== expired) throw error;
+                const raised = limitNow();
+                const left = raised - (Date.now() - startedAt);
+                if (!(raised > limit) || left <= 0) throw error;
+                limit = raised;
+                // Never sooner than a tenth of a second: a limit that rises
+                // with the clock leaves next to nothing each time it is asked.
+                wait = Math.max(left, 100);
+            }
+        }
     }
 
     /**
@@ -1043,7 +1067,8 @@ export class ObjectKernel {
             await this.raceStartupTimeout(
                 plugin.start(this.context),
                 timeout,
-                `Plugin ${plugin.name} start timeout after ${timeout}ms`
+                `Plugin ${plugin.name} start`,
+                () => plugin.startupTimeout || timeout
             );
 
             const duration = Date.now() - startTime;

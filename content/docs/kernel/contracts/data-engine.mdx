@@ -214,7 +214,8 @@ single-valued relation on a read verb in each of these cases:
 
 - a related object on another datasource;
 - a federated related object;
-- a related object whose reads an object-scoped middleware or an `afterFind` hook shapes;
+- a related object whose reads an object-scoped middleware shapes, or with an `afterFind`
+  hook that would run on the read of its ids;
 - a related object read under different driver options than the outer object (its tenant
   scope, most commonly) — decided before the related read is planned where the registry
   answers it (the two objects' tenancy class under a walled posture), at the executor
@@ -231,11 +232,15 @@ dimension through a lookup is refused on such a driver the same way, `INVALID_QU
 
 A read rule that narrows a related object's rows after its driver call bounds a relation
 condition on that object only when it is registered for that object — as an object-keyed
-middleware or an `afterFind` hook; registered that way, the hop keeps the id read.
+middleware or an `afterFind` hook; registered that way, the hop keeps the id read, for a hook
+wherever it runs.
 
-A hop that falls back after planning (a middleware answering the related read, or driver
-options only the request decides) dispatches the related read twice: its middleware chain and `beforeFind` hooks run for the
-planned read and again for the id read. Past the cap, run the two steps yourself — filter
+An `afterFind` hook counts only where it would run: one whose `condition` is false for the read of
+the related ids does not. One with no `condition`, or registered in code, always does.
+
+A hop that falls back after planning (an `afterFind` hook whose `condition` holds, a middleware
+answering the related read, or driver options only the request decides) dispatches the related read
+twice: its middleware chain and `beforeFind` hooks run for the planned read and again for the id read. Past the cap, run the two steps yourself — filter
 the related object, then match its ids:
 
 ```typescript

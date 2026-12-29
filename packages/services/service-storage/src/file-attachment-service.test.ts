@@ -607,14 +607,17 @@ describe('attachFileAs for a member who cannot read sys_file: the verb vouches f
   });
 
   /** What the member's own `sys_attachment` insert through the data engine answers. */
-  async function directInsertRefusal(ql: ObjectQL, fileId: string) {
-    const err = await refusalOf(
+  async function directInsertError(ql: ObjectQL, fileId: string) {
+    return refusalOf(
       ql.insert(
         'sys_attachment',
         { parent_object: 'att_case', parent_id: 'case_a', file_id: fileId, file_name: 'direct.eml' },
         { context: ALICE },
       ),
     );
+  }
+  async function directInsertRefusal(ql: ObjectQL, fileId: string) {
+    const err = await directInsertError(ql, fileId);
     const envelope = resolveThrownHttpError(err);
     return {
       code: envelope.code,
@@ -629,6 +632,13 @@ describe('attachFileAs for a member who cannot read sys_file: the verb vouches f
     await seedOwnFile(ql);
     expect(await directInsertRefusal(ql, 'file_alice')).toEqual(REFERENCE_NOT_FOUND);
     expect(await rows(ql, 'sys_attachment')).toEqual([]);
+  });
+
+  it('that refusal speaks of permission to read, and does not say that the member’s own file is missing', async () => {
+    const { ql } = await bootMember();
+    await seedOwnFile(ql);
+    const err = (await directInsertError(ql, 'file_alice')) as { message?: string };
+    expect(err.message).toBe('File: no sys_file record that you have permission to read has id "file_alice"');
   });
 
   it('the vouch is the verb’s call alone: after attachFileAs, the member’s own insert naming the same file is refused reference_not_found', async () => {

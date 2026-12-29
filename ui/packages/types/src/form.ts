@@ -2201,7 +2201,7 @@ export interface FormField {
   totalField?: GridFieldMetadata['totalField'];
   /** The Add button's label: {@link GridFieldMetadata.addLabel}. */
   addLabel?: GridFieldMetadata['addLabel'];
-  /** The row field stamped with each row's index: {@link GridFieldMetadata.sortField}. */
+  /** The row field that holds the order of the rows: {@link GridFieldMetadata.sortField}. */
   sortField?: GridFieldMetadata['sortField'];
 
   // ── Their retired snake_case spellings (objectui#11610) ─────────────────

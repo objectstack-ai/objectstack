@@ -68,6 +68,7 @@ import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCur
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { homeAmountOutputs, homeAmountsTouched, isHomeAmountRefusal, planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { currencyDigitsOver } from './stored-currency-rounding.js';
 import { fieldsMovedBy, planComputedSteps, planConversions, type Conversions } from './computed-write-steps.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { judgeNamedOwningCompany } from './owning-company-stamp.js';
@@ -243,11 +244,13 @@ async function computePreviewedExpressions(
 ): Promise<{ replaced: string[][]; refusals: unknown[] }> {
   const { object, schema, mode, context } = write;
   const names = new Set(plan.map((entry) => entry.name));
+  const homeServing = host.homeAmountServing(context);
   const serving: StoredExpressionServing = {
     permissionsFor: (part, records) => host.resolveFormulaPermissions(object, part, records, context, write.permissionResolution),
     relatedFor: (part, records) => host.resolveFormulaRelated(schema, part, records, context),
     optionLabelsFor: (part) => declaredOptionLabels(schema, part),
     workCalendarsFor: (part, records) => formulaWorkCalendarsFor(host.facade, part, records, context),
+    currencyDigitsFor: (part, records) => currencyDigitsOver(part, records, homeServing, (row) => ObjectQLStatics.homeAmountOrganizationOf(row, context)),
     blanks: mode === 'update' ? storedRowBlanks(schema) : insertRowBlanks(schema, [
       ...homeAmountOutputs(planHomeAmounts(schema)), ...baseQuantityOutputs(planBaseQuantities(schema)),
     ]),
@@ -287,13 +290,12 @@ async function computePreviewedExpressions(
     const computed = await computeStoredExpressions(part, at.map(image), context, {
       ...serving, onFault,
       relatedFor: async (plan, records) => host.resolveFormulaRelated(schema, plan, await namedReferences.over(plan, records, (k) => writes[k]), context),
-    });
+    }, mode === 'update' ? at.map((i) => storedRows[i]) : undefined);
     at.forEach((i, k) => {
       if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
       else Object.assign(rows[i]!, computed[k]);
     });
   };
-  const homeServing = host.homeAmountServing(context);
   const door = {
     readUnitRows: organizationUnitRowsOf({ _registry: host._registry, find: (o, q) => host.find(o, q as never) }, context as Record<string, unknown> | undefined),
     organizationOf: (row: Record<string, unknown>) => ObjectQLStatics.homeAmountOrganizationOf(row, context),

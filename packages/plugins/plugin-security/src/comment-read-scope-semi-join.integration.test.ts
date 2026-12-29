@@ -22,6 +22,10 @@
  *    row-level rule with one field the holder may not read, and none;
  *  - the REAL `SqlDriver`, one cell per dialect.
  *
+ * An `afterFind` hook on the business object counts against that one statement
+ * only where it would run on the planned read (`after-find-hook-verdict.ts` in
+ * `@objectstack/objectql`): the last case holds it on each dialect.
+ *
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
@@ -434,6 +438,35 @@ for (const cell of CELLS) {
         for (const where of planned.commentWheres) expect(inComparands(where)).not.toContain('list');
         // CONTROL the two-step route reads all 1,005 ids first, and lands on the same row.
         expect(await viaTwoStep(as[BOB], { status: 'bulk' })).toEqual([String(row.id)]);
+      }, 30_000);
+
+      it('an afterFind hook on the parent: one whose condition is false leaves the read planned; one that runs narrows, and is refused over the cap', async () => {
+        const ran: string[] = [];
+        const hook = (name: string, condition?: string) => ql.bindHooks([{
+          name, object: ACCOUNT, events: ['afterFind'], ...(condition ? { condition } : {}),
+          handler: async (ctx: any) => { ran.push(name); ctx.result = ctx.result.filter((r: any) => !r.id.startsWith('acc_eu')); },
+        }] as never, { packageId: `app:${name}` });
+        const refusal = async (where: FilterCondition) => viaPlannedScope(as[BOB], where).then(() => null, (e: any) => ({ code: e?.code, status: e?.status }));
+        const total = 1010;
+        await ql.insert(ACCOUNT, Array.from({ length: total }, (_, i) => ({ id: `acc_hk_${i}`, name: `hk ${i}`, region: 'NA', status: 'hooked', secret: 'x' })), { context: SYS } as any);
+        const row = await ql.insert(COMMENT, { thread_id: `${ACCOUNT}:acc_hk_${total - 1}`, author_id: ALICE, body: 'on the last one' }, { context: { ...SYS, userId: ALICE } });
+
+        hook('com.example.never', 'false');
+        const planned = await readsDuring(() => viaPlannedScope(as[BOB], { status: 'hooked' }));
+        expect(planned.result.ids).toEqual([String(row.id)]);
+        expect(planned.reads[ACCOUNT] ?? 0).toBe(0);
+        expect((await viaPlannedScope(as[BOB], { status: 'open' })).ids).toEqual(expectedOn(['acc_na_open', 'acc_eu_open']));
+        expect(ran).toEqual([]);
+
+        // A hook that runs, with a condition that holds and with none: the record it takes out scopes no comment.
+        for (const [name, condition] of [['com.example.holds', 'has(record.ast)'], ['com.example.bare', undefined]] as const) {
+          hook(name, condition);
+          expect((await viaPlannedScope(as[BOB], { status: 'open' })).ids, name).toEqual(expectedOn(['acc_na_open']));
+          expect(ran, name).toContain(name);
+          expect(await refusal({ status: 'hooked' }), name).toEqual({ code: 'INVALID_FILTER', status: 400 });
+          ql.unregisterHooksByPackage(`app:${name}`);
+        }
+        ql.unregisterHooksByPackage('app:com.example.never');
       }, 30_000);
     },
   );

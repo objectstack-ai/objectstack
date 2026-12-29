@@ -169,7 +169,10 @@ function pendingOperations(
 export type OccSaveOutcome =
   /** The write landed (guarded, or deliberately overwritten). */
   | { status: 'saved'; result: any }
-  /** The user chose to keep editing after a conflict — nothing was written. */
+  /**
+   * A conflict, and nothing was written: the user chose to keep editing, or
+   * the host had left the record by then and nobody was asked.
+   */
   | { status: 'cancelled' };
 
 export interface OccSaveArgs {
@@ -203,7 +206,7 @@ export interface OccBatchArgs {
   options?: BatchTransactionOptions;
 }
 
-/** The batch committed, or the user kept editing after a conflict. */
+/** The batch committed, or it ended on a conflict as `cancelled` does in {@link OccSaveOutcome}. */
 export type OccBatchOutcome =
   | { status: 'saved'; result: { results: any[] } }
   | { status: 'cancelled' };
@@ -288,13 +291,17 @@ function formatVersionTime(raw: string | undefined, locale: string): string | nu
  *
  * Returns `{ saveWithOcc, conflictDialog }`: call `saveWithOcc` where the
  * variant issued its raw `dataSource.update`, and render `conflictDialog`
- * anywhere in the variant's tree (it portals). A `cancelled` outcome means the
- * user kept editing — skip the success path and leave the form open.
+ * anywhere in the variant's tree (it portals). A `cancelled` outcome means a
+ * conflict after which nothing was written, because the user kept editing or
+ * because the host had left the record by then — skip the success path and
+ * leave the form open.
  *
  * `subject` names what the host is editing. A host that can move to another
  * record without unmounting passes it: when it changes, a dialog still open is
  * settled as **Keep editing**, and a save begun before that is `cancelled` on a
- * conflict without asking, so nobody overwrites a record no longer shown.
+ * conflict without asking, so nobody overwrites a record no longer shown. That
+ * holds as well when the host has come back to the first subject meanwhile, and
+ * when it has unmounted: no dialog could be drawn then.
  */
 export function useOccSave(subject?: string): {
   saveWithOcc: (args: OccSaveArgs) => Promise<OccSaveOutcome>;
@@ -318,18 +325,20 @@ export function useOccSave(subject?: string): {
   }, []);
 
   // If the host unmounts mid-conflict (modal torn down) or moves on to another
-  // subject, resolve as "keep editing" so the awaiting submit never hangs.
-  const subjectRef = React.useRef(subject);
-  React.useEffect(() => {
-    subjectRef.current = subject;
-    return () => settle(false);
+  // subject, resolve as "keep editing" so the awaiting submit never hangs. The
+  // moves are counted: a subject left and opened again is the same text, but
+  // not the form that began the save.
+  const movesRef = React.useRef(0);
+  React.useEffect(() => () => {
+    movesRef.current += 1;
+    settle(false);
   }, [settle, subject]);
 
   // Open the dialog for one 409 and wait for the user's choice. The refused
   // write is the caller's; this only asks, and not about a subject the host
-  // has left since the save began (`begunFor`).
-  const askOverwrite = React.useCallback((err: unknown, begunFor: string | undefined): Promise<boolean> => {
-    if (subjectRef.current !== begunFor) return Promise.resolve(false);
+  // has left since the save began (`begunAt`).
+  const askOverwrite = React.useCallback((err: unknown, begunAt: number): Promise<boolean> => {
+    if (movesRef.current !== begunAt) return Promise.resolve(false);
     const currentVersion = conflictVersionOf(err);
     // A 409 an author MARKED says something this dialog's canned copy
     // cannot — which record, which team, what to do next. It used to be
@@ -346,7 +355,7 @@ export function useOccSave(subject?: string): {
 
   const saveWithOcc = React.useCallback(
     async ({ dataSource, objectName, recordId, payload, baseRecord }: OccSaveArgs): Promise<OccSaveOutcome> => {
-      const begunFor = subjectRef.current;
+      const begunAt = movesRef.current;
       const key = recordKey(objectName, recordId);
       const readVersion = occVersionOf(baseRecord);
       const ifMatch = versionToSend(writtenRef.current.get(key), readVersion);
@@ -366,7 +375,7 @@ export function useOccSave(subject?: string): {
         return { status: 'saved', result };
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
-        const overwrite = await askOverwrite(err, begunFor);
+        const overwrite = await askOverwrite(err, begunAt);
         if (!overwrite) return { status: 'cancelled' };
         // Re-key against the version the 409 reported: "apply my payload on
         // top of the record I now know about". Without one, fall back to an
@@ -406,7 +415,7 @@ export function useOccSave(subject?: string): {
    */
   const saveBatchWithOcc = React.useCallback(
     async ({ dataSource, operations, baseRecords, options }: OccBatchArgs): Promise<OccBatchOutcome> => {
-      const begunFor = subjectRef.current;
+      const begunAt = movesRef.current;
       const keyOf = (op: BatchTransactionOperation): string | undefined =>
         (op.action === 'update' || op.action === 'delete') && op.id != null ? recordKey(op.object, op.id) : undefined;
       const readVersions = operations.map((op, k) => (keyOf(op) ? occVersionOf(baseRecords[k]) : undefined));
@@ -447,7 +456,7 @@ export function useOccSave(subject?: string): {
             remember(k, c.result);
           }
           if (!isConcurrentUpdateError(err)) throw err;
-          const overwrite = await askOverwrite(err, begunFor);
+          const overwrite = await askOverwrite(err, begunAt);
           if (!overwrite) return { status: 'cancelled' };
           const index = failedOperationIndexOf(err);
           const failed = index !== undefined ? pending[index] : undefined;
