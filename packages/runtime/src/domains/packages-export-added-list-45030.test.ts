@@ -10,6 +10,8 @@
  * protocol is a double that lists the registry's items of the package.
  */
 import { describe, expect, it } from 'vitest';
+// Loaded here so that no case pays the first load of the package inside its window.
+import '@objectstack/metadata';
 import { ObjectQL } from '@objectstack/objectql';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
