@@ -747,7 +747,9 @@ as one batch) and **Import**, each only where it is offered; with no New to
 offer, **Link existing** is the button (objectstack#45922). A `master_detail`
 child with a catalog keeps **Add**, which opens the catalog's picker, and one
 without keeps **New**; their Import stays a button of its own, as it does beside
-an authored `add`.
+an authored `add`. That is from the width of a tablet up. On a phone **New** is
+the one button of every related list that offers it, and **Add** and **Import**
+are in the **⋮** (objectstack#46831).
 
 The **Add** affordance renders only where every link in its chain is available:
 a spec-valid `add.picker.object` *and* a `dataSource`. The picker dialog and the

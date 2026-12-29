@@ -5264,8 +5264,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
             {bodyTable && foldMark}
             {/* A body table says it under its header instead, where its
-                table would be (objectstack#29944). */}
-            {isEmpty && !bodyTable && (
+                table would be (objectstack#29944). On a phone the count says
+                it: beside one button and the ⋮ the sentence would cut the name. */}
+            {isEmpty && !bodyTable && !isMobile && (
               <span className="text-xs text-muted-foreground/70 italic ms-1 truncate">
                 {t('detail.noRelatedRecords')}
               </span>

@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { RelatedList, type RelatedListProps } from '../RelatedList';
-import { RelatedListEnlargedContext } from '../relatedListCompact';
+import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from '../relatedListCompact';
 
 const PHONE = 390;
 const TABLET = 768;
@@ -55,6 +55,9 @@ describe.each([['a list on the page', false], ['the related tab', true]])('the h
     const calls = { onNew: vi.fn(), onImport: vi.fn(), onToolbarAction: vi.fn() };
     draw({ ...calls, toolbarActions: ACTIONS, add: ADD }, { tab });
     await waitFor(() => expect(buttons()).toEqual(['New']));
+    // A finger's height, both of them.
+    expect(within(head()).getByRole('button', { name: 'New' })).toHaveClass('h-11');
+    expect(menuButton()).toHaveClass('h-11', 'w-11');
     await userEvent.click(within(head()).getByRole('button', { name: 'New' }));
     expect(calls.onNew).toHaveBeenCalledTimes(1);
 
@@ -119,6 +122,22 @@ describe('the head of a list on the page, on a phone', () => {
     expect(onViewAll).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the menu to a filled list without the whole list, which its footer opens', async () => {
+    draw({ onNew: vi.fn(), onImport: vi.fn(), onViewAll: vi.fn() });
+    await waitFor(() => expect(buttons()).toEqual(['New']));
+    expect(screen.getByRole('button', { name: /View All/ })).toBeInTheDocument();
+    expect(await openMenu()).toEqual(['Import']);
+  });
+
+  it('keeps the sentence of an empty list out of the line of its name, which a tablet has room for', async () => {
+    const { unmount } = draw({ data: [], onNew: vi.fn(), onImport: vi.fn() });
+    await waitFor(() => expect(head()).toHaveTextContent(/^Tasks0/));
+    expect(within(head()).queryByText('No related records found')).toBeNull();
+    unmount();
+    draw({ data: [], onNew: vi.fn(), onImport: vi.fn() }, { width: TABLET });
+    expect(await within(head()).findByText('No related records found')).toBeInTheDocument();
+  });
+
   it('does not fold the list when the button or the menu is used', async () => {
     draw({ onNew: vi.fn(), collapsible: true, onToolbarAction: vi.fn(), toolbarActions: ACTIONS });
     const folded = () => head().querySelector('.lucide-chevron-right') !== null;
@@ -129,5 +148,45 @@ describe('the head of a list on the page, on a phone', () => {
     expect(folded()).toBe(false);
     await userEvent.click(screen.getByText('Tasks'));
     expect(folded()).toBe(true);
+  });
+});
+
+describe("the head of a document's lines, on a phone", () => {
+  function drawLines(props: Partial<RelatedListProps>) {
+    setWidth(PHONE);
+    const onEnlarge = vi.fn();
+    render(
+      <RecordBodyTablesContext.Provider value={new Set(['task.project'])}>
+        <RelatedEnlargeContext.Provider value={onEnlarge}>
+          <RelatedList title="Tasks" type="table" api="task" objectName="task" referenceField="project" parentId="P1"
+            columns={['subject']} data={ROWS} dataSource={dataSource()} {...props} />
+        </RelatedEnlargeContext.Provider>
+      </RecordBodyTablesContext.Provider>,
+    );
+    return onEnlarge;
+  }
+
+  it('filled: New leads, and Enlarge and View All are in the menu', async () => {
+    const onViewAll = vi.fn();
+    const onEnlarge = drawLines({ onNew: vi.fn(), onImport: vi.fn(), onViewAll });
+    await waitFor(() => expect(buttons()).toEqual(['New']));
+    expect(await openMenu()).toEqual(['Import', 'Enlarge', 'View All']);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Enlarge' }));
+    expect(onEnlarge).toHaveBeenCalledExactlyOnceWith('task.project');
+    await openMenu();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'View All' }));
+    expect(onViewAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('empty: New and Import are in the row under the header, and not in the head', async () => {
+    drawLines({ data: [], onNew: vi.fn(), onImport: vi.fn(), onViewAll: vi.fn() });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-body-table-empty-row]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['New', 'Import']);
+    expect(buttons()).toEqual([]);
+    expect(await openMenu()).toEqual(['Enlarge', 'View All']);
   });
 });

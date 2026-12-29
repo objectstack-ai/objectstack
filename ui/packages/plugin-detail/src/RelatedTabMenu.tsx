@@ -50,7 +50,7 @@ export const RelatedTabMenu: React.FC<{
           <MoreVertical className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-36" onClick={(event) => event.stopPropagation()}>
+      <DropdownMenuContent align="end" className="min-w-36 max-w-[calc(100vw-1rem)]" onClick={(event) => event.stopPropagation()}>
         {entries.map(({ key, label, icon: Icon, disabled, onSelect, marks }) => (
           <DropdownMenuItem
             key={key}
