@@ -448,6 +448,14 @@ export interface NullGuardFinding {
   negated?: boolean;
 }
 
+/**
+ * [#46194] What {@link findUnguardedNullableOperands} hands
+ * {@link nullGuardMessage}: a finding, and whether its operand was spelled as
+ * the optional read `record.?<field>`, which a `!= null` test does not repair.
+ * It only picks the message, so it stays out of the published finding type.
+ */
+type SpelledFinding = NullGuardFinding & { optionalRead?: true };
+
 type AnyNode = { op?: string; args?: unknown };
 
 function isNode(v: unknown): v is AnyNode & CelAstNode {
@@ -797,19 +805,22 @@ function unguardedOperands(
     // inspects the first 8000 bytes to decide binary-ness. Same convention as
     // `packages/rest/src/rest-server.ts`. `\u0000` rather than `\0`, which turns
     // into a legacy-octal-escape error the moment a digit follows it.
-    const key = `${f.operand}\u0000${operator}`;
+    // The optional spelling has a finding of its own: its message is another one.
+    const optionalRead = isOptionalRead(operandNode);
+    const key = `${f.operand}\u0000${operator}${optionalRead ? '\u0000.?' : ''}`;
     const reported = seen.get(key);
     if (reported) {
       if (negated) reported.negated = true;
       return;
     }
-    const finding: NullGuardFinding = {
+    const finding: SpelledFinding = {
       operand: f.operand,
       field: f.field,
       operator,
       hasOnlyGuard: hasOperands.has(f.key),
       ...(optionalTests.has(f.key) ? { optionalTest: true as const } : {}),
       ...(negated ? { negated } : {}),
+      ...(optionalRead ? { optionalRead } : {}),
     };
     seen.set(key, finding);
     findings.push({
@@ -933,7 +944,8 @@ const OUTCOME_CLAUSE: Record<NullGuardOutcome, string> = {
 /**
  * The publish-time message for one finding. Names the rule, the operand and the
  * `!= null` fix (the three things the author needs), then closes with the
- * verbatim runtime sentence so the two gates speak with one voice.
+ * verbatim runtime sentence so the two gates speak with one voice. An operand
+ * spelled as an optional read takes {@link optionalReadMessage} instead.
  *
  * @param subject  How the site names itself, e.g. `validation rule 'end_after_start'`.
  * @param objectName  The object whose field list decided nullability.
@@ -948,6 +960,7 @@ export function nullGuardMessage(
   outcome: NullGuardOutcome = 'fail-closed',
 ): string {
   const owner = objectName ? `'${objectName}'` : 'this object';
+  if ((finding as SpelledFinding).optionalRead) return optionalReadMessage(subject, owner, finding, outcome);
   // A bare operand is a flattened field; its `has()` was spelled on the record.
   const hasOperand = finding.operand.includes('.') ? finding.operand : `record.${finding.operand}`;
   const hasNote = finding.hasOnlyGuard
@@ -961,6 +974,29 @@ export function nullGuardMessage(
     `The predicate compares a value that is null. ${NULL_GUARD_HINT}` +
     (finding.optionalTest ? optionalTestClause(finding.operand) : '') +
     (finding.operand.startsWith('previous.') ? PREVIOUS_GUARD_CLAUSE(finding.operand) : '')
+  );
+}
+
+/**
+ * [#46194] {@link nullGuardMessage} for an operand spelled `record.?<field>`.
+ * An operator has no overload for the optional value itself, so the
+ * `!= null` hint would lead to a predicate that still aborts. It names the two
+ * ways out `validateExpression` names for the same source, in the same
+ * spelling; `has(previous.<field>)` is false where `previous` is null, so the
+ * guard holds on an insert too.
+ */
+function optionalReadMessage(subject: string, owner: string, finding: NullGuardFinding, outcome: NullGuardOutcome): string {
+  const { operand, operator } = finding;
+  const written = operand.replace('.', '.?');
+  return (
+    `${subject} applies \`${operator}\` to \`${written}\`, an optional read of a field ${owner} declares ` +
+    `as nullable (no \`required: true\`, no \`defaultValue\`). At runtime the operand is an optional, not the ` +
+    `field's value, CEL has no \`${operator}\` overload for one, and the whole predicate aborts — ` +
+    `${OUTCOME_CLAUSE[outcome]}. ` +
+    `Write the plain read \`${operand}\` behind its guard: \`has(${operand}) && ${operand} != null && …\`. ` +
+    `Or give the optional read a default, \`${written}.orValue(<default>)\`: the default stands in only where ` +
+    `the field is missing, so a row that holds null still needs the guard.` +
+    (finding.optionalTest ? optionalTestClause(operand) : '')
   );
 }
 

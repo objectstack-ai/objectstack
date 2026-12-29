@@ -7523,3 +7523,59 @@ describe('a `required` field\'s `visibleWhen` the server cannot use to lift the 
     })), WHERE)).toEqual([]);
   });
 });
+
+/**
+ * [#46194] An operator on an optional read (`record.?a > 1`) is refused at
+ * every condition and formula site; the refusal names the plain read behind its
+ * guard and `.orValue(…)`, never only the engine's overload text. The two flow
+ * sites are in `validate-expressions.flow-null-guards.test.ts`.
+ */
+describe('an operator on an optional read names both ways out at every site (#46194)', () => {
+  const stackWith = (over: { object?: Record<string, unknown>; fields?: Record<string, unknown>; stack?: Record<string, unknown> }) => ({
+    objects: [{
+      name: 'qa_order',
+      fields: { a: { type: 'number' }, b: { type: 'json' }, n: { type: 'text', required: true }, ...over.fields },
+      ...over.object,
+    }],
+    ...over.stack,
+  });
+  const SITES: Array<[string, (source: string) => Record<string, unknown>]> = [
+    ['a validation rule', (condition) => stackWith({ object: { validations: [{ type: 'script', name: 'r', message: 'm', severity: 'error', condition }] } })],
+    ['a hook', (condition) => stackWith({ stack: { hooks: [{ name: 'h', object: 'qa_order', events: ['afterUpdate'], condition, handler: () => undefined }] } })],
+    ['a field `visibleWhen`', (visibleWhen) => stackWith({ fields: { t: { type: 'text', visibleWhen } } })],
+    ['a field `requiredWhen`', (requiredWhen) => stackWith({ fields: { t: { type: 'text', requiredWhen } } })],
+    ['a formula field', (expression) => stackWith({ fields: { t: { type: 'formula', returnType: 'boolean', expression } } })],
+    ['an action `visible`', (visible) => stackWith({ stack: { actions: [{ name: 'go', label: 'Go', type: 'script', objectName: 'qa_order', target: 'x', visible }] } })],
+  ];
+  const errorsOf = (stack: Record<string, unknown>) =>
+    validateStackExpressions(stack).filter((i) => i.severity === 'error').map((i) => i.message);
+
+  it.each(SITES)('%s', (_site, at) => {
+    for (const source of ['record.?a > 1', '1 < record.?a', 'has(record.a) && record.a != null && record.?a > 1']) {
+      const messages = errorsOf(at(source));
+      expect(messages.length, source).toBeGreaterThan(0);
+      for (const message of messages) {
+        expect(message, source).toContain('`has(record.a) && record.a != null && …`');
+        expect(message, source).toContain('`record.?a.orValue(<default>)`');
+        expect(message, source).not.toContain("Guard it with '!= null'");
+      }
+    }
+    const nested = errorsOf(at('record.?b.?c > 1'));
+    expect(nested.length).toBeGreaterThan(0);
+    expect(nested[0]).toContain('`has(record.b.c) && record.b.c != null && …`');
+    expect(nested[0]).toContain('`record.?b.?c.orValue(<default>)`');
+    // CONTROL: both ways out are clean where they are prescribed.
+    for (const source of ['record.?a.orValue(0) > 1', 'has(record.a) && record.a != null && record.a > 1', 'record.?b.?c.orValue(0) > 1']) {
+      expect(errorsOf(at(source)), source).toEqual([]);
+    }
+  });
+
+  it('a sharing rule names the plain read alone: its condition compiles to a query filter', () => {
+    const at = (condition: string) => stackWith({ stack: { sharingRules: [{ name: 's', object: 'qa_order', type: 'criteria', condition }] } });
+    const messages = errorsOf(at('record.?a > 1'));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('`record.a != null && …`');
+    expect(messages[0]).not.toContain('orValue');
+    expect(errorsOf(at('record.a != null && record.a > 1'))).toEqual([]);
+  });
+});

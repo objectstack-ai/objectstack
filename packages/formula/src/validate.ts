@@ -1771,6 +1771,121 @@ function receiverCallHint(celMessage: string, source: string): { text: string; n
   };
 }
 
+/** `record.?a`, `record.?a.b`, `record[?'a']`: a member chain with an optional step, so its value is an optional. */
+function isOptionalReadChain(node: unknown): node is CelAstNode {
+  for (let at = node; isAstNode(at) && Array.isArray(at.args); at = at.args[0]) {
+    if (at.op === '.?' || at.op === '[?]') return true;
+    if (at.op !== '.' && at.op !== '[]') return false;
+  }
+  return false;
+}
+
+function isAstNode(node: unknown): node is CelAstNode {
+  return !!node && typeof node === 'object' && typeof (node as { op?: unknown }).op === 'string';
+}
+
+/**
+ * The plain spelling of an optional read (`record.?a.?b` → `record.a.b`), and
+ * the guard it is read behind. `has()` comes first because some sites bind a
+ * row without the empty keys (an action's `visible`), and one per nested step,
+ * since `record.a.b` faults where `a` is empty; a present field may still hold
+ * null, so `!= null` closes it. `has()` takes no index, so a read through one
+ * keeps the null test alone.
+ */
+function plainReadOf(read: CelAstNode): { plain: string; guard: string } | null {
+  const tests: string[] = [];
+  let indexed = false;
+  const plainNode = (node: unknown): unknown => {
+    if (!isAstNode(node) || !Array.isArray(node.args) || !['.', '.?', '[]', '[?]'].includes(node.op)) return node;
+    const [receiver, member] = node.args as unknown[];
+    const name = isAstNode(member) && member.op === 'value' ? (member as { args: unknown }).args : member;
+    const dotted = typeof name === 'string' && /^[A-Za-z_]\w*$/.test(name);
+    const out = { ...node, op: dotted ? '.' : '[]', args: [plainNode(receiver), dotted ? name : member] };
+    if (!dotted) indexed = true;
+    tests.push(`has(${printCelAst(out)})`);
+    return out;
+  };
+  const plain = printCelAst(plainNode(read));
+  if (!plain) return null;
+  // `record.a` needs no `has()` of its own when a deeper step is tested too:
+  // `has(record.a.b)` answers false for an empty `a`.
+  const present = indexed ? [] : tests.length > 1 ? tests.slice(1) : tests;
+  return { plain, guard: [...present, `${plain} != null`].join(' && ') };
+}
+
+/** An operator node's own symbol and operands; `null` for a node that is no operator. */
+function operatorOf(node: CelAstNode): { symbol: string; operands: unknown[] } | null {
+  if (node.op === '!_' || node.op === '-_') return { symbol: node.op[0], operands: [node.args] };
+  if (!Array.isArray(node.args)) return null;
+  if (node.op === '?:') return { symbol: '?:', operands: [node.args[0]] };
+  return /^(?:[<>]=?|[=!]=|[-+*/%]|&&|\|\||in)$/.test(node.op) ? { symbol: node.op, operands: node.args } : null;
+}
+
+/**
+ * [#46194] The prescription for an operator applied to an optional read,
+ * `record.?a > 1`: cel-js says only `no such overload: optional<dyn> > int`,
+ * which names neither the field nor a way out. The operator is the one at the
+ * range the engine blamed, so a fault elsewhere in the source keeps its own
+ * trailer. The wording says what `.orValue()` does NOT cover, because the
+ * checks accept `record.?a.orValue(0) > 1` and it faults on a stored null.
+ *
+ * At a site that compiles to a query filter neither `has()` nor `.orValue()`
+ * lowers, so the plain read is the only way out named there.
+ */
+function optionalReadHint(
+  tree: CelAstNode | null,
+  pos: { start: number; end: number } | undefined,
+  filterCompiled: boolean,
+): string | null {
+  if (!tree || !pos) return null;
+  let hit: { symbol: string; operands: unknown[]; reads: CelAstNode[] } | null = null;
+  const walk = (node: unknown): void => {
+    if (hit || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!isAstNode(node)) return;
+    const at = node as CelAstNode & { start?: number; end?: number };
+    // The engine points a ternary's fault at its condition, every other operator's at the whole operation.
+    const condition = node.op === '?:' && Array.isArray(node.args) ? (node.args[0] as { pos?: number }) : null;
+    const blamed = condition ? condition.pos === pos.start : at.start === pos.start && at.end === pos.end;
+    const operator = blamed ? operatorOf(node) : null;
+    const reads = operator ? operator.operands.filter(isOptionalReadChain) : [];
+    if (operator && reads.length > 0) hit = { ...operator, reads };
+    else walk(node.args);
+  };
+  walk(tree);
+  if (!hit) return null;
+  const { symbol, operands, reads } = hit as { symbol: string; operands: unknown[]; reads: CelAstNode[] };
+  const nullTest = /^[=!]=$/.test(symbol) && operands.some((o) => isAstNode(o) && o.op === 'value' && (o as { args: unknown }).args === null);
+  const seen = new Set<string>();
+  const sentences: string[] = [];
+  for (const read of reads) {
+    const written = printCelAst(read);
+    const spelled = plainReadOf(read);
+    if (!written || !spelled) return null;
+    if (seen.has(written)) continue;
+    seen.add(written);
+    const { plain, guard } = spelled;
+    const lead = `\`${written}\` is an optional read, and \`${symbol}\` cannot be applied to one. `;
+    if (nullTest) {
+      sentences.push(
+        `${lead}Test the plain read, \`${plain} ${symbol} null\`` +
+          (filterCompiled ? '.' : `, or \`${written}.orValue(null) ${symbol} null\`, which also answers where the field is missing.`),
+      );
+    } else if (filterCompiled) {
+      sentences.push(`${lead}Write the plain read \`${plain}\` behind its guard: \`${plain} != null && …\`.`);
+    } else if (sentences.length > 0) {
+      sentences.push(`The same holds for \`${written}\`: \`${guard} && …\`, or \`${written}.orValue(<default>)\`.`);
+    } else {
+      sentences.push(
+        `${lead}Write the plain read \`${plain}\` behind its guard: \`${guard} && …\`. Or give the optional ` +
+          `read a default, \`${written}.orValue(<default>)\`: the default stands in only where the field is ` +
+          `missing, so a field that can hold null still needs the guard.`,
+      );
+    }
+  }
+  return sentences.join(' ');
+}
+
 /**
  * [#28659] Every `label(record.<field>)` call in `source` whose field is
  * declared but declares no options — one `label-field-no-options` refusal per
@@ -2469,7 +2584,9 @@ export function validateExpression(
     // A `type` fault that names no unresolvable call — an operator or ternary
     // mismatch (`1 + 'a'`, `no such overload: int + string`), or a real function
     // handed wrong arguments (`upper(1, 2)`, `record.name.contains()`) — gets
-    // null from both and keeps the existing trailer.
+    // null from both and keeps the existing trailer, unless the operator's
+    // operand is an optional read (`record.?a > 1`), which `optionalReadHint`
+    // answers in the trailer's place.
     //
     // Each arm is its own refusal code, so the one that wrote the prescription
     // is the one that names the code — the message and the code cannot
@@ -2480,7 +2597,10 @@ export function validateExpression(
     const bounds = compiled.error.kind === 'bounds' ? boundsHint(source) : null;
     const method = !bounds && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
     const unknownFn = !bounds && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
-    const braces = !bounds && !method && !unknownFn ? bracesHint(source) : null;
+    const optionalRead = !bounds && !method && !unknownFn && compiled.error.kind === 'type'
+      ? optionalReadHint(ast(), compiled.error.pos, schema?.filterCompiled === true)
+      : null;
+    const braces = !bounds && !method && !unknownFn && !optionalRead ? bracesHint(source) : null;
     if (bounds) {
       const { text, ...budget } = bounds;
       errors.push(refusal('cel-too-large', { role: celRole, detail, ...budget }, source, `${lead} — ${text}`));
@@ -2494,14 +2614,14 @@ export function validateExpression(
       errors.push(refusal('cel-template-brace', { role: celRole, detail, ref: braces.ref }, source, `${lead} — ${braces.text}`));
     } else {
       // #27904 — the engine's own fault code and the range it points at, when
-      // it reported them, beside the unchanged sentence: an editor keys its own
+      // it reported them, beside the sentence: an editor keys its own
       // words to `celCode` and puts its caret at `pos`. Absent when unknown.
       const { pos } = compiled.error;
       errors.push(refusal(
         'invalid-cel',
         { role: celRole, detail, ...(celCode ? { celCode } : {}), ...(pos ? { pos } : {}) },
         source,
-        `${lead} — ${role}s are bare CEL (e.g. \`record.rating >= 4\`).`,
+        `${lead} — ${optionalRead ?? `${role}s are bare CEL (e.g. \`record.rating >= 4\`).`}`,
       ));
     }
   } else if (schema?.flowValueEnvelope === true) {

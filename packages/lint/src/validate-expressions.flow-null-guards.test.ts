@@ -1152,3 +1152,33 @@ describe('a validation rule or formula reading through an injected lookup is jud
     expect(messages([withRule({ type: 'script', condition: "record.owner_id.nmae == 'x'" })]).filter(unknownLeaf)).toEqual([]);
   });
 });
+
+describe('an operator on an optional read in a flow condition (#46194)', () => {
+  const at: Record<string, (condition: string) => Rec> = {
+    start: (condition) => flow({ nodes: [start({ condition }), { id: 'alert', type: 'end' }], edges: [{ id: 'e1', source: 'start', target: 'alert' }] }),
+    edge: (condition) => flow({ edges: [
+      { id: 'e1', source: 'start', target: 'triage' },
+      { id: 'e2', source: 'triage', target: 'alert', condition },
+      { id: 'e3', source: 'triage', target: 'calm', isDefault: true },
+    ] }),
+  };
+  const errorsOf = (f: Rec) =>
+    validateStackExpressions({ objects: [project], flows: [f] }).filter((i) => i.severity === 'error').map((i) => i.message);
+
+  it.each(['start', 'edge'])('names both ways out on the %s condition, and never the bare null test', (site) => {
+    for (const source of ['record.?budget > 5', '5 < record.?budget', 'record.budget != null && record.?budget > 5']) {
+      const messages = errorsOf(at[site]!(source));
+      expect(messages.length, source).toBeGreaterThan(0);
+      for (const message of messages) {
+        expect(message, source).toContain('`has(record.budget) && record.budget != null && …`');
+        expect(message, source).toContain('`record.?budget.orValue(<default>)`');
+        expect(message, source).not.toContain("Guard it with '!= null'");
+      }
+    }
+    expect(errorsOf(at[site]!('record.?budget.?c > 1'))[0]).toContain('`record.?budget.?c.orValue(<default>)`');
+    // CONTROL: both ways out are clean.
+    for (const source of ['record.?budget.orValue(0) > 5', 'has(record.budget) && record.budget != null && record.budget > 5']) {
+      expect(errorsOf(at[site]!(source)), source).toEqual([]);
+    }
+  });
+});

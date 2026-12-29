@@ -358,7 +358,7 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
 
   it('an operator on the optional read itself is still found: it faults on every record', () => {
     expect(onEmpty('record.?a > 1').ok).toBe(false);
-    expect(find('record.?a > 1')).toEqual([{ operand: 'record.a', field: 'a', operator: '>', hasOnlyGuard: false }]);
+    expect(find('record.?a > 1')).toEqual([{ operand: 'record.a', field: 'a', operator: '>', hasOnlyGuard: false, optionalRead: true }]);
   });
 
   it('marks a negated operand as well as the optional test (#41981)', () => {
@@ -373,6 +373,32 @@ describe('a null test on the optional read guards nothing (#44585)', () => {
       'A null test spelled `record.?a` does not guard it: the optional read is not null or blank when the field is empty. Test `record.a`.',
     );
     expect(message('record.a > 1')).not.toContain('.?');
+  });
+
+  it('[#46194] never advises `!= null` for an operator on the optional read, and names both ways out', () => {
+    const message = (source: string) => nullGuardMessage("validation rule 'r'", 'qa_order', find(source)[0]!);
+    for (const source of ['record.?a > 1', '1 < record.?a', '-record.?a < 0']) {
+      expect(message(source), source).not.toContain(NULL_GUARD_HINT);
+      expect(message(source), source).toContain('the plain read `record.a` behind its guard: `has(record.a) && record.a != null && …`');
+      expect(message(source), source).toContain('`record.?a.orValue(<default>)`');
+    }
+    // `has(previous.a)` is false on an insert, so the `previous` clause is not owed.
+    expect(message('previous.?a > 1')).toContain('`has(previous.a) && previous.a != null && …`');
+    expect(message('previous.?a > 1')).not.toContain('On an insert');
+    expect(find('has(previous.a) && previous.a != null && previous.a > 1')).toEqual([]);
+    // Still found and still dropped where it was before.
+    expect(find('record.a != null && record.?a > 1')).toEqual([]);
+  });
+
+  it('[#46194] a plain read keeps its message byte for byte, beside an optional read of the same field too', () => {
+    const plain =
+      "validation rule 'r' applies `>` to `record.a`, which 'qa_order' declares as nullable (no `required: true`, no " +
+      '`defaultValue`). At runtime the operand is null, CEL has no `>` overload for null, and the whole predicate aborts — ' +
+      'so the rule enforces nothing and the write is rejected fail-closed (a predicate that cannot evaluate refuses the ' +
+      'write rather than being skipped). The predicate compares a value that is null. ' + NULL_GUARD_HINT;
+    const messages = (source: string) => find(source).map((f) => nullGuardMessage("validation rule 'r'", 'qa_order', f));
+    expect(messages('record.a > 1')).toEqual([plain]);
+    expect(messages('record.?a > 1 || record.a > 1')).toEqual([expect.stringContaining('an optional read'), plain]);
   });
 
   it('proves nothing in a flow start condition either', () => {
