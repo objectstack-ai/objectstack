@@ -19,6 +19,8 @@
 
 export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_activity.fields.url.label": "2203b0b9f72534f7",
+  "objects.sys_audit_log._views.downloads.label": "ae4fc51f9f23e4c7",
+  "objects.sys_audit_log.fields.action.options.download": "6fa77ce82a5c3537",
   "objects.sys_audit_signing_key.fields.status.label": "64a420165247654b",
   "objects.sys_comment_reaction.fields.emoji.label": "f281bddefc11042a",
 };

@@ -84,6 +84,7 @@ import type {
   StorageUploadAttacher,
   StorageUploadSession,
   UploadLinkWorkspaceLocale,
+  StorageRoutesOptions,
 } from './storage-routes.js';
 import type { RecordFileAccessDeps, UploadLinkDoor } from './record-file-access.js';
 import { isUploaderOnlyFile } from './pre-record-upload.js';
@@ -2266,7 +2267,10 @@ async function recordHoldingFile(
   const releasing = releasingRecordOf(file);
   if (releasing) return { record: releasing };
   if (file.scope !== 'attachments') return {};
-  const parents = [...(await attachmentParentsOf(engine, file))];
+  // In one fixed order, so two downloads of a file name the same record.
+  const parents = [...(await attachmentParentsOf(engine, file))]
+    .map(([object, ids]) => [object, [...ids].sort()] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
   const recordCount = parents.reduce((n, [, ids]) => n + ids.length, 0);
   if (recordCount > 1) {
     for (const [object, ids] of parents) {

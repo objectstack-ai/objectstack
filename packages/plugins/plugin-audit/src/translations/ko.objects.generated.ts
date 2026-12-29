@@ -50,7 +50,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           restore: "복원",
           identity_linked: "ID 연결됨",
           identity_unlinked: "ID 연결 해제됨",
-          purge: "휴지통에서 영구 삭제"
+          purge: "휴지통에서 영구 삭제",
+          download: "다운로드"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "레코드",
         help: "영향을 받은 레코드의 ID"
+      },
+      file_name: {
+        label: "파일",
+        help: "다운로드한 파일의 이름"
       },
       old_value: {
         label: "이전 값",
@@ -114,6 +119,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "기록된 레코드 조회 없음",
           message: "레코드 조회 감사는 개체별로 선택해 켭니다. 개체를 감사 플러그인의 readAudit.objects 목록에 추가하고 누군가 그 레코드를 열면 여기에 행이 표시됩니다."
+        }
+      },
+      downloads: {
+        label: "다운로드 기록",
+        emptyState: {
+          title: "아직 다운로드가 없습니다",
+          message: "누군가 파일을 다운로드할 때마다 여기에 행이 표시됩니다. 파일을 열어 보기만 하면 추가되지 않습니다."
         }
       },
       config_changes: {

@@ -978,7 +978,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const own = (version: AttachmentVersion) =>
       !!callerId && oldestFirst.find((v) => v.fileId === version.fileId)?.uploadedBy === callerId;
     const other = versions.find((version) => !own(version));
-    const served = !!other && (await signedUrlFor({ file_id: other.fileId }).then(() => true, () => false));
+    const served = !!other && (await signedUrlFor({ file_id: other.fileId }, 'view').then(() => true, () => false));
     return (version: AttachmentVersion) => served || own(version);
   };
 

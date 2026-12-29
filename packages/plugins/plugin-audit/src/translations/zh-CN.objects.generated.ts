@@ -50,7 +50,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           restore: "恢复",
           identity_linked: "身份已绑定",
           identity_unlinked: "身份已解绑",
-          purge: "从回收站永久删除"
+          purge: "从回收站永久删除",
+          download: "下载"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "记录",
         help: "受影响记录的 ID"
+      },
+      file_name: {
+        label: "文件",
+        help: "被下载文件的名称"
       },
       old_value: {
         label: "旧值",
@@ -114,6 +119,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "暂无记录查看日志",
           message: "记录查看审计按对象开启。将对象加入审计插件的 readAudit.objects 列表后，有人打开其记录时便会显示在这里。"
+        }
+      },
+      downloads: {
+        label: "下载记录",
+        emptyState: {
+          title: "还没有下载记录",
+          message: "每当有人下载文件，这里就会多一行。只是打开文件查看不会新增。"
         }
       },
       config_changes: {
