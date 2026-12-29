@@ -818,7 +818,7 @@ describe("objectstack#41809 — an object's routes read the child objects its fi
     return null;
   }
 
-  function mountLines(url: string, registered: readonly unknown[] = OBJECTS_WITH_LINES) {
+  function mountLines(url: string, registered: Parameters<typeof makeAdapter>[2] = OBJECTS_WITH_LINES) {
     sessionStorage.clear();
     const calls: string[] = [];
     const seen: Array<{ ready: boolean; subforms: string }> = [];
