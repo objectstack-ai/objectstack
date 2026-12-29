@@ -1,9 +1,9 @@
 ---
-'@objectstack/service-automation': minor
-'@objectstack/spec': minor
-'@objectstack/client': minor
-'@object-ui/app-shell': minor
-'@object-ui/i18n': minor
+'@objectstack/service-automation': patch
+'@objectstack/spec': patch
+'@objectstack/client': patch
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
 ---
 
 feat(automation): a test read says when only the start of the pages is unknown, and the sync wizard offers a way on
