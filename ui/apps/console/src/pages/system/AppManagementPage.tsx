@@ -383,8 +383,6 @@ export function AppManagementPage() {
 
   /** The page's own word for "the server told us nothing" — see `reason`. */
   const unknownError = t('appManagement.toast.unknownError', { defaultValue: 'unknown error' });
-  // An app its package keeps closed is refused in words for whoever calls the
-  // metadata door, with its address in them (objectstack#46632). This page says
   /**
    * One display name for an app, used by every label and toast below.
    *
