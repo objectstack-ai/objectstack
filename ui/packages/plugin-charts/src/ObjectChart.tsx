@@ -953,6 +953,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // this chart is, is `chartFamily`: the one it draws, on either family
           // channel (objectui#11530).
           const wantsComparison = !!compareTo && !chartTypeIgnoresCompareTo(chartFamily);
+          // Started at once, awaited beside the comparison: that one reads the object first.
+          const currentRead = runAggregate(ds, resolvedFilter);
+          currentRead.catch(() => undefined);
           // shiftFilterByCompareTo expects the raw filter (with date macros),
           // and answers nothing when the filter states no window to step back,
           // so no comparison is drawn. It only understands the date vocabulary,
@@ -969,7 +972,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
             : null;
 
           const [currentRowsRaw, comparisonRows] = await Promise.all([
-            runAggregate(ds, resolvedFilter),
+            currentRead,
             comparisonFilter ? runAggregate(ds, comparisonFilter) : Promise.resolve([]),
           ]);
 

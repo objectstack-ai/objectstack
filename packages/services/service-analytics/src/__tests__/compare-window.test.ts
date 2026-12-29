@@ -21,13 +21,14 @@ const visits = DatasetSchema.parse({
   measures: [{ name: 'count', aggregate: 'count' }],
 });
 
+type Granularity = 'day' | 'week' | 'month' | 'quarter';
 type Kind = 'previousPeriod' | 'previousYear';
 type Bounds = [string, string];
 
 /** The comparison pass's window, and its rows after `groups` (day → count) came back from that pass. */
 async function compare(
   dateRange: Bounds, kind: Kind, timezone: string,
-  opts: { groups?: Record<string, number>; isDateColumn?: boolean } = {},
+  opts: { groups?: Record<string, number>; isDateColumn?: boolean; granularity?: Granularity | null } = {},
 ): Promise<{ window: Bounds; rows: Record<string, unknown>[] }> {
   const seen: AnalyticsQuery[] = [];
   const service: IAnalyticsService = {
@@ -40,8 +41,8 @@ async function compare(
   };
   const comparison: ComparisonReadRequest = { isDateColumn: () => opts.isDateColumn ?? false };
   const { rows } = await new DatasetExecutor(service).execute(compileDataset(visits), {
-    dimensions: ['at'], measures: ['count'],
-    timeDimensions: [{ dimension: 'at', dateRange }],
+    dimensions: opts.granularity === null ? [] : ['at'], measures: ['count'],
+    timeDimensions: [{ dimension: 'at', dateRange, ...(opts.granularity ? { granularity: opts.granularity } : {}) }],
     compareTo: { kind }, timezone,
   }, undefined, { comparison });
   expect(seen).toHaveLength(2);
@@ -72,6 +73,18 @@ describe('compareTo — a window of whole days in UTC only is compared with inst
     expect(await window(MARCH_UTC, 'previousYear', timezone)).toEqual(['2025-03-01T00:00:00.000Z', '2025-03-31T23:59:59.999Z']);
   });
 
+  // March of UTC opens a day in London too, and closes an hour before London's April (#46033).
+  it.each(['Europe/London', 'Europe/Lisbon'])('February, where the midnight of winter is UTC\'s (%s)', async (timezone) => {
+    expect(await window(MARCH_UTC, 'previousPeriod', timezone)).toEqual(['2026-02-01', '2026-02-28']);
+  });
+
+  it('counts the buckets from the days of UTC, not from the hours before them', async () => {
+    // April of UTC opens in New York on 31 March, in the first quarter.
+    const { rows } = await compare(['2026-04-01T00:00:00.000Z', '2026-04-30T23:59:59.999Z'], 'previousPeriod', 'America/New_York',
+      { granularity: 'quarter', groups: { '2026-Q1': 744 } });
+    expect(rows).toContainEqual(expect.objectContaining({ at: '2026-Q2', count__compare: 744 }));
+  });
+
   it('a workspace in UTC has one answer, the bare days', async () => {
     expect(await window(MARCH_UTC, 'previousPeriod', 'UTC')).toEqual(['2026-02-01', '2026-02-28']);
   });
@@ -88,8 +101,16 @@ describe('compareTo — a window of whole days in UTC only is compared with inst
 
 describe('compareTo — a window that opens partway through a day', () => {
   it('is compared with the same length of time just before it', async () => {
-    expect(await window(['2026-03-10T10:00:00.000Z', '2026-03-11T09:59:59.999Z'], 'previousPeriod', 'Asia/Shanghai'))
+    expect(await window(['2026-03-10T10:00:00.000Z', '2026-03-11T09:59:59.999Z'], 'previousPeriod', 'Asia/Shanghai', { granularity: null }))
       .toEqual(['2026-03-09T10:00:00.000Z', '2026-03-10T09:59:59.999Z']);
+  });
+
+  it('is compared by its whole days when the answer is cut into days or longer, so that the buckets add up to the total', async () => {
+    // 08:00 of 1 March to the end of the month.
+    const range: Bounds = ['2026-03-01T08:00:00.000Z', '2026-03-31'];
+    const { window: compared, rows } = await compare(range, 'previousPeriod', 'UTC', { granularity: 'month', groups: { '2026-02': 672 } });
+    expect(compared).toEqual(['2026-02-01', '2026-02-28']);
+    expect(rows).toEqual([expect.objectContaining({ at: '2026-03', count__compare: 672 })]);
   });
 
   it('is compared with the same times of day a year before, on the clock of the workspace', async () => {
@@ -109,4 +130,7 @@ it('compareTo — a `date` column is moved by the days its bounds are written on
 
 it('compareTo — a bound that is no date is still refused by name', async () => {
   await expect(window(['2026-03-01T00:00:00Z', 'never'], 'previousPeriod', 'Asia/Shanghai')).rejects.toThrow('invalid date in dateRange: "never"');
+  for (const isDateColumn of [false, true]) {
+    await expect(window(['03/01/2026', '03/31/2026'], 'previousPeriod', 'Asia/Shanghai', { isDateColumn })).rejects.toThrow('invalid date in dateRange: "03/01/2026"');
+  }
 });

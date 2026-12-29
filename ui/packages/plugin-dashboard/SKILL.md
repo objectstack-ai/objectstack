@@ -89,7 +89,8 @@ about by picking All time. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
 comparison (`previousYear` still moves a date macro that stands alone, unless the
-filter also states a date by hand: that date would not move with it).
+filter also bounds a date field by a date written by hand, with an open end or
+inside `$or`: that date would not move with it).
 
 #### Which days the window is
 
@@ -101,12 +102,15 @@ and the Console read.
 - Bounds written with a time cover days of the workspace when the start is the
   first moment of one. In Shanghai, `2026-02-28T16:00:00Z` up to
   `2026-03-31T16:00:00Z` is March, compared with February.
-- A start that is the first moment of a day in UTC only covers UTC days, and is
-  compared with the UTC days before them.
+- Bounds that are the ends of days in UTC, and not in the workspace, cover UTC
+  days, and are compared with the UTC days before them. London in winter opens a day
+  with UTC, so there the end decides.
 - **A start partway through a day** (`{24_hours_ago}`, `2026-03-10T10:00:00Z`) has
-  no days to step back by, and the two paths part here: an `object-metric` tile
-  and an `object-chart` draw no comparison, and a widget on a dataset compares
-  with the same length of time just before the window.
+  no days to step back by, and with `previousPeriod` the two paths part here: an
+  `object-metric` tile and an `object-chart` draw no comparison, and a widget on a
+  dataset compares with the same length of time just before the window, or with
+  whole days when it is cut into days, weeks or longer. With `previousYear` a
+  window of date macros is compared with the same hours a year earlier on both.
 - On a `date` field a bound with a time is the day it is written on. `$gt` with a
   bare day starts on the next day on a `date` field, and on that day itself on a
   `datetime` field.

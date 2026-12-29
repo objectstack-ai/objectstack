@@ -29,6 +29,16 @@ const visits = DatasetSchema.parse({
   measures: [{ name: 'which', aggregate: 'sum', field: 'bit' }],
 });
 
+const ACCOUNT = 'account_46033';
+const DEAL = 'deal_46033';
+/** Deals counted by the day their account signed: a `date` on the related object. */
+const deals = DatasetSchema.parse({
+  name: 'deals_46033', label: 'Deals', object: DEAL, include: ['account'],
+  dimensions: [{ name: 'signed', field: 'account.signed', type: 'date' }],
+  measures: [{ name: 'held', aggregate: 'count' }],
+});
+const SIGNED = ['2026-01-26', '2026-01-27', '2026-01-30', '2026-02-01', '2026-02-27', '2026-02-28', '2026-03-31', '2026-04-01'];
+
 /** `bit` is a power of two, so a sum says which records it holds. */
 const RECORDS = [
   '2026-01-31T04:59:59.999Z', // New York: 30 January, its last moment
@@ -85,6 +95,15 @@ const CASES: Array<[string, Case]> = [
     first: ['2026-03-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'],
     last: ['2026-03-31T23:59:59.999Z', '2026-02-28T23:59:59.999Z'],
   }]),
+  // Opens a day in London too, and closes one in UTC only: summer time starts on the 29th.
+  ['March of UTC, in London', {
+    timezone: 'Europe/London',
+    range: ['2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z'],
+    tile: { $gte: '2026-03-01T00:00:00.000Z', $lt: '2026-04-01T00:00:00.000Z' },
+    tileBefore: { $gte: '2026-02-01T00:00:00.000Z', $lt: '2026-03-01T00:00:00.000Z' },
+    first: ['2026-03-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'],
+    last: ['2026-03-31T23:59:59.999Z', '2026-02-28T23:59:59.999Z'],
+  }],
   ['March, bare days, in Shanghai', {
     timezone: 'Asia/Shanghai',
     range: ['2026-03-01', '2026-03-31'],
@@ -108,9 +127,15 @@ describe('a dataset and an object compare with the same records, outside UTC and
       name: OBJECT, label: 'Visit',
       fields: { at: { name: 'at', type: 'datetime' }, bit: { name: 'bit', type: 'number' } },
     } as never);
+    engine.registry.registerObject({ name: ACCOUNT, label: 'Account', fields: { signed: { name: 'signed', type: 'date' } } } as never);
+    engine.registry.registerObject({ name: DEAL, label: 'Deal', fields: { account: { name: 'account', type: 'lookup', reference: ACCOUNT } } } as never);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
     for (const [i, at] of RECORDS.entries()) await engine.insert(OBJECT, { id: `v${i}`, at, bit: 1 << i } as never);
+    for (const [i, signed] of SIGNED.entries()) {
+      await engine.insert(ACCOUNT, { id: `a${i}`, signed } as never);
+      await engine.insert(DEAL, { id: `d${i}`, account: `a${i}` } as never);
+    }
     for (const [face, caps] of [
       ['native', undefined],
       ['objectql', () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false })],
@@ -145,7 +170,29 @@ describe('a dataset and an object compare with the same records, outside UTC and
       const dataset = [namesOf(rows[0].which), namesOf(rows[0].which__compare)];
       expect(dataset).toEqual([await counted(tile), await counted(tileBefore)]);
       expect(dataset.map((records) => records[0])).toEqual(first);
-      expect(dataset.map((records) => records.at(-1))).toEqual(last);
+      expect(dataset.map((records) => records[records.length - 1])).toEqual(last);
     });
+
+    it('a window that opens partway through a day: the months add up to their total', async () => {
+      const { rows, totals } = await faces[face].queryDataset(visits, {
+        dimensions: ['at'], measures: ['which'],
+        timeDimensions: [{ dimension: 'at', dateRange: ['2026-03-01T04:59:59.999Z', '2026-03-31'], granularity: 'month' }],
+        compareTo: { kind: 'previousPeriod' }, timezone: 'UTC', totals: { groupings: [[]] },
+      }, { timezone: 'UTC' } as ExecutionContext);
+      const february = RECORDS.filter((at) => at.startsWith('2026-02'));
+      expect(rows.map((row) => [row.at, namesOf(row.which__compare)])).toEqual([['2026-03', february]]);
+      expect(namesOf(totals![0].rows[0].which__compare)).toEqual(february);
+    });
+  });
+
+  // The ObjectQL strategy refuses a time dimension on a related object.
+  it('a date of a related object is bounded by the days its bounds are written on', async () => {
+    const { rows } = await faces.native.queryDataset(deals, {
+      dimensions: [], measures: ['held'],
+      timeDimensions: [{ dimension: 'signed', dateRange: ['2026-02-28T16:00:00.000Z', '2026-03-31T15:59:59.999Z'] }],
+      compareTo: { kind: 'previousPeriod' }, timezone: 'Asia/Shanghai',
+    }, { timezone: 'Asia/Shanghai' } as ExecutionContext);
+    // 28 February to 31 March, against 27 January to 27 February.
+    expect(rows[0]).toMatchObject({ held: 2, held__compare: 4 });
   });
 });

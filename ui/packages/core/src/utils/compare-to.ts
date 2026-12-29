@@ -167,6 +167,9 @@ interface Period extends DayWindow {
   dates: boolean;
 }
 
+/** The types of a field that holds a text: a date written in one (a code, a file name) is no window. */
+const TEXT_TYPES: ReadonlySet<unknown> = new Set(['text', 'textarea', 'select', 'autonumber']);
+
 /** The two ends a comparison can state, and whether the day it names is outside the window. */
 const BOUND_OPERATORS: Record<string, { ends: ReadonlyArray<'start' | 'end'>; outside?: true }> = {
   '=': { ends: ['start', 'end'] },
@@ -183,6 +186,9 @@ const WHOLE_TOKEN_RE = /^\$?\{([a-zA-Z0-9_]+)\}$/;
 function wholeToken(value: unknown): string | undefined {
   return typeof value === 'string' ? value.match(WHOLE_TOKEN_RE)?.[1] : undefined;
 }
+
+/** Whether a comparand is a token, or a pair with one in it. */
+const holdsToken = (value: unknown): boolean => (Array.isArray(value) ? value : [value]).some((bound) => wholeToken(bound) !== undefined);
 
 /** A bound with its date word resolved. `{now}` is read as today. */
 const resolveBound = (raw: unknown, now: Date): unknown => resolveDateMacros(wholeToken(raw) === 'now' ? '{today}' : raw, now);
@@ -232,7 +238,8 @@ function closedWindows(filter: unknown, now: Date, fields?: CompareToFields): Ma
   const found = new Map<string, { start?: string; end?: string; words: boolean; dates: boolean; whole: boolean }>();
   mapBounds(filter, (field, operator, value) => {
     const bound = BOUND_OPERATORS[operator];
-    if (!bound) return value;
+    const type = fields?.[field]?.type;
+    if (!bound || (TEXT_TYPES.has(type) && !holdsToken(value))) return value;
     const window = found.get(field) ?? { words: false, dates: false, whole: true };
     found.set(field, window);
     bound.ends.forEach((end, i) => {
@@ -241,7 +248,7 @@ function closedWindows(filter: unknown, now: Date, fields?: CompareToFields): Ma
       const token = wholeToken(raw);
       const text = token === 'current_iso_week'
         ? resolveDateMacros(`{current_week_${end}}`, now)
-        : inclusiveBound(raw, end, bound.outside, fields?.[field]?.type, now);
+        : inclusiveBound(raw, end, bound.outside, type, now);
       if (text === undefined) {
         window.whole = false;
         return;
@@ -340,10 +347,29 @@ function stepBackYear<T>(filter: T, periods: Map<string, Period>, compared: Map<
   return resolvePeriodKeyTokens(stepBack(filter, byDays, at, fields, windowYearBefore), at);
 }
 
-/** Whether a filter states a date a person picked, in any position: inside `$or` and `$not` too. */
-function statesDate(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(statesDate);
-  return isRecord(node) ? Object.values(node).some(statesDate) : boundText(node) !== undefined;
+/**
+ * Whether a filter bounds a date field by a date a person picked, in any position:
+ * inside `$or` and `$not` too. `$ne` bounds nothing, and a date written in a text
+ * field is a text.
+ */
+function boundsPickedDate(node: unknown, fields?: CompareToFields, path = ''): boolean {
+  const picks = (field: string, operator: string, value: unknown): boolean =>
+    operator in BOUND_OPERATORS && !TEXT_TYPES.has(fields?.[field]?.type)
+      && (Array.isArray(value) ? value : [value]).some((bound) => boundText(bound) !== undefined);
+  if (Array.isArray(node)) {
+    const [head, operator, value] = node;
+    return typeof head === 'string' && typeof operator === 'string' && node.length === 3 && !/^(?:and|or)$/i.test(head)
+      ? picks(head, infix(operator), value)
+      : node.some((member) => typeof member === 'object' && boundsPickedDate(member, fields, path));
+  }
+  if (!isRecord(node)) return false;
+  if (typeof node.field === 'string' && typeof node.operator === 'string') return picks(node.field, infix(node.operator), node.value);
+  return Object.entries(node).some(([key, value]) => {
+    if (/^\$(?:and|or|nor|not)$/.test(key)) return boundsPickedDate(value, fields, path);
+    if (key.startsWith('$')) return path !== '' && picks(path, infix(key), value);
+    const field = path ? `${path}.${key}` : key;
+    return isRecord(value) ? boundsPickedDate(value, fields, field) : picks(field, '=', value);
+  });
 }
 
 /** Whether two filters written from one source state the same conditions. */
@@ -363,10 +389,10 @@ const sameFilter = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JS
  * window to step back when the filter dates nothing, leaves one end open, opens
  * partway through a day, or states two hand-picked windows. A `previousYear` has
  * none when no condition of the filter moves with the year, or when the filter
- * closes no one window and states a hand-picked date: two such windows, one with
- * an open end, one inside `$or`. That date would stay where it is, and the same
- * records would be compared with themselves and read as "no change", so the
- * caller draws no comparison.
+ * closes no one window and bounds a date field by a hand-picked date: two such
+ * windows, one with an open end, one inside `$or`. That date would stay where it
+ * is, and records could be compared with themselves and read as "no change", so
+ * the caller draws no comparison.
  *
  * `fields` are the fields of the object the filter runs on.
  */
@@ -378,7 +404,7 @@ export function shiftFilterByCompareTo<T = any>(
 ): T | undefined {
   const periods = comparedPeriods(filter, now, fields);
   if (compareTo.kind === 'previousYear') {
-    if (periods.size === 0 && statesDate(filter)) return undefined;
+    if (periods.size === 0 && boundsPickedDate(filter, fields)) return undefined;
     const shifted = stepBackYear(filter, periods, periods, now, fields);
     return sameFilter(shifted, resolvePeriodKeyTokens(resolveDateMacros(filter, now), now)) ? undefined : shifted;
   }
@@ -478,14 +504,15 @@ export function comparedBucketPairing(
   const moved = compareTo.kind === 'previousYear' ? windowYearBefore(period) : previousWindow(period.start, period.end);
   const before = shifted ?? (moved && { ...moved, utc: period.utc });
   if (!before) return undefined;
-  // The groups are the days of the workspace, whatever calendar a window is written in.
+  // The groups are the days of the workspace, whatever calendar the window is written in.
   const window = period.utc ? workspaceDays(period) : period;
-  const earlier = before.utc ? workspaceDays(before) : before;
   const sameDates = compareTo.kind === 'previousYear'
-    && (earlier.start === dayYearBefore(window.start) || (granularity !== 'day' && granularity !== 'week'));
+    && (before.start === dayYearBefore(period.start) || (granularity !== 'day' && granularity !== 'week'));
   const first = bucketOrdinal(window.start, granularity);
   const last = bucketOrdinal(window.end, granularity);
-  const steps = first - bucketOrdinal(earlier.start, granularity);
+  // Counted on the calendar the windows are written in: a UTC month can open in the
+  // last hours of the workspace's month before.
+  const steps = bucketOrdinal(period.start, granularity) - bucketOrdinal(before.start, granularity);
   return (earlierKey) => {
     const day = typeof earlierKey === 'string' ? bucketKeyToCalendarRange(earlierKey, granularity)?.start : undefined;
     if (day === undefined) return null;

@@ -617,6 +617,18 @@ describe('a window written with instants, or with $gt, in a workspace outside UT
       .toEqual({ $gt: '2026-01-31T23:59:59.999Z', $lte: '2026-02-28T23:59:59.999Z' });
   });
 
+  it('March of UTC is March in London too, whose summer time starts on the 29th', () => {
+    setDisplayTimeZone('Europe/London');
+    const march = { $gte: '2026-03-01T00:00:00.000Z', $lte: '2026-03-31T23:59:59.999Z' };
+    expect(back(march, DATETIME)).toEqual({ $gte: '2026-02-01T00:00:00.000Z', $lte: '2026-02-28T23:59:59.999Z' });
+    expect(compareToTrendLabelKey({ kind: 'previousPeriod' }, { at: march }, now, DATETIME)).toBe('vsPreviousMonth');
+  });
+
+  it('a bare day beside the last moment of a UTC day is one window of days', () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    expect(back({ $gte: '2026-03-01', $lte: '2026-03-31T23:59:59.999Z' }, DATETIME)).toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
+  });
+
   it('a workspace in UTC has one answer, the bare days', () => {
     setDisplayTimeZone('UTC');
     expect(back({ $gte: '2026-03-01T00:00:00.000Z', $lte: '2026-03-31T23:59:59.999Z' }, DATETIME)).toEqual({ $gte: '2026-02-01', $lte: '2026-02-28' });
@@ -671,6 +683,13 @@ describe('a window written with instants, or with $gt, in a workspace outside UT
     expect(pair('2026-02-01')).toBe('2026-03-01');
   });
 
+  it('counts the groups from the days of UTC, not from the hours before them', () => {
+    setDisplayTimeZone('America/New_York');
+    // April of UTC opens there on 31 March, in the first quarter.
+    const april = { at: { $gte: '2026-04-01T00:00:00.000Z', $lt: '2026-05-01T00:00:00.000Z' } };
+    expect(comparedBucketPairing(april, { kind: 'previousPeriod' }, 'at', 'quarter', now, DATETIME)!('2026-Q1')).toBe('2026-Q2');
+  });
+
   it('pairs the days of a week of date words with those of the week a year earlier', () => {
     setDisplayTimeZone('Asia/Shanghai');
     // Monday 25 May 2026 there; the week of 25 May 2025, a Sunday, is 19 to 25 May.
@@ -693,8 +712,25 @@ describe('previousYear beside a hand-picked date that cannot be moved', () => {
     ['an open end', { signed: { $gte: '2026-03-01' }, due: { $lte: '{today}' } }],
     ['inside $or', { $or: [{ signed: { $gte: '2026-03-01', $lte: '2026-03-31' } }, { stage: 'won' }], due: { $lte: '{today}' } }],
   ])('compares with nothing: %s', (_name, filter) => {
-    // The date would stay, so most of the same records would be on both sides.
+    // The date would stay, so the same records could be on both sides.
     expect(shiftFilterByCompareTo(filter, { kind: 'previousYear' }, now)).toBeUndefined();
+  });
+
+  it.each([
+    ['the rule list, inside or', [['due', '<=', '{today}'], ['or', ['signed', '>=', '2026-03-01'], ['stage', '=', 'won']]]],
+    ['a list of rules', [{ field: 'due', operator: '<=', value: '{today}' }, { field: 'signed', operator: '>=', value: '2026-03-01' }]],
+    ['inside $not', { due: { $lte: '{today}' }, signed: { $not: { $gte: '2026-03-01' } } }],
+  ])('compares with nothing in every form of a filter: %s', (_name, filter) => {
+    expect(shiftFilterByCompareTo<any>(filter, { kind: 'previousYear' }, now)).toBeUndefined();
+  });
+
+  it.each([
+    ['$ne, which bounds nothing', { signed: { $ne: '2020-01-01' } }],
+    ['a date written in a text field', { code: '2020-01-01' }],
+  ])('moves the date word beside %s', (_name, beside) => {
+    const fields = { signed: { type: 'date' }, due: { type: 'date' }, code: { type: 'text' } };
+    expect(shiftFilterByCompareTo({ ...beside, due: { $lte: '{today}' } }, { kind: 'previousYear' }, now, fields))
+      .toEqual({ ...beside, due: { $lte: '2025-06-15' } });
   });
 
   it('beside a closed window of date words it is a plain condition, and stays', () => {

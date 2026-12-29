@@ -93,6 +93,25 @@ describe('windowDays — the days a window covers, on the calendar of the worksp
     expect(windowDays('2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z', zone)).toEqual({ start: '2026-03-01', end: '2026-03-31' });
   });
 
+  // In winter their midnight is UTC's too, so March of UTC opens a day in both and closes one in UTC only.
+  it.each(['Europe/London', 'Europe/Lisbon', 'Europe/Dublin', 'Africa/Casablanca'])('the calendar on which both ends are ends of a day goes first (%s)', (zone) => {
+    expect(windowDays('2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z', zone)).toMatchObject({ start: '2026-03-01', end: '2026-03-31' });
+  });
+
+  it('London: February is the same days in both, March its own when it closes at 22:59Z', () => {
+    expect(windowDays('2026-02-01T00:00:00Z', '2026-02-28T23:59:59Z', 'Europe/London')).toEqual({ start: '2026-02-01', end: '2026-02-28' });
+    expect(windowDays('2026-03-01T00:00:00Z', '2026-03-31T22:59:59Z', 'Europe/London')).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+    expect(windowDays('2026-03-01T00:00:00Z', '2026-03-31T23:59:59Z', 'Europe/London')).toEqual({ start: '2026-03-01', end: '2026-03-31', utc: true });
+    // An end partway through a day on both calendars: the start decides.
+    expect(windowDays('2026-03-01T00:00:00Z', '2026-03-31T23:30:00Z', 'Europe/London')).toEqual({ start: '2026-03-01', end: '2026-04-01' });
+  });
+
+  it('a bare bound names its day on either calendar, beside an instant that closes or opens one', () => {
+    expect(windowDays('2026-03-01', '2026-03-31T23:59:59Z', 'Asia/Shanghai')).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+    expect(windowDays('2026-03-01T00:00:00Z', '2026-03-31', 'America/New_York')).toEqual({ start: '2026-03-01', end: '2026-03-31', utc: true });
+    expect(windowDays('2026-02-28T16:00:00Z', '2026-03-31', 'Asia/Shanghai')).toEqual({ start: '2026-03-01', end: '2026-03-31' });
+  });
+
   it('reads a date and time without a zone as UTC', () => {
     expect(windowDays('2026-03-01T00:00:00', '2026-03-31 23:59:59', 'UTC')).toEqual({ start: '2026-03-01', end: '2026-03-31' });
   });
@@ -103,7 +122,7 @@ describe('windowDays — the days a window covers, on the calendar of the worksp
     expect(windowDays('2026-03-01T09:00:00Z', '2026-03-10T09:00:00Z', 'Asia/Shanghai')).toBeUndefined();
   });
 
-  it.each([['2026-02-30', '2026-03-01'], ['2026-03-01', 'never'], ['', '2026-03-01']])('has no answer for what is no date: %s to %s', (start, end) => {
+  it.each([['2026-02-30', '2026-03-01'], ['2026-03-01', 'never'], ['', '2026-03-01'], ['03/01/2026', '03/31/2026'], ['1 March 2026', '2026-03-31']])('has no answer for what is no date: %s to %s', (start, end) => {
     expect(windowDays(start, end, 'UTC')).toBeUndefined();
   });
 

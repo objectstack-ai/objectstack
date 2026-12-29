@@ -81,7 +81,7 @@ export interface WindowDays {
   end: string;
   /**
    * The days are those of the UTC calendar, not of the workspace's: the window was
-   * written with instants that open a day in UTC and none in the workspace's zone.
+   * written with instants that are whole days in UTC and not in the workspace's zone.
    * The window before it is then sent as instants, because a bare day is read in
    * the workspace's zone and would move the window by the zone's offset.
    */
@@ -89,6 +89,7 @@ export interface WindowDays {
 }
 
 const BARE_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const STARTS_WITH_DAY_RE = /^\d{4}-\d{2}-\d{2}/;
 const NO_ZONE_RE = /^\d{4}-\d{2}-\d{2}[T ][\d:.]+$/;
 
 /**
@@ -102,36 +103,49 @@ export function windowBoundMs(bound: string, side: 'start' | 'end', timeZone?: s
     if (day === undefined) return NaN;
     return side === 'start' ? zonedDateStartToUtcMs(bound, timeZone) : zonedDateStartToUtcMs(dayKey(day + DAY_MS), timeZone) - 1;
   }
+  // `Date.parse` also reads `03/01/2026`, on the clock of the host.
+  if (!STARTS_WITH_DAY_RE.test(bound)) return NaN;
   // A date and time without a zone is UTC (ADR-0053), whatever clock the host runs on.
   return Date.parse(NO_ZONE_RE.test(bound) ? `${bound.replace(' ', 'T')}Z` : bound);
 }
+
+/** How far before the end of a day an instant still closes it: `23:59` and `23:59:59` do. */
+const CLOSING_MS = 60 * 1000;
 
 /**
  * The days a window covers, both bounds inclusive, for {@link previousWindow} to
  * step back from. The one statement of the rule, for the dataset executor and the
  * Console alike: a second reading of the same bounds names other days outside UTC.
  *
- * A bare `YYYY-MM-DD` bound is a day of the workspace's zone, `timeZone`. A window
- * written with instants covers
+ * A bare `YYYY-MM-DD` bound names that day on either calendar. A bound written as
+ * an instant opens or closes a day of the workspace's zone, `timeZone`, or of UTC,
+ * and the window covers
  *
- *  - days of that zone, when it opens at the start of one;
- *  - otherwise UTC days, when it opens at the start of one, and says so (`utc`);
+ *  - days of that zone, when both its ends are the ends of one;
+ *  - otherwise UTC days, when both are ends of one there. March of UTC in London
+ *    opens a day in both, and closes one in UTC only;
+ *  - otherwise the days from the one its start opens, in that zone before UTC, to
+ *    the one its end falls in: a month up to now;
  *  - no whole days, when it opens partway through a day: `undefined`. The two
  *    callers part here. The Console draws no comparison; the executor, which has
  *    to answer, compares with the same length of time just before the window.
  *
- * Only the start decides. An end partway through a day counts that day, so a month
- * written to `23:59:59` is a whole month. `undefined` also when a bound is no date.
+ * Days of UTC say so (`utc`), unless the start is a bare day, which the workspace's
+ * zone reads. `undefined` also when a bound is no date.
  */
 export function windowDays(start: string, end: string, timeZone?: string): WindowDays | undefined {
   const from = windowBoundMs(start, 'start', timeZone);
   const to = windowBoundMs(end, 'end', timeZone);
   if (Number.isNaN(from) || Number.isNaN(to)) return undefined;
-  for (const zone of [timeZone, undefined]) {
-    const first = String(bucketDateKey(from, 'day', zone));
-    if (zonedDateStartToUtcMs(first, zone) !== from) continue;
-    const days = { start: first, end: String(bucketDateKey(to, 'day', zone)) };
-    return zone === timeZone ? days : { ...days, utc: true };
-  }
-  return undefined;
+  const bareStart = BARE_DAY_RE.test(start);
+  const dayAt = (ms: number, zone?: string): string => String(bucketDateKey(ms, 'day', zone));
+  const readings = [timeZone, undefined].flatMap((zone) => {
+    const first = bareStart ? start : dayAt(from, zone);
+    if (!bareStart && zonedDateStartToUtcMs(first, zone) !== from) return [];
+    const last = BARE_DAY_RE.test(end) ? end : dayAt(to, zone);
+    const closes = last === end || windowBoundMs(last, 'end', zone) - to < CLOSING_MS;
+    const utc = zone !== timeZone && !bareStart;
+    return [{ closes, days: { start: first, end: last, ...(utc ? { utc } : {}) } as WindowDays }];
+  });
+  return (readings.find(({ closes }) => closes) ?? readings[0])?.days;
 }

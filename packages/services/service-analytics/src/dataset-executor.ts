@@ -1075,6 +1075,8 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * @param currentRange - the selection's own window for the anchor dimension.
  * @param shiftedRange - what {@link shiftRange} made of it.
+ * @param origin - the day each window is counted from, when that is not the first
+ *   day of the range (`ComparedWindow.origin`).
  */
 export function alignedCompareBucketKey(
   key: unknown,
@@ -1082,6 +1084,7 @@ export function alignedCompareBucketKey(
   kind: CompareTo['kind'],
   currentRange: [string, string],
   shiftedRange: [string, string],
+  origin: [string, string] = [currentRange[0], shiftedRange[0]],
 ): string | null | typeof NO_CURRENT_COUNTERPART {
   if (typeof key !== 'string' || key.length === 0) return null;
   const span = bucketKeyToCalendarRange(key, granularity);
@@ -1094,8 +1097,8 @@ export function alignedCompareBucketKey(
     kind === 'previousYear'
       ? bucketOrdinalOfDay(shiftYear(span.start, 1), granularity)
       : bucketOrdinalOfDay(span.start, granularity) +
-        (bucketOrdinalOfDay(currentRange[0], granularity) -
-          bucketOrdinalOfDay(shiftedRange[0], granularity));
+        (bucketOrdinalOfDay(origin[0], granularity) -
+          bucketOrdinalOfDay(origin[1], granularity));
 
   const first = bucketOrdinalOfDay(currentRange[0], granularity);
   const last = bucketOrdinalOfDay(currentRange[1], granularity);
@@ -1291,6 +1294,11 @@ export interface ComparisonReadRequest {
    * ({@link comparedWindow}). Omit for a host that cannot name the type.
    */
   isDateColumn?: (dimension: string) => boolean;
+  /**
+   * [#46033] Whether the grid is cut into buckets of the compared dimension. Told by
+   * the grid, and handed to its totals, which are taken over the same window.
+   */
+  bucketed?: boolean;
   outcome?: {
     /** The time dimension whose window was shifted. */
     readonly dimension: string;
@@ -1360,7 +1368,8 @@ export class DatasetExecutor {
     // count already written would pair `rowCount: 0` with the groups of a grid
     // that was never served.
     const counted: GroupCountRequest | undefined = options?.groupCount ? {} : undefined;
-    const result = await this.executeSelection(compiled, selection, context, counted, options?.comparison, options?.balances);
+    const comparison: ComparisonReadRequest = options?.comparison ?? {};
+    const result = await this.executeSelection(compiled, selection, context, counted, comparison, options?.balances);
 
     // Server-side totals (#1753) — re-run the selection grouped by each
     // requested dimension subset, so a subtotal/grand total is the measure's
@@ -1398,7 +1407,7 @@ export class DatasetExecutor {
           limit: undefined,
           offset: undefined,
           hideZeroRowsBy: undefined,
-        }, context, undefined, undefined, undefined, notAdded);
+        }, context, undefined, { isDateColumn: comparison.isDateColumn, bucketed: comparison.bucketed }, undefined, notAdded);
         // A derived measure has no comparison column in the rows either.
         const isDerived = (m: string) => compiled.derived.some((d) => d.name === m);
         emptyNotAdded(sub.rows, notAdded, selection.measures.flatMap(
@@ -2061,9 +2070,16 @@ export class DatasetExecutor {
     // ordinary `200`. One zone, resolved once, carried to both steps.
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
     // [#46033] And a THIRD time, for a window the caller wrote with instants.
-    const { dateRange: shifted, current, compared } = comparedWindow(
+    const keys = rowKeyColumns(selection, dimensions);
+    const granularity = keys.includes(dimension)
+      ? this.granularityOf(compiled, selection, dimension)
+      : undefined;
+    const bucketed = comparison?.bucketed ?? granularity !== undefined;
+    if (comparison) comparison.bucketed = bucketed;
+    const { dateRange: shifted, current, compared, origin } = comparedWindow(
       inclusiveDayBounds(td.dateRange as string | readonly unknown[], timezone), cmp.kind, timezone,
-      (bounds) => shiftRange(bounds, cmp.kind), comparison?.isDateColumn?.(dimension),
+      (bounds) => shiftRange(bounds, cmp.kind),
+      { dateColumn: comparison?.isDateColumn?.(dimension), wholeDays: bucketed },
     );
     const shiftedTd = (selection.timeDimensions ?? []).map((t) =>
       t.dimension === dimension ? { ...t, dateRange: shifted } : t,
@@ -2107,11 +2123,7 @@ export class DatasetExecutor {
     //     timestamps, which are instants and not bucket keys — there is no
     //     "same bucket, one year on" for them, so they are left alone.
     // Both passes read the bucket size through the same `granularityOf`, so the
-    // size realigned here is by construction the size grouped by.
-    const keys = rowKeyColumns(selection, dimensions);
-    const granularity = keys.includes(dimension)
-      ? this.granularityOf(compiled, selection, dimension)
-      : undefined;
+    // size realigned here (`granularity`, above) is by construction the size grouped by.
 
     // Rename measure columns to `<measure>__compare` so they merge alongside primary.
     // A comparison bucket with no counterpart in the current window is dropped:
@@ -2124,7 +2136,7 @@ export class DatasetExecutor {
       const renamed: Record<string, unknown> = {};
       for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
-        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, current, compared);
+        const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, current, compared, origin);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
@@ -2142,7 +2154,7 @@ export class DatasetExecutor {
     return {
       rows: out,
       ...(granularity
-        ? { axis: { dimension, granularity, kind: cmp.kind, current, compared, ordinalOfDay: bucketOrdinalOfDay } }
+        ? { axis: { dimension, granularity, kind: cmp.kind, current, compared, origin, ordinalOfDay: bucketOrdinalOfDay } }
         : {}),
     };
   }

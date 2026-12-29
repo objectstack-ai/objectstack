@@ -4031,7 +4031,10 @@ export class AnalyticsService implements IAnalyticsService {
     // [#46033] What an instant bound of a compared window names on its column.
     const isDateColumn = (dimension: string): boolean => {
       const field = dataset.dimensions?.find((d) => d.name === dimension)?.field;
-      return field !== undefined && this.sourceFieldMeta?.(dataset.object, field)?.type === 'date';
+      if (field === undefined) return false;
+      // A column reached through a relationship has its type on the related object.
+      const object = columnObjectOf(resolved.compiled.cube, dataset.object, field, this.hopReference);
+      return this.sourceFieldMeta?.(object, field.slice(field.lastIndexOf('.') + 1))?.type === 'date';
     };
     // ── ADR-0037 P3 — draft data preview ────────────────────────────────────
     // When the request renders the as-if-published world AND the base object
