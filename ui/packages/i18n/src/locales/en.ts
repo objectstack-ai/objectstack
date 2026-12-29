@@ -7272,6 +7272,10 @@ const en = {
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
     // The run was restored and went on with the answers it already had (objectstack#45784).
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
+    // Beside the run's own toast: a step that creates a list of records was
+    // refused some of them (objectstack#46716), then why.
+    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",

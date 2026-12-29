@@ -6349,6 +6349,8 @@ const ko = {
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
     answerNotUsed: '플로우는 계속 진행되었지만 여기에 입력한 내용은 사용되지 않았습니다.',
+    recordsNotCreated: '생성되지 않은 레코드: {{total}}개 중 {{refused}}개',
+    firstRefusedRecord: '첫 번째 레코드의 이유: {{reason}}',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',
     invalidScreenInput: '이 단계의 일부 값이 허용되지 않았습니다. 확인한 후 다시 시도하세요.',
     fieldNotAccepted: '{{field}}: 이 값은 허용되지 않습니다',

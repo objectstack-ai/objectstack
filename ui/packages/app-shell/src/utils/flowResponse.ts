@@ -490,6 +490,22 @@ function flowFailureMessage(
 }
 
 /**
+ * The reason of a record a run could not create (`refusedWrites[].first`,
+ * objectstack#46716), by {@link flowFailureMessage}: the producer-marked
+ * `userMessage`, then the refusal as the record form renders it (a permission
+ * denial reads the form's own line in `locale`), so the same refusal reads the
+ * same whether the run went on or failed. `undefined` when the entry names no
+ * refusal, or one without a text.
+ */
+export function refusedWriteReason(first: unknown, locale: string | undefined): string | undefined {
+    const refusal = first as { userMessage?: unknown; message?: unknown } | null | undefined;
+    if (!refusal || typeof refusal !== 'object') return undefined;
+    const marked = typeof refusal.userMessage === 'string' && refusal.userMessage.trim() ? refusal.userMessage : null;
+    const reason = flowFailureMessage({ userMessage: marked, innerRefusal: refusal }, '', locale);
+    return reason || undefined;
+}
+
+/**
  * `error.details` out of an ADR-0112 error envelope, as the loose result shape
  * the failure-message rule reads. `{}` when there is none — this route's `error`
  * has always been able to arrive as a bare string, and a non-2xx may carry no

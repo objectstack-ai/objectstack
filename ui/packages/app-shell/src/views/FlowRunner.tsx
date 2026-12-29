@@ -480,7 +480,7 @@ import {
   type ScreenSpec,
 } from './ScreenView.js';
 import { flowSuccessCopy, flowWaitingCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
-import { announceFlowDroppedFields, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
+import { announceFlowDroppedFields, announceFlowRefusedWrites, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions, type FlowsTranslation } from '@object-ui/i18n';
 
 export type { ScreenSpec, ScreenFieldSpec } from './ScreenView.js';
@@ -958,6 +958,10 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // goes on to show, through the launch's own reader. Not awaited — the
     // label lookup never holds the next screen or the close.
     void announceFlowDroppedFields(json, { t: t as TranslateFn, fieldLabel, dataSource });
+    // And the records it could not create (objectstack#46716), by the same reader
+    // rule. Also beside a refused end's notice: the notice says what the flow
+    // decided, not that records are missing.
+    announceFlowRefusedWrites(json, { t: t as TranslateFn, language });
     // The run went on without what was typed here: an operator had restored it,
     // and it holds the answers it was given before (objectstack#45784).
     if (json?.data?.unusedAnswer) {

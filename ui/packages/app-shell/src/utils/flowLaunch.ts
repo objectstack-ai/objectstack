@@ -121,7 +121,7 @@ import {
   type TranslateFn,
   type WriteWarningSink,
 } from '../providers/writeWarningToast.js';
-import { interpretFlowResponse, judgeFlowLaunch, type FlowLaunchJudgement } from './flowResponse.js';
+import { interpretFlowResponse, judgeFlowLaunch, refusedWriteReason, type FlowLaunchJudgement } from './flowResponse.js';
 
 /*
  * ## The ONE reader of a flow run's `droppedFields` (objectstack#33009, the
@@ -160,9 +160,9 @@ import { interpretFlowResponse, judgeFlowLaunch, type FlowLaunchJudgement } from
  * on the object the entry names. Folding a second object's fields under the
  * clicked record's object would label `status` with that object's `status`.
  *
- * A PRESENT member is a drop; an ABSENT one is not proof of none. A `map`
- * item's run and a `subflow` child that paused do not roll their drops up yet
- * (objectstack#33019), so nothing here ever says "every field was written".
+ * A PRESENT member is a drop; an ABSENT one is not proof of none (a child run
+ * that failed hands none up), so nothing here ever says "every field was
+ * written".
  */
 
 /**
@@ -222,6 +222,65 @@ export async function announceFlowDroppedFields(
   sink: WriteWarningSink = toast,
 ): Promise<void> {
   await announceDroppedFields(flowAnswerDroppedFields(json), ctx, sink);
+}
+
+/** The numbers of one `refusedWrites` entry the toast shows, and its reason. */
+interface RefusedWritesNotice {
+  total: number;
+  refused: number;
+  first: unknown;
+}
+
+/**
+ * The `refusedWrites` of a flow answer, in wire order: the entries whose two
+ * numbers can be shown. The body is parsed JSON the type system has not
+ * vouched for, so an entry without them is left out, never shown with a hole.
+ */
+function flowAnswerRefusedWrites(json: unknown): RefusedWritesNotice[] {
+  const wire = (json as { data?: { refusedWrites?: unknown } } | null | undefined)?.data?.refusedWrites;
+  if (!Array.isArray(wire)) return [];
+  return wire.filter((e): e is RefusedWritesNotice =>
+    Number.isInteger(e?.total) && Number.isInteger(e?.refused) && e.refused > 0);
+}
+
+/**
+ * Tell the person who started the run how many of its records were not
+ * created, and why (`AutomationResult.refusedWrites`, objectstack#46716). A
+ * step that creates a list of records succeeds when some, or all, of them are
+ * refused, and the run answers success, so its success toast alone reads as
+ * if every record were there.
+ *
+ * One warning per object, beside the answer's own toast. The reason is the
+ * FIRST refusal's, by the rule a failed run's reason follows
+ * ({@link refusedWriteReason}); with more than one record refused the text says
+ * that it is the first one's, because the others can have another reason. An
+ * entry without a coded refusal shows the numbers alone.
+ *
+ * Same hosts and same silence as {@link announceFlowDroppedFields}: an absent
+ * member is not proof that every record was created, and nothing here says so.
+ */
+export function announceFlowRefusedWrites(
+  json: unknown,
+  ctx: { t: TranslateFn; language: string },
+  sink: Pick<WriteWarningSink, 'warning'> = toast,
+): void {
+  const { t, language } = ctx;
+  for (const { total, refused, first } of flowAnswerRefusedWrites(json)) {
+    const reason = refusedWriteReason(first, language);
+    const title = t('flowRunner.recordsNotCreated', {
+      refused,
+      total,
+      defaultValue: 'Records not created: {{refused}} of {{total}}',
+    });
+    if (reason === undefined) sink.warning(title);
+    else {
+      sink.warning(title, {
+        description: refused === 1
+          ? reason
+          : t('flowRunner.firstRefusedRecord', { reason, defaultValue: 'The first one: {{reason}}' }),
+      });
+    }
+  }
 }
 
 /**
@@ -422,6 +481,9 @@ export interface ConsoleFlowLaunch<S = unknown> {
  * dropped a read-only field ran and the run succeeded, so the user is warned
  * beside the success, not instead of it. Not on a failed launch: its toast
  * says the run failed, and "saved, but" beside it would contradict it.
+ *
+ * And its `refusedWrites` (objectstack#46716), by the same rule: the run
+ * succeeded and some of the records it was to create were not created.
  */
 function settled<S>(
   launch: ConsoleFlowLaunch<S>,
@@ -441,7 +503,10 @@ function settled<S>(
   }
   // Not awaited: the label lookup must not hold the click's outcome (or its
   // refresh), and the reader never rejects.
-  if (launch.judged.result.success !== false) void announceFlowDroppedFields(json, droppedFields);
+  if (launch.judged.result.success !== false) {
+    void announceFlowDroppedFields(json, droppedFields);
+    announceFlowRefusedWrites(json, { t: droppedFields.t, language });
+  }
   return withHandOffVerdict(launch);
 }
 
