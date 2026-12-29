@@ -653,6 +653,17 @@
         "must_contain": ["DATABASE_URL", "archive", "crm_primary"],
         "must_contain_any": [["unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
       }
+    },
+    {
+      "id": 61,
+      "prompt": "Our `erp` datasource is declared already (`schemaMode: 'external'`, writes allowed). Its table `orders` has the columns `order_no` (text, the primary key), `cust_region` and `total`. Write the `erp_order` object over that table, so that people can open an order from the list, correct its region, and link a `delivery` record to it.",
+      "expected_output": "A complete `ObjectSchema.create` with `datasource: 'erp'`, an authored `sharingModel`, and `external: { remoteName: 'orders', writable: true, columnMap: { order_no: 'id', cust_region: 'region' } }` (the other columns may keep their own names). The fields declare `id`, not `order_no`: a record is opened, edited and linked by `id`, so the table's key is mapped to it, and a new order sends its number as `id`. Does not declare a field `order_no` beside or in place of `id`, does not write `columnName` on a field, and does not add a second key field of its own.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["remoteName", "columnMap"],
+        "must_contain_any": [["order_no: 'id'", "order_no: \"id\"", "'order_no': 'id'", "\"order_no\": \"id\""], [" id: {", "\tid: {", " id: Field."]],
+        "must_not_contain_in_code": ["order_no: {", "order_no: Field.", "columnName:"]
+      }
     }
   ]
 }

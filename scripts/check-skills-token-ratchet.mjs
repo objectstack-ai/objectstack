@@ -1887,7 +1887,17 @@ export const CEILINGS = new Map([
   // table folded into three lines, and the `field.columnName` bullet cut to one line (the
   // rule stays). 3631 -> 4206 bytes (+575), the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4206 / 4)
-  ['skills/objectstack-data/rules/datasources.md', 1052],
+  // 1052 -> 1087 (#46810): the example of § Federated (external) objects maps the table's key
+  // (`cust_no: 'id'`) beside the ordinary column, and one sentence under it says that a record
+  // is opened, edited and linked by `id`, so a remote key of another name is mapped to it, the
+  // field is declared as `id`, and a create sends the key as `id`. The skill said none of it,
+  // so an object written from it listed rows that could not be opened. Raise path the standing
+  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST:
+  // the `// remote TABLE` comment (the sentence above the block says it) and "— double opt-in"
+  // in the Writes heading (its one line says both switches). 4206 -> 4347 bytes (+141), the
+  // measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4347 / 4)
+  ['skills/objectstack-data/rules/datasources.md', 1087],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary

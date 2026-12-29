@@ -28,13 +28,17 @@ ObjectSchema.create({
   datasource: 'warehouse',
   sharingModel: 'public_read',
   external: {
-    remoteName: 'customers', // remote TABLE
+    remoteName: 'customers',
     // remoteSchema: 'public', // pg/mysql schema
-    // columnMap: { cust_region: 'region' }, // remoteColumn → localField
+    columnMap: { cust_no: 'id', cust_region: 'region' }, // remoteColumn → localField
   },
   fields: { id: { type: 'text' }, region: { type: 'text' } },
 });
 ```
+
+A record is opened, edited and linked by `id`: map a remote key of another
+name to it, declare the field `id`, not `cust_no`, and send the key as `id` on
+create.
 
 - ❌ `field.columnName` does not exist on any object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
@@ -85,6 +89,6 @@ to the variable:
 A missing store, handle, instance or automation service leaves the datasource
 **unconnected with a clear error**; an unset connector credential answers `503`.
 
-## Writes — double opt-in
+## Writes
 
 To write, set `datasource.external.allowWrites: true` **and** the object's `external.writable: true`.
