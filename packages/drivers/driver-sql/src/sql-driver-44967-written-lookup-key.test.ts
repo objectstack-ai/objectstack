@@ -49,8 +49,8 @@ const WHOLE: Column['held'] = [['12', 12], ['-3', -3]];
 const NO_FRACTION: Column['held'] = [...WHOLE, ['7.0', 7]];
 
 /** Declare the doors' cases over one database. `text` is a text column's type there. */
-function declareWrites(label: string, config: () => Record<string, unknown>, columns: readonly Column[], opts: { text?: string; upserts?: boolean; refusesNull?: boolean } = {}): void {
-  const { text = 'varchar(50)', upserts = true, refusesNull = true } = opts;
+function declareWrites(label: string, config: () => Record<string, unknown>, columns: readonly Column[], opts: { text?: string; upserts?: boolean } = {}): void {
+  const { text = 'varchar(50)', upserts = true } = opts;
   describe(label, { timeout: 60_000 }, () => {
     let driver: SqlDriver;
     let statements: string[] = [];
@@ -139,10 +139,9 @@ function declareWrites(label: string, config: () => Record<string, unknown>, col
             ['create', () => driver.create(REQUIRED, row('n1', value), BYPASS)],
             ['bulkCreate', () => driver.bulkCreate(REQUIRED, [row('n2', '1'), row('n3', value)], BYPASS)],
           ] as const) {
-            // `null` is for the database to refuse. MySQL without strict mode stores 0 for it in a list of rows.
-            if (value === null && door === 'bulkCreate' && !refusesNull) continue;
+            // `null` is for the database to refuse, but on MySQL without strict mode ([#45981]).
             const outcome = expect(call(), `${door} ${JSON.stringify(value)}`).rejects;
-            await (value === null ? outcome.toThrow(/null/i) : outcome.toMatchObject(refusing('parent')));
+            await (value === null ? outcome.toThrow(/null|required/i) : outcome.toMatchObject(refusing('parent')));
           }
         }
         expect(await stored(REQUIRED, 'parent')).toEqual([]);
@@ -239,7 +238,7 @@ for (const cell of DIALECT_CELLS) {
           afterCreate: (conn: { query: (sql: string, done: (err: unknown) => void) => void }, done: (err: unknown, conn: unknown) => void) =>
             conn.query(sql, (err) => done(err, conn)),
         },
-      }), LIVE_COLUMNS.mysql!, { refusesNull: mode === 'strict' });
+      }), LIVE_COLUMNS.mysql!);
     }
   });
 }
