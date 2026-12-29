@@ -718,13 +718,14 @@ type Pair = readonly [Person, Obj];
  * Who asks about what. Each way is asked by each of the four, and each object is
  * met for each reason to reach it: the default, the scope, the rules, the whole
  * organization. A person with one reason for all three objects takes them in turn.
+ * With one company one pair is always a refused one: the colleague has no reason there.
  */
 const pairsOf = (n: number): Pair[] => apart
   ? [
     ['colleague', OPEN], ['colleague', n % 2 ? SCOPED : RULED], ['rep', RULED], ['rep', n % 2 ? OPEN : SCOPED],
     ['manager', OBJECTS[n % 3]!], ['finance', OBJECTS[(n + 1) % 3]!],
   ]
-  : [['colleague', OPEN], ([['manager', SCOPED], ['rep', RULED], ['finance', SCOPED]] as const)[n % 3]!];
+  : [['colleague', SCOPED], ([['rep', OPEN], ['manager', SCOPED], ['rep', RULED], ['finance', OPEN]] as const)[n % 4]!];
 const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object): Pair => [person, object]));
 
 /** What each way answers against what the rule gives. */
