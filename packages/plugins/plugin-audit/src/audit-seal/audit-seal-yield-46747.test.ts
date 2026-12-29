@@ -172,11 +172,11 @@ describe('the pace', () => {
     expect([loop.turns, loop.rests.length]).toEqual([6, 3]);
   });
 
-  it('rests no longer in all than MAX_RESTED_MS, and gives turns after that', async () => {
+  it('rests until MAX_RESTED_MS have passed over its rests, which end late, and gives turns after that', async () => {
     const loop = handLoop();
     const pace = new SealPace(async () => {}, loop);
-    loop.others = 20;
-    const most = MAX_RESTED_MS / REST_MS;
+    loop.others = REST_MS + 30; // each rest takes this long, not the REST_MS it asked for
+    const most = Math.ceil(MAX_RESTED_MS / loop.others);
     await stops(pace, 1 + most + 5);
     expect([loop.turns, loop.rests.length]).toEqual([6, most]);
   });

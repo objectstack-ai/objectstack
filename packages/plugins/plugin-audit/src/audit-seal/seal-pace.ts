@@ -16,9 +16,9 @@ import { AUDIT_SEAL_LOCK_WAIT_MS } from './seal-lock.js';
  * that somebody else has work here, it rests for {@link REST_MS} after each
  * slice, until a whole rest passes with the process idle.
  *
- * Alone in the process, a pass takes hardly longer than one that never stops:
- * a turn with nothing to do costs microseconds, and a pass that never works
- * for a slice, one with nothing to seal, takes none.
+ * Alone in the process, a pass took 20 s over an hour of 60,000 rows, and one
+ * that never stops 10.5 s. A pass that never works for a slice, one with
+ * nothing to seal, never stops.
  *
  * Work is counted as the time the event loop was active, so time spent waiting
  * for the database is not work, and the loop's other work during a wait is.
@@ -39,8 +39,10 @@ const OTHERS_IN_A_REST_MS = 5;
 /**
  * The longest one pass rests in all: half of what an `os migrate audit-*` run
  * waits for a pass to let go of the audit seal lock (ADR-0154 D3 as amended,
- * {@link AUDIT_SEAL_LOCK_WAIT_MS}). A pass that has rested so long, one over a
- * long backlog, still gives turns.
+ * {@link AUDIT_SEAL_LOCK_WAIT_MS}). It is the time that passed, not the rests
+ * asked for: a busy loop ends a rest late. The rest that crosses the limit is
+ * still finished. A pass that has rested so long, one over a long backlog,
+ * still gives turns.
  */
 export const MAX_RESTED_MS = AUDIT_SEAL_LOCK_WAIT_MS / 2;
 /** How often a resting pass renews its lease, which stands for a minute: a part's hashing may outlast it. */
@@ -103,11 +105,12 @@ export class SealPace {
   async pause(): Promise<void> {
     const before = this.loop.active();
     if (this.othersAtWork && !this.hurried && this.restedMs < MAX_RESTED_MS) {
+      const restedFrom = this.loop.now();
       const { over, end } = this.loop.rest(REST_MS);
       this.endRest = end;
       await over;
       this.endRest = undefined;
-      this.restedMs += REST_MS;
+      this.restedMs += this.loop.now() - restedFrom;
       this.othersAtWork = this.loop.active() - before >= OTHERS_IN_A_REST_MS;
     } else {
       await this.loop.turn();

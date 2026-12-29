@@ -48,7 +48,7 @@ describe('the lock: one name, one key, one wait (D3 amended)', () => {
     expect(AUDIT_SEAL_PG_LOCK_KEY).toBe('-5564991198496822599');
   });
 
-  it('waits ten minutes by default: a normal sealer pass — the windows newly due — seals in seconds (ruling item 6)', () => {
+  it('waits ten minutes by default (ruling item 6)', () => {
     expect(AUDIT_SEAL_LOCK_WAIT_MS).toBe(10 * 60_000);
   });
 });
