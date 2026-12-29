@@ -72,3 +72,8 @@ export * from './deep-equal';
 // of days. Read by the dataset executor and by the Console's object path, so
 // neither carries its own rule. Pure; links no zod.
 export * from './previous-window';
+// The environment names the platform keeps for itself (`isPlatformEnvName`) and
+// the one sentence that refuses them as a credential reference: read by the
+// automation service before it reads the environment, and by the lint rule that
+// reports such a name where it is written. Pure; imports nothing.
+export * from './platform-env-names';

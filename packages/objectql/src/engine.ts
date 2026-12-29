@@ -252,7 +252,7 @@ import type { OwnWriteUnit } from './hook-write-unit.js';
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
 import { BODY_OWNER_API } from './body-owner-api.js';
-import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
+import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type RunDispatch, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
 // [#6457] The master-detail header a `parent`-scoped predicate reads is made
 // total over the MASTER's declared fields before it leaves this engine — the
 // same helper every other server seam materialises with (#1871/#4649/#4953).
@@ -348,6 +348,7 @@ import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
 import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js'; // [#44086] What a form asks about the company of a record.
+import { owningCompaniesOfNewRows } from './owning-company-of-new-rows.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -2231,7 +2232,7 @@ export class ObjectQL implements IObjectQLEngine {
     return resolveNavObjectNames(app, namespace);
   }
 
-  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string) {
+  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string, packageBody?: unknown) {
     // [#25522 cut 17] The body moved to `engine-package-registration.ts`, its docblock with it (see `PackageRegistrationHost`).
     const readLogger = () => this.logger;
     const readRegistry = () => this._registry;
@@ -2241,12 +2242,12 @@ export class ObjectQL implements IObjectQLEngine {
       resolveNavObjectNames: (...a) => this.resolveNavObjectNames(...a),
       registerMetadataCollections: (...a) => this.registerMetadataCollections(...a),
     };
-    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion);
+    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion, packageBody);
   }
 
-  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
+  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string, packageBody?: unknown) {
     // [#29986 codemod] The body moved to `engine-registration.ts`, its docblock with it (see `RegistrationHost`).
-    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion);
+    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion, packageBody);
   }
 
   /**
@@ -2519,10 +2520,10 @@ export class ObjectQL implements IObjectQLEngine {
   ): Promise<void> {
     // [#25522 cut 4] The body moved to `engine-realtime-publish.ts`, its docblock with it (see `RealtimePublishHost`).
     const readRealtimeService = () => this.realtimeService;
-    const readLogger = () => this.logger;
+    const readLogger = () => this.logger, readRegistry = () => this._registry;
     const host: ThisParameterType<typeof publishBulkDataEvent> = {
       get realtimeService() { return readRealtimeService(); },
-      get logger() { return readLogger(); },
+      get logger() { return readLogger(); }, get _registry() { return readRegistry(); }, facade: this, resolveEnginePosture: () => this.resolveEnginePosture(),
     };
     return publishBulkDataEvent.call(host, action, object, input);
   }
@@ -3342,12 +3343,12 @@ export class ObjectQL implements IObjectQLEngine {
    * pipeline and why it is the same one every verb runs.
    *
    * A registered name resolves exactly as the verbs resolve it, and the field
-   * map is the one they read, so the verdict (and the object name inside its
-   * message) is the one execution would give. It calls no driver and sends
-   * nothing to a datasource; [#33876] it reads the object's driver's DECLARED
-   * capabilities for the one admission verdict that depends on them (a
-   * nested-relation condition on a driver without `readableIdsLeaf`), and
-   * skips that verdict when this engine routes the object to no driver.
+   * map is the one they read, or the one `options.objects` states and they will
+   * read, so the verdict (and the object name in its message) is execution's.
+   * It calls no driver and sends nothing to a datasource; [#33876] it reads
+   * the object's driver's DECLARED capabilities for the one admission verdict
+   * that depends on them (a nested-relation condition on a driver without
+   * `readableIdsLeaf`), and skips it where no driver of the object is known.
    *
    * It judges the FILTER, not the object's existence. For a name the registry
    * does not resolve, the verbs refuse the object itself (`OBJECT_NOT_FOUND`,
@@ -5278,11 +5279,7 @@ export class ObjectQL implements IObjectQLEngine {
    * refusal leaves out, and neither is `sys_unit`: the engine's cascade removes the organization's units
    * with it [ruling 7035627429, option B]. `synced`: which purges a synced object's rows need (ADR-0153 D4).
    */
-  organizationOwnedRowCounts(
-    organizationId: string,
-    options?: { exclude?: Iterable<string>; context?: ExecutionContext },
-  ): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
-    // [#29986 codemod] The body moved to `engine-cascade-planning.ts` (see `CascadePlanningHost`).
+  organizationOwnedRowCounts(organizationId: string, options?: { exclude?: Iterable<string>; context?: ExecutionContext }): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
 
@@ -5297,6 +5294,9 @@ export class ObjectQL implements IObjectQLEngine {
   }
   /** [#46272, ADR-0117] Which companies this caller may name for a record of `object`, and take one out of (`owning-company-default.ts`). */
   nameableOwningCompanies(object: string, options: Parameters<typeof nameableOwningCompanies>[2]): ReturnType<typeof nameableOwningCompanies> { return nameableOwningCompanies(this, this.resolveObjectName(object), options); }
+
+  /** [#44091, ADR-0117] The company an insert of each row would be given, `null` for none. ⛔ Never an answer to a caller (`owning-company-of-new-rows.ts`). */
+  owningCompaniesOfNewRows(object: string, records: readonly Record<string, unknown>[], context?: ExecutionContext): Promise<Array<string | null>> { return owningCompaniesOfNewRows(this, this.resolveObjectName(object), records, context); }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).
@@ -5438,7 +5438,7 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#37705] Run work the caller does not await outside every open unit; contract: `runOutsideOpenUnits`, `unit-detach.ts`. */ runOutsideOpenUnits<T>(body: () => T): T { return runOutsideOpenUnits(this.txStore, undefined, body); }
-  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); } /** [#42804] Run work the open unit's owner awaits once that unit has committed, in place when no unit is open; contract: `runAwaitedAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAwaitedAfterOpenUnitsCommit(body: () => Promise<void>): Promise<void> { return runAwaitedAfterOpenUnitsCommit(this.txStore, body); } /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
+  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); } /** [#42804] Run work the open unit's owner awaits once that unit has committed, in place when no unit is open; contract: `runAwaitedAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAwaitedAfterOpenUnitsCommit(body: () => Promise<void>, dispatch?: RunDispatch): Promise<void> { return runAwaitedAfterOpenUnitsCommit(this.txStore, body, dispatch); } /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
   private runOpenedUnit<T>(trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return (TransactionsSectionFacet.runOpenedUnit<T>).call(transactionsSectionHost.of(this), trx, owner, body, commitQueue);

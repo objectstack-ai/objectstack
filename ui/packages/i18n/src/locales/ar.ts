@@ -427,6 +427,14 @@ const ar = {
       viewOnlyCannotShow: "لا يمكن عرض هذا الملف هنا، وليست لديك صلاحية تنزيله. اطلبه من شخص يمكنه تعديل هذا السجل.",
       viewOnlyBusy: "خدمة المعاينة مشغولة. أعد المحاولة بعد قليل.",
       viewOnlyLimitReached: "انتهت مرات المعاينة عبر الإنترنت لهذا الشهر.",
+      downloadOriginal: 'تنزيل الأصل',
+      downloadWatermarked: 'تنزيل نسخة ذات علامة مائية',
+      watermarking: 'جارٍ إضافة العلامة المائية…',
+      watermarkedFailed: 'تعذّر تنزيل النسخة ذات العلامة المائية. حاول مرة أخرى بعد قليل.',
+      watermarkedPages: 'تحتوي النسخة ذات العلامة المائية على أول {{limit}} صفحة فقط من هذا الملف.',
+      watermarkedSheets: 'تحتوي النسخة ذات العلامة المائية على أول {{limit}} صف فقط من كل ورقة.',
+      dismiss: 'إغلاق',
+      viewOnlyTryWatermarked: 'لا يمكن عرض هذا الملف هنا. يمكنك تنزيل نسخة منه ذات علامة مائية.',
       viewOnlySheets: "يتم عرض أول {{limit}} صف من كل ورقة.",
       retry: "إعادة المحاولة",
       print: "طباعة",
@@ -619,6 +627,8 @@ const ar = {
       selectField: "اختر حقل مستخدم",
       noUserFields: "لا توجد حقول مستخدم في هذا الكائن",
       fieldNotUserTyped: "{{name}} — ليس حقل مستخدم",
+      recordField: 'أي حقل في السجل',
+      recordFieldHelp: 'تُعرض فقط حقول هذا الكائن التي تحمل وحدة أعمال.',
     },
     filterCondition: {
       selectObjectFirst: "اختر كائناً أولاً.",
@@ -3010,6 +3020,13 @@ const ar = {
       envLockBadgeTitle: "ثبّت مسؤول المنصة هذه القيمة — لا يمكن تغييرها هنا.",
       inUseLockBadge: "مقفل لأنه قيد الاستخدام",
       inUseLockNote: "يوضح الإشعار في أعلى هذه الصفحة ما الذي يستخدم هذه القيمة ومتى يمكن تغييرها مجددًا.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} اقتراح بحسب لغتك ولم يُحفظ بعد. بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyUnsetNote: 'بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyChangeableNote: 'يمكن تغيير العملة الافتراضية إلى أن يُدخَل سعر صرف أو سجل فيه مبالغ محوَّلة. وبعد ذلك لا يمكن تغييرها.',
+      currencySuggestedConfirm: 'تأكيد {{currency}}',
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
       clearSavedConfirm: "ستُمسح القيمة المحفوظة هنا، فلا تعود عند إزالة متغير البيئة. تظل قيمة متغير البيئة سارية.",
@@ -3051,7 +3068,7 @@ const ar = {
     },
     firstRunChecklist: {
       title: "جهّز نظامك",
-      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد.",
+      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد، ما عدا العملة الافتراضية.",
       progress: "اكتمل {{done}} من {{total}}",
       dismiss: "إخفاء القائمة",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3074,7 +3091,7 @@ const ar = {
         nameRequired: "أدخل اسمًا لمؤسستك.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: 'لا تزال المؤسسة تحمل الاسم الافتراضي للمنصة "{{name}}". أدخل الاسم الخاص بمؤسستك.',
-        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من متصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
+        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من لغتك ومتصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
         save: "حفظ",
         saved: "تم حفظ البيانات الأساسية للمؤسسة",
       },
@@ -3328,7 +3345,7 @@ const ar = {
     },
     moveCompany: {
       title: 'نقل إلى شركة أخرى',
-      access: 'يغيّر هذا الشركة التي تنتمي إليها السجلات. من لديه نطاق السجلات «شركته» يصل إليها بعد ذلك بحسب الشركة الجديدة. ولا يتغيّر شيء لغيره.',
+      access: 'يغيّر هذا الشركة التي تنتمي إليها السجلات. وحيثما كان الوصول مضبوطًا على «شركته» فالمعتبر بعد ذلك هو الشركة الجديدة. وكذلك قواعد المشاركة وقواعد مستوى الصف التي تعتمد على الشركة. وما عدا ذلك لا يتغيّر الوصول.',
       selected: 'عدد السجلات المحددة: {{count}}.',
       selected_zero: 'عدد السجلات المحددة: {{count}}.',
       selected_one: 'عدد السجلات المحددة: {{count}}.',
@@ -4711,6 +4728,8 @@ const ar = {
       allApps: 'كل التطبيقات',
       empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'تخصيص الصفحة الرئيسية',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'ماذا تريد أن تفعل أولاً؟',
@@ -5692,23 +5711,6 @@ const ar = {
     rejectTitle: "هل تريد رفض هذا الإجراء؟",
     rejectBody: "يُعاد السبب إلى الذكاء الاصطناعي ليعدّل ردّه التالي.",
     rejectPlaceholder: "سبب اختياري (مثال: «معرّف السجل غير صحيح — يرجى التأكيد مع المستخدم أولاً.»)",
-  },
-  aiModelStatus: {
-    summary: "يستخدم الإنشاء / السؤال {{conversational}} ({{conversationalSource}})؛ ويستخدم الإخراج المهيكل {{structured}} ({{structuredSource}}).",
-    summaryRouting: "سياسة التوجيه: الخطط المجانية ← {{free}}، الخطط المدفوعة ← {{paid}}.",
-    modelUnknown: "غير معروف",
-    sourceUnknown: "لم يبلّغ عنه المحوّل",
-    rowConversational: "نموذج Build / Ask",
-    rowStructured: "مُهيكل (blueprint / seed)",
-    rowReasoning: "مستوى الاستدلال",
-    readFailed: "تعذّرت قراءة نموذج الذكاء الاصطناعي الفعّال. قد لا يُشغّل هذا النظام خدمة ذكاء اصطناعي، أو قد لا تملك صلاحية ai:read.",
-    readFailedWithStatus: "تعذّرت قراءة نموذج الذكاء الاصطناعي الفعّال (HTTP {{status}}). قد لا يُشغّل هذا النظام خدمة ذكاء اصطناعي، أو قد لا تملك صلاحية ai:read.",
-    overridesInEffect: "التجاوزات السارية: ",
-    noOverrides: "لا شيء — يجري تشغيل القيم الافتراضية للكود المنشور.",
-    adapter: "المحوّل: ",
-    sourceCodeDefault: "القيمة الافتراضية في الكود (بدون تجاوز env)",
-    sourceInherits: "مثل build/ask",
-    sourcePinned: "مثبّت بواسطة {{source}}",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen

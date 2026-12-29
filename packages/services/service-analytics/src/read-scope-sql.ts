@@ -2652,6 +2652,13 @@ function assertNoFieldReferenceComparand(field: string, spec: unknown): void {
  *    negation answers every row the set does not hold. (The one dialect that
  *    stores `''` as NULL, Oracle, is not one this compiler names:
  *    `NativeSQLStrategy` declines a leaf on a dialect it cannot name.)
+ *    On PostgreSQL its second half is `NULLIF("column", '') = "column"`, true
+ *    for the same rows, as in `driver-sql` (`fixedReadLeafSubquery`, #45995,
+ *    whose docblock says why). `<> ''` lets the planner count the ids, and past
+ *    what it expects to fit in `work_mem` (about 170,000 shares of one person at
+ *    the default) it walks the whole list for every record instead of using a
+ *    hash table: the total does not come back (#46333). ⛔ Do not simplify it back:
+ *    `fixed-read-leaf-many-shares-46333.test.ts` reads the plan.
  *  - **no tenant scope** (`tenantScope: 'none'`, ADR-0155 ① ruled A). The
  *    outer statement's wall is untouched.
  *
@@ -2669,7 +2676,8 @@ function fixedReadLeafSubquerySql(leaf: FixedReadLeaf, params: unknown[], opts: 
     const member = quoteIdent(name, 'column');
     predicates.push(longListSql(member, values, false, params, opts) ?? `${member} IN (${values.map((value) => bind(params, value)).join(', ')})`);
   }
-  predicates.push(`${column} IS NOT NULL`, `${column} <> ''`);
+  const notBlank = normalizeSqlDialect(opts.dialect) === 'postgres' ? `NULLIF(${column}, '') = ${column}` : `${column} <> ''`;
+  predicates.push(`${column} IS NOT NULL`, notBlank);
   return `SELECT ${column} FROM ${quoteIdent(read.table, 'table')} WHERE ${predicates.join(' AND ')}`;
 }
 

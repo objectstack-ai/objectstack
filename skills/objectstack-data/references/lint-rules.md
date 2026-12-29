@@ -20,7 +20,7 @@ Data-model rules (in addition to naming/label/i18n):
 | `field/select-missing-options` | warning | a `select`/`multiselect`/`radio` with no `options` (or options source) |
 | `object/missing-name-field` | suggestion | an object with no `nameField` (ADR-0079's canonical title pointer) and no name-like field (`name`/`title`/`subject`/`label`/`full_name`/`display_name`/`code`) |
 | `security-owd-unset` | error | an object published with no authored `sharingModel` (422 lint envelope; absence is not a decision) |
-| `security-owd-alias` | error | a legacy OWD spelling instead of the canonical four (ADR-0090 D4) |
+| `security-owd-alias` | error | a legacy OWD spelling instead of a canonical value (ADR-0090 D4) |
 | `security-master-detail-ungranted` | warning | a `master_detail` child whose master carries no matching grant |
 | `action-caller-write-ungranted` | warning | an action writing as its caller (`operation: 'update'`, or a `type: 'flow'` action whose flow runs `runAs: 'user'`, the default) on an object where no permission set that can invoke it grants the verb; grant it, or write elevated (a script action, `runAs: 'system'` flow); not judged: `os explain action-caller-write-ungranted` |
 | `flow-decider-write-ungranted` | warning | a flow with an approval, running `runAs: 'user'` (the default), where a step writes an object or field the person it runs as may not write: until the first approval, whoever made the record change that starts it; after one, the approver who decided; set `runAs: 'system'` on the flow, or grant the right in a permission set they hold (only the grant, for an `autolaunched` flow a person starts by a button); not judged: `os explain flow-decider-write-ungranted` |

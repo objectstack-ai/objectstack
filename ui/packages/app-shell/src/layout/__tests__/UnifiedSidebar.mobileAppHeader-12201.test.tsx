@@ -20,7 +20,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -98,6 +98,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's reach loads these on first use; pay that at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider, useSidebar } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
@@ -114,9 +117,11 @@ function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-function renderSidebar(app: { name: string }, width: number) {
+const WORKBENCH = { name: 'workbench', label: 'Workbench', active: true, _packageId: 'com.objectstack.workbench', navigation: [] };
+
+function renderSidebar(app: { name: string }, width: number, more: unknown[] = []) {
   setViewportWidth(width);
-  metadataState = { apps: [HOTCRM, PLAIN], objects: [] };
+  metadataState = { apps: [HOTCRM, PLAIN, ...more], objects: [] };
   navContext = { context: 'app', currentAppName: app.name };
   return render(
     <MemoryRouter initialEntries={[`/apps/${app.name}`]}>
@@ -160,6 +165,16 @@ describe('the phone drawer header shows the app\'s glyph and name (objectui#1220
     // No separate "Home" text row any more; the rest of the drawer is unchanged.
     expect(screen.queryByText('Home')).not.toBeInTheDocument();
     expect(screen.getByText('Leads')).toBeInTheDocument();
+  });
+
+  it('where the platform home is served, 「All apps」 goes there, not to the landing, which may be this app (objectstack#46639)', async () => {
+    renderSidebar(HOTCRM, 375, [WORKBENCH]);
+    await waitFor(() =>
+      expect(screen.getByTestId('mobile-sidebar-home')).toHaveAttribute(
+        'href',
+        '/apps/com.objectstack.workbench/component/workbench/home',
+      ),
+    );
   });
 
   it('CONTROL — on desktop there is no drawer header and the sidebar draws no image', () => {

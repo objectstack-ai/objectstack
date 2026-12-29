@@ -554,7 +554,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
           user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
-          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
@@ -572,7 +571,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "내부 사용자에 대한 조직 전체 기본 레코드 가시성입니다. 이를 생략한 사용자 지정 객체는 런타임에 private로 해석됩니다(ADR-0090 D1).",
         options: {
           private: "비공개 — 소유자만",
+          company_read: "소속 회사 읽기 — 소속 회사 읽기, 소유자만 쓰기",
+          company_read_write: "소속 회사 읽기/쓰기 — 소속 회사 읽기 및 쓰기",
           public_read: "공개 읽기 — 모두 읽기, 소유자만 쓰기",
+          public_read_company_write: "공개 읽기, 소속 회사 쓰기 — 모두 읽기, 소속 회사 쓰기",
           public_read_write: "공개 읽기/쓰기 — 모두 읽고 쓰기",
           controlled_by_parent: "상위 항목이 제어 — 마스터 레코드에서 파생"
         }
@@ -3497,6 +3499,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "내림차순"
         }
       },
+      hideSubtotals: {
+        label: "소계 숨기기",
+        helpText: "그룹이 두 개 이상인 요약 보고서에서 그룹마다 한 행과 합계만 표시하고, 바깥쪽 그룹의 제목과 소계는 표시하지 않습니다. 뒤의 그룹이 첫 번째 그룹을 설명하기만 할 때 유용합니다."
+      },
       hideZeroRows: {
         label: "모두 0인 행 숨기기",
         helpText: "모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
@@ -3547,6 +3553,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "순서"
+      },
+      "blocks.hideSubtotals": {
+        label: "소계 숨기기",
+        helpText: "그룹이 두 개 이상인 요약 블록에서 그룹마다 한 행과 합계만 표시하고, 바깥쪽 그룹의 제목과 소계는 표시하지 않습니다."
       },
       "blocks.hideZeroRows": {
         label: "모두 0인 행 숨기기",
@@ -5317,7 +5327,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "비밀 이름",
-        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나 같은 이름의 환경 변수로 제공합니다."
+        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나, 운영자가 목록에 올린 같은 이름의 서버 환경 변수로 제공합니다."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 공개 키 이름",

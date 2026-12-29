@@ -352,6 +352,10 @@ export * from './record-change-chain.js';
 // share no other package.
 export * from './lock-wait-limit.js';
 
+// The runs of one bulk write take turns: one works while the others wait for an outside
+// service. Here because the engine that has the runs and the flow steps that wait share no other package.
+export { forkTurn, keepTurn, runInTurns, waitOutside, withTimeLimit, type TurnRun } from './run-turns.js';
+
 // The calls of one batch of a caller. Here because the doors that run the batch
 // and the plugin that counts for all its calls share no other package.
 export * from './batch-calls.js';

@@ -34,6 +34,23 @@ describe('driver config registry', () => {
     }
   });
 
+  it.each([
+    ['postgres', { database: 'app' }],
+    ['mysql', { database: 'app' }],
+    ['mongodb', { database: 'app' }],
+    ['mssql', { host: 'db.internal', database: 'app' }],
+    ['oracle', { host: 'db.internal', serviceName: 'APP' }],
+  ] as const)('%s: `port` is a whole number from 1 to 65535', (id, target) => {
+    const issues = (port: number) => {
+      const verdict = validateDriverConfig(id, { ...target, port });
+      return verdict.known ? verdict.issues.map((issue) => issue.path.join('.')) : ['unknown driver'];
+    };
+    for (const port of [1, 65535]) expect(issues(port), String(port)).toEqual([]);
+    for (const port of [0, -1, 65536, 1.5]) expect(issues(port), String(port)).toEqual(['port']);
+    const { port } = (getDriverConfigJsonSchemaById(id) as { properties: Record<string, object> }).properties;
+    expect(port).toMatchObject({ minimum: 1, maximum: 65535 });
+  });
+
   it('memoizes each projection so the form and the gate share one object', () => {
     expect(getDriverConfigJsonSchemaById('postgres')).toBe(getDriverConfigJsonSchemaById('postgres'));
   });

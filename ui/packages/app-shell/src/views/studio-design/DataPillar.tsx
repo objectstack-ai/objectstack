@@ -143,6 +143,7 @@ import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { aiDraftDiscardConfirmUnsaved, aiDraftDiscardTitle } from './StudioAiDraftNotice.js';
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
+import { FieldTargetPackageContext } from '../metadata-admin/inspectors/objectPickerClosure.js';
 import type { DestructiveChangeIssue } from '@objectstack/spec/api';
 import {
   readFields,
@@ -1268,7 +1269,7 @@ export function DataPillar({
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? objectSaveRefusal(live.error, body, locale)
-          : publishRefusal(failure, 'object', body, locale);
+          : publishRefusal(failure, 'object', body, locale, to);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
@@ -1420,11 +1421,14 @@ export function DataPillar({
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? plainRefusal(live.error)
-          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale);
+          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale, pair);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
       extLiveRef.current = body;
+      // objectstack#46634 — nothing else on this page reads the object the way
+      // the console does, and the labels it shows come from that read.
+      void adapter?.getObjectSchema(name).catch(() => undefined);
       setExtHasDraft(false);
       setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
@@ -1437,7 +1441,7 @@ export function DataPillar({
     } finally {
       setSaving(false);
     }
-  }, [extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale]);
+  }, [extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale, adapter]);
   // An edit of the folded object's fields, written into the extension: an
   // extension field whole, a base field's whitelisted change as its patch.
   const onExtFieldsPatch = React.useCallback(
@@ -1691,6 +1695,7 @@ export function DataPillar({
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
     client,
     locale,
+    savedFields: objDraft.fields,
   });
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.
@@ -2761,6 +2766,8 @@ export function DataPillar({
                   <BaseFieldDisplayPatchContext.Provider value={selectedBaseField}>
                     <FieldDisplayTranslationContext.Provider value={fieldTranslations.sink}>
                     <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel, headerActionsTarget: fieldHeaderSlot }}>
+                    {/* objectstack#46731 — an added field's target is judged by the pair's dependencies. */}
+                    <FieldTargetPackageContext.Provider value={extendsBase ? (customization.pairId ?? pairIdOf(customization.base)) : null}>
                     {React.createElement(inspector, {
                       type: 'object',
                       name: current.name,
@@ -2774,6 +2781,7 @@ export function DataPillar({
                       readOnly: fieldRailReadOnly,
                       locale,
                     })}
+                    </FieldTargetPackageContext.Provider>
                     </InspectorShellHostProvider>
                     </FieldDisplayTranslationContext.Provider>
                   </BaseFieldDisplayPatchContext.Provider>

@@ -135,15 +135,25 @@ or ask its user, before running the action on it.
 Each param of a full row carries the JSON `type` of the value `run_action` takes:
 `string`, `number`, `boolean`, `array` or `object`. A `repeater`, a `vector`, a
 `multiselect` and a `multiple` lookup, user, select or file param are arrays;
-an `address`, a `location` and a `composite` are objects. A `json` param takes a
-list or an object and is listed as `object`. Where the word is not enough, the
-`description` ends with what to send, such as `List of record ids`. Send the
-list or the object itself, never its JSON text: on a param the action declares,
-a `json` one included, `run_action` refuses the text **400** `VALIDATION_ERROR`
-and says to send the value itself. Any other string is a legal value of a `json`
-param. Over REST a `json` param still accepts the text and hands it to the action
-as text. The inputs of a flow, listed for an action that declares no params, are
-handed to the flow as they are sent.
+an `address`, a `location` and a `composite` are objects. A `json` param takes
+any JSON value, usually a list or an object, and is listed as `object`. Where the
+word is not enough, the `description` ends with what to send, such as
+`List of record ids`.
+
+Send the list or the object itself, never its JSON text. A param that the action
+declares with one of the array or object types above refuses the text, and on a
+declared `json` param `run_action` refuses the text of a list or an object: both
+answer **400** `VALIDATION_ERROR` and say to send the value itself. Any other
+string is a legal value of a `json` param, and over REST a `json` param still
+accepts the text and hands it to the action as text. An input of a flow action
+that declares no `params` is not checked, and the flow gets the text.
+
+A param bound through `objectOverride` keeps the label and the help text of the
+other object's field. When the action's own object has a field of the same name,
+the run checks the value against that own field, so the row's `type`, `enum` and
+`required` come from it, provided the caller may read it. When there is no such
+own field, the whole row describes the other object's field, and the run does not
+refuse text there for being text.
 
 `ai.paramHints` is what a full row says of a param: its `description` takes the
 place of the param's label and help text, and its `enum` the place of its

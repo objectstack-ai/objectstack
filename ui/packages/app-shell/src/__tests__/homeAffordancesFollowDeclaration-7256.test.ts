@@ -105,8 +105,12 @@ describe('objectui#7256 — chrome Home affordances follow the declared landing'
     // Its own case: it is the ONLY way out of an app on a phone (no
     // path-separator, no back arrow, and the logo is hidden there), so a stale
     // literal here strands exactly the viewer with the fewest alternatives.
+    // It opens the platform home where one is served, as the bottom bar's Home
+    // does: the landing may be the app in view, and then the row led nowhere
+    // (objectstack#46639). Without one it follows the declared landing.
     const src = stripComments(read('packages/app-shell/src/layout/UnifiedSidebar.tsx'));
-    expect(src).toMatch(/to=\{homePath\}[^\n]*data-testid="mobile-sidebar-home"/);
+    expect(src).toMatch(/const platformHomePath = usePlatformHomePath\(\)/);
+    expect(src).toMatch(/to=\{platformHomePath \?\? homePath\}[^\n]*data-testid="mobile-sidebar-home"/);
   });
 
   it("apps/console's `/` resolver keeps its parity guard", () => {

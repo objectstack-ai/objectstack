@@ -99,7 +99,7 @@ export const MssqlConfigSchema = lazySchema(() => strictObject(
     .describe('Host address').meta({ title: 'Host' }),
 
   /** TCP port. Ignored by the client when `instanceName` is set (the SQL Browser service resolves it). */
-  port: z.number().int().default(1433).describe('Port number').meta({ title: 'Port' }),
+  port: z.number().int().min(1).max(65535).default(1433).describe('Port number').meta({ title: 'Port' }),
 
   /**
    * Named instance (`SQLEXPRESS`, `PROD01`), resolved through the SQL Server

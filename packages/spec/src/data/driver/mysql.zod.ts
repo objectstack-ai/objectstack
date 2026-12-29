@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { lazySchema } from '../../shared/lazy-schema';
 import { strictObject } from '../../shared/strict-object';
 import {
+  CREDENTIAL_URL_QUERY_PARAMS,
   credentialFreeUrl,
   driverConfigJsonSchema,
   DriverSslToggleSchema,
@@ -80,13 +81,16 @@ export const MysqlConfigSchema = lazySchema(() => strictObject(
    * exactly like an inline `password` (#7990) — bind the secret
    * (`external.credentialsRef` / the connection form's secret field) and it is
    * injected at connect time. A bare username (`user@host`) stays writable.
+   * The same closure covers the query string: `?password=`, `?password1=` and
+   * `?passwordSha1=` are refused (see `CREDENTIAL_URL_QUERY_PARAMS` in
+   * common.zod.ts); other parameters (`?charset=` and friends) stay writable.
    * Placeholder-free since #8336: a `${…}` span anywhere in the value is
    * refused — placeholders in authored metadata are resolved by nothing.
    * Runtime-environment DSNs (`OS_DATABASE_URL`) never pass through this
    * schema and are unaffected.
    * Format: `mysql://[user@][host][:port]/[dbname][?params]`
    */
-  url: placeholderFree(credentialFreeUrl(z.string(), 'url'), 'url').optional()
+  url: placeholderFree(credentialFreeUrl(z.string(), 'url', CREDENTIAL_URL_QUERY_PARAMS.mysql), 'url').optional()
     .describe('Connection URI (supersedes the discrete fields; must not embed a password — bind the secret instead)')
     .meta({ title: 'Connection URL' }),
 
@@ -95,7 +99,7 @@ export const MysqlConfigSchema = lazySchema(() => strictObject(
     .describe('Host address').meta({ title: 'Host' }),
 
   /** Port number. */
-  port: z.number().int().default(3306).describe('Port number').meta({ title: 'Port' }),
+  port: z.number().int().min(1).max(65535).default(3306).describe('Port number').meta({ title: 'Port' }),
 
   /** Database (schema) name. Required unless `url` carries it. Placeholder-free since #8336. */
   database: placeholderFree(z.string(), 'database').optional()
@@ -119,6 +123,18 @@ export const MysqlConfigSchema = lazySchema(() => strictObject(
    * datasource-level `ssl` block.
    */
   ssl: DriverSslToggleSchema.optional().meta({ title: 'Use SSL/TLS' }),
+
+  /**
+   * Lets `mysql2` ask the server for its public key when the connection has no
+   * TLS, which a `caching_sha2_password` user (the default since MySQL 8) needs
+   * there. Off unless declared: nothing proves that the key is the server's.
+   */
+  allowPublicKeyRetrieval: z.boolean().optional()
+    .describe(
+      'Let a `caching_sha2_password` user (the MySQL 8 default) sign in without TLS. '
+      + 'Anyone on the network path can then read the password: prefer `ssl`.',
+    )
+    .meta({ title: 'Allow public key retrieval' }),
 
   /** Dev-only, loosen-only schema self-heal (#2186). */
   autoMigrate: SqlAutoMigrateSchema.optional().meta({ title: 'Auto-migrate schema' }),

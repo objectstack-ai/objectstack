@@ -711,7 +711,13 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     const existingListViews = obj.listViews || obj.list_views || {};
     const merged: any = {
       ...obj,
-      listViews: { ...extra.listViews, ...existingListViews },
+      // The first list is the one that opens when none is the default
+      // (`ObjectView`). With no default among the merged views, that is the
+      // object's own first list, never one another package adds to it
+      // (objectstack#45030); on one name the object's own body wins either way.
+      listViews: extra.primary || obj.list
+        ? { ...extra.listViews, ...existingListViews }
+        : { ...existingListViews, ...extra.listViews, ...existingListViews },
     };
     if (extra.primary && !obj.list) {
       merged.list = extra.primary;
@@ -2225,7 +2231,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // live schema, so drop it too — otherwise create/edit forms (which read
       // the adapter's getObjectSchema, NOT this context) keep showing the
       // pre-publish field set until the adapter cache's 5-minute TTL lapses.
-      try { adapterRef.current?.clearCache?.(); } catch { /* adapter mid-swap */ }
+      // The same world, so the served labels on screen stay until read again
+      // (objectstack#46634): not every page reads its objects on this pulse.
+      try { adapterRef.current?.clearCache?.({ keepServed: true }); } catch { /* adapter mid-swap */ }
       pulsedBundleRef.current ??= answeredBundleRef.current;
       void refresh();
     });

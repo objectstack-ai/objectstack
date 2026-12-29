@@ -33,9 +33,16 @@ import {
 } from './api';
 import { AI_PROVIDER_NAMESPACE, aiProviderManagedByPlatform, isPlatformManagedRefusal } from './platformManaged';
 import { SettingsPageNotFound, isUnknownSettingsPageRefusal } from './SettingsPageNotFound';
-import { isCurrencyLockedInUse } from './currencyInUseLock';
+import { currencyChoiceNote, isCurrencyLockedInUse } from './currencyInUseLock';
 import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
-import { CURRENCY_KEY, LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
+import {
+  CURRENCY_KEY,
+  LOCALIZATION_NAMESPACE,
+  TIMEZONE_KEY,
+  isKeySet,
+  readBrowserAnswers,
+  unsetCurrencySuggestion,
+} from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
 import { useFirstRunChecklistEntry } from './firstRunChecklistState';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
@@ -639,6 +646,15 @@ export function SettingsView() {
   const description = labels.description(manifest.description);
   const aiProviderManaged = aiProviderManagedByPlatform(namespace, manifest.specifiers, authFeatures);
   const currencyLocked = isCurrencyLockedInUse(namespace, payload);
+  // objectstack#46460 — the server stores no guessed currency, so an empty
+  // default currency shows a suggestion instead. It is drawn in the field and
+  // is NOT part of `draft`: saving another setting on this page never stores
+  // it, and it arms no leave question. Only its Confirm button, or a value
+  // chosen by hand (then an ordinary edit), writes a currency.
+  const currencySuggestion =
+    namespace === LOCALIZATION_NAMESPACE && !(CURRENCY_KEY in draft)
+      ? unsetCurrencySuggestion(manifest, values, readBrowserAnswers())
+      : undefined;
   // Informational only (ADR-0157 D7): a calendar may keep its own zone.
   const calendarZone =
     namespace === LOCALIZATION_NAMESPACE
@@ -693,6 +709,30 @@ export function SettingsView() {
       }
     } catch {
       // Keep the page as it is; the next load or save reads again.
+    }
+  };
+
+  /** Confirm: stores the suggested currency alone, and leaves the page's edits as they are. */
+  const onConfirmCurrency = async (currency: string) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await saveSettingsNamespace(
+        namespace,
+        outgoingSettingsPatch(manifest.specifiers, { [CURRENCY_KEY]: currency }),
+      );
+      setPayload({ ...payload, values: { ...values, ...res.values } });
+      setFieldErrors((e) => (CURRENCY_KEY in e ? omitKey(e, CURRENCY_KEY) : e));
+      toast.success(t('console.settingsView.saved'));
+      checklist?.settingsSaved(namespace);
+      void reread(namespace);
+    } catch (err) {
+      const failure = err as { message?: string; payload?: { error?: { message?: string } } } | undefined;
+      const message = failure?.payload?.error?.message ?? failure?.message ?? t('console.settingsView.saveFailed');
+      setFieldErrors((e) => ({ ...e, [CURRENCY_KEY]: { message } }));
+      toast.error(message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -979,7 +1019,7 @@ export function SettingsView() {
                 key={(key ?? `_layout_${idx}`) + idx}
                 spec={spec}
                 resolved={resolved}
-                value={current}
+                value={key === CURRENCY_KEY && currencySuggestion !== undefined ? currencySuggestion : current}
                 onChange={onChange}
                 onAction={spec.type === 'action_button' ? () => onAction(spec.id ?? key ?? 'test') : undefined}
                 locked={resolved?.locked}
@@ -997,9 +1037,19 @@ export function SettingsView() {
                       ? t('console.settingsView.calendarZoneDiffers', { ...calendarZone })
                       : currencyLocked && key === CURRENCY_KEY
                         ? t('console.settingsView.inUseLockNote')
-                        : isStoredJsonText(spec, resolved)
-                          ? t('console.settingsView.jsonStoredAsText')
-                          : undefined
+                        : namespace === LOCALIZATION_NAMESPACE && key === CURRENCY_KEY
+                          ? currencyChoiceNote(
+                              {
+                                set: isKeySet(CURRENCY_KEY, resolved),
+                                suggestion: currencySuggestion,
+                                shown: currencySuggestion ?? String(current ?? ''),
+                                pinned: !!resolved?.locked,
+                              },
+                              t,
+                            )
+                          : isStoredJsonText(spec, resolved)
+                            ? t('console.settingsView.jsonStoredAsText')
+                            : undefined
                 }
                 // The scope the server writes this key at: the specifier's
                 // own, else the manifest's, else the spec's default `tenant`.
@@ -1012,6 +1062,22 @@ export function SettingsView() {
               <BrandingLogoUpload key={key} value={current} onUploaded={onChange} disabled={!!resolved?.locked || saving}>
                 {row}
               </BrandingLogoUpload>
+            ) : key === CURRENCY_KEY && currencySuggestion !== undefined ? (
+              // The suggestion's one click (objectstack#46460), under its row.
+              <div key={key}>
+                {row}
+                <div className="pb-4">
+                  <Button
+                    size="sm"
+                    onClick={() => void onConfirmCurrency(currencySuggestion)}
+                    disabled={saving}
+                    data-testid="settings-confirm-suggested-currency"
+                  >
+                    {saving ? <Loader2 className="h-4 w-4 me-1 animate-spin" /> : null}
+                    {t('console.settingsView.currencySuggestedConfirm', { currency: currencySuggestion })}
+                  </Button>
+                </div>
+              </div>
             ) : row;
           })}
       </div>

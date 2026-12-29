@@ -132,8 +132,8 @@ describe('sys_audit_log seals by default, and expires by whole checkpoints acros
   }, 30_000);
 
   it('the ledger carries the seal by its own declaration, and every row is sealed', async () => {
-    expect((engine.registry.getObject(LOG) as { lifecycle: { seal?: unknown } }).lifecycle.seal).toEqual({ valueFields: ['old_value', 'new_value', 'metadata'] });
-    expect(SysAuditLog.lifecycle?.seal).toEqual({ valueFields: ['old_value', 'new_value', 'metadata'] });
+    expect((engine.registry.getObject(LOG) as { lifecycle: { seal?: unknown } }).lifecycle.seal).toEqual({ valueFields: ['old_value', 'new_value', 'metadata', 'file_name'] });
+    expect(SysAuditLog.lifecycle?.seal).toEqual({ valueFields: ['old_value', 'new_value', 'metadata', 'file_name'] });
     expect((await checkpoints('org:org_a')).map((c) => [c.body.sequence, c.body.row_ids])).toEqual([
       [0, ['a_old1', 'a_old2']],
       [1, ['a_mid']],

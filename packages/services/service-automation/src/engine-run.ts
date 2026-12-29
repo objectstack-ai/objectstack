@@ -47,13 +47,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ServedOrganizations } from '@objectstack/core';
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { readRunOrganization, storedRunOrganization, type RunReadScope } from './run-organization-scope.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { withDroppedFields } from './run-dropped-fields.js';
+import { withWriteReports, type WriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import {
     runRegion,
@@ -115,7 +114,8 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * called.
  */
 interface RecordFlowFrame {
-    readonly owner: RunModule;
+    /** Stands for the engine. Not the engine itself, which work that outlives it would keep. */
+    readonly owner: symbol;
     key?: string;
     readonly outer?: RecordFlowFrame;
 }
@@ -188,6 +188,8 @@ export class RunModule {
      * in every place an ended run leaves, and grow in place of ending.
      */
     private readonly activeRecordFlows = new Map<string, { going: number; full: boolean }>();
+    /** This engine in a {@link RecordFlowFrame}. */
+    private readonly frameOwner = Symbol('RunModule');
     /**
      * The body checksum each in-memory run entry's record carried — see
      * {@link RunModule.getRunFlowChecksum}. Beside the entry, never on it: the entry is
@@ -360,7 +362,7 @@ export class RunModule {
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
     executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        const frame: RecordFlowFrame = { owner: this, outer: runningFrame(recordFlowFrames.getStore()) };
+        const frame: RecordFlowFrame = { owner: this.frameOwner, outer: runningFrame(recordFlowFrames.getStore()) };
         return recordFlowFrames.run(frame, () => this.executeInFrame(flowName, context, startTime, frame));
     }
 
@@ -787,9 +789,9 @@ export class RunModule {
                 // (a `subflow` roll-up, a runtime test asserting the sweep wrote
                 // something) never has to re-read the run to learn what it did.
                 summary,
-                // #32861 — the values a write step did not store, so the door
+                // #32861 — the values and the records a write step did not store, so the door
                 // that started the run can tell its caller. Omitted when none.
-                ...withDroppedFields(steps),
+                ...withWriteReports(steps),
             };
         } catch (err: unknown) {
             // [#15788] The run REFUSED — an `end` node declaring
@@ -1536,20 +1538,20 @@ export class RunModule {
      * `failures` ride this seam under exactly its declared rule: the contained
      * failures of a child that COMPLETED, never a failed child's own `failed`.
      *
-     * #33019 — the same seam carries the child's `droppedFields` (its own
-     * answer's), folded onto that awaiting step through the one fold
-     * (`foldDropEvents`), so the parent's terminal answer — folded from its
-     * steps — reports a paused child's or a `map` item's dropped values
+     * #33019 — the same seam carries the child's `droppedFields` and
+     * `refusedWrites` (its own answer's), folded onto that awaiting step
+     * (`foldWriteReports`), so the parent's terminal answer — folded from its
+     * steps — reports what a paused child or a `map` item did not store
      * wherever this method credits its totals. A failed child answers none.
      */
     creditChildRun(
         steps: StepLogEntry[],
         nodeId: string,
         child: FlowRunSummary | undefined,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
+        childReports?: WriteReports,
     ): void {
         // The body lives in ./run-resume.ts (#25222).
-        creditChildRun(steps, nodeId, child, childDroppedFields);
+        creditChildRun(steps, nodeId, child, childReports);
     }
 
     /** `AutomationEngine#cancelRun`; the method's docblock there is its contract. */
@@ -1717,14 +1719,18 @@ export class RunModule {
      * No `T | PromiseLike<T>` widening here (unlike the kernel and
      * health-monitor helpers, whose hooks may be synchronous):
      * `NodeExecutor.execute` is declared `Promise`-returning.
+     *
+     * [#46621] In a bulk write the run may have to stand in line before the
+     * node goes on. That time is not charged to the node (`withTimeLimit`,
+     * `@objectstack/core`).
      */
     executeWithTimeout(
-        promise: Promise<NodeExecutionResult>,
+        execute: () => Promise<NodeExecutionResult>,
         timeoutMs: number,
         nodeId: string,
     ): Promise<NodeExecutionResult> {
         // The body lives in ./dag-traversal.ts (#25222).
-        return executeWithTimeout(promise, timeoutMs, nodeId);
+        return executeWithTimeout(execute, timeoutMs, nodeId);
     }
 
     /**

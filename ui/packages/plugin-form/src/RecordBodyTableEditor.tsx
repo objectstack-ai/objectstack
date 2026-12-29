@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -322,9 +322,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     if (!dataSource || parentId == null || !derived) return;
     Promise.resolve(dataSource.find(objectName, {
       $filter: { [relationshipField]: parentId },
-      ...(derived.sortField
-        ? { $orderby: [{ field: derived.sortField, order: 'asc' as const }, { field: 'id', order: 'asc' as const }] }
-        : {}),
+      $orderby: derived.lineOrder,
       $top: BODY_TABLE_EDIT_LIMIT,
     }))
       .then((res: any) => {

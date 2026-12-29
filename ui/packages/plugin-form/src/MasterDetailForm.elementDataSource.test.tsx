@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * `object-master-detail-form` consumes `PageComponentSchema.dataSource`
@@ -331,7 +331,7 @@ describe('object-master-detail-form — dataSource: { object } (objectstack#7121
     // resolve, and the claim is what each read asks for.
     const distinct = () => [...new Set(adapter.find.mock.calls.map((call) => JSON.stringify(call)))];
     await waitFor(() =>
-      expect(distinct()).toEqual([JSON.stringify(['invoice_line', { $filter: { invoice: 'i1' }, $top: 500 }])]),
+      expect(distinct()).toEqual([JSON.stringify(['invoice_line', { $filter: { invoice: 'i1' }, $orderby: [{ field: 'id', order: 'asc' }], $top: 500 }])]),
     );
     expect(
       adapter.find.mock.calls.filter(([object]) => object === 'invoice'),

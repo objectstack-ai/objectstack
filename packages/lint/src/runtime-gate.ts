@@ -577,6 +577,13 @@ export interface RuntimePackageScope {
    * the side that holds the package registry; this module only reads the set.
    */
   dependencies: readonly string[];
+  /**
+   * [#46731] `true` for a package whose manifest the platform keeps fixed (the
+   * organization customization package): it can declare no dependency, so the
+   * target of a field it holds is not judged against the closure
+   * ({@link fieldTargetsOutsideClosure}). Every other reader ignores it.
+   */
+  dependenciesFixed?: boolean;
 }
 
 /** The empty limb-5 set: no object is reached through a dataset (#30005). */
@@ -717,25 +724,83 @@ export function datasetBoundObjectNames(
 }
 
 /**
- * [#46631] Whether the publish gate judges the TARGET of a field an
- * `object_extension` adds (a lookup's `reference`, a roll-up's
- * `summaryOperations.object`) against the written package's closure.
+ * [#46631, #46731] The objects a field of a write under `scope` may not point
+ * at (a lookup's or master-detail's `reference`, a roll-up's
+ * `summaryOperations.object`), each with the package that defines it: every
+ * object {@link narrowObjectsToPackageClosure} leaves out. One rule for the
+ * fields of a package's own object and for those an `object_extension` adds.
  *
- * It does not, for any package: `validateObjectReferences` does not walk
- * `objectExtensions[].fields`, so an extension field pointing at an object of
- * a package nobody declared publishes. Only the EXTENDED object is held to the
- * closure, by the `object_extension` item gate.
+ * Empty with no closure in force, and for a package that can declare no
+ * dependency (`dependenciesFixed`): what it cannot declare is not asked of it.
  *
- * ⚠️ This mirrors what the gate does today. It is not a rule of its own and
- * decides nothing here. Two doors judge an extension, and each one's own test
- * holds its answer to this constant: these rules
- * (`runtime-gate.package-closure.test.ts`), and the item gate
- * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`,
- * `protocol-object-extension-item.kernel-owner.test.ts`). Whoever makes either
- * judge these targets (#46695) sets this to `true` in the same change, and
- * Studio's object picker, its one reader, narrows with it.
+ * ONE function for the publish gate and Studio's object picker, so the picker
+ * offers what the gate accepts. The `object_extension` item gate
+ * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`) judges the
+ * EXTENDED object only, a draft's included, and leaves these targets to the
+ * publish.
  */
-export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
+export function fieldTargetsOutsideClosure(
+  objects: readonly unknown[],
+  scope: RuntimePackageScope | undefined,
+): ReadonlyMap<string, string> {
+  if (!packageScopeInForce(scope) || scope.dependenciesFixed === true) return new Map();
+  const inside = new Set(narrowObjectsToPackageClosure(objects, scope));
+  return new Map(objects.flatMap((entry): Array<[string, string]> => {
+    if (inside.has(entry)) return [];
+    // Left out means it carries both: a name and a real package's id.
+    const { name, [PACKAGE_PROVENANCE_KEY]: owner } = entry as AnyRec;
+    return typeof name === 'string' ? [[name, owner as string]] : [];
+  }));
+}
+
+/**
+ * [#46731] {@link fieldTargetsOutsideClosure} for a write that carries fields,
+ * less the objects the same install or copy writes: those come with it, so a
+ * copy also carries a field its source holds.
+ */
+function undeclaredFieldTargetsFor(args: {
+  type: string;
+  context?: RuntimeStackContext;
+  packageScope?: RuntimePackageScope;
+  plannedObjectNames?: readonly string[];
+}): { undeclaredFieldTargets?: ReadonlyMap<string, string> } {
+  if (args.type !== 'object' && args.type !== 'object_extension') return {};
+  const planned = new Set(args.plannedObjectNames);
+  const outside = [...fieldTargetsOutsideClosure(args.context?.objects ?? [], args.packageScope)]
+    .filter(([name]) => !planned.has(name));
+  return outside.length > 0 ? { undeclaredFieldTargets: new Map(outside) } : {};
+}
+
+/**
+ * [#44031, #46695, #46730] `deploymentObjectNames` for a write that reads it,
+ * with the objects the same install or copy writes. A host that supplied no
+ * object at all states an empty set, planned names or not: nothing is judged.
+ */
+function deploymentObjectNamesFor(args: {
+  type: string;
+  context?: RuntimeStackContext;
+  packageScope?: RuntimePackageScope;
+  plannedObjectNames?: readonly string[];
+}): { deploymentObjectNames?: ReadonlySet<string> } {
+  const carriesFields = args.type === 'object' || args.type === 'object_extension';
+  const planned = carriesFields ? args.plannedObjectNames ?? [] : [];
+  const stated = args.type === 'object'
+    || ((args.type === 'page' || carriesFields) && packageScopeInForce(args.packageScope))
+    || planned.length > 0;
+  if (!stated) return {};
+  const held = objectNamesOf(args.context?.objects);
+  return { deploymentObjectNames: held.size === 0 ? held : new Set([...held, ...planned]) };
+}
+
+/** [#46730] The written object's name, with its live self where `objects` holds one. */
+function writtenObjectOf(
+  item: unknown,
+  objects: readonly unknown[] | undefined,
+): { name: string; live?: { fields?: unknown } } {
+  const name = String((item as AnyRec).name);
+  const live = objects?.find((entry) => !!entry && typeof entry === 'object' && (entry as AnyRec).name === name);
+  return { name, ...(live !== undefined ? { live: live as { fields?: unknown } } : {}) };
+}
 
 /** Every name in an object collection, narrowed or not. */
 function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
@@ -1696,7 +1761,8 @@ export function runRuntimeAuthoringRules(args: {
    * `context.objects` therefore leaves out. The {@link LIVE_SELF_PASS_ENTRIES}
    * judge the stored universe with it put back in the written entry's place,
    * so a finding on another entry that already stands is not charged to this
-   * write. No other entry reads it. Omitted for a first extension, or by a
+   * write. [#46695] `validateObjectReferences` reads its fields too, handed as
+   * `AuthoringRuleContext.liveObjectExtension`. No other entry reads it. Omitted for a first extension, or by a
    * host that cannot answer: those entries then judge against the baseline
    * alone. Ignored on every other write type.
    */
@@ -1773,6 +1839,13 @@ export function runRuntimeAuthoringRules(args: {
    */
   toolRecordReach?: AiToolRecordDoorReach;
   /**
+   * [#46730] On an `object` or `object_extension` write: the names of objects
+   * the same install or copy also writes, which are not in `context` yet. A
+   * field may point at one of them. Names only, and only added: a name can let
+   * a field through, never refuse one. Ignored on every other write type.
+   */
+  plannedObjectNames?: readonly string[];
+  /**
    * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
    * holds as the host read them, `complete` when it could list. Handed to the
    * rules as `AuthoringRuleContext.agentSkills`, the same value in every pass,
@@ -1825,12 +1898,17 @@ export function runRuntimeAuthoringRules(args: {
     // nowhere in this deployment; only the CLI, whose stack is one app, still
     // cannot decide that.
     ...(packageScopeInForce(args.packageScope) ? { packageScope: args.packageScope } : {}),
-    // [#44031] On a page write under a closure, the names of the WHOLE
-    // collection the builder above narrowed; the same value in every pass, so
-    // it moves no baseline. Names only: the snapshot's `objects` stay the closure.
-    ...(args.type === 'page' && packageScopeInForce(args.packageScope)
-      ? { deploymentObjectNames: objectNamesOf(args.context?.objects) }
-      : {}),
+    // [#44031, #46695, #46730] On a page or extension write under a closure, and on an
+    // object write, the names of the WHOLE collection the builder above narrowed;
+    // the same value in every pass, so it moves no baseline. Names only: the
+    // snapshot's `objects` stay the closure.
+    ...deploymentObjectNamesFor(args),
+    // [#46731] …and, on both, the objects its fields may not point at.
+    ...undeclaredFieldTargetsFor(args),
+    // [#46730] The object an object write replaces, so a field it already points
+    // at the same object is not judged again: the live one, never the batch's
+    // draft of it (`subjectObjects` is the fold without that draft).
+    ...(args.type === 'object' ? { writtenObject: writtenObjectOf(args.item, args.subjectObjects ?? args.context?.objects) } : {}),
     // [#20611] Spelled against the CANDIDATE, the one snapshot that holds the
     // written item. The baseline pass shares the set and cannot match it: the
     // item is not in the baseline, and every other entry sits at an index the
@@ -1857,6 +1935,11 @@ export function runRuntimeAuthoringRules(args: {
     // pass, so it moves no baseline (the baseline carries no written entry).
     ...(args.type === 'object_extension' && args.storedObjectExtensions !== undefined
       ? { storedObjectExtensions: args.storedObjectExtensions }
+      : {}),
+    // [#46695] The entry the write replaces, so a field it already points at
+    // the same object is not judged again.
+    ...(args.type === 'object_extension' && args.liveObjectExtension !== undefined
+      ? { liveObjectExtension: args.liveObjectExtension }
       : {}),
     // The sealed vocabulary, stated by the host; the same value in every pass,
     // so it moves no baseline.

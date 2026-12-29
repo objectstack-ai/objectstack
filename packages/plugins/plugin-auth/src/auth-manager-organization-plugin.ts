@@ -343,8 +343,8 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
       // `adminScope` (ADR-0090 D12), judged HERE — at issuance, while the
       // actor is the inviter, so the inviter is told. Acceptance, whose
       // actor is the invitee, checks the unit again, and for a unit with
-      // no position the issuer's authority over it
-      // (`InvitationPlacementService.apply`). Rejecting throws out of the endpoint, so no invitation
+      // no position or positions with no unit the issuer's authority over
+      // them (`InvitationPlacementService.apply`). Rejecting throws out of the endpoint, so no invitation
       // row is created.
       //
       // Fail closed on a missing service: without plugin-security there
@@ -415,7 +415,7 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
           const { APIError } = await import('better-auth/api');
           throw new APIError('FORBIDDEN', {
             message:
-              'Invitation placement (a business unit, with or without positions) requires the delegated-administration runtime; this deployment cannot authorize it.',
+              'Invitation placement (a business unit, positions, or both) requires the delegated-administration runtime; this deployment cannot authorize it.',
             code: INVITE_PLACEMENT_UNSUPPORTED_CODE,
           });
         }
@@ -860,8 +860,8 @@ export async function applyInvitationAcceptedEffects(
     try {
       const svc = await config.invitationPlacement?.();
       // The door refuses such an invitation, so this one was issued while the
-      // deployment had the runtime, or names a unit and no position and was
-      // issued before that was refused.
+      // deployment had the runtime, or names a unit alone or positions alone
+      // and was issued before that was refused.
       if (!svc) throw new Error('this deployment has no delegated-administration runtime to write it');
       await svc.apply({
         intent,
@@ -875,12 +875,13 @@ export async function applyInvitationAcceptedEffects(
           'but not everything it names was written, and nothing retries it. ' +
           'Fix: see `reason`. If a row could not be written, add by hand what is missing of the business unit and the ' +
           'positions the invitation lists. If the placement was refused, do not write it as it stands: an administrator ' +
-          'of the organization decides which unit the person belongs in.',
+          'of the organization decides which unit and which positions the person gets.',
         // Everything an administrator needs for either.
         {
           invitationId: invitation?.id,
           userId: user?.id ?? member?.userId,
           businessUnitId: intent.businessUnitId,
+          positions: intent.positions,
           reason: err?.message ?? String(err),
         },
       );

@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-timesheet",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Timesheet (row × weekday entry grid) list view plugin for ObjectUI",
   "homepage": "https://objectstack.ai/docs/frontend/plugins",
   "repository": {
@@ -80,6 +80,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

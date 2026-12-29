@@ -459,8 +459,10 @@ holds it. The automation service asks three sources, in order, and the first
 that answers wins:
 
 1. **An environment variable of the same name** on the server
-   (`BILLING_API_TOKEN` above means `process.env.BILLING_API_TOKEN`). A
-   self-hosted operator keeps this path, and it always wins.
+   (`BILLING_API_TOKEN` above means `process.env.BILLING_API_TOKEN`), when the
+   operator lists that name in `OS_CONNECTOR_ENV_CREDENTIALS`. A listed variable
+   that is set always wins. See
+   [Which server variables a connector reads](#which-server-variables-a-connector-reads).
 2. **The connector credential store**, `sys_connector_credential`: one row per
    reference, its value encrypted at rest by the host's crypto provider and
    masked on every read. An administrator fills it through the API below, with
@@ -473,6 +475,53 @@ A reference no source answers for **does not fail the boot**. An app installs
 first and gets its credentials after, so that one instance registers
 **degraded**: it is listed on `GET /api/v1/automation/connectors` with a reason
 that names the reference, and a dispatch to it fails with the same reason.
+
+A reference names a credential of the app, never a setting of the platform. The
+environment is not read for a name the platform keeps: any name that starts with
+`OS_` or `OBJECTSTACK_`, and `AUTH_SECRET`, `BETTER_AUTH_SECRET`,
+`DATABASE_URL`, `PGPASSWORD`, `TURSO_AUTH_TOKEN` and `TURSO_DATABASE_URL`, in
+any case, nor for a reference that holds a control character or `=`. An
+instance that names one is degraded with a reason that says to choose another
+name. `objectstack validate` and `build`, and the save and the publish, refuse
+such a name in a connector (rule `connector-credential-platform-name`) and in an
+`api` flow's `config.secretRef` (rule `flow-secret-platform-name`); on an item
+that already has it, saving other keys still works, with a warning.
+Name the credential for what it opens, such as `BILLING_API_TOKEN`.
+
+#### Which server variables a connector reads
+
+A connector reads only the server variables the operator lists, by exact name,
+in one setting of the server:
+
+```bash
+OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY
+```
+
+- **Unset or empty lists nothing**, on every server, under every tenancy
+  posture, and under `os dev` as under `os serve`.
+- **Names are exact**, compared as written, case included: write each one as
+  the connector writes it, on Windows too. There is no wildcard
+  and no prefix form: an entry such as `*` lists nothing, and the server says so
+  in a line at startup.
+- **A name that can be listed** has ASCII letters, digits, `_`, `-` and `.`, and starts
+  with a letter or `_`. A variable with any other name has to be renamed, together
+  with the reference in the connector, or its value stored under Connector
+  Credentials.
+- **A listed name is open to every connector on this server**, whichever app
+  declares it, so list only variables meant for connectors.
+- **A name that is not listed behaves as an unset variable**, so a value stored
+  under Connector Credentials is used. With no value at all, the connector is
+  degraded with a reason that names the setting.
+- **A name the platform keeps stays closed**, listed or not, and the log says it.
+- **A host that injects its own `credentialResolver`** keeps its own rule for
+  what that resolver answers.
+
+When a variable is set, a connector names it, and it is not listed, the server
+log and `os doctor` tell the operator which connector, which variable, and the
+line to write, or that the name cannot be listed. Neither prints a value. `os doctor` sees the connectors of the
+project and of its installed packages; the server log names the ones stored in
+the environment as well. What an app author reads says only that the name is not
+listed, or cannot be.
 
 #### Setting a credential
 
@@ -557,7 +606,7 @@ Credentials are **environment-level**: one value per reference for the whole
 environment, read by whichever instance names it. On a multi-organization
 environment (the `group` or `isolated` tenancy posture) the store is not used
 at all. The three routes refuse with a message naming the posture, and a
-reference resolves from the environment variable or the host's resolver only,
+reference resolves from a listed environment variable or the host's resolver only,
 so a row stored before the posture changed is not read.
 
 The same resolver serves an `api` flow's start-node `config.secretRef`, the

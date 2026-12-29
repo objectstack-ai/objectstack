@@ -585,6 +585,23 @@ describe('validateOrgAxisRedLines — ② business-unit trees stay org-internal'
     },
   );
 
+  it.each(BU_TREE_RECIPIENTS)('flags a `field` recipient whose `expandAs` is `%s` as it flags the type of that name', (expandAs) => {
+    const sharedWith = { type: 'field', value: 'owning_unit', expandAs };
+    const stack = (tenancy: unknown) => ({
+      objects: [objectFixture({ name: 'material_catalog', ...(tenancy ? { tenancy } : {}) })],
+      sharingRules: [
+        sharingRule({ name: 'r', type: 'criteria', object: 'material_catalog', sharedWith, condition: 'true' } as unknown as SharingRule),
+      ],
+    });
+    const findings = validateOrgAxisRedLines(stack({ enabled: false }));
+    expect(findings).toMatchObject([
+      { severity: 'error', rule: ORG_AXIS_CROSS_ORG_BU_GRANT, path: 'sharingRules[0].sharedWith' },
+    ]);
+    expect(findings[0].message).toContain(`\`expandAs: '${expandAs}'\``);
+    expect(rules(stack({ enabled: true }))).toEqual([]);
+    expect(rules(stack(undefined))).toEqual([]);
+  });
+
   it('spells out that `unit_and_subordinates` reaches the whole subtree', () => {
     // The two recipients share a defect but not a blast radius: this one is the
     // BU plus every descendant unit (ADR-0057 D5), so the message says so.
@@ -752,7 +769,7 @@ const READ_SURFACES: Array<{
   },
   {
     receiver: 'sharedWith',
-    expected: ['type'],
+    expected: ['expandAs', 'type'],
     declaredBy: 'SharingRuleSchema.sharedWith',
     keys: () => shapeKeys((SharingRuleSchema as unknown as { shape: { sharedWith: unknown } }).shape.sharedWith),
   },
@@ -992,12 +1009,12 @@ describe('[#22161] one-line verdicts — org-axis-cross-org-bu-grant', () => {
     const [narrow] = validateOrgAxisRedLines(stackFor('business_unit'));
     expect(narrow.where).toBe('sharing rule "catalog_to_plant" on object "material_catalog"');
     expect(narrow.message).toBe(
-      'Recipient `business_unit` (a business unit) on an object that opted out of tenancy spans EVERY '
+      'Recipient `business_unit` (a unit) on an object that opted out of tenancy spans EVERY '
         + 'organization: a cross-org business-unit grant ADR-0105 D6 forbids',
     );
     const [wide] = validateOrgAxisRedLines(stackFor('unit_and_subordinates'));
     expect(wide.message).toBe(
-      'Recipient `unit_and_subordinates` (a business unit AND every descendant unit) on an object that opted '
+      'Recipient `unit_and_subordinates` (a unit AND every descendant unit) on an object that opted '
         + 'out of tenancy spans EVERY organization: a cross-org business-unit grant ADR-0105 D6 forbids',
     );
   });

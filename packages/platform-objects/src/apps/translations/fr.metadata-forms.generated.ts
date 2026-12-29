@@ -554,7 +554,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Modèle de propriété des enregistrements. En l’absence de valeur, user s’applique.",
         options: {
           user: "Utilisateur — owner_id réattribuable plus owning_company_id",
-          business_unit: "Unité commerciale — sans owner_id",
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
@@ -572,7 +571,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Visibilité par défaut des enregistrements à l’échelle de l’organisation pour les utilisateurs internes. Un objet personnalisé qui l’omet est résolu en private à l’exécution (ADR-0090 D1).",
         options: {
           private: "Privé — propriétaire uniquement",
+          company_read: "Lecture par son entreprise — son entreprise lit, le propriétaire écrit",
+          company_read_write: "Lecture/écriture par son entreprise — son entreprise lit et écrit",
           public_read: "Lecture publique — tout le monde lit, le propriétaire écrit",
+          public_read_company_write: "Lecture publique, écriture par son entreprise — tout le monde lit, son entreprise écrit",
           public_read_write: "Lecture/écriture publique — tout le monde lit et écrit",
           controlled_by_parent: "Contrôlé par le parent — dérivé de l'enregistrement maître"
         }
@@ -3497,6 +3499,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Décroissant"
         }
       },
+      hideSubtotals: {
+        label: "Masquer les sous-totaux",
+        helpText: "Dans un rapport récapitulatif à deux regroupements ou plus, affiche une ligne par groupe et le total, sans titre ni sous-total pour chaque regroupement extérieur. Utile lorsque les regroupements suivants ne font que décrire le premier."
+      },
       hideZeroRows: {
         label: "Masquer les lignes à zéro",
         helpText: "Omet les lignes dont tous les nombres sont à 0. Les totaux ne changent pas."
@@ -3547,6 +3553,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Ordre"
+      },
+      "blocks.hideSubtotals": {
+        label: "Masquer les sous-totaux",
+        helpText: "Dans un bloc récapitulatif à deux regroupements ou plus, affiche une ligne par groupe et le total, sans titre ni sous-total pour chaque regroupement extérieur."
       },
       "blocks.hideZeroRows": {
         label: "Masquer les lignes à zéro",
@@ -5317,7 +5327,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Nom du secret",
-        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du même nom."
+        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du serveur du même nom, inscrite sur la liste par l’opérateur."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nom de la clé publique Alipay",

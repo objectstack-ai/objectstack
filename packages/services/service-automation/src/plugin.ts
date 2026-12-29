@@ -84,7 +84,17 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
+import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
+import {
+    CONNECTOR_CREDENTIAL_SOURCE_SERVICE,
+    CONNECTOR_ENV_CREDENTIALS_ENV,
+    connectorEnvCredentialListProblems,
+    readConnectorEnvCredentialList,
+    rewrittenThrown,
+    unlistableConnectorEnvCredentialReason,
+    unlistedConnectorEnvCredentialMessage,
+    unlistedConnectorEnvCredentials,
+} from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { SyncPullStarter } from './sync-pull-start.js';
 import { ConnectorSourceTrials } from './connector-source-trial.js';
@@ -303,7 +313,7 @@ export interface AutomationServicePluginOptions {
     /**
      * The host's credential resolver — the third arm of a declarative
      * connector's `auth.credentialRef` chain (ADR-0097 §3, #27237): an
-     * environment variable of the same name wins, then the
+     * environment variable of the same name wins when the operator lists it, then the
      * `sys_connector_credential` row an administrator set, then this. An
      * enterprise host injects a vault/KMS-backed resolver here without touching
      * the materialization path. A ref no arm answers for registers the instance
@@ -1848,6 +1858,8 @@ export class AutomationServicePlugin implements Plugin {
      * a row.
      */
     private credentialRefusals = new Map<string, { source: 'env' | 'vault'; reason: string }>();
+    /** The references {@link warnUnlistedEnvCredentials} has already named in this process. */
+    private readonly unlistedEnvCredentialsSaid = new Set<string>();
     /**
      * [#27237] The backoff count of an instance refused on such a value, by
      * instance name. Kept across a re-materialization — a rest or openapi
@@ -2575,6 +2587,10 @@ export class AutomationServicePlugin implements Plugin {
         if (!this.engine) {
             ctx.logger.warn('[Automation] start() called before init() — engine missing, skipping');
             return;
+        }
+
+        for (const problem of connectorEnvCredentialListProblems(readConnectorEnvCredentialList())) {
+            ctx.logger.warn(`[Automation] ${problem}`);
         }
 
         // Trigger hook to notify engine is ready — other plugins can start registering nodes
@@ -3921,6 +3937,7 @@ export class AutomationServicePlugin implements Plugin {
                 );
             }
         }
+        this.warnUnlistedEnvCredentials(ctx, [...desired.values()].map((d) => d.entry));
         const credentialSources = new Map<string, string>();
         for (const d of desired.values()) {
             for (const ref of credentialRefsOf(d.entry.auth)) {
@@ -4702,6 +4719,31 @@ export class AutomationServicePlugin implements Plugin {
         const posture = await this.readTenancyPosture(ctx);
         if (posture !== undefined && postureEnforcesWall(posture)) return { vault };
         return { store: this.connectorCredentialStoreOrNone(), vault };
+    }
+
+    /**
+     * Tell the operator, in the server log, what a connector would read from the
+     * environment and does not, because the variable is set and not on
+     * `OS_CONNECTOR_ENV_CREDENTIALS`: the connector, the name, and the line to
+     * write. Said once per name, at the first reconcile that meets it, so at boot
+     * for a connector the boot serves; also when a stored value answers for the
+     * name, since that is another value than the variable's.
+     */
+    private warnUnlistedEnvCredentials(ctx: PluginContext, entries: readonly DeclaredConnectorItem[]): void {
+        const users = new Map<string, Set<string>>();
+        for (const entry of entries) {
+            const { name } = entry;
+            if (name === undefined) continue;
+            for (const ref of credentialRefsOf(entry.auth)) users.set(ref, (users.get(ref) ?? new Set<string>()).add(name));
+        }
+        const list = readConnectorEnvCredentialList();
+        const uses = [...users].map(([ref, connectors]) => ({ ref, connectors: [...connectors] }));
+        const unlisted = unlistedConnectorEnvCredentials(uses);
+        for (const use of unlisted) {
+            if (this.unlistedEnvCredentialsSaid.has(use.ref)) continue;
+            this.unlistedEnvCredentialsSaid.add(use.ref);
+            ctx.logger.warn(`[Automation] ${unlistedConnectorEnvCredentialMessage(use, list, unlisted)}`);
+        }
     }
 
     /** [#27237] The store, or one with no data engine — which stores nothing and reads every row as absent. */
@@ -5560,12 +5602,16 @@ export class AutomationServicePlugin implements Plugin {
         return { chain: { store: this.connectorCredentialStoreOrNone(), vault } };
     }
 
-    /** [#27237] The walled refusal of a credential write — S1 on #27230 — naming the posture. */
-    private walledCredentialRefusal(posture: TenancyPosture): Error {
+    /** [#27237] The walled refusal of a credential write to `ref` — S1 on #27230 — naming the posture. */
+    private walledCredentialRefusal(posture: TenancyPosture, ref: string): Error {
+        const unread = unlistableConnectorEnvCredentialReason(ref);
         return credentialDoorRefusal(
             `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
-                + "where several organizations share it, so none is stored here. A declarative connector's credentialRef "
-                + "still resolves from a server environment variable of the same name, or the host's credential resolver. "
+                + 'where several organizations share it, so none is stored here. '
+                + (unread !== undefined
+                    ? `And ${unread}. ${unreadEnvReferenceReason(ref) === undefined ? "The host's credential resolver can still answer it. " : ''}`
+                    : "A declarative connector's credentialRef still resolves from a server environment variable of the same "
+                        + `name that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}, or the host's credential resolver. `)
                 + 'Nothing was changed.',
             'PERMISSION_DENIED',
             403,
@@ -5779,7 +5825,7 @@ export class AutomationServicePlugin implements Plugin {
     private async setConnectorCredential(ctx: PluginContext, request: ConnectorCredentialSetRequest): Promise<ConnectorCredentialRef> {
         const ref = this.credentialRefOfRequest(request?.ref);
         const door = await this.doorCredentialChain(ctx);
-        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled);
+        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled, ref);
         const { chain } = door;
         const store = chain.store;
         const value: unknown = request?.value;
@@ -5853,7 +5899,7 @@ export class AutomationServicePlugin implements Plugin {
     private async clearConnectorCredential(ctx: PluginContext, request: ConnectorCredentialClearRequest): Promise<ConnectorCredentialRef> {
         const ref = this.credentialRefOfRequest(request?.ref);
         const door = await this.doorCredentialChain(ctx);
-        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled);
+        if (door.walled !== undefined) throw this.walledCredentialRefusal(door.walled, ref);
         const { chain } = door;
         const store = chain.store;
         const userId = request?.context?.userId;

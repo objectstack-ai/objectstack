@@ -316,7 +316,7 @@ describe('sys_metadata overlay uniqueness (#6418)', () => {
         expect(note).toContain('NOT enforced as specified on this dialect');
         expect(note).toContain('never replaced by something weaker');
         expect(note).toContain('deliberately NOT UNIQUE');
-        expect(note).toContain('SQLite/PostgreSQL');
+        expect(note).toContain('MySQL 8.0.13+, SQLite or PostgreSQL');
         expect(note).toContain(buildOverlayDuplicateProbeSql('active'));
         expect(logger.info).not.toHaveBeenCalled();
     });
@@ -551,6 +551,35 @@ describe('sys_metadata overlay uniqueness (#6418)', () => {
             + "ON sys_metadata (type, name, COALESCE(package_id, ''), COALESCE(bundle_member, '')) "
             + "WHERE state = 'draft'",
         );
+    });
+
+    it('[#46612] MySQL gets the same key and row scope as one functional key part', () => {
+        for (const state of ['active', 'draft'] as const) {
+            expect(buildOverlayIndexSql(OVERLAY_INDEX_NAMES[state], state, 'mysql2')).toEqual(
+                `CREATE UNIQUE INDEX \`idx_sys_metadata_overlay_${state}\` ON \`sys_metadata\` (((CASE WHEN (\`state\` = '${state}') THEN `
+                + "UNHEX(SHA2(CONCAT(`type`, 0x1f, `name`, 0x1f, COALESCE(`package_id`, ''), 0x1f, COALESCE(`bundle_member`, '')), 256)) END)))",
+            );
+        }
+    });
+
+    it('[#46612] MariaDB: unsupported with no refused statement, the declared index kept and the lookup index ensured once', async () => {
+        const standing = new Set<string>([OVERLAY_INDEX_NAMES.active]);
+        const ddl: string[] = [];
+        const mariadb: IndexExec = async (sql) => {
+            if (sql === 'SELECT VERSION() AS version') return [[{ version: '10.11.14-MariaDB' }], []];
+            const asked = /information_schema\.statistics .*index_name = '(\w+)'/s.exec(sql);
+            if (asked) return [standing.has(asked[1]!) ? [{ present: 1 }] : [], []];
+            ddl.push(sql);
+            standing.add(/^CREATE INDEX (\w+) ON/.exec(sql)![1]!);
+            return [{ affectedRows: 0 }, undefined];
+        };
+        const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        for (let boot = 0; boot < 2; boot++) {
+            const { active, draft } = await ensureMetadataOverlayIndexes(mariadb, logger, { client: 'mysql2' });
+            for (const result of [active, draft]) expect(result).toMatchObject({ status: 'unsupported', fallback: 'ensured' });
+        }
+        expect(ddl).toEqual([`CREATE INDEX ${OVERLAY_INDEX_NAMES.draft} ON sys_metadata (type, name, package_id, bundle_member)`]);
+        expect(String(logger.error.mock.calls[0]![0])).toContain('MySQL 8.0.13+');
     });
 
     /**

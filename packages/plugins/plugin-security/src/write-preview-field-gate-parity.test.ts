@@ -395,10 +395,10 @@ async function boot(sets: PermissionSet[], opts: { orgScoping?: boolean } = {}) 
     relatedReads: () => d.calls.filter((c) => c.object === 'crm_account').length,
     /**
      * [#29029] The rule's related reads alone: a read that selects a column the
-     * predicate names. The reference check reads `id` only.
+     * predicate names. The reference check reads `id` and the row's organization (#46524).
      */
     ruleReads: () => d.calls.filter((c) => c.object === 'crm_account'
-      && Array.isArray(c.ast?.fields) && c.ast.fields.some((f: string) => f !== 'id')).length,
+      && Array.isArray(c.ast?.fields) && c.ast.fields.some((f: string) => f !== 'id' && f !== 'organization_id')).length,
     reset: () => { d.calls.length = 0; },
   };
 }

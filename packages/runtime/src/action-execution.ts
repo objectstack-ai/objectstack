@@ -53,7 +53,7 @@ import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProv
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 // The one constructor of app-authored code's system context, which carries the
 // app-automation elevation mark — see `buildActionExecutionContext`.
-import { appAuthoredSystemContext } from '@objectstack/core';
+import { appAuthoredSystemContext, askedByAWrite } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
 import { apiKeyManagementCredentialRefusal, carryAdmittedSession } from '@objectstack/core';
@@ -3852,9 +3852,16 @@ export function summarizeActionParams(
         // description takes the place of the label and help text a person
         // reads, and its `enum` of the options.
         const hint = hints && Object.prototype.hasOwnProperty.call(hints, name) ? hints[name] : undefined;
-        // The descriptor the run judges ({@link resolveDeclaredActionParams}).
-        const valueType: string | undefined = p?.type ?? field?.type;
-        const multiple: boolean | undefined = p?.multiple ?? field?.multiple;
+        // What the param takes, against what it is called. The run door resolves
+        // the param with no `objectOf` ({@link enforceActionParams}), so under an
+        // `objectOverride` it judges type, `multiple`, options and `required` by
+        // the OWN object's field of that name: those four are listed from it. The
+        // label and the help text stay the named object's. Where `obj` shows no
+        // such own field (it has none, or this caller may not read it), the named
+        // object's field says what to send.
+        const judged = boundParamField(p, obj) ?? field;
+        const valueType: string | undefined = p?.type ?? judged?.type;
+        const multiple: boolean | undefined = p?.multiple ?? judged?.multiple;
         const label = typeof p?.label === 'string' ? p.label : field?.label;
         // A param's `helpText` is a `template` slot (#27948, ruling A): the
         // parsed value is `{ dialect: 'template', source }`, so the tool
@@ -3863,7 +3870,7 @@ export function summarizeActionParams(
         const help = paramHelpText(p?.helpText) ?? field?.description;
         const told = typeof hint?.description === 'string' && hint.description ? [hint.description] : [label, help];
         const description = [...told, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
-        const optionSource = hint?.enum ?? p?.options ?? field?.options;
+        const optionSource = hint?.enum ?? p?.options ?? judged?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -3872,7 +3879,7 @@ export function summarizeActionParams(
         out.push({
             name,
             type: listedJsonType(valueType, multiple),
-            required: Boolean(p?.required ?? field?.required ?? false),
+            required: Boolean(p?.required ?? judged?.required ?? false),
             ...(description ? { description } : {}),
             ...(enumVals.length > 0 ? { enum: enumVals } : {}),
         });
@@ -3914,8 +3921,8 @@ export interface FlowInputParamSummary {
     required: boolean;
     /**
      * The collecting screen field's label, then what `type` leaves unsaid of
-     * the value (a `json` input takes a list or an object); absent when there
-     * is neither.
+     * the value (a `json` input takes any JSON value); absent when there is
+     * neither.
      */
     description?: string;
     /**
@@ -4607,6 +4614,13 @@ export interface ActionSubjectRecordLoad {
  * in the caught error separates them, so this flag deliberately does not
  * pretend to, and carries no code/status: for an authorization decision the two
  * are ONE answer — this caller has not demonstrated read access to that row.
+ *
+ * ## A read granted for reading alone loads nothing
+ *
+ * [ruling 6429330267] The load decides what then runs on the row, so it is
+ * asked on that write's behalf (`askedByAWrite`, `@objectstack/core`). Every
+ * door that loads a row to run something on it loads it here: an action's
+ * subject, selection and reference params, a flow start, a resume.
  */
 export async function loadActionSubjectRecord(
     objectName: string,
@@ -4617,7 +4631,7 @@ export async function loadActionSubjectRecord(
     let recordLoadDenied = false;
     if (recordId && !isObjectLessActionKey(objectName)) {
         try {
-            const got: any = await getRecord();
+            const got: any = await askedByAWrite(getRecord);
             if (got?.record) record = got.record;
             // A resolved call that carried no row is the same fact as a thrown
             // one — the protocol's own 404 arrives as a throw, but a data

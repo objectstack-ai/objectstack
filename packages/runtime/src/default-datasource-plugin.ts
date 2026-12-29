@@ -11,6 +11,7 @@ import {
 } from '@objectstack/service-datasource';
 import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
+import { recordOperatorNamedDatabase } from './operator-named-database.js';
 
 /**
  * DefaultDatasourcePlugin — the `default` datasource as a DECLARATION
@@ -122,6 +123,25 @@ export interface DefaultDatasourcePluginOptions {
    * `--database`): that URL brings its own credentials.
    */
   credentialDatasource?: string;
+  /**
+   * The URL this `default` opens, when an OPERATOR named it (`--database`,
+   * `OS_DATABASE_URL`, a host's own `databaseUrl`). It then wins over the
+   * default datasource the project declares: `AppPlugin` routes what a
+   * `{ default: true }` mapping rule covers here (`operator-named-database.ts`).
+   * ⛔ Never set for a URL the project itself resolved to: its declared
+   * default, or its default database file. Never printed: it carries its password.
+   */
+  operatorNamedUrl?: string;
+  /**
+   * The name of the datasource the project declares, when this `default` is
+   * one. Absent, it is an address the operator or the host named. A PostgreSQL
+   * connection of a declared one reads nothing of the process environment
+   * (`DatasourceConnectionSpec.serverAddress`), and a failed connect names the
+   * datasource. {@link credentialDatasource} implies it; that one is absent
+   * when the declaration brings a credential of its own. The empty string is a
+   * project's own database that no usable name goes with.
+   */
+  declared?: string;
 }
 
 export class DefaultDatasourcePlugin implements Plugin {
@@ -140,6 +160,8 @@ export class DefaultDatasourcePlugin implements Plugin {
   private readonly sqliteAbsentFile?: SqliteAbsentFileMode;
   private readonly factory?: IDatasourceDriverFactory;
   private readonly credentialDatasource?: string;
+  private readonly operatorNamedUrl?: string;
+  private readonly declared?: string;
   /** The init()-time local connection service — held for destroy()'s teardown. */
   private connection?: DatasourceConnectionService;
 
@@ -149,6 +171,13 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.sqliteAbsentFile = opts.sqliteAbsentFile;
     this.factory = opts.factory;
     this.credentialDatasource = opts.credentialDatasource;
+    this.operatorNamedUrl = opts.operatorNamedUrl;
+    this.declared = opts.declared ?? opts.credentialDatasource;
+  }
+
+  /** Whose address this is: a declared datasource's, or the server's own. */
+  private provenance(): { declared: string } | { serverAddress: true } {
+    return this.declared !== undefined ? { declared: this.declared } : { serverAddress: true };
   }
 
   private record(): ConnectableDatasource {
@@ -170,6 +199,10 @@ export class DefaultDatasourcePlugin implements Plugin {
     // it as the admin door does. Before the connect, which may throw: whatever
     // the connect's outcome, `start()` still lists `default` as code below.
     contributeCodeDatasourceNames(ctx, ['default']);
+
+    // [#46604] Before the connect as well: a degraded boot must not send the
+    // objects to the declared datasource because the named one did not open.
+    if (this.operatorNamedUrl !== undefined) recordOperatorNamedDatabase(ctx, this.operatorNamedUrl);
 
     // The credential slot of the datasource this `default` was declared as.
     // Same switch and same derivation as every other code datasource; the
@@ -211,6 +244,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     // same DEGRADED BOOT banner when the operator overrides.
     const result = await connection.connect(this.record(), {
       asDefault: true,
+      ...this.provenance(),
       ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
       context: { origin: 'code', trigger: 'declared-auto' },
     });
@@ -264,6 +298,7 @@ export class DefaultDatasourcePlugin implements Plugin {
       if (typeof shared?.connect === 'function') {
         const result = await shared.connect(this.record(), {
           asDefault: true,
+          ...this.provenance(),
           ...(this.credentialDatasource !== undefined ? { credentialDatasource: this.credentialDatasource } : {}),
           context: { origin: 'code', trigger: 'declared-auto' },
         });

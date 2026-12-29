@@ -127,6 +127,7 @@ import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js'
 import { errorCodeIs } from '@object-ui/types';
 import { formatMetadataError, type MetadataError } from '@object-ui/data-objectstack';
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog.js';
+import { isOwdModel } from '../studio-design/owd-sharing.js';
 import { isStudioHiddenSystemField } from '../studio-design/studioHiddenSystemField.js';
 import { permissionSetCloneNoticeText, type PermissionSetCloned } from './permission-set-clone.js';
 import {
@@ -341,13 +342,7 @@ function pendingDraftBody(
 
 /** Localized short label for an OWD value; falls back to the raw value. */
 function owdLabel(t: (k: string) => string, value: string): string {
-  const key: Record<string, string> = {
-    private: 'perm.owd.private',
-    public_read: 'perm.owd.public_read',
-    public_read_write: 'perm.owd.public_read_write',
-    controlled_by_parent: 'perm.owd.controlled_by_parent',
-  };
-  return key[value] ? t(key[value]) : value;
+  return isOwdModel(value) ? t(`perm.owd.${value}`) : value;
 }
 
 interface FieldSummary {

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -101,7 +101,7 @@ export function DocsNav({
           data-testid="docs-nav-all-docs"
           aria-current={allDocsInView ? 'page' : undefined}
           className={`-mb-1 flex items-center gap-2 rounded-md px-2 py-1.5 font-medium transition-colors ${
-            allDocsInView ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted/50'
+            allDocsInView ? 'bg-primary/5 text-primary' : 'text-foreground hover:bg-muted/50'
           }`}
         >
           <Library className="h-4 w-4 shrink-0" aria-hidden />

@@ -409,6 +409,14 @@ const fr = {
       viewOnlyCannotShow: "Ce fichier ne peut pas être affiché ici et vous n'êtes pas autorisé à le télécharger. Adressez-vous à une personne qui peut modifier cet enregistrement.",
       viewOnlyBusy: "Le service d'aperçu est occupé. Réessayez dans un instant.",
       viewOnlyLimitReached: "Les aperçus en ligne de ce mois sont épuisés.",
+      downloadOriginal: "Télécharger l'original",
+      downloadWatermarked: 'Télécharger la copie avec filigrane',
+      watermarking: 'Ajout du filigrane…',
+      watermarkedFailed: "La copie avec filigrane n'a pas pu être téléchargée. Réessayez dans un instant.",
+      watermarkedPages: 'La copie avec filigrane ne contient que les {{limit}} premières pages de ce fichier.',
+      watermarkedSheets: 'La copie avec filigrane ne contient que les {{limit}} premières lignes de chaque feuille.',
+      dismiss: 'Fermer',
+      viewOnlyTryWatermarked: 'Ce fichier ne peut pas être affiché ici. Vous pouvez en télécharger une copie avec filigrane.',
       viewOnlySheets: "Affichage des {{limit}} premières lignes de chaque feuille.",
       retry: "Réessayer",
       print: "Imprimer",
@@ -598,6 +606,8 @@ const fr = {
       selectField: "Sélectionner un champ utilisateur",
       noUserFields: "Cet objet n'a aucun champ utilisateur",
       fieldNotUserTyped: "{{name}} — pas un champ utilisateur",
+      recordField: 'Quel champ de l’enregistrement',
+      recordFieldHelp: 'Seuls les champs de cet objet contenant une unité commerciale sont proposés.',
     },
     filterCondition: {
       selectObjectFirst: "Sélectionnez d'abord un objet.",
@@ -2810,6 +2820,13 @@ const fr = {
       envLockBadgeTitle: "Fixé par l'administrateur de la plateforme — modification impossible ici.",
       inUseLockBadge: "Verrouillé : en cours d’utilisation",
       inUseLockNote: "Le message en haut de cette page indique ce qui utilise cette valeur et quand elle pourra de nouveau être modifiée.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} est une suggestion d’après votre langue et n’est pas encore enregistrée. Une fois enregistrée, la devise par défaut ne peut plus être modifiée dès qu’un taux de change, ou un enregistrement avec des montants convertis, a été saisi. S’il en existe déjà un, elle ne peut plus être modifiée dès l’enregistrement.',
+      currencyUnsetNote: 'Une fois enregistrée, la devise par défaut ne peut plus être modifiée dès qu’un taux de change, ou un enregistrement avec des montants convertis, a été saisi. S’il en existe déjà un, elle ne peut plus être modifiée dès l’enregistrement.',
+      currencyChangeableNote: 'La devise par défaut peut être modifiée tant qu’aucun taux de change ni aucun enregistrement avec des montants convertis n’a été saisi. Ensuite, elle ne peut plus être modifiée.',
+      currencySuggestedConfirm: 'Confirmer {{currency}}',
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
       clearSavedConfirm: "La valeur enregistrée ici est effacée : elle ne s'appliquera plus quand la variable d'environnement sera retirée. La valeur de la variable d'environnement reste en vigueur.",
@@ -2851,7 +2868,7 @@ const fr = {
     },
     firstRunChecklist: {
       title: "Préparez votre système",
-      description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément peut être modifié plus tard dans Configuration.",
+      description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2874,7 +2891,7 @@ const fr = {
         nameRequired: "Saisissez un nom pour votre organisation.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "L’organisation porte encore le nom par défaut de la plateforme « {{name}} ». Saisissez le nom de votre organisation.",
-        prefilled: "Les valeurs non encore définies sont suggérées d’après votre navigateur. Rien n’est enregistré avant que vous cliquiez sur Enregistrer.",
+        prefilled: "Les valeurs non encore définies sont suggérées d’après votre langue et votre navigateur. Rien n’est enregistré avant que vous cliquiez sur Enregistrer.",
         save: "Enregistrer",
         saved: "Informations de base de l’organisation enregistrées",
       },
@@ -3122,7 +3139,7 @@ const fr = {
     },
     moveCompany: {
       title: 'Transférer vers une autre société',
-      access: 'La société des enregistrements change. Pour les personnes dont la portée est « Son entreprise », c’est alors la nouvelle société qui compte. Pour les autres, rien ne change.',
+      access: 'La société des enregistrements change. Partout où l’accès est réglé sur « Son entreprise », c’est alors la nouvelle société qui compte. Il en va de même pour les règles de partage et les règles de ligne fondées sur la société. Le reste des accès ne change pas.',
       selected: '{{count}} enregistrements sélectionnés.',
       selected_one: '{{count}} enregistrement sélectionné.',
       selected_many: '{{count}} enregistrements sélectionnés.',
@@ -4409,6 +4426,8 @@ const fr = {
       allApps: 'Toutes les applications',
       empty: 'Aucune application n’a encore été configurée pour vous',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personnaliser l’accueil',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Par quoi voulez-vous commencer ?',
@@ -5324,23 +5343,6 @@ const fr = {
     rejectTitle: "Rejeter cette action ?",
     rejectBody: "Le motif est renvoyé à l'IA pour qu'elle ajuste sa prochaine réponse.",
     rejectPlaceholder: "Motif facultatif (par ex. « Identifiant d'enregistrement erroné — merci de confirmer d'abord avec l'utilisateur. »)",
-  },
-  aiModelStatus: {
-    summary: "Créer / Demander utilise {{conversational}} ({{conversationalSource}}) ; structuré utilise {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Politique de routage : offres gratuites → {{free}}, offres payantes → {{paid}}.",
-    modelUnknown: "inconnu",
-    sourceUnknown: "non communiqué par l'adaptateur",
-    rowConversational: "Modèle Build / Ask",
-    rowStructured: "Structuré (blueprint / seed)",
-    rowReasoning: "Effort de raisonnement",
-    readFailed: "Impossible de lire le modèle d'IA effectif. Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
-    readFailedWithStatus: "Impossible de lire le modèle d'IA effectif (HTTP {{status}}). Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
-    overridesInEffect: "Surcharges actives : ",
-    noOverrides: "aucune — les valeurs par défaut du code déployé s'appliquent.",
-    adapter: "Adaptateur : ",
-    sourceCodeDefault: "valeur par défaut du code (aucune surcharge env)",
-    sourceInherits: "identique à build/ask",
-    sourcePinned: "figé par {{source}}",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen

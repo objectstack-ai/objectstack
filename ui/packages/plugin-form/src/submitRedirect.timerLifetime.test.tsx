@@ -23,15 +23,16 @@
  * with a same-schema case that does NOT unmount and asserts the destination IS
  * reached once the delay ends, so deleting the redirect outright is red too.
  *
- * ## Why a real clock, and how the arming is observed without racing it
+ * ## Whose clock the delay runs on
  *
- * The submit path is a chain of awaited promises, so faking the clock around it
- * makes the observation race the resolution rather than the delay — the reason
- * the two component redirect files measure `delayMs` with real timers too. This
- * file keeps the real clock and instead makes ARMING observable: `setTimeout` is
- * wrapped by a pass-through spy that records calls carrying this file's
- * distinctive delay value. The unmount therefore provably happens AFTER the wait
- * was armed, which is the only ordering that can falsify anything.
+ * The submit path is a chain of awaited promises, so a fake clock around all of
+ * it makes the observation race the resolution. Only the redirect's own wait is
+ * taken off the clock: `setTimeout` is wrapped, and a call with this file's
+ * distinctive delay value is held instead of started. A case ends the delay
+ * itself ({@link endDelay}), which runs each held wait that nobody cancelled.
+ * Unmounting therefore always comes after the arming and before the delay ends.
+ * On the real clock a slow runner let the 137 ms pass between the two, and the
+ * case was red although the form was right (objectstack#39768).
  *
  * `delayMs` semantics are unchanged by this file's subject: an unset value still
  * means "go now" (a zero timer) and is covered by the `navigates to a ruled
@@ -51,7 +52,7 @@
  * 3. **Key the effect on a constant (`[]`)**: the wait is then never armed at all.
  *    Note the direction, because it is not the one a reader expects from a file
  *    about unmount safety: ALL FOUR cases go red, and all four on the same
- *    `armed.length` assertion rather than on an `assign` one — the unmount pair
+ *    `held.size` assertion rather than on an `assign` one — the unmount pair
  *    included, because arming is a precondition here and not an assumption. That
  *    is the whole point of observing it: a mutation that quietly removes the
  *    redirect cannot buy a green unmount case with an empty one. (The navigation
@@ -59,7 +60,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, waitFor, fireEvent } from '@testing-library/react';
 import React from 'react';
 
 import { ObjectForm } from './ObjectForm';
@@ -68,11 +69,7 @@ import { registerAllFields } from '@object-ui/fields';
 
 registerAllFields();
 
-/**
- * A declared delay long enough to unmount inside, distinctive enough that the
- * pass-through spy below can recognise the form's own timer among the ones React
- * and the testing library schedule.
- */
+/** A declared delay distinctive enough to tell the form's own wait from the timers of React and the testing library. */
 const DELAY_MS = 137;
 
 const objectSchema = {
@@ -95,30 +92,30 @@ const waitInput = (c: HTMLElement, name: string) =>
   });
 
 const realSetTimeout = globalThis.setTimeout;
-/** Real-clock sleep, taken before the spy is installed so it is never recorded. */
-const sleep = (ms: number) => new Promise((resolve) => { realSetTimeout(resolve, ms); });
+const realClearTimeout = globalThis.clearTimeout;
 
 let assign: ReturnType<typeof vi.spyOn>;
-let setTimeoutSpy: ReturnType<typeof vi.spyOn>;
-/** One entry per `setTimeout(_, DELAY_MS)` — i.e. per armed redirect wait. */
-let armed: number[];
+/** Every armed redirect wait that is neither cancelled nor ended, by its timer id. */
+let held: Map<unknown, () => void>;
 
 beforeEach(() => {
-  armed = [];
+  held = new Map();
   assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
-  setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-    cb: any,
-    ms?: number,
-    ...rest: any[]
-  ) => {
-    if (ms === DELAY_MS) armed.push(ms);
-    return (realSetTimeout as any)(cb, ms, ...rest);
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: any, ms?: number, ...rest: any[]) => {
+    if (ms !== DELAY_MS) return (realSetTimeout as any)(cb, ms, ...rest);
+    // A real id, of a timer that never runs.
+    const id = realSetTimeout(() => {}, 0);
+    realClearTimeout(id);
+    held.set(id, () => cb(...rest));
+    return id;
+  }) as any);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((id: any) => {
+    if (!held.delete(id)) realClearTimeout(id);
   }) as any);
 });
 
 afterEach(() => {
-  setTimeoutSpy.mockRestore();
-  assign.mockRestore();
+  vi.restoreAllMocks();
 });
 
 /** Renders a flat form whose redirect declares this file's delay, and submits it. */
@@ -156,10 +153,17 @@ async function submitWizardForm(ds: ReturnType<typeof makeDS>) {
   return view;
 }
 
-/** Waits until the form has armed its wait, and checks it has not fired yet. */
+/** Waits until the form has armed its wait. It has not ended: only {@link endDelay} ends it. */
 async function waitUntilArmed() {
-  await waitFor(() => expect(armed.length).toBe(1));
+  await waitFor(() => expect(held.size).toBe(1));
   expect(assign).not.toHaveBeenCalled();
+}
+
+/** The declared delay ends: every wait nobody cancelled runs. */
+function endDelay() {
+  const due = [...held.values()];
+  held.clear();
+  act(() => due.forEach((run) => run()));
 }
 
 describe('objectui#5033 — ObjectForm redirect delay is owned by the component', () => {
@@ -171,8 +175,7 @@ describe('objectui#5033 — ObjectForm redirect delay is owned by the component'
     // The submitter closes the modal/drawer, or the host re-keys the subtree.
     view.unmount();
 
-    // Well past the declared delay on the real clock.
-    await sleep(DELAY_MS * 5);
+    endDelay();
     expect(assign).not.toHaveBeenCalled();
     // The write itself already succeeded — cancelling the wait does not undo it.
     expect(ds.create).toHaveBeenCalledTimes(1);
@@ -183,7 +186,8 @@ describe('objectui#5033 — ObjectForm redirect delay is owned by the component'
     await submitObjectForm(ds);
     await waitUntilArmed();
 
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/apps/x/done'));
+    endDelay();
+    expect(assign).toHaveBeenCalledWith('/apps/x/done');
     expect(assign).toHaveBeenCalledTimes(1);
   });
 });
@@ -196,7 +200,7 @@ describe('objectui#5033 — WizardForm redirect delay is owned by the component'
 
     view.unmount();
 
-    await sleep(DELAY_MS * 5);
+    endDelay();
     expect(assign).not.toHaveBeenCalled();
     expect(ds.create).toHaveBeenCalledTimes(1);
   });
@@ -206,7 +210,8 @@ describe('objectui#5033 — WizardForm redirect delay is owned by the component'
     await submitWizardForm(ds);
     await waitUntilArmed();
 
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/apps/x/done'));
+    endDelay();
+    expect(assign).toHaveBeenCalledWith('/apps/x/done');
     expect(assign).toHaveBeenCalledTimes(1);
   });
 });

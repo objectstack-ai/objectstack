@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { IDataEngine, IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/contracts';
 import type { WebhookTriggerType } from '@objectstack/spec/automation';
 import { HttpDelivery, type EnqueueHttpInput } from '@objectstack/service-messaging';
-import { METADATA_ACTIVATION_TABLE, omitInternalFieldsFromWriteResponse } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, omitInternalFieldsFromWriteResponse, runInRecordChangeChain } from '@objectstack/core';
 import {
     WEBHOOK_SECRET_FIELD,
     WEBHOOK_SECRET_REFUSAL_CODE,
@@ -24,7 +24,8 @@ import {
     WebhookLegacyCleartextError,
     type LegacyDefinitionCredentialKey,
 } from './webhook-legacy-cleartext.js';
-import { UNDELIVERED_OBJECT_NAMES, undeliveredObjectReason } from './webhook-target-gate.js';
+import { undeliveredObjectReason } from './webhook-target-gate.js';
+import { isPlatformObject, liveObjectSchema, platformRestriction } from './webhook-platform-objects.js';
 import {
     declaredWebhookActivationPath,
     declaredWebhookAddressOfRefId,
@@ -172,6 +173,18 @@ function retiredMethodParkReason(name: string, method: string): string | undefin
     );
 }
 
+/** The reason on the row of a bulk change that names no organization, on the webhook that met it first. */
+function unattributedReason(webhook: string, object: string): string {
+    return (
+        `Not sent: a bulk change of '${object}' did not say which organization it belongs to, and webhook '${webhook}' `
+        + `belongs to one. Other webhooks of this organization on '${object}' did not get it either. Such a change is not `
+        + "sent, because its records may be another organization's. This row cannot be redelivered. "
+        + 'More changes of this kind within the same hour are not listed. If the receiver has to stay in step '
+        + `with '${object}', let it read the records again. The bulk changes of a scheduled flow are sent when the flow `
+        + 'names its organization.'
+    );
+}
+
 /**
  * Optional logger interface (subset of console / kernel logger).
  */
@@ -198,7 +211,7 @@ interface OptionalLogger {
 interface CachedSubscription {
     id: string;
     name: string;
-    objectName: string | undefined; // empty = matches all objects
+    objectName: string | undefined; // empty = matches every app object
     triggers: Set<WebhookTrigger>;
     url: string;
     method?: string;
@@ -338,8 +351,12 @@ export interface AutoEnqueuerOptions {
  * step 1: a delivery never triggers another delivery
  * (`webhook-target-gate.ts`, whose write gate refuses such a webhook at save).
  *
- * Net cost on the write path: one synchronous Map lookup (~microseconds)
- * plus one string comparison per candidate subscription.
+ * An event on a platform object reaches only the subscriptions that name that
+ * object, without what the platform restricts of it; a subscription with no
+ * object receives the events of app objects (`webhook-platform-objects.ts`).
+ *
+ * Cost on the write path: one synchronous Map lookup (~microseconds), one
+ * schema lookup in memory, and one string comparison per candidate subscription.
  *
  * ## Cache freshness
  * The cache is rebuilt:
@@ -388,7 +405,11 @@ export class AutoEnqueuer {
     private subIdSelfHeal: string | undefined;
     private refreshTimer: ReturnType<typeof setInterval> | undefined;
     private running = false;
+    /** The rows of {@link recordUnattributed} this process asked for in one clock hour, by dedup key: it saves the repeat. */
+    private unattributed: { hour: string; keys: Set<string> } = { hour: '', keys: new Set() };
     private refreshing: Promise<void> | undefined;
+    /** The one read that follows the running one, see {@link refreshAfterChange}. */
+    private refreshingNext: Promise<void> | undefined;
     /** [#8022] Detach for the engine's crypto-registration listener. */
     private unbindCryptoListener: (() => void) | undefined;
     /**
@@ -427,6 +448,8 @@ export class AutoEnqueuer {
      * per event or per refresh. Pruned on refresh with the ledgers above.
      */
     private readonly undeliveredReported = new Set<string>();
+    /** Platform objects already reported for a schema that cannot be read ({@link reportUnreadSchema}). */
+    private readonly unreadSchemaReported = new Set<string>();
     /** [ADR-0131 D2/D6] The declared-webhook reader, when the host binds one. */
     private readonly declared?: DeclaredWebhookReader;
     /** Self-heal subscription on the activation ledger — bound only with {@link declared}. */
@@ -592,31 +615,44 @@ export class AutoEnqueuer {
      * subscriptions dropped for an unresolvable signing key re-arm now, instead
      * of at the next periodic refresh up to {@link refreshIntervalMs} away.
      *
-     * It deliberately does NOT call {@link refresh} directly. `refresh()`
-     * coalesces onto an in-flight build, and the build most likely to be in
-     * flight right now is the one from `start()` — the very build whose rows
-     * were read while there was no provider. Joining it would return "refreshed"
-     * having re-armed nothing, which is this issue with an extra step. So: let
-     * whatever is running finish, then read again.
+     * Through {@link refreshAfterChange}: the build most likely to be in flight
+     * right now is the one from `start()`, the very build whose rows were read
+     * while there was no provider.
      */
     private rearmAfterCryptoRegistered(): void {
-        const inFlight = this.refreshing ?? Promise.resolve();
-        void inFlight
-            // A failed in-flight refresh already logged; it must not stop the
-            // re-arm, which is the whole point of this callback.
+        this.refreshAfterChange().catch((err) =>
+            this.logger?.warn?.(
+                '[webhook-auto-enqueuer] re-arm after CryptoProvider registration failed',
+                err,
+            ),
+        );
+    }
+
+    /**
+     * Read the subscriptions again because something they are built from has
+     * just changed: a stored webhook, an activation switch, the CryptoProvider.
+     *
+     * {@link refresh} joins the read that is running, and that read may have
+     * passed the change by: a webhook saved right after another one was then
+     * missing until the next periodic refresh. So a change during a read is
+     * followed by ONE more read once it is over, however many changes came in
+     * meanwhile. A change during that second read asks for one of its own.
+     */
+    private refreshAfterChange(): Promise<void> {
+        if (!this.refreshing) return this.refresh();
+        return this.refreshingNext ??= this.refreshing
+            // A read that failed must not stop the one that follows it.
             .catch(() => undefined)
-            .then(() => (this.running ? this.refresh() : undefined))
-            .catch((err) =>
-                this.logger?.warn?.(
-                    '[webhook-auto-enqueuer] re-arm after CryptoProvider registration failed',
-                    err,
-                ),
-            );
+            .then(() => {
+                this.refreshingNext = undefined;
+                return this.running ? this.refresh() : undefined;
+            });
     }
 
     /**
      * Force-refresh the subscription cache from storage. Concurrent
-     * callers share a single in-flight refresh.
+     * callers share a single in-flight refresh. For a change just made, see
+     * {@link refreshAfterChange}.
      */
     async refresh(): Promise<void> {
         if (this.refreshing) return this.refreshing;
@@ -1282,6 +1318,20 @@ export class AutoEnqueuer {
         }
     }
 
+    /**
+     * The subscriptions an event on `objectName` may go to: the ones naming the
+     * object and, for an app object, the ones without an object. Each of the
+     * latter that a platform object's event passes by is told so once.
+     */
+    private subscribersOf(objectName: string): CachedSubscription[] {
+        const named = this.subscriptions.get(objectName) ?? [];
+        const anyObject = this.subscriptions.get('*') ?? [];
+        if (anyObject.length === 0) return named;
+        if (!isPlatformObject(this.engine, objectName)) return [...named, ...anyObject];
+        for (const sub of anyObject) this.reportUndelivered(sub, objectName);
+        return named;
+    }
+
     /** Why events on `objectName` are never delivered, or `undefined` for an object that can be subscribed to. */
     private undeliveredReason(objectName: string | undefined): string | undefined {
         return undeliveredObjectReason(objectName)
@@ -1293,8 +1343,9 @@ export class AutoEnqueuer {
      * `objectName` are not delivered to it. A subscription NAMING the object
      * is in force and is never sent a record change, so it is a `warn` with the
      * fix: the object field for a stored row, the declaration in code or its
-     * activation switch for a declared webhook. One on any object only misses
-     * these objects, as documented, so it is an `info`.
+     * activation switch for a declared webhook. One without an object sends app
+     * records only, as documented, so it is an `info`; it is never told of an
+     * object no webhook can name.
      */
     private reportUndelivered(sub: CachedSubscription, objectName: string): void {
         if (this.undeliveredReported.has(sub.id)) return;
@@ -1317,9 +1368,23 @@ export class AutoEnqueuer {
             return;
         }
         this.logger?.info?.(
-            `[webhook-auto-enqueuer] webhook '${sub.name}' is on any object and receives every change except those `
-                + `on ${UNDELIVERED_OBJECT_NAMES.join(' and ')}, which are never delivered. Said once per webhook.`,
+            `[webhook-auto-enqueuer] webhook '${sub.name}' names no object, so it sends the changes of app objects `
+                + `only: a change on the platform object '${objectName}' is not sent. A platform object's changes are `
+                + 'sent only by a webhook that names it. Said once per webhook.',
             meta,
+        );
+    }
+
+    /** Say once per object that its schema cannot be read, so its webhooks send no record. */
+    private reportUnreadSchema(objectName: string): void {
+        if (this.unreadSchemaReported.has(objectName)) return;
+        this.unreadSchemaReported.add(objectName);
+        this.logger?.warn?.(
+            `[webhook-auto-enqueuer] the definition of the platform object '${objectName}' could not be read, so what `
+                + 'the platform restricts of it is not known: a webhook on it sends that a record changed, and not the '
+                + 'record. Load the package that defines the object, or take the object off the webhook. Said once per '
+                + 'object.',
+            { object: objectName },
         );
     }
 
@@ -1459,9 +1524,6 @@ export class AutoEnqueuer {
         // subscriptions is the self-heal handler's: whatever is subscribed, an
         // event on either object is matched against nothing, bulk events included.
         if (this.undeliveredReason(event.object)) {
-            // Only a subscription to any object can be waiting for one; a
-            // subscription naming the object never enters the cache.
-            for (const sub of this.subscriptions.get('*') ?? []) this.reportUndelivered(sub, event.object);
             return;
         }
 
@@ -1479,10 +1541,7 @@ export class AutoEnqueuer {
         const trigger = mapActionToTrigger(action);
         if (!trigger) return;
 
-        const subs = [
-            ...(this.subscriptions.get(event.object) ?? []),
-            ...(this.subscriptions.get('*') ?? []),
-        ];
+        const subs = this.subscribersOf(event.object);
         if (subs.length === 0) return;
 
         // [#4626] The envelope's `payload` IS the spec's `DataEvent`
@@ -1654,27 +1713,35 @@ export class AutoEnqueuer {
      * through the generic-data-path non-exposure rules — credential-class
      * fields MASKED, `internal: true` fields OMITTED — by the one helper every
      * external write response goes through
-     * (`omitInternalFieldsFromWriteResponse`, `@objectstack/core`).
+     * (`omitInternalFieldsFromWriteResponse`, `@objectstack/core`), and without
+     * what the platform restricts on its own objects ({@link platformRestriction}).
+     * A platform object restricted as a whole is sent with no record body at
+     * all, as a delete is.
      *
-     * The engine already projects both bodies where it publishes the event;
-     * this is defence in depth at the one place the body leaves the box and is
+     * The engine already applies the non-exposure rules where it publishes the
+     * event, and they are applied again here. The platform's restriction is
+     * applied here only: this is the one place the body leaves the box and is
      * stored (`sys_http_delivery.payload_json`, readable by administrators who
      * may sit below the write boundary). Idempotent over an already-projected
      * body. Pure: fresh copies, never the event the realtime bus shares with
-     * every other subscriber. No schema (an engine without `getSchema`, an
-     * unregistered object) projects nothing.
+     * every other subscriber. An app object with no schema (an engine without
+     * `getSchema`, an unregistered object) is projected by nothing.
      */
     private projectRecordBodies(object: string, payload: Record<string, unknown>): Record<string, unknown> {
-        let schema: unknown;
-        try {
-            schema = (this.engine as { getSchema?: (name: string) => unknown }).getSchema?.(object);
-        } catch { /* schema unavailable — nothing to project against */ }
+        const schema = liveObjectSchema(this.engine, object);
+        const restriction = platformRestriction(this.engine, object);
+        if (restriction.whole && restriction.because === 'no-schema') this.reportUnreadSchema(object);
         const out: Record<string, unknown> = { ...payload };
-        for (const key of ['before', 'after', 'changes'] as const) {
+        for (const key of ['before', 'previous', 'after', 'changes'] as const) {
+            if (restriction.whole) {
+                delete out[key];
+                continue;
+            }
             const body = out[key];
             if (!body || typeof body !== 'object' || Array.isArray(body)) continue;
             const copy = { ...(body as Record<string, unknown>) };
             omitInternalFieldsFromWriteResponse(schema, copy);
+            for (const column of restriction.columns) delete copy[column];
             out[key] = copy;
         }
         return out;
@@ -1697,10 +1764,7 @@ export class AutoEnqueuer {
         const trigger = mapBulkActionToTrigger(action);
         if (!trigger) return;
 
-        const subs = [
-            ...(this.subscriptions.get(event.object!) ?? []),
-            ...(this.subscriptions.get('*') ?? []),
-        ];
+        const subs = this.subscribersOf(event.object!);
         if (subs.length === 0) return;
 
         // Same contract discipline as the per-record path: the payload IS the
@@ -1757,7 +1821,10 @@ export class AutoEnqueuer {
             if (!sub.triggers.has(trigger)) continue;
             // [#13566] See the per-record path — decided before the parked
             // branch for the same reason.
-            if (!this.admitsOrganization(sub, organization.organizationId, event)) continue;
+            if (!this.admitsOrganization(sub, organization.organizationId, event)) {
+                if (organization.organizationId === undefined) this.recordUnattributed(sub, event, action);
+                continue;
+            }
             // [#44090] A bulk event names no company (`CachedSubscription.companyId`).
             if (sub.companyId !== undefined) continue;
 
@@ -1799,6 +1866,57 @@ export class AutoEnqueuer {
     }
 
     /**
+     * A bulk change that names no organization is not sent to an organization's
+     * webhook. Leave a `dead` row in that webhook's organization, so that its
+     * administrator can see that something was held back.
+     *
+     * The row holds the object, the action and the time. ⛔ No count, no user, no
+     * id of the event and no flow run ({@link runInRecordChangeChain}): the
+     * change may be another organization's.
+     *
+     * At most one row in a clock hour (UTC) for one organization and one object,
+     * on the webhook that met the change first. The dedup key is made of those
+     * three, so the store's unique index holds the limit for every process.
+     *
+     * A webhook of one company takes no bulk change at all, so it gets no row.
+     */
+    private recordUnattributed(sub: CachedSubscription, event: RealtimeEventPayload, action: string): void {
+        if (sub.companyId !== undefined) return;
+        const object = event.object!;
+        const hour = new Date().toISOString().slice(0, 'YYYY-MM-DDTHH'.length);
+        const dedupKey = webhookDedupKey('bulk-without-organization', `${sub.organizationId}:${object}:${hour}`);
+        if (this.unattributed.hour !== hour) this.unattributed = { hour, keys: new Set() };
+        const asked: Set<string> = this.unattributed.keys;
+        if (asked.has(dedupKey)) return;
+        asked.add(dedupKey);
+
+        const input: EnqueueHttpInput = {
+            source: 'webhook',
+            refId: sub.id,
+            webhookId: sub.webhookId,
+            dedupKey,
+            label: event.type,
+            url: sub.url,
+            method: sub.method,
+            // Never sent, so it carries neither credential, as a parked row does.
+            undeliverableReason: unattributedReason(sub.name, object),
+            organizationId: sub.organizationId,
+            payload: { object, action, timestamp: event.timestamp },
+        };
+        this.inOrder(undefined, () => {
+            // The row stores no flow run. Nothing is sent, so nothing can loop.
+            this.write(runInRecordChangeChain(undefined, () => this.enqueue(input)).then(
+                () => this.recordedWrite(sub),
+                (err) => {
+                    // No row was left, so the next change may leave one.
+                    asked.delete(dedupKey);
+                    this.reportWriteFailure(sub, dedupKey, err, 'recording a bulk change that was not sent');
+                },
+            ));
+        });
+    }
+
+    /**
      * [#13566] The organization dimension of the match — ONE comparison
      * between the subscription's own organization (cached off its
      * `sys_webhook` row, #13546) and the organization the producer stamped on
@@ -1813,7 +1931,8 @@ export class AutoEnqueuer {
      *  | org A        | org A  | deliver                                        |
      *  | org A        | org B  | not a match — the routine outcome of the new   |
      *  |              |        | term, silent like an object-name mismatch      |
-     *  | org A        | absent | REFUSE (fail-closed), said once per sub        |
+     *  | org A        | absent | REFUSE (fail-closed), said once per sub; a     |
+     *  |              |        | bulk one leaves a row ({@link recordUnattributed}) |
      *  | none         | org A  | REFUSE, said once per sub — the ruling's case  |
      *  | none         | absent | deliver — no wall on either side               |
      *
@@ -1913,7 +2032,10 @@ export class AutoEnqueuer {
               'the wall; on the bulk path it is a batch the producer could not attribute to one ' +
               'organization (a system or cross-membership predicate write). A tenant-scoped ' +
               "subscription receives only events attributable to its own organization. Said once per " +
-              'subscription.';
+              'subscription.' +
+              (event.type.startsWith('data.records.') && sub.companyId === undefined
+                  ? ' A dead row in sys_http_delivery, at most one in a clock hour for each object, records that such a batch was not sent.'
+                  : '');
         this.logger?.warn?.(message, meta);
         return false;
     }
@@ -1926,7 +2048,7 @@ export class AutoEnqueuer {
         // only `data.record.` would leave the enqueuer dispatching from rows
         // the admin just turned off.
         if (!event.type?.startsWith('data.record.') && !event.type?.startsWith('data.records.')) return;
-        this.refresh().catch((err) =>
+        this.refreshAfterChange().catch((err) =>
             this.logger?.warn?.('[webhook-auto-enqueuer] self-heal refresh failed', err),
         );
     }
@@ -1934,7 +2056,7 @@ export class AutoEnqueuer {
     private handleLedgerEvent(event: RealtimeEventPayload): void {
         if (event.object !== METADATA_ACTIVATION_TABLE) return;
         if (!event.type?.startsWith('data.record.') && !event.type?.startsWith('data.records.')) return;
-        this.refresh().catch((err) =>
+        this.refreshAfterChange().catch((err) =>
             this.logger?.warn?.('[webhook-auto-enqueuer] activation refresh failed', err),
         );
     }

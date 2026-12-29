@@ -443,6 +443,14 @@ const zhHant = {
       viewOnlyCannotShow: '這個檔案不能線上檢視，你也沒有下載權限。如有需要，請聯絡能修改這條記錄的人。',
       viewOnlyBusy: '預覽服務繁忙，請稍後重試。',
       viewOnlyLimitReached: '本月的線上預覽次數已用完。',
+      downloadOriginal: '下載原檔案',
+      downloadWatermarked: '下載水印版',
+      watermarking: '正在加水印…',
+      watermarkedFailed: '水印版下載失敗，請稍後重試。',
+      watermarkedPages: '水印版只包含此檔案的前 {{limit}} 頁。',
+      watermarkedSheets: '水印版只包含每個工作表的前 {{limit}} 行。',
+      dismiss: '關閉提示',
+      viewOnlyTryWatermarked: '此檔案無法在這裡顯示。你可以下載它的水印版。',
       viewOnlySheets: '僅顯示每個工作表的前 {{limit}} 行。',
       retry: '重試',
       print: '列印',
@@ -596,13 +604,15 @@ const zhHant = {
       select: '請選擇接收方',
       selectUser: '請選擇使用者',
       selectTeam: '請選擇團隊',
-      selectBusinessUnit: '請選擇業務單元',
+      selectBusinessUnit: '請選擇業務單位',
       selectPosition: '請選擇職位',
       selectQueue: '請選擇佇列',
-      selectUnitAndSubordinates: '請選擇業務單元',
+      selectUnitAndSubordinates: '請選擇業務單位',
       selectField: '請選擇使用者欄位',
       noUserFields: '此物件沒有使用者欄位',
       fieldNotUserTyped: '{{name}} — 不是使用者欄位',
+      recordField: '看記錄上的哪個欄位',
+      recordFieldHelp: '只列出這個物件上填業務單位的欄位。',
     },
     filterCondition: {
       selectObjectFirst: '請先選擇物件。',
@@ -2641,6 +2651,13 @@ const zhHant = {
       envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
       inUseLockBadge: '使用中，已鎖定',
       inUseLockNote: '此值被哪些內容使用、何時可以再修改，見本頁頂部的說明。',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} 是按你的語言給出的建議，還沒有儲存。預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyUnsetNote: '預設貨幣儲存後，只要錄入過匯率或帶換算金額的記錄，就不能再改。如果已經錄入過，儲存後馬上不能改。',
+      currencyChangeableNote: '在錄入匯率或帶換算金額的記錄之前，預設貨幣還可以改。錄入之後就不能再改。',
+      currencySuggestedConfirm: '確認使用 {{currency}}',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
@@ -2682,7 +2699,7 @@ const zhHant = {
     },
     firstRunChecklist: {
       title: '完成初始設定',
-      description: '同事開始使用之前，先設定好這幾項。每一項之後都可以在系統設定中修改。',
+      description: '同事開始使用之前，先設定好這幾項。除預設貨幣外，每一項之後都可以在系統設定中修改。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隱藏清單',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2705,7 +2722,7 @@ const zhHant = {
         nameRequired: '請填寫組織名稱。',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: '現在用的是系統預設名“{{name}}”，請填你們自己的名字。',
-        prefilled: '尚未設定的項已按你的瀏覽器給出建議。點“儲存”之前不會儲存任何內容。',
+        prefilled: '尚未設定的項已按你的語言和瀏覽器給出建議。點“儲存”之前不會儲存任何內容。',
         save: '儲存',
         saved: '組織基本資訊已儲存',
       },
@@ -3227,7 +3244,7 @@ const zhHant = {
     },
     moveCompany: {
       title: '轉到其他公司',
-      access: '改的是記錄歸哪家公司。記錄範圍是「本公司」的人，之後按新的公司算；其他人不受影響。',
+      access: '改的是記錄歸哪家公司。凡是權限設為「本公司」的地方，之後按新的公司算；按公司判斷的共享規則和行級規則也一樣。其他訪問權限不變。',
       selected: '已選 {{count}} 條記錄。',
       selected_one: '已選 {{count}} 條記錄。',
       selected_other: '已選 {{count}} 條記錄。',
@@ -3335,12 +3352,12 @@ const zhHant = {
       saveAnyway: '仍然儲存',
       cancelled: '沒有儲存。',
       moveTitle: '正在轉記錄',
-      saved: '業務單元已儲存。',
+      saved: '業務單位已儲存。',
       progress: '已處理 {{done}} / {{total}} 條…',
       moved: '已轉 {{count}} 條記錄。',
       moved_one: '已轉 {{count}} 條記錄。',
       moved_other: '已轉 {{count}} 條記錄。',
-      partly: '有業務單元沒有儲存成功，所以沒有轉任何記錄。',
+      partly: '有業務單位沒有儲存成功，所以沒有轉任何記錄。',
     },
     objectView: {
       installedItems: {
@@ -4462,6 +4479,8 @@ const zhHant = {
       allApps: '全部應用',
       empty: '管理員還沒有為你開通應用',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '定製首頁',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '你想先用來做什麼？',
@@ -5045,7 +5064,7 @@ const zhHant = {
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇{{label}}',
     requiredError: '{{label}}為必填項',
-    placementIncomplete: '還需選擇{{label}}：職位要和業務單元一起選。如果不安排任職，請清空職位。',
+    placementIncomplete: '還需選擇{{label}}：職位要和業務單位一起選。如果不安排任職，請清空職位。',
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
@@ -5479,23 +5498,6 @@ const zhHant = {
     rejectTitle: '要拒絕此操作嗎？',
     rejectBody: '該原因會回傳給 AI，便於它調整下一步回覆。',
     rejectPlaceholder: '可選原因（例如：“記錄 ID 有誤 — 請先與使用者確認。”）',
-  },
-  aiModelStatus: {
-    summary: '構建 / 提問使用 {{conversational}}（{{conversationalSource}}）；結構化使用 {{structured}}（{{structuredSource}}）。',
-    summaryRouting: '路由策略：免費方案 → {{free}}，付費方案 → {{paid}}。',
-    modelUnknown: '未知',
-    sourceUnknown: '配接器未上報',
-    rowConversational: 'Build / Ask 模型',
-    rowStructured: '結構化（藍圖 / 種子）',
-    rowReasoning: '推理強度',
-    readFailed: '無法讀取有效 AI 模型。本系統可能未執行 AI 服務，或你沒有 ai:read 權限。',
-    readFailedWithStatus: '無法讀取有效 AI 模型（HTTP {{status}}）。本系統可能未執行 AI 服務，或你沒有 ai:read 權限。',
-    overridesInEffect: '生效的 env 覆蓋：',
-    noOverrides: '無 —— 跑的是部署程式碼的預設值。',
-    adapter: '配接器：',
-    sourceCodeDefault: '程式碼預設（無 env 覆蓋）',
-    sourceInherits: '與 build/ask 相同',
-    sourcePinned: '被 {{source}} 釘住',
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen

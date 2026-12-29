@@ -18,7 +18,8 @@
  *   also asks for every proper prefix of `rows` (`[[a], []]` for `[a, b]`)
  *   and draws each outer group as a header row, its inner rows (the outer
  *   value not repeated) and a SERVER-computed subtotal row
- *   (objectstack-ai/objectstack#27975).
+ *   (objectstack-ai/objectstack#27975). `hideSubtotals` asks for the grand
+ *   total alone and draws the flat table above it (objectstack#46774).
  * - `matrix` → a true cross-tab (ADR-0021 D2): `rows` down × `columns`
  *   across, measures in the cells. One dataset query over all dimensions,
  *   pivoted client-side. Totals (per-row subtotals, per-column subtotals,
@@ -167,7 +168,14 @@ import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from '
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
-import { REPORT_PHONE_WIDTH, ReportPhoneFrame, ReportPhoneLines, ReportPhoneMatrix } from './reportPhoneLines';
+import {
+  REPORT_PHONE_WIDTH,
+  ReportPhoneFrame,
+  ReportPhoneLines,
+  ReportPhoneMatrix,
+  type ReportPhoneCell,
+  type ReportPhoneSnapshot,
+} from './reportPhoneLines';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -295,6 +303,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * A `summary` draws no heading and no subtotal for its outer levels
+   * (`ReportSchema.hideSubtotals`), and asks the server for none. Per block on a
+   * `joined` report.
+   */
+  hideSubtotals?: boolean;
   /**
    * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
    * Per block on a `joined` report. Judged by the server, which leaves the rows
@@ -1220,13 +1234,27 @@ function ReportLoading() {
   );
 }
 
+type SafeTranslate = ReturnType<typeof useSafeTranslate>;
+
+/** Why a total has no number, in words. */
+function notAddedText(tt: SafeTranslate, reason: 'unit' | 'currency'): string {
+  return reason === 'unit'
+    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
+    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+}
+
+/** A total's cell as the export and the phone draw it: neither has a hint to hover, so the reason stands in it. */
+function exportTotalCell(tt: SafeTranslate, text: string, raw: unknown, reason: 'unit' | 'currency' | undefined): ReportPhoneCell {
+  if (!reason || typeof raw === 'number') return exportMeasureCell(text, raw);
+  const words = notAddedText(tt, reason);
+  return { text: `${text} (${words})`, notAdded: { text, reason: words } };
+}
+
 /** A total's text; where the total has no number because its records differ in unit or currency, the reason is on it. */
 function TotalText({ reason, children }: { reason: 'unit' | 'currency' | undefined; children: React.ReactNode }) {
   const tt = useSafeTranslate();
   if (!reason) return <>{children}</>;
-  const text = reason === 'unit'
-    ? tt('dashboard.notAddedUnit', 'Not added up: different units')
-    : tt('dashboard.notAddedCurrency', 'Not added up: different currencies');
+  const text = notAddedText(tt, reason);
   return (
     <span title={text} className="cursor-help" data-testid="total-not-added">
       <span aria-hidden="true">{children}</span>
@@ -1259,7 +1287,7 @@ const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
  * older server that returns no `totals` renders the plain table, exactly like
  * the matrix path.
  *
- * `withSubtotals` (a `summary`, never a `tabular` or a `matrix` degraded to
+ * `withSubtotals` (a `summary` without `hideSubtotals`, never a `tabular` or a `matrix` degraded to
  * this table) also asks for every prefix grouping of a two-or-more-level
  * `rows` ({@link summarySubtotalPrefixes}) and draws the grouped face
  * ({@link nestSummaryLines}) — the subtotals server-aggregated by the same
@@ -1455,7 +1483,7 @@ function DatasetReportTable({
   const detailDimension = (c: string, i: number) =>
     grouped && rows.indexOf(c) < rows.length - 1 ? '' : dimensionText(state.fields, c, displayRows[i][c], displayLocale);
   // The cells below, as the export writes them (`ReportExport.tsx`).
-  const snapshot: ReportTableSnapshot = {
+  const snapshot: ReportPhoneSnapshot = {
     object: state.object,
     header: columns.map((c) => headerLabel(c)),
     rows: [
@@ -1472,7 +1500,7 @@ function DatasetReportTable({
           const total = subtotalOf(line.level, i);
           return [
             ...rows.map((_, p) => ({ text: p === line.level ? subtotalText : '' })),
-            ...values.map((m) => exportMeasureCell(fmt(m, total?.[m]), total?.[m])),
+            ...values.map((m) => exportTotalCell(tt, fmt(m, total?.[m]), total?.[m], totalNotAdded(state.totals, subtotalPrefixes[line.level], m))),
           ];
         }
         return columns.map((c) =>
@@ -1482,7 +1510,7 @@ function DatasetReportTable({
         );
       }),
       ...(grandTotal
-        ? [[...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })), ...values.map((m) => exportMeasureCell(fmt(m, grandTotal[m]), grandTotal[m]))]]
+        ? [[...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })), ...values.map((m) => exportTotalCell(tt, fmt(m, grandTotal[m]), grandTotal[m], totalNotAdded(state.totals, [], m)))]]
         : []),
     ],
   };
@@ -2858,7 +2886,7 @@ function DatasetMatrixTable({
     formatMeasure(value, measureField(measure)?.format, measureField(measure)?.currency, measureField(measure)?.percentScale, displayLocale);
   const totalHeader = (measure: string) => (values.length === 1 ? totalText : `${totalText} · ${headerLabel(measure)}`);
   // The cross-tab below, as the export writes it (`ReportExport.tsx`).
-  const snapshot: ReportTableSnapshot = {
+  const snapshot: ReportPhoneSnapshot = {
     object: state.object,
     header: [
       ...rows.map((d) => headerLabel(d)),
@@ -2873,16 +2901,21 @@ function DatasetMatrixTable({
           return exportMeasureCell(fmt(cc.measure, value), value);
         }),
         ...(showTotalCol
-          ? values.map((m) => exportMeasureCell(fmt(m, rowTotalById.get(rh.id)?.[m]), rowTotalById.get(rh.id)?.[m]))
+          ? values.map((m) => exportTotalCell(tt, fmt(m, rowTotalById.get(rh.id)?.[m]), rowTotalById.get(rh.id)?.[m], totalNotAdded(state.totals, rows, m)))
           : []),
       ]),
       ...(showTotalRow
         ? [[
             ...rows.map((_, k) => ({ text: k === 0 ? totalText : '' })),
             ...cellCols.map((cc) =>
-              exportMeasureCell(fmt(cc.measure, colTotalById.get(cc.col.id)?.[cc.measure]), colTotalById.get(cc.col.id)?.[cc.measure]),
+              exportTotalCell(
+                tt,
+                fmt(cc.measure, colTotalById.get(cc.col.id)?.[cc.measure]),
+                colTotalById.get(cc.col.id)?.[cc.measure],
+                totalNotAdded(state.totals, columnsAcross, cc.measure),
+              ),
             ),
-            ...(showTotalCol ? values.map((m) => exportMeasureCell(fmt(m, grandTotal?.[m]), grandTotal?.[m])) : []),
+            ...(showTotalCol ? values.map((m) => exportTotalCell(tt, fmt(m, grandTotal?.[m]), grandTotal?.[m], totalNotAdded(state.totals, [], m))) : []),
           ]]
         : []),
     ],
@@ -3127,7 +3160,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               onDrill={drillSink}
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
-              withSubtotals={blockPresentation === 'summary'}
+              withSubtotals={blockPresentation === 'summary' && block.hideSubtotals !== true}
               hideZeroRows={block.hideZeroRows === true}
             />
           );
@@ -3222,7 +3255,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       withTotals={presentation === 'summary' || presentation === 'matrix'}
-      withSubtotals={presentation === 'summary'}
+      withSubtotals={presentation === 'summary' && report.hideSubtotals !== true}
       timeWindow={timeWindow}
       hideZeroRows={hideZeroRows}
     />

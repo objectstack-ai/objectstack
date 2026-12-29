@@ -732,7 +732,7 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
         };
         /**
          * A `mysql2` seam over a small catalog: index name → its one key part
-         * (`c:` a column, `e:` an expression). CREATE and DROP move it; the
+         * (`c:` a column, `e:` an expression). CREATE, DROP and RENAME move it; the
          * shadow column is GENERATED and keyed by nothing once its index is gone.
          */
         const mysqlSeam = (start: Record<string, string>, refuse: (sql: string) => string | undefined): IndexExec => {
@@ -755,6 +755,11 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
                 if (m) catalog.delete(m[1]!);
                 m = /^CREATE UNIQUE INDEX `(\w+)` ON `\w+` \(\((.*)\)\)$/.exec(sql);
                 if (m) catalog.set(m[1]!, `e:${m[2]!.toLowerCase()}`);
+                m = /RENAME INDEX `(\w+)` TO `(\w+)`$/.exec(sql);
+                if (m) {
+                    catalog.set(m[2]!, catalog.get(m[1]!)!);
+                    catalog.delete(m[1]!);
+                }
                 return [{ affectedRows: 0 }, undefined];
             };
         };
@@ -771,11 +776,13 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
             options,
         );
         const atVerify = await probeThenReplaceIndex(
-            mysqlSeam(carried, (sql) => (sql.startsWith('DROP INDEX `idx_real`') ? 'Lock wait timeout exceeded' : undefined)),
+            mysqlSeam(carried, (sql) => (sql.includes('RENAME INDEX') ? 'Lock wait timeout exceeded' : undefined)),
             options,
         );
+        // The read-back after the replace is the second read of the real name.
+        let realReads = 0;
         const atReplace = await probeThenReplaceIndex(
-            mysqlSeam(carried, (sql) => (sql.startsWith('CREATE UNIQUE INDEX `idx_real`') ? 'Disk full' : undefined)),
+            mysqlSeam(carried, (sql) => (sql.includes("index_name = 'idx_real'") && ++realReads === 2 ? 'Lost connection' : undefined)),
             options,
         );
         const atShadow = await probeThenReplaceIndex(
@@ -796,7 +803,7 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
             [atCatalog.detail, 'SELECT command denied'],
             [atProbe.detail, 'You have an error in your SQL syntax'],
             [atVerify.detail, 'Lock wait timeout exceeded'],
-            [atReplace.detail, 'Disk full'],
+            [atReplace.detail, 'Lost connection'],
             [atShadow.retiredShadowColumn?.detail, 'ALTER command denied'],
         ] as const) {
             expect(carrier).toContain(dialect);
@@ -818,12 +825,12 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
         expect(warned[0]).not.toContain(SENTINEL);
 
         // The caller's carrier: the degradation line and its Error, when the
-        // guarded drop of sys_setting's real name is refused.
+        // replace of sys_setting's index is refused.
         const reports: string[] = [];
         const result = await ensureSysSettingIdentityIndex(
             mysqlSeam(
                 { uniq_sys_setting_organization_id_namespace_key_scope_user_id: 'c:shadow__hash' },
-                (sql) => (sql.startsWith('DROP INDEX `uniq_sys_setting') ? 'Lock wait timeout exceeded' : undefined),
+                (sql) => (sql.includes('RENAME INDEX') ? 'Lock wait timeout exceeded' : undefined),
             ),
             {
                 warn: (message: string, meta?: unknown) => reports.push(`${message} ${inspect(meta, { depth: 8 })}`),

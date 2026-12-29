@@ -554,7 +554,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
           user: "使用者 — 可改派的 owner_id 加 owning_company_id",
-          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
@@ -572,7 +571,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "面向內部使用者的組織級預設記錄可見性（OWD）。自訂物件若不宣告，執行時依 private 處理（ADR-0090 D1）。",
         options: {
           private: "私有 — 僅擁有者",
+          company_read: "本公司唯讀 — 本公司可讀，擁有者可寫",
+          company_read_write: "本公司讀寫 — 本公司可讀可寫",
           public_read: "公開唯讀 — 所有人可讀，擁有者可寫",
+          public_read_company_write: "公開唯讀，本公司可寫 — 所有人可讀，本公司可寫",
           public_read_write: "公開讀寫 — 所有人可讀可寫",
           controlled_by_parent: "由父記錄控制 — 繼承自主記錄"
         }
@@ -3497,6 +3499,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideSubtotals: {
+        label: "不顯示小計",
+        helpText: "彙總報表有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計。適合後面的分組只是補充說明第一個分組的報表"
+      },
       hideZeroRows: {
         label: "不列全為 0 的行",
         helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
@@ -3547,6 +3553,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideSubtotals": {
+        label: "不顯示小計",
+        helpText: "彙總分塊有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計"
       },
       "blocks.hideZeroRows": {
         label: "不列全為 0 的行",
@@ -5317,7 +5327,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "auth.credentialRef": {
         label: "金鑰名稱",
-        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
+        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用維運人員列入名單的同名伺服器環境變數提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付寶公鑰名稱",

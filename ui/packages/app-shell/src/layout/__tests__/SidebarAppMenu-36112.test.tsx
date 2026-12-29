@@ -711,7 +711,11 @@ describe('the docs portal\'s head names no app and only switches apps (objectsta
   });
 });
 
-describe('the workbench is the first row of the app menu (objectstack#39885)', () => {
+describe('the workbench is the first row of the app menu below the desktop home’s width (objectstack#39885)', () => {
+  const setWidth = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  beforeEach(() => setWidth(1000));
+  afterEach(() => setWidth(1024));
+
   // Served last on purpose: the menu, not the list, puts it first. The fixture
   // stands in for the declared app (package id + name).
   const WORKBENCH = { name: 'workbench', label: 'Workbench', icon: 'house', _packageId: 'com.objectstack.workbench' };
@@ -753,6 +757,22 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
       'sidebar-app-menu-row-service',
       'sidebar-app-menu-row-setup',
     ]);
+  });
+
+  it('on a desktop it has no row: the home key leads there (objectstack#46560)', async () => {
+    setWidth(1024);
+    apps = [CRM, SERVICE, WORKBENCH];
+    await renderServed(['crm', 'service', 'workbench']);
+    expect(rowIds()).toEqual(['sidebar-app-menu-row-crm', 'sidebar-app-menu-row-service']);
+  });
+
+  it('an override with `active: false` takes neither the row nor the name of the workbench away (objectstack#46560)', async () => {
+    apps = [CRM, { ...WORKBENCH, active: false }];
+    await renderServed(['crm', 'workbench']);
+    expect(rowIds()[0]).toBe('sidebar-app-menu-row-workbench');
+    cleanup();
+    await renderServed(['crm', 'workbench'], 'com.objectstack.workbench');
+    expect(menu().getByTestId('sidebar-app-menu-row-workbench').querySelector('svg.lucide-check')).not.toBeNull();
   });
 
   it('first, and checked, inside the workbench', async () => {

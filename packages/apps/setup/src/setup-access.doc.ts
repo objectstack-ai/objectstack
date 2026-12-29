@@ -47,10 +47,12 @@ nothing.
 **1. May this person use this object at all?** Create, read, edit and delete
 on an object come from a permission set.
 
-**2. Which records of it do they reach?** That starts from the object's
-**Who can see which records** setting in App Studio: *Only the owner can see* (the
-default), *Everyone can see*, *Everyone can see and edit*, or *Follows its
-parent record*. From there access is only widened:
+**2. Which records of it do they reach?** That starts from two settings of the
+object in App Studio: **Who can see its records** and **Who can edit them**,
+each *Only the owner* (the default), *Own company* or *Everyone*. An object can
+also follow its parent record. *Own company* is for a group with several
+companies: the people of the company a record belongs to. With one company it
+means everyone. From there access is only widened:
 
 - **Sharing rules** and **sharing details** (**Setup → Access & Sharing →
   Sharing Rules** and **Sharing Details**) give more people *read*, or *read and
@@ -115,7 +117,8 @@ Then check the cases a permission cannot fix:
 
 **1. 这个人能不能使用这个对象？** 对象的创建、读取、编辑和删除权限来自权限集。
 
-**2. 他能触及该对象的哪些记录？** 这从应用搭建中该对象的**谁能看到哪些记录**设置开始：*只有负责人能看*（默认）、*所有人能看*、*所有人都能看和改*，或*跟随所属的主记录*。
+**2. 他能触及该对象的哪些记录？** 这从应用搭建中该对象的两个设置开始：**谁能看它的记录**和**谁能改**，每个都可以选*只有负责人*（默认）、*本公司*或*所有人*。对象也可以跟随所属的主记录。
+*本公司*用于有多家公司的集团，指记录所属公司的人。只有一家公司时，它等于所有人。
 在此基础上，访问范围只会被放宽：
 
 - **共享规则**和**共享明细**（**系统设置 → 访问与共享 → 共享规则**和**共享明细**）让更多人获得*读取*权限，或*读取和编辑*权限。它们从不授予删除或更改负责人的权限。

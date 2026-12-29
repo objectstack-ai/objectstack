@@ -47,6 +47,7 @@ import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
 import { serveByArrival } from './connection-line.js';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
+export { withReportedConnectFailure } from './pg-connect-attempt.js';
 import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';

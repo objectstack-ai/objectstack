@@ -111,6 +111,7 @@
     "security/ExplainAdjustment:permissionSet",
     "security/ExplainAdjustment:position",
     "security/ExplainDecision:allowed",
+    "security/ExplainDecision:companies",
     "security/ExplainDecision:layers",
     "security/ExplainDecision:object",
     "security/ExplainDecision:operation",

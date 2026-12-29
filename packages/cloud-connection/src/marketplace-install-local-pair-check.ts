@@ -24,6 +24,9 @@
  *    so is what a save changed beside its item ({@link leftBehindSentences}),
  *    and an item somebody else added to a package this install created
  *    ({@link addedMeanwhile}): that package stays, for the item.
+ *  - [#46731] THE DEPENDENCIES the file declares ({@link declareFileDependencies})
+ *    are declared on the pair before the check, which judges each item by them,
+ *    and are taken back with the rest.
  */
 
 import {
@@ -79,6 +82,67 @@ export type PairInstallCheck =
 export const replacesLiveFields = (type: string): { force?: true } => (type === 'object_extension' ? { force: true } : {});
 
 /**
+ * [#46730] The objects the file writes, stated beside each item in the check
+ * and in the write alike: the items go in one at a time, so a field may point
+ * at an object written after it, and two objects at each other.
+ */
+export const plannedObjectsOf = (items: readonly PairInstallItem[]): { plannedObjectNames?: readonly string[] } => {
+    const names = items.filter(({ type }) => type === 'object').map(({ name }) => name);
+    return names.length > 0 ? { plannedObjectNames: names } : {};
+};
+
+/** What {@link declareFileDependencies} did. */
+export interface DeclaredFileDependencies {
+    /** The packages the pair did not declare before, in the file's order. */
+    readonly added: readonly string[];
+    /** Take them back. Answers why it could not, or `undefined`. */
+    readonly undo: () => Promise<string | undefined>;
+}
+
+/**
+ * [#46731] Declare on the pair the packages the file's manifest declares and
+ * the pair does not. The ensure door declares the App alone, and the save door
+ * judges every item by what the pair declares, so a file exported from a pair
+ * that uses another app's object would be refused for a dependency it states.
+ * The install has checked that each is installed here (ADR-0141 D2). One the
+ * pair declares already keeps its range, and none is removed: an install adds
+ * to a pair. A host whose protocol cannot edit a manifest adds none.
+ *
+ * `pairManifest` reads the pair's manifest as it is now: the undo removes what
+ * this install added and keeps what somebody declared in the meantime.
+ */
+export async function declareFileDependencies(
+    protocol: Partial<Pick<ObjectStackProtocolImplementation, 'updatePackage'>>,
+    packageId: string,
+    pairManifest: () => unknown,
+    fileManifest: unknown,
+): Promise<DeclaredFileDependencies> {
+    const held = dependenciesOf(pairManifest());
+    const missing = Object.entries(dependenciesOf(fileManifest)).filter(([id]) => held[id] === undefined);
+    if (missing.length === 0 || typeof protocol.updatePackage !== 'function') return { added: [], undo: async () => undefined };
+    const declare = (dependencies: Record<string, string>) => protocol.updatePackage!({ packageId, patch: { dependencies } });
+    await declare({ ...held, ...Object.fromEntries(missing) });
+    return {
+        added: missing.map(([id]) => id),
+        undo: async () => {
+            try {
+                const now = Object.entries(dependenciesOf(pairManifest()));
+                await declare(Object.fromEntries(now.filter(([id, range]) => !missing.some(([added, as]) => added === id && as === range))));
+                return undefined;
+            } catch (error) {
+                return clientFacingFailureText(error, 'the edit of the package failed');
+            }
+        },
+    };
+}
+
+/** A manifest's `dependencies`, or none where it states no record. */
+function dependenciesOf(manifest: unknown): Record<string, string> {
+    const declared = (manifest as { dependencies?: unknown } | null | undefined)?.dependencies;
+    return declared !== null && typeof declared === 'object' && !Array.isArray(declared) ? { ...declared as Record<string, string> } : {};
+}
+
+/**
  * Ask the save door about every item, in the order the install writes them,
  * and write none. `refusalText` is the door's own reading of a refusal's
  * sentence, so an item is told here what its save would be told.
@@ -92,12 +156,13 @@ export async function checkPairItems(args: {
 }): Promise<PairInstallCheck> {
     const { protocol, packageId, items, actor, refusalText } = args;
     const refused: RefusedPairItem[] = [];
+    const planned = plannedObjectsOf(items);
     for (const [at, item] of items.entries()) {
         const { type, name, path } = item;
         let error: unknown;
         try {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item: item.item, mode: 'publish', packageId, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
+                type, name, item: item.item, mode: 'publish', packageId, ...planned, ...replacesLiveFields(type), ...(actor ? { actor } : {}),
             }, items.slice(0, at));
             if (verdict.accepted) continue;
             error = verdict.error;

@@ -227,6 +227,23 @@ describe('urlCredentialKeys', () => {
     expect(plan).toMatchObject({ action: 'refuse' });
     expect((plan as { remedy: string }).remedy).toContain('secret field');
   });
+
+  it.each(['password', 'password1', 'passwordSha1'])('a mysql row with `?%s=` is REFUSED the same way, and the remedy names it', (param) => {
+    const plan = planCredentialMigration(row({ driver: 'mysql', config: { url: `mysql://app@db/app?${param}=x` } }));
+    expect(plan).toMatchObject({ action: 'refuse' });
+    expect((plan as { remedy: string }).remedy).toContain(`?${param}=`);
+  });
+
+  it('a url secret the binder has no slot for does not stop the login credential from being bound', () => {
+    for (const [driver, url] of [
+      ['mysql', 'mysql://app@db/app?password2=x'],
+      ['mongodb', 'mongodb://app@db/app?proxyHost=p&proxyPassword=x'],
+    ] as const) {
+      expect(urlCredentialKeys({ url }), driver).toEqual([]);
+      expect(planCredentialMigration(row({ driver, config: { url, password: 'hunter2' } })))
+        .toMatchObject({ action: 'bind', key: 'password' });
+    }
+  });
 });
 
 describe('#9040 — the passthrough spelling at the planner door', () => {

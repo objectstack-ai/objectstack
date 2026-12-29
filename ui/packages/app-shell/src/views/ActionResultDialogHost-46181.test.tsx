@@ -282,5 +282,8 @@ describe('a result dialog beside a same-tab redirect (objectstack#46181)', () =>
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(dialog).toHaveAttribute('data-state', 'closed'));
     expect(dialog).toBeInTheDocument();
+    // The fading dialog keeps its words (objectstack#39768).
+    expect(dialog).toHaveAccessibleName('Bills made');
+    expect(dialog).toHaveTextContent('one');
   });
 });

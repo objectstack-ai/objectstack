@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -51,6 +51,8 @@ const NO_PROVIDER_PERMISSIONS: PermissionsWithHelpers = Object.freeze({
   hasSeveralCompanies: undefined,
   // [objectstack#46121] No provider → no answer about downloads.
   fileDownloadsRestricted: undefined,
+  // [objectstack#46319] No provider → no answer about watermarked copies.
+  watermarkedCopiesOffered: undefined,
   isLoaded: false,
   can: () => true,
   cannot: () => false,

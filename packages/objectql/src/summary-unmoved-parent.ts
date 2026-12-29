@@ -37,6 +37,12 @@
  * totals sum. A save that did recomputes them after its own write, so there is
  * no total that only this one could still bring up to date.
  *
+ * ## A new line that surely moves its total (#46525)
+ *
+ * The read that finds a total unmoved is one more round trip where the answer
+ * is known: a line just inserted with a figure other than zero moves an
+ * unfiltered sum. Its parent is written at once ({@link sumsMovedByNewLines}).
+ *
  * What cannot be known for certain is written, as before ({@link proofFor},
  * {@link isStoredAs}). A write too many is harmless and a missing one is not.
  */
@@ -49,6 +55,7 @@ import { beginUnit } from './begin-unit.js';
 import type { ObjectQL } from './engine.js';
 import { isFederatedObject } from './federated-object.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
+import type { SummaryDescriptor } from './summary-aggregate.js';
 
 type Row = Record<string, unknown>;
 
@@ -146,6 +153,37 @@ async function readParents(proof: Proof, object: string, parents: readonly Compu
   const fields = [...new Set(['id', ...parents.flatMap((parent) => [...Object.keys(parent.fields), ...parent.links])])];
   const query = { object, where: { id: ids.length === 1 ? ids[0] : { $in: ids } }, fields } as QueryAST;
   return ((await proof.driver.find(object, query, options)) ?? []) as Row[];
+}
+
+/**
+ * [#46525] What an insert hands the recompute as its previous rows: none, and
+ * the rows it names are new. A restore has no previous rows either, but it can
+ * bring a parent back with its lines, and that parent stores their total.
+ */
+export const NEWLY_INSERTED: readonly never[] = Object.freeze([]);
+
+/**
+ * [#46525] Of `parents`, those an insert of `lines` has surely moved: a sum
+ * over every line of the parent, and figures among the new ones that are all
+ * above zero, or all below, so they cannot cancel out. Their parent needs no
+ * look at what it stores.
+ *
+ * Only a wrong "moved" would cost anything, and it costs a write that stores
+ * what is there: another save can have counted these lines already. So a figure
+ * this does not know (none on the row, a text that is no number) is no answer,
+ * and the parent is looked at as before.
+ */
+export function sumsMovedByNewLines<P extends { readonly parentId: string; readonly computed: readonly SummaryDescriptor[] }>(
+  parents: readonly P[], lines: readonly unknown[],
+): Set<P> {
+  return new Set(parents.filter(({ parentId, computed }) => computed.some((desc) => {
+    const { fn, fkField, sourceField, filter } = desc;
+    if (fn !== 'sum' || filter !== undefined || sourceField === undefined) return false;
+    const own = lines.filter((line): line is Row => line != null && typeof line === 'object' && String((line as Row)[fkField]) === parentId);
+    const signs = new Set(own.map((line) => Math.sign(line[sourceField] === null ? 0 : numberOf(line[sourceField]) ?? NaN)));
+    signs.delete(0);
+    return signs.size === 1 && !signs.has(NaN);
+  })));
 }
 
 const stores = (row: Row | undefined, parent: ComputedParent): boolean =>

@@ -60,6 +60,7 @@ import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-ref
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { unreadableFlowVariableNames } from './flow-variable-names-held.js';
+import { holdsCredentialReference, platformCredentialNamesOf } from './credential-names-held.js';
 import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
 import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -74,6 +75,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { fieldsServedAfterWrite } from './filter-judge-over-write.js';
 import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { accessInForce } from './adjusted-access-definitions.js';
@@ -865,16 +867,30 @@ export async function judgeRuntimeAuthoringRules(
     // nothing and the rules skip the engine's judgement. Bound, because
     // `judgeFilter` reads the engine's own registry through `this`.
     //
-    // ⚠️ It reads the LIVE registry, not the snapshot the rules resolve
-    // names against. An object that exists only in this write's pending
-    // batch or in an organization overlay row is one the engine does not
-    // know, and the engine's answer for that is its own: the field-map
-    // doors answer nothing and the schema-free doors still judge. The
-    // runtime read-scope withhold (#5367) stays the backstop there.
+    // The method itself reads the LIVE registry. [#46713] The gate states to
+    // it the definitions of the objects this write changes (the batch's
+    // object and extension drafts, the written object:
+    // `filter-judge-over-write.ts`), each with the fields the registry will
+    // serve it with once the write lands, so a row rule on an object that is
+    // itself a draft is judged on that, and every other object on its live
+    // definition.
+    //
+    // ⚠️ What stays unjudged is an object in neither: one only an organization
+    // overlay row holds, or a draft this write does not carry. The field-map
+    // doors answer nothing there and the schema-free doors still judge; the
+    // runtime read-scope withhold (#5367) stays the backstop.
     const engineJudge: IObjectQLEngine['judgeFilter'] =
         typeof this.engine.judgeFilter === 'function'
             ? (objectName, where, options) => this.engine.judgeFilter(objectName, where, options)
             : undefined;
+
+    // [#46713] …and those fields, a host fact of the same kind: the registry
+    // folds this write's drafted layers among the ones it holds. Asked on the
+    // two write types whose row rules are judged, and only where the write
+    // changes an object.
+    const servedFields = singular === 'object' || (singular === 'permission' && pending !== undefined)
+        ? fieldsServedAfterWrite(this.engine, { type: singular, name: evt.name, body: evt.body, packageId: evt.packageId, pending })
+        : undefined;
 
     // [#20312] The host's SDUI component manifest — a host fact of the
     // #6285 kind, read here per publish and passed in so the gate stays pure.
@@ -920,7 +936,14 @@ export async function judgeRuntimeAuthoringRules(
     // before the rule and may read them another way, so its edit stays possible.
     // Any other flow write pays no read. A read that fails fails the write.
     const heldFlowVariableNames = singular === 'flow' && unreadableFlowVariableNames(evt.body).size > 0
-        ? unreadableFlowVariableNames(await liveFlowBody.call(this, { name: evt.name, body: evt.body, packageId: replacedPackageId }))
+        ? unreadableFlowVariableNames(await liveServedBody.call(this, { type: 'flow', name: evt.name, body: evt.body, packageId: replacedPackageId }))
+        : undefined;
+
+    // On a connector or flow write that names a platform setting as its
+    // credential: the names the live item this write replaces already holds, so
+    // its other keys stay editable. Any other write pays no read.
+    const heldCredentialNames = holdsCredentialReference(singular) && platformCredentialNamesOf(singular, evt.body).size > 0
+        ? platformCredentialNamesOf(singular, await liveServedBody.call(this, { type: singular, name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
@@ -1044,6 +1067,8 @@ export async function judgeRuntimeAuthoringRules(
         // [ADR-0015 §10] With it the gate refuses an external object that states no organization scope.
         ...(bootTenancyPosture !== undefined ? { bootTenancyPosture } : {}),
         ...(engineJudge !== undefined ? { judgeFilter: engineJudge } : {}),
+        // [#46713] With them a row rule is judged on the fields the write will leave.
+        ...(servedFields !== undefined ? { servedFields } : {}),
         ...(restoredCredentialPaths !== undefined ? { restoredCredentialPaths } : {}),
         ...(evt.userTextLocales !== undefined ? { userTextLocales: evt.userTextLocales } : {}),
         // [#20312] The deployment's component manifest, read per publish;
@@ -1060,6 +1085,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(deploymentFlowNames !== undefined ? { deploymentFlowNames } : {}),
         // [#43647] With it an unreadable variable name the live flow already binds is an advisory.
         ...(heldFlowVariableNames !== undefined ? { heldFlowVariableNames } : {}),
+        // With it a platform name the live item already holds is an advisory.
+        ...(heldCredentialNames !== undefined ? { heldCredentialNames } : {}),
         // [#26188] With it the gate refuses a hierarchy scope no resolver enforces.
         ...(hierarchyResolverMounted !== undefined ? { hierarchyResolverMounted } : {}),
         // [#28448] With it the gate refuses a rule copy that changes what the package owns.
@@ -1125,20 +1152,20 @@ async function liveBodyAt(
 }
 
 /**
- * [#43647] The body of the live flow a write replaces: its live stored row, else
- * the flow the registry holds for the package that ships it (the package an
+ * [#43647] The body of the live item a write replaces: its live stored row, else
+ * the item the registry holds for the package that ships it (the package an
  * override declares, or the one written into).
  */
-async function liveFlowBody(
+async function liveServedBody(
     this: Pick<RuntimeRulesHost, 'engine' | 'getOverlayRepo'>,
-    write: { readonly name: string; readonly body: unknown; readonly packageId: string | null },
+    write: { readonly type: 'flow' | 'connector'; readonly name: string; readonly body: unknown; readonly packageId: string | null },
 ): Promise<unknown> {
-    const live = await liveBodyAt.call(this, { type: 'flow', name: write.name, packageId: write.packageId });
+    const live = await liveBodyAt.call(this, { type: write.type, name: write.name, packageId: write.packageId });
     if (live !== undefined) return live;
     const overridden = (write.body as { overrides?: { package?: unknown } } | null | undefined)?.overrides?.package;
     const shippedBy = typeof overridden === 'string' ? overridden : write.packageId;
     if (!shippedBy || typeof this.engine?.registry?.getItem !== 'function') return undefined;
-    const shipped = this.engine.registry.getItem('flow', write.name, shippedBy) as { _packageId?: unknown } | undefined;
+    const shipped = this.engine.registry.getItem(write.type, write.name, shippedBy) as { _packageId?: unknown } | undefined;
     return shipped?._packageId === shippedBy ? shipped : undefined;
 }
 
@@ -1406,10 +1433,12 @@ export async function draftPublishJudgement(
     const judged = storedFlowVerdictBody(singular, body);
     // [#43823] A package-unbound draft of an item that is live in a package is
     // promoted into that package, so that row is the one it replaces. Resolved
-    // only for a webhook that never fires and ([#43647]) a flow with a variable
-    // name no hole reads, whose verdict turns on it.
+    // only for a webhook that never fires, ([#43647]) a flow with a variable
+    // name no hole reads and a connector or flow whose credential names a
+    // platform setting, whose verdict turns on it.
     const turnsOnReplaced = (singular === 'webhook' && isActiveWebhookThatNeverFires(body))
-        || (singular === 'flow' && unreadableFlowVariableNames(judged).size > 0);
+        || (singular === 'flow' && unreadableFlowVariableNames(judged).size > 0)
+        || platformCredentialNamesOf(singular, judged).size > 0;
     const landsAt = turnsOnReplaced && draft.packageId === null
         ? await this.packagelessDraftAddress(singular, draft.name)
         : undefined;

@@ -1,13 +1,14 @@
 # Integration recipes — a declared connector per archetype
 
-The rule is `SKILL.md` § Integrations are declared, not coded; these are the
-shapes. Each recipe is what the **app author** declares (a `connectors:` entry,
-the fields the answer lands in, a flow dispatching `connector_action`) and the
-one thing the **customer's administrator** supplies: the value behind
-`auth.credentialRef`: an environment variable of that name (wins), or a
-value set in the running app at `PUT /api/v1/automation/connectors/credential-refs/:ref`;
-an unset ref leaves its instance degraded until set. Keep `automation` in
-`requires` whenever a connector is declared. Full guide: https://objectstack.ai/docs/automation/connectors.
+The rule is `SKILL.md` § Integrations are declared, not coded. Each recipe is
+what the **app author** declares (a `connectors:` entry, the fields the answer
+lands in, a flow with `connector_action`) and the one thing the
+**customer's administrator** supplies, the value of `auth.credentialRef`: an
+environment variable of that name, listed in `OS_CONNECTOR_ENV_CREDENTIALS`
+(wins; `OS_*` names are refused), or a value set at
+`PUT /api/v1/automation/connectors/credential-refs/:ref`; unset, its instance is
+degraded. Keep `automation` in `requires` whenever a connector is declared.
+The full guide: https://objectstack.ai/docs/automation/connectors.
 
 ## Holds on every recipe
 

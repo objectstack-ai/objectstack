@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -46,7 +46,7 @@
  *
  * | id             | sourced from                                          |
  * | -------------- | ----------------------------------------------------- |
- * | `MIT`          | this repository's own `LICENSE`                        |
+ * | `MIT`          | this repository's own `LICENSE-MIT`                    |
  * | `Apache-2.0`   | `bson`'s `LICENSE.md` (the apache.org form, 201 lines) |
  * | `BSD-3-Clause` | `qs`'s `LICENSE.md`                                    |
  * | `ISC`          | `tinyqueue`'s `LICENSE`                                |

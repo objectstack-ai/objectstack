@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -217,6 +217,8 @@ export const INLINE_EXCLUDED_FIELD_TYPES = new Set<string>([
   'object-ref', 'shareable-object-ref', 'filter-condition', 'recipient-picker',
   'queue-ref', 'position-ref', 'permission-ref',
   'notification-topic', 'notification-channel', 'quiet-hours', 'locale-tag',
+  // One list over two columns: only a form writes both.
+  'recipient-kind',
   // A working calendar's create-form helpers (objectstack#40331): a cell edits
   // the field by its `text` type, never through these keys.
   'work-calendar-code', 'work-calendar-week',

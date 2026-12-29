@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -144,9 +144,12 @@ describe('RegistryComponentMeta (core registry) — the key-set pin (the asserti
     // `drawsQuietFace` (objectstack#41762) is registry-only for the same
     // reason: it says how `SchemaRenderer` hands this registration a binding's
     // quiet face, a fact about the block's renderer, not about authored metadata.
+    //
+    // `captionFor` is registry-only too: a function by which the widget names its
+    // field from the live record. Nobody authors it.
     const registryOnlyKeys: Exact<
       OnlyOnRegistry,
-      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace'
+      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace' | 'captionFor'
     > = true;
 
     // And the extras type is the thing that supplies them, so the named type

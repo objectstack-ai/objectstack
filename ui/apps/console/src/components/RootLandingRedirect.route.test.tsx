@@ -518,6 +518,14 @@ describe('every width lands by one order: isDefault, default_on, the last app, t
     expect(location()).toBe('/apps/showcase_app');
   });
 
+  it('a workbench a permission set hides is still where a member who can open no app lands (objectstack#46560)', () => {
+    metadata.value.apps = [{ name: 'setup', _packageId: 'com.objectstack.setup' }, WORKBENCH];
+    served.value = { hidden: ['workbench', 'setup'], pending: false };
+    phone.value = { isPhone: false, lastApp: null, settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/com.objectstack.workbench');
+  });
+
   it.each(WIDTHS)('phone=%s: waits while the record is still being read, then resolves without it', (isPhone) => {
     vi.useFakeTimers();
     try {

@@ -127,7 +127,7 @@ export const OracleConfigSchema = lazySchema(() => strictObject(
     .describe('Listener host address').meta({ title: 'Host' }),
 
   /** Listener port. */
-  port: z.number().int().default(ORACLE_DEFAULT_PORT).describe('Listener port').meta({ title: 'Port' }),
+  port: z.number().int().min(1).max(65535).default(ORACLE_DEFAULT_PORT).describe('Listener port').meta({ title: 'Port' }),
 
   /** Database service name (a PDB's service on 12c and later, e.g. `ORCLPDB1` / `FREEPDB1`). */
   serviceName: placeholderFree(z.string().min(1), 'serviceName').optional()

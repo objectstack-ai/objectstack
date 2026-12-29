@@ -24,6 +24,7 @@
     "./dist/views/record-attachments-renderer.js",
     "./dist/views/record-preview/record-pointer-card-renderer.js",
     "./dist/views/widget-ref-cells/widget-ref-cell-renderers.js",
+    "./dist/views/setup/sharing-rule-form/register.js",
     "./dist/views/studio-design/studio-canvas-preview.js",
     "./src/index.ts",
     "./src/views/app-launcher-renderer.tsx",
@@ -45,10 +46,11 @@
     "./src/views/record-attachments-renderer.tsx",
     "./src/views/record-preview/record-pointer-card-renderer.tsx",
     "./src/views/widget-ref-cells/widget-ref-cell-renderers.tsx",
+    "./src/views/setup/sharing-rule-form/register.tsx",
     "./src/views/studio-design/studio-canvas-preview.tsx",
     "./src/styles.css"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Minimal application shell for ObjectUI - framework-agnostic rendering engine",
   "homepage": "https://objectstack.ai/docs/frontend/app-shell",
   "repository": {
@@ -171,6 +173,7 @@
     "src/styles.css",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

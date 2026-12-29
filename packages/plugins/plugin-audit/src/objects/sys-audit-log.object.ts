@@ -113,11 +113,13 @@ export const SysAuditLog = ObjectSchema.create({
     class: 'audit',
     retention: { maxAge: '90d' },
     archive: { after: '90d', to: 'archive', keep: '7y' },
-    // [ADR-0154 D10] Tamper evidence. The before/after state and metadata
+    // [ADR-0154 D10] Tamper evidence. The before/after state, metadata and file name
     // enter each checkpoint as salted commitments, so a checkpoint never
     // carries them; every other column enters in clear. The chain column is
     // the default `tenant_id` (a lookup, so one text value on every store).
-    seal: { valueFields: ['old_value', 'new_value', 'metadata'] },
+    // `file_name` is one of them: a name can carry personal data, and only a
+    // committed column can be redacted.
+    seal: { valueFields: ['old_value', 'new_value', 'metadata', 'file_name'] },
   },
   description: 'Audit trail of platform events. Rows are written only by the platform and are read-only through the data API and in Setup.',
   displayNameField: 'action',
@@ -263,6 +265,22 @@ export const SysAuditLog = ObjectSchema.create({
         message:
           'Record-view auditing is opt-in per object. Rows appear here once an object is added to the audit '
           + "plugin's readAudit.objects list and someone opens one of its records.",
+      },
+    },
+    // The `download` action's shipped surface: who took a copy of which file,
+    // and the record it belongs to.
+    downloads: {
+      type: 'grid',
+      name: 'downloads',
+      label: 'Downloads',
+      data: { provider: 'object', object: 'sys_audit_log' },
+      columns: ['created_at', 'user_id', 'file_name', 'record_id'],
+      filter: [{ field: 'action', operator: 'equals', value: 'download' }],
+      sort: [{ field: 'created_at', order: 'desc' }],
+      showRecordCount: false,
+      emptyState: {
+        title: 'No downloads yet',
+        message: 'A row appears here each time someone downloads a file. Opening a file to view it adds none.',
       },
     },
     config_changes: {
@@ -559,6 +577,10 @@ export const SysAuditLog = ObjectSchema.create({
           // entry purged, or an object's bin emptied, by a person. The label names
           // the bin: a permanent delete that skips the bin is a `delete` row.
           { label: 'Delete from Recycle Bin', value: 'purge' },
+          // Writer-first (`file-download-audit.ts`, on the `audit` slot, called by
+          // service-storage for each link it handed out as a download), appended.
+          // Its shipped surface is the `downloads` list view above.
+          { label: 'Download', value: 'download' },
         ],
         label: 'Action',
         required: true,
@@ -659,6 +681,19 @@ export const SysAuditLog = ObjectSchema.create({
       // target dataset first; this one need not. Making this column `required`
       // would therefore also make its seeds order-dependent.
       referenceVia: 'object_name',
+      group: 'Target',
+    }),
+
+    // Only a `download` row carries it (`file-download-audit.ts`): the name the
+    // file had then, so the row still says which file it was after a rename or
+    // a deletion. The file's id is in `metadata`.
+    file_name: Field.text({
+      label: 'File',
+      required: false,
+      readonly: true,
+      searchable: true,
+      maxLength: 255,
+      description: 'Name of the file that was downloaded',
       group: 'Target',
     }),
 

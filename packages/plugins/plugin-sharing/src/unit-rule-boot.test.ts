@@ -6,12 +6,12 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectKernel, type PluginContext } from '@objectstack/core';
-import { SysSharingRuleBackfill } from './objects/index.js';
-import { SharingServicePlugin } from './sharing-plugin.js';
+import type { SharingServicePlugin } from './sharing-plugin.js';
+import { SharingRuleService } from './sharing-rule-service.js';
 import { UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { storingPersonRows } from './unit-row-storage.testkit.js';
 import { RULE_WRITE_OBJECTS } from './unit-rule-rows.js';
+import { startPlugin } from './__tests__/plugin-start.testkit.js';
 import { DEAL, ORG } from './__tests__/rule-pass.testkit.js';
 import { bootUnitDatabase, DATABASES, RULE, UNIT, type UnitDatabase } from './__tests__/unit-rule-pass.testkit.js';
 
@@ -25,34 +25,14 @@ afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
 async function start({ found = async () => {}, seeds = async () => {}, unitRows = true, jobs }: { found?: () => Promise<unknown>; seeds?: () => Promise<unknown>; unitRows?: boolean; jobs?: unknown } = {}) {
   t = await bootUnitDatabase(DATABASES[0]!, { unitRows: false, recordHooks: true });
   if (!unitRows) storingPersonRows(t.one.driver);
-  t.one.ql.registerObject(SysSharingRuleBackfill as never);
-  await t.one.ql.syncObjectSchema(SysSharingRuleBackfill.name);
   await t.unit(4);
   await t.deals(5);
   await t.rule();
   await found();
-  const kernel = new ObjectKernel({ skipSystemValidation: true, gracefulShutdown: false } as never);
-  const hooks: Record<string, Array<() => Promise<void> | void>> = {};
-  const warn = vi.fn();
-  plugin = new SharingServicePlugin({ registerShareLinkRoutes: false });
-  await plugin.start({
-    logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
-    hook: (event: string, handler: () => Promise<void> | void) => { (hooks[event] ??= []).push(handler); },
-    getService: <T>(name: string): T => {
-      if (name === 'objectql') return t.one.ql as unknown as T;
-      return name === 'job' && jobs ? jobs as T : kernel.getService<T>(name);
-    },
-    registerService: vi.fn(),
-    getKernel: () => kernel,
-  } as unknown as PluginContext);
-  for (const handler of hooks['kernel:ready'] ?? []) await handler();
-  await seeds();
-  for (const handler of hooks['kernel:bootstrapped'] ?? []) await handler();
-  listening = async () => {
-    for (const handler of hooks['kernel:listening'] ?? []) await handler();
-    await plugin.declaredRuleBackfillSettled();
-  };
-  warnings = () => warn.mock.calls.map(([message]) => String(message));
+  const started = await startPlugin(t.one, { seeds, services: jobs ? { job: jobs } : {} });
+  plugin = started.plugin;
+  listening = started.listening;
+  warnings = () => started.said('warn');
   return (await t.rowsOf(RULE)).map((row) => row.recipient_type);
 }
 
@@ -86,6 +66,35 @@ describe('[ADR-0170 P3] the first pass of a boot', () => {
     } })).toHaveLength(5);
     expect(await t.rowsOf('srule_gone')).toEqual([]);
     expect(await t.rowsOf('srule_off')).toEqual([]);
+  });
+});
+
+describe('[ADR-0172 D5] a rule that takes its unit from the record, where grants are stored for each person', () => {
+  it('is named by the start, once the server listens and no visitor waits for the read', async () => {
+    const report = vi.spyOn(SharingRuleService.prototype, 'reportUnservedRecordUnitRules');
+    await start({ unitRows: false });
+    expect(report).not.toHaveBeenCalled();
+    await listening();
+    await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+  });
+
+  it('is not looked for where grants name a unit', async () => {
+    const report = vi.spyOn(SharingRuleService.prototype, 'reportUnservedRecordUnitRules');
+    await start();
+    await listening();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('the report names each active one and no other rule', async () => {
+    t = await bootUnitDatabase(DATABASES[0]!, { unitRows: false });
+    const fromRecord = { recipient_type: 'field', recipient_id: 'unit_id', recipient_expand_as: 'business_unit' };
+    await t.rule();
+    await t.rule({ id: 'srule_record', name: 'from_record', ...fromRecord });
+    await t.rule({ id: 'srule_record_off', name: 'from_record_off', active: false, ...fromRecord });
+    t.one.rules.storePersonRows('the test says so');
+    await t.one.rules.reportUnservedRecordUnitRules();
+    expect(t.one.log.filter((line) => line.level === 'error').map((line) => line.message))
+      .toEqual([expect.stringMatching(/'from_record' takes its business unit from a field of the record, .+ so it shares with nobody/)]);
   });
 });
 
@@ -166,11 +175,17 @@ describe('[ADR-0170 D7] the check between starts', () => {
     await expect(t.one.ql.insert('sys_sharing_rule', another, { context } as never)).rejects.toMatchObject({ code: 'SHARING_NOT_ENABLED' });
   });
 
-  it('and the switch of a declared rule asks for a transaction, as every write of a rule does', async () => {
+  it('and the switch of a declared rule asks for a transaction or a savepoint, as every write of a rule does', async () => {
     await start();
     const asked = [...((t.one.ql as any).hooks as Map<string, Array<any>>).values()].flat()
-      .filter((entry) => entry.requireTransaction).map((entry) => String(entry.object));
-    // A business unit's write asks for one too: the count of an organization's companies (`company-limit-guard.ts`).
-    expect(new Set(asked)).toEqual(new Set([...RULE_WRITE_OBJECTS, 'sys_business_unit']));
+      .filter((entry) => entry.requireTransaction).map((entry) => `${entry.object} ${entry.requireTransaction}`);
+    expect(new Set(asked)).toEqual(new Set([
+      // Inside an open transaction, a savepoint of it: a write that fails leaves nothing behind when the caller commits.
+      ...RULE_WRITE_OBJECTS.map((object) => `${object} savepoint`),
+      // The save of a record whose unit a rule may name.
+      `${DEAL} savepoint`,
+      // The count of an organization's companies (`company-limit-guard.ts`).
+      'sys_business_unit true',
+    ]));
   });
 });

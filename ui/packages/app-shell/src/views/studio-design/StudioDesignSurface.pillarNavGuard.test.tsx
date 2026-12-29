@@ -262,7 +262,7 @@ const expectOnSet = () => expect(screen.getByTestId('studio-access-set-page')).t
 
 /** Edit a row of the (real) OWD overview. */
 async function dirtyTheOwdOverview() {
-  const owdPrivate = t('engine.studio.settings.sharingPrivate', 'en-US');
+  const owdPrivate = t('engine.studio.settings.whoOwner', 'en-US');
   fireEvent.keyDown(screen.getByTestId('owd-internal-a_account'), { key: 'ArrowDown' });
   const listbox = await screen.findByRole('listbox');
   fireEvent.click(within(listbox).getByRole('option', { name: owdPrivate }));

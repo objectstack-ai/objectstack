@@ -12,10 +12,10 @@ A **Page** lays out **components** in **regions**. Register: `defineStack({ page
 
 ### Page Types
 
-`PageTypeSchema` values (ADR-0049 enforce-or-remove):
+`PageTypeSchema` values:
 
 | `type` | Purpose |
-|:----------|:--------|
+|:-|:-|
 | `record` | Component-based record layout with regions (overrides the default record detail) |
 | `home` | Column page; not a landing (`isDefault` refused): an app opens on its first navigation item |
 | `app` | Column page |
@@ -40,7 +40,7 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 ### Component Catalogue (selection)
 
 | `type` | Use |
-|:---------------------|:----|
+|:-|:-|
 | `page:header` | `title` / `subtitle` templates + `actions` (ids of the bound object's actions, never action nodes) or `placedActions: true` (all placed, read live) |
 | `page:card` | Bordered/un-bordered card with `children: Component[]` (plus an optional `footer: Component[]` slot) |
 | `flex` | Generic styleable box (`properties.children`) |
@@ -48,7 +48,7 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 | `element:button` | Button — `properties.label` + `variant`/`size` + optional `action`; an `api` / `script` / `flow` one may add `onSuccess: { navigate }` reading `${result.*}` ([Actions](./actions.md#examples)) |
 | `record:highlights` | Highlights strip of key fields (`properties.fields`) |
 | `record:path` | Stage progress bar — `statusField` + `stages: [{ value, label }]` |
-| `record:related_list` | Child records via lookup. Inside a `page:card`, `variant: 'bare'` drops the list's own outline, fill and inset; the related column and the enlarged tab ignore it |
+| `record:related_list` | Child records via lookup; `recordLink: { recordId: 'purchase_bill' }` makes a row open the record that lookup of the child holds, not the row (no `object` here). Inside a `page:card`, `variant: 'bare'` drops the list's own outline, fill and inset; the related column and the enlarged tab ignore it |
 | `nav:menu` | Quick-create / nav menu bound to current context |
 | `object-metric` | Single KPI widget (count/sum/avg); trend colour = `polarity`, see [compareTo](dashboards.md#period-over-period--compareto) |
 | `object-chart` | Embedded chart |
@@ -215,8 +215,7 @@ Its injected scope is **closure variables (NOT props)**:
 
 > **Do not guess props — read the contract.** Each injected block's full prop set
 > (name, type, kind, required, description) is the
-> **[React-tier component contract](../references/react-blocks.md)**, generated from
-> the block→schema index in `@objectstack/spec`.
+> **[React-tier component contract](../references/react-blocks.md)**.
 > `data` props come from the spec schemas (FormView,
 > ListView, Chart, …) the server validates;
 > `binding`/`controlled`/`callback` are the React overlay.

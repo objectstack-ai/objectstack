@@ -241,25 +241,28 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
   }, 30_000);
 
   /**
-   * The owner invites `email` into a new unit, the person signs up, `meanwhile`
-   * happens, and the person accepts over HTTP. Answers their user id.
+   * The owner invites `email` into a new unit (`null`: into none), the person
+   * signs up, `meanwhile` happens, and the person accepts over HTTP. Answers
+   * their user id.
    */
   const inviteIntoUnitAndAccept = async (
     email: string,
-    unitId: string,
+    unitId: string | null,
     positions: string[],
     meanwhile: (userId: string) => Promise<unknown> = async () => {},
   ): Promise<string> => {
-    await ql.insert(
-      'sys_business_unit',
-      { id: unitId, name: unitId, kind: 'department', organization_id: orgId },
-      { context: SYSTEM_CTX },
-    );
+    if (unitId) {
+      await ql.insert(
+        'sys_business_unit',
+        { id: unitId, name: unitId, kind: 'department', organization_id: orgId },
+        { context: SYSTEM_CTX },
+      );
+    }
     const invite = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
       email,
       role: 'member',
       organizationId: orgId,
-      businessUnitId: unitId,
+      ...(unitId ? { businessUnitId: unitId } : {}),
       ...(positions.length > 0 ? { positions } : {}),
     });
     expect(invite.status, await invite.clone().text()).toBe(200);
@@ -336,6 +339,32 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
       errors.mockRestore();
     }
   }, 60_000);
+
+  it('positions with no unit are given on acceptance, as an assignment made by hand without a unit is stored', async () => {
+    const userId = await inviteIntoUnitAndAccept('invitee.nounit.46626@example.com', null, ['showcase_contributor']);
+
+    const [owner] = await findRows(ql, 'sys_user', { email: 'admin@objectos.ai' }, 1);
+    const held = await findRows(ql, 'sys_user_position', { user_id: userId, position: 'showcase_contributor' });
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ organization_id: orgId, granted_by: owner.id });
+    expect(held[0].business_unit_id ?? null).toBeNull();
+    expect(await findRows(ql, 'sys_business_unit_member', { user_id: userId })).toEqual([]);
+  }, 30_000);
+
+  it('the same delegate naming positions and no unit is REFUSED, with no invitation row', async () => {
+    const email = 'invitee.nounit.delegate.46626@example.com';
+    const res = await stack.apiAs(delegateToken, 'POST', '/auth/organization/invite-member', {
+      email,
+      role: 'member',
+      organizationId: orgId,
+      positions: ['showcase_contributor'],
+    });
+
+    const body = await res.clone().json();
+    expect(res.status, JSON.stringify(body)).toBe(403);
+    expect(body?.code).toBe('INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE');
+    expect(await findRows(ql, 'sys_invitation', { email }, 5)).toEqual([]);
+  }, 30_000);
 
   it('an org owner CAN invite someone AS a delegated_admin — the provisioning flow', async () => {
     // How a delegate comes to exist in the first place. Both `sys_invitation.role`

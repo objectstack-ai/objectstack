@@ -114,6 +114,11 @@ import { useLandingPreference } from '../../context/LandingPreferenceProvider';
 import { useObjectListLayout } from '../../views/listLayoutStore';
 import { useRecordPagePreferences } from '@object-ui/react';
 import { createPreferenceFramework, preferenceRowId as rowId, type PreferenceFramework } from './preferenceFramework';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 const FAVORITES_KEY = 'ui.favorites';
 const RECENT_KEY = 'ui.recent';
@@ -337,7 +342,7 @@ describe('console sys_user_preference request budget (objectui#12187)', () => {
     expect(byId.get(rowId('u1', FLOW_KEY))?.value).toEqual(['flow_step_beta', 'flow_step_alpha']);
     expect(byId.get(rowId('u1', LAST_APP_KEY))?.value).toEqual(['service']);
     // objectstack#39948 — the toggle writes the whole state, the other section's kept.
-    expect(byId.get(rowId('u1', SECTIONS_KEY))?.value).toEqual([{ favorites: true, recent: true }]);
+    expect(byId.get(rowId('u1', SECTIONS_KEY))?.value).toEqual([{ favorites: true, recent: true, apps: true }]);
     // objectstack#39887 — the landing choice writes its one word.
     expect(byId.get(rowId('u1', LANDING_KEY))?.value).toEqual(['last_app']);
     // The retired row is never written.

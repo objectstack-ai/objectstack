@@ -309,6 +309,40 @@ function indexFailureText(error: unknown): string {
 }
 
 /**
+ * Was the statement refused because an index of that NAME already exists?
+ *
+ * Several processes that start at the same moment all build under one probe
+ * name, and the later ones meet the first one's index. `isUniqueViolationError`
+ * claims that refusal, because its wording says "duplicate key" as well, and
+ * the report then says that existing rows repeat when none do. Two forms:
+ *
+ * - MySQL and MariaDB, `Duplicate key name 'idx'` (ER_DUP_KEYNAME, 1061). A
+ *   repeated row is `Duplicate entry '…' for key '…'` (ER_DUP_ENTRY, 1062), and
+ *   its entry is a stored value that can hold any words, these included, so a
+ *   text with that opening is never read as a taken name.
+ * - PostgreSQL, where `CREATE INDEX IF NOT EXISTS` run twice at once collides
+ *   in the catalog's own unique index: `duplicate key value violates unique
+ *   constraint "pg_class_relname_nsp_index"` (23505, the code of a repeated
+ *   row). A repeated row names the index being built instead.
+ *
+ * Read down `cause` to the depth both arms of {@link classifyIndexFailure} read.
+ */
+function isIndexNameTaken(error: unknown, depth: number): boolean {
+    if (error === null || error === undefined || depth > MAX_CAUSE_DEPTH) return false;
+    if (typeof error !== 'object') return saysIndexNameTaken(String(error));
+    const err = error as { code?: unknown; errno?: unknown; message?: unknown; cause?: unknown };
+    if (err.code === 'ER_DUP_KEYNAME' || err.code === 1061 || err.errno === 1061) return true;
+    if (err.code === 'ER_DUP_ENTRY' || err.code === 1062 || err.errno === 1062) return false;
+    if (typeof err.message === 'string' && saysIndexNameTaken(err.message)) return true;
+    return isIndexNameTaken(err.cause, depth + 1);
+}
+
+function saysIndexNameTaken(text: string): boolean {
+    if (/duplicate entry/i.test(text)) return false;
+    return /duplicate key name '|unique constraint "pg_class_relname_nsp_index"/i.test(text);
+}
+
+/**
  * Classify a failed `CREATE UNIQUE INDEX`, from the thrown ERROR (#6699).
  *
  * ## The two arms, and why the order is load-bearing
@@ -323,6 +357,10 @@ function indexFailureText(error: unknown): string {
  * split: no partial indexes at all, and (before 8.0.13 / on MariaDB) no
  * functional key parts for `COALESCE` parts. Both leave the same outcome — the
  * previous index stays — so one verdict is enough.
+ *
+ * An index NAME that is already taken is neither ({@link isIndexNameTaken}): no
+ * row repeats, and the dialect can build the index. It is `failed`, whose report
+ * names no rows and carries the refusal.
  *
  * ## Why the first arm is not this module's own regex any more
  *
@@ -372,7 +410,7 @@ function indexFailureText(error: unknown): string {
  * dialect answer too when a wrapper holds the useless half.
  */
 export function classifyIndexFailure(error: unknown): PartialIndexStatus {
-    if (isUniqueViolationError(error)) {
+    if (isUniqueViolationError(error) && !isIndexNameTaken(error, 0)) {
         return 'conflict';
     }
     if (/partial|where clause|near "where"|near 'where'|functional|syntax/i.test(indexFailureText(error))) {
@@ -530,11 +568,23 @@ export function quoteMysqlIdentifier(name: string): string {
  *
  * `keyParts` are spelled by the caller for MySQL, backtick-quoted. No
  * `IF NOT EXISTS`: MySQL has none for `CREATE INDEX`.
+ *
+ * `rowScope` is the partial index's `WHERE`, which MySQL has none of: a row
+ * outside it digests to NULL, and a UNIQUE index exempts NULLs. MySQL stores
+ * the `CASE` and the comparison in it each in parentheses of its own, so both
+ * are written that way and {@link comparableMysqlIndexKey} knows a standing
+ * index again; the caller brings the comparison's.
  */
-export function buildMysqlDigestUniqueIndexSql(indexName: string, table: string, keyParts: readonly string[]): string {
+export function buildMysqlDigestUniqueIndexSql(
+    indexName: string,
+    table: string,
+    keyParts: readonly string[],
+    rowScope?: string,
+): string {
+    const digest = `UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))`;
     return (
         `CREATE UNIQUE INDEX ${quoteMysqlIdentifier(indexName)} ON ${quoteMysqlIdentifier(table)} ` +
-        `((UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))))`
+        `((${rowScope === undefined ? digest : `(CASE WHEN ${rowScope} THEN ${digest} END)`}))`
     );
 }
 
@@ -1105,7 +1155,10 @@ function comparableMysqlIndexKey(text: string): string | undefined {
  * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
  *    definition is the target, and `'created'` is answered only when the real
  *    name reads back equal to it.
- * 3. **A real name that already holds the target is left alone**, and
+ * 3. **The replace is one statement**: the probe index takes the real name in
+ *    the `ALTER TABLE` that drops the previous index, so the table is never
+ *    without its key, and a refused statement leaves the previous one in force.
+ * 4. **A real name that already holds the target is left alone**, and
  *    [#43078] with no probe when the catalog already says so
  *    ({@link comparableMysqlIndexKey}): the probe is DDL, which a server running
  *    as a user without that right was refused on every boot, over an index that
@@ -1152,28 +1205,26 @@ async function probeThenReplaceIndexMysql(
         return { status: classifyIndexFailure(err), detail: operatorFacingErrorText(err), failedAt: 'probe' };
     }
     const target = await readMysqlIndex(exec, table, probeIndexName);
-    await dropMysqlIndex(exec, table, probeIndexName);
-    if ('error' in target) return unreadable(target.error);
-    if (target.shape === undefined) {
+    if ('error' in target || target.shape === undefined || current.shape?.definition === target.shape.definition) {
+        await dropMysqlIndex(exec, table, probeIndexName);
+        if ('error' in target) return unreadable(target.error);
+        if (target.shape !== undefined) return { status: 'created' };
         return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
     }
 
-    if (current.shape?.definition === target.shape.definition) return { status: 'created' };
-
-    if (current.shape !== undefined) {
-        const refusal = await dropMysqlIndex(exec, table, indexName);
-        if (refusal !== undefined) {
-            return {
-                status: 'failed',
-                detail: `'${indexName}' still holds its previous definition (${current.shape.definition}): the drop was refused: ${refusal}`,
-                failedAt: 'verify',
-            };
-        }
-    }
+    const dropPrevious = current.shape === undefined ? '' : `DROP INDEX ${quoteMysqlIdentifier(indexName)}, `;
     try {
-        await exec(buildSql(indexName, client));
+        await exec(
+            `ALTER TABLE ${quoteMysqlIdentifier(table)} ${dropPrevious}` +
+                `RENAME INDEX ${quoteMysqlIdentifier(probeIndexName)} TO ${quoteMysqlIdentifier(indexName)}`,
+        );
     } catch (err: unknown) {
-        return { status: 'failed', detail: operatorFacingErrorText(err), failedAt: 'replace' };
+        await dropMysqlIndex(exec, table, probeIndexName);
+        const previous =
+            current.shape === undefined
+                ? `no index holds '${indexName}'`
+                : `'${indexName}' still holds its previous definition (${current.shape.definition})`;
+        return { status: 'failed', detail: `${previous}: the replace was refused: ${operatorFacingErrorText(err)}`, failedAt: 'verify' };
     }
     const landed = await readMysqlIndex(exec, table, indexName);
     if ('error' in landed || landed.shape?.definition !== target.shape.definition) {

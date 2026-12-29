@@ -75,6 +75,26 @@ describe('the metadata list keeps its scroll across a detail (objectstack#36896)
     expect(scroller.scrollTop).toBe(640);
   });
 
+  it('a page that drew a skeleton without the list first keeps its position too (objectstack#46560)', () => {
+    function Skeletoned({ ready }: { ready: boolean }) {
+      const ref = useListScrollRestore<HTMLDivElement>(KEY, ready);
+      return ready ? <div ref={ref} /> : <div data-testid="skeleton" />;
+    }
+    const host = (page: React.ReactNode) => (
+      <div data-testid="scroller" style={{ overflowY: 'auto', height: 100 }}>
+        {page}
+      </div>
+    );
+    const view = render(host(<Skeletoned ready={false} />));
+    const scroller = view.getByTestId('scroller');
+    view.rerender(host(<Skeletoned ready />));
+    scrollTo(scroller, 240);
+    view.rerender(host(<p>another page</p>));
+    scrollTo(scroller, 0);
+    view.rerender(host(<Skeletoned ready />));
+    expect(scroller.scrollTop).toBe(240);
+  });
+
   it('a list at another address starts at the top (control)', () => {
     const view = render(<Host show listKey={KEY} ready />);
     const scroller = view.getByTestId('scroller');

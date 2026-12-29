@@ -3,7 +3,8 @@
 /**
  * Going to an area from an app menu (objectstack#46242). An area opens on the
  * page this person last had open in it, else on its first entry they can open;
- * an app opens in the area they last used there.
+ * an app opens in the area they last used there. On a phone, where the app's
+ * menu is its first screen, an area opens on that menu (`openAreaMenu`).
  *
  * @module
  */
@@ -35,8 +36,8 @@ export const RECORD_CHECK_LIMIT_MS = 800;
 export interface AreaNavigation {
   /** Opens an area of the open app or of another one. */
   openArea: (view: AppAreasView | OpenAppAreas, areaId: string) => void;
-  /** Opens the app in the area last used there; `false` when none is remembered or it is not visible any more. */
-  openLastArea: (view: AppAreasView) => boolean;
+  /** On a phone: opens the app's menu page showing the area (objectstack#46639). */
+  openAreaMenu: (view: AppAreasView | OpenAppAreas, areaId: string) => void;
 }
 
 /** Whether a failed read says that this person may not open the record, or that it is gone. */
@@ -131,15 +132,21 @@ export function useAreaNavigation(): AreaNavigation {
     [adapter, navigate, rootHref, userId, orgId],
   );
 
-  const openLastArea = useCallback(
-    (view: AppAreasView): boolean => {
-      const { last } = readAreaMemory({ userId, orgId }, view.appKey);
-      if (last === undefined || !view.areas.some((area) => area.id === last)) return false;
-      openArea(view, last);
-      return true;
+  const openAreaMenu = useCallback(
+    (view: AppAreasView | OpenAppAreas, areaId: string) => {
+      press.current += 1;
+      if ('showArea' in view && locationRef.current.pathname.replace(/\/+$/, '') === view.basePath) {
+        view.showArea(areaId);
+        return;
+      }
+      confirmUnsavedLeave(() => {
+        // The app's root shows the area last used (`electSidebarArea`).
+        rememberArea({ userId, orgId }, view.appKey, areaId, null);
+        navigate(view.basePath);
+      }, documentHref(rootHref, view.basePath));
     },
-    [openArea, userId, orgId],
+    [navigate, rootHref, userId, orgId],
   );
 
-  return { openArea, openLastArea };
+  return { openArea, openAreaMenu };
 }

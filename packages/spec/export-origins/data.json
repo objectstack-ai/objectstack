@@ -455,6 +455,7 @@
     "FullTextSearchSchema": "src/data/query.zod.ts#FullTextSearchSchema (const)",
     "GroupByNode": "src/data/query.zod.ts#GroupByNode (type)",
     "GroupByNodeSchema": "src/data/query.zod.ts#GroupByNodeSchema (const)",
+    "HIDDEN_URL_QUERY_PARAM_NAMES": "src/data/driver/common.zod.ts#HIDDEN_URL_QUERY_PARAM_NAMES (const)",
     "HOOK_REFUSAL_CODE_PATTERN": "src/data/hook-refusal-codes.ts#HOOK_REFUSAL_CODE_PATTERN (const)",
     "HOOK_REFUSAL_MESSAGE_HOLE_REFUSED": "src/data/hook-refusal-codes.ts#HOOK_REFUSAL_MESSAGE_HOLE_REFUSED (const)",
     "HOOK_REFUSAL_MESSAGE_WITHOUT_HOLE": "src/data/hook-refusal-codes.ts#HOOK_REFUSAL_MESSAGE_WITHOUT_HOLE (const)",

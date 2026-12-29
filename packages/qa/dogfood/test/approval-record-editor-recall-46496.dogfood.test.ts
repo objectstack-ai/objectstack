@@ -15,6 +15,8 @@
 //   2. what such a person is served before they recall: the request's row,
 //      with none of the record's values; no history, and nothing of it at the
 //      generic data door, by id or as a list;
+//      An approver who may not edit the record reads the request and cannot
+//      recall it;
 //   3. they recall it: the record unlocks, their own `PATCH` goes through, and
 //      they now read the request's history as someone who acted on it;
 //   4. a personal API key is its owner, and the action door
@@ -161,6 +163,17 @@ describe("recallBy 'record_editors' at the HTTP door (#46496)", () => {
       expect(recall.text).toBe(unknown.recall.text.replaceAll('areq_none', request));
       expect([read.status, recall.status, recall.code, status]).toEqual([404, 404, 'REQUEST_NOT_FOUND', 'pending']);
     }
+  }, 60_000);
+
+  it('an approver who may not edit the record reads the request, and cannot recall it', async () => {
+    const { record, request } = await open('Approver');
+    const edit = await as('approver', 'PATCH', `/data/${ORDER}/${record}`, { name: 'Changed' });
+    expect(edit.code, edit.text).not.toBe('RECORD_LOCKED');
+    const read = await as('approver', 'GET', `/approvals/requests/${request}`);
+    expect((read.body.data ?? read.body).viewer, read.text).toMatchObject({ can_act: true, can_recall_as_editor: false });
+    const recall = await as('approver', 'POST', `/approvals/requests/${request}/recall`, {});
+    expect([recall.status, recall.code], recall.text).toEqual([403, 'FORBIDDEN']);
+    expect((await ql.findOne('sys_approval_request', { where: { id: request }, ...SYS })).status).toBe('pending');
   }, 60_000);
 
   it('the colleague is served the row alone, and reads the whole request once they have acted on it', async () => {

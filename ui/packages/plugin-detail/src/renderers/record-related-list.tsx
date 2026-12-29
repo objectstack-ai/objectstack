@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * `record:related_list` — renders a list of records related to the current
@@ -17,14 +17,15 @@ import {
   ElementDataSourceGate,
   useActionTextLocalizer,
   useFilterScope,
+  useListedObject,
   useMetadataItem,
-  useMetadataSelector,
   useRecordContext,
   useResolvedFilter,
   usePreviewMode,
   useSafeFieldLabel,
   useSettledSchema,
   useRelatedRecordActions,
+  runsOnStoredRecord,
   type ElementDataSourceMapping,
   type RelatedRowActionDef,
 } from '@object-ui/react';
@@ -43,11 +44,13 @@ import {
   toPredicateRecord,
   readWithheldFieldNames,
   refersToWithheldField,
+  relatedLineOrder,
   withoutWithheldFilterFields,
   withheldNamesLeftOut,
   type ElementDataSourceConfig,
 } from '@object-ui/core';
 import type { RecordRelatedListComponentProps } from '@object-ui/types';
+import { normalizeSortSpec } from '../relatedListSort.js';
 import { RelatedList } from '../RelatedList';
 import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListCompactContext, RelatedListEnlargedContext, RelatedListTotalReportContext } from '../relatedListCompact';
 import { relatedCardId } from '../synth/relatedArrangement';
@@ -268,16 +271,17 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // lines: they take the body-table look wherever the page puts them, a tab or
   // a section of an authored page included, with nothing to declare. The
   // relationship says so in the child's own definition, the one read above.
-  // An object registry another reader has already loaded answers on the first
-  // paint. ⛔ Reading `metadata.objects` starts that whole read, so it is
-  // read only once it is there: a related list never asks for it.
+  // The page's own objects answer on the first paint (`useListedObject`).
   const relationshipField = schema.relationshipField;
-  const listedRelationship = useMetadataSelector((metadata) =>
-    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
-      ? (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
-        ?.fields?.[relationshipField ?? '']
-      : undefined));
-  const relationship = relatedObjectDef?.fields?.[relationshipField ?? ''] ?? listedRelationship;
+  const { object: listedObjectDef } = useListedObject<{ fields?: Record<string, RelationshipFieldDef | undefined> }>(objectName);
+  const relationship = (relatedObjectDef ?? listedObjectDef)?.fields?.[relationshipField ?? '']
+    ?? listedObjectDef?.fields?.[relationshipField ?? ''];
+  // objectstack#46624 — a list of the document's lines that declares no order
+  // of its own asks for theirs (`documentLineOrder`). The page's one request
+  // asks the same order (`recordPageRelatedLists`).
+  const rowOrder = normalizeSortSpec(schema.sort).length > 0
+    ? schema.sort
+    : relatedLineOrder(relatedObjectDef ?? listedObjectDef, relationshipField, ctx?.objectName, listedObjectDef ?? relatedObjectDef);
   const relationshipId = objectName && relationshipField ? relatedCardId(objectName, relationshipField) : null;
   const linesOfRecord =
     !panel && !enlarged
@@ -465,8 +469,11 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
    * hands over a delete there, so this one would be the only row action drawn.
    */
   const previewing = usePreviewMode();
+  // objectstack#46763 — not where the reader may only read the parent record:
+  // what the picker links, and what it unlinks, is that record's.
+  const add = handlers?.parentWritesWithheld ? undefined : schema.add;
   const removeFallbackCandidate =
-    !previewing && !!objectName && !!schema.add && !!ctx?.dataSource && !handlers?.onDelete;
+    !previewing && !!objectName && !!add && !!ctx?.dataSource && !handlers?.onDelete;
   const { item: relatedObjectMeta, loading: relatedObjectMetaLoading } = useMetadataItem(
     'object',
     needsActionLookup || removeFallbackCandidate ? objectName : null,
@@ -646,16 +653,17 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // The actions the list draws — see `placedActions` above for the rule. An
   // authored surface is handed down only beside the host's executor for it:
   // an action offered with nothing to run it would be a dead button.
+  // objectstack#46763 — less those the host says the server refuses this reader.
+  const offered = <A,>(actions: A[] | undefined, withheld: boolean | undefined): A[] | undefined => {
+    const drawn = withheld ? actions?.filter((action) => !runsOnStoredRecord(action)) : actions;
+    return drawn && drawn.length > 0 ? drawn : undefined;
+  };
   const toolbarActions = placedActions
-    ? handlers?.onToolbarAction && placedActions.toolbar.length > 0
-      ? placedActions.toolbar
-      : undefined
-    : handlers?.toolbarActions;
+    ? handlers?.onToolbarAction ? offered(placedActions.toolbar, handlers.parentWritesWithheld) : undefined
+    : offered(handlers?.toolbarActions, handlers?.parentWritesWithheld);
   const rowActions = placedActions
-    ? handlers?.onRowAction && placedActions.row.length > 0
-      ? placedActions.row
-      : undefined
-    : handlers?.rowActions;
+    ? handlers?.onRowAction ? offered(placedActions.row, handlers.rowWritesWithheld) : undefined
+    : offered(handlers?.rowActions, handlers?.rowWritesWithheld);
   const refusedActions = placedActions?.refused ?? [];
   /**
    * Authored actions that resolved and were placed, but that no host executor
@@ -741,7 +749,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     !bodyTable &&
     !showActionRefusals &&
     !showUnservedActions &&
-    (panel || (!schema.add && !(toolbarActions && toolbarActions.length > 0)));
+    (panel || (!add && !(toolbarActions && toolbarActions.length > 0)));
 
   return (
     <RelatedListStackSlot
@@ -816,7 +824,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
               ? schema.limit
               : SPEC_DEFAULT_LIMIT
           }
-          defaultSort={schema.sort}
+          defaultSort={rowOrder}
           recordLink={schema.recordLink}
           // The list's own scope, ANDed with the parent relationship by
           // `RelatedList` (spec `RecordRelatedListProps.filter`,
@@ -837,14 +845,16 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
             // divergence, kept invisible by the cast. The mirror now carries the
             // protocol's array, so the declaration reaches this read and a
             // wrong-shaped picker filter is refused here instead of downstream.
-            schema.add
+            add
               ? {
-                  ...schema.add,
+                  ...add,
                   // The Add-button label may carry inline translations too.
-                  label: pickLocalized(schema.add.label, language) || undefined,
+                  label: pickLocalized(add.label, language) || undefined,
                 }
               : undefined
           }
+          addWithheld={handlers?.parentWritesWithheld}
+          rowEditWithheld={handlers?.rowWritesWithheld}
           rowActions={rowActions}
           onRowAction={handlers?.onRowAction}
           toolbarActions={toolbarActions}

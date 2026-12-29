@@ -1009,10 +1009,13 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
       .filter((f) => !RUN_ELSEWHERE.has(f.rule))
       .map((f) => [f.severity, f.rule, `${f.message.replace(/\.$/, '')}. ${f.hint}`]);
   }
-  const added = (slot: Slot, expression: string, opts: FlowOpts = {}, severity?: 'error' | 'warning') => {
+  /** What the save adds for an expression at one slot; its answer to `true` there is read once, for every expression asked. */
+  const addedAt = (slot: Slot, opts: FlowOpts = {}, severity?: 'error' | 'warning') => {
     const standing = new Set(save(slot, 'true', opts, severity).map(String));
-    return save(slot, expression, opts, severity).filter((v) => !standing.has(String(v)));
+    return (expression: string) => save(slot, expression, opts, severity).filter((v) => !standing.has(String(v)));
   };
+  const added = (slot: Slot, expression: string, opts: FlowOpts = {}, severity?: 'error' | 'warning') =>
+    addedAt(slot, opts, severity)(expression);
   const entry = (slot: Slot, expression: string, opts: FlowOpts = {}, severity?: 'error' | 'warning'): Verdict[] =>
     judgeAuthoredSiteExpression({
       site: site(slot),
@@ -1050,27 +1053,59 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
     'record.stage ==',
   ];
 
-  it('PARITY: on every expression, at every slot, the entry says what the save adds for it', () => {
-    const spoke: Record<string, Set<string>> = {};
-    for (const slot of ['validation', 'formula', 'start', 'decision', 'edge'] as const) {
+  // Each slot is a case of its own, here and in the sweep below: every
+  // expression costs whole runs of the publish gate, and all the slots in one
+  // case ran out of the default time limit on a busy runner.
+  /** The rules that speak at each slot: the corpus is not vacuous, and a rule that starts to is seen. */
+  const SPOKE: Record<Slot, string[]> = {
+    validation: [V_LABEL],
+    formula: [],
+    start: [F_LABEL, DATE_START],
+    decision: [F_LABEL],
+    edge: [F_LABEL],
+  };
+  for (const slot of Object.keys(SPOKE) as Slot[]) {
+    it(`PARITY: on every expression, at slot ${slot}, the entry says what the save adds for it`, () => {
       // A slot after the start condition is told apart by handing the start condition over.
       const opts: FlowOpts = slot === 'decision' || slot === 'edge' ? { startCondition: 'record.amount > 1' } : {};
-      spoke[slot] = new Set();
+      const spoke = new Set<string>();
+      const doorOn = addedAt(slot, opts);
       for (const expression of CORPUS) {
-        const door = added(slot, expression, opts);
-        door.forEach(([, rule]) => spoke[slot]!.add(rule));
+        const door = doorOn(expression);
+        door.forEach(([, rule]) => spoke.add(rule));
         expect(entry(slot, expression, opts), `${slot}: ${expression}`).toEqual(door);
       }
-    }
-    // Which rules spoke: the corpus is not vacuous, and a rule that starts to is seen.
-    expect(Object.fromEntries(Object.entries(spoke).map(([slot, rules]) => [slot, [...rules].sort()]))).toEqual({
-      validation: [V_LABEL],
-      formula: [],
-      start: [F_LABEL, DATE_START],
-      decision: [F_LABEL],
-      edge: [F_LABEL],
+      expect([...spoke].sort()).toEqual(SPOKE[slot]);
     });
-  });
+  }
+
+  // [#46678] A sweep's start condition is judged as its later conditions are,
+  // so the answer without `startCondition` is the save's at every slot.
+  const swept = { kind: 'time_relative' as const };
+  for (const [declares, opts] of [
+    ['no variables', swept],
+    ['a variable named like a field', { ...swept, variables: [{ name: 'stage', type: 'text' }] }],
+  ] as Array<[string, FlowOpts]>) {
+    for (const slot of ['start', 'decision', 'edge'] as const) {
+      it(`PARITY: on a time-relative flow that declares ${declares}, at slot ${slot}, the entry says what the save adds, \`startCondition\` given or not`, () => {
+        const refused = new Set<string>();
+        const startOn = addedAt('start', opts);
+        const doorOn = addedAt(slot, opts);
+        for (const expression of CORPUS) {
+          const start = startOn(expression);
+          if (start.length > 0) refused.add(expression);
+          const at = `${slot}: ${expression}`;
+          expect(doorOn(expression), at).toEqual(start);
+          expect(entry(slot, expression, opts), at).toEqual(start);
+          expect(entry(slot, expression, { ...opts, startCondition: 'true' }), at).toEqual(start);
+          expect(start.every(([severity, rule]) => severity === 'error' && rule === F_LABEL), expression).toBe(true);
+        }
+        expect(refused.has("record.stage == 'Closed Lost'")).toBe(true);
+        expect(refused.has("stage == 'Closed Lost'")).toBe(!('variables' in opts));
+        expect(refused.has("record.stage == 'closed_lost'")).toBe(false);
+      });
+    }
+  }
 
   it('a rule added to either door is carried, wherever it locates its finding, and says nothing of the probe itself', () => {
     const registry = AUTHORING_RULES as AuthoringRule[];
@@ -1144,10 +1179,6 @@ describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46
   // condition: what either refuses is refused.
   it('with no start condition given, both positions are judged', () => {
     const label = "record.stage == 'Closed Lost'";
-    const swept = { kind: 'time_relative' as const };
-    expect(added('start', label, swept)).toEqual([]);
-    expect(ids(added('edge', label, swept))).toEqual([F_LABEL]);
-    expect(entry('edge', label, swept)).toEqual(added('edge', label, swept));
 
     // A bare read of a name a variable shares with the field.
     const shadowing = { variables: [{ name: 'stage', type: 'text' }] };

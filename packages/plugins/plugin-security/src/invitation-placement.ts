@@ -4,9 +4,11 @@
  * [ADR-0105 D8] Scoped-invitation placement — issuance authorization + accept-time application.
  *
  * An invitation may carry PLACEMENT INTENT: the business unit the invitee
- * joins and, optionally, the positions they are assigned there on acceptance.
- * Two halves,
- * and they must ship together:
+ * joins, the positions they are assigned on acceptance, or both. Positions with
+ * no unit become assignments with no unit, which is what Setup stores when none
+ * is chosen: their permissions apply at once, and record access that follows
+ * business units is counted from the units the person belongs to.
+ * Two halves, and they must ship together:
  *
  *   1. **Issuance is authorized** against the issuer's authority as the
  *      delegated-administration gate judges it (ADR-0090 D12) — a delegated
@@ -35,7 +37,7 @@
  * it builds exactly that operation context and dry-runs the gate. An intent
  * with no position has no such row, so the gate judges its unit alone
  * (`assertUnitPlacement`), and judges it again at acceptance (`apply` says
- * why). Any future tightening of the gate tightens invitations in the same
+ * why), as it does positions that name no unit. Any future tightening of the gate tightens invitations in the same
  * commit — the two can never drift, which is what ADR-0105 D8 means by "the existing
  * anti-escalation gate, reused verbatim".
  *
@@ -55,8 +57,8 @@ export const INVITATION_PLACEMENT_SERVICE = 'invitation-placement';
 
 /** Placement intent carried on a `sys_invitation` row (ADR-0092 extension fields). */
 export interface InvitationPlacementIntent {
-  /** Target `sys_business_unit.id` the invitee is placed under. */
-  businessUnitId: string;
+  /** Target `sys_business_unit.id` the invitee is placed under. `null`: no unit, the positions alone. */
+  businessUnitId: string | null;
   /** `sys_position.name` values assigned on acceptance. Empty: the unit alone. */
   positions: string[];
 }
@@ -64,8 +66,8 @@ export interface InvitationPlacementIntent {
 export interface InvitationPlacementService {
   /**
    * Authorize ISSUANCE. Throws (the gate's `PermissionDeniedError`) when the
-   * actor may not place into this unit / with these positions, and for every
-   * actor when the unit does not exist, is switched off, or belongs to an
+   * actor may not place into this unit / with these positions, or may not
+   * assign them without a unit, and for every actor when the unit does not exist, is switched off, or belongs to an
    * organization other than the invitation's.
    */
   assertIssuable(args: {
@@ -87,8 +89,8 @@ export interface InvitationPlacementService {
    * rows.
    *
    * Nothing is written when the unit does not exist, is switched off or belongs
-   * to another organization, or, for an intent with no position, when the issuer
-   * (`grantedBy`) may not place into the unit now. Past that, a row that cannot
+   * to another organization, or, for an intent that lacks its unit or its
+   * positions, when the issuer (`grantedBy`) may not place it now. Past that, a row that cannot
    * be written does not hold back the others. Either way it throws once, with
    * every reason in the message; the caller adds whose invitation it was.
    *
@@ -107,9 +109,9 @@ export interface InvitationPlacementService {
  * Normalize placement intent off a raw `sys_invitation` row.
  *
  * `positions` round-trips as JSON through some drivers, so a string payload is
- * parsed. Returns `null` when the row names no unit — an invitation without
- * placement is the ordinary case, not an error. A unit with no position is an
- * intent.
+ * parsed. Returns `null` when the row names no unit and no position — an
+ * invitation without placement is the ordinary case, not an error. Either one
+ * alone is an intent.
  */
 export function readPlacementIntent(row: unknown): InvitationPlacementIntent | null {
   const r = (row ?? {}) as Record<string, unknown>;
@@ -129,7 +131,7 @@ export function readPlacementIntent(row: unknown): InvitationPlacementIntent | n
     ? posRaw.filter((p): p is string => typeof p === 'string' && p !== '')
     : [];
 
-  if (!businessUnitId) return null;
+  if (!businessUnitId && positions.length === 0) return null;
   return { businessUnitId, positions };
 }
 
@@ -161,9 +163,30 @@ export function createInvitationPlacementService(
   ): Record<string, unknown>[] =>
     intent.positions.map((position) => ({
       position,
-      business_unit_id: intent.businessUnitId,
+      ...(intent.businessUnitId ? { business_unit_id: intent.businessUnitId } : {}),
       ...extra,
     }));
+
+  /**
+   * Dry-run the REAL gate against the REAL operation shape: may `context` write
+   * the intent's `sys_user_position` rows? No user_id is supplied — at issuance
+   * the invitee may not even have an account yet — so the call says so
+   * (`inviteePending`), and `assertAssignmentWrite` judges the unit + the
+   * positions' bound sets; an assignment write that names no user is refused
+   * everywhere else. A principal-less call passes an empty context on purpose:
+   * the gate owns that refusal too.
+   */
+  const assertAssignable = (
+    intent: InvitationPlacementIntent,
+    organizationId: string | null | undefined,
+    context: Record<string, unknown>,
+  ): Promise<void> =>
+    gate.assert({
+      object: 'sys_user_position',
+      operation: 'insert',
+      data: rowsFor(intent, organizationId ? { organization_id: organizationId } : {}),
+      context,
+    }, { inviteePending: true });
 
   /**
    * The unit the intent names, when an invitation to `invitedTo` may name it:
@@ -250,36 +273,26 @@ export function createInvitationPlacementService(
       const context = await issuerContext(actorUserId, organizationId);
 
       // No position, no assignment row to dry-run: the unit is what is judged.
-      if (intent.positions.length === 0) {
+      if (intent.businessUnitId && intent.positions.length === 0) {
         await gate.assertUnitPlacement(intent.businessUnitId, context);
-        await invitableUnit(intent.businessUnitId, organizationId ?? null);
-        return;
+      } else {
+        await assertAssignable(intent, organizationId, context);
       }
-
-      // Dry-run the REAL gate against the REAL operation shape. No user_id is
-      // supplied — the invitee may not even have an account yet — so the call
-      // says so (`inviteePending`), and `assertAssignmentWrite` judges the unit
-      // + the positions' bound sets; an assignment write that names no user is
-      // refused everywhere else. A principal-less call passes an empty
-      // context on purpose: the gate owns that refusal too, so there is exactly
-      // one place an issuance can be denied.
-      await gate.assert({
-        object: 'sys_user_position',
-        operation: 'insert',
-        data: rowsFor(intent, organizationId ? { organization_id: organizationId } : {}),
-        context,
-      }, { inviteePending: true });
-      await invitableUnit(intent.businessUnitId, organizationId ?? null);
+      if (intent.businessUnitId) await invitableUnit(intent.businessUnitId, organizationId ?? null);
     },
 
     async apply({ intent, userId, organizationId, grantedBy }) {
-      const unit = await invitableUnit(intent.businessUnitId, organizationId ?? null);
-      if (intent.positions.length === 0) {
-        // Judged again, on the authority the issuer holds now. An invitation
-        // with positions is judged at issuance only. One with a unit alone was
-        // not judged at all before this check existed, and its stored row does
-        // not say which kind it is, so every such row is judged here.
-        await gate.assertUnitPlacement(intent.businessUnitId, await issuerContext(grantedBy, organizationId));
+      const { businessUnitId } = intent;
+      const unit = businessUnitId ? await invitableUnit(businessUnitId, organizationId ?? null) : null;
+      // Judged again, on the authority the issuer holds now. An invitation with
+      // a unit and positions is judged at issuance only. One with a unit alone,
+      // or with positions alone, was not judged at all before this check
+      // existed, and its stored row does not say which kind it is, so every
+      // such row is judged here.
+      if (!businessUnitId) {
+        await assertAssignable(intent, organizationId, await issuerContext(grantedBy, organizationId));
+      } else if (intent.positions.length === 0) {
+        await gate.assertUnitPlacement(businessUnitId, await issuerContext(grantedBy, organizationId));
       }
 
       const failures: string[] = [];
@@ -287,14 +300,16 @@ export function createInvitationPlacementService(
         failures.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
 
       let unitMembership: 'created' | 'unchanged' | undefined;
-      try {
-        unitMembership = await joinUnit(
-          intent.businessUnitId,
-          userId,
-          unit.organization_id ? String(unit.organization_id) : organizationId ?? null,
-        );
-      } catch (err) {
-        failed('unit membership', err);
+      if (businessUnitId) {
+        try {
+          unitMembership = await joinUnit(
+            businessUnitId,
+            userId,
+            unit.organization_id ? String(unit.organization_id) : organizationId ?? null,
+          );
+        } catch (err) {
+          failed('unit membership', err);
+        }
       }
 
       let created = 0;
@@ -303,7 +318,9 @@ export function createInvitationPlacementService(
         const where: Record<string, unknown> = {
           user_id: userId,
           position: row.position,
-          business_unit_id: row.business_unit_id,
+          // `null` reads the assignment that names no unit: one in a unit
+          // stands beside it and is not the same assignment.
+          business_unit_id: businessUnitId,
         };
         if (organizationId) where.organization_id = organizationId;
 
@@ -339,7 +356,7 @@ export function createInvitationPlacementService(
       if (failures.length > 0) throw new Error(failures.join('; '));
       logger?.info?.('[security] invitation placement applied', {
         userId,
-        businessUnitId: intent.businessUnitId,
+        businessUnitId,
         unitMembership,
         created,
         skipped,

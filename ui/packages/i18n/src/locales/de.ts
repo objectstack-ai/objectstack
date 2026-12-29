@@ -405,6 +405,14 @@ const de = {
       viewOnlyCannotShow: "Diese Datei kann hier nicht angezeigt werden, und Sie dürfen sie nicht herunterladen. Wenden Sie sich an jemanden, der diesen Datensatz bearbeiten darf.",
       viewOnlyBusy: "Der Vorschaudienst ist ausgelastet. Versuchen Sie es gleich noch einmal.",
       viewOnlyLimitReached: "Die Online-Vorschauen für diesen Monat sind aufgebraucht.",
+      downloadOriginal: 'Original herunterladen',
+      downloadWatermarked: 'Kopie mit Wasserzeichen herunterladen',
+      watermarking: 'Wasserzeichen wird hinzugefügt…',
+      watermarkedFailed: 'Die Kopie mit Wasserzeichen konnte nicht heruntergeladen werden. Versuchen Sie es gleich noch einmal.',
+      watermarkedPages: 'Die Kopie mit Wasserzeichen enthält nur die ersten {{limit}} Seiten dieser Datei.',
+      watermarkedSheets: 'Die Kopie mit Wasserzeichen enthält nur die ersten {{limit}} Zeilen jedes Blatts.',
+      dismiss: 'Schließen',
+      viewOnlyTryWatermarked: 'Diese Datei kann hier nicht angezeigt werden. Sie können eine Kopie mit Wasserzeichen herunterladen.',
       viewOnlySheets: "Es werden die ersten {{limit}} Zeilen jedes Blatts angezeigt.",
       retry: "Erneut versuchen",
       print: "Drucken",
@@ -593,6 +601,8 @@ const de = {
       selectField: "Benutzerfeld auswählen",
       noUserFields: "Dieses Objekt hat keine Benutzerfelder",
       fieldNotUserTyped: "{{name}} — kein Benutzerfeld",
+      recordField: 'Welches Feld im Datensatz',
+      recordFieldHelp: 'Aufgeführt sind nur die Felder dieses Objekts, die einen Geschäftsbereich enthalten.',
     },
     filterCondition: {
       selectObjectFirst: "Wählen Sie zuerst ein Objekt.",
@@ -2746,6 +2756,13 @@ const de = {
       envLockBadgeTitle: "Vom Plattformadministrator festgelegt — kann hier nicht geändert werden.",
       inUseLockBadge: "Gesperrt, da in Gebrauch",
       inUseLockNote: "Der Hinweis oben auf dieser Seite nennt, was diesen Wert verwendet und wann er wieder geändert werden kann.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} ist ein Vorschlag anhand Ihrer Sprache und noch nicht gespeichert. Nach dem Speichern lässt sich die Standardwährung nicht mehr ändern, sobald ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wurde. Wurde bereits einer erfasst, lässt sie sich ab dem Speichern nicht mehr ändern.',
+      currencyUnsetNote: 'Nach dem Speichern lässt sich die Standardwährung nicht mehr ändern, sobald ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wurde. Wurde bereits einer erfasst, lässt sie sich ab dem Speichern nicht mehr ändern.',
+      currencyChangeableNote: 'Die Standardwährung lässt sich ändern, bis ein Wechselkurs oder ein Datensatz mit umgerechneten Beträgen erfasst wird. Danach lässt sie sich nicht mehr ändern.',
+      currencySuggestedConfirm: '{{currency}} bestätigen',
       savedBeneathPin: "Hier ist zusätzlich ein Wert gespeichert. Der Wert der Umgebungsvariable bleibt wirksam; der gespeicherte gilt wieder, sobald die Variable entfernt wird.",
       clearSaved: "Gespeicherten Wert leeren",
       clearSavedConfirm: "Der hier gespeicherte Wert wird geleert und gilt nicht wieder, wenn die Umgebungsvariable entfernt wird. Der Wert der Umgebungsvariable bleibt wirksam.",
@@ -2787,7 +2804,7 @@ const de = {
     },
     firstRunChecklist: {
       title: "System einrichten",
-      description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt lässt sich später in Setup ändern.",
+      description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2810,7 +2827,7 @@ const de = {
         nameRequired: "Geben Sie einen Namen für Ihre Organisation ein.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "Derzeit trägt die Organisation den Standardnamen der Plattform „{{name}}“. Geben Sie den eigenen Namen Ihrer Organisation ein.",
-        prefilled: "Noch nicht festgelegte Werte sind aus Ihrem Browser vorgeschlagen. Gespeichert wird erst, wenn Sie auf Speichern klicken.",
+        prefilled: "Noch nicht festgelegte Werte sind aus Ihrer Sprache und Ihrem Browser vorgeschlagen. Gespeichert wird erst, wenn Sie auf Speichern klicken.",
         save: "Speichern",
         saved: "Grunddaten der Organisation gespeichert",
       },
@@ -3056,7 +3073,7 @@ const de = {
     },
     moveCompany: {
       title: 'In anderes Unternehmen verschieben',
-      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Für Personen mit dem Datensatzumfang „Eigenes Unternehmen“ zählt danach das neue Unternehmen. Für alle anderen ändert sich nichts.',
+      access: 'Das ändert, zu welchem Unternehmen die Datensätze gehören. Wo der Zugriff auf „Eigenes Unternehmen“ eingestellt ist, zählt danach das neue Unternehmen. Ebenso für Freigaberegeln und Zeilenregeln, die sich nach dem Unternehmen richten. Sonst bleibt der Zugriff gleich.',
       selected: '{{count}} Datensätze ausgewählt.',
       selected_one: '{{count}} Datensatz ausgewählt.',
       selected_other: '{{count}} Datensätze ausgewählt.',
@@ -4312,6 +4329,8 @@ const de = {
       allApps: 'Alle Apps',
       empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Startseite anpassen',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Womit möchten Sie beginnen?',
@@ -5206,23 +5225,6 @@ const de = {
     rejectTitle: "Diese Aktion ablehnen?",
     rejectBody: "Der Grund wird an die KI zurückgemeldet, damit sie ihre nächste Antwort anpassen kann.",
     rejectPlaceholder: "Optionaler Grund (z. B. „Falsche Datensatz-ID — bitte zuerst mit der Nutzerin oder dem Nutzer klären.“)",
-  },
-  aiModelStatus: {
-    summary: "Erstellen / Fragen nutzt {{conversational}} ({{conversationalSource}}); strukturiert nutzt {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Routing-Richtlinie: kostenlose Tarife → {{free}}, kostenpflichtige Tarife → {{paid}}.",
-    modelUnknown: "unbekannt",
-    sourceUnknown: "vom Adapter nicht gemeldet",
-    rowConversational: "Build-/Ask-Modell",
-    rowStructured: "Strukturiert (Blueprint / Seed)",
-    rowReasoning: "Reasoning-Aufwand",
-    readFailed: "Das effektive KI-Modell konnte nicht gelesen werden. In diesem System läuft möglicherweise kein KI-Dienst, oder Ihnen fehlt die Berechtigung ai:read.",
-    readFailedWithStatus: "Das effektive KI-Modell konnte nicht gelesen werden (HTTP {{status}}). In diesem System läuft möglicherweise kein KI-Dienst, oder Ihnen fehlt die Berechtigung ai:read.",
-    overridesInEffect: "Aktive Overrides: ",
-    noOverrides: "keine — es gelten die Standardwerte des bereitgestellten Codes.",
-    adapter: "Adapter: ",
-    sourceCodeDefault: "Code-Standard (kein env-Override)",
-    sourceInherits: "wie build/ask",
-    sourcePinned: "festgelegt durch {{source}}",
   },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen

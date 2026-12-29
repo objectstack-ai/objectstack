@@ -330,6 +330,19 @@ The organization's home currency is the existing `localization.currency` setting
 **Metadata never names it**: no field, object or dataset declares the home currency, and a
 `dynamic` amount displays in it because that is what `dynamic` means.
 
+The platform never chooses it. A new organization starts with no home currency, whatever
+its creator's language. An administrator chooses it in the first-run checklist or under
+**Setup → Company Settings → Language & Region → Default currency**: both show a suggested
+currency, read from the organization's language or the browser's, and store it only when
+the administrator confirms it. A deployment with nobody to confirm it pins
+`OS_LOCALIZATION_CURRENCY` or writes the setting through `PUT /api/settings/localization`.
+
+The choice can be changed until the first exchange rate, or the first record in an object
+that declares a home amount, is stored. From then on it is fixed, because changing it
+would relabel every amount already converted. Such a record can be stored before any
+currency is chosen (it saves as long as it carries no amount), and the first choice is
+then fixed from the moment it is saved.
+
 To total record-mode amounts across currencies, store each one converted into the home
 currency when it is written, as the next section shows, and aggregate the stored home
 amount.
@@ -509,7 +522,7 @@ Each refusal is answered before anything is written, and the row is not stored:
 | Refusal | When | Fix |
 |:---|:---|:---|
 | **`ERR_EXCHANGE_RATE_MISSING` / 400** | No rate row for the record's currency has an effective date on or before its document date. The message names the currency and the date. | Add a rate for that currency effective on or before that date, then write again. The engine never stores a rate of 1, a later rate or an empty home amount in its place. |
-| **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. | Set **Setup → Company Settings → Language & Region → Default currency**, then write again. The platform never assumes a home currency. |
+| **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. A record without an amount is still stored. The message is in the caller's language, else the organization's, and names the page below by its labels in that language; match on the code, not the text. | Set **Setup → Company Settings → Language & Region → Default currency**, then write again. The platform never assumes a home currency. |
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
 | `VALIDATION_FAILED` / 400 on the lookup of a `rateFrom` | `reference_not_found`: the record it names does not exist, or the writer cannot read it. `invalid_value`: that record is in another currency or another organization, its currency cannot be read, it stores no rate, or it is the record itself. | Name a record in the same currency that has an amount, or clear the lookup to convert at the rate of the document date. The engine never falls back to that rate by itself. |
 | `VALIDATION_FAILED` / 400, `invalid_value` on a field of a reversed record | The update would change the rate that [a reversal took over](#reversals-and-corrections). | Reverse the record with a new one instead. Where the message says the update converts the amount at the rate in force now, recompute first. |

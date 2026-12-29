@@ -3,14 +3,14 @@
 /**
  * SidebarSectionsProvider
  *
- * Whether the sidebar's Favorites and Recent sections are
- * open (objectstack#39948). One choice per person, the same in every app:
+ * Whether the sidebar's Favorites and Recent sections, and the home menu's
+ * Apps (objectstack#46560), are open (objectstack#39948). One choice per person, the same in every app:
  * one `sys_user_preference` row, `ui.sidebar.sections`, through the same
  * adapter channel and the same one shared read as the other console
  * preferences (objectui#12187). The browser keeps a copy, scoped to the user
  * and organization, for the first frame and for a session with no adapter.
  *
- * With no stored choice, Favorites is open and Recent is closed. The row is
+ * With no stored choice, Favorites and Apps are open and Recent is closed. The row is
  * written only when the person toggles a section, never to record the
  * defaults, so a fresh member has no row until they choose.
  *
@@ -41,13 +41,13 @@ import {
 export const SIDEBAR_SECTIONS_PREFERENCE_KEY = 'ui.sidebar.sections';
 
 /** The sidebar sections whose open state is kept. */
-export type SidebarSection = 'favorites' | 'recent';
+export type SidebarSection = 'favorites' | 'recent' | 'apps';
 
 /** Each section's open state: `true` is open. */
 export type SidebarSectionsState = Readonly<Record<SidebarSection, boolean>>;
 
 /** What a person who never toggled a section sees. */
-export const DEFAULT_SIDEBAR_SECTIONS: SidebarSectionsState = { favorites: true, recent: false };
+export const DEFAULT_SIDEBAR_SECTIONS: SidebarSectionsState = { favorites: true, recent: false, apps: true };
 
 export interface SidebarSectionsValue {
   sections: SidebarSectionsState;
@@ -68,6 +68,7 @@ export function readSidebarSections(value: unknown): SidebarSectionsState | null
   return {
     favorites: typeof stored.favorites === 'boolean' ? stored.favorites : DEFAULT_SIDEBAR_SECTIONS.favorites,
     recent: typeof stored.recent === 'boolean' ? stored.recent : DEFAULT_SIDEBAR_SECTIONS.recent,
+    apps: typeof stored.apps === 'boolean' ? stored.apps : DEFAULT_SIDEBAR_SECTIONS.apps,
   };
 }
 

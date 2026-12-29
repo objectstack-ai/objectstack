@@ -143,7 +143,7 @@ import { FLOW_TRIGGER_KINDS, type FlowTriggerKind } from '@objectstack/spec/auto
 // `validate_expression`'s `variables` takes at a flow condition, so a flow's
 // own `variables` array is handed over as it stands and judged by the spec's
 // own refusals, never a second hand-written shape.
-import { FlowVariableSchema } from '@objectstack/spec/automation';
+import { FlowRefusedWritesSchema, FlowVariableSchema } from '@objectstack/spec/automation';
 import {
   METADATA_UNAVAILABLE_CODE,
   metadataPartialListingSentence,
@@ -707,9 +707,11 @@ export interface RegisterObjectToolsOptions {
 export interface McpActionParamSummary {
   name: string;
   /**
-   * The JSON type of the value to send, read off the value contract the run
-   * judges by. A `json` param takes a list as well as an object and is
-   * `'object'`; {@link description} ends with what the word leaves unsaid.
+   * The JSON type of the value to send, for a declared param and for an input
+   * of a flow whose action declares no params alike. Where the word leaves
+   * something unsaid that the param's type settles (a list of record ids, an
+   * object with lat and lng), `description` ends with it; what any other array
+   * or object holds is not described.
    */
   type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
@@ -1790,6 +1792,44 @@ function flowFailureRelaySentence(details: unknown, userMessage: string | undefi
   return usable(run.errorMessage)
     ?? usable(userMessage)
     ?? (inner && typeof inner === 'object' && typeof inner.code === 'string' ? usable(inner.message) : undefined);
+}
+
+/**
+ * The lead of the plain sentence a flow run's answer carries when the run
+ * succeeded and records its steps were given were refused. Exported for the
+ * pin; not on the package entry.
+ */
+export const REFUSED_WRITES_RELAY_LEAD =
+  'Tell the user this: the action ran, but not every record was saved. ';
+
+/**
+ * `run_action`'s and `resume_run`'s answer: the bridge's value as JSON, and,
+ * where the flow run in it reports refused records
+ * (`AutomationResult.refusedWrites`), a second text block that says so.
+ *
+ * The run succeeded, so `ok` and `success` are true and a model that reads no
+ * further tells the user it is done. `content[0]` stays the value byte for
+ * byte, as for a failed run ({@link flowFailureRelaySentence}). One line per
+ * object; the reason is the text marked for the user where there is one, else
+ * the refusal's own, and it stands last because it is data. An entry off the
+ * declared shape adds no line, so an action's own return value under this name
+ * is not read as one. The lead says what to do with it, so the tool
+ * descriptions, whose size is bounded, do not.
+ */
+function actionResult(value: unknown) {
+  const answer = textResult(value);
+  const run = (value as { result?: { refusedWrites?: unknown } | null } | null | undefined)?.result;
+  const entries = run && typeof run === 'object' && Array.isArray(run.refusedWrites) ? run.refusedWrites : [];
+  const lines = entries.flatMap((raw) => {
+    const parsed = FlowRefusedWritesSchema.safeParse(raw);
+    if (!parsed.success) return [];
+    const { object, total, refused, first } = parsed.data;
+    const reason = first && [first.userMessage, first.message].find((text) => text !== undefined && text.trim() !== '');
+    return [`${object}: ${refused} of ${total} refused.${reason ? ` ${refused === 1 ? 'Reason' : 'First reason'}: ${reason}` : ''}`];
+  });
+  return lines.length === 0
+    ? answer
+    : { content: [...answer.content, { type: 'text' as const, text: `${REFUSED_WRITES_RELAY_LEAD}${lines.join('\n')}` }] };
 }
 
 /**
@@ -4346,7 +4386,8 @@ export function registerFederationTools(
         'read-only unless writable is true (which also needs the datasource to allow writes), and maps the ' +
         'remote types to field types. A navigation becomes a lookup only when its target is already imported, ' +
         'so import targets first; the result\'s review lists lossy columns, navigations left out, columns whose ' +
-        'digits a field cannot declare, and the digits an import over an existing object narrows. ' +
+        'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
+        'key column is saved as the field id; the review says so, or why no column could be and what to do. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {
@@ -5922,7 +5963,7 @@ export function registerActionTools(
           : facts
             ? await bridge.runAction(actionName, request, undefined, facts)
             : await bridge.runAction(actionName, request);
-        return textResult(result);
+        return actionResult(result);
       } catch (err) {
         return landedWriteResultOrError(
           err,
@@ -6026,7 +6067,7 @@ export function registerActionTools(
             : facts
               ? await resumeRun(runId, request, undefined, facts)
               : await resumeRun(runId, request);
-          return textResult(result);
+          return actionResult(result);
         } catch (err) {
           return errorResultFromThrown(err, `resume_run ${runId}`, undefined, faultLogger);
         }

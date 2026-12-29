@@ -436,6 +436,22 @@ describe('TriggerFlowResponseSchema', () => {
     }).success).toBe(false);
   });
 
+  // `AutomationResult.refusedWrites`: its SURVIVAL on the relayed answer.
+  it('keeps refusedWrites on a finished run', () => {
+    const refusedWrites = [{
+      object: 'asset_loan', total: 1, written: 0, refused: 1,
+      first: { code: 'VALIDATION_FAILED' as const, message: 'Name must be at most 20 characters' },
+    }];
+    const result = TriggerFlowResponseSchema.parse({ success: true, data: { success: true, refusedWrites } });
+    expect(result.data.refusedWrites).toEqual(refusedWrites);
+  });
+
+  // The failure details' pair is ruled (B′ on #24914) and is not the element above:
+  // a `userMessage` there rides on the envelope, never inside the pair.
+  it('the failure details\' innerRefusal keeps exactly two keys', () => {
+    expect(Object.keys(FlowInnerRefusalSchema.shape)).toEqual(['code', 'message']);
+  });
+
   // `AutomationResult.flowLabel` — the flow's authored label, which a runner
   // shows (and translates) in its header and completion toast. The compile-
   // time `TriggerFlowDataMatchesContract` guard above holds the member's

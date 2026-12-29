@@ -554,7 +554,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Modelo de propriedade dos registros. Ausente equivale a user.",
         options: {
           user: "Usuário — owner_id reatribuível mais owning_company_id",
-          business_unit: "Unidade de negócio — sem owner_id",
           org: "Organização",
           none: "Nenhum — sem proprietário por registro, nenhuma das duas âncoras"
         }
@@ -572,7 +571,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Visibilidade padrão dos registros em toda a organização para usuários internos. Um objeto personalizado que o omite equivale a private em tempo de execução (ADR-0090 D1).",
         options: {
           private: "Privado — somente o proprietário",
+          company_read: "Leitura da própria empresa — a própria empresa lê, o proprietário grava",
+          company_read_write: "Leitura/gravação da própria empresa — a própria empresa lê e grava",
           public_read: "Leitura pública — todos leem, o proprietário grava",
+          public_read_company_write: "Leitura pública, gravação da própria empresa — todos leem, a própria empresa grava",
           public_read_write: "Leitura/gravação pública — todos leem e gravam",
           controlled_by_parent: "Controlado pelo pai — derivado do registro mestre"
         }
@@ -3497,6 +3499,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Decrescente"
         }
       },
+      hideSubtotals: {
+        label: "Ocultar subtotais",
+        helpText: "Em um relatório de resumo com dois ou mais agrupamentos, mostra uma linha por grupo e o total, sem título nem subtotal para cada agrupamento externo. Útil quando os demais agrupamentos apenas descrevem o primeiro."
+      },
       hideZeroRows: {
         label: "Ocultar linhas zeradas",
         helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
@@ -3547,6 +3553,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.hideSubtotals": {
+        label: "Ocultar subtotais",
+        helpText: "Em um bloco de resumo com dois ou mais agrupamentos, mostra uma linha por grupo e o total, sem título nem subtotal para cada agrupamento externo."
       },
       "blocks.hideZeroRows": {
         label: "Ocultar linhas zeradas",
@@ -5317,7 +5327,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "Nome do segredo",
-        helpText: "O nome com que o token, a chave ou a senha foi armazenado, nunca o segredo em si. Defina o valor na configuração, em “Credenciais dos conectores”, ou em uma variável de ambiente com esse nome."
+        helpText: "O nome com que o token, a chave ou a senha foi armazenado, nunca o segredo em si. Defina o valor na configuração, em “Credenciais dos conectores”, ou em uma variável de ambiente do servidor com esse nome que o operador tenha incluído na lista."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nome da chave pública do Alipay",

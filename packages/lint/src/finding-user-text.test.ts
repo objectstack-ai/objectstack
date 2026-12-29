@@ -41,6 +41,7 @@ import {
   APPROVAL_APPROVER_TYPE_UNSUPPORTED,
   APPROVAL_APPROVERS_MAY_RESOLVE_EMPTY,
   APPROVAL_ESCALATION_REASSIGN_NO_TARGET,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
   APPROVAL_EXPRESSION_INVALID,
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
   validateApprovalApprovers,
@@ -697,6 +698,25 @@ const APPROVAL_CASES: readonly AdvisoryCase[] = [
     stack: approvalStack([{ type: 'user', value: 'u_finance_lead' }], { escalation: { action: 'reassign' } }),
     params: { ...AT },
   },
+  {
+    label: 'an exclusion that names a field with no user in it',
+    rule: APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
+    stack: {
+      objects: [{ name: 'expense', label: 'Expense', fields: { name: { type: 'text', label: 'Name' } } }],
+      flows: [{
+        name: 'expense_approval',
+        nodes: [
+          { id: 'start', type: 'start', config: { objectName: 'expense' } },
+          {
+            id: 'manager_review', type: 'approval',
+            config: { approvers: [{ type: 'user', value: 'u_finance_lead' }], excludeUsersInFields: ['name'] },
+          },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'manager_review' }],
+      }],
+    },
+    params: { ...AT, field: 'name' },
+  },
 ];
 
 pinCatalog('approval approvers', APPROVAL_APPROVERS_USER_TEXT, [
@@ -708,6 +728,7 @@ pinCatalog('approval approvers', APPROVAL_APPROVERS_USER_TEXT, [
   APPROVAL_APPROVERS_MAY_RESOLVE_EMPTY,
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
   APPROVAL_ESCALATION_REASSIGN_NO_TARGET,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
 ]);
 pinCases('approval approvers', validateApprovalApprovers, APPROVAL_CASES);
 

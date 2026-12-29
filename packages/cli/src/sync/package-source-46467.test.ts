@@ -63,7 +63,7 @@ describe('one refusal each, at its line', () => {
     ['two languages in one file', { 'translations/zh-Hans.translation.ts': swap("  'zh-Hans': {", "  fr: {},\n  'zh-Hans': {") }, 'translations/zh-Hans.translation.ts:3 The file holds one language'],
     ['a second app', { 'apps/leave_two.app.ts': FILES['apps/leave_app.app.ts']!.replaceAll('leave_app', 'leave_two').replace('LeaveApp', 'LeaveTwo'), 'apps/index.ts': (t) => `${t}export { LeaveTwo } from './leave_two.app.js';\n` }, 'apps/leave_app.app.ts:3 An \'app\' package must define at most one app'],
     ['text that does not parse', { [object]: swap('fields: {', 'fields: {{') }, `${object}:7 It does not parse`],
-    ['conflict marks', { [object]: swap("  label: 'Leave type',", "<<<<<<< these files\n  label: 'Leave type',\n=======\n  label: 'Kind',\n>>>>>>> the server") }, `${object}:5 A conflict of an earlier pull is not resolved yet`],
+    ['conflict marks', { [object]: swap("  label: 'Leave type',", "<<<<<<< these files\n  label: 'Leave type',\n=======\n  label: 'Kind',\n>>>>>>> the server") }, `${object}:5 The marks of a merge conflict`],
   ])('%s', async (_what, changes, refusal) => {
     const found = await check(folderWith(changes));
     expect(found.map((line) => line.slice(0, refusal.length))).toContain(refusal);

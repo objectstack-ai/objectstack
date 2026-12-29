@@ -188,6 +188,13 @@ describe('a new position starts with no holders', () => {
     });
   });
 
+  it('so does one that names no business unit', async () => {
+    await invite({ business_unit_id: null });
+    await expect(save('position')).rejects.toMatchObject({
+      ...HELD, message: expect.stringMatching(/: pending invitations assign it on acceptance\./),
+    });
+  });
+
   it.each([
     ['canceled', { status: 'canceled' }],
     ['expired', { expires_at: new Date(Date.now() - 1000).toISOString() }],

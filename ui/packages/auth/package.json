@@ -2,7 +2,7 @@
   "name": "@object-ui/auth",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Authentication system for ObjectUI with AuthProvider, useAuth hook, AuthGuard, and form components.",
   "homepage": "https://objectstack.ai/docs/frontend",
   "repository": {
@@ -25,7 +25,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc && node ../../scripts/check-dist-completeness.mjs",

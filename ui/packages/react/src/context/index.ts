@@ -34,9 +34,12 @@ export type {
 export * from './DndContext.js';
 export * from './AppShellContext.js';
 export * from './RecordContext.js';
+export { HostObjectsContext, useListedObject } from './HostObjectsContext.js';
+export type { ListedObject } from './HostObjectsContext.js';
 export { ActionRecordProvider, PressedRecordProvider, useActionRecord, usePressedRecord } from './ActionRecordContext.js';
 export * from './InlineEditContext.js';
 export * from './RecordChangesContext.js';
+export * from './RecordWritesWithheldContext.js';
 export * from './DiscussionContext.js';
 export * from './DrillNavigationContext.js';
 export * from './HostNavigationContext.js';

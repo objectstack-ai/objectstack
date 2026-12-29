@@ -189,6 +189,7 @@ import { validateInertObjectDeclarations } from './validate-inert-object-declara
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
 import { validateFlowRegionShape } from './validate-flow-region-shape.js';
+import { validateConnectorCredentialNames, validateFlowSecretNames } from './validate-connector-credential-names.js';
 import { lintConnectorCredentialLiterals } from './lint-connector-credential-literals.js';
 import { lintLivenessProperties } from './lint-liveness-properties.js';
 import { lintAutonumberFormats } from './lint-autonumber-formats.js';
@@ -550,13 +551,43 @@ export interface AuthoringRuleContext {
    * [#44031] The name of every object the deployment holds, read off the
    * host's whole collection before the package-closure narrowing: with
    * `packageScope`, it tells an object nobody installed from one the package
-   * does not declare. Set by the runtime publish gate on a `page` write under
-   * a closure only; ABSENT everywhere else. Read by
-   * `validatePageObjectBindings` only (through the reference-integrity suite),
+   * does not declare. Set by the runtime publish gate on a `page` or
+   * `object_extension` write under a closure, and on every `object` write; the
+   * objects the same install or copy writes are in it (`plannedObjectNames`).
+   * ABSENT everywhere else. Read
+   * through the reference-integrity suite, by `validatePageObjectBindings`,
    * which on a record page leaves a related list and a reference rail entry on
-   * an object nobody installed alone, as the Console leaves them out there.
+   * an object nobody installed alone, as the Console leaves them out there, and
+   * by `validateObjectReferences`, which refuses a field of the written
+   * extension or object that points at an object nobody installed (#46695,
+   * #46730).
    */
   deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * [#46731] The objects a field of the written `object` or `object_extension`
+   * may not point at, each with the package that defines it: outside the
+   * written package's closure, which can be widened by declaring the package
+   * (`fieldTargetsOutsideClosure` in `runtime-gate.ts`). Set by the runtime
+   * publish gate on those two write types, and only when there is one. Read by
+   * `validateObjectReferences`.
+   */
+  undeclaredFieldTargets?: ReadonlyMap<string, string>;
+  /**
+   * [#46695] Set by the runtime gate on an `object_extension` write only: the
+   * written package's own published extension of the target, which the write
+   * replaces, as the host stated it (`runRuntimeAuthoringRules`). Read by
+   * `validateObjectReferences`: a field that already points at the same object
+   * is not judged again.
+   */
+  liveObjectExtension?: StoredObjectExtension;
+  /**
+   * [#46730] Set by the runtime gate on an `object` write only: the name of the
+   * written object and, where there is one, the object as served today, which
+   * the write replaces. Read by `validateObjectReferences`, which judges the
+   * targets of that object's fields and leaves a field alone that already
+   * points at the same object.
+   */
+  writtenObject?: { readonly name: string; readonly live?: { readonly fields?: unknown } };
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty
@@ -2976,6 +3007,35 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         ...(f.userTextParams !== undefined ? { userTextParams: f.userTextParams } : {}),
       })),
   },
+  // A connector's credential reference that is the name of a platform setting: a
+  // reference in metadata names a credential of the app, never a setting of the
+  // platform. The automation service reads no such name from the environment
+  // (`isPlatformEnvName`, asked there and here). The publish gate reports a name
+  // the live connector already holds as an advisory (`heldCredentialNames`),
+  // so a connector in use stays editable.
+  {
+    name: 'validateConnectorCredentialNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-connector-credential-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['connector'],
+    run: (stack) => validateConnectorCredentialNames(stack),
+  },
+  // The same for the secret an `api` flow names in `config.secretRef`: a post to
+  // a flow that names a platform setting is refused, so the name is refused where
+  // it is written.
+  {
+    name: 'validateFlowSecretNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-connector-credential-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowSecretNames(stack),
+  },
   // The spec-liveness loop on the author side: a property the ledger marks
   // dead, live-elsewhere or experimental is set hopefully and does nothing
   // here. Ledger-driven (those verdicts warn on their own; any other row only
@@ -3620,7 +3680,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
     run: (stack) => validateOrgAxisRedLines(stack),
   },
-  // #4698 / #9698 — the "declared but never read" gate, for the two fields of a
+  // #4698 / #9698 — the "declared but never read" gate, for the fields of a
   // sharing rule where the predicate is EXACT rather than inferred.
   //
   //  - `condition` has a single runtime consumer
@@ -3635,6 +3695,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   //    (#25549: that arm is advice, a `warning`). Both are decidable from
   //    authored metadata; the other arms of that verdict (`owner_id`, the
   //    bypass set, federated anchors) are not, and are excluded by name.
+  //  - `sharedWith.value` beside `expandAs` names the record's business-unit
+  //    field. The pass and this rule judge it by one function,
+  //    `judgeRecordUnitField` of `@objectstack/spec/security` (ADR-0172 D4).
   //
   // Either way the grant is declared and does not exist (for staff, on the
   // public arm). The lint calls the

@@ -77,14 +77,14 @@
  * decline the query — and it declines, among other shapes, a bucketed time
  * dimension, a federated object, an object an engine middleware is registered
  * for, and a read scope carrying the engine's `ReadableIds` leaf (a
- * `controlled_by_parent` object). Its joined object's read scope is a `WHERE`
- * conjunct, so on a datasource with row-level or tenant scoping a child whose
- * parent is absent or unreadable is not selected there either.
+ * `controlled_by_parent` object). The joined object's read scope stands in the
+ * `ON` of its join, so a parent the caller cannot read reads as no parent, and a
+ * leaf on it matches neither there.
  * {@link CROSS_OBJECT_JOIN_ROUTE} carries that sentence for the refusals.
  */
 
 import { findCrossFieldComparand } from '../comparand-shape.js';
-import { resolvePathHops, type HopReference } from '../hop-object.js';
+import { resolvePathHops, type HopReference, type ResolvedHop } from '../hop-object.js';
 import type { Cube } from '@objectstack/spec/data';
 
 /**
@@ -148,7 +148,8 @@ export interface CrossObjectWhereReader {
 export const CROSS_OBJECT_JOIN_ROUTE =
   'The native-SQL strategy joins a dotted member, through every hop, on a SQL datasource ' +
   '(the driver-sql SQLite, PostgreSQL, MySQL and SQL Server dialects, and Turso), unless it ' +
-  'declines the query: a bucketed time dimension, a federated object, an object an engine ' +
+  'declines the query: a bucketed time dimension, a relationship that holds several records ' +
+  '(`multiple: true`), a federated object, an object an engine ' +
   'middleware is registered for, or a controlled_by_parent read scope sends the query to this ' +
   'strategy instead.';
 
@@ -271,62 +272,21 @@ export function lowerCrossObjectWhere(
   return { where: rewritten, served, unserved };
 }
 
-/** The relationships (every prefix of a dotted path, `a` and `a.b` of `a.b.x`) a condition names, and those no row matches it without. */
-function relationshipsOf(condition: Record<string, unknown>): { named: Set<string>; needed: Set<string> } {
-  const named = new Set<string>();
-  const needed = new Set<string>();
-  const add = (from: ReturnType<typeof relationshipsOf>) => {
-    for (const path of from.named) named.add(path);
-    for (const path of from.needed) needed.add(path);
-  };
-  for (const [key, spec] of Object.entries(condition)) {
-    if (key === '$and' || key === '$or') {
-      const branches = (Array.isArray(spec) ? spec : []).filter(isPlainCondition).map(relationshipsOf);
-      if (key === '$and') branches.forEach(add);
-      else {
-        add({
-          named: new Set(branches.flatMap((b) => [...b.named])),
-          needed: new Set([...(branches[0]?.needed ?? [])].filter((path) => branches.every((b) => b.needed.has(path)))),
-        });
-      }
-    } else if (!key.startsWith('$')) {
-      const segments = key.split('.').slice(0, -1);
-      segments.forEach((_, i) => {
-        const path = segments.slice(0, i + 1).join('.');
-        named.add(path);
-        needed.add(path);
-      });
-    }
-  }
-  return { named, needed };
-}
-
 /**
  * A condition in object-field names with its dotted paths respelled as
  * {@link lowerCrossObjectWhere} does, for a reader that holds no strategy: a
  * drill's list filter (`drill-scope.ts`), which has to select the records the
- * number counted on EITHER strategy. So it comes back as written where the
- * native strategy's join and the nested form differ:
- *
- * - **A relationship named under `$or` that some matching row does not need.**
- *   The join puts the related object's read scope in the `WHERE` of the whole
- *   statement, which drops a row without a readable parent even where the other
- *   branch matches it. The nested form keeps that row.
- * - **A relationship that holds several records** (`multiple: true`). The join
- *   compares the stored list with one id.
+ * number counted on EITHER strategy. The native strategy's join and the nested
+ * form select the same records: a related record the reader may not read is no
+ * related record to either ([#46536]), and a path through a relationship that
+ * holds several records is the engine's.
  */
 export function nestRelationshipPaths(
   condition: Record<string, unknown>,
   cube: Cube,
   baseObject: string,
   referenceOf: HopReference | undefined,
-  holdsSeveral: (object: string, field: string) => boolean,
 ): Record<string, unknown> {
-  const { named, needed } = relationshipsOf(condition);
-  for (const path of named) {
-    if (!needed.has(path)) return condition;
-    if (resolvePathHops(cube, baseObject, path.split('.'), referenceOf).some((h) => holdsSeveral(h.from, h.field))) return condition;
-  }
   return lowerCrossObjectWhere(condition, {
     cube,
     baseObject,
@@ -334,4 +294,23 @@ export function nestRelationshipPaths(
     resolveField: (member) => member,
     isCrossObject: (field) => field.includes('.'),
   }).where ?? condition;
+}
+
+/**
+ * The first relationship on `path` whose field the host declares to hold
+ * several records (`multiple: true`), or `undefined`. A record then has no ONE
+ * value for a field beyond it: a condition reads "one of them satisfies it", and
+ * nothing can be grouped by it or added up. A host that declares no value shapes
+ * is not judged.
+ */
+export function relationshipHoldingSeveral(
+  cube: Cube,
+  baseObject: string,
+  path: string,
+  referenceOf: HopReference | undefined,
+  shapeOf: ((object: string, field: string) => { multiple?: unknown } | undefined) | undefined,
+): ResolvedHop | undefined {
+  if (!shapeOf || !path.includes('.')) return undefined;
+  return resolvePathHops(cube, baseObject, path.split('.').slice(0, -1), referenceOf)
+    .find((hop) => shapeOf(hop.from, hop.field)?.multiple === true);
 }

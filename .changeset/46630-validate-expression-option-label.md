@@ -12,7 +12,7 @@ Metadata-protocol: none
 Who sees it: an MCP client or agent that checks a validation rule or a flow condition with `validate_expression` before it saves it.
 
 - **Before:** `record.stage == 'Closed Lost'`, where the option's stored value is `closed_lost`, answered `ok: true`, and the save then refused the rule or the flow (`validation-condition-option-label`, `flow-condition-option-label`).
-- **Now:** the tool answers `ok: false` with the save's own refusal: the rule id as `code`, and a message that names the value to write. It does so for a validation rule, whatever its `severity`, for the start, edge and `decision` conditions of a record-triggered flow, and for the conditions of a time-relative flow, its start condition included, which the save leaves alone.
+- **Now:** the tool answers `ok: false` with the save's own refusal: the rule id as `code`, and a message that names the value to write. It does so for a validation rule, whatever its `severity`, and for the start, edge and `decision` conditions of a record-triggered or time-relative flow.
 
 The tool now asks every rule the save runs on an object or a flow and gives what each says because of the expression, so a rule added to the save reaches the tool without a change to it. (One limit, which no rule meets today: a rule about a constant condition is not heard when the expression is `true` itself.) One more finding arrives with this: the warning `flow-time-relative-antipattern`, on the start condition of a record-triggered flow that tests a date for equality. It leaves `ok` as it was. The two warnings on a stored field's `expression` now carry their rule id as `code`.
 

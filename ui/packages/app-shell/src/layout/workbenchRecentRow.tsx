@@ -6,8 +6,8 @@
  * A business app's sidebar lists what was opened in that app; the workbench is
  * the cross-app place, so its Recent lists every app's entries, newest first,
  * at most five. They are the rows the home's recent block lists
- * (`useHomeRecentRows`), which the workbench home no longer draws from 768 px
- * up: the sidebar is where they are now.
+ * (`useHomeRecentRows`). It is drawn between a phone and the desktop home: at
+ * either end the home page lists them itself (objectstack#46560).
  *
  * Each row is compact, one line: a tile and the entry's name. The tile draws
  * the entry's icon (its object's, else its kind's) in the colour of the app it

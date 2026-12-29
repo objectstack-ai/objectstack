@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -20,7 +20,7 @@
  *
  *  - `Tool` / `MessageContent` live in `src/elements/`, which is not objectui's
  *    authored surface: it is Vercel AI Elements (https://elements.ai-sdk.dev,
- *    MIT) — plus two Shadcn primitives under `elements/ui/` that
+ *    Apache-2.0) — plus two Shadcn primitives under `elements/ui/` that
  *    `@object-ui/components` does not ship yet — vendored by the same
  *    copy-into-source model as the Shadcn no-touch zone in
  *    `@object-ui/components` and re-synced from upstream.
@@ -128,8 +128,12 @@ const ELEMENTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'ele
  * both banners say the same load-bearing thing: sourced from elsewhere, do not
  * edit, re-synced from upstream. That, not the specific project, is what makes
  * the directory not-ours and therefore skippable by the spec-symbol guard.
+ *
+ * Each upstream is matched with its own licence, so a re-sync that writes the
+ * wrong one fails here too.
  */
-const VENDOR_BANNER = /Sourced from \S+ \(http[^)]+\) — MIT\./;
+const VENDOR_BANNER =
+  /Sourced from (?:vercel\/ai-elements \(http[^)]+\) — Apache-2\.0|shadcn\/ui \(http[^)]+\) — MIT)\./;
 /** The one objectui-authored file there: a barrel that re-exports and nothing else. */
 const BARREL = 'index.ts';
 

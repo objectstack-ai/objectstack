@@ -180,6 +180,7 @@ describe('[#14287] RemoteTransport — an unsafe identifier is a 400 INVALID_REQ
       client: asLibsqlClient(spy),
     });
     await t.connect();
+    seen.length = 0; // what connect() asks the database
     return { t, seen };
   };
 
