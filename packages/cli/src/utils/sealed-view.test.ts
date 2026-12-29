@@ -105,6 +105,7 @@ describe('sealedView', () => {
     expect(d.stored()).toMatchObject({ qty: 2, twice: null });
     expect(d.rows.stopped?.message).toContain(`Stopped at sealed row ${OBJECT} r1`);
     await expect(view.update(OBJECT, { id: 'r1', qty: 6 })).rejects.toBe(d.rows.stopped);
+    await expect(view.updateEach('app_open', [{ where: { id: 'o1' }, data: { qty: 6 } }])).rejects.toBe(d.rows.stopped);
   });
 
   it('another session wrote the row meanwhile: only what this run wrote is put back, and the run stops', async () => {

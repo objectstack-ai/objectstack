@@ -276,10 +276,13 @@ export default class MigrateOwningCompanies extends Command {
         databaseUrl: flags['database-url'],
         serveFlags,
         warn: (line) => logger.warn(line),
-        fill: async ({ stack, engine, apply, rehearsal }, handOver) => {
+        fill: async ({ stack, engine, apply, objects }, handOver) => {
+          // The first pass, on the command's own boot, only learns what the run would write.
+          const rehearsal = handOver !== undefined && objects === undefined;
           // The read-only boot creates no table: one that is not there holds no record.
           // Nor does it add a column: the tables that still lack this one hold empty records only.
-          const lacking = new Set(apply ? [] : stack.pendingSchemaWork
+          // An --apply added both before it read anything, also where this pass only decides.
+          const lacking = new Set(flags.apply ? [] : stack.pendingSchemaWork
             .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
             .map(({ table }) => table));
           const lacksColumn = (object: string): boolean =>

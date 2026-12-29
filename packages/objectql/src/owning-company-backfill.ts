@@ -139,15 +139,20 @@ export interface OwningCompanyBackfillOptions {
   /** Retry policy for one read or write; defaults to the transient defaults. */
   retry?: RetryOptions;
   /**
-   * Records this run decides and does not write, on an apply either: `take` is
-   * given each one that would be, and the caller writes it. They count as
-   * decided, and what is made from one takes its company. `os migrate
-   * owning-companies` hands over the sealed ones (`lifecycle.seal`), whose
-   * write needs a signed amendment first (ADR-0154 D7).
+   * The objects whose records the caller writes, one by one, in this run's own
+   * order: after the records each is made from. `write` is called on a dry run
+   * too, to say what would become of the record, and stores nothing then. It
+   * answers `true` for a record it wrote or would write, and `false` for one it
+   * leaves as it is and reports itself. What it throws is counted and listed as
+   * a failed write of this run is. `os migrate owning-companies` hands over the
+   * sealed objects (`lifecycle.seal`), whose write needs a signed amendment
+   * first (ADR-0154 D7).
    */
   handOver?: {
     holds(object: string): boolean;
-    take(record: { object: string; recordId: string; companyId: string; organizationId: string | null }): void;
+    write(record: { object: string; recordId: string; companyId: string; organizationId: string | null }): Promise<boolean>;
+    /** Whether what `write` threw ends the run, instead of failing the one record. */
+    ends?(error: unknown): boolean;
   };
 }
 
@@ -323,13 +328,14 @@ class OrganizationPass {
   private readonly tallies = new Map<string, OwningCompanyBackfillObject & { byCompany: Map<string, number> }>();
   /**
    * The companies this run has decided and the database does not hold, by object
-   * and id: all of them on a dry run, the failed writes and the records handed
-   * over on an apply. Kept for the objects others are made from.
+   * and id: all of them on a dry run, the failed and refused writes on an apply. Kept for the objects others are made from.
    */
   private readonly unstored = new Map<string, Map<string, string>>();
   private readonly sources = new Set<string>();
   /** The judge of each object's `unique: 'company'` values. */
   private readonly judges = new Map<string, CompanyDuplicates>();
+  /** On a dry run, the handed-over records of such an object that keep their number. */
+  private readonly kept = new Map<string, Decided[]>();
 
   constructor(
     private readonly engine: OwningCompanyBackfillEngine,
@@ -533,23 +539,83 @@ class OrganizationPass {
         tally.decided += 1;
         tally.byCompany.set(company, (tally.byCompany.get(company) ?? 0) + 1);
       }
-      const failed = tally.failed;
-      if (this.report.applied && !handOver) {
+      let missed = tally.failed;
+      if (handOver) {
+        const kept: Decided[] = [];
+        for (const one of decided) if (await this.writeElsewhere(handOver, object, one, tally)) kept.push(one);
+        missed = decided.length - kept.length;
+        if (this.report.applied) judge.forget();
+        else await this.keepOnly(object, judge, kept, missed > 0);
+      } else if (this.report.applied) {
         if (decided.length > 0) await this.write(object, decided, tally);
         judge.forget();
+        missed = tally.failed - missed;
       } else {
-        for (const { row, company } of decided) {
-          this.remember(object, row, company);
-          handOver?.take({ object, recordId: String(row.id), companyId: company, organizationId: this.organizationId });
-        }
+        for (const { row, company } of decided) this.remember(object, row, company);
+        missed = 0;
       }
       // Where a write failed, the number it was to take may be free for the next record.
-      if (tally.failed === failed) {
+      if (missed === 0) {
         for (const one of held) this.leave(object, one, tally);
         return;
       }
       open = held;
     }
+  }
+
+  /** Have the caller write one record, or on a dry run decide it. Answers whether the record keeps the company. */
+  private async writeElsewhere(
+    handOver: NonNullable<OwningCompanyBackfillOptions['handOver']>, object: string, one: Decided,
+    tally: OwningCompanyBackfillObject & { byCompany: Map<string, number> },
+  ): Promise<boolean> {
+    const { row, company } = one;
+    try {
+      const stored = await handOver.write({ object, recordId: String(row.id), companyId: company, organizationId: this.organizationId });
+      if (!stored || !this.report.applied) this.remember(object, row, company);
+      else tally.written += 1;
+      return stored;
+    } catch (error) {
+      if (handOver.ends?.(error)) throw error;
+      if (isSummaryRecomputeRefusal(error)) {
+        this.logger.warn(`[owning-company-backfill] ${object}: ${staleRollUps(error)}`);
+        tally.written += 1;
+        return true;
+      }
+      if ((error as { code?: unknown } | null)?.code === 'CONCURRENT_UPDATE') {
+        tally.changedMeanwhile += 1;
+        return true;
+      }
+      this.fail(object, one, tally, error);
+      return false;
+    }
+  }
+
+  /** On a dry run nothing is stored, so the judge is told again which records keep their number once one of them does not. */
+  private async keepOnly(object: string, judge: CompanyDuplicates, kept: readonly Decided[], missed: boolean): Promise<void> {
+    if (!judge.judges) return;
+    const all = [...(this.kept.get(object) ?? []), ...kept];
+    this.kept.set(object, all);
+    if (!missed) return;
+    judge.forget();
+    await judge.refusedOf(all.map(({ row, company }) => ({ row, companyId: company })));
+  }
+
+  /** A write that did not go through: a number its company holds after all, or a failure. */
+  private fail(object: string, one: Decided, tally: OwningCompanyBackfillObject & { byCompany: Map<string, number> }, error: unknown): void {
+    const { row, company } = one;
+    if (this.judgeOf(object).judges && isUniqueViolationError(error)) {
+      // Another writer took the number since it was asked, or the database reads the two as one.
+      tally.decided -= 1;
+      const share = tally.byCompany.get(company)! - 1;
+      if (share > 0) tally.byCompany.set(company, share); else tally.byCompany.delete(company);
+      this.leave(object, one, tally);
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    this.logger.warn(`[owning-company-backfill] ${object} record ${String(row.id)}: ${message}`);
+    tally.failed += 1;
+    this.report.failures.push({ object, recordId: String(row.id), error: rowFailureSentence(error, object, message) });
+    this.remember(object, row, company);
   }
 
   private judgeOf(object: string): CompanyDuplicates {
@@ -602,20 +668,7 @@ class OrganizationPass {
         for (const one of decided) await this.write(object, [one], tally);
         return;
       } else {
-        const { row, company } = decided[0]!;
-        if (this.judgeOf(object).judges && isUniqueViolationError(error)) {
-          // Another writer took the number since it was asked, or the database reads the two as one.
-          tally.decided -= 1;
-          const share = tally.byCompany.get(company)! - 1;
-          if (share > 0) tally.byCompany.set(company, share); else tally.byCompany.delete(company);
-          this.leave(object, decided[0]!, tally);
-          return;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`[owning-company-backfill] ${object} record ${String(row.id)}: ${message}`);
-        tally.failed += 1;
-        this.report.failures.push({ object, recordId: String(row.id), error: rowFailureSentence(error, object, message) });
-        this.remember(object, row, company);
+        this.fail(object, decided[0]!, tally, error);
         return;
       }
     }

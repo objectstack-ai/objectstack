@@ -163,7 +163,7 @@ function query<T>(file: string, ask: (store: InstanceType<typeof Database>) => T
 const rowOf = (file: string, object: string, id: string): any =>
   query(file, (store) => store.prepare(`SELECT * FROM ${object} WHERE id = ?`).get(id));
 
-const runs = {} as Record<'dry' | 'dryText' | 'unlocked' | 'applied' | 'again' | 'verified' | 'open', Run>;
+const runs = {} as Record<'dry' | 'dryText' | 'unlocked' | 'applied' | 'again' | 'verified' | 'open' | 'added', Run>;
 
 beforeAll(async () => {
   if (!existsSync(BUILT_COMMAND)) {
@@ -199,9 +199,19 @@ beforeAll(async () => {
   const open = join(dir, 'open.db');
   copyFileSync(base, open);
   query(open, (store) => { for (const table of ['oc_log', 'oc_old', 'oc_mark']) store.exec(`DELETE FROM ${table}`); });
+  // As an upgrade finds it: the companies are there, and one sealed table has yet to get the column.
+  const late = join(dir, 'late.db');
+  copyFileSync(base, late);
+  query(late, (store) => {
+    const indexes = store.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'oc_old' AND sql LIKE '%owning_company_id%'").all() as { name: string }[];
+    for (const { name } of indexes) store.exec(`DROP INDEX "${name}"`);
+    store.exec('ALTER TABLE oc_old DROP COLUMN owning_company_id');
+  });
 
-  // The dry runs write nothing, so they read one file together; the third has a file of its own.
-  [runs.dry, runs.dryText, runs.open] = await Promise.all([migrate(base, '--json'), migrate(base), migrate(open, '--apply', '--yes', '--json')]);
+  // The dry runs write nothing, so they read one file together; the others have a file each.
+  [runs.dry, runs.dryText, runs.open, runs.added] = await Promise.all([
+    migrate(base, '--json'), migrate(base), migrate(open, '--apply', '--yes', '--json'), migrate(late, ...APPLY, '--json'),
+  ]);
   runs.unlocked = await migrate(db, '--apply', '--yes', '--json');
   runs.applied = await migrate(db, ...APPLY, '--json');
   runs.verified = await cli('audit', 'verify', '--database-url', `file:${db}`, '--json');
@@ -259,6 +269,11 @@ describe('os migrate owning-companies on a sealed object', () => {
   it('a second run finds the refused row alone, exit 1', () => {
     expect(doc(runs.again).report).toMatchObject({ empty: 1, written: 0, failures: [], sealed: { amended: 0, refused: REFUSED } });
     expect(runs.again.code).toBe(1);
+  });
+
+  it('--apply that adds the company column to a sealed table itself fills its rows in the same run', () => {
+    expect(doc(runs.added).report, runs.added.stdout + runs.added.stderr).toMatchObject({ empty: 6, written: 5, failures: [], sealed: { refused: REFUSED } });
+    expect(tallies(runs.added).oc_old).toEqual([1, 1, 1, 0]);
   });
 
   it('with no sealed row to write, the run needs no flag and its report says nothing of seals, exit 0', () => {

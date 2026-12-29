@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What the two halves of `os migrate owning-companies` report together
- * (`./sealed-owning-companies.ts`), and what another session does to a sealed
- * record between them. The walk and the boots are stood in for; the whole path
+ * What `os migrate owning-companies` tells its walk of each sealed record
+ * (`./sealed-owning-companies.ts`), also of one another session wrote or
+ * deleted meanwhile. The walk and the boots are stood in for; the whole path
  * is pinned over the real command in `owning-companies-sealed.integration.test.ts`.
  */
 
@@ -23,9 +23,9 @@ import '@objectstack/service-datasource';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
 import '@objectstack/spec/migrations';
-import { assertEngineUpdateDispatch, type OwningCompanyBackfillObject, type OwningCompanyBackfillReport } from '@objectstack/objectql';
+import { assertEngineUpdateDispatch, type OwningCompanyBackfillReport } from '@objectstack/objectql';
 import { OwnBoot } from './sealed-object-run.js';
-import { fillWithSealedRecords, joinSealed } from './sealed-owning-companies.js';
+import { fillWithSealedRecords } from './sealed-owning-companies.js';
 
 type Row = Record<string, unknown>;
 
@@ -72,51 +72,31 @@ function deployment() {
   return { engine, stack: { kernel: { getService: () => engine }, shutdown: async () => {} } };
 }
 
-const tally = (object: string, over: Partial<OwningCompanyBackfillObject> = {}): OwningCompanyBackfillObject => ({
-  object, empty: 1, decided: 1, companies: [], undecided: 0, sampleUndecidedIds: [], duplicates: 0, written: 0, changedMeanwhile: 0, failed: 0, ...over,
-});
-const reportOf = (applied: boolean, objects: OwningCompanyBackfillObject[], over: Partial<OwningCompanyBackfillReport> = {}): OwningCompanyBackfillReport => ({
-  applied, notes: [], organizations: [{ organizationId: 'org', companies: 1, objects }],
-  empty: 0, decided: 0, undecided: 0, written: 0, changedMeanwhile: 0, duplicates: [], failures: [], ...over,
-});
-
 describe('fillWithSealedRecords', () => {
-  it('tells what became of each sealed record, and names one that appeared after they were written', async () => {
+  it('writes each sealed record in the walk\'s own turn, and tells the walk what became of it', async () => {
     const ids = ['ok', 'clear', 'filled', 'gone', 'raced'];
     stored = ids.filter((id) => id !== 'gone').map((id) => ({ id, owning_company_id: id === 'filled' ? 'theirs' : null }));
     const own = new OwnBoot();
     await own.start(async () => deployment().stack as never);
+    const became: Row = {};
     const report = await fillWithSealedRecords({
-      command: 'os migrate owning-companies', own, candidates: ['app_log'], apply: true, sealerStopped: true, jsonOutput: true, databaseUrl: undefined, warn: () => {},
+      command: 'os migrate owning-companies', own, candidates: ['app_log', 'app_late'], apply: true, sealerStopped: true, jsonOutput: true, databaseUrl: undefined, warn: () => {},
       async fill({ apply }, handOver) {
-        for (const recordId of apply ? ['clear', 'new'] : ids) handOver?.take({ object: 'app_log', recordId, companyId: 'south', organizationId: 'org' });
-        return reportOf(apply, [tally('app_log', { empty: 5, decided: 5 })]);
+        expect(handOver!.holds('app_log')).toBe(true);
+        const write = (object: string, recordId: string) => handOver!.write({ object, recordId, companyId: 'south', organizationId: 'org' })
+          .catch((error: Error & { code?: string }) => error.code ?? error.message);
+        for (const id of ids) became[id] = await write('app_log', id);
+        // The first pass found nothing in this object, so nothing is ready for it.
+        if (apply) became.late = await write('app_late', 'ok');
+        return { applied: apply } as OwningCompanyBackfillReport;
       },
     });
+    expect(became).toEqual({
+      ok: true, clear: false, filled: 'CONCURRENT_UPDATE', gone: 'CONCURRENT_UPDATE', raced: 'CONCURRENT_UPDATE', late: expect.stringContaining('re-run'),
+    });
     expect(report).toMatchObject({
-      applied: true, empty: 5, decided: 5, written: 1, changedMeanwhile: 3,
-      failures: [{ object: 'app_log', recordId: 'new', error: expect.stringContaining('re-run') }],
-      sealed: { refused: [{ object: 'app_log', recordId: 'clear', fields: ['owning_company_id'], error: 'sealed in clear' }] },
+      applied: true, sealed: { refused: [{ object: 'app_log', recordId: 'clear', fields: ['owning_company_id'], error: 'sealed in clear' }] },
     });
     expect(stored.map(({ owning_company_id }) => owning_company_id)).toEqual(['south', null, 'theirs', null]);
-  });
-});
-
-describe('joinSealed', () => {
-  it('takes the sealed objects as they were decided and the others as they were filled, in the first order', () => {
-    const duplicate = (object: string) => ({ object, recordId: 'd', companyId: 'south', companyName: null });
-    const joined = joinSealed(
-      reportOf(false, [tally('a'), tally('log', { empty: 3, decided: 2, undecided: 1 }), tally('z')], { duplicates: [duplicate('a'), duplicate('log')] }),
-      reportOf(true, [tally('a', { written: 1 }), tally('log'), tally('z', { failed: 1 })], {
-        duplicates: [duplicate('a'), duplicate('log')], failures: [{ object: 'z', recordId: 'r', error: 'no' }],
-      }),
-      new Set(['log']),
-      [{ object: 'log', recordId: 's', error: 'rule' }],
-      () => ({ written: 1, changedMeanwhile: 0, failed: 1 }),
-    );
-    expect(joined.organizations[0]!.objects.map((o) => [o.object, o.empty, o.written, o.failed])).toEqual([['a', 1, 1, 0], ['log', 3, 1, 1], ['z', 1, 0, 1]]);
-    expect(joined).toMatchObject({ applied: true, empty: 5, decided: 4, undecided: 1, written: 2 });
-    expect(joined.duplicates.map(({ object }) => object)).toEqual(['log', 'a']);
-    expect(joined.failures.map(({ object }) => object)).toEqual(['log', 'z']);
   });
 });

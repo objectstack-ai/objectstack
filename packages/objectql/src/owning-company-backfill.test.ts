@@ -275,21 +275,60 @@ describe('[ADR-0117] the company of old records', () => {
     expect(markOf('b_order', 'bad')).toBe('south');
   });
 
-  it('[#46314] hands a record over with its company instead of writing it, on either mode, and what is made from it takes that company', async () => {
-    old('account', 'acc', { owner_id: 'zhang' });
-    old('b_order', 'ord', { owner_id: 'chen', account: 'acc' });
-    old('b_order', 'none', { account: 'gone' });
-    old('a_invoice', 'inv', { owner_id: 'zhang', account: 'acc', order: 'ord' });
-    for (const apply of [false, true]) {
-      const taken: unknown[] = [];
-      const report = await backfillOwningCompanies(engine, silent, {
-        apply, handOver: { holds: (object) => object === 'b_order', take: (record) => { taken.push(record); } },
+  describe('[#46314] records the caller writes', () => {
+    const elsewhere = (apply: boolean, object: string, write: (id: string, company: string) => Promise<boolean>) => backfillOwningCompanies(engine, silent, {
+      apply, handOver: { holds: (name) => name === object, write: ({ recordId, companyId }) => write(recordId, companyId), ends: (error) => String(error).includes('stop') },
+    });
+
+    it('come after the records they are made from; one left as it is still gives its company to what is made from it', async () => {
+      old('account', 'acc', { owner_id: 'zhang' });
+      old('b_order', 'ord', { owner_id: 'chen', account: 'acc' });
+      old('b_order', 'none', { account: 'gone' });
+      old('a_invoice', 'inv', { owner_id: 'zhang', account: 'acc', order: 'ord' });
+      for (const apply of [false, true]) {
+        const seen: unknown[] = [];
+        const report = await elsewhere(apply, 'b_order', async (id, company) => { seen.push([id, company, markOf('account', 'acc')]); return false; });
+        expect(seen).toEqual([['ord', 'south', apply ? 'east' : null]]);
+        expect(report).toMatchObject({ empty: 4, decided: 3, undecided: 1, written: apply ? 2 : 0, failures: [] });
+        expect(counts(report)).toContainEqual(['org_1', 'a_invoice', { south: 1 }, 0]);
+      }
+      expect([markOf('b_order', 'ord'), markOf('a_invoice', 'inv'), markOf('account', 'acc')]).toEqual([null, 'south', 'east']);
+    });
+
+    it('count as written, changed meanwhile or failed, as the run\'s own do, and no driver text is listed', async () => {
+      for (const id of ['ok', 'raced', 'bad']) old('account', id, { owner_id: 'zhang' });
+      const report = await elsewhere(true, 'account', async (id) => {
+        if (id === 'raced') throw Object.assign(new Error('changed'), { code: 'CONCURRENT_UPDATE' });
+        if (id === 'bad') throw new Error('insert into "account" ("secret_column") values (1) - SQLITE_CONSTRAINT: NOT NULL constraint failed: account.secret_column');
+        return true;
       });
-      expect(taken).toEqual([{ object: 'b_order', recordId: 'ord', companyId: 'south', organizationId: 'org_1' }]);
-      expect(report).toMatchObject({ empty: 4, decided: 3, undecided: 1, written: apply ? 2 : 0, failures: [] });
-      expect(counts(report)).toContainEqual(['org_1', 'a_invoice', { south: 1 }, 0]);
-    }
-    expect([markOf('b_order', 'ord'), markOf('a_invoice', 'inv'), markOf('account', 'acc')]).toEqual([null, 'south', 'east']);
+      expect(report).toMatchObject({ decided: 3, written: 1, changedMeanwhile: 1, failures: [{ object: 'account', recordId: 'bad' }] });
+      expect(report.failures[0]!.error).not.toMatch(/insert into|SQLITE/);
+      await expect(elsewhere(true, 'account', async () => { throw new Error('stop'); })).rejects.toThrow('stop');
+    });
+
+    it('a number one of them does not take is free for the next, on the dry run as on the apply', async () => {
+      define({ name: 'bill', fields: { name, number: { type: 'text', label: 'Number', unique: 'company' } } });
+      for (const id of ['a', 'b', 'c']) old('bill', id, { owner_id: 'zhang', number: 'INV-1' });
+      for (const apply of [false, true]) {
+        const asked: string[] = [];
+        const report = await elsewhere(apply, 'bill', async (id, company) => {
+          asked.push(id);
+          if (id === 'a') return false;
+          if (apply) d.storeFor('bill').get(id)!.owning_company_id = company;
+          return true;
+        });
+        expect(asked).toEqual(['a', 'b']);
+        expect(report).toMatchObject({ decided: 2, written: apply ? 1 : 0, failures: [], duplicates: [{ object: 'bill', recordId: 'c' }] });
+      }
+    });
+
+    it('a number the database refuses lists the record as a duplicate, not as a failure', async () => {
+      define({ name: 'bill', fields: { name, number: { type: 'text', label: 'Number', unique: 'company' } } });
+      old('bill', 'a', { owner_id: 'zhang', number: 'INV-1' });
+      const report = await elsewhere(true, 'bill', async () => { throw Object.assign(new Error('UNIQUE constraint failed: bill.number'), { code: 'SQLITE_CONSTRAINT_UNIQUE' }); });
+      expect(report).toMatchObject({ decided: 0, written: 0, failures: [], duplicates: [{ object: 'bill', recordId: 'a' }] });
+    });
   });
 
   it('a record that a rule of its object refuses today is listed with the reason, and stays empty', async () => {

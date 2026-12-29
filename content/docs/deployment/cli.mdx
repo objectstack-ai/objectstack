@@ -2226,8 +2226,11 @@ run does not try the rules, so it counts such a record under its company, and sa
 this column stood empty is refused: the column is sealed in clear, and no amendment
 covers that. It stays as it is, the run names it, and every run exits `1` while there is
 one. A record made from it still takes the company it belongs to. A row that is not
-sealed yet, or was sealed before the column existed, gets its company. Where the company
-changes a computed value that is sealed, a signed amendment is written first. On SQLite
+sealed yet gets its company. So does one that was sealed before the column existed, if
+the run can open the deployment's seals and the row still matches its checkpoint. Where
+the company changes a computed value, a signed amendment is written first if that value
+is one of the seal's `valueFields`; otherwise the row is refused for good. A dry run
+decides such a value from the source's company as it is stored today. On SQLite
 and Turso, `--apply` then needs `--sealer-stopped`. With `--json`, `report.sealed` holds
 `amended`, `refused` and `signing`; it is absent when no sealed row would be written.
 

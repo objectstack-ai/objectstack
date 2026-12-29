@@ -88,6 +88,13 @@ export const QUIET = { info: (): void => {}, warn: (): void => {} };
 /** The closing line of a run that left sealed rows as they are. */
 export const SEALED_ROWS_LEFT = 'Not finished: the sealed row(s) listed above are as they were.';
 
+/** The closing note under the refused rows. Each has its own reason; this says what a further run can do about it. */
+const refusedNoteOf = (rows: number, canSign: boolean): string =>
+  `${rows} sealed row(s) were NOT rewritten, each for the reason named with it (ADR-0154 D7).`
+  + (canSign ? '' : ' Re-run where the crypto provider `os serve` seals with is available.')
+  + ' A row whose column is sealed in clear, that no longer matches what was sealed, or whose field changed its type since,'
+  + ' is refused on every run: this command cannot fix it.';
+
 /** Why a sealed row that this run did not find at first is not written. */
 export const SEALED_ROW_MOVED = 'the row belongs to a sealed object and changed while this run was reading: re-run';
 
@@ -106,6 +113,11 @@ export async function runWithSealedObjects<R extends object, S extends object = 
   walkSealed?(pass: SealedRunPass): Promise<S>;
   /** Decide every sealed row before the first is written: the walk stores something else before its update. */
   readonly decideFirst?: boolean;
+  /**
+   * `walkSealed` covers the unsealed objects too, in one order with the sealed
+   * ones, so there is no other half. Its report is the run's.
+   */
+  readonly inOneWalk?: boolean;
   /** The rest of the run, on either mode, once the sealed rows are done or decided: where it is not `walk` over the other objects. */
   finish?(pass: SealedRunPass, sealedReport: S, refused: SealedRowsReport['refused']): Promise<R>;
 }): Promise<WithSealedRows<R>> {
@@ -153,7 +165,7 @@ export async function runWithSealedObjects<R extends object, S extends object = 
   };
   if (objects.length === 0) return run.walk(pass(own.stack, unsealed(engine)));
 
-  const dry = apply || run.finish ? undefined : await run.walk(pass(own.stack, engine));
+  const dry = apply || run.finish || run.inOneWalk ? undefined : await run.walk(pass(own.stack, engine));
   await own.makeWayForHost();
   const rows = new SealedRows();
   const done = await bootForSealedObjects({ ...run, objects }, async (stack, sealing, amender) => {
@@ -177,7 +189,7 @@ export async function runWithSealedObjects<R extends object, S extends object = 
     refused,
     signing: done.signing,
     ...(refused.length > 0
-      ? { refusedNote: `${done.refusedLine(refused.length)} A row that no longer matches what was sealed, or whose field changed its type since, is refused on every run: this command cannot fix it.` }
+      ? { refusedNote: refusedNoteOf(refused.length, done.signing.signer !== null) }
       : {}),
     ...(done.lostLock ? { lockLost: done.lostLock } : {}),
   };
@@ -188,6 +200,7 @@ export async function runWithSealedObjects<R extends object, S extends object = 
     for (const { object, recordId, error } of met ?? []) run.warn(`Sealed row ${object ?? objects.join(', ')} ${recordId} would not be written: ${error}`);
     return { ...dry, ...(met ? { failures: [...((dry as { failures?: readonly Failure[] }).failures ?? []), ...met] } : {}), sealed };
   }
+  if (run.inOneWalk) return { ...(done.result as unknown as R), sealed };
   if (run.finish) {
     const again = await own.restart();
     return { ...(await run.finish(pass(again, unsealed(engineOf(again))), done.result, refused)), sealed };
