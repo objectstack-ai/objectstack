@@ -4861,7 +4861,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               + 'Nothing was recorded and the request is still pending. Try again in a moment.',
             ),
             {
-              code: 'INVALID_STATE', status: 409, cause: err,
+              cause: err,
               userMessage: this.display.readerLabels(context)?.sentence(approvalMessageKey('approvalDecisionValueUnchecked'), {})
                 ?? enMessages.approvalDecisionValueUnchecked,
             },
