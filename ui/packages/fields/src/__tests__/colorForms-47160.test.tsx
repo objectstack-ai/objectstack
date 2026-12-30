@@ -15,10 +15,9 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { Field } from '@object-ui/types';
 import { ColorField } from '../widgets/ColorField';
 
-const field = { name: 'c', type: 'color' } as unknown as Field;
+const field = { name: 'c', type: 'color' } as unknown as React.ComponentProps<typeof ColorField>['field'];
 
 function renderColor(value: string, inCell: boolean) {
   const onChange = vi.fn();
