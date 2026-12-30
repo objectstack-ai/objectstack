@@ -44,6 +44,9 @@
  *
  * ## A failure
  *
+ * A withdrawal that the database refuses because of another transaction is sent again, three
+ * times in all, before the answer (`lock-conflict-retry.ts`). What follows is for one that still fails.
+ *
  * The change of what is declared stands, so a failure here never fails it. It is
  * reported at `error`, naming the rule or the queues, and the difference stays one
  * until a withdrawal succeeds, also when what is declared is by then as it was
@@ -60,6 +63,7 @@ import {
   type DeclaredRuleBackfillEngine,
 } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
+import { againOnLockConflict } from './lock-conflict-retry.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { declaredPackageIdOf } from './package-scoped-declarations.js';
 import { recomputeQueueRecipientRules } from './queue-hooks.js';
@@ -218,10 +222,10 @@ export class DeclaredSourceFollow {
     // A pass that began before the change may still be writing: it ends first, so nothing follows the withdrawal.
     await tried(rules.turnDeclaredRule(name, after?.rule));
     if (before && !(after && sharesWithTheSame(before.rule, after.rule))) {
-      await rules.withdrawDeclaredRule(before.rule, (now) => versionButForMembers(rules, now) === before.version);
+      await againOnLockConflict(engine, () => rules.withdrawDeclaredRule(before.rule, (now) => versionButForMembers(rules, now) === before.version));
     } else if ((await rules.declaredRulesHoldingGrants([name]))?.has(name) !== false) {
       // Without a grant there is nothing to withdraw, and the half that withdraws may be the whole pass (`declared-rule-backfill.ts`).
-      await rules.reconcileDeclaredRule(name, { half: 'revoke', shouldStop });
+      await againOnLockConflict(engine, () => rules.reconcileDeclaredRule(name, { half: 'revoke', shouldStop }));
     }
     if (failures.length > 0) throw failures[0];
   }

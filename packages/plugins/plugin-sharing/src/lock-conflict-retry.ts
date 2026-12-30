@@ -45,8 +45,17 @@ export async function againOnLockConflict<T>(engine: unknown, body: () => Promis
     try {
       return await body();
     } catch (error) {
-      if (!isRepeatable(error) || tried >= LOCK_CONFLICT_TRIES || openTransactionKind(engine) !== 'none') throw error;
-      await new Promise((resolve) => { setTimeout(resolve, tried * PAUSE_MS); });
+      if (!(await mayTryAgain(engine, error, tried))) throw error;
     }
   }
+}
+
+/**
+ * May what failed with `error` at its `tried`th try be tried again, by the rules of {@link againOnLockConflict}?
+ * Answers yes once the wait before that try is over. For a caller whose next try is not the same as the last.
+ */
+export async function mayTryAgain(engine: unknown, error: unknown, tried: number): Promise<boolean> {
+  if (!isRepeatable(error) || tried >= LOCK_CONFLICT_TRIES || openTransactionKind(engine) !== 'none') return false;
+  await new Promise((resolve) => { setTimeout(resolve, tried * PAUSE_MS); });
+  return true;
 }
