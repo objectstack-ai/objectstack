@@ -734,6 +734,7 @@ describe('what an approved action says it did', () => {
       expect(await within(panel).findByTestId('ai-inbox-outcome')).toHaveTextContent(SENTENCE);
       expect(within(panel).getByText('已执行')).toBeInTheDocument();
       expect(within(panel).queryByRole('button', { name: '通过并执行' })).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBe(panel);
     });
 
     it('an action that is held leaves the Pending tab the same way', async () => {
