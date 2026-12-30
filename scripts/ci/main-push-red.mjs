@@ -2,7 +2,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // main-push-red -- the reader for a push run of `CI` on `main` whose `Test Core`
-// or `Test UI` is red (#43502).
+// or `Test UI` is red (#43502), and for a red 4-hourly full run of `CI` or
+// `Lint & Type Check` (#47244, THE 4-HOURLY FULL RUN below).
 //
 //   node scripts/ci/main-push-red.mjs --self-test
 //
@@ -47,7 +48,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardCallbacks } from './scheduled-full-run-card.mjs';
+import { cancelCauses, cardCallbacks, fileCardStep, unexplainedCancel } from './scheduled-full-run-card.mjs';
 import { fileOrRefreshCard, firstParentLine, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase } from './scheduled-full-run.mjs';
 
 /** The two suites this reader owns: an aggregate (`Test Core`) or a shard (`Test Core (3/14)`). */
@@ -73,22 +74,29 @@ export const MAX_FILES = 10;
 const JOB_PAGES = 5;
 
 /**
- * The red jobs of the two suites. A suite whose shards are red names those and
- * drops its aggregate, which only repeats them; an aggregate that is red alone
- * is kept (a shard the platform cancelled, a refused attestation).
+ * The red jobs of a list, with the ones that reached their own time limit
+ * (`overLimit`, `cancelCauses`' reading of the same list). A matrix whose legs
+ * are red names those and drops its aggregate, which only repeats them; an
+ * aggregate that is red alone is kept (a shard the platform cancelled, a refused
+ * attestation).
  */
-export function redTestJobs(jobs) {
+export function redJobs(jobs, overLimit = []) {
+  const limits = new Map(overLimit.map((job) => [job.id, job.detail]));
   const red = (jobs ?? [])
-    .filter((job) => RED_CONCLUSIONS.includes(job.conclusion) && TEST_JOB.test(String(job.name)))
+    .filter((job) => RED_CONCLUSIONS.includes(job.conclusion) || limits.has(job.id))
     .map((job) => ({
-      suite: TEST_JOB.exec(job.name)[1],
       name: job.name,
       id: job.id,
       url: job.html_url,
-      steps: (job.steps ?? []).filter((s) => RED_CONCLUSIONS.includes(s.conclusion)).map((s) => s.name),
+      steps: (job.steps ?? []).filter((s) => [...RED_CONCLUSIONS, limits.has(job.id) && 'cancelled'].includes(s.conclusion)).map((s) => s.name),
+      limit: limits.get(job.id) ?? null,
     }));
-  const sharded = new Set(red.filter((j) => j.name !== j.suite).map((j) => j.suite));
-  return red.filter((j) => j.name !== j.suite || !sharded.has(j.suite));
+  return red.filter((job) => !red.some((leg) => leg.name.startsWith(`${job.name} (`)));
+}
+
+/** The red jobs of the two suites this file's push half owns. */
+export function redTestJobs(jobs) {
+  return redJobs((jobs ?? []).filter((job) => TEST_JOB.test(String(job.name)))).map((job) => ({ ...job, suite: TEST_JOB.exec(job.name)[1] }));
 }
 
 /** A re-run that ended without an answer. A cancelled FIRST attempt is a replaced or stopped run, and no red. */
@@ -147,33 +155,40 @@ export function pullRequestsOf(titles) {
 }
 
 const code = (text) => `\`${String(text).replace(/[`\r\n]/g, ' ').trim()}\``;
+/** A failing test file as every card prints it, with its package when the log gives one. */
+const fileName = ({ pkg, file }) => (pkg ? `${code(pkg)} ${code(file)}` : code(file));
 const minute = (iso) => `${String(iso).slice(0, 16).replace('T', ' ')}Z`;
+
+/** Each red job of a run as a sub-item: the failing files its log names, else what is known instead. */
+function jobLines(reds, files) {
+  return reds.map((job) => {
+    const read = files.get(job.id);
+    const steps = job.steps.length > 0 ? `failed step ${job.steps.map(code).join(', ')}` : 'no failed step on record';
+    const what = read?.files?.length > 0
+      ? read.files.slice(0, MAX_FILES).map(fileName).join(', ') + (read.files.length > MAX_FILES ? ` and ${read.files.length - MAX_FILES} more` : '')
+      : read?.cause
+        ? `${read.cause}; ${steps}`
+        : `no failing test file read (${read?.error ?? 'the log names none'}); ${steps}`;
+    return `  - [${job.name}](${job.url}): ${what}`;
+  });
+}
 
 /** One red push, as the card's list item: the run, the pull requests, and each red job's files. */
 export function renderRow({ run, reds, push, files, notRerun = null, readAt }) {
   const suites = [...new Set(reds.map((j) => j.suite))].join(', ');
   const pulls = push.pulls.length > 0 ? push.pulls.map((n) => `#${n}`).join(', ') : 'none named by the commit titles';
-  const details = reds.map((job) => {
-    const read = files.get(job.id);
-    const steps = job.steps.length > 0 ? `failed step ${job.steps.map(code).join(', ')}` : 'no failed step on record';
-    const what = read?.files?.length > 0
-      ? read.files.slice(0, MAX_FILES).map((f) => (f.pkg ? `${code(f.pkg)} ${code(f.file)}` : code(f.file))).join(', ') +
-        (read.files.length > MAX_FILES ? ` and ${read.files.length - MAX_FILES} more` : '')
-      : `no failing test file read (${read?.error ?? 'the log names none'}); ${steps}`;
-    return `  - [${job.name}](${job.url}): ${what}`;
-  });
   return [
     `- [run ${run.id}](${run.html_url}) attempt ${run.run_attempt} · ${suites} · pushed ${minute(run.created_at)}, read ${minute(readAt)} · commit ${code(String(run.head_sha).slice(0, 10))} · pull requests this run covers: ${pulls}`,
     ...(push.note ? [`  - ${push.note}`] : []),
     ...(notRerun ? [`  - ⚠️ Not re-run, so this may be a flake: ${notRerun}`] : []),
-    ...details,
+    ...jobLines(reds, files),
   ].join('\n');
 }
 
 /** The rows a card already carries, in its order, keyed by run id. */
-export function rowsOf(body) {
+export function rowsOf(body, heading = ROWS_HEADING) {
   const lines = String(body ?? '').split(/\r?\n/);
-  const start = lines.indexOf(ROWS_HEADING);
+  const start = lines.indexOf(heading);
   const rows = [];
   for (const line of start === -1 ? [] : lines.slice(start + 1)) {
     const head = /^- \[run (\d+)\]\(/.exec(line);
@@ -326,6 +341,25 @@ export async function readPush({ github, owner, repo, run }) {
   }
 }
 
+/** The failing test files each red job's log names, keyed by job id; `error` says why there are none. */
+async function readFailures({ github, owner, repo, reds }) {
+  const files = new Map();
+  for (const [i, job] of reds.entries()) {
+    if (i >= MAX_LOGS) {
+      files.set(job.id, { error: `only the first ${MAX_LOGS} red jobs' logs are read` });
+      continue;
+    }
+    try {
+      const { data } = await github.request('GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs', { owner, repo, job_id: job.id });
+      files.set(job.id, { files: failingFiles(typeof data === 'string' ? data : Buffer.from(data).toString('utf8')) });
+    } catch (error) {
+      // A lost runner leaves no log at all (404). The row still names the job.
+      files.set(job.id, { error: `the log could not be read: ${error.message}` });
+    }
+  }
+  return files;
+}
+
 /** Step 3, on the job's own token: file the card, or add this run's row to the open one. */
 export async function fileStep({ github, context, core, env = process.env, now = () => new Date() }) {
   const { owner, repo } = context.repo;
@@ -339,20 +373,7 @@ export async function fileStep({ github, context, core, env = process.env, now =
   }
   const run = await readRun({ github, owner, repo, runId });
   const push = await readPush({ github, owner, repo, run });
-  const files = new Map();
-  for (const [i, job] of verdict.reds.entries()) {
-    if (i >= MAX_LOGS) {
-      files.set(job.id, { error: `only the first ${MAX_LOGS} red jobs' logs are read` });
-      continue;
-    }
-    try {
-      const { data } = await github.request('GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs', { owner, repo, job_id: job.id });
-      files.set(job.id, { files: failingFiles(typeof data === 'string' ? data : Buffer.from(data).toString('utf8')) });
-    } catch (error) {
-      // A lost runner leaves no log at all (404). The row still names the job.
-      files.set(job.id, { error: `the log could not be read: ${error.message}` });
-    }
-  }
+  const files = await readFailures({ github, owner, repo, reds: verdict.reds });
   const readAt = now().toISOString();
   const cancelled = cancelledRerun(run) ? 'the re-run was cancelled before it answered' : null;
   const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : cancelled;
@@ -369,6 +390,299 @@ export async function fileStep({ github, context, core, env = process.env, now =
   core.notice(`${[...new Set(verdict.reds.map((j) => j.suite))].join(' and ')} red on a push to main — card #${outcome.number} ${outcome.action}.`);
   core.setOutput('action', outcome.action);
   core.setOutput('number', String(outcome.number));
+}
+
+// ── THE 4-HOURLY FULL RUN (#47244) ──────────────────────────────────────────
+//
+// WHY. Of 18 scheduled `CI` runs up to 2026-12-30, 8 were red, and at least 3 of
+// those were a lost connection or a slow machine. Each one filed a p0 card at
+// once and held a release for up to four hours.
+//
+// THE RULE, for a scheduled run of the two workflows in `TRIED_TWICE` and for no
+// other, again on the run as the API answers it NOW. An attempt is RED when it
+// ends `failure` or `timed_out`, or `cancelled` with a job that reached its own
+// time limit. A cancelled attempt whose jobs name a person or a newer run gave
+// no answer.
+//
+//   attempt 1 red                      run the failed jobs ONCE more, write nothing
+//   attempt 1 red, no second try       file the p0 card at once, and it says why. A
+//                                      newer scheduled run under way is one reason:
+//                                      a re-run joins its concurrency group and
+//                                      would cancel it
+//   a later attempt red                file the p0 card; it says how often it was red
+//   a later attempt that gave no       file at once from the newest attempt that
+//     answer                           did, when that one was red
+//   attempt 2 green after a red 1      no p0 card: one row on the record card
+//   attempt 3 or later green           nothing: attempt 2 already filed its card
+//   attempt 1 with no answer           nothing: somebody chose it
+//
+// `rerun-failed-jobs` runs a job that was cut off at its limit again, and keeps
+// the green ones: `CI` runs 50923001570 (`Test Core (14/14)`) and 52023219332
+// (`Test UI (2/16)`), attempt 2 of each.
+//
+// A PERSON'S RE-RUN is an attempt like any other. Started before this reader
+// looked, it is the second try. Red with no red before it, it files at once and
+// the card says that it was red once: whoever asked for it is reading it.
+//
+// THE RECORD CARD keeps what a second try would hide. It is a generated tracker
+// with one row per run that passed on its second try, and it asks for nothing. A
+// test file that is in two of its rows gives two answers for one commit, and
+// gets a card of its own, which triage grades.
+
+/** The scheduled workflows whose failed jobs run once more, by `name:`. The nightly ones file on the first red. */
+export const TRIED_TWICE = Object.freeze(['CI', 'Lint & Type Check']);
+
+const SCHEDULED_FOOTER =
+  '_Filed by `.github/workflows/scheduled-full-run-card.yml` (`scheduled-red`). Generated by [Claude Code](https://claude.ai/code)_';
+
+export const RECORD_CARD = Object.freeze({
+  title: '4-hourly full run: red, then green on the second try (record)',
+  marker: 'os-second-try-record-card',
+  legacy: Object.freeze([]),
+  // `tracking`: a generated tracker, never work. The half-state sweep, the
+  // first-touch sweep and `card-pick.mjs` pass it over, and `stale.yml` exempts it.
+  labels: Object.freeze(['tracking', 'area:fleet', 'domain:devx']),
+  footer: SCHEDULED_FOOTER,
+});
+export const RECORD_HEADING = '## Passed on the second try, newest first';
+/** Rows kept on the record card. The oldest go first: two passes far apart are not a pattern. */
+export const MAX_RECORD_ROWS = 40;
+/** Test-file cards one run may file. A run that names more in a second row had a bad machine, not that many bad tests. */
+export const MAX_FILE_CARDS = 5;
+
+/** The card of one test file, `name` being the file as a row prints it. The closing backtick keeps `a.test.ts` apart from `a.test.tsx`. */
+export const testFileCard = (name) =>
+  Object.freeze({
+    title: `flaky test on main: ${name}`,
+    marker: `os-second-try-test-file-card ${name}`,
+    legacy: Object.freeze([]),
+    // `finding` is the box triage grades from. No priority, area or domain:
+    // nobody has read the test yet, and a label here would say somebody had.
+    labels: Object.freeze(['bug', 'finding']),
+    footer: SCHEDULED_FOOTER,
+  });
+
+const NETWORK = /RPC failed|early EOF|unexpected disconnect|Could not resolve host|Failed to connect to|Connection (?:timed out|reset by peer)|returned error: 5\d\d|\b(?:ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND)\b/;
+const MACHINE = /lost communication with the server|received a shutdown signal|not acquired by Runner|No space left on device/;
+
+/**
+ * What GitHub's own messages on a job say about a red that names no test file:
+ * its time limit, the machine or the network; null when they say none of them.
+ * A test's own message carries the test's path, so only the platform's (`.github`)
+ * are read.
+ */
+export function causeOf({ limit = null, annotations = [] }) {
+  if (limit) return `cut off at its time limit: ${code(limit)}`;
+  const messages = annotations.filter((a) => a?.path === '.github').map((a) => String(a?.message ?? '').split('\n')[0]);
+  for (const [word, pattern] of [['machine', MACHINE], ['network', NETWORK]]) {
+    const hit = messages.find((m) => pattern.test(m));
+    if (hit) return `${word}: ${code(hit)}`;
+  }
+  return null;
+}
+
+/** What one ended attempt says: `red` with its jobs, `green`, or `none`. */
+async function readAnswer({ github, owner, repo, run }) {
+  const none = { run, says: 'none', reds: [], overLimit: [], unexplained: null };
+  if (run.conclusion === 'success') return { ...none, says: 'green' };
+  if (run.conclusion !== 'cancelled' && !RED_CONCLUSIONS.includes(run.conclusion)) return none;
+  const jobs = await readJobs({ github, owner, repo, runId: run.id, attempt: run.run_attempt });
+  const { over, chosen, unexplained } = await cancelCauses({ github, owner, repo, jobs });
+  if (run.conclusion === 'cancelled' && over.length === 0) return chosen ? none : { ...none, unexplained };
+  return { ...none, says: 'red', reds: redJobs(jobs, over), overLimit: over };
+}
+
+/** The newest attempt before `run`'s that gave an answer; null when none did. */
+async function answerBefore({ github, owner, repo, run }) {
+  for (let attempt = run.run_attempt - 1; attempt >= 1; attempt -= 1) {
+    const { data } = await github.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: run.id, attempt_number: attempt });
+    const answer = await readAnswer({ github, owner, repo, run: data });
+    if (answer.says !== 'none') return answer;
+  }
+  return null;
+}
+
+/** The newer scheduled run of this workflow that a re-run would cancel, or null. An unread listing does not cost the second try. */
+async function newerRunUnderWay({ github, owner, repo, run }) {
+  try {
+    const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: run.workflow_id, event: 'schedule', branch: 'main', per_page: 1 });
+    const newest = data.workflow_runs?.[0];
+    return newest && newest.id > run.id && newest.status !== 'completed' ? newest : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What to do about a scheduled run. `red` is the attempt the card or the row is
+ * about, `before` the answer that stood before it, and `notRerun` why a red had
+ * no second reading.
+ */
+export async function judgeScheduledRun({ github, owner, repo, runId }) {
+  const run = await readRun({ github, owner, repo, runId });
+  const attempt = run.run_attempt;
+  const verdict = (act, why, more = {}) => ({ act, why, run, red: null, before: null, notRerun: null, ...more });
+  if (!TRIED_TWICE.includes(run.name) || run.event !== 'schedule' || run.head_branch !== 'main') {
+    return verdict('none', `not a scheduled run of ${TRIED_TWICE.join(' or ')} on main`);
+  }
+  if (run.status !== 'completed') return verdict('none', `attempt ${attempt} is ${run.status}; its own end is read`);
+  const last = await readAnswer({ github, owner, repo, run });
+  const before = await answerBefore({ github, owner, repo, run });
+  if (last.says === 'green') {
+    return attempt === 2 && before?.says === 'red'
+      ? verdict('record', 'red on attempt 1, green on attempt 2', { red: before })
+      : verdict('none', `green on attempt ${attempt}`);
+  }
+  if (last.says === 'red') {
+    if (attempt > 1) return verdict('file', before?.says === 'red' ? `red again on attempt ${attempt}` : `red on attempt ${attempt}, the first that answered`, { red: last, before });
+    const newer = await newerRunUnderWay({ github, owner, repo, run });
+    if (!newer) return verdict('rerun', 'first red of this run', { red: last });
+    const why = `the newer scheduled run ${newer.id} is under way, and a second try of this one would cancel it`;
+    return verdict('file', `red, and ${why}`, { red: last, notRerun: why });
+  }
+  if (before?.says === 'red') {
+    const why = `the second try (attempt ${attempt}) was cancelled before it answered`;
+    return verdict('file', `red on attempt ${before.run.run_attempt}, and ${why}`, { red: before, notRerun: why });
+  }
+  if (last.unexplained) throw unexplainedCancel(run, last.unexplained);
+  return verdict('none', `attempt ${attempt} was stopped by a person or a newer run, and no attempt was red`);
+}
+
+/** Step 1 of the scheduled half, on the job's own token: sets the output `act`. */
+export async function judgeScheduledStep({ github, context, core }) {
+  const { owner, repo } = context.repo;
+  const runId = context.payload.workflow_run.id;
+  const verdict = await judgeScheduledRun({ github, owner, repo, runId });
+  core.info(`run ${runId} attempt ${verdict.run.run_attempt}: ${verdict.act} -- ${verdict.why}`);
+  core.setOutput('act', verdict.act);
+  core.setOutput('why', verdict.why);
+}
+
+/** The p0 card's lines on how often the run was tried. */
+function renderTries({ red, before, notRerun }) {
+  const line = ({ run, reds }) =>
+    `- Attempt ${run.run_attempt} ended ${code(run.conclusion)}: ${reds.map((job) => `[${job.name}](${job.url})`).join(', ') || 'no red job on record'}`;
+  if (notRerun) return [`⚠️ Red once, with no second answer, so this may be a flake: ${notRerun}.`, '', line(red)];
+  if (before?.says === 'red') return ['Red twice: its failed jobs were run once more, and the run is red again.', '', line(before), line(red)];
+  return [`⚠️ Red once: attempt ${red.run.run_attempt}, which somebody started by hand, is the first that answered.`, '', line(red)];
+}
+
+/** One run that passed on its second try, as the record card's list item. */
+export function renderRecordRow({ red, files, readAt }) {
+  const { run, reds } = red;
+  return [
+    `- [run ${run.id}](${run.html_url}) ${code(run.name)} · started ${minute(run.created_at)}, read ${minute(readAt)} · commit ${code(String(run.head_sha).slice(0, 10))} · red on attempt 1, green on attempt 2`,
+    ...jobLines(reds, files),
+  ].join('\n');
+}
+
+/** The test files a record row names, as it prints them. Only a line that lists files opens with a backtick. */
+export function testFilesOf(rowText) {
+  const lists = String(rowText).split('\n').map((line) => /^ {2}- \[[^\]]*\]\([^)]*\): (`.*)$/.exec(line)?.[1]);
+  return [...new Set(lists.filter(Boolean).flatMap((list) => list.split(/, | and \d+ more$/)).filter(Boolean))];
+}
+
+/** The record card's rows with this run's on top. A run that has its row keeps the one it has. */
+export function recordRows({ existingBody = '', runId, row }) {
+  const kept = rowsOf(existingBody, RECORD_HEADING);
+  return kept.some((r) => r.id === runId) ? kept : [{ id: runId, text: row }, ...kept].slice(0, MAX_RECORD_ROWS);
+}
+
+const markerLine = (card, reader) => `${card.marker} — machine-findable marker for this generated card. ⛔ Do not delete this line: it is how ${reader} finds this card instead of filing a new one.`;
+
+function renderRecordBody({ rows, readAt }) {
+  return [
+    markerLine(RECORD_CARD, 'the next run that passes on its second try'),
+    '',
+    `# ${RECORD_CARD.title}`,
+    '',
+    `_Swept ${readAt}._`,
+    '',
+    'A red 4-hourly full run of `CI` or `Lint & Type Check` on `main` has its failed jobs run once more before a card is filed. Each row is a run that was red the first time and green the second time, on the same commit. No other card reports it.',
+    '',
+    '- A record, not work: nothing here is to be claimed, graded or fixed.',
+    '- `machine` and `network` are written only where a message of GitHub on the job says so. Where no test file is named, the row gives the failed step.',
+    '- A test file that is in two rows gets a card of its own.',
+    `- The newest ${MAX_RECORD_ROWS} rows are kept.`,
+    '- This card stays open; nothing closes it by itself. If somebody closes it, it is not reopened: the next such run files a new one with its own row alone, and a test file is counted from there.',
+    '',
+    RECORD_HEADING,
+    '',
+    ...rows.map((r) => r.text),
+    '',
+    RECORD_CARD.footer,
+  ].join('\n');
+}
+
+function renderTestFileBody({ card, name, rows, recordNumber, readAt }) {
+  return [
+    markerLine(card, 'the next such run'),
+    '',
+    `# ${card.title}`,
+    '',
+    `_Swept ${readAt}._`,
+    '',
+    `${name} was red on \`main\` and green when the same commit was tried again, in ${rows.length} runs of the 4-hourly full run. No red card was filed for them.`,
+    '',
+    '- The test, or the code it tests, gives two answers for one commit. That is the defect to fix.',
+    '- ⛔ Never skip or delete the test, and never add a retry, to end this.',
+    '- Nobody has graded this card. Triage gives it its area and its priority.',
+    '- Close it when the cause is fixed. A further such run after that files a new card.',
+    '',
+    `## The runs, newest first (the full record is #${recordNumber})`,
+    '',
+    ...rows.map((r) => r.text.split('\n').filter((line, i) => i === 0 || testFilesOf(line).includes(name)).join('\n')),
+    '',
+    card.footer,
+  ].join('\n');
+}
+
+/** The pass on the second try: this run's row, and a card for each of its test files that another row names too. */
+async function recordSecondTry({ github, owner, repo, core, red, readAt }) {
+  const card = (identity, body) =>
+    fileOrRefreshCard({ identity, body, ownerRepo: `${owner}/${repo}`, perPage: 100, maxPages: 10, ...cardCallbacks({ github, owner, repo }) });
+  const files = await readFailures({ github, owner, repo, reds: red.reds });
+  for (const job of red.reds.filter((j) => !(files.get(j.id)?.files?.length > 0))) {
+    const annotations = job.limit ? [] : await github.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id, per_page: 100 }).then((r) => r.data, () => []);
+    files.set(job.id, { ...files.get(job.id), cause: causeOf({ limit: job.limit, annotations }) });
+  }
+  const row = renderRecordRow({ red, files, readAt });
+  let rows = [];
+  const record = await card(RECORD_CARD, (existing) => {
+    rows = recordRows({ existingBody: existing?.body, runId: red.run.id, row });
+    return renderRecordBody({ rows, readAt });
+  });
+  const again = testFilesOf(row)
+    .map((name) => ({ name, in: rows.filter((r) => testFilesOf(r.text).includes(name)) }))
+    .filter((file) => file.in.length > 1);
+  for (const { name, in: named } of again.slice(0, MAX_FILE_CARDS)) {
+    const identity = testFileCard(name);
+    const outcome = await card(identity, renderTestFileBody({ card: identity, name, rows: named, recordNumber: record.number, readAt }));
+    core.notice(`${name} was red and then green in ${named.length} runs — card #${outcome.number} ${outcome.action}.`);
+  }
+  if (again.length > MAX_FILE_CARDS) core.warning(`${again.length - MAX_FILE_CARDS} more test file(s) of this run are in two rows and got no card: ${again.slice(MAX_FILE_CARDS).map((f) => f.name).join(', ')}`);
+  core.notice(`${red.run.name} was red and passed on its second try — a row on record card #${record.number}.`);
+  core.setOutput('action', 'recorded');
+  core.setOutput('number', String(record.number));
+}
+
+/** Step 3 of the scheduled half, on the job's own token: the p0 card, or the row of a pass. */
+export async function writeScheduledStep({ github, context, core, env = process.env, now = () => new Date() }) {
+  const { owner, repo } = context.repo;
+  // Read again: the re-run step stands between the judgement and this one.
+  const verdict = await judgeScheduledRun({ github, owner, repo, runId: context.payload.workflow_run.id });
+  if (verdict.act === 'none') {
+    core.info(`nothing to write: ${verdict.why}`);
+    core.setOutput('action', 'none');
+    return;
+  }
+  if (verdict.act === 'record') {
+    await recordSecondTry({ github, owner, repo, core, red: verdict.red, readAt: now().toISOString() });
+    return;
+  }
+  const notRerun = verdict.act === 'rerun' ? env.NOT_RERUN || 'the second try did not start' : verdict.notRerun;
+  const { run, overLimit } = verdict.red;
+  await fileCardStep({ github, context, core, now, judged: { run, overLimit, tries: renderTries({ ...verdict, notRerun }) } });
 }
 
 // ── Self-test ───────────────────────────────────────────────────────────────
@@ -402,26 +716,32 @@ const STOPPED = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)
 const DOGFOOD_RED = [job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
 
 /** One board and the doubles over it. `attempts[k]` is attempt k+1's job list; `ended[k]` its conclusion, when the jobs do not say it. */
-function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, stopped = false, ended = [], logs = { 2: FAIL_LOG } }) {
-  const state = { attempt, status, issues: issues.map((i) => ({ state: 'open', labels: [], assignees: [], ...i })), reruns: 0, writes: [], notes: [], next: 501 };
+function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, stopped = false, ended = [], logs = { 2: FAIL_LOG }, id: runId = RUN_ID, workflow = 'CI', event = 'push', said = {}, newest = null }) {
+  const state = { attempt, status, issues: issues.map((i) => ({ state: 'open', labels: [], assignees: [], ...i })), reruns: 0, writes: [], notes: [], next: 501 + issues.length };
   const reply = (data) => ({ data });
   const jobs = () => attempts[state.attempt - 1];
   const concluded = (n) => ended[n - 1] ?? (attempts[n - 1].some((j) => j.conclusion === 'failure') ? 'failure' : 'success');
+  const record = (n, live) => ({
+    id: runId, html_url: `https://github.com/o/r/actions/runs/${runId}`, head_sha: SHA('b'), status: live,
+    name: workflow, event, head_branch: 'main', workflow_id: 77,
+    run_attempt: n, conclusion: live === 'completed' ? concluded(n) : null,
+    created_at: '2026-12-22T22:00:00Z', head_commit: { message: 'fix: head (#12)\n\nbody' },
+  });
   const rest = {
+    // What GitHub wrote on a job's check run, by job id: `said[id]`, a list of messages.
+    checks: { listAnnotations: async ({ check_run_id: id }) => reply((said[id] ?? []).map((message) => ({ path: '.github', annotation_level: 'failure', message }))) },
     actions: {
-      getWorkflowRun: async () => reply({
-        id: RUN_ID, html_url: `https://github.com/o/r/actions/runs/${RUN_ID}`, head_sha: SHA('b'), status: state.status,
-        run_attempt: state.attempt, conclusion: concluded(state.attempt),
-        created_at: '2026-12-22T22:00:00Z', head_commit: { message: 'fix: head (#12)\n\nbody' },
-      }),
+      getWorkflowRun: async () => reply(record(state.attempt, state.status)),
       listJobsForWorkflowRun: async ({ run_id: id, page }) => {
         // The older push runs a base is looked for in: `stopped` has no Test Core answer.
-        if (id !== RUN_ID) return reply({ jobs: (stopped && id === 3 ? ['Test UI'] : ['Test Core', 'Test UI']).map((name) => ({ name, conclusion: 'success' })) });
+        if (id !== runId) return reply({ jobs: (stopped && id === 3 ? ['Test UI'] : ['Test Core', 'Test UI']).map((name) => ({ name, conclusion: 'success' })) });
         return reply({ jobs: jobs().slice((page - 1) * 100, page * 100) });
       },
-      getWorkflowRunAttempt: async ({ attempt_number: n }) => reply({ id: RUN_ID, run_attempt: n, status: 'completed', conclusion: concluded(n) }),
+      getWorkflowRunAttempt: async ({ attempt_number: n }) => reply(record(n, 'completed')),
       listJobsForWorkflowRunAttempt: async ({ attempt_number: n, page }) => reply({ jobs: attempts[n - 1].slice((page - 1) * 100, page * 100) }),
       listWorkflowRuns: async ({ workflow_id: file, branch, event, status: wanted }) => {
+        // The scheduled half's two listings: the newest run, and the newest green one.
+        if (file === 77 && branch === 'main' && event === 'schedule') return reply({ workflow_runs: wanted === 'success' ? [] : [newest ?? record(state.attempt, state.status)] });
         if (file !== 'ci.yml' || branch !== 'main' || event !== 'push' || wanted !== 'completed') throw new Error(`listed ${file} ${branch} ${event} ${wanted}`);
         const done = (id, sha, conclusion) => ({ id, event: 'push', head_branch: 'main', status: 'completed', conclusion, head_sha: sha, path: '.github/workflows/ci.yml' });
         return reply({ workflow_runs: [done(3, SHA('c'), replaced ? 'cancelled' : stopped ? 'failure' : 'success'), done(1, SHA('a'), 'success')] });
@@ -467,12 +787,17 @@ function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun
     if (!(params.job_id in logs)) throw new Error('Not Found');
     return reply(logs[params.job_id]);
   };
-  return { state, github: { rest, request } };
+  return { state, runId, github: { rest, request } };
 }
 
-/** The workflow's job, step for step: judge, mint, re-run, file. `token: false` is a mint that failed. */
-async function runWorkflow(b, { token = true } = {}) {
-  const context = { repo: { owner: 'o', repo: 'r' }, payload: { workflow_run: { id: RUN_ID } } };
+/** Each half's own two steps, the acts that reach its last one, and the name its reason travels under. */
+const PUSH_HALF = { judge: judgeStep, write: fileStep, writes: ['file'], reason: 'PUSH_RED_NOT_RERUN' };
+const SCHEDULED_HALF = { judge: judgeScheduledStep, write: writeScheduledStep, writes: ['file', 'record'], reason: 'NOT_RERUN' };
+
+/** The workflow's job, step for step: judge, mint, re-run, write. `token: false` is a mint that failed. */
+async function runWorkflow(b, { token = true, half = PUSH_HALF } = {}) {
+  // The id alone: a step that judged by the event's copy of the run would find nothing to read.
+  const context = { repo: { owner: 'o', repo: 'r' }, payload: { workflow_run: { id: b.runId } } };
   const step = async (fn, extra = {}) => {
     const outputs = {};
     const say = (m) => b.state.notes.push(String(m));
@@ -480,16 +805,47 @@ async function runWorkflow(b, { token = true } = {}) {
     await fn({ github: b.github, context, core, now: () => NOW, ...extra });
     return outputs;
   };
-  const judged = await step(judgeStep);
+  const judged = await step(half.judge);
   const rerun = judged.act === 'rerun' && token ? await step(rerunStep) : {};
-  if (judged.act === 'file' || (judged.act === 'rerun' && rerun.started !== 'true')) {
-    return step(fileStep, { env: { PUSH_RED_NOT_RERUN: token ? rerun.error : 'the fleet App token could not be minted' } });
+  if (half.writes.includes(judged.act) || (judged.act === 'rerun' && rerun.started !== 'true')) {
+    return step(half.write, { env: { [half.reason]: token ? rerun.error : 'the fleet App token could not be minted' } });
   }
   return { action: 'none' };
 }
 
 const expect = (ok, message) => { if (!ok) throw new Error(message); };
 const cardOf = (b) => b.state.issues.find((i) => i.title === PUSH_RED_CARD.title);
+
+// The scheduled half. `readAll` reads every attempt's end in turn, as the
+// workflow does; `issues` carries one board's cards over to the next run.
+const LIMIT = 'The job has exceeded the maximum execution time of 30m0s';
+const BY_HAND = 'The run was canceled by @octocat.';
+const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-schedule-refs/heads/main exists';
+const CUT_SHARD = job(8, 'Dogfood Regression Gate (4/6)', 'cancelled', [{ name: 'Boot example apps', conclusion: 'cancelled' }]);
+const CUT_OFF = [job(7, 'Dogfood Regression Gate (3/6)', 'success'), CUT_SHARD, job(9, 'Dogfood Regression Gate', 'failure')];
+const scheduled = (options) => board({ event: 'schedule', ...options });
+const readRunEnd = (b, options = {}) => runWorkflow(b, { half: SCHEDULED_HALF, ...options });
+const titled = (b, title) => b.state.issues.filter((i) => i.title === title && i.state === 'open');
+const P0_TITLE = '4-hourly full run: red on main (CI)';
+const says = (card, wanted, unwanted = []) => {
+  for (const want of wanted) expect(card.body.includes(want), `the card does not say ${want}\n${card.body}`);
+  for (const not of unwanted) expect(!card.body.includes(not), `the card says ${not}\n${card.body}`);
+};
+/** A scheduled run that is red and then green, read at both ends. */
+async function passOnSecondTry(options) {
+  const b = scheduled({ attempts: [CORE_RED, ALL_GREEN], ...options });
+  await readRunEnd(b);
+  expect(b.state.reruns === 1 && b.state.writes.length === 0, `after attempt 1: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+  await readRunEnd(b);
+  return b;
+}
+/** One job of the workflow file as text, whitespace folded. */
+function workflowJob(name) {
+  const yml = readFileSync(new URL('../../.github/workflows/scheduled-full-run-card.yml', import.meta.url), 'utf8');
+  const block = new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z][a-z-]*:\\n|$)`).exec(yml.slice(yml.indexOf('\njobs:\n')));
+  expect(block, `scheduled-full-run-card.yml has no job ${name}`);
+  return block[1].replace(/\s+/g, ' ');
+}
 
 const SELF_TEST_CASES = {
   'a red that passes the second time is re-run once and files nothing': async () => {
@@ -621,22 +977,203 @@ const SELF_TEST_CASES = {
   // `runWorkflow` above is the workflow's order and conditions, written twice.
   // This holds the copy in the workflow to the one the cases drive.
   'the workflow wires the steps under the conditions these cases drive': async () => {
-    const yml = readFileSync(new URL('../../.github/workflows/scheduled-full-run-card.yml', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+    // Its own job alone: `scheduled-red` holds the same steps, and one copy must not answer for the other.
+    const yml = workflowJob('push-red');
     for (const want of [
       "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))",
       "id: fleet if: steps.judge.outputs.act == 'rerun' continue-on-error: true",
       "id: rerun if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success' continue-on-error: true",
       'github-token: ${{ steps.fleet.outputs.token }}',
       "id: card if: >- steps.judge.outputs.act == 'file' || (steps.judge.outputs.act == 'rerun' && steps.rerun.outputs.started != 'true')",
-      'cancel-in-progress: false queue: max',
     ]) {
       expect(yml.includes(want), `scheduled-full-run-card.yml does not hold: ${want}`);
+    }
+    const whole = readFileSync(new URL('../../.github/workflows/scheduled-full-run-card.yml', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+    expect(whole.includes('cancel-in-progress: false queue: max'), 'the workflow may drop a waiting reader');
+  },
+
+  // ── The 4-hourly full run (#47244) ────────────────────────────────────────
+  '4-hourly: red, then green files no p0 card and leaves one row, however often it is read': async () => {
+    const b = await passOnSecondTry();
+    await readRunEnd(b);
+    expect(b.state.reruns === 1 && titled(b, P0_TITLE).length === 0 && b.state.issues.length === 1, `${b.state.reruns} re-run(s), cards ${b.state.issues.map((i) => i.title)}`);
+    const [record] = titled(b, RECORD_CARD.title);
+    says(record, [`[run ${RUN_ID}](https://github.com/o/r/actions/runs/${RUN_ID}) \`CI\``, `commit \`${SHA('b').slice(0, 10)}\``, '[Test Core (3/14)](https://github.com/o/r/job/2): `@objectstack/spec` `scripts/pure.test.ts`', RECORD_CARD.marker]);
+    expect(rowsOf(record.body, RECORD_HEADING).length === 1, 'the run has more than one row');
+    expect(record.labels.map((l) => l.name).join() === 'tracking,area:fleet,domain:devx', 'the record card claims a grade');
+  },
+  '4-hourly: red twice files one p0 card that names both attempts, and leaves no row': async () => {
+    const b = scheduled({ attempts: [CORE_RED, DOGFOOD_RED] });
+    await readRunEnd(b);
+    expect(b.state.reruns === 1 && b.state.writes.length === 0, `after attempt 1: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    await readRunEnd(b);
+    expect(b.state.reruns === 1 && b.state.writes.join() === 'create' && titled(b, P0_TITLE).length === 1, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    says(titled(b, P0_TITLE)[0], ['Red twice', '- Attempt 1 ended `failure`: [Test Core (3/14)](https://github.com/o/r/job/2)', '- Attempt 2 ended `failure`: [Dogfood Regression Gate (1/3)](https://github.com/o/r/job/5)'], ['may be a flake', '[Test Core](']);
+  },
+  '4-hourly: a second try that never starts files the p0 card at once and says why': async () => {
+    for (const [options, how, why] of [[{ rerun: 'refused' }, {}, 'GitHub refused the re-run (Resource not accessible by integration)'], [{}, { token: false }, 'the fleet App token could not be minted']]) {
+      const b = scheduled({ attempts: [CORE_RED], ...options });
+      await readRunEnd(b, how);
+      expect(b.state.writes.join() === 'create', `${why}: writes ${b.state.writes}`);
+      says(titled(b, P0_TITLE)[0], ['Red once', why, '- Attempt 1 ended `failure`'], ['Red twice']);
+    }
+  },
+  '4-hourly: a run that a person or a newer run cancelled is not tried again and files nothing': async () => {
+    for (const cause of [BY_HAND, REPLACED]) {
+      const b = scheduled({ attempts: [STOPPED], ended: ['cancelled'], said: { 2: [cause] } });
+      await readRunEnd(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${cause}: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+  },
+  '4-hourly: a job cut off at its time limit is tried again, and a pass leaves a row that gives the limit': async () => {
+    const b = await passOnSecondTry({ attempts: [CUT_OFF, ALL_GREEN], ended: ['cancelled'], said: { 8: [LIMIT, 'The operation was canceled.'] } });
+    says(titled(b, RECORD_CARD.title)[0], [`[Dogfood Regression Gate (4/6)](https://github.com/o/r/job/8): cut off at its time limit: \`${LIMIT}\`; failed step \`Boot example apps\``], ['[Dogfood Regression Gate](', 'machine:', 'network:']);
+  },
+  '4-hourly: a job cut off on both tries files the p0 card with its limit': async () => {
+    const b = scheduled({ attempts: [CUT_OFF, CUT_OFF], ended: ['cancelled', 'cancelled'], said: { 8: [LIMIT] } });
+    await readRunEnd(b);
+    await readRunEnd(b);
+    expect(b.state.reruns === 1 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    says(titled(b, P0_TITLE)[0], ['Red twice', '## Jobs cut off by their own time limit', `- \`Dogfood Regression Gate (4/6)\`: ${LIMIT}`]);
+  },
+  '4-hourly: a second try cancelled before it answered files from the attempt that did, whoever cancelled it': async () => {
+    for (const cause of [BY_HAND, REPLACED, 'The job was not acquired by Runner of type hosted even after multiple attempts']) {
+      const b = scheduled({ attempts: [CORE_RED, STOPPED], attempt: 2, ended: [null, 'cancelled'], said: { 2: [cause] } });
+      await readRunEnd(b);
+      expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${cause}: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      says(titled(b, P0_TITLE)[0], ['Red once', 'the second try (attempt 2) was cancelled before it answered', '- Attempt 1 ended `failure`', 'conclusion `failure`']);
+    }
+  },
+  '4-hourly: a cancel that no job explains is refused, never read as a choice': async () => {
+    const b = scheduled({ attempts: [STOPPED], ended: ['cancelled'] });
+    const error = await readRunEnd(b).then(() => null, (e) => e);
+    expect(error?.message.includes('was cancelled and no job says why'), `the step answered: ${error?.message}`);
+    expect(b.state.reruns === 0 && b.state.writes.length === 0, 'something was written');
+  },
+  '4-hourly: a newer scheduled run under way is not cancelled for a second try': async () => {
+    const b = scheduled({ attempts: [CORE_RED], newest: { id: RUN_ID + 1, status: 'in_progress' } });
+    await readRunEnd(b);
+    expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    says(titled(b, P0_TITLE)[0], ['Red once', `the newer scheduled run ${RUN_ID + 1} is under way`]);
+    const ended = scheduled({ attempts: [CORE_RED], newest: { id: RUN_ID + 1, status: 'completed' } });
+    await readRunEnd(ended);
+    expect(ended.state.reruns === 1 && ended.state.writes.length === 0, 'a newer run that has ended stopped the second try');
+  },
+  "4-hourly: a person's re-run is the second try; the first red after a stopped attempt says it was red once": async () => {
+    const running = scheduled({ attempts: [CORE_RED, CORE_RED], attempt: 2, status: 'in_progress' });
+    await readRunEnd(running);
+    expect(running.state.reruns === 0 && running.state.writes.length === 0, 'a re-run under way was not left alone');
+    const byHand = scheduled({ attempts: [STOPPED, CORE_RED], attempt: 2, ended: ['cancelled'], said: { 2: [BY_HAND] } });
+    await readRunEnd(byHand);
+    expect(byHand.state.reruns === 0 && byHand.state.writes.join() === 'create', `${byHand.state.reruns} re-run(s), writes ${byHand.state.writes}`);
+    says(titled(byHand, P0_TITLE)[0], ['Red once: attempt 2, which somebody started by hand'], ['Red twice']);
+  },
+  '4-hourly: a green that follows no red, or follows two, leaves no row': async () => {
+    for (const options of [{ attempts: [STOPPED, ALL_GREEN], attempt: 2, ended: ['cancelled'], said: { 2: [BY_HAND] } }, { attempts: [CORE_RED, CORE_RED, ALL_GREEN], attempt: 3 }]) {
+      const b = scheduled(options);
+      await readRunEnd(b);
+      expect(b.state.writes.length === 0, `attempt ${options.attempt}: writes ${b.state.writes}`);
+    }
+  },
+  '4-hourly: a test file in two rows gets one card without a grade, found again by its identity': async () => {
+    // A longer name and another package's file of the same name are other files.
+    const log = (file) => ({ 2: `2026-12-22T20:10:26.5Z @objectstack/spec:test:  FAIL   local  ${file} > suite > one` });
+    const first = await passOnSecondTry({ logs: log('scripts/pure.test.ts') });
+    const other = await passOnSecondTry({ id: 901, logs: log('scripts/pure.test.tsx'), issues: first.state.issues });
+    expect(other.state.issues.length === 1, `one row each filed ${other.state.issues.map((i) => i.title)}`);
+    const second = await passOnSecondTry({ id: 902, logs: log('scripts/pure.test.ts'), issues: other.state.issues });
+    const title = 'flaky test on main: `@objectstack/spec` `scripts/pure.test.ts`';
+    expect(second.state.issues.length === 2 && titled(second, title).length === 1, `cards ${second.state.issues.map((i) => i.title)}`);
+    says(titled(second, title)[0], ['in 2 runs', '[run 902]', `[run ${RUN_ID}]`, `the full record is #${titled(second, RECORD_CARD.title)[0].number}`], ['[run 901]', 'pure.test.tsx']);
+    expect(titled(second, title)[0].labels.map((l) => l.name).join() === 'bug,finding', 'the card claims a grade');
+    const third = await passOnSecondTry({ id: 903, logs: log('scripts/pure.test.ts'), issues: second.state.issues });
+    expect(third.state.issues.length === 2, `a third row filed ${third.state.issues.map((i) => i.title)}`);
+    says(titled(third, title)[0], ['in 3 runs']);
+    expect(rowsOf(titled(third, RECORD_CARD.title)[0].body, RECORD_HEADING).map((r) => r.id).join() === `903,902,901,${RUN_ID}`, 'a row is missing');
+  },
+  '4-hourly: one run files a bounded number of test-file cards and names the rest': async () => {
+    const files = Array.from({ length: MAX_FILE_CARDS + 2 }, (_, i) => `src/f${i}.test.ts`);
+    const logs = { 2: files.map((f) => ` FAIL  ${f} > suite`).join('\n') };
+    const first = await passOnSecondTry({ logs });
+    const second = await passOnSecondTry({ id: 901, logs, issues: first.state.issues });
+    expect(second.state.issues.length === 1 + MAX_FILE_CARDS, `${second.state.issues.length} cards`);
+    expect(second.state.notes.some((n) => n.startsWith('2 more test file(s)') && n.includes(files.at(-1))), 'the dropped files are not named');
+  },
+  '4-hourly: a closed record card is not reopened, and the new one starts with its own row': async () => {
+    const first = await passOnSecondTry();
+    first.state.issues[0].state = 'closed';
+    const second = await passOnSecondTry({ id: 901, issues: first.state.issues });
+    expect(second.state.writes.join() === 'create', `writes ${second.state.writes}`);
+    expect(rowsOf(titled(second, RECORD_CARD.title)[0].body, RECORD_HEADING).map((r) => r.id).join() === '901', 'the new card took over the old rows');
+  },
+  '4-hourly: machine or network is written only when GitHub says so on the job': async () => {
+    const LOST = 'The hosted runner lost communication with the server.';
+    const SLOW = 'RPC failed; curl 28 Operation too slow.';
+    for (const [said, want, nots] of [
+      [[SLOW], `network: \`${SLOW}\`; failed step \`Run tests\``, ['machine:']],
+      [[LOST], `machine: \`${LOST}\`; failed step \`Run tests\``, ['network:']],
+      [['Process completed with exit code 1.'], 'no failing test file read (the log names none); failed step `Run tests`', ['machine:', 'network:']],
+    ]) {
+      const b = await passOnSecondTry({ logs: { 2: '' }, said: { 2: said } });
+      says(titled(b, RECORD_CARD.title)[0], [want], nots);
+    }
+    // A test's own message is no message of the platform, and a named test file is the better answer.
+    expect(causeOf({ annotations: [{ path: 'packages/x/src/a.test.ts', message: 'Error: read ECONNRESET' }] }) === null, "a test's own error was read as the network");
+    const named = await passOnSecondTry({ said: { 2: [SLOW] } });
+    says(titled(named, RECORD_CARD.title)[0], ['`scripts/pure.test.ts`'], ['network:']);
+  },
+  'the record card keeps the newest rows, and a run keeps the row it has': async () => {
+    let rows = [];
+    let existingBody = '';
+    for (let id = 1; id <= MAX_RECORD_ROWS + 5; id += 1) {
+      rows = recordRows({ existingBody, runId: id, row: `- [run ${id}](u)` });
+      existingBody = renderRecordBody({ rows, readAt: 'T' });
+    }
+    expect(rows.length === MAX_RECORD_ROWS && rows[0].id === MAX_RECORD_ROWS + 5 && rows.at(-1).id === 6, `rows ${rows.map((r) => r.id)}`);
+    expect(recordRows({ existingBody, runId: 7, row: '- [run 7](other)' }).find((r) => r.id === 7).text === '- [run 7](u)', 'a second reading replaced the row');
+  },
+  'the nightly workflows are not tried twice: this half does not act, and `file` keeps the first red': async () => {
+    for (const workflow of ['UI Coverage', 'Node 22 Floor']) {
+      const b = scheduled({ attempts: [CORE_RED], workflow });
+      await readRunEnd(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${workflow}: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+    const pushed = board({ attempts: [CORE_RED] });
+    await readRunEnd(pushed);
+    expect(pushed.state.reruns === 0, 'the scheduled half re-ran a push');
+    const yml = workflowJob('file');
+    for (const want of [
+      `if: >- ${TRIED_TWICE.map((name) => `github.event.workflow_run.name != '${name}'`).join(' && ')} && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled')`,
+      'await fileCardStep({ github, context, core });',
+    ]) {
+      expect(yml.includes(want), `the job file does not hold: ${want}`);
+    }
+    expect(!yml.includes('fleet') && !yml.includes('rerunStep'), 'the job file asks for a re-run');
+  },
+  'the workflow wires the scheduled steps under the conditions these cases drive': async () => {
+    const yml = workflowJob('scheduled-red');
+    for (const want of [
+      `if: >- (${TRIED_TWICE.map((name) => `github.event.workflow_run.name == '${name}'`).join(' || ')}) && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1))`,
+      "id: fleet if: steps.judge.outputs.act == 'rerun' continue-on-error: true",
+      "id: rerun if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success' continue-on-error: true",
+      `id: card if: >- ${SCHEDULED_HALF.writes.map((act) => `steps.judge.outputs.act == '${act}'`).join(' || ')} || (steps.judge.outputs.act == 'rerun' && steps.rerun.outputs.started != 'true')`,
+      `${SCHEDULED_HALF.reason}: >-`,
+    ]) {
+      expect(yml.includes(want), `the job scheduled-red does not hold: ${want}`);
+    }
+  },
+  "both re-runs are asked for alike, and only the re-run step holds the App's token": async () => {
+    const part = (name) => /- name: Mint the fleet App token[\s\S]*?await rerunStep\([^)]*\);/.exec(workflowJob(name))?.[0];
+    expect(part('push-red') && part('push-red') === part('scheduled-red'), 'the mint and re-run steps of the two jobs differ');
+    for (const name of ['push-red', 'scheduled-red']) {
+      expect(workflowJob(name).split('steps.fleet.outputs').length === 2, `${name}: more than one step reads the token`);
+      expect(part(name).includes('repositories: ${{ github.event.repository.name }} permission-actions: write #'), `${name}: the token is wider than this repository's actions`);
     }
   },
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 19;
+const SELF_TEST_FLOOR = 38;
 
 async function selfTest() {
   const failures = [];
@@ -655,13 +1192,13 @@ async function selfTest() {
     for (const f of failures) console.error(`  • ${f}`);
     return false;
   }
-  console.log(`✓ main-push-red --self-test: ${ran} cases over the re-run, the card and its rows.`);
+  console.log(`✓ main-push-red --self-test: ${ran} cases over the re-run, the cards and their rows, on a push and on the 4-hourly run.`);
   return true;
 }
 
 if (isEntrypoint(import.meta.url)) {
   if (!process.argv.includes('--self-test')) {
-    console.error('usage: node scripts/ci/main-push-red.mjs --self-test\n(the steps run through scheduled-full-run-card.yml, job `push-red`)');
+    console.error('usage: node scripts/ci/main-push-red.mjs --self-test\n(the steps run through scheduled-full-run-card.yml, jobs `push-red` and `scheduled-red`)');
     process.exit(2);
   }
   // `=== true`: a self-test that returned without a verdict is not a pass.

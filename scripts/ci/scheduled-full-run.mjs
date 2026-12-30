@@ -445,8 +445,8 @@ const CADENCE_WORDS = Object.freeze({
 // that go red for unrelated reasons; a single identity would make whichever
 // filer ran second overwrite the other's diagnosis with its own, and the body
 // is REWRITTEN on a refresh (a comment per run is the thing this shape avoids).
-// The card's identity is therefore the workflow's name, and "one red scheduled
-// run files exactly one card" holds per run, which is the unit that is red.
+// The card's identity is therefore the workflow's name, and "a red run files
+// one card, never two" holds per run, which is the unit that is red.
 export function cardIdentity(workflowName) {
   const name = String(workflowName ?? '').trim();
   if (name === '') throw new Error('cardIdentity: the workflow name is required -- it IS the identity');
@@ -844,6 +844,9 @@ export function renderBody({
   // The jobs of a CANCELLED run that reached their own `timeout-minutes`, as
   // `{ name, detail }`, `detail` being GitHub's own sentence. Empty for a red run.
   overLimit = [],
+  // How often the failed jobs were tried, as lines (`./main-push-red.mjs`).
+  // Empty for a workflow whose first red files the card.
+  tries = [],
 }) {
   // The cadence's words. `cardIdentity` refuses a workflow with no cadence; an
   // identity built by hand without one is refused here for the same reason.
@@ -900,6 +903,7 @@ export function renderBody({
     '',
     ...words.about(identity.workflowName),
     '',
+    ...(tries.length > 0 ? ['## How often it was tried', '', ...tries, ''] : []),
     ...(overLimit.length > 0
       ? [
           '## Jobs cut off by their own time limit',
@@ -2155,10 +2159,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'scheduled-full-run card identity and de-dup': 46,
   'card refresh: a stale pm:blocked (the measured #23885 sequence)': 22,
   'release gate: the selection rule on the recorded 2026-10-12 listing': 8,
-  'release gate: the selection rule on synthetic runs': 17,
+  'release gate: the selection rule on synthetic runs': 23,
   'release gate: the read path retries a transient answer, inside one budget per run': 16,
   'release gate: release.yml wiring': 6,
-  'release gate: distance zero and the snapshot commit, machine-readable': 11,
+  'release gate: distance zero and the snapshot commit, machine-readable': 12,
   'the next snapshot card: identity, case and body': 14,
   'release gate: a borrowed push verdict': 15,
   'queue verdict: the push probe': 19,
@@ -3428,6 +3432,25 @@ async function selfTest() {
       throw new Error('synthetic: an unfinished run was read');
     }
   });
+  // A SECOND TRY UNDER WAY (#47244): `main-push-red.mjs` has the failed jobs of a
+  // red scheduled run run once more, and until they end the run is neither red
+  // nor green here. It is passed over whatever conclusion the record still
+  // carries from the first try. Ended, its second answer is the one read.
+  for (const status of ['queued', 'in_progress', 'waiting', 'requested', 'pending']) {
+    await check(() => {
+      for (const conclusion of [null, 'failure', 'success']) {
+        const again = run(1, 0, conclusion, { status, run_attempt: 2 });
+        if (pick([again]) !== null) throw new Error(`second try: a ${status} run with conclusion ${conclusion} was given a verdict`);
+        const older = both([again, run(2, 2, 'failure')], [run(3, 0, 'success')]);
+        if (older.ok || older.chosen[0]?.runId !== 2) throw new Error(`second try: a ${status} run hid the older red`);
+      }
+    });
+  }
+  await check(() => {
+    const ended = (conclusion) => both([run(1, 0, conclusion, { run_attempt: 2 }), run(2, 2, conclusion === 'success' ? 'failure' : 'success')], [run(3, 0, 'success')]);
+    if (!ended('success').ok || ended('success').chosen[0].attempt !== 2) throw new Error('second try: a pass on attempt 2 does not carry a release');
+    if (ended('failure').ok) throw new Error('second try: a red attempt 2 passed');
+  });
   await check(() => {
     // Not `cancelled`, not `success`: a verdict, and a refusing one.
     if (both([run(1, 0, 'startup_failure')], [run(2, 0, 'success')]).ok) throw new Error('synthetic: startup_failure passed');
@@ -3801,6 +3824,21 @@ async function selfTest() {
     };
     const picked = selectSnapshotCommit({ history: H, runsByWorkflow: runs });
     if (picked?.commit !== H[1]) throw new Error(`snapshot: a cancelled head run was read as a verdict (picked ${picked?.commit})`);
+  });
+  await check(() => {
+    // A second try under way on the head is not a green there, nor a red that
+    // stops the walk; once it has passed, the head is the commit.
+    const on = (status, conclusion) => selectSnapshotCommit({
+      history: H,
+      runsByWorkflow: {
+        'ci.yml': [run(1, 0, conclusion, { status, run_attempt: 2 }), run(2, 1, 'success')],
+        'lint.yml': [run(3, 0, 'success'), run(4, 1, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
+      },
+    })?.commit;
+    for (const conclusion of [null, 'failure', 'success']) {
+      if (on('in_progress', conclusion) !== H[1]) throw new Error(`snapshot: a second try under way (conclusion ${conclusion}) was read as a verdict`);
+    }
+    if (on('completed', 'success') !== H[0]) throw new Error('snapshot: a pass on the second try was not read');
   });
   await check(() => {
     // FIRING CONTROL: nothing green anywhere names no commit.
