@@ -20,6 +20,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
@@ -404,12 +405,12 @@ export default class AuditVerify extends Command {
 
       if (json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, signer, signerNote, report, notComposed, installedPlugins, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, signer, signerNote, report, notComposed, installedPlugins, installedPackages, guardNote, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
         if (!report.ok) this.exit(exitCodeOf(report));
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       reads.notice(false);
       printInfo(
         trust

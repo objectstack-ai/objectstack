@@ -52,6 +52,7 @@ import { SchemaRendererContext, declaredUserMessage } from '@object-ui/react';
 import type { ChatbotEnhancedMessage as ChatMessage, ToolDecisionState } from './ChatbotEnhanced';
 import type { ToolDecisionSentence } from './chat/types';
 import type { ApproveOutcome, RejectOutcome } from './usePendingActions';
+import { outcomeSentenceOf, storedResultOf } from './approvalOutcome';
 import { hitlContinuationTag } from './hitlContinuation';
 import {
   isLapsedPendingAction,
@@ -439,10 +440,9 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         if (status === 'executed') {
           setDecision(toolCallId, {
             state: 'success',
-            message: EXECUTED_MESSAGE,
             decision,
             result: payload.result,
-            sentence: { say: 'executed' },
+            ...executedWords({ status, result: payload.result }),
           });
           succeeded = true;
         } else if (status === 'rejected') {
@@ -528,6 +528,18 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
  * reader's language; these are its English, for a host that reads `message`.
  */
 const EXECUTED_MESSAGE = 'Approved — action executed.';
+/**
+ * The words of an executed action: the sentence its result carries for the
+ * person, else the card's own. The first has no `sentence` beside it, so the
+ * card draws it as it is.
+ */
+function executedWords(answer: { status?: unknown; result?: unknown }): {
+  message: string;
+  sentence?: ToolDecisionSentence;
+} {
+  const outcome = outcomeSentenceOf(answer);
+  return outcome ? { message: outcome } : { message: EXECUTED_MESSAGE, sentence: { say: 'executed' } };
+}
 /**
  * What a refused decision says about itself. The decision doors answer a
  * non-2xx with the error envelope `{ success: false, error: { code, message,
@@ -625,20 +637,6 @@ function readPendingActionRows(
 }
 
 /**
- * A row's `result` is stored serialised (`PendingActionRow.result`); the card
- * reads the value the approve answer carries, so decode it back. A stored
- * string that is not JSON is that string.
- */
-function storedResultOf(result: string | undefined): unknown {
-  if (result === undefined) return undefined;
-  try {
-    return JSON.parse(result);
-  } catch {
-    return result;
-  }
-}
-
-/**
  * What a restored card shows for a row that has already settled, or
  * `undefined` to leave its buttons (the row is still `pending`, or its status
  * is not one this card knows).
@@ -666,10 +664,9 @@ function settledDecisionOf(row: RestoredRow): ToolDecisionState | undefined {
     case 'executed':
       return {
         state: 'success',
-        message: EXECUTED_MESSAGE,
         decision: 'approved',
         result: storedResultOf(row.result),
-        sentence: { say: 'executed' },
+        ...executedWords(row),
       };
     case 'held':
       return { state: 'held', decision: 'approved', result: storedResultOf(row.result) };

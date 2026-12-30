@@ -3445,6 +3445,9 @@ jobs:
           # Nor is this: it takes a pull request with a proven failure of its own out
           # of the merge queue, and runs when a merge-group run ends (#45605).
           run_self_test node scripts/ci/eject-own-failure.mjs --self-test
+          # Nor is this: it takes a pull request out of the merge queue when a job of
+          # its group stands still, as on a lost machine (#43306).
+          run_self_test node scripts/ci/end-lost-machine-group.mjs --self-test
           # Nor is this: it deletes landed backup branches, once a week (#38313).
           run_self_test node scripts/ci/wip-branch-reaper.mjs --self-test
           if [ -n "$failed" ]; then

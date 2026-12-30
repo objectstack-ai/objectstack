@@ -46,6 +46,7 @@ import {
 } from '../../utils/file-column-move.js';
 import type { IObjectQLEngine, IStorageService } from '@objectstack/spec/contracts';
 import type { SqlDriverLike } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import type { MediaColumnMoveScan, SqlDialectName } from '@objectstack/driver-sql';
 
 /**
@@ -460,7 +461,7 @@ export default class MigrateFilesToReferences extends Command {
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
           // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
@@ -506,7 +507,8 @@ export default class MigrateFilesToReferences extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      // The records are where the engine keeps them; the column step reads `stack.driver`, the primary.
+      printReportedDatabase(stack, { localStep: true });
       printInstalledPackages(stack.composition, 'Its records were not converted or checked.');
       console.log('');
       console.log(formatBackfillReport(result.backfill));

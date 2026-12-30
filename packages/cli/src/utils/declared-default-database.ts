@@ -30,9 +30,11 @@
 
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import chalk from 'chalk';
 import { resolveDriverId } from '@objectstack/spec/data';
 import { describeDriverConnection, describeDriverSqliteFile } from './connection-display.js';
-import { printKV } from './format.js';
+import { printInfo, printKV } from './format.js';
+import type { DatabaseSource, SchemaStack, SqlDriverLike } from './schema-migrate.js';
 
 /** `OPERATOR_NAMED_DATABASE_SERVICE` (`@objectstack/runtime`, not exported): present when an operator named the primary. */
 const OPERATOR_NAMED_DATABASE_SERVICE = 'operator-named-database';
@@ -127,6 +129,42 @@ export function readRoutedDefault<D extends { config?: any }>(kernel: unknown, p
   };
 }
 
+/**
+ * [#47139] The database a command on a booted schema stack reports on, and who
+ * named it: {@link SchemaStack.declaredDefault} when the boot has one, else the
+ * primary. [#47190] The data commands (the `os migrate` family, `os audit
+ * verify`, `os storage orphans`, `os plugin trust`) take the `database` of their
+ * `--json` document from it, and never `dbLabel`, which is the primary alone:
+ * `data-command-database.contract.test.ts` holds each of them to that.
+ */
+export function reportedDatabase(
+  stack: Pick<SchemaStack, 'dbLabel' | 'dbSource' | 'declaredDefault' | 'drivers'>,
+): { database: string; source: DatabaseSource; driver: SqlDriverLike | undefined; localDatabaseNote: string | null } {
+  const declared = stack.declaredDefault;
+  if (!declared) return { database: stack.dbLabel, source: stack.dbSource, driver: stack.drivers?.[0], localDatabaseNote: null };
+  return {
+    database: declared.database,
+    source: { kind: 'config-datasource', datasource: declared.datasource },
+    driver: declared.driver,
+    localDatabaseNote: declared.localDatabaseNote,
+  };
+}
+
+/**
+ * [#47190] The `Database:` line of a data command, from {@link reportedDatabase}.
+ * The local file has a line of its own where the run reads it as well: an object
+ * of this deployment is in it, or `localStep` says that a step of the command
+ * works on the primary.
+ */
+export function printReportedDatabase(
+  stack: Parameters<typeof reportedDatabase>[0],
+  opts: { localStep?: boolean } = {},
+): void {
+  const { database, localDatabaseNote } = reportedDatabase(stack);
+  printInfo(`Database: ${chalk.white(database)}`);
+  if (localDatabaseNote !== null && (opts.localStep === true || stack.declaredDefault?.localObjects === true)) printInfo(localDatabaseNote);
+}
+
 /** What `os dev` / `os start` print of the declared default, read off the compiled artifact. */
 export interface DeclaredDefault {
   datasource: string;
@@ -219,12 +257,13 @@ export function printDatabaseRows(opened: string, declared: DeclaredDefault | un
 /**
  * The local database `os migrate plan` / `apply` opened beside the declared
  * default, and what of this deployment is in it: `tables` is what the boot
- * found there, `sys_packages` first when it composed the package registry.
+ * found there, `sys_packages` first when it composed the package registry. A
+ * data command's boot composes none, so an empty list speaks of objects alone.
  */
 export function describeLocalDatabase(file: string, tables: readonly string[], routed: { database: string }): string {
   const shown = tables.slice(0, 5).map((table) => (table === 'sys_packages' ? 'sys_packages (the package registry)' : table));
   const more = tables.length > shown.length ? ` and ${tables.length - shown.length} more table(s)` : '';
-  if (tables.length === 0) return `Local database file: ${file}, for no table of this deployment.`;
+  if (tables.length === 0) return `Local database file: ${file}, for no object of this deployment.`;
   return `Local database file: ${file}, for ${shown.join(', ')}${more}, not kept in ${routed.database}.`;
 }
 

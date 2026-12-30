@@ -141,7 +141,7 @@ export const MongoConfigSchema = lazySchema(() => strictObject(
     placeholderFreeDeep(z.record(z.string(), z.unknown()), 'options'),
     'options',
   ).optional()
-    .describe('Extra MongoClient options (replicaSet, tls, timeouts, …). Credential-spelled keys (`password`, `authToken`, and their former aliases) are refused inline at any depth — bind the secret via the connection form / external.credentialsRef. `proxyPassword`, `tlsCertificateKeyFilePassword`, `key`, and `passphrase` are accepted and stored at rest in cleartext; they\'re redacted only when the datasource is read back, not refused at write.'),
+    .describe('Extra MongoClient options (replicaSet, tls, timeouts, …). Credential-spelled keys (`password`, `authToken`, and their former aliases) are refused inline at any depth — bind the secret via the connection form / external.credentialsRef. `proxyPassword`, `tlsCertificateKeyFilePassword`, `key`, `passphrase`, `pfx`, and the secrets inside `autoEncryption` (`kmsProviders`, `proxyOptions`, `tlsOptions`) are accepted and stored at rest in cleartext; they\'re redacted only when the datasource is read back, not refused at write.'),
 })
   .describe('MongoDB Connection Configuration')
   .superRefine((cfg, ctx) => {

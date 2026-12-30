@@ -140,6 +140,25 @@ written.
      The token table, the confirm page, redemption and every row of the
      TL;DR table are unchanged.
 
+Note (2026-12-30, card [#47180](https://github.com/objectstack-ai/objectstack/issues/47180)):
+the `publicBaseUrl` option the URLs bullet names is deprecated since PR
+[#47183](https://github.com/objectstack-ai/objectstack/pull/47183)
+(merge `71a388009`). No decision changes: a deployment has one public
+origin, read from the one resolver, and until the option is removed it
+registers that origin as the bullet says.
+
+- **What to set instead.** `OS_BASE_URL`, the recommended name for the
+  deployment's address. `OS_AUTH_URL` and `BETTER_AUTH_URL` are its older
+  names. They keep working and are still read first, in the order the
+  bullet gives. A host that builds several kernels in one process, each
+  on its own address, passes that address to plugin-auth's `baseUrl`.
+- **When it goes.** In the next major (20), card
+  [#47184](https://github.com/objectstack-ai/objectstack/issues/47184),
+  once `objectstack-ai/cloud` stops passing it to its tenant kernels
+  (`approvalsOptionsForKernel`). Until then a host that passes it is
+  warned at start
+  (`packages/plugins/plugin-approvals/src/public-base-url.ts#PUBLIC_BASE_URL_OPTION_DEPRECATED`).
+
 ## Non-goals (v1)
 
 - Comment capture on the confirm page (a decision comment field is a

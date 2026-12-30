@@ -149,6 +149,20 @@ describe('redactConnectionUrl — the password rule is the shared URL grammar', 
 // shared query-pair judge and its one list of names, on every path the label
 // takes — a value with no `://`, the URL parser's, and the hand fallback for a
 // value the parser rejects.
+describe('redactConnectionUrl — an address no client can read, its login holding a reserved character as it is', () => {
+  it.each([
+    ['mysql://app:pa/ss@db.example.com:3306/app', 'mysql://db.example.com:3306/app'],
+    ['libsql://app:pa/ss@app-org.turso.io', 'libsql://app-org.turso.io'],
+    ['mongodb://app:pa#ss@h1:27017,h2:27017/app', 'mongodb://h1:27017,h2:27017/app'],
+  ])('%s prints as %s', (value, printed) => {
+    expect(redactConnectionUrl(value)).toBe(printed);
+  });
+
+  it.each(['https://host/a:b@c', 'mongodb://h1:27017,h2:27017/app'])('CONTROL: %s prints as it is', (value) => {
+    expect(redactConnectionUrl(value)).toBe(value);
+  });
+});
+
 describe('redactConnectionUrl — the credential query rule is the shared query-pair judge', () => {
   const TOKEN = 'T0KEN-VALUE';
 

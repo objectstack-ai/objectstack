@@ -18,6 +18,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
@@ -365,7 +366,7 @@ export default class MigrateProtocol extends Command {
     // [#44990] The forms of an installed app that could not be read. The switch waits
     // for them: moved without the app they land, for good, where they do not belong.
     const unreadForms = await formsOfUnreadPackages(stack, before);
-    const header = { database: stack.dbLabel, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
+    const header = { database: reportedDatabase(stack).database, hostConfig: stack.composition.hostConfigPath, installedPackages: installedPackagesOf(stack.composition), to, apply };
 
     // ── Preview ────────────────────────────────────────────────────────────
     if (!apply) {
@@ -529,7 +530,7 @@ export default class MigrateProtocol extends Command {
   }
 
   private printTarget(stack: Awaited<ReturnType<typeof bootSchemaStack>>, reads: ReturnType<typeof absentTableReads>): void {
-    printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+    printReportedDatabase(stack);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
   }

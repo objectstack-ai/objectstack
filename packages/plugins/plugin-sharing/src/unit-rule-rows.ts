@@ -57,7 +57,7 @@ import {
   idOf, inTransaction, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, UnitRulePass, unitRuleDriver,
   type OwedRow, type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
 } from './unit-rule-pass.js';
-import { UnitRuleRecordWrite } from './unit-rule-record-write.js';
+import { UnitRuleRecordWrite, type RulesByKind } from './unit-rule-record-write.js';
 import { unitGrantsCount } from './unit-share-arms.js';
 
 const RULE_TABLE = 'sys_sharing_rule';
@@ -86,6 +86,9 @@ export interface UnitRuleHost {
   now(rules: readonly SharingRuleRow[]): Promise<readonly SharingRuleRow[]>;
   /** The rules on `object` that name a unit themselves, off ones included, as they are now. Rejects when they cannot be read. */
   rulesOn(object: string): Promise<readonly SharingRuleRow[]>;
+  /** {@link rulesOn}, and what the record write asks beside it (`UnitRecordWriteHost`). */
+  rulesByKindOn(object: string): Promise<RulesByKind>;
+  settleForPeople(object: string, recordId: string, rules: readonly SharingRuleRow[]): Promise<void>;
   /** The same for those that take it from the record; `all` as in `RecordUnitWriteHost`. */
   recordRulesOn(object: string, all?: boolean): Promise<readonly SharingRuleRow[]>;
   /** Run the whole pass of each of `rules` in the background. */

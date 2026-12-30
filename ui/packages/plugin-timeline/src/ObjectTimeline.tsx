@@ -683,9 +683,9 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     // `@object-ui/core#createFieldColorResolver`, LIFTED unchanged so the
     // gantt and the calendar answer `colorField` the same way this one always
     // did (objectui#7243) — the same authored option colour, on the same
-    // record, in all three lenses. Its one widening is the hex spelling (3, 6
-    // or 8 digits, where this copy took 3 or 6); the shared module carries the
-    // reasoning.
+    // record, in all three lenses. Its one widening is the hex spelling (the
+    // four CSS forms, where this copy took 3 or 6 digits); the shared module
+    // carries the reasoning.
     const resolveColor = createFieldColorResolver(fields[colorField ?? '']);
 
     // Resolve the localized label (and color, when known) for a select

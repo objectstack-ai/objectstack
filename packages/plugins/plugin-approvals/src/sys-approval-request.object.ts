@@ -1059,11 +1059,13 @@ export const SysApprovalRequest = ObjectSchema.create({
       refreshAfter: true,
       // [#32993] Exposed to AI for the request's submitter. See the note above
       // the actions array. The tool description is its own text, never the
-      // dialog question in `description`.
+      // dialog question in `description`. [#46717] What becomes of the record
+      // stands within the first 300 characters: MCP `list_actions` stops a
+      // platform text there.
       ai: {
         exposed: true,
         description:
-          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it and the record is unlocked for editing. The record may go back to the values it had before the request. A recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, an administrator who may override a stuck pending request, or, where the approval step allows it and the request is pending, a person who may edit the record, may recall it; anyone else is refused. Ask the human to confirm before calling.',
+          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it; the record is unlocked for editing and may go back to the values it had before the request. A recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, an administrator who may override a stuck pending request, or, where the approval step allows it and the request is pending, a person who may edit the record, may recall it; anyone else is refused. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },

@@ -13,6 +13,7 @@ import {
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../qa/vitest-filter-preflight/src/index.js';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // #16466 -- two vitest projects, two turbo tasks. `repo` owns the tests that read
 // outside this package (the list is vitest.repo-tests.json, which
@@ -68,7 +69,7 @@ runProjectCliOverridePreflight({
   parse: parseCLI,
 });
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // Each project re-declares the root block's test options: a ROOT-level
     // value is inert for a project run (measured on vitest 4.1.10, see
@@ -106,4 +107,4 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
   },
-});
+}));

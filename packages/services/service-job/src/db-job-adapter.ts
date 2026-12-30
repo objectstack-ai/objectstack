@@ -226,7 +226,7 @@ function replayConflict(name: string, decision: Extract<ReplayGuardDecision, { a
  * {@link DbJobAdapter.readArming}.
  */
 export interface JobArming {
-  /** Scheduled and never cancelled since. */
+  /** Scheduled, and since then neither cancelled nor left out on purpose ({@link DbJobAdapter.standDown}). */
   readonly active: boolean;
   /** The schedule the row was armed with; `null` when the row cannot be read back as one. */
   readonly schedule: JobSchedule | null;
@@ -289,7 +289,8 @@ function uid(prefix: string): string {
  * Persisted side effects:
  *   - `schedule(name, …)` upserts a `sys_job` row (active=true); scheduling
  *     again what this adapter already armed, unchanged, writes nothing
- *   - `cancel(name)` marks the row inactive
+ *   - `cancel(name)` marks the row inactive; `standDown(name)` leaves it
+ *     active for the other servers on the database
  *   - every execution writes a `sys_job_run` row per attempt, its `trigger`
  *     the call that ran it: `schedule` for a scheduled fire, `manual` for
  *     `trigger()`, `replay` for {@link DbJobAdapter.replay} — unless
@@ -452,13 +453,36 @@ export class DbJobAdapter implements IJobService {
   }
 
   async cancel(name: string): Promise<void> {
+    await this.disarmHere(name);
+    await this.setActive(name, false);
+  }
+
+  /**
+   * Leave the job out on THIS server only, because its scheduled work is
+   * switched off. {@link cancel} says that the job is off, which is not this
+   * server's to say: the row is shared, and another server on the same database
+   * may run the job. So `active` stays, and `held_off_since` records that the
+   * time from here on is no silence of a stopped kernel ({@link readArming}),
+   * until a server schedules or runs the job again.
+   *
+   * Rejects when the mark cannot be written, for the caller to say what that
+   * costs. Like {@link setReplayGuard}, NOT part of `IJobService`.
+   */
+  async standDown(name: string): Promise<void> {
+    await this.disarmHere(name);
+    const rows = await this.engine.find(JOB_TABLE, { where: { name }, limit: 1, context: SYSTEM_CTX });
+    const row = rows?.[0];
+    if (!row || !(row.active === true || row.active === 1) || row.held_off_since != null) return;
+    await this.engine.update(JOB_TABLE, { id: row.id, held_off_since: new Date().toISOString() }, { context: SYSTEM_CTX });
+  }
+
+  private async disarmHere(name: string): Promise<void> {
     this.armings.delete(name);
     this.replayGuards.delete(name);
     await this.inner.cancel(name);
     if (this.cron && typeof this.cron.cancel === 'function') {
       try { await this.cron.cancel(name); } catch { /* ignore */ }
     }
-    await this.setActive(name, false);
   }
 
   async trigger(name: string, data?: unknown): Promise<void> {
@@ -493,8 +517,9 @@ export class DbJobAdapter implements IJobService {
    * not armed". A kernel that stops ticking — evicted, crashed, restarted —
    * never cancels its jobs: {@link destroy} releases the timers and leaves
    * every row `active`. A deliberate unbind (a flow disabled, republished or
-   * withdrawn) goes through {@link cancel}, which clears `active`. So a row
-   * still `active` when the next kernel arrives was armed and then stopped
+   * withdrawn) goes through {@link cancel}, which clears `active`, and a
+   * server that runs no scheduled work goes through {@link standDown}. So a row
+   * that reads active when the next kernel arrives was armed and then stopped
    * ticking, and its last-alive instant is where the silence began.
    *
    * Like {@link setReplayGuard}, NOT part of `IJobService`: the scheduled-flow
@@ -513,7 +538,7 @@ export class DbJobAdapter implements IJobService {
     const row = rows?.[0];
     if (!row) return null;
     return {
-      active: row.active === true || row.active === 1,
+      active: (row.active === true || row.active === 1) && row.held_off_since == null,
       schedule: scheduleFromJobRow(row),
       lastAliveAt: firstInstant(row.updated_at, row.last_run_at, row.created_at),
     };
@@ -975,6 +1000,7 @@ export class DbJobAdapter implements IJobService {
         if (
           armedHere &&
           (row.active === true || row.active === 1) &&
+          row.held_off_since == null &&
           row.schedule_type === schedule.type &&
           (row.schedule_expression ?? null) === expression &&
           (row.timezone ?? null) === timezone
@@ -987,6 +1013,7 @@ export class DbJobAdapter implements IJobService {
           schedule_expression: expression,
           timezone,
           active: true,
+          ...(row.held_off_since != null ? { held_off_since: null } : {}),
           updated_at: now,
         }, { context: SYSTEM_CTX });
       } else {
@@ -1070,6 +1097,7 @@ export class DbJobAdapter implements IJobService {
         failure_count:
           (row.failure_count ?? 0) + (last_status === 'failed' || last_status === 'timeout' ? 1 : 0),
         ...(last_status === 'success' ? { failures_in_a_row: 0, failing_since: null } : {}),
+        ...(row.held_off_since != null ? { held_off_since: null } : {}),
         updated_at: now,
       }, { context: SYSTEM_CTX });
     } catch (err) {
