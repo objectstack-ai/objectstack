@@ -218,10 +218,9 @@ describe('what the lines say', () => {
       // eslint-disable-next-line no-control-regex
       return lines.map((line) => line.replace(/\u001b\[[0-9;]*m/g, '').replace(/^\W+/, ''));
     };
-    expect(printed(primary, { localStep: true })).toEqual(['Database: /p/o.db']);
+    expect(printed(primary)).toEqual(['Database: /p/o.db']);
     expect(printed(declared(false))).toEqual(['Database: db:5432/app']);
     expect(printed(declared(true))).toEqual(['Database: db:5432/app', NOTE]);
-    expect(printed(declared(false), { localStep: true })).toEqual(['Database: db:5432/app', NOTE]);
   });
 
   it('os dev and os start print the declared default first, or the one row they always did', () => {

@@ -15,13 +15,13 @@ import {
   isExitSignal,
   errorCodeFields,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { bootSchemaStack, type SqlDriverLike } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { installedPackagesOf, printInstalledPackages, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import type { ManagedDriftEntry } from '@objectstack/driver-sql';
-import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 
 /** The raw-SQL seam shape — same signature `@objectstack/metadata-protocol` resolves. */
 export type RawExec = (sql: string, params?: unknown[]) => Promise<unknown>;
@@ -332,12 +332,19 @@ async function confirm(question: string): Promise<boolean> {
  * ## The apps installed on the deployment
  *
  * They are composed as the served boot registers them (`os package install`,
- * Setup), so the drift read covers their tables in the primary database.
+ * Setup), so the drift read covers their tables.
  * While one of them could not be read, or the host config could not be
  * loaded, the run names what it could not read and never answers that no
  * column is stale (`verifiedRunIncomplete`); `--json` carries
  * `installedPackages` and `incomplete`. Nothing is refused: the remedy runs
  * only on the columns the read found.
+ *
+ * ## Every database the plan reads
+ *
+ * [#47191] The drift is read over every datasource `os migrate plan` reads, and
+ * each remedy runs on the database whose driver reported the column. The
+ * primary alone was read before, so on a default datasource declared in the
+ * config the plan named this command for a column that it did not find.
  */
 export default class MigrateMultiValueColumns extends Command {
   static override description =
@@ -471,41 +478,58 @@ export default class MigrateMultiValueColumns extends Command {
       // table when the driver is not built (#5726).
       const { manualJsonConversionSql } = await import('@objectstack/driver-sql');
 
-      const drift = await stack.driver.detectManagedDrift();
-      const plan = planStaleColumnTargets(drift, {
-        sql: manualJsonConversionSql,
-        ...(flags.table ? { tables: flags.table } : {}),
-      });
+      // One plan per database: its statements run on the driver that reported the columns.
+      const { drivers, detectManagedDrift, driverOf } = stack;
+      const readPlans = async (tables?: string[]): Promise<Array<{ driver: SqlDriverLike; plan: StaleColumnPlan }>> => {
+        const drift = await detectManagedDrift();
+        return drivers.map((driver) => ({
+          driver,
+          plan: planStaleColumnTargets(drift.filter((entry) => driverOf(entry) === driver), {
+            sql: manualJsonConversionSql,
+            ...(tables ? { tables } : {}),
+          }),
+        }));
+      };
+      const plans = await readPlans(flags.table);
 
-      let result: StaleColumnRunResult;
+      const runs: Array<{ driver: SqlDriverLike; result: StaleColumnRunResult }> = [];
       let verified: boolean | null = null;
 
       if (!apply) {
         // The dry run never resolves a seam, so there is nothing here that
         // could execute by accident: the exec it is handed throws.
-        result = await runStaleColumnMigration({
-          plan,
-          apply: false,
-          exec: async () => {
-            throw new Error('dry run must not execute SQL');
-          },
-        });
+        for (const { driver, plan } of plans) {
+          runs.push({
+            driver,
+            result: await runStaleColumnMigration({
+              plan,
+              apply: false,
+              exec: async () => {
+                throw new Error('dry run must not execute SQL');
+              },
+            }),
+          });
+        }
       } else {
         const { resolveSeedTenancyExec, normalizeRows } = await import('@objectstack/metadata-protocol');
-        const getService = (stack.kernel as { getService?: (name: string) => unknown })?.getService;
-        const ql = getService?.call(stack.kernel, 'objectql') as IObjectQLEngine | undefined;
-        const exec = resolveSeedTenancyExec(ql);
 
         // Loud absence, never a silent success. A driver can expose an
         // `execute` that accepts every statement and performs none (#10677),
         // and "migrated 3 columns" from a seam that ran nothing is the worst
-        // report this command could print. `select 1` must come back as a row.
-        const answers = exec
-          ? await exec('select 1 as os_seam_probe')
-              .then((r) => normalizeRows(r).length > 0)
-              .catch(() => false)
-          : false;
-        if (!exec || !answers) {
+        // report this command could print. `select 1` must come back as a row,
+        // from every database with a column to migrate, before the first statement.
+        const seams = new Map<SqlDriverLike, RawExec>();
+        for (const { driver, plan } of plans) {
+          if (plan.targets.length === 0) continue;
+          const exec = resolveSeedTenancyExec({ driver });
+          const answers = exec
+            ? await exec('select 1 as os_seam_probe')
+                .then((r) => normalizeRows(r).length > 0)
+                .catch(() => false)
+            : false;
+          if (exec && answers) seams.set(driver, exec);
+        }
+        if (plans.some(({ driver, plan }) => plan.targets.length > 0 && !seams.has(driver))) {
           const detail =
             'The active driver exposes no usable raw SQL seam — it is either absent, or present but ' +
             'answering nothing — so the migration cannot be executed. Run "os migrate plan" and apply ' +
@@ -516,39 +540,53 @@ export default class MigrateMultiValueColumns extends Command {
           return;
         }
 
-        result = await runStaleColumnMigration({
-          plan,
-          apply: true,
-          exec,
-          onStatement: flags.json ? undefined : (s) => printStep(chalk.dim(s)),
-        });
+        for (const { driver, plan } of plans) {
+          runs.push({
+            driver,
+            result: await runStaleColumnMigration({
+              plan,
+              apply: true,
+              // A plan with no target sends nothing, so it has no seam to look up.
+              exec: (sql, params) => seams.get(driver)!(sql, params),
+              onStatement: flags.json ? undefined : (s) => printStep(chalk.dim(s)),
+            }),
+          });
+        }
 
         // The finding must be GONE afterwards — the same check #11720's live
         // suite makes. A migration that "succeeded" while the engine still
         // reports the column has not done what it claims.
-        if (result.outcomes.some((o) => o.status === 'migrated')) {
-          const after = await stack.driver.detectManagedDrift();
-          const stillStale = planStaleColumnTargets(after, { sql: manualJsonConversionSql }).targets;
-          verified = !result.outcomes.some(
-            (o) => o.status === 'migrated' && stillStale.some((t) => t.table === o.table && t.column === o.column),
-          );
+        if (runs.some(({ result }) => result.outcomes.some((o) => o.status === 'migrated'))) {
+          const after = await readPlans();
+          verified = !runs.some(({ driver, result }) => {
+            const stillStale = after.find((p) => p.driver === driver)?.plan.targets ?? [];
+            return result.outcomes.some(
+              (o) => o.status === 'migrated' && stillStale.some((t) => t.table === o.table && t.column === o.column),
+            );
+          });
         }
       }
 
-      const failed = result.outcomes.filter((o) => o.status === 'failed');
+      // Each with the database its column is in, which is not one for all where a rule keeps objects apart.
+      const { databaseOf } = stack;
+      const outcomes = runs.flatMap(({ driver, result }) =>
+        result.outcomes.map((o) => ({ ...o, database: databaseOf(driver) })));
+      const refusals = runs.flatMap(({ result }) => result.refusals);
+      const { database } = reportedDatabase(stack);
+      const failed = outcomes.filter((o) => o.status === 'failed');
       // What the drift read could not cover: an installed app, or the host config that says which apps there are.
       const incomplete = verifiedRunIncomplete(stack.composition, 'No stale multi-value column found',
         describeUnloadableHostConfig(stack.composition));
 
       if (flags.json) {
         await emitJson({
-          database: stack.dbLabel,
+          database,
           installedPackages: installedPackagesOf(stack.composition),
           // Why the drift read does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
           apply,
-          targets: result.outcomes,
-          refusals: result.refusals,
+          targets: outcomes,
+          refusals,
           verified,
           rollback: ROLLBACK_NOTES,
           duration: timer.elapsed(),
@@ -557,26 +595,27 @@ export default class MigrateMultiValueColumns extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its columns were not checked.');
       console.log('');
 
-      if (result.outcomes.length === 0 && result.refusals.length === 0 && incomplete !== null) {
+      if (outcomes.length === 0 && refusals.length === 0 && incomplete !== null) {
         printWarning(incomplete.answer);
         console.log(chalk.dim(`  ${timer.display()}`));
         console.log('');
         return;
       }
-      if (result.outcomes.length === 0 && result.refusals.length === 0) {
+      if (outcomes.length === 0 && refusals.length === 0) {
         printSuccess('No stale multi-value columns — every field declaring "multiple: true" already has a json column.');
         console.log(chalk.dim(`  ${timer.display()}`));
         console.log('');
         return;
       }
 
-      for (const outcome of result.outcomes) {
+      for (const outcome of outcomes) {
         const mark = outcome.status === 'migrated' ? chalk.green('✓') : outcome.status === 'failed' ? chalk.red('✗') : chalk.yellow('•');
         console.log(`${mark} ${chalk.bold(`${outcome.table}.${outcome.column}`)}  ${chalk.dim(`${outcome.from} → ${outcome.to} (${outcome.dialect})`)}`);
+        if (outcome.database !== null && outcome.database !== database) console.log(chalk.dim(`    in ${outcome.database}`));
         for (const statement of outcome.statements) {
           console.log(`    ${chalk.cyan(statement)}`);
         }
@@ -584,13 +623,13 @@ export default class MigrateMultiValueColumns extends Command {
         console.log('');
       }
 
-      for (const refusal of result.refusals) {
+      for (const refusal of refusals) {
         printWarning(`${refusal.table}.${refusal.column}: ${refusal.detail}`);
       }
 
       if (!apply) {
         printInfo(
-          `Dry run — nothing was executed. ${result.outcomes.length} column(s) would be migrated by the ` +
+          `Dry run — nothing was executed. ${outcomes.length} column(s) would be migrated by the ` +
             'statements above. Take a backup, then re-run with --apply.',
         );
         console.log('');
@@ -603,8 +642,8 @@ export default class MigrateMultiValueColumns extends Command {
         for (const note of ROLLBACK_NOTES) console.log(`  ${chalk.dim('·')} ${note}`);
       } else if (verified === false) {
         printError('The statements ran, but the drift finding is still reported — the column has not reached json. Do not treat this as migrated.');
-      } else if (result.outcomes.length > 0) {
-        printSuccess(`Migrated ${result.outcomes.length} column(s) to json; the drift finding no longer reports them.`);
+      } else if (outcomes.length > 0) {
+        printSuccess(`Migrated ${outcomes.length} column(s) to json; the drift finding no longer reports them.`);
       }
 
       console.log(chalk.dim(`  ${timer.display()}`));

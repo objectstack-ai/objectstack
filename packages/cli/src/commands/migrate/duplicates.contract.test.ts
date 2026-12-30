@@ -134,14 +134,13 @@ afterAll(async () => {
 
 const collect = async (objectFilter?: string) =>
   collectDuplicateIdentifierReport({
-    exec,
+    databases: [{ exec, client: 'better-sqlite3', holds: () => true }],
     normalize: normalizeRows,
     objects: OBJECTS,
     database: 'better-sqlite3 (fixture)',
     globalTenant: GLOBAL_TENANT,
     organizationField: ORGANIZATION_FIELD,
     sequencesTable: SEQUENCES_TABLE,
-    client: 'better-sqlite3',
     now: () => new Date('2026-08-17T12:00:00.000Z'),
     // The real pre-flight against the real fixture — never a stand-in. This
     // database has none of the platform tables the probes read, so every entry is
@@ -312,14 +311,13 @@ describe('#8928 os migrate duplicates — the report document', () => {
 
   it('reports an unreadable object as skipped, never as an object with no findings', async () => {
     const report = await collectDuplicateIdentifierReport({
-      exec,
+      databases: [{ exec, client: 'better-sqlite3', holds: () => true }],
       normalize: normalizeRows,
       objects: [...OBJECTS, { name: 'crm_never_created', fields: { code: { type: 'autonumber' } } }],
       database: 'better-sqlite3 (fixture)',
       globalTenant: GLOBAL_TENANT,
       organizationField: ORGANIZATION_FIELD,
       sequencesTable: SEQUENCES_TABLE,
-      client: 'better-sqlite3',
       installedPackages: null,
       incomplete: null,
       runtimeIndexPreflight: [],

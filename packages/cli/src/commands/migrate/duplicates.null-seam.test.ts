@@ -101,8 +101,10 @@ function noAnswerEngine(): { engine: { driver: { execute: (sql: string, params?:
 }
 
 /** The stack `bootSchemaStack` hands the command — only the members `duplicates.ts` reads. */
-function stackOver(engine: unknown) {
+function stackOver(engine: { driver: unknown }) {
   return {
+    drivers: [engine.driver],
+    driverOf: () => engine.driver,
     kernel: { getService: (name: string) => (name === 'objectql' ? engine : undefined) },
     allObjects: () => OBJECTS,
     dbLabel: 'seam-double',
@@ -226,7 +228,7 @@ describe('#10677 a driver whose execute answers nothing, through the real resolv
 
     // The population is real, so "nothing was scanned" cannot explain the
     // empty result below — and the probes did reach the seam.
-    const before = await collectDuplicateIdentifierReport({ ...opts, exec });
+    const before = await collectDuplicateIdentifierReport({ ...opts, databases: [{ exec, holds: () => true }] });
     expect(before.scanned.map((t) => `${t.object}.${t.field}`)).toContain('crm_case.case_number');
     expect(statements.length).toBeGreaterThan(0);
 
@@ -237,7 +239,7 @@ describe('#10677 a driver whose execute answers nothing, through the real resolv
     expect(before.counters.status).toBe('read');
 
     // ── The same seam, held to "must answer" ────────────────────────────
-    const after = await collectDuplicateIdentifierReport({ ...opts, exec: answeringSeam(exec) });
+    const after = await collectDuplicateIdentifierReport({ ...opts, databases: [{ exec: answeringSeam(exec), holds: () => true }] });
     expect(after.scanned).toEqual(before.scanned);
     expect(after.skipped.map((s) => `${s.object}.${s.field ?? ''}`)).toContain('crm_case.case_number');
     for (const entry of after.skipped) expect(entry.reason).toMatch(/no result set/);
