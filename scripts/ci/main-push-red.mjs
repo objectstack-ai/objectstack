@@ -514,22 +514,34 @@ async function readAnswer({ github, owner, repo, run }) {
   return { ...none, says: 'red', reds: redJobs(jobs, over), overLimit: over };
 }
 
-/** What every attempt of a run says, oldest first. One older than a red that cannot be read is `unread`, and stops nothing. */
+/**
+ * What every attempt of a run says, oldest first. One that cannot be read is
+ * `unread`, and stops nothing beside a red that is certain: an attempt older than
+ * a red, or the last one when the newest answer before it is red.
+ */
 async function readAttempts({ github, owner, repo, run }) {
-  const tried = [await readAnswer({ github, owner, repo, run })];
+  const unread = (of, error) => ({ run: of, says: 'unread', reds: [], overLimit: [], unread: error.message });
+  let failed = null;
+  const last = await readAnswer({ github, owner, repo, run }).catch((error) => {
+    failed = error;
+    return unread(run, error);
+  });
+  const tried = [last];
   for (let attempt = run.run_attempt - 1; attempt >= 1; attempt -= 1) {
     try {
       const { data } = await github.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: run.id, attempt_number: attempt });
       tried.unshift(await readAnswer({ github, owner, repo, run: data }));
     } catch (error) {
       if (!tried.some((a) => a.says === 'red')) throw error;
-      tried.unshift({ run: { run_attempt: attempt }, says: 'unread', reds: [], overLimit: [], unread: error.message });
+      tried.unshift(unread({ run_attempt: attempt }, error));
     }
   }
+  if (failed && newestAnswer(tried)?.says !== 'red') throw failed;
   return tried;
 }
 
 const isRed = (answer) => answer.says === 'red';
+const newestAnswer = (tried) => tried.findLast((a) => isRed(a) || a.says === 'green');
 /** `attempt 1`, `attempts 1 and 2`, `attempts 1, 2 and 3`. */
 function attemptsOf(answers) {
   const numbers = answers.map((a) => a.run.run_attempt);
@@ -565,19 +577,22 @@ export async function judgeScheduledRun({ github, owner, repo, runId }) {
   const tried = await readAttempts({ github, owner, repo, run });
   const last = tried.at(-1);
   const reds = tried.filter(isRed);
-  const newest = tried.findLast((a) => isRed(a) || a.says === 'green');
+  const newest = newestAnswer(tried);
   if (newest?.says === 'green' && reds.length > 0) {
     return verdict('record', `red on ${attemptsOf(reds)}, green on ${attemptsOf([newest])}`, { tried });
   }
-  if (!newest || newest.says === 'green') {
-    if (last.unexplained) throw unexplainedCancel(run, last.unexplained);
-    if (newest) return verdict('none', `green on ${attemptsOf([newest])}`);
-    if (run.conclusion === 'cancelled') return verdict('none', `attempt ${attempt} was stopped by a person or a newer run, and no attempt was red`);
+  if (!newest && run.conclusion !== 'cancelled') {
     const why = `attempt ${attempt} ${noAnswer(run)}, so there is no failed job to run again`;
     return verdict('file', why, { tried, red: last, notRerun: why });
   }
+  if (!newest || newest.says === 'green') {
+    // With no answer at all, any attempt that nobody explains may have been a red.
+    const riddle = (newest ? [last] : tried).findLast((a) => a.unexplained);
+    if (riddle) throw unexplainedCancel(riddle.run, riddle.unexplained);
+    return verdict('none', newest ? `green on ${attemptsOf([newest])}` : `attempt ${attempt} was stopped by a person or a newer run, and no attempt was red`);
+  }
   if (newest !== last) {
-    const why = `attempt ${attempt} ${noAnswer(run)}`;
+    const why = `attempt ${attempt} ${last.says === 'unread' ? `ended ${code(run.conclusion)}, and why could not be read (${last.unread})` : noAnswer(run)}`;
     return verdict('file', `red on ${attemptsOf(reds)}, and ${why}`, { tried, red: newest, notRerun: why });
   }
   if (attempt > 1) return verdict('file', `red on ${attemptsOf(reds)}`, { tried, red: last });
@@ -654,7 +669,7 @@ function renderRecordBody({ rows, readAt }) {
     '',
     `_Swept ${readAt}._`,
     '',
-    'A red 4-hourly full run of `CI` or `Lint & Type Check` on `main` has its failed jobs run once more before a card is filed. Each row is a run that was red and then green, on the same commit. No p0 card was filed for it, unless the second try could not be started or was red too.',
+    'A red 4-hourly full run of `CI` or `Lint & Type Check` on `main` has its failed jobs run once more before a card is filed. Each row is a run that was red and then green, on the same commit. No p0 card was filed for it, unless the second try did not start, gave no answer, or was red too.',
     '',
     '- A record, not work: nothing here is to be claimed, graded or fixed.',
     '- `machine` and `network` are written only where a message of GitHub on the job says so, and `network` only where a step that fetches failed. Where no test file is named, the row gives the failed step.',
@@ -678,7 +693,7 @@ function renderTestFileBody({ card, name, rows, recordNumber, readAt }) {
     '',
     `_Swept ${readAt}._`,
     '',
-    `${name} was red on \`main\` and green when the same commit was tried again, in ${rows.length} runs of the 4-hourly full run. No p0 card was filed for such a run, unless the second try could not be started or was red too.`,
+    `${name} was red on \`main\` and green when the same commit was tried again, in ${rows.length} runs of the 4-hourly full run. No p0 card was filed for such a run, unless the second try did not start, gave no answer, or was red too.`,
     '',
     '- The test, or the code it tests, gives two answers for one commit. That is the defect to fix.',
     '- ⛔ Never skip or delete the test, and never add a retry, to end this.',
@@ -1115,6 +1130,11 @@ const SELF_TEST_CASES = {
     const error = await readRunEnd(b).then(() => null, (e) => e);
     expect(error?.message.includes('was cancelled and no job says why'), `the step answered: ${error?.message}`);
     expect(b.state.reruns === 0 && b.state.writes.length === 0, 'something was written');
+    // Of any attempt, when none answered: here a person stopped the second.
+    const [silent, stopped] = [21, 22].map((id) => [job(id, 'Test Core (3/14)', 'cancelled')]);
+    const later = scheduled({ attempts: [silent, stopped], attempt: 2, ended: ['cancelled', 'cancelled'], said: { 22: [BY_HAND] } });
+    const refused = await readRunEnd(later).then(() => null, (e) => e);
+    expect(refused?.message.includes('was cancelled and no job says why') && later.state.writes.length === 0, `an unexplained first attempt was passed over: ${refused?.message}`);
   },
   '4-hourly: a newer scheduled run under way is not cancelled for a second try': async () => {
     const b = scheduled({ attempts: [CORE_RED], newest: { id: RUN_ID + 1, status: 'in_progress' } });
@@ -1199,13 +1219,24 @@ const SELF_TEST_CASES = {
       expect(b.state.writes.join() === 'create', `${options.broken}: writes ${b.state.writes}`);
       says(titled(b, P0_TITLE)[0], wanted, ['the first that answered']);
     }
+    // The end of a later try cannot be read, and the attempt before it is a certain red.
+    for (const [broken, attempts, wanted] of [
+      ['jobs of attempt 2', [CORE_RED, CUT_OFF], ['Red once, with no second answer, so this may be a flake: attempt 2 ended `cancelled`, and why could not be read (HTTP 500 on jobs of attempt 2).']],
+      ['annotations', [CORE_RED, CUT_OFF], ['attempt 2 ended `cancelled`, and why could not be read (HTTP 500 on annotations).', '- Attempt 2 could not be read (HTTP 500 on annotations)']],
+      ['jobs of attempt 3', [CORE_RED, CORE_RED, CUT_OFF], ['Red twice, on attempts 1 and 2.', '- Attempt 3 could not be read (HTTP 500 on jobs of attempt 3)']],
+    ]) {
+      const b = scheduled({ attempts, attempt: attempts.length, ended: attempts.map((jobs) => (jobs === CUT_OFF ? 'cancelled' : null)), broken: [broken] });
+      await readRunEnd(b);
+      expect(b.state.writes.join() === 'create', `${broken}: writes ${b.state.writes}`);
+      says(titled(b, P0_TITLE)[0], [...wanted, '- Attempt 1 ended `failure`: [Test Core (3/14)]', 'conclusion `failure`'], ['before it answered']);
+    }
     // On attempt 1 the same reds are tried again, and a pass then leaves its row.
     for (const broken of ['annotations', 'jobs of attempt 1']) {
       const b = await passOnSecondTry({ attempts: [CUT_BESIDE_RED, ALL_GREEN], broken: [broken] });
       says(titled(b, RECORD_CARD.title)[0], ['red on attempt 1, green on attempt 2', broken === 'annotations' ? '`scripts/pure.test.ts`' : 'the jobs of attempt 1 could not be read: HTTP 500 on jobs of attempt 1']);
     }
     // A read that decides whether there is a red at all still stops the step.
-    for (const options of [{ attempts: [CUT_OFF], ended: ['cancelled'], broken: ['annotations'] }, { attempts: [CORE_RED, ALL_GREEN], attempt: 2, broken: ['attempt 1'] }]) {
+    for (const options of [{ attempts: [CUT_OFF], ended: ['cancelled'], broken: ['annotations'] }, { attempts: [CORE_RED, ALL_GREEN], attempt: 2, broken: ['attempt 1'] }, { attempts: [ALL_GREEN, CUT_OFF], attempt: 2, ended: [null, 'cancelled'], broken: ['jobs of attempt 2'] }]) {
       const b = scheduled(options);
       const error = await readRunEnd(b).then(() => null, (e) => e);
       expect(error?.message.startsWith('HTTP 500') && b.state.writes.length === 0, `${options.broken}: the step answered ${error?.message}`);

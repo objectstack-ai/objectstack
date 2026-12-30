@@ -1113,8 +1113,9 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 //      (#47244), so it is never passed over in favour of an older one. When rules
 //      1 to 3 choose one that is
 //        - under way: the gate refuses and says which run it waits for;
-//        - `cancelled`: its newest earlier attempt that was not cancelled decides,
-//          red or green, and with none the gate refuses, for want of an answer.
+//        - `cancelled`: its newest earlier attempt that was not cancelled stands in
+//          its place, red or green, at the time THAT attempt started, and rule 3 is
+//          asked again; with none the gate refuses, for want of an answer.
 //      `main-push-red.mjs` has the failed jobs of a red run run once more, and
 //      neither the time that takes nor a cancel of it is a green. A FIRST try
 //      under way or cancelled is passed over (rules 1 and 2).
@@ -1156,7 +1157,7 @@ export const RELEASE_GATE_JOB = 'full-battery';
 export const RELEASE_PUBLISH_JOB = 'publish';
 
 // How many first-parent commits the window spans, and how many pages of 100
-// completed runs per event per workflow are read. Generous against the 4-hourly
+// runs, in every state, per event per workflow are read. Generous against the 4-hourly
 // schedule (#25771): every merge's own push run carries a verdict since #25373,
 // so the nearest verdict is normally a handful of commits back, and 300
 // schedule runs are 50 days of them. Neither number is a clock: the gate never
@@ -1196,8 +1197,8 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
 // The key of a run's `earlier` record in the map that also holds its borrowed one.
 const earlierKey = (id) => `${id}/earlier`;
 
-// Rule 5's words. `earlier` is `{ attempt, conclusion }`, the newest attempt
-// before this one that was not cancelled; `{ attempt: null }` when all were; or
+// Rule 5's words. `earlier` is `{ attempt, conclusion, startedAt }`, the newest
+// attempt before this one that was not cancelled; `{ attempt: null }` when all were; or
 // `{ error }`. It is asked only where `run` has no verdict of its own.
 function withoutVerdict(run, where, earlier) {
   const tried = earlier.error !== undefined
@@ -1205,8 +1206,11 @@ function withoutVerdict(run, where, earlier) {
     : earlier.attempt === null
       ? 'Every attempt before it was cancelled, which is no answer'
       : `Attempt ${earlier.attempt} was ${earlier.conclusion === 'success' ? 'green' : `red (\`${earlier.conclusion}\`)`}`;
+  const next = earlier.error === undefined
+    ? 'Start that run again, and release again when it has ended'
+    : 'Release again, and start that run again if the read fails a second time';
   return run.status === 'completed'
-    ? `the deciding run was cancelled on its newest try -- ${where}. ${tried}`
+    ? `the deciding run was cancelled on its newest try -- ${where}. ${tried}. ${next}`
     : `the gate waits for ${where}. ${tried}, and its jobs are running again. Release again when it has ended`;
 }
 
@@ -1265,7 +1269,16 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
   const chosenRows = [];
   const pending = [];
   for (const { file, name, borrows } of workflows) {
-    const chosen = selectFullBatteryRun({ history, runs: runsByWorkflow?.[file], workflowFile: file });
+    // Rule 5: a run whose later try was cancelled stands as the attempt that
+    // answered, placed by that attempt's own start, so a newer answer on the
+    // same commit still decides.
+    const runs = (runsByWorkflow?.[file] ?? []).map((run) => {
+      const earlier = recordOf(earlierKey(run?.id));
+      return laterTry(run) && run.status === 'completed' && !hasVerdict(run) && earlier?.attempt
+        ? { ...run, run_attempt: earlier.attempt, conclusion: earlier.conclusion, run_started_at: earlier.startedAt, stoppedTry: run.run_attempt }
+        : run;
+    });
+    const chosen = selectFullBatteryRun({ history, runs, workflowFile: file });
     if (!chosen) {
       refusals.push(
         `${name}: no completed ${FULL_BATTERY_EVENTS.join(' or ')} run on main at or before ${releaseCommit.slice(0, 10)} ` +
@@ -1273,26 +1286,20 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
       );
       continue;
     }
-    const { distance } = chosen;
-    let { run } = chosen;
+    const { run, distance } = chosen;
     const place = (r) => `run ${r.id} (${r.event}, attempt ${r.run_attempt ?? 1}) on ${String(r.head_sha).slice(0, 10)}, ${distance} first-parent commit(s) before the release commit`;
-    let where = place(run);
+    const where = `${place(run)}${run.stoppedTry ? `; its attempt ${run.stoppedTry} was cancelled` : ''}`;
     if (!hasVerdict(run)) {
       const earlier = recordOf(earlierKey(run.id));
       if (earlier === undefined) pending.push({ key: earlierKey(run.id), file, runId: run.id, before: run.run_attempt });
-      if (run.status !== 'completed' || !earlier?.attempt) {
-        refusals.push(`${name}: ${withoutVerdict(run, where, earlier ?? { error: 'not read yet' })}`);
-        continue;
-      }
-      const cancelled = run.run_attempt;
-      run = { ...run, run_attempt: earlier.attempt, conclusion: earlier.conclusion };
-      where = `${place(run)}; its attempt ${cancelled} was cancelled`;
+      refusals.push(`${name}: ${withoutVerdict(run, where, earlier ?? { error: 'not read yet' })}`);
+      continue;
     }
     let borrowedFrom = null;
     if (borrows === true && run.event === 'push') {
       const record = recordOf(run.id);
       if (record === undefined) {
-        pending.push({ file, runId: run.id, headSha: String(run.head_sha), attempt: run === chosen.run ? null : run.run_attempt });
+        pending.push({ file, runId: run.id, headSha: String(run.head_sha), attempt: run.stoppedTry ? run.run_attempt : null });
         refusals.push(`${name}: push run ${run.id}'s borrowed-verdict record was not read -- ${where}`);
       } else if (record?.error !== undefined || !['full', 'borrowed'].includes(record?.record)) {
         refusals.push(`${name}: push run ${run.id}'s borrowed-verdict record could not be read (${record?.error ?? 'no record'}) -- ${where}`);
@@ -1888,7 +1895,10 @@ export async function readEarlierAnswer({ repo, token, runId, before, fetchImpl 
       if (!read.ok) throw readFailure(`GET ${url}`, read, budget.policy);
       const conclusion = read.body?.conclusion;
       if (!conclusion) throw new Error(`GET ${url} answered no conclusion`);
-      if (!NO_VERDICT_CONCLUSIONS.includes(conclusion)) return { attempt, conclusion };
+      if (NO_VERDICT_CONCLUSIONS.includes(conclusion)) continue;
+      const startedAt = read.body.run_started_at;
+      if (!startedAt) throw new Error(`GET ${url} answered no start time`);
+      return { attempt, conclusion, startedAt };
     }
     return { attempt: null };
   } catch (error) {
@@ -2233,10 +2243,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'scheduled-full-run card identity and de-dup': 46,
   'card refresh: a stale pm:blocked (the measured #23885 sequence)': 22,
   'release gate: the selection rule on the recorded 2026-10-12 listing': 8,
-  'release gate: the selection rule on synthetic runs': 27,
+  'release gate: the selection rule on synthetic runs': 28,
   'release gate: the read path retries a transient answer, inside one budget per run': 17,
   'release gate: release.yml wiring': 6,
-  'release gate: distance zero and the snapshot commit, machine-readable': 12,
+  'release gate: distance zero and the snapshot commit, machine-readable': 13,
   'the next snapshot card: identity, case and body': 14,
   'release gate: a borrowed push verdict': 16,
   'queue verdict: the push probe': 19,
@@ -3510,7 +3520,8 @@ async function selfTest() {
   // way it refuses over an older green, whatever conclusion the record still
   // carries; cancelled, the newest attempt that answered decides.
   const again = (conclusion, extra = {}) => run(1, 1, conclusion, { status: 'in_progress', run_attempt: 2, ...extra });
-  const RED_BEFORE = { attempt: 1, conclusion: 'failure' };
+  const RED_BEFORE = { attempt: 1, conclusion: 'failure', startedAt: '2026-10-12T01:00:00Z' };
+  const GREEN_BEFORE = { ...RED_BEFORE, conclusion: 'success' };
   const withEarlier = (ciRuns, earlier, extra = {}) =>
     releaseGateVerdict({
       history: H,
@@ -3533,7 +3544,7 @@ async function selfTest() {
     // What the refusal says of the earlier tries is what was read, and no more.
     for (const [earlier, want] of [
       [{ attempt: null }, 'Every attempt before it was cancelled, which is no answer, and'],
-      [{ attempt: 1, conclusion: 'success' }, 'Attempt 1 was green, and'],
+      [GREEN_BEFORE, 'Attempt 1 was green, and'],
       [{ error: 'HTTP 404' }, 'could not be read (HTTP 404), and'],
     ]) {
       const v = withEarlier([again(null), OLDER_GREEN], earlier);
@@ -3548,15 +3559,32 @@ async function selfTest() {
       if (red.ok || !red.refusals[0].includes('concluded failure') || !red.refusals[0].endsWith(`; its attempt ${n} was cancelled`) || red.chosen[0].attempt !== 1) {
         throw new Error(`second try: the red before a cancelled ${event} attempt ${n} was lost (${red.refusals.join(' | ')})`);
       }
-      const green = withEarlier([stopped, run(2, 2, 'failure')], { attempt: n - 1, conclusion: 'success' });
+      const green = withEarlier([stopped, run(2, 2, 'failure')], { ...GREEN_BEFORE, attempt: n - 1 });
       if (!green.ok || green.chosen[0].runId !== 1 || green.chosen[0].attempt !== n - 1 || green.chosen[0].conclusion !== 'success') {
         throw new Error(`second try: the green before a cancelled ${event} attempt ${n} does not stand (${green.refusals.join(' | ')})`);
       }
-      for (const [earlier, want] of [[{ attempt: null }, 'which is no answer'], [{ error: 'HTTP 404' }, 'could not be read (HTTP 404)']]) {
+      for (const [earlier, want] of [
+        [{ attempt: null }, 'which is no answer. Start that run again, and release again when it has ended'],
+        [{ error: 'HTTP 404' }, 'could not be read (HTTP 404). Release again, and start that run again if the read fails a second time'],
+      ]) {
         const none = withEarlier([stopped, OLDER_GREEN], earlier);
         if (none.ok || none.pending.length !== 0 || !none.refusals[0].includes(want)) throw new Error(`second try: a cancelled attempt ${n} with ${JSON.stringify(earlier)}: ${none.refusals.join(' | ')}`);
       }
     }
+  });
+  // Two runs of one commit, one of them tried again at 05:00 and cancelled: the
+  // attempt that answered is placed by its own start, so the newer answer decides.
+  const triedAgainAtFive = (event, headIndex) => run(1, headIndex, 'cancelled', { event, run_attempt: 2, run_started_at: '2026-10-12T05:00:00Z' });
+  await check(() => {
+    const redAfterGreen = withEarlier([triedAgainAtFive('push', 1), run(4, 1, 'failure'), OLDER_GREEN], GREEN_BEFORE);
+    if (redAfterGreen.ok || redAfterGreen.chosen[0].runId !== 4 || !redAfterGreen.refusals[0].includes('concluded failure')) {
+      throw new Error(`second try: a cancelled later try of an older green outvoted a newer red (${JSON.stringify(redAfterGreen.chosen[0])})`);
+    }
+    const greenAfterRed = withEarlier([triedAgainAtFive('schedule', 1), run(4, 1, 'success')], RED_BEFORE);
+    if (!greenAfterRed.ok || greenAfterRed.chosen[0].runId !== 4) throw new Error(`second try: a cancelled later try of an older red outvoted a newer green (${greenAfterRed.refusals.join(' | ')})`);
+    // The other way round in time, the attempt that answered is the newer one.
+    const newest = withEarlier([triedAgainAtFive('schedule', 1), run(4, 1, 'success')], { ...RED_BEFORE, startedAt: '2026-10-12T04:30:00Z' });
+    if (newest.ok || newest.chosen[0].runId !== 1) throw new Error('second try: the newer red before a cancelled later try was lost');
   });
   await check(() => {
     // Nothing defaults an unread attempt: it is asked for, by run and by attempt, and refused.
@@ -3836,7 +3864,7 @@ async function selfTest() {
       if (at.event === 'attempt') return at.file === `run ${latest.id}` && attempts[at.page - 1] ? attempts[at.page - 1] : { status: 500 };
       return at.file === 'ci.yml' && at.event === 'schedule' ? { body: { workflow_runs: [latest, older] } } : null;
     });
-    const ended = (conclusion) => ({ body: { conclusion } });
+    const ended = (conclusion, startedAt = '2026-10-19T07:00:00Z') => ({ body: { conclusion, run_started_at: startedAt } });
     for (const [label, latest, attempts, exit, requests, want] of [
       ['under way after a red', newest('in_progress', null), [ended('failure')], EXIT_FINDINGS, 5, 'release refused -- CI: the gate waits for run 4100'],
       ['under way, first try unread', newest('in_progress', null), [{ status: 404 }], EXIT_FINDINGS, 5, 'could not be read'],
@@ -3846,6 +3874,7 @@ async function selfTest() {
       ['cancelled every time', newest('completed', 'cancelled'), [ended('cancelled')], EXIT_FINDINGS, 5, 'which is no answer'],
       ['cancelled, first try unread', newest('completed', 'cancelled'), [{ status: 404 }], EXIT_FINDINGS, 5, 'could not be read'],
       ['cancelled, first try with no conclusion', newest('completed', 'cancelled'), [ended(null)], EXIT_FINDINGS, 5, 'answered no conclusion'],
+      ['cancelled, first try with no start time', newest('completed', 'cancelled'), [ended('success', null)], EXIT_FINDINGS, 5, 'answered no start time'],
     ]) {
       const g = await gate(latest, attempts);
       if (g.exit !== exit || g.calls.length !== requests || !g.said.includes(want)) throw new Error(`read path: ${label}: exit ${g.exit} after ${g.calls.length} requests: ${g.said}`);
@@ -4004,7 +4033,20 @@ async function selfTest() {
     }
     if (on('completed', 'success') !== H[0]) throw new Error('snapshot: a pass on the second try was not read');
     if (on('completed', 'cancelled') !== H[1]) throw new Error('snapshot: the red before a cancelled second try was lost');
-    if (on('completed', 'cancelled', { attempt: 1, conclusion: 'success' }) !== H[0]) throw new Error('snapshot: the green before a cancelled second try does not stand');
+    if (on('completed', 'cancelled', GREEN_BEFORE) !== H[0]) throw new Error('snapshot: the green before a cancelled second try does not stand');
+  });
+  await check(() => {
+    // Two runs on the head, one tried again and cancelled: the newer answer names it or not.
+    const on = (event, conclusion, earlier) => selectSnapshotCommit({
+      history: H,
+      borrowRecords: new Map([['1/earlier', earlier], [1, { record: 'full' }]]),
+      runsByWorkflow: {
+        'ci.yml': [triedAgainAtFive(event, 0), run(4, 0, conclusion), run(2, 1, 'success')],
+        'lint.yml': [run(3, 0, 'success'), run(4, 1, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
+      },
+    })?.commit;
+    if (on('push', 'failure', GREEN_BEFORE) !== H[1]) throw new Error('snapshot: a cancelled later try of an older green outvoted a newer red on the head');
+    if (on('schedule', 'success', RED_BEFORE) !== H[0]) throw new Error('snapshot: a cancelled later try of an older red outvoted a newer green on the head');
   });
   await check(() => {
     // FIRING CONTROL: nothing green anywhere names no commit.
@@ -4239,7 +4281,7 @@ async function selfTest() {
     // borrowed record is read on that attempt too, not on the cancelled one.
     const stopped = { ...pushRun(11, 0), conclusion: 'cancelled', run_attempt: 2 };
     const route = liveRoute({ ciRuns: [stopped] });
-    const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success' } } : route(url)));
+    const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success', run_started_at: '2026-10-12T01:00:00Z' } } : route(url)));
     if (g.exit !== 0 || g.verdict.chosen[0].attempt !== 1 || g.verdict.chosen[0].borrowedFrom !== 21 || !g.calls.some((u) => u.includes('/actions/runs/11/attempts/1/jobs'))) throw new Error(`borrowed live: a green first try before a cancelled one: exit ${g.exit}, ${g.lines.join(' | ')}`);
   });
   await check(async () => {

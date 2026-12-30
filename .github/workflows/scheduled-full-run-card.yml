@@ -355,9 +355,10 @@ jobs:
   scheduled-red:
     name: Re-run a red scheduled run once, then file the card
     # Every end of a later attempt is read: a pass owes a row, and an end without an
-    # answer leaves the red before it open. Of a first attempt, every end but a pass:
-    # a job that reached its own time limit ends the run `cancelled`, and a run that
-    # never started ends `startup_failure`.
+    # answer leaves the red before it open. Of a first attempt, every end but
+    # `success`, `skipped` and `neutral`, none of which is a red: a job that reached
+    # its own time limit ends the run `cancelled`, and a run that never started ends
+    # `startup_failure`.
     if: >-
       (github.event.workflow_run.name == 'CI' ||
        github.event.workflow_run.name == 'Lint & Type Check') &&
