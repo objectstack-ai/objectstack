@@ -9,10 +9,12 @@
  * finding with its line. The only calls it knows are the three D2 allows:
  * `ObjectSchema.create({ … })`, `defineTranslationBundle({ … })`, and a
  * `Field.*` helper inside `fields`, whose result is built by the installed
- * `Field` from the literals it is given.
+ * `Field` from the literals it is given. The one name it knows is `handler` of
+ * a hook or an action: a function of the package's `logic/` (`logic.ts`).
  */
 
 import type TS from 'typescript';
+import { handlerValue, takesHandler } from './logic.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, rowOf, statementOf, type SyncedType } from './synced-types.js';
 
 export interface Finding {
@@ -28,6 +30,14 @@ export const PACKAGE_INDEX_FILE = 'index.ts';
 export const EXPORTS_OF_LINE = 'const exportsOf = <M extends object>(barrel: M): M[keyof M][] => Object.values(barrel);';
 
 const SPEC_MODULE = /^@objectstack\/spec(\/|$)/;
+
+/**
+ * A file of the package's `logic/`, as a definition file imports it, and the
+ * name of a function in it. Both go into the first line of the script and into
+ * `FILE#NAME`, so they hold letters, digits, `_`, `-`, `.` and `$` only.
+ */
+const LOGIC_MODULE = /^\.\.\/(logic\/(?:[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_.-]*)\.js$/u;
+const FUNCTION_NAME = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 /** What the reader needs of the installed spec and compiler. */
 export interface SourceReader {
@@ -46,6 +56,14 @@ export interface ReadValue {
   value: Record<string, unknown>;
   /** The line of the part at a path, or of the closest part above it. */
   lineOf(path: ReadonlyArray<string | number>): number;
+}
+
+/** What a file may hold beside data. */
+interface Allowed {
+  fields?: boolean;
+  Field?: boolean;
+  /** The names `handler` may have, each with its value. */
+  handlers?: ReadonlyMap<string, string>;
 }
 
 class NotData extends Error {
@@ -88,29 +106,46 @@ export class SourceFileReader {
     this.findings.push({ file: this.file, line: this.lineOf(node), message });
   }
 
-  /** The names this file imports from `@objectstack/spec`; every other import of a definition file is a finding. */
-  private specImports(): Map<string, string> {
+  /**
+   * The names this file imports from `@objectstack/spec`, and what a `handler`
+   * may name: the functions it imports from the package's `logic/`. Every other
+   * import of a definition file is a finding.
+   */
+  private imports(type: SyncedType): { spec: Map<string, string>; handlers: Map<string, string> } {
     const ts = this.ts;
     const names = new Map<string, string>();
+    const handlers = new Map<string, string>();
     for (const s of this.sf.statements) {
       if (!ts.isImportDeclaration(s)) continue;
-      if (!ts.isStringLiteral(s.moduleSpecifier) || !SPEC_MODULE.test(s.moduleSpecifier.text)) {
-        this.refuse(s, 'A definition file imports from `@objectstack/spec` only.');
+      const from = ts.isStringLiteral(s.moduleSpecifier) ? s.moduleSpecifier.text : '';
+      const bindings = s.importClause?.namedBindings;
+      const logic = takesHandler(type) ? LOGIC_MODULE.exec(from)?.[1] : undefined;
+      if (logic && bindings && ts.isNamedImports(bindings) && !s.importClause!.name) {
+        for (const el of bindings.elements) {
+          const name = (el.propertyName ?? el.name).text;
+          if (FUNCTION_NAME.test(name)) handlers.set(el.name.text, handlerValue({ file: `${logic}.ts`, name }));
+          else this.refuse(el, 'Export the function under a plain name: letters, digits, `_` and `$`.');
+        }
         continue;
       }
-      const bindings = s.importClause?.namedBindings;
+      if (!SPEC_MODULE.test(from)) {
+        this.refuse(s, takesHandler(type)
+          ? "A definition file imports from `@objectstack/spec`, and the function of its `handler` from `logic/`: `import { NAME } from '../logic/FILE.js';`."
+          : 'A definition file imports from `@objectstack/spec` only.');
+        continue;
+      }
       if (bindings && ts.isNamedImports(bindings)) {
         for (const el of bindings.elements) names.set(el.name.text, (el.propertyName ?? el.name).text);
       } else if (bindings) names.set(bindings.name.text, '*');
     }
-    return names;
+    return { spec: names, handlers };
   }
 
   /** The one definition of a file under a synced folder, or undefined with its findings. */
   definition(type: SyncedType): ({ exportName: string } & ReadValue) | undefined {
     if (this.findings.length > 0) return undefined;
     const ts = this.ts;
-    const imports = this.specImports();
+    const { spec: imports, handlers } = this.imports(type);
     const rest = this.sf.statements.filter((s) => !ts.isImportDeclaration(s));
     const [statement, second] = rest;
     if (second) this.refuse(second, 'A file holds one definition: move this statement out.');
@@ -140,12 +175,12 @@ export class SourceFileReader {
       this.refuse(literal, `Write the definition as ${howToWrite(type)}.`);
       return undefined;
     }
-    const read = this.read(literal, { fields: type === 'object', Field: imports.get('Field') === 'Field' });
+    const read = this.read(literal, { fields: type === 'object', Field: imports.get('Field') === 'Field', ...(takesHandler(type) ? { handlers } : {}) });
     return read && { exportName: declaration.name.text, ...read };
   }
 
   /** The value of an object literal of data, or undefined with the finding that says what is not data. */
-  read(literal: TS.ObjectLiteralExpression, allow: { fields?: boolean; Field?: boolean } = {}): ReadValue | undefined {
+  read(literal: TS.ObjectLiteralExpression, allow: Allowed = {}): ReadValue | undefined {
     const lines = new Map<string, number>();
     try {
       const value = this.value(literal, [], lines, allow) as Record<string, unknown>;
@@ -166,9 +201,15 @@ export class SourceFileReader {
     }
   }
 
-  private value(node: TS.Expression, path: Array<string | number>, lines: Map<string, number>, allow: { fields?: boolean; Field?: boolean }): unknown {
+  private value(node: TS.Expression, path: Array<string | number>, lines: Map<string, number>, allow: Allowed): unknown {
     const ts = this.ts;
     lines.set(pathKey(path), this.lineOf(node));
+    if (allow.handlers && path.length === 1 && path[0] === 'handler') {
+      const named = ts.isIdentifier(node) ? allow.handlers.get(node.text) : undefined;
+      if (named === undefined) throw new NotData(node, NO_HANDLER);
+      return named;
+    }
+    if (allow.fields && path.length === 3 && path[0] === 'actions' && path[2] === 'handler') throw new NotData(node, OWN_FILE);
     if (ts.isParenthesizedExpression(node)) return this.value(node.expression, path, lines, allow);
     if (ts.isStringLiteralLike(node)) return node.text;
     if (ts.isNumericLiteral(node)) return Number(node.text);
@@ -289,3 +330,6 @@ export class SourceFileReader {
 }
 
 const NOT_DATA = 'Only data can be synced: write the value itself here (text, a number, `true`, `false`, `null`, a list or an object), not a call, a name or a computed value.';
+const OWN_FILE = 'An action that names a function has a file of its own, `actions/NAME.action.ts`, with `objectName` for the object it belongs to.';
+
+const NO_HANDLER = "`handler` names a function that a file in the package's `logic/` exports: `handler: NAME`, with `import { NAME } from '../logic/FILE.js';` above.";

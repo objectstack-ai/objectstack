@@ -27,18 +27,22 @@
  * handle was passed on from another async context. Neither gives a commit to
  * wait for here: either nothing is repeated, or the repeat runs where it is,
  * before that commit.
+ * An update with a savepoint of its own in such a transaction repeats when the
+ * savepoint ends, and is not kept waiting for it: the transaction around it is
+ * still open, and on SQLite it holds the only connection.
  *
  * The repeat is awaited by whoever opened the transaction, and dropped when it
  * rolls back. It cannot fail the write any more, so what it cannot do it
  * reports itself, at `error` ({@link reportError}).
  */
 
-import { openTransactionKind } from '@objectstack/objectql';
+import { inSeparateTransaction, openTransactionKind } from '@objectstack/objectql';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 /** The engine face that runs work after the open unit of work commits (`ObjectQL.runAwaitedAfterOpenUnitsCommit`). */
-interface AfterCommitEngine {
+export interface AfterCommitEngine {
   runAwaitedAfterOpenUnitsCommit(body: () => Promise<void>): Promise<void>;
+  runOutsideOpenUnits?<T>(body: () => T): T;
 }
 
 /** The hook context fields read here: the engine's scratch object of one caller write. */
@@ -63,6 +67,20 @@ export function reportError(logger: OptionalSharingLogger | undefined, message: 
 export function awaitsCommit(engine: unknown): boolean {
   return typeof (engine as Partial<AfterCommitEngine> | undefined)?.runAwaitedAfterOpenUnitsCommit === 'function'
     && openTransactionKind(engine) !== 'none';
+}
+
+/**
+ * `runAwaitedAfterOpenUnitsCommit`, except in the savepoint of an update in a transaction
+ * the engine did not open: there `body` starts when the savepoint ends, and ⛔ nobody waits
+ * for it. What `body` cannot do it reports itself.
+ */
+export async function runAfterCommit(engine: AfterCommitEngine, body: () => Promise<void>): Promise<void> {
+  if (!inSeparateTransaction(engine)) { await engine.runAwaitedAfterOpenUnitsCommit(body); return; }
+  // It has reported what failed, and nobody is left to hear of it here.
+  const beside = (): Promise<void> => body().catch(() => undefined);
+  await engine.runAwaitedAfterOpenUnitsCommit(async () => {
+    void (typeof engine.runOutsideOpenUnits === 'function' ? engine.runOutsideOpenUnits(beside) : beside());
+  });
 }
 
 /** The repeats one caller write has waiting, by key, on the engine's scratch object of that write. */
@@ -97,7 +115,7 @@ export async function repeatAfterCommit(
   }
   const gathered = new Set(subjects);
   waiting?.set(key, gathered);
-  await (engine as AfterCommitEngine).runAwaitedAfterOpenUnitsCommit(async () => {
+  await runAfterCommit(engine as AfterCommitEngine, async () => {
     // Off the list before it runs: a row dispatched from here on asks for its own.
     if (waiting?.get(key) === gathered) waiting.delete(key);
     await repeat(gathered);

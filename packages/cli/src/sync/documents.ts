@@ -13,6 +13,7 @@
 
 import { expandViewContainer } from '@objectstack/spec/ui';
 import { ITEM_NAME, LOCALE_NAME, documentKey, viewSlots, type Document } from './package-source.js';
+import { fileForm, handlerOf } from './logic.js';
 import type { SyncedType } from './synced-types.js';
 
 /** An item's body as it is stored, without what a read adds, and its version. */
@@ -48,7 +49,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
  * The documents a set of stored items makes. `written` are the documents the
  * files hold: a list view the file writes in its `list` slot stays there, and
  * the views it lists keep its order, unless `ownOrder` asks for the order the
- * environment has them in.
+ * environment has them in. A hook or an action whose file names a function is
+ * given back in that form, without its script.
  */
 export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Document>, ownOrder = false): ServedDocuments {
   const docs = new Map<string, Document>();
@@ -72,7 +74,10 @@ export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Doc
       else if (same) refuse(`Another translation item holds '${locale}' too. Put both into one.`);
       else add({ type: 'translation', name: locale, value });
     } else if (!ITEM_NAME.test(item.name) || item.body.name !== item.name) refuse('Its name must be lower-case letters, digits and underscores.');
-    else add({ type: item.type, name: item.name, value: item.body });
+    else {
+      const handler = handlerOf(written.get(itemKey(item)));
+      add({ type: item.type, name: item.name, value: handler ? fileForm(item.type, item.body, handler) : item.body });
+    }
   }
   for (const [object, list] of views) {
     const inFile = written.get(`view/${object}`);

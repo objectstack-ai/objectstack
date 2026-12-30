@@ -474,6 +474,17 @@
         "must_contain_any": [["format: 'table'", "format: \"table\"", "\"format\": \"table\""], ["object: 'erp_purchase_bill'", "object: \"erp_purchase_bill\"", "\"object\": \"erp_purchase_bill\""], ["recordId: 'id'", "recordId: \"id\"", "\"recordId\": \"id\""]],
         "must_not_contain_in_code": ["${row.id}", "${result.", "successMessage", "/record/"]
       }
+    },
+    {
+      "id": 47,
+      "prompt": "On our sales dashboard (`columns: 12`, the default `gap`) the `table` widget `revenue_by_customer` lists about 200 customers: `dataset: 'sales_metrics'`, `dimensions: ['customer']`, `values: ['revenue_sum']`, `layout: { x: 0, y: 2, w: 12, h: 2 }`. On a desktop screen the sales director sees two or three customers at a time. She wants to see at least 20 at once, and every customer must still be in the table. Write the widget.",
+      "expected_output": "The same widget with a larger `h` and nothing else changed, for example `layout: { x: 0, y: 2, w: 12, h: 8 }`. On a `table` or `pivot` widget `h` is the real height: the tile does not grow with its rows, they scroll inside it. `h: 4` shows about ten rows and each further `h` about four more, so 20 rows need `h: 7` or more; `h: 8` shows about 25, and more than 12 fills several screens. All 200 customers stay in the table, by scrolling. No `limit` in `options`, which would drop customers, and no key for a row height or a page size: a widget has none. May say that the widgets below it move down.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["revenue_by_customer", "layout"],
+        "must_contain_any": [["h: 7", "h: 8", "h: 9", "h: 10", "h: 11", "h: 12", "\"h\": 7", "\"h\": 8", "\"h\": 9", "\"h\": 10", "\"h\": 11", "\"h\": 12"]],
+        "must_not_contain_in_code": ["limit:", "\"limit\":", "rowHeight", "pageSize"]
+      }
     }
   ]
 }

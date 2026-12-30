@@ -71,6 +71,7 @@ import { servedFormRows } from './servedFormRows.js';
 import { useIssuePrefixRegister } from '../issuePath.js';
 import type { FormViewSpec } from '../form-spec.js';
 import { t, tFormat, type SupportedLocale } from '../i18n.js';
+import { useBundledScript } from '../BundledScriptNote.js';
 import {
   InspectorShell,
   InspectorTextField,
@@ -754,6 +755,7 @@ export function ActionDefaultInspector({
     storedType === '' ? { type: 'script', ...change } : change;
   const objectName = str('objectName');
   const body = (draft.body && typeof draft.body === 'object' ? draft.body : {}) as Record<string, unknown>;
+  const bundled = useBundledScript(body.source, { readOnly, locale });
   const params: ActionParam[] = Array.isArray(draft.params) ? (draft.params as ActionParam[]) : [];
   const locations: string[] = Array.isArray(draft.locations) ? (draft.locations as string[]) : [];
 
@@ -1108,11 +1110,13 @@ export function ActionDefaultInspector({
                 value={typeof body.source === 'string' ? (body.source as string) : ''}
                 onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => patchBody({ source: e.target.value })}
                 disabled={readOnly}
+                readOnly={bundled.locked}
                 spellCheck={false}
                 rows={5}
                 placeholder={'// (input, ctx) => result\nreturn { ok: true }'}
                 className="text-xs font-mono"
               />
+              {bundled.note}
               <div className="text-[11px] text-muted-foreground/70">
                 {withSlots(tr('engine.inspector.action.scriptBodyHint'), { signature: <code>(input, ctx) =&gt; Promise&lt;output&gt;</code> })}
               </div>

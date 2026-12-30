@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/spec/kernel';
 import { loadHanRomanizer } from '../../metadata-admin/romanizeHan';
@@ -320,8 +320,14 @@ describe('a new public form', () => {
   it('makes an address from a title', () => {
     expect(slugFromTitle('Demo signup')).toBe('demo-signup');
     expect(slugFromTitle('  Contact Us — 2026!  ')).toBe('contact-us-2026');
-    // Before the pinyin dictionary has loaded, a Chinese title derives nothing.
-    expect(slugFromTitle('线索')).toBe('');
+  });
+
+  // Read from a fresh instance: the `unit` project runs with `isolate: false`, so an
+  // earlier file in the same worker may have loaded the dictionary into the shared one.
+  it('makes no address from a Chinese title before the pinyin dictionary has loaded', async () => {
+    vi.resetModules();
+    const fresh = await import('./publicFormDesign');
+    expect(fresh.slugFromTitle('线索')).toBe('');
   });
 });
 

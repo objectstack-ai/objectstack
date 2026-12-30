@@ -557,6 +557,41 @@ describe('[ADR-0117] the company of old records', () => {
     }
   }, 30_000);
 
+  it('[#47057] a source whose object is not registered is passed over, and the report names it', async () => {
+    define({ name: 'parcel', owningCompany: { inheritFrom: ['visit', 'order'] }, fields: { name, visit: lookup('of_a_plugin'), order: lookup('b_order') } });
+    old('b_order', 'ord', { owner_id: 'chen' });
+    old('parcel', 'by_the_order', { owner_id: 'zhang', visit: 'v1', order: 'ord' });
+    old('parcel', 'by_the_owner', { owner_id: 'zhang', visit: 'v1' });
+    old('parcel', 'by_none', { visit: 'v1' });
+    const preview = await run(false);
+    expect(d.writes).toEqual([]);
+    expect(counts(preview)).toEqual([['org_1', 'b_order', { south: 1 }, 0], ['org_1', 'parcel', { east: 1, south: 1 }, 1]]);
+    const result = await run(true);
+    expect(counts(result)).toEqual(counts(preview));
+    expect(result).toMatchObject({ written: 3, undecided: 1, failures: [] });
+    expect(marksOf('parcel')).toEqual({ by_the_order: 'south', by_the_owner: 'east', by_none: null });
+    for (const report of [preview, result]) {
+      expect(report.notes.at(-1)).toContain('parcel.visit (of_a_plugin)');
+      expect(formatOwningCompanyBackfillReport(report).join('\n').split('of_a_plugin')).toHaveLength(2);
+    }
+  });
+
+  it('[#47057] objects that name each other: the source that is not registered is passed over there too', async () => {
+    define({ name: 'x_offer', owningCompany: { inheritFrom: ['visit', 'deal'] }, fields: { name, visit: lookup('of_a_plugin'), deal: lookup('x_deal') } });
+    define({ name: 'x_deal', owningCompany: { inheritFrom: ['offer'] }, fields: { name, offer: lookup('x_offer') } });
+    old('x_offer', 'offer', { owner_id: 'zhang', visit: 'v1', deal: 'deal' });
+    old('x_deal', 'deal', { owner_id: 'chen' });
+    await run(true);
+    expect([markOf('x_offer', 'offer'), markOf('x_deal', 'deal')]).toEqual(['south', 'south']);
+  });
+
+  it('[#47057] a source that is not registered is not named where no record holds a value in it', async () => {
+    define({ name: 'parcel', owningCompany: { inheritFrom: ['visit'] }, fields: { name, visit: lookup('of_a_plugin') } });
+    old('parcel', 'p', { owner_id: 'zhang' });
+    expect((await run(true)).notes).toEqual([OWNING_COMPANY_BACKFILL_NOTE]);
+    expect(markOf('parcel', 'p')).toBe('east');
+  });
+
   describe('organizations', () => {
     it('are filled one after the other, each from its own units', async () => {
       old('account', 'ours', { owner_id: 'zhang' });

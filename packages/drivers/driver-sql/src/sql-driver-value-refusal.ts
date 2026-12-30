@@ -110,6 +110,16 @@ const DATE_REASON: Reason = {
   code: 'invalid_date',
   says: 'is not a date the database can store. Send an ISO 8601 date, or null for no value.',
 };
+/**
+ * The same of an external column whose field is not declared as a date: the text
+ * goes to the database as it is written, and Oracle reads it by the date format
+ * of its own session, which an ISO 8601 date need not match.
+ */
+const UNDECLARED_DATE_REASON: Reason = {
+  code: 'invalid_date',
+  says: 'is not a date the database can store. The field is not declared as a date, so its text is sent as it is ' +
+    'written: write the date in the form this database reads, or send null for no value.',
+};
 const TIME_REASON: Reason = {
   code: 'invalid_time',
   says: 'is not a time the database can store. Send HH:MM or HH:MM:SS, or null for no value.',
@@ -200,6 +210,8 @@ function unreadType(message: string): string | undefined {
  *    zone it does not know, a number past the column's range (which it reports
  *    as unreadable, not out of range, once JavaScript spells it `1e+40`), or a
  *    text holding U+0000. Also a text that is no uuid, against a uuid column.
+ *    And half of an emoji, in a text compared with a JSON-stored field
+ *    ({@link isHalfPairComparand}).
  *  - MySQL says `Incorrect DATE value: '…'` of a value a read compares. In an
  *    UPDATE or DELETE it names the column too, see {@link isComparedColumn}.
  */
@@ -216,6 +228,7 @@ export function predicateValueRefusal(error: unknown): Error | undefined {
       error,
     );
   }
+  if (isHalfPairComparand(e)) return unreadableComparandError(HALF_PAIR_COMPARAND, error);
   if (e.code === '22P02' && refusedParameter(e) !== undefined && unreadType(e.message) === 'uuid') {
     return unreadableComparandError(NOT_A_UUID, error);
   }
@@ -232,6 +245,45 @@ const UNREADABLE_COMPARAND =
   'A value this query compares against is not one the database can read for its field: an empty ' +
   'string or a boolean on a date or a time, or a number past the range of the column. The query ' +
   'was not run. Correct the value, or compare with null to match records that have none.';
+
+const HALF_PAIR_COMPARAND =
+  'A text value this query looks for in a list or a JSON field holds half of a surrogate pair, which is ' +
+  'what is left when a text is cut inside an emoji. The database cannot read that half, so the query was ' +
+  'not run. Send the whole character, or remove the half from the value.';
+
+/** One quoted literal of the statement in knex's MySQL message, with the call it stands in when that is `JSON_CONTAINS`. */
+const MYSQL_LITERAL = /(JSON_CONTAINS\((?:`[^`]+`\.?)+, )?'((?:[^'\\]|\\[\s\S])*)'|`[^`]+`/g;
+
+/**
+ * Whether a JSON text was refused over half of a surrogate pair that a value of
+ * THIS statement holds. A stored text, or one a view casts, may hold a half too,
+ * and stays the fault it was.
+ *
+ * PostgreSQL names the bound parameter. The line is matched from its start: the
+ * line in front of it quotes the JSON text, which can spell anything.
+ *
+ * MySQL names no value, and its argument number is not to be trusted (it says
+ * `argument 1` of a bound second one). So the values are read where knex put
+ * them, in the statement at the head of the message: `jsonMembershipPredicate`
+ * sends each as the second argument of `JSON_CONTAINS`, written by
+ * `JSON.stringify`, which escapes a half and leaves a whole pair as it is.
+ */
+function isHalfPairComparand(e: DialectError): boolean {
+  if (e.code === '22P02') {
+    return typeof e.detail === 'string' && /^Unicode (?:low|high) surrogate must /.test(e.detail)
+      && typeof e.where === 'string' && /^unnamed portal parameter \$\d+/m.test(e.where);
+  }
+  if (e.code !== 'ER_INVALID_JSON_TEXT_IN_PARAM') return false;
+  const message = e.message as string;
+  const refusal = message.lastIndexOf(' - Invalid JSON text in argument ');
+  if (refusal === -1 || !/"The surrogate pair in string is invalid\."/.test(message.slice(refusal))) return false;
+  for (const [, call, literal] of message.slice(0, refusal).matchAll(MYSQL_LITERAL)) {
+    if (call === undefined) continue;
+    // Out of the SQL literal, then past the escaped backslashes of the JSON text.
+    if (/\\ud[89a-f]/.test(literal!.replace(/\\([\s\S])/g, '$1').replace(/\\\\/g, ''))) return true;
+  }
+  return false;
+}
 
 /** [#46598] MySQL, SQL Server and Oracle say the same before the statement, where the column is known. */
 const NOT_A_UUID =
@@ -364,7 +416,8 @@ export function writeValueRefusal(
       why === 'length' ? tooLong()
         : why === 'range' ? outOfRange(valuesOf(column))
         // A boolean on Oracle is a `NUMBER(1)`, so the declared type speaks first there.
-        : /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON : MISFIT_REASONS[why],
+        : /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON
+        : why === 'date' && !/^date(?:time)?$/.test(typeOf(column)) ? UNDECLARED_DATE_REASON : MISFIT_REASONS[why],
     ]));
   }
 
@@ -399,6 +452,9 @@ export function writeValueRefusal(
     const type = /Incorrect (\w+) value: '[\s\S]*' for column '[^']+' at row \d+\s*$/.exec(message)?.[1] ?? '';
     return refuse([column], /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON : unreadableReason(type));
   }
+
+  // A list or JSON field a bulk update or delete compares; MySQL refuses a stored one by another code.
+  if (code === 'ER_INVALID_JSON_TEXT_IN_PARAM') return predicateValueRefusal(error);
 
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
   if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02|22P05)$/.test(code)) return undefined;

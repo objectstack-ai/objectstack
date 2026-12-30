@@ -3241,7 +3241,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     ) : null;
     const recordRowItems = (
       <>
-        {stateGroup && drawnActions && <RecordRowBeacon onDrawn={setRecordRowDrawn} />}
+        {stateGroup && <RecordRowBeacon onDrawn={setRecordRowDrawn} />}
         {inlineActions.map(renderButton)}
         {moreInTopBar
           ? overflowMenu && phoneMoreSlot ? createPortal(overflowMenu, phoneMoreSlot) : null
@@ -3321,6 +3321,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
           role="toolbar"
           aria-label={toolbarLabel}
           data-page-header-actions-face={face}
+          // The state's own levers stand here, not the record's row: the bar
+          // gives them a line of their own before they take the name's room.
+          data-page-header-actions-levers={stateGroup && !recordRowDrawn ? '' : undefined}
         >
           {toolbarItems}
         </div>
@@ -3927,7 +3930,16 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
             // objectstack#39945 — starred in another app: the star offers
             // that app's choices instead of toggling.
             favoriteElsewhere={ctx?.favoriteElsewhere}
-            className="text-foreground [&_h1]:text-base [&_h1]:font-medium [&_h1]:sm:text-base [&>div]:flex-nowrap [&>div]:items-center"
+            // objectstack#46632 — beside a state's levers the bar lays the
+            // name, the star and the tags out as one wrapping line
+            // (`RecordTopBar`), so the chip's own boxes step out of it: the
+            // name counts as ten characters (its own width when shorter) and
+            // grows into the room.
+            className={cn(
+              'text-foreground [&_h1]:text-base [&_h1]:font-medium [&_h1]:sm:text-base [&>div]:flex-nowrap [&>div]:items-center',
+              'group-has-[[data-page-header-actions-levers]]/record-row:contents group-has-[[data-page-header-actions-levers]]/record-row:[&>div]:contents',
+              'group-has-[[data-page-header-actions-levers]]/record-row:[&_h1]:w-[10em] group-has-[[data-page-header-actions-levers]]/record-row:[&_h1]:max-w-max group-has-[[data-page-header-actions-levers]]/record-row:[&_h1]:grow',
+            )}
           />
           {companyTag}
           {stageTag}

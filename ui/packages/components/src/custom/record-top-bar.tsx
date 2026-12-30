@@ -345,13 +345,38 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
           </div>
         </div>
         <div
-          className="flex min-h-12 min-w-0 items-center justify-between gap-3 px-3 pb-1"
+          // objectstack#46632 — a state's levers (an approval's Approve and
+          // Reject) never fold, so they do not fold away for the name either:
+          // where the name's room, the star and the tags do not fit beside
+          // them, the group takes a line of its own under the name. The name
+          // counts as ten characters (its own width when shorter) and grows
+          // into what the line leaves; `page:header` marks such a group.
+          className={cn(
+            'group/record-row flex min-h-12 min-w-0 items-center justify-between gap-3 px-3 pb-1',
+            'has-[[data-page-header-actions-levers]]:flex-wrap has-[[data-page-header-actions-levers]]:gap-y-0',
+          )}
           data-record-top-bar-record=""
         >
-          <div className="flex min-w-32 flex-1 items-center gap-2 overflow-hidden" data-record-top-bar-title="">
+          <div
+            className={cn(
+              'flex min-w-32 flex-1 items-center gap-2 overflow-hidden',
+              // The slot the header portals into, and the header's own span,
+              // step out of the way: the name, the star and the tags are this
+              // line's items, and wrap rather than overlap.
+              'group-has-[[data-page-header-actions-levers]]/record-row:basis-auto group-has-[[data-page-header-actions-levers]]/record-row:flex-wrap group-has-[[data-page-header-actions-levers]]/record-row:my-1.5',
+              'group-has-[[data-page-header-actions-levers]]/record-row:[&_[data-record-bar-title]]:contents group-has-[[data-page-header-actions-levers]]/record-row:[&_[data-record-header-title]]:contents',
+            )}
+            data-record-top-bar-title=""
+          >
             {record}
           </div>
-          <div className="flex min-w-0 shrink items-center justify-end gap-0.5" data-record-top-bar-controls="">
+          <div
+            className={cn(
+              'flex min-w-0 shrink items-center justify-end gap-0.5',
+              'group-has-[[data-page-header-actions-levers]]/record-row:my-1',
+            )}
+            data-record-top-bar-controls=""
+          >
             {comments}
             {actionSlotRef && (
               <>

@@ -314,7 +314,8 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
   };
 
   engine.registerHook('beforeInsert', rejectWrite('create'), { priority: 10, packageId });
-  engine.registerHook('beforeUpdate', guardUpdate, { priority: 10, packageId });
+  // [#46908] A recompute of a roll-up is a system write, which the guard lets through.
+  engine.registerHook('beforeUpdate', guardUpdate, { priority: 10, packageId, settledRollUps: true });
   engine.registerHook('beforeDelete', rejectWrite('delete'), { priority: 10, packageId });
 
   // ── ADR-0092 D6 — session-snapshot coherence after guarded profile edits ──

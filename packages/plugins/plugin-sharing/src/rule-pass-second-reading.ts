@@ -28,6 +28,11 @@
  * A pass that failed midway after some grants landed is confirmed the same
  * way, and then fails with the error it failed with.
  *
+ * A run whose declared rule stopped or changed under it (`declared-rule-gate.ts`)
+ * ends there, and the runs from the second on start over: they read the rule as it
+ * is now, whether or not a grant landed. That is no failure, and each start over
+ * needs another change of what is declared.
+ *
  * ## After the commit, outside the transaction
  *
  * A grant takes effect when the transaction it was written in commits, so a
@@ -63,8 +68,9 @@
  * log line.
  */
 
+import { DeclaredRuleOvertaken } from './declared-rule-gate.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
-import { reportError } from './after-commit-repeat.js';
+import { reportError, runAfterCommit, type AfterCommitEngine } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 /** One run of a pass. */
@@ -165,9 +171,10 @@ function standingAnswer<T extends PassCounts>(first: T, later: readonly T[]): T 
  * a pass on purpose (a server shutting down): they pass through as they are,
  * and the next boot's own pass confirms what they left. `seams.unconfirmed`
  * hears of every run that was ended so, and of every later run that failed.
+ * `seams.nothing` is the answer of a first run that was overtaken.
  */
 export async function runRulePass<T extends PassCounts>(
-  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void> },
+  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void>; nothing: () => T },
   rule: Pick<SharingRuleRow, 'id' | 'name' | 'object_name'>,
   run: (run: RulePassRun) => Promise<T | null>,
   endsUnconfirmed: (error: unknown) => boolean = () => false,
@@ -175,16 +182,19 @@ export async function runRulePass<T extends PassCounts>(
   const first: RulePassRun = { first: true, withdrawOnly: false, landed: 0, said: new Set() };
   let answer: T | null = null;
   let failure: { error: unknown } | undefined;
+  let overtaken = false;
   try {
     answer = await run(first);
   } catch (error) {
-    if (endsUnconfirmed(error)) {
+    if (error instanceof DeclaredRuleOvertaken) {
+      overtaken = true;
+      answer = seams.nothing();
+    } else if (endsUnconfirmed(error)) {
       await seams.unconfirmed?.();
       throw error;
-    }
-    failure = { error };
+    } else failure = { error };
   }
-  if (first.landed === 0) {
+  if (first.landed === 0 && !overtaken) {
     if (failure) throw failure.error;
     return answer;
   }
@@ -193,11 +203,18 @@ export async function runRulePass<T extends PassCounts>(
   let unconfirmed: { error: unknown } | undefined;
   const confirm = async (): Promise<void> => {
     try {
-      for (const withdrawOnly of [false, true]) {
+      for (let withdrawOnly = false; ;) {
         const next: RulePassRun = { first: false, withdrawOnly, landed: 0, said: first.said };
-        const pass = await run(next);
-        if (pass) later.push(pass);
-        if (next.landed === 0) return;
+        try {
+          const pass = await run(next);
+          if (pass) later.push(pass);
+        } catch (error) {
+          if (!(error instanceof DeclaredRuleOvertaken)) throw error;
+          withdrawOnly = false;
+          continue;
+        }
+        if (next.landed === 0 || withdrawOnly) return;
+        withdrawOnly = true;
       }
     } catch (error) {
       await seams.unconfirmed?.();
@@ -215,7 +232,7 @@ export async function runRulePass<T extends PassCounts>(
     }
   };
   if (typeof seams.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
-    await seams.engine.runAwaitedAfterOpenUnitsCommit(confirm);
+    await runAfterCommit(seams.engine as AfterCommitEngine, confirm);
   } else {
     await confirm();
   }

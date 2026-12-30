@@ -15,8 +15,10 @@ import { SharingServicePlugin } from '../sharing-plugin.js';
 import type { Server } from './rule-pass.testkit.js';
 
 export interface PluginStartOptions {
-  /** What runs between `kernel:ready` and `kernel:bootstrapped`. */
-  readonly seeds?: () => Promise<unknown>;
+  /** What runs between `kernel:ready` and `kernel:bootstrapped`, given what fires an event meanwhile. */
+  readonly seeds?: (trigger: (event: string) => Promise<void>) => Promise<unknown>;
+  /** Run the plugin's `init` too, which makes the queue service; what it registers is left to the test. */
+  readonly init?: boolean;
   /** The services the kernel answers besides the engine. */
   readonly services?: Readonly<Record<string, unknown>>;
 }
@@ -27,7 +29,7 @@ export async function keepRuleVersions(server: Pick<Server, 'ql'>): Promise<void
   await server.ql.syncObjectSchema(SysSharingRuleBackfill.name);
 }
 
-export async function startPlugin(server: Pick<Server, 'ql'>, { seeds = async () => {}, services = {} }: PluginStartOptions = {}) {
+export async function startPlugin(server: Pick<Server, 'ql'>, { seeds = async () => {}, init = false, services = {} }: PluginStartOptions = {}) {
   await keepRuleVersions(server);
   // The server's own, which would bind the hooks of its own rule service again after a write of a rule.
   server.ql.unregisterHooksByPackage(RULE_REBIND_TRIGGER_PACKAGE);
@@ -39,18 +41,21 @@ export async function startPlugin(server: Pick<Server, 'ql'>, { seeds = async ()
   const trigger = async (event: string): Promise<void> => {
     for (const handler of hooks[event] ?? []) await handler();
   };
-  await plugin.start({
+  const context = {
     logger: { debug: () => {}, info: () => {}, warn: says('warn'), error: says('error') },
     hook: (event: string, handler: () => Promise<void> | void) => { (hooks[event] ??= []).push(handler); },
     getService: <T>(name: string): T => {
       if (name === 'objectql') return server.ql as unknown as T;
+      if (name === 'manifest') return { register: () => {} } as T;
       return name in services ? services[name] as T : kernel.getService<T>(name);
     },
     registerService: () => {},
     getKernel: () => kernel,
-  } as unknown as PluginContext);
+  } as unknown as PluginContext;
+  if (init) await plugin.init(context);
+  await plugin.start(context);
   await trigger('kernel:ready');
-  await seeds();
+  await seeds(trigger);
   await trigger('kernel:bootstrapped');
   return {
     plugin,

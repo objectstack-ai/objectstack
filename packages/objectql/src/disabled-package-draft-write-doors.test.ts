@@ -45,7 +45,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
@@ -164,6 +164,17 @@ const NOT_BY_PACKAGE = ['view', 'action', 'position', 'doc'];
 
 type Seed = readonly [label: string, state: 'active' | 'draft', packageId: string | null, extra?: Row];
 
+/**
+ * Every engine a case booted, given back when the case ends. On Node 22 each
+ * `await` of the process pays for every engine whose ambient stores are not
+ * released, and this file boots thousands: without this its cases ran up to 13
+ * times as long there as on Node 24, more the later they stood in the file.
+ */
+const booted: ObjectQL[] = [];
+afterEach(() => {
+    for (const engine of booted.splice(0)) engine.releaseAmbientStores();
+});
+
 /** The manifest key a package ships a type's items under. */
 const manifestKeyOf = (type: string) => (type === 'capability' ? 'capabilities' : type === 'view' ? 'viewItems' : `${type}s`);
 
@@ -181,6 +192,7 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
     }
     const stores: Stores = new Map([['sys_metadata', rows]]);
     const engine = new ObjectQL();
+    booted.push(engine);
     engine.registerDriver(makeMemoryDriver(stores), true);
     await engine.init();
     for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
