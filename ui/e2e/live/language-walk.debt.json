@@ -34,53 +34,5 @@
   "rule": "english",
   "text": "html",
   "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Active",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Administrative notes",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Human-readable label",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Target Object Name",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "The recipient of the shared access: a principal resolved once per rule, or — `type: field` — the user or users named by a field on each matched record",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "The recipient principal: the id or code of the user / team / position / business unit, the machine name of a queue — or, for `type: 'field'`, the snake_case nam…",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Unique rule name (snake_case)",
-  "from": "platform metadata"
- },
- {
-  "page": "/studio/com.example.showcase/metadata/sharing_rule/new",
-  "rule": "english",
-  "text": "Value",
-  "from": "platform metadata"
  }
 ]

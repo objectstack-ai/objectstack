@@ -567,7 +567,8 @@ const ACTION_SCRIPT_READS: Readonly<Record<string, EntryRead>> = Object.fromEntr
 /**
  * [#47063] How each key of one entry of an action's sentence catalogues
  * (`refusals[CODE]`, `texts[key]`; `data/declared-entry.zod.ts`) is read.
- * `message` is prose and `status` a number. `params` names the holes of the
+ * `message` is prose, `status` a number and `locale` whose language the sentence
+ * is in (`'caller'`, #47157). `params` names the holes of the
  * sentences, which the action's handler fills with what it decides to say: a
  * hole called like a field reads no field, so it is no more a position the
  * caller is served than the handler itself ({@link ACTION_SCRIPT_KEYS}).
@@ -577,6 +578,7 @@ const ACTION_SCRIPT_READS: Readonly<Record<string, EntryRead>> = Object.fromEntr
 export const ACTION_SENTENCE_POSITIONS = {
     message: 'prose',
     status: 'vocabulary',
+    locale: 'vocabulary',
     params: 'holes',
     reasons: 'sentences',
 } as const satisfies Record<string, 'prose' | 'vocabulary' | 'holes' | 'sentences'>;

@@ -155,6 +155,16 @@ export interface AggregateOrderCutRequest {
    * before.
    */
   readonly declinable?: boolean;
+  /**
+   * Order a group key over a single-choice field (`select`, `radio`) as `find`
+   * orders the field: by the order its options are declared, reversed for
+   * `desc`, a value no option lists after them and an empty one last in both
+   * directions (`option-order.ts`). The engine reads the codes off the object
+   * it serves. Opt-in, for a door whose `orderBy` promises that order (the data
+   * door's `QueryAST`); absent, the key orders by its stored code. A key the
+   * request ranks itself keeps its own `rank`.
+   */
+  readonly declaredOptionOrder?: boolean;
   outcome?: AggregateOrderCutOutcome;
   /** Set by the engine when it declined a {@link declinable} request. */
   declined?: AggregateOrderCutDecline;
@@ -162,7 +172,11 @@ export interface AggregateOrderCutRequest {
 
 /** What the driver is handed, on the AST under {@link AGGREGATE_ORDER_CUT_DIRECTIVE}. */
 export interface DriverAggregateOrderCut {
-  /** The full order: the request's keys, then every group key it does not name or names only by a `rank`, ascending. */
+  /**
+   * The full order: the request's keys, then every group key it does not name
+   * or names only by a `rank`, ascending. A key ordered by its declared options
+   * is two entries, the rank and then the column in the order asked for.
+   */
   readonly orderBy: ReadonlyArray<{
     readonly column: string;
     readonly order: 'asc' | 'desc';
@@ -362,15 +376,28 @@ export function declineAggregateOrderCut(request: AggregateOrderCutRequest, refu
  * `rank` stays among those trailing keys: the rank leaves every value it does
  * not list on one rank, and its own ascending order (NULL last) then tells
  * those groups apart.
+ *
+ * `optionCodes` are the declared codes of the group keys a
+ * {@link AggregateOrderCutRequest.declaredOptionOrder} request orders by their
+ * options (`groupKeyOptionCodes`): the rank always runs ascending, over the
+ * codes reversed for `desc`, so an unlisted value follows the listed ones in
+ * both directions; the column then orders the unlisted among themselves, an
+ * empty one last. This is the order `find` gives the same field.
  */
 export function aggregateOrderCutDirective(
   request: AggregateOrderCutRequest,
   groupColumns: readonly string[],
+  optionCodes?: ReadonlyMap<string, readonly string[]>,
 ): DriverAggregateOrderCut {
   const named = new Set(request.orderBy.filter((k) => k.rank === undefined).map((k) => k.field));
   return {
     orderBy: [
-      ...request.orderBy.map((k) => ({ column: k.field, order: k.order, ...(k.rank !== undefined ? { rank: [...k.rank] } : {}) })),
+      ...request.orderBy.flatMap((k) => {
+        const codes = k.rank === undefined ? optionCodes?.get(k.field) : undefined;
+        const key = { column: k.field, order: k.order, ...(k.rank !== undefined ? { rank: [...k.rank] } : {}) };
+        if (codes === undefined) return [key];
+        return [{ column: k.field, order: 'asc' as const, rank: k.order === 'desc' ? [...codes].reverse() : [...codes] }, key];
+      }),
       ...groupColumns.filter((c) => !named.has(c)).map((column) => ({ column, order: 'asc' as const })),
     ],
     ...(request.limit !== undefined ? { limit: request.limit } : {}),

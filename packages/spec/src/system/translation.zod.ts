@@ -406,8 +406,8 @@ const textTranslationsSchema = (noun: 'hook' | 'action') => z.record(z.string(),
   // entry's declared `params`; an empty string is the untranslated
   // skeleton slot `os i18n extract` writes (the declared message is served).
   message: z.string().optional().describe(
-    `Translated sentence of ${noun === 'action' ? 'an action' : 'a hook'}'s declared text — written into the record in the organization's language in `
-    + 'place of the declared message, its {{ }} holes (over the entry\'s declared params) filled after',
+    `Translated sentence of ${noun === 'action' ? 'an action' : 'a hook'}'s declared text — answered in the organization's language, or in the caller's `
+    + 'for a text with locale \'caller\', in place of the declared message, its {{ }} holes (over the entry\'s declared params) filled after',
   ),
 })).optional().describe(`Text translations keyed by the key the ${noun}'s \`texts\` declares`);
 
@@ -2533,7 +2533,9 @@ const appTranslationDataShape = () => ({
    * `hookTextMessageKey(hook, key)` in the ORGANIZATION's language — the
    * Localization setting when somebody set it, else the app's
    * `i18n.defaultLocale` — never the caller's; the declared sentence on a miss,
-   * its holes filled after, as for a refusal.
+   * its holes filled after, as for a refusal. [#47157] An entry with
+   * `locale: 'caller'` is a sentence that is only shown and is picked in the
+   * caller's, as a refusal is.
    *
    * `objectstack validate` refuses a key over an unknown hook, a code the hook's
    * `refusals` does not declare, a reason that code does not declare, or a text
@@ -2550,7 +2552,8 @@ const appTranslationDataShape = () => ({
     },
   }, {
     refusals: refusalTranslationsSchema('hook'),
-    // [#34374] A declared text's sentence, picked in the organization's language.
+    // [#34374] A declared text's sentence, picked in the organization's language,
+    // or the caller's when its entry says `locale: 'caller'` (#47157).
     texts: textTranslationsSchema('hook'),
   })).optional().describe('Hook translations keyed by hook name'),
 

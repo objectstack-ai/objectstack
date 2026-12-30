@@ -99,10 +99,13 @@ export const hookForm = defineMetadataForm({
           type: 'record',
           widget: 'key-only-record',
           visibleWhen: SANDBOXED_CODE_VISIBLE,
-          helpText: "Sentences the hook writes into records, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the declared message in the organization's language, translated, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body",
+          helpText: "Sentences the hook writes into records or shows, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the sentence translated into the organization's language, or the caller's when the entry says so, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body",
           fields: [
-            { field: 'message', type: 'textarea', required: true, helpText: 'The sentence the hook writes when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param' },
+            { field: 'message', type: 'textarea', required: true, helpText: 'The sentence the hook gets when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param' },
             { field: 'params', type: 'tags', helpText: 'Names the sentence may fill (e.g. lead): the code asks for ctx.text(key, { lead }), and a {{ lead }} hole renders it. Absent: the sentence is plain text' },
+            { field: 'locale', type: 'select', helpText: "Whose language the sentence is in. Empty: the organization's, for a sentence written into a record. The person who asked: only for a sentence that is shown and never stored", options: [
+              { label: 'The person who asked', value: 'caller' },
+            ] },
           ],
         },
       ],

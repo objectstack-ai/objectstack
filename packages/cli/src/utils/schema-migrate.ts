@@ -65,6 +65,13 @@ import {
   type DotenvReading,
 } from '../commands/doctor.js';
 import { describeDriverConnection, describeDriverSqliteFile } from './connection-display.js';
+import {
+  describeDatabase,
+  describeDeclaredDefaultSource,
+  describeLocalDatabase,
+  isSameDatabase,
+  readRoutedDefault,
+} from './declared-default-database.js';
 import { reserveStdoutForJson } from './json-stdout.js';
 import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
 import { composeOwnershipQueueProvider } from './migrate-ownership-queue.js';
@@ -133,6 +140,14 @@ export interface SchemaStack {
   driver: SqlDriverLike | null;
   dbLabel: string;
   /**
+   * [#47139] The declared datasource the deployment's objects are in by default,
+   * when the primary is another database: the SQLite file the boot falls back to
+   * because the declaration gives a host and port and no URL. Absent on every
+   * other boot, where {@link dbLabel} names the objects' database already. `os
+   * migrate plan` / `apply` report on this one ({@link reportedDatabase}).
+   */
+  declaredDefault?: DeclaredDefaultStack;
+  /**
    * [#22579] The `telemetry` sibling database (ADR-0057 §3.6) this boot
    * provisioned, as the serving boot would — the file lifecycle-classed
    * objects (`audit` / `telemetry` / `event`) are planned against — or `null`
@@ -157,6 +172,13 @@ export interface SchemaStack {
    * or `null` for a driver this stack does not plan.
    */
   databaseOf: (driver: SqlDriverLike) => string | null;
+  /**
+   * [#47139] The databases a set of this boot's changes goes to, once each, as
+   * {@link databaseOf} names them: a drift entry's is the one that reported it,
+   * held-back work's the one it was held back on, an index's the one its table
+   * is in. Two drivers on one database are named once, as the primary is.
+   */
+  databasesOfChanges: (changes: ReadonlyArray<ManagedDriftEntry | PendingSchemaWork | { table: string }>) => string[];
   /**
    * [#22579] Managed drift over every datasource this boot plans against: the
    * primary, then the `telemetry` sibling when there is one. Each entry stays
@@ -260,6 +282,33 @@ export interface SchemaStack {
    */
   composition: SchemaMigrationComposition;
   shutdown: () => Promise<void>;
+}
+
+/** [#47139] See {@link SchemaStack.declaredDefault}. */
+export interface DeclaredDefaultStack {
+  datasource: string;
+  /** Its database, credential-free. */
+  database: string;
+  driver: SqlDriverLike;
+  /** What the primary, the local file, holds beside it. One of `composition.notes`, so `--json` carries it. */
+  localDatabaseNote: string;
+}
+
+/**
+ * [#47139] The database `os migrate plan` / `apply` report on, and who named it:
+ * {@link SchemaStack.declaredDefault} when the boot has one, else the primary.
+ */
+export function reportedDatabase(
+  stack: Pick<SchemaStack, 'dbLabel' | 'dbSource' | 'declaredDefault' | 'drivers'>,
+): { database: string; source: DatabaseSource; driver: SqlDriverLike | undefined; localDatabaseNote: string | null } {
+  const declared = stack.declaredDefault;
+  if (!declared) return { database: stack.dbLabel, source: stack.dbSource, driver: stack.drivers?.[0], localDatabaseNote: null };
+  return {
+    database: declared.database,
+    source: { kind: 'config-datasource', datasource: declared.datasource },
+    driver: declared.driver,
+    localDatabaseNote: declared.localDatabaseNote,
+  };
 }
 
 /**
@@ -890,7 +939,27 @@ export async function transportRefusesDeferredDdl(resolved: { driver: string; ur
 function describeDb(driver: SqlDriverLike | null): string {
   const cfg: any = driver?.config;
   if (!cfg) return 'unknown';
-  return describeDriverConnection(cfg) ?? String(cfg.client ?? 'unknown');
+  return describeDatabase(cfg) ?? String(cfg.client ?? 'unknown');
+}
+
+/** [#47139] The driver the engine keeps an object in, or `null` when it has none to give. */
+function engineDriverOf(kernel: unknown, objectName: string): SqlDriverLike | null {
+  try {
+    const engine = (kernel as any)?.getService?.('objectql');
+    return engine?.getDriverForObject?.(objectName) ?? null;
+  } catch {
+    return null; // routed to a datasource with no live driver
+  }
+}
+
+/** [#47139] The declared objects whose rows the engine keeps in `driver`, sorted. */
+function objectsOnDriver(kernel: unknown, driver: SqlDriverLike): string[] {
+  let objects: unknown;
+  try { objects = (kernel as any)?.getService?.('objectql')?.registry?.getAllObjects?.(); } catch { return []; }
+  return (Array.isArray(objects) ? objects : [])
+    .filter((o) => typeof o?.name === 'string' && !isFederatedObject(o) && engineDriverOf(kernel, o.name) === driver)
+    .map((o) => o.name as string)
+    .sort();
 }
 
 /**
@@ -1078,7 +1147,7 @@ export function describeDatabaseSource(source: DatabaseSource): string {
     case 'env-file':
       return `${source.variable} from ${source.file}`;
     case 'config-datasource':
-      return `the project config's default datasource "${source.datasource}"`;
+      return describeDeclaredDefaultSource(source.datasource);
     case 'default':
       return 'the default: no --database-url, environment variable, .env file or config datasource names one';
   }
@@ -1716,8 +1785,14 @@ export async function bootSchemaStack(
     .reduce((n, d) => n + ((d as any).managedObjectFields?.size ?? 0), 0);
   // [#21391] Every datasource the deferral armed, not only the default's.
   const pendingSchemaWork: PendingSchemaWork[] = [];
+  // [#47139] Which driver holds each piece back: the database it goes to.
+  const pendingOwners = new Map<unknown, SqlDriverLike>();
   for (const d of deferral?.drivers ?? []) {
-    if (d.previewDeferredSchemaWork) pendingSchemaWork.push(...(await underLock(d.previewDeferredSchemaWork())));
+    if (!d.previewDeferredSchemaWork) continue;
+    for (const work of await underLock(d.previewDeferredSchemaWork())) {
+      pendingOwners.set(work, d);
+      pendingSchemaWork.push(work);
+    }
   }
   // [#23022] …and the one table outside the object set, `sys_packages`, which
   // no driver deferral can see. Read-only here; `flushSchemaDdl` creates it.
@@ -1727,7 +1802,10 @@ export async function bootSchemaStack(
   // anything is planned for it.
   const packageStorage = findPackageStorage(kernel);
   let packageTable = defer && packageStorage ? await underLock(planPackageTable(packageStorage, composition.notes)) : null;
-  if (packageTable) pendingSchemaWork.push(packageTable.work);
+  if (packageTable) {
+    pendingSchemaWork.push(packageTable.work);
+    if (driver) pendingOwners.set(packageTable.work, driver);
+  }
   sortPendingSchemaWork(pendingSchemaWork);
   // [#21529] The tables the held-back sync would create: measured absent.
   const absentTables = new Set(
@@ -1737,9 +1815,40 @@ export async function bootSchemaStack(
   // [#22579] Which driver reported each drift entry — where it is applied.
   const driftOwners = new Map<ManagedDriftEntry, SqlDriverLike>();
 
+  // [#47139] The declared default this boot plans beside a primary that is only
+  // the fallback file, with what that file holds: the package registry, and
+  // every object a rule sends to `default`.
+  const routed = readRoutedDefault(kernel, driver);
+  let declaredDefault: DeclaredDefaultStack | undefined;
+  if (driver && routed && declaredDrivers.some((d) => d.driver === routed.driver)) {
+    const file = describeDb(driver);
+    const localDatabaseNote = describeLocalDatabase(file, [
+      ...(packageStorage ? [packageStorage.table] : []),
+      ...objectsOnDriver(kernel, driver),
+    ], routed);
+    composition.notes.push(localDatabaseNote);
+    declaredDefault = { ...routed, localDatabaseNote };
+  }
+  /** Which driver a change goes to; an index's table is where the engine keeps its object. */
+  const ownerOfChange = (change: { table: string }): SqlDriverLike | null =>
+    driftOwners.get(change as ManagedDriftEntry) ?? pendingOwners.get(change) ?? engineDriverOf(kernel, change.table);
+  const nameOfDatabase = (d: SqlDriverLike): string => {
+    if (telemetryDriver !== null && telemetryDatabase !== null && d === telemetryDriver) return telemetryDatabase;
+    const declaredName = declaredDrivers.find((x) => x.driver === d)?.name;
+    const isPrimary = d === driver
+      || (dbSource.kind === 'config-datasource' && declaredName === dbSource.datasource)
+      || (driver !== null && isSameDatabase(driver.config, d.config));
+    return isPrimary ? describeDb(driver) : describeDb(d);
+  };
+
   return {
     driver,
     dbLabel: describeDb(driver),
+    ...(declaredDefault ? { declaredDefault } : {}),
+    databasesOfChanges: (changes) => [...new Set(changes.flatMap((change) => {
+      const owner = ownerOfChange(change);
+      return owner ? [nameOfDatabase(owner)] : [];
+    }))],
     dbSource,
     schemaSync: defer ? 'deferred' : skipSchemaSync ? 'skipped' : 'performed',
     telemetryDatabase: telemetryDriver ? telemetryDatabase : null,

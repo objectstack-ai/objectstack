@@ -1986,6 +1986,11 @@ const actionObject = () => strictObject({
    * rejects the call. A string the body builds itself is written as it is
    * (parameter 4).
    *
+   * [#47157] An entry with `locale: 'caller'` is answered in the language of
+   * the person who asked, as the action's refusals are, and in the
+   * organization's where nobody did. For a sentence that is shown and never
+   * stored: the action's answer, a hole of `outcomeMessages`.
+   *
    * A key the body asks for literally that `texts` does not declare —
    * `ctx.text('key')` or `ctx.text?.('key')` — is refused at save; any other
    * undeclared key is refused when the action runs, as a fault naming the action and the key. Served where an action
@@ -2001,9 +2006,10 @@ const actionObject = () => strictObject({
     }),
     ActionTextSchema,
   ).optional().describe(
-    'Texts the action\'s js body writes into records, keyed by the snake_case key it asks for with ctx.text(KEY, '
-    + 'params): { message, params? }. ctx.text answers the sentence in the organization\'s language (the Localization '
-    + 'setting when somebody set it, else the app\'s i18n.defaultLocale), translated through '
+    'Texts the action\'s js body writes into records or shows, keyed by the snake_case key it asks for with ctx.text(KEY, '
+    + 'params): { message, params?, locale? }. ctx.text answers the sentence in the organization\'s language (the Localization '
+    + 'setting when somebody set it, else the app\'s i18n.defaultLocale), or in the caller\'s for an entry with locale '
+    + '\'caller\', which is for a sentence that is shown and never stored; translated through '
     + 'objects.<object>._actions.<action>.texts.<key>.message (globalActions.<action>.texts.<key>.message for an '
     + 'object-less action) with the declared message as the fallback, its holes filled from params. A key not declared '
     + 'here is refused — at save when the body asks for it literally, otherwise at run time. Only a type: \'script\' '
@@ -3154,7 +3160,8 @@ export type ActionRefusal = z.input<typeof ActionRefusalSchema>;
  * [#34374 PR2] One declared text of an action (`ActionSchema.texts`): a
  * sentence the action's body writes into a record for people to read, picked
  * in the ORGANIZATION's language when the body asks for it
- * (`ctx.text(key, params)`). The same entry a hook's texts hold
+ * (`ctx.text(key, params)`), or, with `locale: 'caller'`, one it only shows,
+ * in the caller's (#47157). The same entry a hook's texts hold
  * (`HookTextSchema`), built by the one factory so the two cannot drift; only
  * its words name the action and its translation address. With `params`, a
  * hole over an undeclared name is refused at parse; a hole holding logic, an

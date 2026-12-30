@@ -11,6 +11,13 @@ import { printHeader, printKV, printStep, printError } from '../utils/format.js'
 import { makeDirectorySync } from '../utils/make-directory.js';
 import { redirectStdoutToStderr } from '../utils/json-stdout.js';
 import { redactConnectionUrl } from '../utils/connection-display.js';
+import {
+  describeDeclaredDefaultSource,
+  describeLocalFileOf,
+  printDatabaseRows,
+  readDeclaredDefaultOfArtifact,
+  type DeclaredDefault,
+} from '../utils/declared-default-database.js';
 import { databaseDriverFlag } from '../utils/database-driver-flag.js';
 import { childEnvWithResolvedArtifact } from '../utils/internal-artifact-channel.js';
 // THE artifact precedence, written once (#21501) — shared with `dev`, and with
@@ -409,7 +416,9 @@ export default class Start extends Command {
     } else {
       printKV('Artifact', 'none (empty kernel — install apps via the Console marketplace)', '📦');
     }
-    printKV('Database', redactConnectionUrl(databaseUrl), '🗄️');
+    // [#47139] The database the objects are in, not only the one opened first.
+    const declaredDefault = await readDeclaredDefaultOfArtifact(resolvedDb, artifactSource?.path);
+    printDatabaseRows(redactConnectionUrl(databaseUrl), declaredDefault);
     printKV('Environment', environmentId, '🎯');
     // The port TEXT this command was given, for the refusal door below —
     // ⛔ never for a URL. Nothing in this parent may print a port: see
@@ -588,13 +597,15 @@ export default class Start extends Command {
     const dataKeyFile = localEnv[KEY_FILE_CHANNEL_ENV];
     const findings: DeploymentBootFindings | undefined = localEnv.NODE_ENV === 'production'
       ? {
-        ...(isDefaultedDatabase(resolvedDb.source) ? { databaseFile: sqliteFileOf(databaseUrl) ?? databaseUrl } : {}),
+        ...(isDefaultedDatabase(resolvedDb.source) && !declaredDefault ? { databaseFile: sqliteFileOf(databaseUrl) ?? databaseUrl } : {}),
         ...(persistedAuthSecret ? { authSecretFile: persistedAuthSecret.file ?? null } : {}),
         ...(dataKeyFile ? { dataKeyFile } : {}),
       }
       : undefined;
     writeDeploymentFindingsChannel(localEnv, findings);
-    const durabilityBlock = findings ? formatDurabilityBootBlock(findings) : undefined;
+    const durabilityBlock = findings
+      ? formatDurabilityBootBlock(findings, declaredDefault && { ...declaredDefault, file: sqliteFileOf(databaseUrl) ?? databaseUrl })
+      : undefined;
     if (durabilityBlock) console.log(chalk.yellow(durabilityBlock));
 
     const binPath = process.argv[1];
@@ -898,9 +909,20 @@ export function formatDurabilityRefusal(
  * The deployer's block for a production boot outside the image, or
  * `undefined` when this boot keeps nothing on its disk by default.
  */
-export function formatDurabilityBootBlock(findings: DeploymentBootFindings): string | undefined {
+export function formatDurabilityBootBlock(
+  findings: DeploymentBootFindings,
+  /** [#47139] The declared default the data is in, and the file the package registry is in beside it. */
+  declared?: DeclaredDefault & { file: string },
+): string | undefined {
   const rows: string[] = [];
   const vars: DurableVariable[] = [];
+  if (declared) {
+    rows.push(
+      `      · Local database file: ${declared.file}, which holds ${describeLocalFileOf(declared)}${declared.yields ? ' (OS_DATABASE_URL is not set)' : ''}.`,
+      `        The other data is in ${declared.database}, ${describeDeclaredDefaultSource(declared.datasource)}.`,
+    );
+    if (declared.yields) vars.push('OS_DATABASE_URL');
+  }
   if (findings.databaseFile !== undefined) {
     rows.push(`      · Database: a SQLite file, ${findings.databaseFile} (OS_DATABASE_URL is not set)`);
     vars.push('OS_DATABASE_URL');
@@ -923,10 +945,21 @@ export function formatDurabilityBootBlock(findings: DeploymentBootFindings): str
   return [
     '  ⚠ Production mode, and this server keeps these on its own disk:',
     ...rows,
-    '    If this disk is not kept (a container replaced, a machine rebuilt), they are lost: the data, every',
+    `    If this disk is not kept (a container replaced, a machine rebuilt), they are lost: ${declared ? 'what that file holds' : 'the data'}, every`,
     '    sign-in and every saved credential.',
-    `    To move them off this disk, set ${joinNames(vars)}, carrying the current values over from the files above.`,
-    '    Administrators see this notice in the Console too.',
+    ...(vars.length === 0 ? [] : [`    To move them off this disk, set ${joinNames(vars)}, carrying the current values over from the files above.`]),
+    // The objects of a default rule follow OS_DATABASE_URL, so any other database named there leaves the data behind.
+    ...(!declared ? [] : declared.yields ? [
+      `    OS_DATABASE_URL has to be the URL of that same database, ${declared.database}: every object the default rule`,
+      '    covers is then read from it. Rows already in the local file are not moved.',
+    ] : [
+      `    To stop using the local file, first replace objectPattern: '*' with default: true in the datasourceMapping rule for`,
+      `    "${declared.datasource}". Until then do not set OS_DATABASE_URL: the server may not start with it.`,
+    ]),
+    // The Console is handed the findings alone, and none of them is this file.
+    ...(Object.keys(findings).length === 0 ? [] : [declared
+      ? '    Administrators see this notice in the Console too, without the database file.'
+      : '    Administrators see this notice in the Console too.']),
   ].join('\n');
 }
 

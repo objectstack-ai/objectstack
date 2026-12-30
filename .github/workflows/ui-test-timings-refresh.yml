@@ -243,6 +243,7 @@ jobs:
             echo "timeout or matrix entry was touched."
             echo
             echo "Clause-②: no"
+            echo "Metadata-protocol: none"
             echo
             cat "$RUNNER_TEMP/summary.md"
             echo

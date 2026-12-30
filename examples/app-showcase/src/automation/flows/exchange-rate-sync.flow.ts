@@ -56,8 +56,8 @@ import { defineFlow } from '@objectstack/spec';
  * and opens the flow and its on/off switch reads Off, and no trigger fires it.
  * A shipped example must not call a third-party service on every developer's
  * boot and in CI. To use it, switch it on in Studio. Scheduled work shipped
- * in a package also needs the deployment switch
- * `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` (see `ScheduledDigestFlow` in
+ * in a package also needs the deployment to leave
+ * `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` on, the default (see `ScheduledDigestFlow` in
  * `./index.ts` for that rule and the tenancy posture it depends on).
  *
  * The flow writes an administrators' object: only an organization

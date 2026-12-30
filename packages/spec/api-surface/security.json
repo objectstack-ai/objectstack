@@ -193,6 +193,7 @@
     "postureStampsOrganization (function)",
     "postureUsesUnionScope (function)",
     "recordUnitFields (function)",
-    "resolveObjectPermissionVerb (function)"
+    "resolveObjectPermissionVerb (function)",
+    "sharingRuleForm (const)"
   ]
 }

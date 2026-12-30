@@ -179,6 +179,7 @@
     "ui/ActionSession:positions",
     "ui/ActionSession:roles",
     "ui/ActionSession:userId",
+    "ui/ActionText:locale",
     "ui/ActionText:message",
     "ui/ActionText:params",
     "ui/AddRecordConfig:enabled",

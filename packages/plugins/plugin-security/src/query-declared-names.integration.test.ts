@@ -18,6 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
 import { SecurityPlugin } from './security-plugin.js';
@@ -225,6 +226,29 @@ for (const cell of CELLS) {
         expect(row.owner).toMatchObject({ id: 'o2', region: 'EU' });
       });
     }
+
+    it('[#47142] at the data door, groups are ordered by no field the caller may not read, by its name or under an alias', async () => {
+      const door = new ObjectStackProtocolImplementation(engine);
+      const ask = (query: Record<string, unknown>, context: Record<string, unknown> = MEMBER) => door.findData({ object: DEAL, query, context: { ...context } });
+      const peak = [{ function: 'max', field: 'margin', alias: 'peak' }];
+      for (const query of [
+        { groupBy: ['margin'], aggregations: [COUNT], orderBy: [{ field: 'margin', order: 'desc' }] },
+        { groupBy: [{ field: 'margin', alias: 'm' }], orderBy: [{ field: 'm', order: 'desc' }], limit: 1 },
+        { groupBy: ['owner'], aggregations: peak, orderBy: [{ field: 'peak', order: 'desc' }], limit: 1 },
+        { aggregations: peak, orderBy: [{ field: 'peak', order: 'desc' }] },
+      ]) {
+        const { orderBy: _orderBy, ...unsorted } = query;
+        const sorted = await refusalOf(ask(query));
+        expect({ query, code: sorted?.code }).toEqual({ query, code: 'PERMISSION_DENIED' });
+        expect(sorted?.message, 'the refusal of the same read unsorted').toBe((await refusalOf(ask(unsorted)))?.message);
+      }
+      // Not a column of the row: refused for what the row holds, which says nothing of the field.
+      expect(await refusalOf(ask({ groupBy: ['owner'], aggregations: [COUNT], orderBy: [{ field: 'margin', order: 'asc' }] })))
+        .toMatchObject({ code: 'INVALID_SORT', status: 400 });
+      const top = { groupBy: ['owner'], aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }], orderBy: [{ field: 'total', order: 'desc' }], limit: 1 };
+      expect(await ask(top)).toEqual({ object: DEAL, records: [{ owner: 'o1', total: 50 }], total: 2, hasMore: true });
+      expect((await ask({ groupBy: ['owner'], aggregations: peak, orderBy: [{ field: 'peak', order: 'desc' }] }, SYSTEM)).records.map((r) => r.peak)).toEqual([3, 2]);
+    });
 
     it('a declared field with a rule of its own keeps that rule\'s refusal, and nothing was written', async () => {
       for (const run of [

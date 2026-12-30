@@ -24,10 +24,10 @@ import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-t
 /** The fixture's folder with a file of each type it does not hold itself. */
 const FOLDER = folderWith({
   'index.ts': (text) => text
-    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
-    .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as apps")
-    .replace('  views:', '  hooks: exportsOf(hooks),\n  actions: exportsOf(actions),\n  views:')
-    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  apps:'),
+    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
+    .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as pages from './pages/index.js';\nimport * as apps")
+    .replace('  views:', '  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),\n  actions: exportsOf(actions),\n  views:')
+    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  pages: exportsOf(pages),\n  apps:'),
   'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
   'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';
 
@@ -46,6 +46,55 @@ export const CheckDaysHook: Data.Hook = {
     \`,
     capabilities: [],
   },
+};
+`,
+  'flows/index.ts': "export { TellTeamFlow } from './tell_team.flow.js';\n",
+  'flows/tell_team.flow.ts': `import * as Automation from '@objectstack/spec/automation';
+
+export const TellTeamFlow: Automation.Flow = {
+  name: 'tell_team',
+  label: 'Tell the team',
+  type: 'record_change',
+  status: 'active',
+  nodes: [
+    { id: 'start', type: 'start', label: 'On approval', config: { objectName: 'leave_request', triggerType: 'record-after-update' } },
+    // The status people filter on.
+    { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: 'leave_request', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { status: 'told' } } },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'mark' },
+    { id: 'e2', source: 'mark', target: 'end' }, // nothing after it
+  ],
+};
+`,
+  'pages/index.ts': "export { RequestPage } from './request.page.js';\nexport { TeamBoardPage } from './team_board.page.js';\n",
+  // No \`type\`: a server stores it with the one that is meant.
+  'pages/request.page.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const RequestPage: UI.Page = {
+  name: 'request',
+  label: 'Request',
+  object: 'leave_request',
+  regions: [
+    { name: 'main', components: [{ type: 'record:details' }] }, // the fields, nothing else
+  ],
+};
+`,
+  'pages/team_board.page.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const TeamBoardPage: UI.Page = {
+  name: 'team_board',
+  label: 'Team board',
+  type: 'home',
+  kind: 'react',
+  // Who is away today.
+  source: \`
+    function Page() {
+      const [n, setN] = React.useState(0);
+      return <button onClick={() => setN(n + 1)}>{\\\`Seen \\\${n} times\\\`}</button>;
+    }
+  \`,
 };
 `,
   'actions/index.ts': "export { ApproveLeaveAction } from './approve_leave.action.js';\n",
@@ -129,7 +178,7 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
   },
   hook: {
     file: 'hooks/check_days.hook.ts', item: 'hook/check_days',
@@ -140,6 +189,11 @@ const CASES: Record<SyncedType, Case> = {
     file: 'actions/approve_leave.action.ts', item: 'action/approve_leave',
     change: (b) => { b.body.source = b.body.source.replace('ok: true', 'approved: true'); },
     line: ['ok: true', 'approved: true'],
+  },
+  flow: {
+    file: 'flows/tell_team.flow.ts', item: 'flow/tell_team',
+    change: (b) => { b.nodes[1].config.fields.status = 'known'; },
+    line: ["fields: { status: 'told' }", "fields: { status: 'known' }"],
   },
   view: {
     file: 'views/leave_request.view.ts', item: 'view/leave_request.all',
@@ -161,6 +215,11 @@ const CASES: Record<SyncedType, Case> = {
     file: 'dashboards/leave_overview.dashboard.ts', item: 'dashboard/leave_overview',
     change: (b) => { b.widgets[0].layout.w = 8; },
     line: ['w: 4, h: 2', 'w: 8, h: 2'],
+  },
+  page: {
+    file: 'pages/team_board.page.ts', item: 'page/team_board',
+    change: (b) => { b.source = b.source.replace('n + 1', 'n + 2'); },
+    line: ['setN(n + 1)', 'setN(n + 2)'],
   },
   app: {
     file: 'apps/leave_app.app.ts', item: 'app/leave_app',
@@ -280,7 +339,7 @@ it('are the types a server names on a syncable package, from which Studio warns 
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, actions, list views, datasets, reports, dashboards, apps and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps and translations');
 });
 
 it('says in the plan which scripts are new or changed, and what each may do', async () => {
@@ -303,6 +362,49 @@ it('says in the plan which scripts are new or changed, and what each may do', as
     "change hook 'check_days' (its script changes, may use no capability, runs as the system)",
     "change action 'approve_leave'",
   ]);
+});
+
+it('says in the plan which page runs code in the browser, and which flow runs as the system', async () => {
+  const [page, flow] = ['pages/team_board.page.ts', 'flows/tell_team.flow.ts'];
+  const swap = (file: string, from: string, to: string, files: FolderFiles = FOLDER): FolderFiles => {
+    expect(files.get(file)).toContain(from);
+    return new Map(files).set(file, files.get(file)!.replace(from, to));
+  };
+  expect(await push(FOLDER)).toEqual(expect.arrayContaining([
+    "add page 'request'",
+    "add page 'team_board' (its code is new, runs in the browser of everyone who opens the page)",
+    "add flow 'tell_team'",
+  ]));
+  expect(await push(swap(page, 'n + 1', 'n + 2'))).toEqual(["change page 'team_board' (its code changes, runs in the browser of everyone who opens the page)"]);
+  expect(await push(swap(page, "'Team board'", "'Board'", swap(page, 'n + 1', 'n + 2')))).toEqual(["change page 'team_board'"]);
+  await push(FOLDER);
+  const system = swap(flow, "  status: 'active',", "  status: 'active',\n  runAs: 'system',");
+  expect(await push(system)).toEqual(["change flow 'tell_team' (it runs as the system)"]);
+  expect(await push(swap(flow, "status: 'told'", "status: 'known'", system))).toEqual(["change flow 'tell_team' (it runs as the system)"]);
+});
+
+it('refuses a step that calls the server\'s own code, inside a loop too, at its line', async () => {
+  const file = 'flows/tell_team.flow.ts';
+  const step = (id: string): string => `{ id: '${id}', type: 'script', label: 'Call', config: { function: 'sendIt' } }`;
+  const mark = /\{ id: 'mark'.*\n/;
+  const at = async (nodes: string): Promise<string[]> => {
+    expect(FOLDER.get(file)).toMatch(mark);
+    const files = new Map(FOLDER).set(file, FOLDER.get(file)!.replace(mark, `${nodes}\n`));
+    return (await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file: where, line, message }) => `${where}:${line} ${message}`);
+  };
+  expect(await at(`${step('mark')},`)).toEqual([
+    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in `src/`.",
+  ]);
+  expect(await at(`{ id: 'mark', type: 'loop', label: 'Each', config: { collection: 'rows', body: {
+      nodes: [
+        ${step('inner')},
+      ],
+      edges: [],
+    } } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'inner' calls a function/)]);
+  expect(await at(`{ id: 'mark', type: 'parallel', label: 'Both', config: { branches: [
+      { name: 'a', nodes: [{ id: 'x', type: 'end', label: 'X' }], edges: [] },
+      { name: 'b', nodes: [${step('second')}], edges: [] },
+    ] } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'second' calls a function/)]);
 });
 
 it('says in the plan where a hook that runs as the system runs from now on', async () => {
@@ -416,6 +518,11 @@ it('refuses a name that stands for nothing in the package, at its line', async (
     "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
     "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
   ]);
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_board', type: 'page', pageName: 'board', label: 'Board' },`))
+    .toEqual(["apps/leave_app.app.ts:8 The menu entry opens the page 'board', which is not in this package."]);
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_board', type: 'page', pageName: 'team_board', label: 'Board' },`)).toEqual([]);
+  expect(await refused('pages/request.page.ts', "object: 'leave_request'", "object: 'sys_user'"))
+    .toEqual(["pages/request.page.ts:6 It names the object 'sys_user', which is not in this package."]);
   // `requiresObject` lets an entry open another package's object, and no other thing of it.
   const without = [...FOLDER.keys()].filter((file) => file.startsWith('dashboards/') || file.startsWith('reports/')).reduce((files, file) => { files.delete(file); return files; }, new Map(FOLDER));
   without.set('index.ts', FOLDER.get('index.ts')!.replace(/^.*(reports|dashboards).*\n/gm, ''));
