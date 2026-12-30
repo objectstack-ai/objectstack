@@ -2785,6 +2785,8 @@ export function DataPillar({
                       type: 'object',
                       name: current.name,
                       draft: shownDraft,
+                      // objectstack#47288 — a field in the stored object keeps its API name when its label changes.
+                      savedItem: () => objStoredRef.current,
                       selection: fieldSel,
                       onPatch: extOpen ? onExtFieldsPatch : onPatch,
                       onClearSelection: () => setFieldSel(null),
