@@ -49,3 +49,6 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
   });
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }
+
+/** Whether an item carries a script or a formula. An object's are those of its actions. */
+export const hasScript = (item: Pick<StoredItem, 'type' | 'body'>): boolean => scriptsOf(item).size > 0;

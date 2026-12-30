@@ -154,6 +154,10 @@ system, which every action's script does. When a hook with `runAs: 'system'` mov
 another object or event, the plan names the old place and the new one. Read those
 lines before you answer yes: whoever pushes a script decides what runs on that server.
 
+A server can be set to run none of these scripts, with
+[`OS_DISABLE_AUTHORED_HOOKS` or `OS_DISABLE_AUTHORED_ACTIONS`](/docs/deployment/environment-variables).
+`os push` then lists the items whose script will not run, and stores them all the same.
+
 ### Functions in `logic/`
 
 A longer script is easier to write and to test as a function. Put it in the

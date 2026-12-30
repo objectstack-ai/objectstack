@@ -78,6 +78,15 @@ export class SyncServer {
     return isRecord(answer.data) ? answer.data : answer;
   }
 
+  /**
+   * `hook` and `action`, where the server says that it runs no script of the
+   * type that was written in the environment. An older server does not say.
+   */
+  async unrunScripts(): Promise<ReadonlySet<string>> {
+    const { entries } = await this.request('GET', '/meta/types');
+    return new Set((Array.isArray(entries) ? entries : []).filter(isRecord).filter((entry) => entry.runsAuthoredBodies === false).map((entry) => String(entry.type)));
+  }
+
   /** The package as the server records it, or null when it holds none of that id. */
   async package(id: string): Promise<{ manifest: Record<string, unknown>; writable: boolean } | null> {
     try {
