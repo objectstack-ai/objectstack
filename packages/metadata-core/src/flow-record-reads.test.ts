@@ -126,6 +126,14 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
     expect(readsOf(flow(['rows'], [map('last', 'rows', { doc: cel('item') })]), flows)).toEqual(['rows.[].id claim!*']);
   });
 
+  it('what steps hand on to the same input of a flow, each different value', () => {
+    const x = flow(['doc'], [update(cel('doc'))]);
+    expect(readsOf(flow(['a', 'b'], [call('x', { doc: cel('vars["a"]') }), call('x', { doc: cel('a') }), call('x', { doc: cel('b') }), call('x', { doc: cel('a') })]), { x })).toEqual(['a claim*', 'a claim', 'b claim']);
+    expect(readsOf(flow(['a', 'b'], [map('x', 'a', { doc: cel('one') }, { iteratorVariable: 'one' }), map('x', 'b', { doc: cel('one') }, { iteratorVariable: 'one' })]), { x }).filter((read) => !read.endsWith('*')))
+      .toEqual(['a.[] claim', 'b.[] claim']);
+    expect(readsOf(flow(['a'], [call('x', { doc: cel('a') }), call('y', { doc: cel('a') })]), { x, y: flow(['doc'], [update(cel('doc'), 'order')]) })).toEqual(['a claim', 'a order']);
+  });
+
   it('nothing for what is computed, for a name bound again and for a flow that is not there', () => {
     expect(readsOf(flow(['doc'], [update(cel('doc + "x"')), update('doc'), call('gone', { doc: cel('doc') })]))).toEqual([]);
     expect(readsOf(flow(['doc'], [{ id: 'l', type: 'loop', config: { collection: cel('f(doc)'), iteratorVariable: 'row' } }, update(cel('row.id'))]))).toEqual([]);
@@ -143,9 +151,9 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
 describe('flowRecordReads: many lists, many flows', () => {
   const loop = (collection: string, nodes: unknown[] = [], iteratorVariable = 'item') =>
     ({ id: 'l', type: 'loop', config: { collection: cel(collection), iteratorVariable, body: { nodes, edges: [] } } });
-  /** The reads of `root`, and whether the walk came to the end of the work it may do. */
-  const readsIn = (root: unknown, flows: Record<string, unknown> = {}, atTheEnd = false) => {
-    const work = { done: 0 };
+  /** The reads of `root`, for a step or for a `door`, and whether the walk came to the end of the work it may do. */
+  const readsIn = (root: unknown, flows: Record<string, unknown> = {}, atTheEnd = false, door = false) => {
+    const work = { done: 0, ...(door ? { asItIsUncounted: true as const } : {}) };
     const reads = flowRecordReads({ key: 'root', flow: root }, ({ name }) => (flows[name] ? { key: name, flow: flows[name] } : null), work);
     expect(work.done === MAX_WALK_WORK).toBe(atTheEnd);
     return reads;
@@ -242,10 +250,10 @@ describe('flowRecordReads: many lists, many flows', () => {
 
   it('says so too where the places handed on through many flows are more than it joins', () => {
     const names = Array.from({ length: 6 }, (_, at) => `f${at}`);
-    // 200 places in each flow, handed on by 60 steps: no flow alone reads more than is followed.
+    // 200 places in each flow, handed on by 200 steps: no flow alone reads more than is followed.
     const own = Array.from({ length: 200 }, (_, at) => update(cel(`rows.c${at}`)));
     const all = Object.fromEntries(names.map((name, at) => [name, flow(['rows'], [
-      ...(at === 5 ? own : []), ...Array.from({ length: 60 }, () => call(names[at + 1] ?? 'gone', { rows: cel('rows') }))])]));
+      ...(at === 5 ? own : []), ...Array.from({ length: 200 }, (__, by) => call(names[at + 1] ?? 'gone', { rows: cel(`rows.m${by}`) }))])]));
     const reads = readsIn(all.f0, all, true);
     expect(reads).toContainEqual({ input: 'rows', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true });
   });
@@ -287,7 +295,7 @@ describe('flowRecordReads: many lists, many flows', () => {
     expect(readsIn(all.f0, all, true).some(({ unfollowed }) => unfollowed)).toBe(true);
   });
 
-  it('an input handed on as it is, or item by item, is followed beside any number of places that are not', () => {
+  it('a door is told of an input handed on as it is, or item by item, beside any number of places that are not', () => {
     const names = Array.from({ length: 8 }, (_, at) => `f${at}`);
     const handed = { rows: cel('item'), order: cel('order'), claims: cel('claims') };
     const all = Object.fromEntries(names.map((name, at) => [name, flow(['rows', 'order', 'claims'], [
@@ -295,11 +303,46 @@ describe('flowRecordReads: many lists, many flows', () => {
       update(cel('order.ref')), update(cel('claims[0].ref')),
       ...(at === 7 ? [update(cel('order'), 'order'), map('last', 'claims', { doc: cel('one') }, { iteratorVariable: 'one' })] : []),
     ])]));
-    const reads = readsIn(all.f0, { ...all, last: flow(['doc'], [update(cel('doc'), 'last')]) }, true);
+    const reads = readsIn(all.f0, { ...all, last: flow(['doc'], [update(cel('doc'), 'last')]) }, true, true);
     expect(reads.some(({ unfollowed }) => unfollowed)).toBe(true);
     expect(reads.filter(({ inside }) => !inside)).toEqual([
       { input: 'order', path: [], object: 'order', bySystem: false }, { input: 'claims', path: [null], object: 'last', bySystem: false },
     ]);
+  });
+
+  it('once the work is done, a door is told of what is handed on as it is, and a step that it was not followed', () => {
+    const last = flow(['doc'], [update(cel('doc'), 'last')]);
+    const root = flow(['rows', 'claims', 'order'], [loop('rows', members(8000)), map('last', 'claims', { doc: cel('one') }, { iteratorVariable: 'one' }), call('last', { doc: cel('order') })]);
+    expect(readsIn(root, { last }, true, true).filter(({ inside }) => !inside)).toEqual([
+      { input: 'claims', path: [null], object: 'last', bySystem: false }, { input: 'order', path: [], object: 'last', bySystem: false },
+    ]);
+    const step = readsIn(root, { last }, true);
+    expect(step.filter(({ inside }) => !inside)).toEqual([]);
+    expect(step.filter(({ object, unfollowed }) => object === 'last' && unfollowed).map(({ input }) => input)).toEqual(['claims', 'order']);
+  });
+
+  it.each([[8, 20, 20, 50_400], [8, 60, 50, 126_000], [8, 120, 100, 252_000], [8, 600, 200, 504_000]])(
+    'an input handed on as it is, again and again, is joined once: %i flows, %i calls, %i reads of each input', (count, calls, own, counted) => {
+      const inputs = ['a', 'b', 'c'];
+      const handed = Object.fromEntries(inputs.map((input) => [input, cel(input)]));
+      const all = Object.fromEntries(Array.from({ length: count }, (_, at) => [`f${at}`, flow(inputs, [
+        ...inputs.flatMap((input) => Array.from({ length: own }, (__, by) => update(cel(input), `o${at}_${by}`))),
+        ...Array.from({ length: calls }, () => call(`f${at + 1}`, handed))])]));
+      const work = { done: 0 };
+      const reads = flowRecordReads({ key: 'f0', flow: all.f0 }, ({ name }) => (all[name] ? { key: name, flow: all[name] } : null), work);
+      expect([reads.length, reads.some(({ inside }) => inside), work.done]).toEqual([count * own * 3, false, counted]);
+    });
+
+  it('inputs handed on under each other\'s names: a step counts what is joined, a door is told of every read', () => {
+    const inputs = Array.from({ length: 10 }, (_, at) => `k${at}`);
+    const all = Object.fromEntries(Array.from({ length: 8 }, (_, at) => [`f${at}`, flow(inputs, [
+      ...inputs.flatMap((input) => Array.from({ length: 10 }, (__, by) => update(cel(input), `o${at}_${input}_${by}`))),
+      ...inputs.map((___, by) => call(`f${at + 1}`, Object.fromEntries(inputs.map((input, to) => [input, cel(inputs[(to + by) % 10]!)]))))])]));
+    const door = readsIn(all.f0, all, false, true);
+    // Its own ten of each input, and every one of the seven flows after it.
+    expect([door.length, door.some(({ inside }) => inside)]).toEqual([10 * (10 + 7 * 100), false]);
+    const step = readsIn(all.f0, all, true);
+    expect(step.filter(({ unfollowed }) => unfollowed).map(({ input }) => input).sort()).toEqual([...inputs].sort());
   });
 
   /** `count` flows, each called by the one before it in `calls` steps, with `lists` loops over members of one item that share its name. */
@@ -309,7 +352,7 @@ describe('flowRecordReads: many lists, many flows', () => {
   it.each([[8, 300, 60], [8, 300, 600], [8, 1000, 60], [30, 1000, 600]])('the work of a walk has an end, for all its flows together: %i flows, %i lists, %i calls', (count, lists, calls) => {
     const all = inARow(count, lists, calls);
     const reads = readsIn(all.f0, all, true);
-    expect(reads).toContainEqual({ input: 'rows', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true });
+    expect(reads.filter(({ unfollowed }) => unfollowed).map(({ input }) => input)).toEqual(expect.arrayContaining(['rows', 'order', 'claims']));
     expect(reads).toContainEqual({ input: 'order', path: [], object: 'claim', bySystem: false });
   });
 
@@ -319,7 +362,9 @@ describe('flowRecordReads: many lists, many flows', () => {
     const handed = { doc: cel('order'), plain: cel('claims'), other: cel('order') };
     const { nodes, ...rest } = large as { nodes: unknown[] };
     const huge = { nodes: [...Array.from({ length: 60 }, () => nodes).flat(), call('small', handed)], ...rest };
-    const spent = readsIn(flow(['a', 'order', 'claims'], [call('huge', { rows: cel('a') }), call('small', handed)]), { huge, small }, true);
+    const root = flow(['a', 'order', 'claims'], [call('huge', { rows: cel('a') }), call('small', handed)]);
+    expect(readsIn(root, { huge, small }, true).filter(({ unfollowed }) => unfollowed).map(({ input }) => input).sort()).toEqual(['a', 'claims', 'order']);
+    const spent = readsIn(root, { huge, small }, true, true);
     expect(spent.filter(({ unfollowed }) => unfollowed).map(({ input }) => input).sort()).toEqual(['a', 'order']);
     expect(spent.filter(({ inside }) => !inside)).toEqual([{ input: 'claims', path: [], object: 'claim', bySystem: false }]);
   });

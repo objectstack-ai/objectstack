@@ -132,14 +132,20 @@ export interface FlowToRead {
 }
 
 /**
- * The work one walk has done on places inside values: a binding that is tried
- * counts one for each binding on the way to it, a place that is told or joined
- * {@link PLACE_WORK} and one for each key of its path. It never passes
- * {@link MAX_WALK_WORK}. What an input is read for as it is costs no more than
- * the definitions are long, and is not counted.
+ * The work one walk has done: a binding that is tried counts one for each binding
+ * on the way to it, a place inside a value that is told, and a read of a called
+ * flow that is joined to what it is handed, {@link PLACE_WORK} and one for each
+ * key of the path. It never passes {@link MAX_WALK_WORK}. The reads a flow's own
+ * steps make of an input as it is are no more than the steps, and not counted.
  */
 export interface FlowWalkWork {
   done: number;
+  /**
+   * `true` for the doors that start a flow, which ask for the reads of an input as
+   * it is alone and must not miss one: those are joined without being counted,
+   * also past the end of the work.
+   */
+  readonly asItIsUncounted?: true;
 }
 
 /** Counts `more` work, and answers whether it may be done. */
@@ -642,7 +648,7 @@ interface FlowOnce {
 
 /** Reads, each once. */
 class Reads {
-  private readonly held = new Map<string, FlowRecordRead>();
+  readonly held = new Map<string, FlowRecordRead>();
   private inside = 0;
 
   add(found: FlowRecordRead): void {
@@ -653,8 +659,12 @@ class Reads {
     if (read.inside) this.inside += 1;
   }
 
-  all(): FlowRecordRead[] {
-    return [...this.held.values()];
+  /** Whether these are the same reads as `other`, in the same order. */
+  same(other: Reads | undefined): boolean {
+    if (other?.held.size !== this.held.size) return false;
+    const keys = other.held.keys();
+    for (const key of this.held.keys()) if (key !== keys.next().value) return false;
+    return true;
   }
 }
 
@@ -685,13 +695,19 @@ export function* flowRecordReadsWalk(root: FlowToRead, work: FlowWalkWork = { do
     level = next;
   }
   // What the called flows read, one level of calls further in each round.
-  let reads = new Map<string, FlowRecordRead[]>();
+  let reads = new Map<string, Reads>();
+  /** The flows whose reads the last round changed. */
+  let changed = new Set(flows.keys());
   for (let depth = 0; depth <= MAX_CALL_DEPTH; depth += 1) {
     const before = reads;
-    reads = new Map();
-    /** What each called flow reads, by its input; `once` is what is asked once the work is done: one read inside the value, and those of the value itself. */
+    const news = changed;
+    reads = new Map(before);
+    changed = new Set();
+    /** What each called flow reads, by its input; `once` is what a door asks once the work is done: one read inside the value, and those of the value itself. */
     const readsBy = new Map<string, Map<string, { all: FlowRecordRead[]; once: FlowRecordRead[] }>>();
     for (const [key, { steps }] of flows) {
+      // What it reads is what it was where no flow it calls reads anything new.
+      if (depth > 0 && !steps.some((step) => 'call' in step && step.called !== undefined && news.has(step.called))) continue;
       const own = new Reads();
       /** The inputs told as unfollowed since the work is done, each once. */
       const lost = new Set<string>();
@@ -710,7 +726,7 @@ export function* flowRecordReadsWalk(root: FlowToRead, work: FlowWalkWork = { do
         let byInput = readsBy.get(step.called);
         if (!byInput) {
           readsBy.set(step.called, byInput = new Map());
-          for (const read of before.get(step.called) ?? []) {
+          for (const read of before.get(step.called)?.held.values() ?? []) {
             const of = byInput.get(read.input) ?? byInput.set(read.input, { all: [], once: [] }).get(read.input)!;
             if (!read.inside || of.all.every((each) => !each.inside)) of.once.push(read);
             of.all.push(read);
@@ -722,10 +738,10 @@ export function* flowRecordReadsWalk(root: FlowToRead, work: FlowWalkWork = { do
             const { inside: readInside, unfollowed: readUnfollowed, ways: readWays, ...rest } = read;
             // A list handed on per item is a list of lists.
             const deep = inside || readInside === true || (path.length > 0 && read.path.length > 0);
-            if (deep && !mayDo(work, PLACE_WORK + path.length + read.path.length)) {
+            if ((deep || !work.asItIsUncounted) && !mayDo(work, PLACE_WORK + path.length + read.path.length)) {
               lose(origin, read);
-              // What is handed on as it is may still be read as it is.
-              if (inside) break;
+              // For a door, what is handed on as it is may still be read as it is.
+              if (inside || !work.asItIsUncounted) break;
               continue;
             }
             const at = readUnfollowed ? [] : past(under, read.path);
@@ -735,12 +751,14 @@ export function* flowRecordReadsWalk(root: FlowToRead, work: FlowWalkWork = { do
           }
         }
       }
-      reads.set(key, own.all());
+      if (own.same(before.get(key))) continue;
+      reads.set(key, own);
+      changed.add(key);
     }
     // A round that finds no more leaves nothing for the next one.
-    if ([...reads].every(([key, found]) => JSON.stringify(found) === JSON.stringify(before.get(key)))) break;
+    if (changed.size === 0) break;
   }
-  return reads.get(root.key) ?? [];
+  return [...reads.get(root.key)?.held.values() ?? []];
 }
 
 /** {@link flowRecordReadsWalk} for a driver that has every flow at hand. */
@@ -775,6 +793,8 @@ function readOnce(key: string, definition: unknown, work: FlowWalkWork): FlowOnc
       steps.push({ input: variable.name, path: [], object: variable.objectName, bySystem });
     }
   }
+  /** Each value handed on to an input of a called flow, once. */
+  const handedOver = new Set<string>();
   for (const { type, config } of nodes) {
     const object = literalText(config, 'objectName');
     if (ROW_ADDRESSING_TYPES.has(type)) {
@@ -800,8 +820,15 @@ function readOnce(key: string, definition: unknown, work: FlowWalkWork): FlowOnc
       const handed = recordOf(config.input);
       if (name === undefined || handed === undefined) continue;
       const item = type === 'map' ? itemNameOf(config) : undefined;
-      const carried = Object.entries(handed).flatMap(([calleeInput, slot]) =>
-        handedOn(names, slot, item, config.collection).map((origin) => ({ calleeInput, ...origin })));
+      const carried = Object.entries(handed).flatMap(([calleeInput, slot]) => {
+        // What one step hands on to an input of a flow, another one adds nothing to.
+        const place = placeOfSlot(slot);
+        const list = item === undefined ? [] : [item, placeOfSlot(config.collection), handedOnVariable(config.collection)];
+        const over = JSON.stringify([name, calleeInput, place, handedOnVariable(slot), ...list]);
+        if (place === undefined || handedOver.has(over)) return [];
+        handedOver.add(over);
+        return handedOn(names, slot, item, config.collection).map((origin) => ({ calleeInput, ...origin }));
+      });
       if (carried.length === 0) continue;
       steps.push({ call: { name, caller: key, ...(carried.every((origin) => origin.inside) ? { inside: true } : {}) }, carried });
     }

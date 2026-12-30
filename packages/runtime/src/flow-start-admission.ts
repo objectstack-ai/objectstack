@@ -515,7 +515,11 @@ export async function flowDeclaredRecordReads(
         packages.set(key, packageId);
         return { key, flow };
     };
-    const reads = flowRecordReadsWalk(read(walk ? await walk.rootPackage(flowName) : null, flowName, await svc.getFlow(flowName)));
+    const reads = flowRecordReadsWalk(
+        read(walk ? await walk.rootPackage(flowName) : null, flowName, await svc.getFlow(flowName)),
+        // A door asks for the reads of an input as it is alone, and must not miss one.
+        { done: 0, asItIsUncounted: true },
+    );
     let step = reads.next();
     while (!step.done) {
         const { name, caller, inside } = step.value;
