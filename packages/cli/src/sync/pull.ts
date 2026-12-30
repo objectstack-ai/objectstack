@@ -15,7 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { documentKeyOfItem, documentsOf, sameDocument, sameValue, type StoredItems } from './documents.js';
+import { documentKeyOfItem, documentsOf, sameDocument, sameMeaning, sameValue, type StoredItems } from './documents.js';
 import { differencesOf } from './differences.js';
 import { handlerOf, scriptOf, storedForm } from './logic.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
@@ -119,7 +119,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const manifestWas = state?.manifest ?? syncedManifest(source.manifest.value);
 
   const held = new Set(now.refused.map(({ item }) => documentKeyOfItem(item)));
-  const changed = new Map([...now.docs].filter(([key, doc]) => !held.has(key) && !sameDocument(was.get(key)?.value, doc.value)));
+  const changed = new Map([...now.docs].filter(([key, doc]) => !held.has(key) && !sameMeaning(was.get(key), doc)));
   const gone = new Set([...was.keys()].filter((key) => !now.docs.has(key) && !held.has(key)));
   const manifestChanged = !sameValue(manifestWas, manifestNow);
   const edited = editedScripts(input, [mine, source]);
@@ -164,7 +164,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   for (const [key, item] of served.items) if (!left.has(documentKeyOfItem(item))) items.set(key, item);
 
   /** Whether the folder said already what the environment says now: then the pull brought nothing. */
-  const already = (key: string): boolean => sameDocument(mine.docs.get(key)?.value, now.docs.get(key)?.value);
+  const already = (key: string): boolean => sameMeaning(mine.docs.get(key), now.docs.get(key));
   const manifestHere = syncedManifest(mine.manifest.value);
   const marked = new Map(conflicts.map((file) => [file === PACKAGE_INDEX_FILE ? MANIFEST : [...mine.docs].find(([, doc]) => doc.file === file)?.[0] ?? file, file]));
   return {
@@ -238,7 +238,7 @@ function unpushedOf(source: PackageSource, { served, made }: PullInput, except: 
     const [here, held] = [source.docs.get(key), there.get(key)];
     const from = handlerOf(here);
     const script = from && held && made?.has(key) && !edited.has(key) && made.get(key)!.source !== scriptOf(served.items.get(key)?.body) ? [`its script, which \`${from.name}\` in \`${from.file}\` makes: changed`] : [];
-    if (except.has(key) || (sameDocument(held?.value, here?.value) && script.length === 0)) continue;
+    if (except.has(key) || (sameMeaning(held, here) && script.length === 0)) continue;
     out.push({ what: `${nameOf(key)}${here ? held ? '' : ': only in the files' : ': only on the server'}`, differences: here && held ? [...differencesOf(held.value, here.value), ...script] : [] });
   }
   const [manifestHere, manifestThere] = [syncedManifest(source.manifest.value), syncedManifest(served.manifest)];
