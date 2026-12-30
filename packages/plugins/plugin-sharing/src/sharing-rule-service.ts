@@ -68,6 +68,7 @@ import { resolvePackageScopedName, type PackageScopedRefusal } from '@objectstac
 import {
   PackageScopedNameRefusedError,
   isPackageScopedRegistry,
+  resolveDeclaredName,
   listedHoldersView,
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
@@ -897,6 +898,16 @@ export class SharingRuleService implements ISharingRuleService {
    */
   storesUnitRows(rule: RuleRecipient): boolean {
     return this.unitRules?.covers(rule) === true;
+  }
+
+  /**
+   * Does the declared `rule` share with a queue no package declares now? A name it may not
+   * use from its package is refused, not gone: every pass of the rule fails then, and records nothing.
+   */
+  recipientQueueGone(rule: DeclaredSharingRule): boolean {
+    if (rule.recipientType !== 'queue') return false;
+    const { registry } = this.engine as { registry?: { listItems?(type: string): readonly unknown[] | undefined } };
+    return resolveDeclaredName(registry, 'queue', rule.recipientId, registry?.listItems?.('queue') ?? [], rule.packageId).status === 'not-found';
   }
 
   /**
