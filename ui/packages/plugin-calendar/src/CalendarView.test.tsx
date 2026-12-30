@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { contrastRatio } from '@object-ui/core';
+// @ts-expect-error -- plain-JS shared helper, intentionally untyped (`allowJs: false`)
+import { stripComments } from '../../../scripts/js-comment-mask.mjs';
 import { CalendarView, __resolveEventColorForTest as resolveEventColor } from './CalendarView';
 
 describe('resolveEventColor', () => {
@@ -62,9 +64,7 @@ describe('the text of an event filled with a colour literal', () => {
   type ThemeName = keyof typeof TOKENS;
   type Rgb = [number, number, number];
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const css = fs
-    .readFileSync(path.resolve(here, '../../components/src/index.css'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const css: string = stripComments(fs.readFileSync(path.resolve(here, '../../components/src/index.css'), 'utf8'));
 
   /** A surface token of the shipped theme, from the stylesheet that declares it. */
   function surface(theme: ThemeName, token: 'background' | 'muted' | 'accent'): Rgb {
