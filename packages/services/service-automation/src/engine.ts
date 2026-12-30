@@ -1237,8 +1237,8 @@ export class AutomationEngine implements IAutomationService {
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
-    /** The rows of a `map` step's items; contract: `./map-item-records.ts`. */
-    mapItemRecords(...args: Parameters<RunModule['mapItemRecords']>): ReturnType<RunModule['mapItemRecords']> { return this.run.mapItemRecords(...args); }
+    /** The records a `subflow` / `map` step hands to the flow it calls; contract: `./handed-on-record-ids.ts`, `./map-item-records.ts`. */
+    calledFlowRecords(...args: Parameters<RunModule['calledFlowRecords']>): ReturnType<RunModule['calledFlowRecords']> { return this.run.calledFlowRecords(...args); }
 
     /**
      * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`

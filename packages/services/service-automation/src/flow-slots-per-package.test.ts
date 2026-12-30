@@ -279,7 +279,7 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
     ])('an item of a `map` step, whose flow in another package calls its own flow of a name both ship, %s', async (_what, first, second) => {
         const helper = (tag: string, runAs: string) => ({ ...leaf('helper', tag), runAs });
         const batch = caller('batch', 'outer');
-        batch.nodes[1] = { id: 'call', type: 'map', label: 'Call', config: { flowName: 'outer', collection: { dialect: 'cel', source: "[{'id': 'a'}]" } } } as never;
+        batch.nodes[1] = { id: 'call', type: 'map', label: 'Call', config: { flowName: 'outer', collection: { dialect: 'cel', source: "[{'id': 'a'}]" }, input: { row: { dialect: 'cel', source: 'item' } } } } as never;
         install(P1, [P2]);
         ship(P1, batch);
         ship(P1, helper('p1', first));

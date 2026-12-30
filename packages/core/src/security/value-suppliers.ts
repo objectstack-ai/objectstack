@@ -23,7 +23,9 @@
  *
  * On a resume signal under a symbol ({@link suppliedBy}), which no request
  * body can spell. On a start the engine derives it from the run's context, or
- * takes what the server-side trigger said ({@link STARTED_BY_KEY}).
+ * takes what the server-side trigger said ({@link STARTED_BY_KEY}). A run says
+ * it under the same symbol on the data context of its operations, for the flow
+ * one of its writes fires. A context that was written as JSON says it no more.
  */
 
 /** One supplier of a run's values. See the module header. */
@@ -42,7 +44,7 @@ export type ValueSupplier =
   | { readonly kind: 'system' }
   | { readonly kind: 'unknown' };
 
-/** The key a server-side trigger states its run's starter under, on the context it hands the engine. */
+/** The key a server-side trigger states its run's starter under, or a list of them, on the context it hands the engine. */
 export const STARTED_BY_KEY = '$startedBy';
 
 const SUPPLIED_BY: unique symbol = Symbol.for('objectstack.core.valueSuppliedBy');
@@ -131,8 +133,8 @@ export function mergeValueSuppliers(...lists: ReadonlyArray<readonly ValueSuppli
 }
 
 /**
- * `signal`, a resume a server-side door is about to make, saying who supplied
- * the values on it. An empty list says that nobody did: the door's own words
+ * `signal`, a resume a server-side door is about to make or the data context of
+ * a run's operation, saying who supplied the values on it. An empty list says that nobody did: the door's own words
  * (a decision and its request's id) are not a person's values.
  */
 export function suppliedBy<T extends object>(signal: T, suppliers: readonly ValueSupplier[]): T {

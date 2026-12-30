@@ -158,11 +158,14 @@
  */
 
 import type { FlowParsed } from '@objectstack/spec/automation';
-import { collectFlowGraphs } from '@objectstack/spec/automation';
 // The confirmation member's SPELLING is the contract, imported as the action
 // door imports it, never hand-spelled (Prime Directive #12).
 import { AI_ACTION_CONFIRMATION_MEMBER, type ActionConfirmationRequiredDetails } from '@objectstack/spec/contracts';
 import { isObjectLessActionKey } from '@objectstack/objectql';
+// The walk of a flow's record reads is spelled once, for these doors, the steps
+// that call a flow (`@objectstack/service-automation`) and lint.
+import { flowRecordReadsWalk, type FlowToRead } from '@objectstack/metadata-core';
+export { handedOnVariable } from '@objectstack/metadata-core';
 
 // A TYPE only, erased at runtime: the action door's refusal shape, so the code
 // and status rule 2b answers are the action door's own literals, checked at
@@ -438,53 +441,6 @@ export interface FlowWalkReads {
     callee(name: string, callerPackageId: string | null): Promise<{ flow: unknown; packageId: string | null }>;
 }
 
-/** How deep {@link flowDeclaredRecordReads} follows `subflow` and `map` inputs into callee flows. */
-const DECLARED_READ_CALLEE_DEPTH = 8;
-
-/** The three CRUD node types that address existing rows through `config.filter`. */
-const ROW_ADDRESSING_CRUD_NODE_TYPES: ReadonlySet<string> = new Set(['get_record', 'update_record', 'delete_record']);
-
-/** The whole of a CEL source that names one place of the run's variables: names, and quoted keys after the first. */
-const VARIABLE_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\["[^"\\]*"\]|\['[^'\\]*'\])*$/;
-/** One part of a {@link VARIABLE_PATH}: a quoted key, or a name. */
-const VARIABLE_PATH_PART = /\["([^"]*)"\]|\['([^']*)'\]|[A-Za-z_][A-Za-z0-9_]*/g;
-
-/**
- * The variable a value slot hands on unchanged, or `undefined`: a CEL value
- * envelope whose whole source is one variable name, bare or through `vars`.
- * Anything computed (a call, an operator, a literal, a list index) is not a
- * hand-off, so it is not read as one.
- *
- * A name may have several parts, joined here by dots: `ask.doc` is the value
- * the step `ask` holds under `doc`, and `vars["wait-1"].doc` is the one of a
- * step whose id is no CEL name. Whether such a name is a variable, or only a
- * member of one, is the caller's to know: a flow input `ask` is not `ask.doc`.
- */
-export function handedOnVariable(slot: unknown): string | undefined {
-    if (slot === null || typeof slot !== 'object' || Array.isArray(slot)) return undefined;
-    const { dialect, source } = slot as { dialect?: unknown; source?: unknown };
-    if (dialect !== 'cel' || typeof source !== 'string') return undefined;
-    const path = source.trim();
-    if (!VARIABLE_PATH.test(path)) return undefined;
-    const parts = Array.from(path.matchAll(VARIABLE_PATH_PART), (part) => part[1] ?? part[2] ?? part[0]);
-    if (parts.length > 1 && parts[0] === 'vars') parts.shift();
-    // A name of one part is handed on in its plain spelling alone.
-    return parts.length === 1 && path.includes('[') ? undefined : parts.join('.');
-}
-
-/** A node config's string value at `key`, when it is a non-empty literal. */
-function literalString(config: Record<string, unknown>, key: string): string | undefined {
-    const value = config[key];
-    return typeof value === 'string' && value !== '' ? value : undefined;
-}
-
-/** A plain object, or `undefined`. */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : undefined;
-}
-
 /**
  * The record reads a flow's own definition declares for its start inputs —
  * flow start admission's reading of what a run addresses, asked by
@@ -521,7 +477,7 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    callee input, or a `map` node that hands it on as it is or per item (a
  *    callee input taking the iterator variable of a `collection` that is the
  *    input, which reads the input as a list): the callee's own declared reads
- *    of that callee input, followed {@link DECLARED_READ_CALLEE_DEPTH} levels
+ *    of that callee input, followed eight levels
  *    deep, never re-entering a flow already on the path.
  *
  * "Is the input" means a CEL value envelope whose whole source is the input's
@@ -551,151 +507,36 @@ export async function flowDeclaredRecordReads(
 ): Promise<ReadonlyMap<string, readonly FlowDeclaredRecordRead[]>> {
     const svc = automation as { getFlow?: (name: string) => Promise<unknown> } | null | undefined;
     if (typeof svc?.getFlow !== 'function') return new Map();
-    const root: FlowRead = {
-        flow: () => svc.getFlow!(flowName),
-        packageId: async () => (walk ? walk.rootPackage(flowName) : null),
+    // A flow is its package and its name, so a callee of one name held by
+    // another namespace is another flow. Without `walk` every package is `null`.
+    const packages = new Map<string, string | null>();
+    const read = (packageId: string | null, name: string, flow: unknown): FlowToRead => {
+        const key = `${packageId ?? ''}\u0000${name}`;
+        packages.set(key, packageId);
+        return { key, flow };
     };
-    const callee = async (name: string, callerPackageId: string | null): Promise<FlowRead> => {
-        if (!walk) return { flow: () => svc.getFlow!(name), packageId: async () => null };
-        const read = await walk.callee(name, callerPackageId);
-        return { flow: async () => read.flow, packageId: async () => read.packageId };
-    };
-    return declaredReadsOf(root, callee, flowName, new Set(), 0);
-}
-
-/** One flow a walk reads: its definition, and the package holding it (its place on the walk's path). */
-interface FlowRead {
-    flow(): Promise<unknown>;
-    packageId(): Promise<string | null>;
-}
-
-/**
- * A flow on the walk's path: its package and its name, so a callee of one
- * name held by another namespace is another flow, never a re-entry. A walk
- * with no {@link FlowWalkReads} reads every package as `null`: the name alone.
- */
-const pathKeyOf = (packageId: string | null, name: string): string => `${packageId ?? ''}\u0000${name}`;
-
-async function declaredReadsOf(
-    self: FlowRead,
-    callee: (name: string, callerPackageId: string | null) => Promise<FlowRead>,
-    flowName: string,
-    onPath: Set<string>,
-    depth: number,
-): Promise<Map<string, FlowDeclaredRecordRead[]>> {
-    const reads = new Map<string, FlowDeclaredRecordRead[]>();
-    if (depth > DECLARED_READ_CALLEE_DEPTH) return reads;
-    const selfKey = pathKeyOf(await self.packageId(), flowName);
-    if (onPath.has(selfKey)) return reads;
-    const flow = (await self.flow()) as FlowParsed | null | undefined;
-    if (!flow || typeof flow !== 'object') return reads;
-    const inputs = new Set<string>();
-    const add = (input: string, read: FlowDeclaredRecordRead): void => {
-        const list = reads.get(input) ?? [];
-        if (!list.some((r) => r.object === read.object && r.many === read.many && r.screenField === read.screenField)) list.push(read);
-        reads.set(input, list);
-    };
-    for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
-        if (!variable || variable.isInput !== true || typeof variable.name !== 'string') continue;
-        inputs.add(variable.name);
-        // The author's own word (`objectName` on the input, #29425 ruling A):
-        // the value is the id of one record of that object. It reads the
-        // caller's value, so a `loop` or `map` that rebinds the name further
-        // down does not withdraw it, and it sits beside every read the
-        // definition makes in plain sight, never in place of one.
-        if (typeof variable.objectName === 'string' && variable.objectName !== '') {
-            add(variable.name, { object: variable.objectName, many: false });
+    const reads = flowRecordReadsWalk(read(walk ? await walk.rootPackage(flowName) : null, flowName, await svc.getFlow(flowName)));
+    let step = reads.next();
+    while (!step.done) {
+        const { name, caller, inside } = step.value;
+        let called: FlowToRead | null = null;
+        if (!inside) {
+            const held = walk ? await walk.callee(name, packages.get(caller) ?? null) : { flow: await svc.getFlow(name), packageId: null };
+            called = read(held.packageId, name, held.flow);
         }
+        step = reads.next(called);
     }
-    // Every declared input, before any is withdrawn below: a screen's `lookup`
-    // field of an input's name can be answered by the caller's own value, so a
-    // later binding of that name does not withdraw this read (ruling 8018850428).
-    const declaredInputs: ReadonlySet<string> = new Set(inputs);
-    const graphs = collectFlowGraphs(flow);
-    // A `loop` or `map` node binds its item (and index) variable over the run's
-    // own variables, so once it runs that name no longer holds the start's
-    // value: such a name is not read as a start input in the flow, except by a
-    // screen's `lookup` field, which reads `declaredInputs`.
-    for (const graph of graphs) {
-        for (const node of graph.nodes) {
-            const type = String(node.type);
-            const config = recordOf(node.config);
-            if (config === undefined || (type !== 'loop' && type !== 'map')) continue;
-            const iterator = literalString(config, 'iteratorVariable') ?? (type === 'map' ? 'item' : undefined);
-            if (iterator !== undefined) inputs.delete(iterator);
-            const index = literalString(config, 'indexVariable');
-            if (index !== undefined) inputs.delete(index);
+    const byInput = new Map<string, FlowDeclaredRecordRead[]>();
+    for (const { input, path, object, screenField, inside } of step.value) {
+        if (inside) continue;
+        const many = path.length > 0;
+        const list = byInput.get(input) ?? [];
+        if (!list.some((held) => held.object === object && held.many === many && held.screenField === screenField)) {
+            list.push({ object, many, ...(screenField ? { screenField } : {}) });
         }
+        byInput.set(input, list);
     }
-    if (declaredInputs.size === 0) return reads;
-    const inputOf = (slot: unknown): string | undefined => {
-        const name = handedOnVariable(slot);
-        return name !== undefined && inputs.has(name) ? name : undefined;
-    };
-    onPath.add(selfKey);
-    try {
-        for (const graph of graphs) {
-            for (const node of graph.nodes) {
-                const config = recordOf(node.config);
-                if (config === undefined) continue;
-                const type = String(node.type);
-                if (ROW_ADDRESSING_CRUD_NODE_TYPES.has(type)) {
-                    const object = literalString(config, 'objectName');
-                    const filter = recordOf(config.filter);
-                    if (object === undefined || filter === undefined) continue;
-                    const one = inputOf(filter.id);
-                    if (one !== undefined) add(one, { object, many: false });
-                    const operators = recordOf(filter.id);
-                    const eq = operators ? inputOf(operators.$eq) : undefined;
-                    if (eq !== undefined) add(eq, { object, many: false });
-                    const within = operators ? inputOf(operators.$in) : undefined;
-                    if (within !== undefined) add(within, { object, many: true });
-                } else if (type === 'screen') {
-                    const object = literalString(config, 'objectName');
-                    const input = inputOf(config.recordId);
-                    if (object !== undefined && input !== undefined) add(input, { object, many: false });
-                    if (object !== undefined) continue;
-                    for (const raw of Array.isArray(config.fields) ? config.fields : []) {
-                        const field = recordOf(raw);
-                        if (field?.type !== 'lookup') continue;
-                        const name = literalString(field, 'name');
-                        const reference = literalString(field, 'reference');
-                        if (name !== undefined && reference !== undefined && declaredInputs.has(name)) add(name, { object: reference, many: false, screenField: true });
-                    }
-                } else if (type === 'subflow' || type === 'map') {
-                    const calleeName = literalString(config, 'flowName');
-                    const handed = recordOf(config.input);
-                    if (calleeName === undefined || handed === undefined) continue;
-                    // What each callee input carries: one of this flow's inputs
-                    // as it is, or (a `map`) one item of an input it iterates.
-                    const iterated = type === 'map' ? inputOf(config.collection) : undefined;
-                    const iterator = literalString(config, 'iteratorVariable') ?? 'item';
-                    const carried: Array<readonly [calleeInput: string, input: string, perItem: boolean]> = [];
-                    for (const [calleeInput, slot] of Object.entries(handed)) {
-                        const input = inputOf(slot);
-                        if (input !== undefined) carried.push([calleeInput, input, false]);
-                        else if (iterated !== undefined && handedOnVariable(slot) === iterator) carried.push([calleeInput, iterated, true]);
-                    }
-                    if (carried.length === 0) continue;
-                    // [#31696] From this flow's package, as the run resolves it.
-                    const calleeReads = depth + 1 > DECLARED_READ_CALLEE_DEPTH
-                        ? new Map<string, FlowDeclaredRecordRead[]>()
-                        : await declaredReadsOf(await callee(calleeName, await self.packageId()), callee, calleeName, onPath, depth + 1);
-                    for (const [calleeInput, input, perItem] of carried) {
-                        for (const read of calleeReads.get(calleeInput) ?? []) {
-                            // One id read per item makes the input a list of ids;
-                            // a list read per item (a list of lists) states no row.
-                            if (perItem && read.many) continue;
-                            add(input, { ...read, many: perItem || read.many });
-                        }
-                    }
-                }
-            }
-        }
-    } finally {
-        onPath.delete(selfKey);
-    }
-    return reads;
+    return byInput;
 }
 
 /**

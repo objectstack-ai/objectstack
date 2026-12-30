@@ -1,0 +1,332 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A flow works on a row a person sent only if that person may read it: read
+ * here where a `map` or a `subflow` step hands the row's id to the flow it
+ * calls (`handed-on-record-ids.ts`). The real engine and a parked-run store;
+ * the rows and who may read them are the test's.
+ */
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { STARTED_BY_KEY, suppliedBy, valueSuppliersOn, type ValueSupplier } from '@objectstack/core';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+import type { AutomationContext } from '@objectstack/spec/contracts';
+import { AutomationEngine } from './engine.js';
+import { resolveRunDataContext } from './runtime-identity.js';
+import { InMemorySuspendedRunStore } from './suspended-run-store.js';
+import { registerLoopNode } from './builtin/loop-node.js';
+import { registerMapNode } from './builtin/map-node.js';
+import { registerSubflowNode } from './builtin/subflow-node.js';
+
+const log = { info() {}, warn() {}, error() {}, debug() {}, child() { return log; } } as never;
+const pluginContext = { logger: log, getService() { throw new Error('none'); } } as never;
+const cel = (source: string) => ({ dialect: 'cel', source });
+const person = (userId: string): ValueSupplier => ({ kind: 'person', userId });
+
+let store: InMemorySuspendedRunStore;
+let engine: AutomationEngine;
+/** Who may read each row, by `object/id`. */
+let readers: Record<string, string[]>;
+let reads: Array<{ object: string; ids: string[]; as: string }>;
+/** The inputs each called flow began with. */
+let given: unknown[];
+
+const flow = (name: string, inputs: string[], nodes: any[], extra: Record<string, unknown> = {}) => {
+  const all = [{ id: 'start', type: 'start' }, ...nodes, { id: 'end', type: 'end' }].map((n) => ({ label: n.id, ...n }));
+  engine.registerFlow(name, {
+    name, label: name, type: 'autolaunched',
+    variables: inputs.map((input) => ({ name: input, type: 'json', isInput: true })),
+    nodes: all, edges: all.slice(1).map((n, i) => ({ id: `e${i}`, source: all[i]!.id, target: n.id })),
+    ...extra,
+  } as never);
+};
+const SYSTEM = { runAs: 'system' };
+const see = { id: 'see', type: 'see' };
+const update = (id: unknown, objectName = 'task') => ({ id: 'write', type: 'update_record', config: { objectName, filter: { id }, fields: { done: true } } });
+const each = (input: Record<string, unknown>, config: Record<string, unknown> = {}) =>
+  ({ id: 'each', type: 'map', config: { collection: cel('items'), flowName: 'take', input, ...config } });
+const call = (input: Record<string, unknown>, flowName = 'take') => ({ id: 'call', type: 'subflow', config: { flowName, input } });
+
+beforeEach(() => {
+  store = new InMemorySuspendedRunStore();
+  reads = [];
+  given = [];
+  readers = { 'task/shared': ['ann', 'ben'], 'task/also': ['ann', 'ben'], 'task/anns': ['ann'], 'task/bens': ['ben'], 'task/7': ['ann'], 'note/n1': ['ann'] };
+  engine = new AutomationEngine(log, store);
+  registerMapNode(engine, pluginContext);
+  registerSubflowNode(engine, pluginContext);
+  registerLoopNode(engine, pluginContext);
+  const seen = async (_node: unknown, _variables: unknown, context: any) => { given.push(context.params); return { success: true }; };
+  engine.registerNodeExecutor({ type: 'see', execute: seen });
+  engine.registerNodeExecutor({ type: 'update_record', execute: seen });
+  engine.registerNodeExecutor({
+    type: 'hold',
+    descriptor: defineActionDescriptor({ type: 'hold', version: '1.0.0', name: 'hold', supportsPause: true, resumeAuthority: 'any' }),
+    async execute() { return { success: true, suspend: true }; },
+  });
+  engine.registerNodeExecutor({ type: 'answer', async execute(_node, variables) { variables.set('items', variables.get('hold.items')); return { success: true }; } });
+  engine.setUserGrantsResolver(async () => ({ positions: ['user'], permissions: ['sales'] }));
+  engine.setItemRecordReader({
+    async read(object, ids, scope: any) {
+      reads.push({ object, ids: [...ids], as: scope.userId });
+      return ids.filter((id) => readers[`${object}/${id}`]?.includes(scope.userId)).map((id) => ({ id }));
+    },
+    accountIsOpen: async () => true,
+  });
+  flow('take', ['doc'], [update(cel('doc'))], SYSTEM);
+  flow('take_row', ['row'], [update(cel('row.ref'))], SYSTEM);
+  flow('take_as_user', ['doc'], [update(cel('doc'))]);
+  flow('take_declared', ['doc'], [see], { ...SYSTEM, variables: [{ name: 'doc', type: 'text', isInput: true, objectName: 'task' }] });
+  flow('take_unsaid', ['doc'], [see], SYSTEM);
+});
+
+const ANN = { userId: 'ann' };
+const run = (name: string, params: Record<string, unknown>, context: Record<string, unknown> = ANN) => engine.execute(name, { ...context, params } as never);
+const REFUSED = "names a record of 'task' that a person who supplied values to this run cannot read, or that does not exist";
+
+describe('the id of a record in what a step hands on', () => {
+  const nodes: Record<string, () => { params: (id: unknown) => Record<string, unknown>; handed: (id: unknown) => unknown }> = {
+    'a member of an item': () => {
+      flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
+      return { params: (ref) => ({ items: [{ ref }] }), handed: (doc) => ({ doc }) };
+    },
+    'an item\'s own id, where the called flow shows the object': () => {
+      flow('outer', ['items'], [each({ doc: cel('item.id') })]);
+      return { params: (id) => ({ items: [{ id }] }), handed: (doc) => ({ doc }) };
+    },
+    'an item\'s own id, by its place in the list': () => {
+      flow('outer', ['items'], [each({ doc: cel('items[i].id') }, { indexVariable: 'i' })]);
+      return { params: (id) => ({ items: [{ id }] }), handed: (doc) => ({ doc }) };
+    },
+    'an item handed on whole, whose member is read': () => {
+      flow('outer', ['items'], [each({ row: cel('item') }, { flowName: 'take_row' })]);
+      return { params: (ref) => ({ items: [{ ref, n: 1 }] }), handed: (ref) => ({ row: { ref, n: 1 } }) };
+    },
+    'an item of a computed list': () => {
+      flow('outer', ['items'], [each({ doc: cel('item') }, { collection: cel('items.map(i, i.ref)') })]);
+      return { params: (ref) => ({ items: [{ ref }] }), handed: (doc) => ({ doc }) };
+    },
+    'a member of what a subflow step is given': () => {
+      flow('outer', ['order'], [call({ doc: cel('order.ref') })]);
+      return { params: (ref) => ({ order: { ref } }), handed: (doc) => ({ doc }) };
+    },
+    'an item of a loop with a subflow step': () => {
+      flow('outer', ['items'], [{ id: 'l', type: 'loop', config: { collection: cel('items'), iteratorVariable: 'x', body: { nodes: [{ label: 'C', ...call({ doc: cel('x') }) }], edges: [] } } }]);
+      return { params: (id) => ({ items: [id] }), handed: (doc) => ({ doc }) };
+    },
+    'read by a flow the called one calls': () => {
+      flow('between', ['row'], [call({ doc: cel('row.ref') })]);
+      flow('outer', ['order'], [call({ row: cel('order') }, 'between')]);
+      return { params: (ref) => ({ order: { ref } }), handed: (doc) => ({ doc }) };
+    },
+    'of the object the called flow declares for the input': () => {
+      flow('outer', ['items'], [each({ doc: cel('item.ref') }, { flowName: 'take_declared' })]);
+      return { params: (ref) => ({ items: [{ ref }] }), handed: (doc) => ({ doc }) };
+    },
+    'one of a list the called flow reads by': () => {
+      flow('take_list', ['docs'], [update({ $in: cel('docs') })], SYSTEM);
+      flow('outer', ['docs'], [call({ docs: cel('docs') }, 'take_list')]);
+      return { params: (id) => ({ docs: ['shared', id] }), handed: (id) => ({ docs: ['shared', id] }) };
+    },
+  };
+
+  describe.each(Object.keys(nodes))('%s', (place) => {
+    it('starts the flow where the person who sent it may read the row', async () => {
+      const { params, handed } = nodes[place]!();
+      const result = await run('outer', params('anns'));
+      expect(result.success, result.error).toBe(true);
+      expect(given).toEqual([handed('anns')]);
+    });
+
+    it.each([['may not read the row', 'bens'], ['names a row that does not exist', 'none']])('stops where that person %s', async (_what, id) => {
+      const result = await run('outer', nodes[place]!().params(id));
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(REFUSED);
+      expect(result.error).not.toContain(id);
+      expect(result.innerRefusal?.code).toBe('RECORD_NOT_FOUND');
+      expect(given).toEqual([]);
+    });
+
+    it('goes on as text where it is a whole number, which is what was read', async () => {
+      const { params, handed } = nodes[place]!();
+      const result = await run('outer', params(7));
+      expect(result.success, result.error).toBe(true);
+      expect(given).toEqual([handed('7')]);
+      expect(reads.flatMap(({ ids }) => ids)).toContain('7');
+    });
+  });
+
+  it('that is no text and no whole number fails the step, and one that is empty names no record', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
+    for (const ref of [1.5, true, { id: 'anns' }, ['anns']]) {
+      const result = await run('outer', { items: [{ ref: 'anns' }, { ref }] });
+      expect(result.error).toContain('neither text nor a whole number');
+    }
+    expect([given, reads]).toEqual([[], []]);
+    expect((await run('outer', { items: [{ ref: '' }, { ref: null }] })).success).toBe(true);
+    expect(given).toEqual([{ doc: '' }, { doc: null }]);
+    expect(reads).toEqual([]);
+  });
+
+  it('is read once for the whole list, for each supplier, and stops every item', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
+    expect((await run('outer', { items: [{ ref: 'shared' }, { ref: 'anns' }, { ref: 'shared' }] })).success).toBe(true);
+    expect(reads).toEqual([{ object: 'task', ids: ['shared', 'anns'], as: 'ann' }]);
+    given = [];
+    expect((await run('outer', { items: [{ ref: 'anns' }, { ref: 'bens' }] })).success).toBe(false);
+    expect(given).toEqual([]);
+  });
+
+  it('is not read again where the step names it as its item', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.id') }, { itemObject: 'task' })]);
+    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+    // The last read is of what the record is, as the flow that runs as the system.
+    expect(reads.map(({ ids, as }) => [ids, as])).toEqual([[['anns'], 'ann'], [['anns'], 'ann']]);
+  });
+
+  it('is asked of its own object', async () => {
+    flow('take_note', ['doc', 'note'], [update(cel('doc')), { ...update(cel('note'), 'note'), id: 'write_note' }], SYSTEM);
+    flow('outer', ['a', 'b'], [call({ doc: cel('a'), note: cel('b') }, 'take_note')]);
+    expect((await run('outer', { a: 'anns', b: 'n1' })).success).toBe(true);
+    expect((await run('outer', { a: 'n1', b: 'n1' })).error).toContain("'task'");
+    expect((await run('outer', { a: 'anns', b: 'anns' })).error).toContain("'note'");
+  });
+
+  it('an input that cannot be evaluated fails at its item\'s turn, as the ones before it run', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
+    const result = await run('outer', { items: [{ ref: 'anns' }, {}, { ref: 'bens' }] });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('item.ref');
+    expect(given).toEqual([{ doc: 'anns' }]);
+  });
+});
+
+describe('who is asked', () => {
+  const held = { id: 'hold', type: 'hold' };
+  const answered = [held, { id: 'answer', type: 'answer' }];
+  const resume = (runId: string, items: unknown[], by: string) =>
+    engine.resume(runId, suppliedBy({ output: { items } }, [person(by)]) as never);
+
+  it('everybody who supplied values: one who may not read a row stops every item', async () => {
+    flow('outer', [], [...answered, each({ doc: cel('item.ref') })]);
+    const first = await run('outer', {});
+    expect((await resume(first.runId!, [{ ref: 'shared' }, { ref: 'anns' }], 'ben')).error).toContain(REFUSED);
+    const second = await run('outer', {});
+    expect((await resume(second.runId!, [{ ref: 'shared' }, { ref: 'bens' }], 'ben')).error).toContain(REFUSED);
+    expect(given).toEqual([]);
+    const third = await run('outer', {});
+    expect((await resume(third.runId!, [{ ref: 'shared' }, { ref: 'also' }], 'ben')).success).toBe(true);
+    expect(given).toEqual([{ doc: 'shared' }, { doc: 'also' }]);
+  });
+
+  it('everybody but the run\'s own user, where the called flow runs as that user', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') }, { flowName: 'take_as_user' })]);
+    expect((await run('outer', { items: [{ ref: 'bens' }] })).success, 'its own steps read as ann').toBe(true);
+    expect(given).toEqual([{ doc: 'bens' }]);
+    expect(reads).toEqual([]);
+    flow('asks', [], [...answered, each({ doc: cel('item.ref') }, { flowName: 'take_as_user' })]);
+    const { runId } = await run('asks', {});
+    expect((await resume(runId!, [{ ref: 'anns' }], 'ben')).error).toContain(REFUSED);
+    expect(reads.map(({ as }) => as)).toEqual(['ben']);
+  });
+
+  it('nobody, in a run nobody supplied values to: what it hands on stays as it is', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
+    for (const context of [{ startedBySystem: true }, { [STARTED_BY_KEY]: { kind: 'system' } }]) {
+      const result = await run('outer', { items: [{ ref: 'none' }, { ref: 7 }] }, { ...context, ...(STARTED_BY_KEY in context ? { userId: 'ann' } : {}) });
+      expect(result.success, result.error).toBe(true);
+    }
+    expect(given).toEqual([{ doc: 'none' }, { doc: 7 }, { doc: 'none' }, { doc: 7 }]);
+    expect(reads).toEqual([]);
+  });
+
+  it('a supplier the run cannot name reads nothing', async () => {
+    flow('outer', ['order'], [call({ doc: cel('order.ref') })]);
+    expect((await run('outer', { order: { ref: 'anns' } }, { ...ANN, [STARTED_BY_KEY]: { kind: 'unknown' } })).error).toContain('does not say who supplied its values');
+    expect(given).toEqual([]);
+  });
+
+  it('everybody a trigger names, a guest whose write began the run too', async () => {
+    flow('outer', ['order'], [call({ doc: cel('order.ref') })]);
+    const by = [person('ann'), person('ben')];
+    expect((await run('outer', { order: { ref: 'anns' } }, { ...ANN, [STARTED_BY_KEY]: by })).error).toContain(REFUSED);
+    expect((await run('outer', { order: { ref: 'shared' } }, { ...ANN, [STARTED_BY_KEY]: by })).success).toBe(true);
+    flow('outer_user', ['order'], [call({ doc: cel('order.ref') }, 'take_as_user')]);
+    reads = [];
+    expect((await run('outer_user', { order: { ref: 'shared' } }, { ...ANN, beganForGuest: true, [STARTED_BY_KEY]: by })).error).toContain(REFUSED);
+    expect(reads.map(({ as }) => as), 'the guest names no user').toEqual([undefined]);
+  });
+
+  it('is said on every operation of a run, for a flow its writes fire', async () => {
+    let context: AutomationContext | undefined;
+    engine.registerNodeExecutor({ type: 'see', async execute(_node, _variables, given) { context = given; return { success: true }; } });
+    for (const runAs of ['system', 'user']) {
+      flow('writes', [], [see], { runAs });
+      await run('writes', {}, { ...ANN, [STARTED_BY_KEY]: [person('ben')] });
+      expect(valueSuppliersOn(resolveRunDataContext(context)!)).toEqual([person('ben')]);
+    }
+    expect(valueSuppliersOn(resolveRunDataContext({ userId: 'ann' } as AutomationContext)!), 'no run, no list').toBeUndefined();
+  });
+
+  it('again at an item\'s turn after a pause, by what may be read then', async () => {
+    flow('take_and_hold', ['doc'], [update(cel('doc')), held], SYSTEM);
+    flow('outer', ['items'], [each({ doc: cel('item.ref') }, { flowName: 'take_and_hold' })]);
+    await run('outer', { items: [{ ref: 'anns' }, { ref: 'shared' }] });
+    expect(given).toEqual([{ doc: 'anns' }]);
+    readers['task/shared'] = ['ben'];
+    const child = (await store.list()).find((parked) => parked.flowName === 'take_and_hold')!;
+    await engine.resume(child.runId, {} as never);
+    expect(given, 'the second item never starts').toEqual([{ doc: 'anns' }]);
+    expect(reads[reads.length - 1]).toEqual({ object: 'task', ids: ['shared'], as: 'ann' });
+  });
+});
+
+describe('a called flow that shows no object', () => {
+  it('starts, for an id that is no item\'s own', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.ref') }, { flowName: 'take_unsaid' })]);
+    flow('outer_one', ['order'], [call({ doc: cel('order.id') }, 'take_unsaid')]);
+    expect((await run('outer', { items: [{ ref: 'bens' }] })).success).toBe(true);
+    expect((await run('outer_one', { order: { id: 'bens' } })).success).toBe(true);
+    expect(given).toEqual([{ doc: 'bens' }, { doc: 'bens' }]);
+    expect(reads).toEqual([]);
+  });
+
+  it.each([
+    ['is not handed on', { doc: cel('item.name') }],
+    ['is only in a text', { doc: cel('"item " + item.name + " item.id"') }],
+    ['is a member of something else', { doc: cel('item.of.id') }],
+  ])('starts, where the item\'s own id %s', async (_what, input) => {
+    flow('outer', ['items'], [each(input, { flowName: 'take_unsaid' })]);
+    const result = await run('outer', { items: [{ id: 'bens', name: 'n', of: { id: 'x' } }] });
+    expect(result.success, result.error).toBe(true);
+  });
+
+  it.each([
+    ['as it is', { doc: cel('item.id') }, {}],
+    ['by its key', { doc: cel('item["id"]') }, {}],
+    ['through vars', { doc: cel('vars.item.id') }, {}],
+    ['with its item', { doc: cel('item') }, {}],
+    ['by its place in the list', { doc: cel('items[i].id') }, { indexVariable: 'i' }],
+    ['in something computed', { doc: cel('[item.id]') }, {}],
+    ['in something computed from its item', { doc: cel('{"row": item}') }, {}],
+  ])('does not start for an item\'s own id, %s', async (_how, input, config) => {
+    flow('outer', ['items'], [each(input, { flowName: 'take_unsaid', ...config })]);
+    expect((await run('outer', { items: [{ id: 'anns' }] })).error).toContain('Declare `itemObject`');
+    expect([given, reads]).toEqual([[], []]);
+    expect((await run('outer', { items: [{ id: 'anns' }] }, { startedBySystem: true })).success).toBe(true);
+  });
+
+  it('starts for an item\'s own id where it and every flow it calls run as the user', async () => {
+    flow('take_unsaid', ['doc'], [see]);
+    flow('outer', ['items'], [each({ doc: cel('item.id') }, { flowName: 'take_unsaid' })]);
+    expect((await run('outer', { items: [{ id: 'bens' }] })).success).toBe(true);
+  });
+
+  it('an item\'s own id whose object only a flow that runs as the user shows is asked of that user too', async () => {
+    flow('between', ['doc'], [update(cel('doc')), { ...call({ doc: cel('doc') }, 'take_unsaid') }]);
+    flow('outer', ['items'], [each({ doc: cel('item.id') }, { flowName: 'between' })]);
+    expect((await run('outer', { items: [{ id: 'bens' }] })).error).toContain(REFUSED);
+    expect(given).toEqual([]);
+    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+  });
+});

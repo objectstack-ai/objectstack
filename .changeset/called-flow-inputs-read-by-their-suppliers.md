@@ -1,0 +1,31 @@
+---
+'@objectstack/service-automation': minor
+'@objectstack/spec': minor
+'@objectstack/lint': minor
+'@objectstack/trigger-record-change': patch
+'@objectstack/runtime': patch
+'@objectstack/core': patch
+'@objectstack/metadata-core': patch
+---
+
+fix(service-automation)!: a flow works on a row a person sent only if that person may read it, where it hands the row's id to another flow too
+
+Clause-②: yes (narrowing)
+Metadata-protocol: semantic — a `subflow` or `map` step that is already written fails where it hands on the id of a row its person cannot read: `called-flow-input-is-a-readable-record`
+
+<!-- adr-0087: registered called-flow-input-is-a-readable-record -->
+
+**BREAKING** for flows with a `subflow` or `map` step.
+
+- **The ids a step hands on.** Before a `subflow` or `map` step starts the flow it calls, everybody who supplied values to the run must be able to read each row whose id the called flow reads from its input: by `objectName` on the input, or by a step that reads it as the id of a row of a literal object. The id may stand inside the value, as a member or an item of a list. One row that is not delivered fails the step with `RECORD_NOT_FOUND`. A called flow that runs as the user reads the row as that user, so the run's own user is not asked. A scheduled run is not asked either.
+- **A flow that another flow's write starts.** Its values were supplied by those who supplied them to that run, and not by the one who only approved it.
+- **An item's own `id` in a `map` without `itemObject`.** The step fails only where it hands that `id` on to a flow that runs as the system, or calls one, and nothing in the called flow shows its object. Before, any item with an `id` failed it.
+
+What stops, and what to do instead:
+
+- **A step that hands on the id of a row its own flow read as the system, and the person who started the run cannot read.** Start the flow on a schedule, or let the called flow, which runs as the system, find the row itself.
+- **A step that hands on an id from a field of a row the person can read, which names another row they cannot read**, such as the account of an order. Hand on the id of the row they can read, and let the called flow read the other id from it.
+- **A called flow that compares such an id with a number.** A whole number arrives as its text. Compare with text, or convert it with `int()`.
+- **A value that is no text and no whole number where the called flow reads a record's id.** Hand on the id, not the record.
+
+`objectstack validate` has a new warning, `flow-called-input-object-missing`: a step hands a record's id to a flow that runs as the system and shows no object for that input. Set `objectName` on it.

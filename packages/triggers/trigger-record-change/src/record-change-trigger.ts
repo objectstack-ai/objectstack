@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { STARTED_BY_KEY, carryAdmittedSession, isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow, valueSupplierOf, type ValueSupplier } from '@objectstack/core';
+import { STARTED_BY_KEY, carryAdmittedSession, isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow, valueSupplierOf, valueSuppliersOn, type ValueSupplier } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -835,10 +835,10 @@ export class RecordChangeTrigger implements FlowTrigger {
             // guest's elevated hook under the same write meets. See
             // `guestOriginOf`.
             ...guestOriginOf(ctx, session.organizationId),
-            // Whose write started the run, off the write's own envelope: a step
-            // that makes a record of a value of this run asks whether they may
-            // read it (`value-suppliers.ts`, `@objectstack/core`).
-            [STARTED_BY_KEY]: writerOf(ctx),
+            // Whose values started the run, off the write's own envelope: a
+            // step that makes a record of a value of this run asks whether they
+            // may read it (`value-suppliers.ts`, `@objectstack/core`).
+            [STARTED_BY_KEY]: suppliersOf(ctx),
             // No system-start mark (`AutomationContext.startedBySystem`) here,
             // whatever wrote the record: a record-change run that names no
             // user starts no gated or elevated child from a `subflow` or `map`
@@ -1136,13 +1136,17 @@ function guestOriginOf(
 }
 
 /**
- * Who made the write `ctx` reports: read off its execution context, which
- * names an agent's ceiling and an elevated write with no user, else off its
- * hook session, which names at most a user.
+ * Who supplied the values of the write `ctx` reports. For a write a flow run
+ * made, everybody who supplied that run's values, as its data context says; the
+ * user the write names may be one who only approved. For any other write, and
+ * where that list did not travel with the context, whoever made it: read off
+ * its execution context, which names an agent's ceiling and an elevated write
+ * with no user, else off its hook session, which names at most a user.
  */
-function writerOf(ctx: HookContext): ValueSupplier {
-  const envelope = (ctx.api as { executionContext?: unknown } | undefined)?.executionContext;
-  return valueSupplierOf(envelope ?? { ...ctx.session, tenantId: ctx.session?.organizationId });
+function suppliersOf(ctx: HookContext): ValueSupplier | ValueSupplier[] {
+  const envelope = (ctx.api as { executionContext?: object } | undefined)?.executionContext;
+  const ofRun = envelope && valueSuppliersOn(envelope);
+  return ofRun?.length ? ofRun : valueSupplierOf(envelope ?? { ...ctx.session, tenantId: ctx.session?.organizationId });
 }
 
 /**

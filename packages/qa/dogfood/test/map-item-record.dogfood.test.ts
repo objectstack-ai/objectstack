@@ -91,6 +91,7 @@ const FLOWS = [
   flow('mir_start', [each('items')]),
   flow('mir_undeclared', [each('items', { itemObject: undefined })]),
   flow('mir_notes', [each('items', { flowName: 'mir_note', itemObject: undefined, input: { note: cel('item.note') } })]),
+  flow('mir_hands_id', [each('items', { flowName: 'mir_note_as_system', itemObject: undefined, input: { note: cel('item.note'), about: cel('item.id') } })]),
   ...['mir_note_as_system', 'mir_ask'].map((called) =>
     flow(`${called}_each`, [each('items', { flowName: called, itemObject: undefined, input: called === 'mir_ask' ? { who: cel('item.who') } : { note: cel('item.note') } })])),
   // What a schedule starts: the flow finds the list itself.
@@ -148,7 +149,7 @@ beforeAll(async () => {
     ],
     flows: FLOWS,
     actions: [{ name: 'mir_decide_action', label: 'Decide', objectName: BATCH, type: 'flow', target: 'mir_decide', locations: ['record_page'] },
-      ...['mir_notes', 'mir_note_as_system_each', 'mir_ask_each'].map((target) =>
+      ...['mir_notes', 'mir_note_as_system_each', 'mir_hands_id', 'mir_ask_each'].map((target) =>
         ({ name: `${target}_action`, label: target, objectName: BATCH, type: 'flow', target, locations: ['record_page'] }))],
   } as never) as never, {
     automation: true,
@@ -217,8 +218,13 @@ describe('the items of a map step that name records', () => {
       expect(done, done.text).toMatchObject({ status: 200, notes: 2 });
     });
 
-    it('and stop the step where they carry an id and that flow runs as the system', async () => {
+    it('and run one that runs as the system, whose input holds no id', async () => {
       const done = await act('mir_note_as_system_each');
+      expect(done, done.text).toMatchObject({ status: 200, notes: 2 });
+    });
+
+    it('and stop the step where it hands on their id and that flow runs as the system', async () => {
+      const done = await act('mir_hands_id');
       expect(done).toMatchObject({ status: 400, notes: 0 });
       expect(done.text).toContain('itemObject');
     });

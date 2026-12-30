@@ -1,0 +1,200 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A flow works on a row a person sent only if that person may read it: the rule
+ * where a flow hands a row's id to a flow it calls, and where a flow's write
+ * fires another flow, on a booted stack and through its real doors.
+ *
+ * Each case runs with a row the person may read (the control) and with one they
+ * may not. The rows are told apart by their owner: the object is private.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { suppliedBy } from '@objectstack/core';
+import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
+import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { defineStack } from '@objectstack/spec';
+import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+
+const CLAIM = 'hor_claim';
+/** A list of claims; `hor_list` fires the flow that settles each. The other two hand their lines on to one. */
+const LIST = 'hor_list';
+const DRAFT = 'hor_draft';
+const INBOX = 'hor_inbox';
+const SYSTEM = { context: { isSystem: true } } as const;
+const ANN = 'hor-ann@verify.test';
+const BEN = 'hor-ben@verify.test';
+const cel = (source: string) => ({ dialect: 'cel', source });
+const START = { id: 'start', type: 'start', label: 'Start' };
+const END = { id: 'end', type: 'end', label: 'End' };
+
+const flow = (name: string, inputs: string[], nodes: any[], extra: Record<string, unknown> = {}, start: Record<string, unknown> = {}) => {
+  const all = [{ ...START, ...start }, ...nodes, END];
+  return {
+    name, label: name, type: 'screen', status: 'active',
+    variables: inputs.map((input) => ({ name: input, type: 'json', isInput: true })),
+    nodes: all,
+    edges: all.slice(1).flatMap((node, i) => {
+      const from = all[i]!;
+      const edge = { id: `${from.id}_${node.id}`, source: from.id, target: node.id };
+      return from.type === 'approval'
+        ? [{ ...edge, label: 'approve' }, { id: `${from.id}_no`, source: from.id, target: 'end', label: 'reject' }]
+        : [edge];
+    }),
+    ...extra,
+  };
+};
+const CALLED = { type: 'autolaunched', runAs: 'system' };
+const settle = (id: string) => ({ id: 'write', type: 'update_record', label: 'Write', config: { objectName: CLAIM, filter: { id: cel(id) }, fields: { name: 'settled' } } });
+const each = (collection: string, input: Record<string, unknown>, config: Record<string, unknown> = {}) =>
+  ({ id: 'each', type: 'map', label: 'Each', config: { collection: cel(collection), flowName: 'hor_settle', input, ...config } });
+const call = (input: Record<string, unknown>) => ({ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'hor_settle', input } });
+const file = (objectName: string, lines: string, name = 'lines') =>
+  ({ id: 'file', type: 'create_record', label: 'File', config: { objectName, fields: { name, lines: cel(lines) } } });
+const onCreate = (objectName: string, name = 'lines') =>
+  ({ config: { objectName, triggerType: 'record-after-create', condition: cel(`record.name == "${name}"`) } });
+const approval = { id: 'lead', type: 'approval', label: 'Lead', config: { approvers: [{ type: 'user', value: BEN }], behavior: 'first_response', lockRecord: false } };
+const wait = { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'go' } };
+
+const FLOWS = [
+  flow('hor_settle', ['doc'], [settle('doc')], CALLED),
+  flow('hor_settle_row', ['row'], [settle('row.ref')], CALLED),
+  flow('hor_member', ['items'], [each('items', { doc: cel('item.ref') })]),
+  flow('hor_whole', ['items'], [each('items', { row: cel('item') }, { flowName: 'hor_settle_row' })]),
+  flow('hor_computed', ['items'], [each('items.map(i, i.ref)', { doc: cel('item') })]),
+  flow('hor_called', ['items'], [call({ doc: cel('items[0].ref') })]),
+  flow('hor_loop', ['items'], [{
+    id: 'loop', type: 'loop', label: 'Loop',
+    config: { collection: cel('items'), iteratorVariable: 'line', body: { nodes: [call({ doc: cel('line.ref') })], edges: [] } },
+  }]),
+
+  // A run that files a list, whose write fires the flow that settles it.
+  flow('hor_fired', [], [each('record.lines', {}, { flowName: 'hor_settle_record', itemObject: CLAIM })], { type: 'record_change' }, onCreate(LIST)),
+  flow('hor_settle_record', [], [settle('record.id')], CALLED),
+  ...[LIST, DRAFT, INBOX].map((target) => flow(`hor_decided_${target}`, ['items'], [
+    approval, file(target, 'items'),
+  ], { runAs: 'system' })),
+  // Fired in between, and itself writes the list that fires the last one.
+  flow('hor_inbox_filed', [], [file(LIST, 'record.lines')], { type: 'record_change', runAs: 'system' }, onCreate(INBOX)),
+  // A run that names no user starts no flow that runs as the system, so its list is asked about.
+  flow('hor_nightly', [], [wait, file(LIST, 'vars.hold.items', 'asks')], { runAs: 'system' }),
+  flow('hor_fired_asks', [], [each('record.lines', {}, { flowName: 'hor_ask', itemObject: CLAIM })], { type: 'record_change' }, onCreate(LIST, 'asks')),
+  flow('hor_ask', [], [approval], { type: 'autolaunched' }),
+];
+
+const everyone = PermissionSetSchema.parse({
+  name: 'hor_everyone', label: 'Everyone',
+  objects: Object.fromEntries([CLAIM, LIST, DRAFT, INBOX].map((name) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false }])),
+});
+const object = (name: string) => ObjectSchema.create({
+  name, label: name, pluralLabel: name, sharingModel: name === CLAIM ? 'private' : 'public_read_write',
+  fields: { name: Field.text({ label: 'Name', required: true }), ...(name === CLAIM ? {} : { lines: Field.json({ label: 'Lines' }) }) },
+} as never);
+
+let stack: VerifyStack;
+let ql: any;
+let automation: any;
+let annId: string;
+const token: Record<string, string> = {};
+
+const create = async (by: string, name: string, data: Record<string, unknown> = {}) => {
+  const body: any = await (await stack.apiAs(token[by]!, 'POST', `/data/${name}`, { name: 'row', ...data })).json();
+  return String(body.id ?? body.record?.id);
+};
+const settled = async (id: string) => (await ql.findOne(CLAIM, { where: { id }, ...SYSTEM })).name === 'settled';
+/** The claim is settled, once what the write fired has had its time. */
+const settledInTime = (id: string) => vi.waitFor(async () => expect(await settled(id)).toBe(true));
+const requestsOn = (id: string): Promise<any[]> => ql.find('sys_approval_request', { where: { record_id: id }, ...SYSTEM });
+
+beforeAll(async () => {
+  stack = await bootStack(defineStack({
+    manifest: { id: 'com.dogfood.hor', namespace: 'hor', version: '0.0.0', type: 'app', name: 'Claims' },
+    requires: ['automation', 'triggers'],
+    objects: [CLAIM, LIST, DRAFT, INBOX].map(object),
+    flows: FLOWS,
+    hooks: [{
+      name: 'hor_draft_filed', label: 'File a draft', object: DRAFT, events: ['afterInsert'],
+      body: {
+        language: 'js', capabilities: ['api.read', 'api.write'],
+        source: `if (ctx.input.name === 'lines') await ctx.api.object('${LIST}').insert({ name: 'lines', lines: ctx.input.lines });`,
+      },
+    }],
+    actions: [LIST, DRAFT, INBOX].map((target) => ({
+      name: `hor_decided_${target}`, label: target, objectName: LIST, type: 'flow', target: `hor_decided_${target}`, locations: ['record_page'],
+      params: [{ name: 'items', label: 'Items', type: 'json' }],
+    })),
+  } as never) as never, {
+    automation: true,
+    security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, everyone], fallbackPermissionSet: everyone.name }),
+    extraPlugins: [new RecordChangeTriggerPlugin(), new ApprovalsServicePlugin()],
+  });
+  ql = await stack.kernel.getServiceAsync('objectql');
+  automation = await stack.kernel.getServiceAsync('automation');
+  for (const [name, email] of [['ann', ANN], ['ben', BEN]] as const) token[name] = await stack.signUp(email);
+  annId = String((await ql.findOne('sys_user', { where: { email: ANN }, ...SYSTEM })).id);
+}, 180_000);
+afterAll(async () => { await stack?.stop(); });
+
+describe('a row whose id a flow hands to a flow it calls', () => {
+  it.each([
+    ['a member of an item', 'hor_member'],
+    ['an item handed on whole', 'hor_whole'],
+    ['an item of a computed list', 'hor_computed'],
+    ['a member, from a subflow step', 'hor_called'],
+    ['a member of a loop\'s item, from a subflow step', 'hor_loop'],
+  ])('is worked on where the person who sent it may read it, and only there: %s', async (_where, name) => {
+    const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    const start = (ref: string) => stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ ref }] } });
+
+    const done = await start(own);
+    expect(done.status, await done.text()).toBe(200);
+    const refused = await start(other);
+    const text = await refused.text();
+    expect(refused.status, text).toBe(400);
+    expect(text).not.toContain(other);
+    expect([await settled(own), await settled(other)]).toEqual([true, false]);
+  });
+});
+
+describe('a row in a list a run files, whose write fires another flow', () => {
+  const decide = async (target: string, id: string) => {
+    const list = await create('ann', LIST);
+    const started = await stack.apiAs(token.ann!, 'POST', `/actions/${LIST}/hor_decided_${target}/${list}`, { params: { items: [{ id }] } });
+    expect(started.status, await started.text()).toBe(200);
+    const [request] = await requestsOn(list);
+    expect((await stack.apiAs(token.ben!, 'POST', `/approvals/requests/${request.id}/approve`, {})).status).toBe(200);
+  };
+
+  it.each([
+    ['by the write itself', LIST],
+    ['with a hook in between', DRAFT],
+    ['with a flow in between', INBOX],
+  ])('is read for who supplied it, and not for who approved: %s', async (_how, target) => {
+    const [starters, deciders] = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    await decide(target, deciders);
+    await decide(target, starters);
+    await settledInTime(starters);
+    expect(await settled(deciders)).toBe(false);
+  });
+
+  it('is read for who answered a run nobody started', async () => {
+    const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    for (const id of [other, own]) {
+      const { runId } = await automation.execute('hor_nightly', { startedBySystem: true });
+      // As a door that takes an answer says whose it is.
+      await automation.resume(runId, suppliedBy({ output: { items: [{ id }] } }, [{ kind: 'person', userId: annId }]));
+    }
+    await vi.waitFor(async () => expect(await requestsOn(own)).toHaveLength(1));
+    expect(await requestsOn(other)).toEqual([]);
+  });
+
+  it('is read for who saved the list by hand', async () => {
+    const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    for (const id of [other, own]) await create('ann', LIST, { name: 'lines', lines: [{ id }] });
+    await settledInTime(own);
+    expect(await settled(other)).toBe(false);
+  });
+});

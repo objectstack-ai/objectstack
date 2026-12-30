@@ -9,7 +9,9 @@
  * request, so nothing but this module sets it. It is stored with a parked run.
  *
  *  - A run with no parent begins with its starter: the person, agent or guest
- *    that started it or whose write fired it, or nobody on a positive mark.
+ *    that started it or whose write fired it, or nobody on a positive mark. One
+ *    fired by a write of another run begins with that run's whole list, which
+ *    rides on the run's data context (`resolveRunDataContext`).
  *  - A `subflow` or `map` child begins with its parent's whole list.
  *  - A resume that carries data adds whoever sent it, as the door said. One
  *    that carries data and whose door said nothing adds `unknown`.
@@ -29,9 +31,7 @@ import type { StepLogEntry } from './engine-run-log.js';
 import { isEngineBuilt } from './engine-resume.js';
 import { hasParentRun, isResumed } from './root-run.js';
 import { runBeganForGuest, runGuestOrganization } from './runtime-identity.js';
-
-/** The context key the list rides on. Engine-owned, like `$rootRun`. */
-const VALUE_SUPPLIERS_CONTEXT_KEY = '$valueSuppliers';
+import { VALUE_SUPPLIERS_CONTEXT_KEY, stampedValueSuppliers } from './value-suppliers-key.js';
 
 /** On an engine-built signal: the suppliers of the run whose end it tells. */
 const CHILD_SUPPLIERS = Symbol('objectstack.automation.resume.childValueSuppliers');
@@ -41,10 +41,6 @@ const PAUSING_STEPS: ReadonlySet<string> = new Set(['screen', 'wait', 'approval'
 
 const UNKNOWN: ValueSupplier = { kind: 'unknown' };
 
-function stored(context: AutomationContext | undefined): ValueSupplier[] | undefined {
-    return readValueSuppliers((context as Record<string, unknown> | undefined)?.[VALUE_SUPPLIERS_CONTEXT_KEY]);
-}
-
 function withSuppliers(context: AutomationContext, suppliers: readonly ValueSupplier[]): AutomationContext {
     return { ...context, [VALUE_SUPPLIERS_CONTEXT_KEY]: suppliers } as AutomationContext;
 }
@@ -52,24 +48,24 @@ function withSuppliers(context: AutomationContext, suppliers: readonly ValueSupp
 /** Who started the run of `context`, which no decision has moved to another user. */
 function starterOf(context: AutomationContext | undefined): ValueSupplier[] {
     const told = (context as Record<string, unknown> | undefined)?.[STARTED_BY_KEY];
-    const [starter] = told !== undefined
-        ? readValueSuppliers([told])!
-        : [valueSupplierOf(context?.startedBySystem === true ? { ...context, isSystem: true } : context)];
+    const starters = told === undefined
+        ? [valueSupplierOf(context?.startedBySystem === true ? { ...context, isSystem: true } : context)]
+        : readValueSuppliers(Array.isArray(told) && told.length > 0 ? told : [told])!;
     // A run a guest's write began is the guest's, whoever else it names.
-    return runBeganForGuest(context) && starter!.kind !== 'guest'
-        ? mergeValueSuppliers([{ kind: 'guest', ...runGuestOrganization(context) }], starter!.kind === 'person' || starter!.kind === 'agent' ? [starter!] : [])
-        : [starter!];
+    return runBeganForGuest(context) && !starters.some(({ kind }) => kind === 'guest')
+        ? mergeValueSuppliers([{ kind: 'guest', ...runGuestOrganization(context) }], starters.filter(({ kind }) => kind === 'person' || kind === 'agent'))
+        : starters;
 }
 
 /** Who supplied the values of the run of `context`. Never empty. */
 export function runValueSuppliers(context: AutomationContext | undefined): readonly ValueSupplier[] {
-    const list = stored(context);
+    const list = stampedValueSuppliers(context);
     return list && list.length > 0 ? list : [UNKNOWN];
 }
 
 /** Stamp the list a run begins with onto its own context, at run setup. */
 export function stampValueSuppliers(runContext: AutomationContext): void {
-    const begins = hasParentRun(runContext) ? (stored(runContext) ?? [UNKNOWN]) : starterOf(runContext);
+    const begins = hasParentRun(runContext) ? (stampedValueSuppliers(runContext) ?? [UNKNOWN]) : starterOf(runContext);
     (runContext as Record<string, unknown>)[VALUE_SUPPLIERS_CONTEXT_KEY] = begins;
 }
 
@@ -106,7 +102,7 @@ export function withResumeSuppliers(
     run: { context: AutomationContext; steps: readonly StepLogEntry[] },
     signal: ResumeSignal,
 ): AutomationContext {
-    return withSuppliers(context, mergeValueSuppliers(stored(run.context) ?? suppliersOfEarlierRun(run), addedBy(signal)));
+    return withSuppliers(context, mergeValueSuppliers(stampedValueSuppliers(run.context) ?? suppliersOfEarlierRun(run), addedBy(signal)));
 }
 
 /**

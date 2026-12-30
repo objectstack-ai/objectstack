@@ -88,8 +88,8 @@ import {
 } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
 import { childFlowStartRefusal, runnableChild, type ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
-import { mapDataItems } from './map-data-items.js';
-import { mapItemRecords, type MapItemRecords, type MapItemRecordsStep } from './map-item-records.js';
+import { handedOnRecordIds, type HandedOnRecordIds, type HandedOnStep } from './handed-on-record-ids.js';
+import { mapItemRecords, type MapItemRecords } from './map-item-records.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
@@ -106,6 +106,14 @@ import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
+
+/** What a `subflow` or `map` step asks about the records it hands on. */
+export interface CalledFlowRecords {
+    /** About the ids in the inputs of the flow it calls: `./handed-on-record-ids.ts`. */
+    inputs: HandedOnRecordIds;
+    /** The rows of a `map` step's items, where the step names their object: `./map-item-records.ts`. */
+    items?: MapItemRecords;
+}
 
 /**
  * [#46621] One run in the calls the current one descends from, for the
@@ -277,14 +285,14 @@ export class RunModule {
         return childFlowStartRefusal.call(host, flowName, context);
     }
 
-    /** `AutomationEngine#mapItemRecords`: `./map-item-records.ts`, whose header is its contract. */
-    mapItemRecords(step: MapItemRecordsStep, context: AutomationContext | undefined): MapItemRecords {
-        const { flows, resolveFlowCallOfRun } = this;
-        const { object } = step;
-        const host = { flows, resolveFlowCallOfRun };
-        return object === undefined
-            ? mapDataItems(host, step, context)
-            : mapItemRecords(this.collaborators, { ...step, object }, runnableChild(host, step.flowName, context)?.runAs, context);
+    /** `AutomationEngine#calledFlowRecords`: the headers of `./handed-on-record-ids.ts` and `./map-item-records.ts` are its contract. */
+    calledFlowRecords(step: HandedOnStep & { itemObject?: string }, context: AutomationContext | undefined): CalledFlowRecords {
+        const { flows, resolveFlowCallOfRun, collaborators } = this;
+        const called = { flows, resolveFlowCallOfRun };
+        const { label, itemObject: object } = step;
+        const inputs = handedOnRecordIds(collaborators, called, step, context);
+        if (object === undefined) return { inputs };
+        return { inputs, items: mapItemRecords(collaborators, { label, object }, runnableChild(called, step.flowName, context)?.runAs, context) };
     }
 
     /** `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */

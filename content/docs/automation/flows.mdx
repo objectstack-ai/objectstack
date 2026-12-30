@@ -2534,10 +2534,11 @@ step.
 **An item that is data.** Without `itemObject` every item is data, and so is an
 item with no `id`. The child starts with no record, not even the one of the run
 that maps it: an expression on `record` fails the child, and an `approval` in it
-has no target object. Hand the child what it needs through `input`. When the
+has no target object. Hand the child what it needs through `input`. An item's own
+`id` handed on there needs an object: that of `itemObject`, or the one the child
+shows for its input ([next section](#handed-on-record-id)). With neither, when the
 child runs as the system, or calls a flow that does, and a person supplied values
-to the run, items with an `id` fail the step: declare `itemObject`. An item that
-names no stored row carries no `id`.
+to the run, the step fails.
 
 For one child per value of a list, all on the record of the run that maps it (one
 approval for each name, on one document), declare `itemObject` with the object of
@@ -2545,6 +2546,37 @@ that record and give each item its id:
 `names.map(n, {'id': record.id, 'name': n})`. Hand the name on through `input`.
 `objectstack validate` reports a child that reads `record` where the `map`
 declares no `itemObject`. It does not report one that only holds an `approval`.
+
+#### A record's id handed to a called flow [#handed-on-record-id]
+
+A flow works on a row a person sent only if that person may read it. This holds
+for the ids a `subflow` or `map` step hands on through `input` too. The called
+flow's own definition says which of its inputs is a record's id, and of which
+object: an input with [`objectName`](#a-start-input-that-is-a-record-id), or one
+that a step reads as the id of a row of a literal object (`filter.id`, its `$eq`
+or `$in`, an object form's `recordId`). The id may stand inside the value: a
+member (`order.ref`), an item of a list, a member of each item.
+
+- Before the called flow starts, everybody who supplied values to the run must be
+  able to read each of those rows, whatever `runAs` says. One row that is not
+  delivered fails the step with `RECORD_NOT_FOUND`; a `map` asks for its whole
+  list before an item starts, and again at each item's turn after a pause.
+- A called flow that runs as the user reads the row as that user itself, so the
+  run's own user is not asked about it. Everybody else who supplied values is.
+- An id is text or a whole number. A whole number is handed on as its text, so
+  compare it with text in the called flow (`vars.order == '7'`), or convert it
+  (`int(vars.order)`). Empty text and `null` name no record. Any other value fails
+  the step.
+- A scheduled run has no person who supplied values: nobody is asked, and its
+  inputs go on as they are.
+
+Declare `objectName` on every input of a called flow that holds a record's id.
+`objectstack validate` asks for it where the called flow runs as the system and
+shows no object (`flow-called-input-object-missing`).
+
+When a flow has to work on a row the person cannot read, such as the account of
+an order they can read, hand on the id of the row they can read, and let the
+called flow, which runs as the system, read the other id from it.
 
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the
@@ -4078,6 +4110,14 @@ subflows, and approval pauses. The old standalone Workflow Rule authoring model
 is retired; model the same logic as a Flow.
 
 ### Record-change flow
+
+A step of a record-change flow that works on rows a field of the record names
+follows the rule for [a record's id](#handed-on-record-id) and for [an item that is
+a record](#batch-approval--a-map-node-one-item-at-a-time): the ones who supplied
+values to the run must be able to read each row. That is whoever saved the record.
+When another flow's step saved it, it is everybody who supplied values to that
+flow's run, and not the one who only approved it. Let only the people who choose
+those rows edit that field.
 
 {/* os:check */}
 ```typescript
