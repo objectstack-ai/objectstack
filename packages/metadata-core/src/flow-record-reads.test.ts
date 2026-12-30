@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { flowRecordReads, hidesSteps, handedOnVariable, mapPlaces, placeOfSlot } from './flow-record-reads.js';
+import { MapConfigSchema, LoopConfigSchema, TryCatchConfigSchema } from '@objectstack/spec/automation';
+import { flowBindings, flowRecordReads, hidesSteps, itemNameOf, handedOnVariable, mapPlaces, placeOfSlot } from './flow-record-reads.js';
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const flow = (inputs: Array<string | Record<string, unknown>>, nodes: unknown[], more: Record<string, unknown> = {}) => ({
@@ -37,6 +38,68 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
     const inner = { id: 'l2', type: 'loop', config: { collection: cel('row.lines'), iteratorVariable: 'line', body: { nodes: [update(cel('line.id'))], edges: [] } } };
     const outer = { id: 'l1', type: 'loop', config: { collection: cel('rows'), iteratorVariable: 'row', body: { nodes: [update(cel('row')), inner], edges: [] } } };
     expect(readsOf(flow(['rows'], [outer]))).toEqual(['rows.[] claim*', 'rows.[].lines.[].id claim*']);
+  });
+
+  it('an item of a loop that names none, by the name the engine gives it', () => {
+    const loop = (collection: string, nodes: unknown[], more: Record<string, unknown> = {}) => ({ id: 'l', type: 'loop', config: { collection: cel(collection), body: { nodes }, ...more } });
+    expect(readsOf(flow(['rows'], [loop('rows', [update(cel('item.ref'))])]))).toEqual(['rows.[].ref claim*']);
+    expect(readsOf(flow(['rows'], [loop('rows', [loop('item', [update(cel('item'))])])]))).toEqual(['rows.[] claim*', 'rows.[].[] claim*']);
+    expect(readsOf(flow(['rows'], [loop('rows', [call('x', { doc: cel('item') })])]), { x: flow(['doc'], [update(cel('doc.id'))]) })).toEqual(['rows.[].id claim*']);
+    expect(readsOf(flow(['item'], [update(cel('item')), loop('rows', [])])), 'an input of that name is asked for as before').toEqual(['item claim']);
+    expect(readsOf(flow(['item'], [update(cel('item')), loop('rows', [], { iteratorVariable: 'item' })]))).toEqual(['item claim*']);
+    expect(readsOf(flow(['item'], [update(cel('item')), map('x', 'rows', {})]))).toEqual(['item claim*']);
+    const region = { nodes: [], edges: [] };
+    const named = LoopConfigSchema.parse({ collection: cel('rows'), body: { ...region, nodes: [{ id: 'n', type: 'end', label: 'n' }] } }).iteratorVariable;
+    expect([itemNameOf({}), itemNameOf({}), itemNameOf({ iteratorVariable: '' })]).toEqual([named, MapConfigSchema.parse({ collection: cel('rows'), flowName: 'f' }).iteratorVariable, 'item']);
+  });
+
+  it('the item an error names in a loop, and not outside one', () => {
+    const attempt = (id: string, more: Record<string, unknown> = {}) => ({ id: 't', type: 'try_catch', config: { try: { nodes: [] }, catch: { nodes: [update(cel(id))] }, ...more } });
+    const loop = (nodes: unknown[], more: Record<string, unknown> = {}) => ({ id: 'l', type: 'loop', config: { collection: cel('rows'), body: { nodes }, ...more } });
+    expect(readsOf(flow(['rows'], [loop([attempt('vars["$error"].item.ref')])]))).toEqual(['rows.[].ref claim*']);
+    expect(readsOf(flow(['rows'], [loop([attempt('err.item', { errorVariable: 'err' })], { iteratorVariable: 'row' })]))).toEqual(['rows.[] claim*']);
+    expect(readsOf(flow(['rows'], [loop([]), attempt('vars["$error"].item.ref')]))).toEqual([]);
+    const inner = { id: 'l2', type: 'loop', config: { collection: cel('row.lines'), body: { nodes: [attempt('vars["$error"].item.ref')] } } };
+    expect(readsOf(flow(['rows'], [loop([inner], { iteratorVariable: 'row' })])), 'the nearest loop').toEqual(['rows.[].lines.[].ref claim*']);
+    expect(flowBindings(flow([], [loop([attempt('x')])]))[1]?.to).toBe(`${TryCatchConfigSchema.parse({ try: { nodes: [{ id: 'n', type: 'end', label: 'n' }], edges: [] } }).errorVariable}.item`);
+  });
+
+  it('the list of a loop with no steps in it', () => {
+    expect(readsOf(flow(['rows'], [{ id: 'l', type: 'loop', config: { collection: 'rows' } }, update(cel('vars["$loopItems"][0].ref'))]))).toEqual(['rows.0.ref claim*']);
+  });
+
+  it.each<[string, Array<Record<string, unknown>>, unknown[], string[]]>([
+    ['copied', [{ 'x.y': cel('doc') }, { z: cel('x') }], [update(cel('z.y')), update(cel('z.w'))], ['doc claim*']],
+    ['copied twice, deeper', [{ 'a.b.c': cel('doc') }, { d: cel('a') }, { e: cel('d.b') }], [update(cel('e.c'))], ['doc claim*']],
+    ['the steps the other way round', [{ e: cel('d.b') }, { d: cel('a') }, { 'a.b.c': cel('doc') }], [update(cel('e.c'))], ['doc claim*']],
+    ['a place in a list', [{ list: [], 'list.0': cel('doc') }], [update(cel('list[0]')), update(cel('list[i].ref'))], ['doc claim*', 'doc.ref claim*']],
+    ['a list of ids', [{ list: [], 'list.0': cel('doc') }], [update({ $in: cel('list') })], ['doc claim*']],
+    ['a list walked', [{ list: [], 'list.0.ref': cel('doc') }], [{ id: 'l', type: 'loop', config: { collection: cel('list'), body: { nodes: [update(cel('item.ref')), update(cel('item.w'))] } } }], ['doc claim*']],
+    ['a list of rows of a map', [{ list: [], 'list.0.id': cel('doc') }], [map('x', 'list', {}, { itemObject: 'claim' })], ['doc claim*']],
+    ['set from it by its new name', [{ 'x.0': cel('doc') }, { z: cel('x') }, { w: cel('z[0].b') }], [update(cel('w'))], ['doc.b claim*']],
+    ['set from it by a key that is left open', [{ 'x.a': cel('doc') }, { w: cel('x[k]') }], [update(cel('w.b')), update(cel('x[k].c'))], ['doc.b claim*', 'doc.c claim*']],
+    ['what goes on after such a key', [{ 'x.a.b': cel('doc') }, { w: cel('x[k]') }], [update(cel('w.b'))], ['doc claim*']],
+    ['set from a place in it that is left open', [{ 'x.0': cel('doc') }, { w: cel('x[i].b') }], [update(cel('w'))], ['doc.b claim*']],
+    ['handed on', [{ 'x.y': cel('doc') }], [call('x', { row: cel('x') })], ['doc order*']],
+    ['no item of a list', [{ 'x.y': cel('doc') }], [{ id: 'l', type: 'loop', config: { collection: cel('x'), body: { nodes: [update(cel('item'))] } } }], []],
+    ['no variable of the input', [{ 'x.y': cel('other') }, { z: cel('x') }], [update(cel('z.y'))], []],
+  ])('a variable whose name goes on from another one\'s: %s', (_how, sets, nodes, expected) => {
+    const steps = sets.map((assignments, at) => ({ id: `s${at}`, type: 'assignment', config: { assignments } }));
+    expect(readsOf(flow(['doc'], [...steps, ...nodes]), { x: flow(['row'], [update(cel('row.y'), 'order'), update(cel('row.w'))]) })).toEqual(expected);
+  });
+
+  it('such names that have no end, or are too many, are told', () => {
+    const lost = (nodes: unknown[]) => flowRecordReads({ key: 'root', flow: flow(['doc'], nodes) }, () => null).map(({ input, unfollowed }) => [input, unfollowed ?? false]);
+    const set = (assignments: Record<string, unknown>) => ({ id: 's', type: 'assignment', config: { assignments } });
+    expect(lost([set({ 'x.y': cel('doc') }), set({ 'x.z': cel('x') }), update(cel(`x${'.z'.repeat(70)}.y`))])).toEqual([['doc', true]]);
+    expect(lost([set({ 'x.z': cel('x'), 'x.n': 1 }), update(cel('x.z.w'))])).toEqual([]);
+    expect(lost([set({ [`x${'.y'.repeat(70)}`]: cel('doc') }), update(cel('other'))])).toEqual([['doc', true]]);
+    const many = Object.fromEntries(Array.from({ length: 100 }, (_, at) => [[`x.m${at}`, cel('doc')], [`z${at}`, cel('x')]]).flat());
+    const begun = performance.now();
+    expect(lost([set(many), update(cel('other'))])).toEqual([['doc', true]]);
+    const names = Object.fromEntries(Array.from({ length: 2000 }, (_, at) => [`x.m${at}`, cel('doc')]));
+    expect(lost([set(names), ...Array.from({ length: 2000 }, () => update(cel('x[k].ref')))])).toContainEqual(['doc', true]);
+    expect(performance.now() - begun).toBeLessThan(3000);
   });
 
   it('an item of a map that names the object of its items', () => {
@@ -153,6 +216,25 @@ describe('flowRecordReads: many lists, many flows', () => {
     const chain = (count: number) => readsIn(flow(['v0'], [...Array.from({ length: count }, (_, at) => set({ [`v${at + 1}`]: `v${at}` })), update(cel(`v${count}`))]));
     expect(chain(100)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true }]);
     expect(chain(30_000)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true }]);
+  });
+
+  it('a place reached in many ways is one place, and where the ways are too many it says so', () => {
+    const stages = (count: number, each: number) => readsIn(flow(['v0'], [
+      ...Array.from({ length: count * each }, (_, at) => set({ [`v${Math.floor(at / each) + 1}`]: `v${Math.floor(at / each)}` })), update(cel(`v${count}`)),
+    ]));
+    for (const [count, each] of [[8, 2], [5, 3], [11, 2]] as const) expect(stages(count, each)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true }]);
+    expect(stages(40, 2).filter(({ unfollowed }) => unfollowed)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true, ways: true }]);
+    // As many places as are followed, and another way to one of them.
+    const many = Array.from({ length: 128 }, (_, at) => set({ b: `a.k${at}` }));
+    const all128 = readsIn(flow(['v0'], [set({ a: 'v0' }), ...many, set({ b: 'a.k0' }), set({ c: 'a.k0' }), set({ b: 'c' }), update(cel('b'))]));
+    expect([all128.length, all128.some(({ unfollowed }) => unfollowed)]).toEqual([128, false]);
+    // Each of many variables set from each of the others.
+    const all = Array.from({ length: 40 }, (_, at) => at);
+    expect(readsIn(flow(['v0'], [...all.flatMap((from) => all.map((to) => set({ [`v${to}`]: `v${from}` }))), update(cel('v7'))])).some(({ ways }) => ways)).toBe(true);
+  });
+
+  it('a place of very many parts', () => {
+    expect(readsIn(flow(['v0'], [update(cel(`v0${'.k'.repeat(20_000)}`))]))).toHaveLength(1);
   });
 
   it('many ways back in a flow', () => {

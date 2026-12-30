@@ -470,7 +470,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.dispatch.noteRunStarted(...a),
             (...a) => this.extensions.executeNode(...a),
-            (...a) => this.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
+            () => this.extensions,
         );
         this.connectorDoors = new ConnectorDoorsModule(
             options,

@@ -97,9 +97,98 @@ describe('validateFlowCalledInputs: a called flow says which object a record id 
     expect(pathsOf(flow('outer', [call(cel('found.ref'))]), flow('settle', [step], { ...system, ...input('doc') }))).toEqual(asks ? [HERE] : []);
   });
 
+  it.each<[string, Record<string, unknown>, string, boolean]>([
+    ['of a loop that names none', { id: 'l', type: 'loop', config: { collection: cel('doc'), body: { nodes: [] } } }, 'string(item.ref)', true],
+    ['of a loop that names none, as it is', { id: 'l', type: 'loop', config: { collection: cel('doc'), body: { nodes: [] } } }, 'item.ref', false],
+    ['by another name', { id: 'l', type: 'loop', config: { collection: cel('doc'), iteratorVariable: 'x', body: { nodes: [] } } }, 'string(item.ref)', false],
+  ])('asks where an id is computed from the item %s', (_how, loop, id, asks) => {
+    const last = { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(id) } } };
+    expect(pathsOf(flow('outer', [call(cel('found.rows'))]), flow('settle', [loop, last], { ...system, ...input('doc') }))).toEqual(asks ? [HERE] : []);
+  });
+
+  it.each<[string, Record<string, unknown>, string, boolean]>([
+    ['a flow, by its variable', { id: 'ask', type: 'subflow', config: { flowName: 'echo', input: { x: cel('doc') }, outputVariable: 'out' } }, 'out.x', true],
+    ['a flow, by the step', { id: 'ask', type: 'subflow', config: { flowName: 'echo', input: { x: cel('doc') } } }, 'ask.output.x', true],
+    ['a flow for each item', { id: 'ask', type: 'map', config: { flowName: 'echo', collection: cel('[1]'), input: { x: cel('string(doc)') }, outputVariable: 'out' } }, 'out[0].x', true],
+    ['a script', { id: 'ask', type: 'script', config: { function: 'f', inputs: { x: [{ y: cel('doc') }] }, outputVariable: 'out' } }, 'out', true],
+    ['a connector', { id: 'ask', type: 'connector_action', config: { connectorId: 'c', actionId: 'a', input: { x: cel('doc') } } }, 'ask.x', true],
+    ['a new row, by the field', { id: 'ask', type: 'create_record', config: { objectName: 'note', fields: { of: cel('doc') }, outputVariable: 'out' } }, 'out.of', true],
+    ['a new row, by the field of the step\'s', { id: 'ask', type: 'create_record', config: { objectName: 'note', fields: { of: cel('doc') } } }, 'ask.record.of', true],
+    ['a new row, whose own id it is', { id: 'ask', type: 'create_record', config: { objectName: 'note', fields: { of: cel('doc') }, outputVariable: 'out' } }, 'out.id', false],
+    ['a row that was read', { id: 'ask', type: 'get_record', config: { objectName: 'note', filter: { name: cel('doc') }, outputVariable: 'out' } }, 'out.id', false],
+    ['a flow that is handed something else', { id: 'ask', type: 'subflow', config: { flowName: 'echo', input: { x: cel('other') }, outputVariable: 'out' } }, 'out.x', false],
+  ])('asks where an id comes back from what the input is handed to: %s', (_how, step, id, asks) => {
+    const last = { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(id) } } };
+    expect(pathsOf(flow('outer', [call(cel('found.ref'))]), flow('settle', [step, last], { ...system, ...input('doc') }))).toEqual(asks ? [HERE] : []);
+  });
+
+  it.each<[Record<string, string>, string, boolean]>([
+    [{ 'x.y': 'string(doc)', z: 'x' }, 'z.y', true], [{ 'x.y': 'doc', z: 'x' }, 'z.y', false], [{ 'x.y': 'string(doc)', z: 'x.w' }, 'z', false], [{ 'x.y': 'doc' }, 'string(x)', true],
+  ])('asks where a variable goes on from another one\'s name: %j, %s', (set, id, asks) => {
+    const step = { id: 's', type: 'assignment', config: { assignments: Object.fromEntries(Object.entries(set).map(([to, from]) => [to, cel(from)])) } };
+    const last = { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(id) } } };
+    expect(pathsOf(flow('outer', [call(cel('found.ref'))]), flow('settle', [step, last], { ...system, ...input('doc') }))).toEqual(asks ? [HERE] : []);
+  });
+
+  it('asks where the called flow, or one it calls, holds an approval, and says so', () => {
+    const outer = flow('outer', [call(cel('found.id'))]);
+    const between = flow('settle', [{ id: 'c', type: 'subflow', config: { flowName: 'last' } }], input('doc'));
+    for (const type of ['approval', 'approval_revise']) {
+      expect(pathsOf(outer, flow('settle', [{ id: 'a', type }, notes], input('doc'))), type).toEqual([HERE]);
+      expect(pathsOf(outer, between, flow('last', [{ id: 'a', type }])), type).toEqual([HERE]);
+    }
+    expect(pathsOf(outer, flow('settle', [{ id: 'w', type: 'wait' }, { id: 's', type: 'screen' }, notes], input('doc')))).toEqual([]);
+    const [finding] = validateFlowCalledInputs({ flows: [outer, flow('settle', [{ id: 'a', type: 'approval' }, notes], input('doc'))] });
+    expect(finding!.message).toContain('holds an approval');
+    const map = flow('outer', [call(cel('int(item.id)'), {}, 'map')]);
+    expect(pathsOf(map, flow('settle', [{ id: 'a', type: 'approval' }, notes], input('doc'))), 'the step goes on there').toEqual([]);
+    expect(pathsOf(map, flow('settle', [notes], { ...system, ...input('doc') }))).toEqual([HERE]);
+  });
+
   it('asks where a screen computes the row it edits', () => {
     const settle = flow('settle', [{ id: 'r', type: 'screen', config: { objectName: 'claim', recordId: cel('string(doc)') } }], { ...system, ...input('doc') });
     expect(pathsOf(flow('outer', [call(cel('found.ref'))]), settle)).toEqual([HERE]);
+  });
+
+  it.each<[string, Record<string, string>, string, boolean]>([
+    ['converted', {}, 'int(item.id)', true],
+    ['how long it is', {}, 'size(item.id)', true],
+    ['converted in a variable', { nums: 'items.map(q, int(q.id))' }, 'nums[i]', true],
+    ['the whole item', {}, 'item', true],
+    ['another member', { sums: 'items.map(q, q.amount)' }, 'sums[i]', false],
+    ['how many there are', {}, 'items.size() + 1', false],
+    ['yes or no', {}, 'item.id == "a"', false],
+  ])('asks where a map makes a value of an item\'s own id: %s', (_how, set, source, asks) => {
+    const keep = { id: 'keep', type: 'assignment', config: { assignments: Object.fromEntries(Object.entries(set).map(([to, from]) => [to, cel(from)])) } };
+    const each = (extra = {}) => ({ id: 'call', type: 'map', config: { flowName: 'settle', collection: cel('items'), indexVariable: 'i', input: { doc: cel(source) }, ...extra } });
+    const settle = flow('settle', [], { ...system, ...input('doc') });
+    const found = validateFlowCalledInputs({ flows: [flow('outer', [keep, each()]), settle] });
+    expect(found.map(({ path }) => path)).toEqual(asks ? ['flows[0].nodes[2].config.input.doc'] : []);
+    if (asks) expect(found[0]!.hint).toContain('itemObject on this step');
+    expect(pathsOf(flow('outer', [keep, each({ itemObject: 'claim' })]), settle)).toEqual([]);
+    expect(pathsOf(flow('outer', [keep, each()]), flow('settle', [], input('doc')))).toEqual([]);
+  });
+
+  it('does not ask for the id of an item the called flow is seen to read in the whole item', () => {
+    const each = { id: 'call', type: 'map', config: { flowName: 'settle', collection: cel('items'), input: { doc: cel('item') } } };
+    const reads = { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel('doc.id') } } };
+    expect(pathsOf(flow('outer', [each]), flow('settle', [reads], { ...system, ...input('doc') }))).toEqual([]);
+  });
+
+  it('takes no function for an input of its name, and any variable by a computed name for the input', () => {
+    const settle = (id: string) => flow('settle', [{ id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(id) } } }], { ...system, ...input('size') });
+    const outer = flow('outer', [{ id: 'call', type: 'subflow', config: { flowName: 'settle', input: { size: cel('found.ref') } } }]);
+    expect(['string(size(others))', 'string(size (others))', 'string(size)', 'string(vars[which])', 'size.trim()'].map((id) => pathsOf(outer, settle(id)).length)).toEqual([0, 0, 1, 1, 1]);
+  });
+
+  it('a call nested very deep, and a source of very many parts: in time', () => {
+    const begun = performance.now();
+    let deep: unknown = call(cel('found.id'));
+    for (let depth = 0; depth < 2000; depth += 1) deep = { id: `l${depth}`, type: 'loop', config: { collection: cel('n'), iteratorVariable: `i${depth}`, body: { nodes: [deep], edges: [] } } };
+    expect(validateFlowCalledInputs({ flows: [flow('outer', [deep]), flow('settle', [], { ...system, ...input('doc') })] })).toHaveLength(1);
+    const long = { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(`string(doc${'.k'.repeat(20_000)})`) } } };
+    expect(validateFlowCalledInputs({ flows: [flow('outer', [call(cel('found.ref'))]), flow('settle', [long], { ...system, ...input('doc') })] })).toHaveLength(1);
+    expect(performance.now() - begun).toBeLessThan(2000);
   });
 
   it('asks of a step nested as deep as a flow goes', () => {

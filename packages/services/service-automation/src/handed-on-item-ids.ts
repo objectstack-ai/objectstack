@@ -4,19 +4,24 @@
  * Whether what a `map` step hands on holds an item's own `id`, or something made
  * of it, at a place the called flow is not seen to read. Asked of a step that
  * names no object for its items (`handed-on-record-ids.ts`), and by the values,
- * however the step spells it. Two questions, since neither answers for the other:
+ * however the step spells it. Three questions, since none answers for the others:
  *
  *  - IS IT ONE. Text is an item's own `id` where it is the one of any item of the
  *    list. A whole number is one only where it is the `id` of the item that start
  *    is for: a count beside whole-number ids is not taken for another item's.
  *    This also finds an id that reached the input past the items, as in a list of
  *    ids kept before the step.
- *  - IS IT MADE OF ONE. An input that is computed is computed once more with
- *    another id in the place of each. What changes, or cannot be computed then,
- *    is made of an id: `int(item.id)`, `item.id.trim()`.
+ *  - DOES THE DEFINITION MAKE IT OF ONE, in the step or in a variable the flow
+ *    set before it (`madeOfItemIds`, `@objectstack/metadata-core`):
+ *    `int(item.id)`, `size(item.id)`, `items.map(q, int(q.id))` kept in a
+ *    variable. Yes or no is no id, whatever it was made of.
+ *  - DOES IT CHANGE WITH ONE. An input that is computed is computed twice more
+ *    with another id in the place of each, one of the same length and one of
+ *    another. What changes, or cannot be computed then, is made of an id. This
+ *    also finds one that reached the run beside the items.
  */
 
-import { mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
+import { mapPlaces, type FlowRecordRead, type FlowValuePath, type MadeOfItemIds } from '@objectstack/metadata-core';
 import { rowIdOf } from './supplier-record-reads.js';
 
 /** What a `map` step that names no object for its items hands on. */
@@ -27,6 +32,8 @@ export interface ItemIds {
     inputs: readonly string[];
     /** Those of `inputs` that are not a place in the run's variables as it is. */
     computed: readonly string[];
+    /** The step's config, for the question what the flow it is in makes of the items' ids. */
+    config: Readonly<Record<string, unknown>>;
     /** The value of a computed input for one item, with each value of the run as `view` answers it. Throws where it has none. */
     evaluate(input: string, item: number, view: (value: unknown) => unknown, now: Date): unknown;
 }
@@ -62,17 +69,38 @@ function idsIn(value: unknown): string[] {
     return ids;
 }
 
-/** The input by which one of `starts` hands on an item's own `id`, or what is made of one, where none of `reads` reads it. */
-export function inputWithAnItemId(starts: readonly ItemStart[], { ids, inputs, computed, evaluate }: ItemIds, reads: readonly FlowRecordRead[]): string | undefined {
+/** Whether `test` holds for one of the values at `path` in `value`, or for one in them. */
+function somePlace(value: unknown, path: FlowValuePath, test: (leaf: unknown) => boolean): boolean {
+    if (path.length === 0) return someLeaf(value, test);
+    if (value === null || typeof value !== 'object') return false;
+    const [key, ...rest] = path as [string | null, ...Array<string | null>];
+    if (key !== null) return Object.prototype.hasOwnProperty.call(value, key) && somePlace((value as Record<string, unknown>)[key], rest, test);
+    return (Array.isArray(value) ? value : Object.values(value)).some((each) => somePlace(each, rest, test));
+}
+
+/** An input by which a step hands on an item's own `id`, and the variable it takes it from, where it is known. */
+export interface InputWithAnItemId { input: string; via?: string }
+
+/**
+ * The input by which one of `starts` hands on an item's own `id`, or what is made
+ * of one, where none of `reads` reads it. `madeOf` says what the definition of
+ * the flow the step is in makes of the ids in an input.
+ */
+export function inputWithAnItemId(
+    starts: readonly ItemStart[],
+    { ids, inputs, computed, evaluate }: ItemIds,
+    reads: readonly FlowRecordRead[],
+    madeOf: (input: string) => MadeOfItemIds | undefined,
+): InputWithAnItemId | undefined {
     const every = new Set(ids.flatMap(idsIn));
     if (every.size === 0) return undefined;
     const now = new Date();
-    const other = withOtherIds(every);
+    const others = [withOtherIds(every, false), withOtherIds(every, true)];
     const asIs = (value: unknown): unknown => value;
-    return inputs.find((input) => {
+    const found = (input: string): InputWithAnItemId | undefined => {
         const readHere = reads.filter((read) => read.input === input);
         // The whole input is a record's id, and is asked about as that.
-        if (readHere.some(({ path }) => path.length === 0)) return false;
+        if (readHere.some(({ path }) => path.length === 0)) return undefined;
         const unread = (value: unknown): unknown => readHere.reduce((rest, read) => mapPlaces(rest, read.path, () => undefined), value);
         /** Each value handed on, once, with the ids of the items it is handed on for: a whole list is one value. */
         const values = new Map<unknown, Set<string>>();
@@ -80,15 +108,17 @@ export function inputWithAnItemId(starts: readonly ItemStart[], { ids, inputs, c
             const own = values.get(params[input]) ?? values.set(params[input], new Set<string>()).get(params[input])!;
             for (const each of idsIn(item === undefined ? undefined : ids[item])) own.add(each);
         }
+        const made = madeOf(input);
         for (const [value, own] of values) {
             const isOne = (leaf: unknown): boolean => {
                 const id = rowIdOf(leaf);
                 return id !== undefined && (typeof leaf === 'string' ? every : own).has(id);
             };
-            if (someLeaf(unread(value), isOne)) return true;
+            const rest = unread(value);
+            if (made?.places.some((path) => somePlace(rest, path, (leaf) => !isEmpty(leaf) && typeof leaf !== 'boolean'))) return { input, via: made.via };
+            if (someLeaf(rest, isOne)) return { input };
         }
-        return computed.includes(input) && starts.some(({ params, item }) => {
-            if (item === undefined) return false;
+        const changes = computed.includes(input) && starts.some(({ params, item }) => item !== undefined && others.some((other) => {
             try {
                 const changed = unread(evaluate(input, item, other, now));
                 // The value handed on was computed at another moment, so what differs is compared at one.
@@ -96,8 +126,14 @@ export function inputWithAnItemId(starts: readonly ItemStart[], { ids, inputs, c
             } catch {
                 return true;
             }
-        });
-    });
+        }));
+        return changes ? { input } : undefined;
+    };
+    for (const input of inputs) {
+        const answer = found(input);
+        if (answer) return answer;
+    }
+    return undefined;
 }
 
 /** Whether two computed values are the same. What cannot be looked into is not. */
@@ -118,15 +154,15 @@ const isPlain = (value: object): boolean => {
 };
 
 /**
- * A run's values with another id in the place of each of `ids`: of the same kind
- * and length, and different in every character. Text is one wherever it stands, a
+ * A run's values with another id in the place of each of `ids`: of the same kind,
+ * and different in every character, of the same length or `longer`. Text is one wherever it stands, a
  * whole number under the key `id`. What holds none is answered as it is.
  */
-function withOtherIds(ids: ReadonlySet<string>): (value: unknown) => unknown {
+function withOtherIds(ids: ReadonlySet<string>, longer: boolean): (value: unknown) => unknown {
     const seen = new Map<object, unknown>();
     const view = (value: unknown, key?: string): unknown => {
-        if (typeof value === 'string') return ids.has(value) ? otherText(value) : value;
-        if (key === 'id' && (typeof value === 'number' || typeof value === 'bigint')) return ids.has(String(value)) ? otherNumber(value) : value;
+        if (typeof value === 'string') return ids.has(value) ? otherText(value) + (longer ? '7x' : '') : value;
+        if (key === 'id' && (typeof value === 'number' || typeof value === 'bigint')) return ids.has(String(value)) ? otherNumber(value, longer) : value;
         if (value === null || typeof value !== 'object' || (!Array.isArray(value) && !isPlain(value))) return value;
         if (seen.has(value)) return seen.get(value);
         const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
@@ -152,7 +188,8 @@ const otherText = (text: string): string =>
 
 /** Far enough that a part of the number differs too, whatever it is divided by. */
 const FAR = 1_000_003;
-function otherNumber(value: number | bigint): number | bigint {
-    if (typeof value === 'bigint') return value + BigInt(FAR);
+function otherNumber(value: number | bigint, longer: boolean): number | bigint {
+    if (typeof value === 'bigint') return longer ? value * 100n + 7n : value + BigInt(FAR);
+    if (longer && Math.abs(value) < Number.MAX_SAFE_INTEGER / 1000) return value * 100 + 7;
     return value > Number.MAX_SAFE_INTEGER - FAR ? value - FAR : value + FAR;
 }

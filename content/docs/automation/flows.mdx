@@ -2535,11 +2535,13 @@ step.
 item with no `id` (none, `null` or empty text). The child starts with no record, not even the one of the run
 that maps it: an expression on `record` fails the child, and an `approval` in it
 has no target object. Hand the child what it needs through `input`. An item's own
-`id` handed on there, or a value made of it (`int(item.id)`), needs an object:
-that of `itemObject`, or the one the child shows for its input
+`id` handed on there, or a value made of it (`int(item.id)`, `size(item.id)`),
+also in a variable an earlier step made of the list, needs an object: that of
+`itemObject`, or the one the child shows for its input
 ([next section](#handed-on-record-id)). With neither, when the child runs as the
 system, or calls a flow that does, and a person supplied values to the run, the
-step fails. There an item's `id` is text or a whole number: with any other, a
+step fails, and `objectstack validate` reports it. What the items hold beside
+their `id`, and how many there are, is handed on as it is. There an item's `id` is text or a whole number: with any other, a
 step that computes an `input` fails.
 
 For one child per value of a list, all on the record of the run that maps it (one
@@ -2566,7 +2568,9 @@ each item. The called flow may set it to a variable first (`assignment`).
   list before an item starts, and again at each item's turn after a pause.
 - Where the called flow and every flow it calls in turn run as the user, each
   reads the row as that user itself, so the run's own user is not asked.
-  Everybody else who supplied values is.
+  Everybody else who supplied values is. Where one of these flows holds an
+  `approval`, or another step only its own service continues, the run's own user
+  is asked too.
 - An id is text or a whole number. A whole number is handed on as its text where
   somebody is asked, and stays a number where nobody is. To compare such an id
   with a number, convert it: `int(vars.order) == 7` holds in both. Empty text and
@@ -2581,15 +2585,18 @@ each item. The called flow may set it to a variable first (`assignment`).
   variable to a member of itself in a loop (`cur` to `cur.parent`). Where many
   loops share one name and walk members of its item, where such a variable goes
   further in each time, or where loops are nested deeper than 32 levels, the ids
-  stand at more places than are checked, and the step fails.
+  stand at more places than are checked, and the step fails. So it does where a
+  long row of variables, each set from the one before by several steps, comes to
+  an id in more ways than are checked.
   `objectstack validate` reports it (`flow-called-input-not-followed`).
 
 Declare `objectName` on every input of a called flow that holds a record's id.
 `objectstack validate` asks for it (`flow-called-input-object-missing`) where the
-called flow, or a flow it calls, runs as the system and shows no object, and the
-step hands on a value named `.id`, or the called flow computes a `filter.id` or a
-screen's `recordId` from the input, there or in the variables an `assignment` or a
-`loop` made of it, or compares `filter.id` with it in another way (`$gte`,
+called flow, or a flow it calls, runs as the system or holds an `approval` and
+shows no object, and the step hands on a value named `.id`, or the called flow
+computes a `filter.id` or a screen's `recordId` from the input, there or in a
+variable an earlier step made of it (what a flow, a script or a connector it is
+handed to answers is one), or compares `filter.id` with it in another way (`$gte`,
 `$between`, inside a `$not`).
 
 When a flow has to work on a row the person cannot read, such as the account of

@@ -39,8 +39,10 @@
  *
  * A slot is followed where its whole CEL source names one place: a name, its
  * members and its list items (`doc`, `order.ref`, `rows[0].id`, `rows[i].id`).
- * A name an `assignment` sets to such a place stands for it. A name a `loop` or
- * a `map` binds stands for each item of the list it walks.
+ * A name an `assignment` sets to such a place stands for it, and so does what is
+ * set to a variable whose name other names go on from (`x`, beside `x.ref`). A name a `loop` or
+ * a `map` binds stands for each item of the list it walks, also where its config
+ * writes no name and the engine takes its own ({@link bindingsOf}).
  * It keeps its last item after the loop, so it may stand for an item of every
  * list bound to it, also of one that is a member of such an item; each binding
  * counts once on the way to a place. Where bindings run again on what they bound
@@ -52,8 +54,8 @@
  *
  * Each flow and each step is read once, however the flows call each other.
  * What is bound to ONE name can stand for a number of places that doubles with
- * each of them. {@link MAX_PLACES}, {@link MAX_READS} and {@link MAX_JOINS}
- * bound that, and what is past a bound is told, never dropped:
+ * each of them, and so can the ways to one place. {@link MAX_PLACES},
+ * {@link MAX_WAYS}, {@link MAX_READS} and {@link MAX_JOINS} bound that, and what is past a bound is told, never dropped:
  * {@link FlowRecordRead.unfollowed}. So is a flow that nests its regions deeper
  * than its steps are listed ({@link hidesSteps}).
  */
@@ -62,8 +64,12 @@ import { collectFlowGraphs, type FlowGraph, type FlowParsed } from '@objectstack
 
 /** How deep the reads of called flows are followed. */
 export const MAX_CALL_DEPTH = 8;
-/** How many places one bound name is followed to, and how many bindings one place is followed through. Four loops that share a name, each over a member of the others' items, come to 65. */
+/** How many places one bound name is followed to, each counted once, and how many bindings one place is followed through. Four loops that share a name, each over a member of the others' items, come to 65 ways. */
 const MAX_PLACES = 128;
+/** How many ways to a place are tried in one flow. Eleven variables in a row, each set from the one before by either of two steps, come to 4,094. */
+const MAX_WAYS = 4_096;
+/** How many parts the name of a variable has, at most, for what it holds to be followed. */
+const MAX_NAME_PARTS = 64;
 /** How many places inside its inputs one flow is said to read. */
 const MAX_READS = 256;
 /** How many reads of called flows are joined to a place inside a value, in one walk. */
@@ -106,6 +112,8 @@ export interface FlowRecordRead {
    * must not miss a read refuses the value. Always `inside` too.
    */
   readonly unfollowed?: true;
+  /** `true` where what is too many are the ways to the places, not the places. */
+  readonly ways?: true;
 }
 
 /** A flow the walk reads, by a key that tells it from every other flow. */
@@ -195,9 +203,12 @@ export function rowIdSlots(filter: unknown, nested = false): Array<{ slot: unkno
 interface Origin {
   input: string;
   path: FlowValuePath;
+  /** Where in the slot's value the place stands, where it is not the value itself. */
+  under?: FlowValuePath;
   inside: boolean;
-  /** Some place in the input, past {@link MAX_PLACES}. */
+  /** Some place in the input, past {@link MAX_PLACES} or {@link MAX_WAYS}. */
   unfollowed?: true;
+  ways?: true;
 }
 
 /**
@@ -205,66 +216,139 @@ interface Origin {
  * rest of it. A `loop` and a `map` bind each item of a list, an `assignment`
  * the value itself.
  */
-interface Binding {
+interface PlacedBinding {
   to: string;
   name: string;
   rest: FlowValuePath;
   step: FlowStep;
+  /** `true` where `to` holds what `name` does at some depth past {@link MAX_NAME_PARTS}. */
+  past?: true;
 }
+
+/** The name `parts` start with, up to the first key that is left open. */
+const leadOf = (parts: FlowValuePath): string => (parts.includes(null) ? parts.slice(0, parts.indexOf(null)) : parts).join('.');
+/** Whether `parts` start with `start`, where `null` is any key. */
+const startsWith = (parts: FlowValuePath, start: FlowValuePath): boolean =>
+  start.length <= parts.length && start.every((part, at) => part === null || parts[at] === null || part === parts[at]);
+/** Where `tail` goes on inside what stands at `under` in the same value, or `undefined` where it does not. */
+const past = (under: FlowValuePath | undefined, tail: FlowValuePath): FlowValuePath | undefined =>
+  (under === undefined ? tail : startsWith(tail, under) ? tail.slice(under.length) : undefined);
 
 /** What the names of one flow hold: its inputs, and the names its steps bind. */
 class FlowNames {
   readonly inputs = new Set<string>();
   /** The names a `loop` or a `map` binds. */
   private readonly rebound = new Set<string>();
+  /** Those of them that no `loop` writes: an input of such a name is still read as it was sent. */
+  private readonly unwritten = new Set<string>();
   /** The names an `assignment` sets to a place. */
   private readonly assigned = new Set<string>();
   /** For each name a step binds, the places it stands for. */
   private readonly bound = new Map<string, Origin[]>();
+  /** How many parts the longest of these names has. */
+  private longest = 0;
+  /** The names of several parts, by each start of one. */
+  private readonly starts = new Map<string, Array<readonly string[]>>();
+  /** How many of them were looked at for the places the slots name. */
+  private looks = 0;
+  /** `true` where the names are more, or longer, than are followed. */
+  tooMany: boolean;
 
   constructor(flow: FlowParsed, nodes: readonly FlowStep[]) {
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
       if (variable?.isInput === true && typeof variable.name === 'string') this.inputs.add(variable.name);
     }
-    const steps: Array<{ to: string; slot: unknown; tail: FlowValuePath; step: FlowStep }> = [];
-    for (const step of nodes) {
-      const { type, config } = step;
-      if (type === 'assignment') {
-        for (const [to, slot] of Object.entries(recordOf(config.assignments) ?? {})) {
-          if (placeOfSlot(slot) === undefined) continue;
-          this.assigned.add(to);
-          steps.push({ to, slot, tail: [], step });
-        }
-      }
+    const steps = nodes.flatMap((step) => bindingsOf(step).map((binding) => ({ ...binding, step })));
+    for (const { to, slot, step: { type } } of steps) {
+      if (type === 'loop' || type === 'map') this.rebound.add(to);
+      else if (placeOfSlot(slot) !== undefined) this.assigned.add(to);
+    }
+    const written = new Set<string>();
+    for (const { type, config } of nodes) {
       if (type !== 'loop' && type !== 'map') continue;
-      const item = literalText(config, 'iteratorVariable') ?? (type === 'map' ? 'item' : undefined);
       const index = literalText(config, 'indexVariable');
       if (index !== undefined) this.rebound.add(index);
-      if (item === undefined) continue;
-      this.rebound.add(item);
-      steps.push({ to: item, slot: config.collection, tail: [null], step });
+      if (type === 'map') written.add(itemNameOf(config));
+      for (const key of ['iteratorVariable', 'indexVariable']) written.add(literalText(config, key) ?? '');
     }
-    this.place(steps.flatMap(({ to, slot, tail, step }) =>
-      this.namesIn(placeOfSlot(slot)).map(({ name, rest }): Binding => ({ to, name, rest: [...rest, ...tail], step }))));
+    for (const name of this.rebound) if (!written.has(name)) this.unwritten.add(name);
+    const names = new Set([...this.inputs, ...this.rebound, ...this.assigned]);
+    for (const name of names) this.longest = Math.max(this.longest, name.split('.').length);
+    const bindings: PlacedBinding[] = [];
+    this.tooMany = this.longest > MAX_NAME_PARTS || !this.holdMore(names, steps, bindings);
+    // By every name, those that are only held so too.
+    for (const { to, slot, each, step } of steps) {
+      const place = placeOfSlot(slot);
+      for (const { name, rest } of [...this.namesIn(place), ...this.namesAt(place)]) bindings.push({ to, name, rest: each ? [...rest, null] : rest, step });
+    }
+    this.place(bindings);
+  }
+
+  /**
+   * A variable that is set to one whose name other names go on from holds what
+   * those do: after `z = x`, `z.y` is what the variable `x.y` holds. Adds each such
+   * name and its binding, and answers `false` where they are too many.
+   */
+  private holdMore(names: Set<string>, steps: ReadonlyArray<FlowBinding & { step: FlowStep }>, bindings: PlacedBinding[]): boolean {
+    const from = new Map<string, Array<FlowBinding & { step: FlowStep; place: FlowValuePath }>>();
+    for (const step of steps) {
+      const place = placeOfSlot(step.slot);
+      if (place && place.length <= MAX_NAME_PARTS) pushTo(from, leadOf(place), { ...step, place });
+    }
+    let added = 0;
+    for (const name of names) {
+      const parts = name.split('.');
+      if (parts.length === 1) continue;
+      for (let length = 1; length < parts.length; length += 1) {
+        const start = parts.slice(0, length).join('.');
+        pushTo(this.starts, start, parts);
+        for (const { to, place, each, step } of from.get(start) ?? []) {
+          added += 1;
+          const more = parts.slice(place.length);
+          if (more.length === 0 || !startsWith(parts, place) || (each && !/^\d+$/.test(more[0]!))) continue;
+          if (added > MAX_JOINS || bindings.length > MAX_WAYS) return false;
+          const held = [...to.split('.'), ...(each ? more.slice(1) : more)];
+          if (held.length > MAX_NAME_PARTS) {
+            bindings.push({ to, name, rest: [], step, past: true });
+            continue;
+          }
+          const own = held.join('.');
+          bindings.push({ to: own, name, rest: [], step });
+          if (names.has(own)) continue;
+          names.add(own);
+          this.assigned.add(own);
+          this.longest = Math.max(this.longest, held.length);
+        }
+      }
+    }
+    return true;
   }
 
   /** Finds the places each bound name stands for, the bindings of an input first. */
-  private place(bindings: readonly Binding[]): void {
-    const over = new Map<string, Binding[]>();
+  private place(bindings: readonly PlacedBinding[]): void {
+    const over = new Map<string, PlacedBinding[]>();
     for (const binding of bindings) pushTo(over, binding.name, binding);
     const numbers = new Map(bindings.map((binding, at) => [binding, at]));
     const seen = new Set<string>();
-    const found: Array<{ name: string; origin: Origin; by: readonly Binding[] }> = [];
-    const bind = (binding: Binding, from: Origin, by: readonly Binding[]): void => {
-      const full = by.length >= MAX_PLACES || (by.length > 0 && (this.bound.get(binding.to)?.length ?? 0) >= MAX_PLACES);
-      const origin: Origin = from.unfollowed || full
-        ? { input: from.input, path: [], inside: true, unfollowed: true }
-        : { input: from.input, path: [...from.path, ...binding.rest], inside: true };
+    const found: Array<{ name: string; origin: Origin; by: readonly PlacedBinding[] }> = [];
+    /** The places of each name, each once, by its spelling. */
+    const places = new Map<string, Set<string>>();
+    const bind = (binding: PlacedBinding, from: Origin, by: readonly PlacedBinding[]): void => {
+      const own = places.get(binding.to) ?? places.set(binding.to, new Set()).get(binding.to)!;
+      const path = [...from.path, ...binding.rest];
+      const spelling = JSON.stringify([from.input, path]);
+      const full = binding.past === true || by.length >= MAX_PLACES || (by.length > 0 && own.size >= MAX_PLACES && !own.has(spelling));
+      const ways = from.ways ?? (!from.unfollowed && !full && by.length > 0 && found.length >= MAX_WAYS ? true : undefined);
+      const origin: Origin = from.unfollowed || full || ways
+        ? { input: from.input, path: [], inside: true, unfollowed: true, ...(ways ? { ways } : {}) }
+        : { input: from.input, path, inside: true };
       const way = origin.unfollowed ? [] : [...by, binding];
-      const key = JSON.stringify([binding.to, origin.input, origin.unfollowed ?? origin.path, way.map((each) => numbers.get(each)).sort()]);
+      const place = origin.unfollowed ? JSON.stringify([from.input, true, ways]) : spelling;
+      const key = JSON.stringify([binding.to, place, way.map((each) => numbers.get(each)).sort()]);
       if (seen.has(key)) return;
       seen.add(key);
-      pushTo(this.bound, binding.to, origin);
+      if (!own.has(place)) pushTo(this.bound, binding.to, origin);
+      own.add(place);
       found.push({ name: binding.to, origin, by: way });
     };
     for (const binding of bindings) if (this.inputs.has(binding.name)) bind(binding, { input: binding.name, path: [], inside: false }, []);
@@ -284,7 +368,7 @@ class FlowNames {
    */
   private namesIn(parts: FlowValuePath | undefined): Array<{ name: string; rest: FlowValuePath }> {
     const names: Array<{ name: string; rest: FlowValuePath }> = [];
-    for (let length = parts?.length ?? 0; parts && length > 0; length -= 1) {
+    for (let length = Math.min(parts?.length ?? 0, this.longest); parts && length > 0; length -= 1) {
       const head = parts.slice(0, length);
       if (head.includes(null)) continue;
       const name = head.join('.');
@@ -295,16 +379,43 @@ class FlowNames {
     return names;
   }
 
-  /** The places in this flow's inputs a slot's value may come from. */
+  /** The names of several parts that may go on where `parts` leaves a key open or ends; none past {@link MAX_JOINS}. */
+  private startedBy(parts: FlowValuePath): ReadonlyArray<readonly string[]> {
+    const names = this.starts.get(leadOf(parts)) ?? [];
+    this.looks += names.length;
+    if (this.looks > MAX_JOINS) this.tooMany = true;
+    return this.looks > MAX_JOINS ? [] : names;
+  }
+
+  /** The names `parts` starts with at a key it leaves open. */
+  private namesAt(parts: FlowValuePath | undefined): Array<{ name: string; rest: FlowValuePath }> {
+    if (!parts?.includes(null)) return [];
+    return this.startedBy(parts).flatMap((own) => (own.length > parts.indexOf(null) && startsWith(parts, own) ? [{ name: own.join('.'), rest: parts.slice(own.length) }] : []));
+  }
+
+  /** The names that go on from `parts`, and where in the value there they stand. */
+  private namesUnder(parts: FlowValuePath | undefined): Array<{ name: string; rest: FlowValuePath; under: FlowValuePath }> {
+    if (!parts || parts.length > this.longest) return [];
+    return this.startedBy(parts).flatMap((own) =>
+      (own.length > parts.length && startsWith(own, parts) ? [{ name: own.join('.'), rest: [], under: own.slice(parts.length) }] : []));
+  }
+
+  /** The places in this flow's inputs a slot's value, or something in it, may come from. */
   originsOf(slot: unknown): Origin[] {
-    return this.namesIn(placeOfSlot(slot)).flatMap(({ name, rest }) => {
+    const place = placeOfSlot(slot);
+    const held = [...this.namesAt(place), ...this.namesUnder(place)].flatMap(({ name, rest, under }: { name: string; rest: FlowValuePath; under?: FlowValuePath }) => {
+      const at = under ? { under } : {};
+      const own: Origin[] = this.inputs.has(name) ? [{ input: name, path: rest, inside: true, ...at }] : [];
+      return [...own, ...(this.bound.get(name) ?? []).map((from): Origin => ({ ...from, path: from.unfollowed ? [] : [...from.path, ...rest], inside: true, ...at }))];
+    });
+    return [...this.namesIn(place).flatMap(({ name, rest }) => {
       const origins = (this.bound.get(name) ?? []).map((from): Origin => (from.unfollowed ? from : { ...from, path: [...from.path, ...rest] }));
       if (this.inputs.has(name)) {
         const plain = handedOnVariable(slot) !== undefined;
-        origins.unshift({ input: name, path: rest, inside: rest.length > 0 || !plain || this.rebound.has(name) });
+        origins.unshift({ input: name, path: rest, inside: rest.length > 0 || !plain || (this.rebound.has(name) && !this.unwritten.has(name)) });
       }
       return origins;
-    });
+    }), ...held];
   }
 }
 
@@ -330,7 +441,7 @@ interface FlowStep {
  * time. Not where they bind one name alone and a `loop` between them and what
  * runs them again binds it anew: of two names, the other keeps what it holds.
  */
-function runAgain(bindings: readonly Binding[]): boolean {
+function runAgain(bindings: readonly PlacedBinding[]): boolean {
   if (bindings.every(({ rest }) => rest.length === 0)) return false;
   const names = new Set(bindings.map(({ to }) => to));
   const own = new Set(bindings.map(({ step }) => step.config));
@@ -411,7 +522,7 @@ function stepsOf(flow: FlowParsed): FlowStep[] {
       const node = recordOf(at);
       if (node === undefined || !within.has(node)) continue;
       const config = recordOf(node.config);
-      outer = node.type === 'loop' && config ? [...within.get(node)!, { item: literalText(config, 'iteratorVariable'), loop: config }] : within.get(node)!;
+      outer = node.type === 'loop' && config ? [...within.get(node)!, { item: itemNameOf(config), loop: config }] : within.get(node)!;
     }
     return graph.nodes.flatMap((node): FlowStep[] => {
       const again = back.get(node.id);
@@ -421,6 +532,50 @@ function stepsOf(flow: FlowParsed): FlowStep[] {
       return config ? [{ type: String(node.type), config, within: own }] : [];
     });
   });
+}
+
+/**
+ * The name a `loop` or a `map` binds its item to: the one its config writes, or
+ * the one the engine takes where it writes none. A registered flow keeps the
+ * config as it was written, so whoever reads the config asks here.
+ */
+export function itemNameOf(config: Readonly<Record<string, unknown>>): string {
+  return literalText(config, 'iteratorVariable') ?? 'item';
+}
+
+/** A variable a step sets: to the value of `slot`, or to `each` item of it. */
+export interface FlowBinding {
+  readonly to: string;
+  readonly slot: unknown;
+  readonly each: boolean;
+}
+
+/**
+ * The variables a step sets from a value of the flow, by the names the engine
+ * gives them at run time, written in the config or not:
+ *
+ *  - an `assignment`, each name in its `assignments`;
+ *  - a `loop` or a `map`, its item ({@link itemNameOf}). A `loop` without a
+ *    `body` names its list in plain text, and holds it as `$loopItems`;
+ *  - a `try_catch` in a `loop`, the item its error names: `$error.item`, or
+ *    under the name its `errorVariable` gives.
+ */
+function bindingsOf({ type, config, within }: FlowStep): FlowBinding[] {
+  if (type === 'assignment') return Object.entries(recordOf(config.assignments) ?? {}).map(([to, slot]) => ({ to, slot, each: false }));
+  if (type === 'loop' || type === 'map') {
+    const list = type === 'loop' ? literalText(config, 'collection') : undefined;
+    return list === undefined
+      ? [{ to: itemNameOf(config), slot: config.collection, each: true }]
+      : [{ to: '$loopItems', slot: { dialect: 'cel', source: `vars[${JSON.stringify(list)}]` }, each: false }];
+  }
+  if (type !== 'try_catch') return [];
+  const loop = [...within].reverse().find((again) => again.loop !== undefined)?.loop;
+  return loop ? [{ to: `${literalText(config, 'errorVariable') ?? '$error'}.item`, slot: loop.collection, each: true }] : [];
+}
+
+/** Every variable a step of `flow` sets from a value of the flow, in every region of it that is listed. */
+export function flowBindings(flow: unknown): FlowBinding[] {
+  return Array.isArray(recordOf(flow)?.nodes) ? stepsOf(flow as FlowParsed).flatMap(bindingsOf) : [];
 }
 
 /** One flow, read once: what it reads itself, and what it hands to the flows it calls, in the order of its steps. */
@@ -435,7 +590,7 @@ class Reads {
 
   add(found: FlowRecordRead): void {
     const read: FlowRecordRead = found.inside && !found.unfollowed && this.inside >= MAX_READS ? { ...found, path: [], unfollowed: true } : found;
-    const key = JSON.stringify([read.input, read.path, read.object, read.bySystem, read.screenField, read.inside, read.unfollowed]);
+    const key = JSON.stringify([read.input, read.path, read.object, read.bySystem, read.screenField, read.inside, read.unfollowed, read.ways]);
     if (this.held.has(key)) return;
     this.held.set(key, read);
     if (read.inside) this.inside += 1;
@@ -489,14 +644,16 @@ export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, 
         for (const read of (step.called === undefined ? undefined : before.get(step.called)) ?? []) {
           pushTo(byInput, read.input, read);
         }
-        for (const { calleeInput, input, path, inside, unfollowed } of step.carried) {
+        for (const { calleeInput, input, path, under, inside, unfollowed, ways } of step.carried) {
           for (const read of byInput.get(calleeInput) ?? []) {
-            const { inside: readInside, unfollowed: readUnfollowed, ...rest } = read;
+            const { inside: readInside, unfollowed: readUnfollowed, ways: readWays, ...rest } = read;
+            const at = readUnfollowed ? [] : past(under, read.path);
+            if (at === undefined) continue;
             // A list handed on per item is a list of lists.
             const deep = inside || readInside === true || (path.length > 0 && read.path.length > 0);
             if (deep) joins += 1;
-            const past = unfollowed || readUnfollowed || (deep && joins > MAX_JOINS);
-            own.add({ ...rest, input, path: past ? [] : [...path, ...read.path], ...(deep ? { inside: true } : {}), ...(past ? { unfollowed: true } : {}) });
+            const lost = unfollowed || readUnfollowed || (deep && joins > MAX_JOINS);
+            own.add({ ...rest, input, path: lost ? [] : [...path, ...at], ...(deep ? { inside: true } : {}), ...(lost ? { unfollowed: true } : {}), ...(ways || readWays ? { ways: true } : {}) });
             // What is handed on as it is may still be read as it is.
             if (inside && joins > MAX_JOINS) break;
           }
@@ -526,14 +683,13 @@ function readOnce(key: string, definition: unknown): FlowOnce {
   const nodes = stepsOf(flow);
   const names = new FlowNames(flow, nodes);
   if (names.inputs.size === 0) return { steps };
-  if (hidesSteps(flow)) {
-    for (const input of names.inputs) steps.push({ input, path: [], object: '', bySystem, inside: true, unfollowed: true });
-  }
   const addSlot = (slot: unknown, object: string, tail: FlowValuePath = [], insideTail = false): void => {
-    for (const { input, path, inside, unfollowed } of names.originsOf(slot)) {
+    for (const { input, path, under, inside, unfollowed, ways } of names.originsOf(slot)) {
+      const rest = past(under, tail);
+      if (rest === undefined) continue;
       steps.push({
-        input, path: unfollowed ? [] : [...path, ...tail], object, bySystem,
-        ...(inside || insideTail ? { inside: true } : {}), ...(unfollowed ? { unfollowed } : {}),
+        input, path: unfollowed ? [] : [...path, ...rest], object, bySystem,
+        ...(inside || insideTail ? { inside: true } : {}), ...(unfollowed ? { unfollowed } : {}), ...(ways ? { ways } : {}),
       });
     }
   };
@@ -567,12 +723,15 @@ function readOnce(key: string, definition: unknown): FlowOnce {
       const name = literalText(config, 'flowName');
       const handed = recordOf(config.input);
       if (name === undefined || handed === undefined) continue;
-      const item = type === 'map' ? literalText(config, 'iteratorVariable') ?? 'item' : undefined;
+      const item = type === 'map' ? itemNameOf(config) : undefined;
       const carried = Object.entries(handed).flatMap(([calleeInput, slot]) =>
         handedOn(names, slot, item, config.collection).map((origin) => ({ calleeInput, ...origin })));
       if (carried.length === 0) continue;
       steps.push({ call: { name, caller: key, ...(carried.every((origin) => origin.inside) ? { inside: true } : {}) }, carried });
     }
+  }
+  if (hidesSteps(flow) || names.tooMany) {
+    steps.unshift(...[...names.inputs].map((input) => ({ input, path: [], object: '', bySystem, inside: true, unfollowed: true }) as const));
   }
   return { steps };
 }
@@ -584,9 +743,9 @@ function readOnce(key: string, definition: unknown): FlowOnce {
 function handedOn(names: FlowNames, slot: unknown, item: string | undefined, collection: unknown): Origin[] {
   const origins = names.originsOf(slot);
   if (item === undefined || handedOnVariable(slot) !== item) return origins;
-  const lists = names.originsOf(collection).filter((list) => !list.inside);
+  const lists = names.originsOf(collection).filter((list) => !list.inside && !list.under);
   return origins.map((origin) =>
-    (lists.some((list) => samePlace(origin, { input: list.input, path: [null] })) ? { ...origin, inside: false } : origin));
+    (!origin.under && lists.some((list) => samePlace(origin, { input: list.input, path: [null] })) ? { ...origin, inside: false } : origin));
 }
 
 /**

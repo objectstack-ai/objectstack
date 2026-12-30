@@ -59,8 +59,9 @@ beforeEach(() => {
   registerLoopNode(engine, pluginContext);
   registerLogicNodes(engine, pluginContext);
   const seen = async (_node: unknown, _variables: unknown, context: any) => { given.push(context.params); return { success: true }; };
-  engine.registerNodeExecutor({ type: 'see', execute: seen });
-  engine.registerNodeExecutor({ type: 'update_record', execute: seen });
+  for (const type of ['see', 'update_record']) {
+    engine.registerNodeExecutor({ type, descriptor: defineActionDescriptor({ type, version: '1.0.0', name: type }), execute: seen });
+  }
   engine.registerNodeExecutor({
     type: 'hold',
     descriptor: defineActionDescriptor({ type: 'hold', version: '1.0.0', name: 'hold', supportsPause: true, resumeAuthority: 'any' }),
@@ -328,6 +329,30 @@ describe('who is asked', () => {
     expect(reads).toEqual([]);
   });
 
+  const pausing = (more: Record<string, unknown>) => ({ descriptor: defineActionDescriptor({ type: 'decide', version: '1.0.0', name: 'decide', supportsPause: true, ...more } as never) });
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ['lets a service alone go on', pausing({ resumeAuthority: 'service' }), true],
+    ['does not say who goes on', pausing({}), true],
+    ['says nothing of itself', {}, true],
+    ['lets anybody go on', pausing({ resumeAuthority: 'any' }), false],
+    ['never pauses', pausing({ supportsPause: false }), false],
+  ])('the run\'s own user, where a called flow of theirs has a step that %s', async (_what, declared, asked) => {
+    engine.registerNodeExecutor({ type: 'decide', ...declared, async execute() { return { success: true }; } } as never);
+    const decide = { id: 'decide', type: 'decide' };
+    flow('take_decided', ['doc'], [decide, update(cel('doc'))]);
+    flow('take_decided_below', ['doc'], [call({ doc: cel('doc') }, 'take_decided')]);
+    flow('take_decided_inside', ['doc'], [{ id: 'l', type: 'loop', config: { collection: cel('[1]'), body: { nodes: [{ label: 'D', ...decide }], edges: [] } } }, update(cel('doc'))]);
+    for (const called of ['take_decided', 'take_decided_below', 'take_decided_inside']) {
+      flow('outer', ['order'], [call({ doc: cel('order.ref') }, called)]);
+      flow('outer_map', ['order'], [each({ doc: cel('item.ref') }, { flowName: called, collection: cel('[order]') })]);
+      for (const name of ['outer', 'outer_map']) {
+        const result = await run(name, { order: { ref: 'bens' } });
+        expect(result.error ?? '', `${name} ${called}`).toEqual(asked ? expect.stringContaining(REFUSED) : '');
+        expect((await run(name, { order: { ref: 'anns' } })).success, `${name} ${called}`).toBe(true);
+      }
+    }
+  });
+
   it('nobody, in a run nobody supplied values to: what it hands on stays as it is', async () => {
     flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
     for (const context of [{ startedBySystem: true }, { [STARTED_BY_KEY]: { kind: 'system' } }]) {
@@ -489,9 +514,75 @@ describe('a called flow that shows no object', () => {
     expect((await run('outer', { items: [{ id: 'bens' }] })).success).toBe(false);
   });
 
-  it('starts for how long an item\'s own id is, which is no part of it', async () => {
-    flow('outer', ['items'], [each({ doc: cel('size(item.id)') }, { flowName: 'take_unsaid' })]);
-    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+  it('starts for what is computed from a number that is no id, also where it equals one', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.qty + 100') }, { flowName: 'take_unsaid' })]);
+    const result = await run('outer', { items: [{ id: 8, qty: 8 }, { id: 9, qty: 8 }] });
+    expect(result.success, result.error).toBe(true);
+  });
+
+  it.each<[string, Record<string, string>, string, unknown, string?]>([
+    ['converted in a variable', { nums: 'items.map(q, int(q.id))' }, 'nums[i]', '07', 'nums'],
+    ['trimmed in a variable', { trimmed: 'items.map(q, q.id.trim())' }, 'trimmed[i]', ' bens ', 'trimmed'],
+    ['how long it is', {}, 'size(item.id)', 'aaaaaaa'],
+    ['a list of numbers, computed again', { kept: 'items.map(q, q.id)' }, '"t" + string(kept[i])', 7, 'kept'],
+    ['the first one', { first: 'int(items[0].id)' }, 'first', '07', 'first'],
+    ['computed twice', { nums: 'items.map(q, int(q.id))' }, 'nums[i] + 1000', '07', 'nums'],
+    ['a large remainder', {}, 'item.id % 1000003', 7],
+    ['a small remainder', {}, 'int(item.id) % 11', '07'],
+    ['how long one in a variable is', { kept: 'items.map(q, q.id)' }, 'size(kept[i])', 'aaaaaaa', 'kept'],
+    ['a number that is the id of another item', {}, 'items[i].id', 7, 'items'],
+    ['inside a value', { nice: 'items.map(q, {"row": int(q.id)})' }, 'nice[i]', '07', 'nice'],
+  ])('does not start for a value made of an item\'s own id before the step, or of its length: %s', async (_how, assignments, source, id, via) => {
+    flow('outer', ['items'], [
+      { id: 'keep', type: 'assignment', config: { assignments: Object.fromEntries(Object.entries(assignments).map(([to, from]) => [to, cel(from)])) } },
+      each({ doc: cel(source) }, { flowName: 'take_unsaid', indexVariable: 'i' }),
+    ]);
+    const { error } = await run('outer', { items: [{ id, name: 'n' }] });
+    expect(error).toContain('Declare `itemObject`');
+    expect(error).toContain(via === undefined ? "the input 'doc'" : `from the variable '${via}'`);
+    expect([given, reads]).toEqual([[], []]);
+  });
+
+  it.each<[Record<string, string>, string]>([
+    [{ sums: 'items.map(q, q.amount)' }, 'sums[i]'], [{ total: 'items.size()' }, 'total + 1'], [{ rows: 'items.filter(q, q.id != "")' }, 'rows[i].amount'],
+    [{ yes: 'items[0].id == "7"' }, 'yes'], [{ nice: 'items.map(q, {"row": dyn(int(q.id)), "n": q.name})' }, 'nice[i].n'],
+  ])('starts for a value made of what else the items hold: %j', async (assignments, source) => {
+    flow('outer', ['items'], [
+      { id: 'keep', type: 'assignment', config: { assignments: Object.fromEntries(Object.entries(assignments).map(([to, from]) => [to, cel(from)])) } },
+      each({ doc: cel(source) }, { flowName: 'take_unsaid', indexVariable: 'i' }),
+    ]);
+    const result = await run('outer', { items: [{ id: '7', name: 'n', amount: 5 }, { id: '8', name: 'm', amount: 6 }] });
+    expect(result.success, result.error).toBe(true);
+  });
+
+  it('does not start for an id that reached the run beside the items, or for how long it is', async () => {
+    for (const source of ['others[i].trim()', 'size(others[i])']) {
+      flow('outer', ['items', 'others'], [each({ doc: cel(source) }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+      expect((await run('outer', { items: [{ id: ' bens' }], others: [' bens'] })).error, source).toContain('Declare `itemObject`');
+    }
+    flow('outer', ['items', 'others'], [each({ doc: cel('others[i].id % 100') }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+    for (const id of [3, 7, 107]) expect((await run('outer', { items: [{ id }], others: [{ id }] })).error, String(id)).toContain('Declare `itemObject`');
+    expect(given).toEqual([]);
+  });
+
+  it('starts for the time, also where it goes by between two looks at the values', async () => {
+    flow('outer', ['items'], [each({ doc: cel('[item.name, dyn(now())]') }, { flowName: 'take_unsaid' })]);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 0, 1) });
+    const own = { id: 'anns', get name() { vi.setSystemTime(Date.now() + 1000); return 'n'; } };
+    try {
+      const result = await run('outer', { items: [own] });
+      expect(result.success, result.error).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so where the called flow comes to an id in too many ways', async () => {
+    const steps = Array.from({ length: 80 }, (_, at) => ({ id: `s${at}`, type: 'assignment', config: { assignments: { [`v${Math.floor(at / 2) + 1}`]: cel(at < 2 ? 'doc' : `v${Math.floor(at / 2)}`) } } }));
+    flow('take_ways', ['doc'], [...steps, update(cel('v40'))], SYSTEM);
+    flow('outer', ['order'], [call({ doc: cel('order.ref') }, 'take_ways')]);
+    expect((await run('outer', { order: { ref: 'anns' } })).error).toContain('in more ways than can be checked');
+    expect(given).toEqual([]);
   });
 
   it.each([7.5, -1.5, true, false, 1e21, 2 ** 53, [7.5], { of: true }])('does not start for an item whose id is no id: %j', async (id) => {

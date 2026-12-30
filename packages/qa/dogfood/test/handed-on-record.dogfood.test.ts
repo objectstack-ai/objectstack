@@ -69,6 +69,33 @@ const OWN_IDS = [
   ['in two parts', 'hor_own_parts', 'item.id.substring(0, 4) + item.id.substring(4)'],
 ] as const;
 
+/** Ways to make a value of an item's own id before the step, or of its length, and an id to send. */
+const MADE_OF: ReadonlyArray<[how: string, name: string, sets: Record<string, string>, source: string, id: unknown]> = [
+  ['a number, in a variable', 'hor_made_number', { nums: 'items.map(q, int(q.id))' }, 'nums[i]', '07'],
+  ['trimmed, in a variable', 'hor_made_trimmed', { trimmed: 'items.map(q, q.id.trim())' }, 'trimmed[i]', ' 7 '],
+  ['its length', 'hor_made_length', { count: 'items.size()' }, 'size(item.id)', 'aaaaaaa'],
+  ['one in a variable, computed again', 'hor_made_again', { kept: 'items.map(q, q.id)' }, '"t" + string(kept[i])', 7],
+];
+
+const loop = (body: any[], config: Record<string, unknown> = {}) =>
+  ({ id: 'loop', type: 'loop', label: 'Loop', config: { collection: cel('doc'), body: { nodes: body, edges: [] }, ...config } });
+const set = (id: string, assignments: Record<string, string>) =>
+  ({ id, type: 'assignment', label: id, config: { assignments: Object.fromEntries(Object.entries(assignments).map(([to, from]) => [to, cel(from)])) } });
+const caught = (id: string, config: Record<string, unknown> = {}) => ({
+  id: 'both', type: 'try_catch', label: 'Both',
+  config: { try: { nodes: [set('fails', { n: 'int("x")' })], edges: [] }, catch: { nodes: [settle(id)], edges: [] }, ...config },
+});
+/** Ways a called flow comes to the id in the list `doc`. */
+const IN_CALLED: ReadonlyArray<[how: string, name: string, nodes: any[]]> = [
+  ['a member of the item of a loop that names none', 'hor_item', [loop([settle('item.ref')])]],
+  ['the item itself, of a loop that names none', 'hor_item_id', [set('keep', { ids: 'doc[0].refs' }), loop([settle('item')], { collection: cel('ids') })]],
+  ['the item an error in a loop names', 'hor_error_item', [loop([caught('vars["$error"].item.ref')])]],
+  ['the same, by a name of the flow\'s own', 'hor_error_named', [loop([caught('err.item.ref', { errorVariable: 'err' })], { iteratorVariable: 'line' })]],
+  ['the list of a loop with no steps in it', 'hor_loop_items', [{ id: 'loop', type: 'loop', label: 'Loop', config: { collection: 'doc' } }, settle('vars["$loopItems"][0].ref')]],
+  ['a variable whose name goes on from another\'s', 'hor_goes_on', [set('keep', { 'kept.row': 'doc[0].ref' }), set('copy', { copy: 'kept' }), settle('copy.row')]],
+];
+const APPROVED = ['hor_approved', 'hor_approved_below'];
+
 const FLOWS = [
   flow('hor_settle', ['doc'], [settle('doc')], CALLED),
   flow('hor_settle_row', ['row'], [settle('row.ref')], CALLED),
@@ -105,8 +132,24 @@ const FLOWS = [
     config: { objectName: CLAIM, filter: { $and: [{ id: { $in: [cel('doc')] } }] }, multi: true, fields: { name: 'settled' } },
   }], CALLED),
 
+  // The called flow leaves a name to the engine, or reads by one that goes on from another.
+  ...IN_CALLED.map(([, name, nodes]) => flow(`${name}_called`, ['doc'], nodes, CALLED)),
+  ...IN_CALLED.map(([, name]) => flow(name, ['items'], [call({ doc: cel('items') }, `${name}_called`)])),
+  ...IN_CALLED.map(([, name]) => flow(`${name}_map`, ['items'], [each('[items]', { doc: cel('item') }, { flowName: `${name}_called` })])),
+
+  // The called flow runs as the user, and goes on as whoever approves in it.
+  flow('hor_approved', ['doc'], [approval, settle('doc')], { type: 'autolaunched' }),
+  flow('hor_approved_below', ['doc'], [call({ doc: cel('doc') }, 'hor_approved')], { type: 'autolaunched' }),
+  ...APPROVED.map((called) => flow(`${called}_first`, ['items'], [call({ doc: cel('items[0].ref') }, called)])),
+
   // An item's own id, for a called flow whose definition does not show the object.
   ...OWN_IDS.map(([, name, source]) => flow(name, ['items'], [each('items', { doc: cel(source) }, { flowName: 'hor_settle_computed', indexVariable: 'i' })])),
+
+  // A value made of an item's own id before the step, or of its length.
+  ...MADE_OF.map(([, name, sets, source]) => flow(name, ['items'], [
+    { id: 'keep', type: 'assignment', label: 'Keep', config: { assignments: Object.fromEntries(Object.entries(sets).map(([to, from]) => [to, cel(from)])) } },
+    each('items', { doc: cel(source) }, { flowName: 'hor_settle_computed', indexVariable: 'i' }),
+  ])),
 
   // A run that files a list, whose write fires the flow that settles it.
   flow('hor_fired', [], [each('record.lines', {}, { flowName: 'hor_settle_record', itemObject: CLAIM })], { type: 'record_change' }, onCreate(LIST)),
@@ -159,8 +202,8 @@ beforeAll(async () => {
         source: `if (ctx.input.name === 'lines') await ctx.api.object('${LIST}').insert({ name: 'lines', lines: ctx.input.lines });`,
       },
     }],
-    actions: [LIST, DRAFT, INBOX].map((target) => ({
-      name: `hor_decided_${target}`, label: target, objectName: LIST, type: 'flow', target: `hor_decided_${target}`, locations: ['record_page'],
+    actions: [...[LIST, DRAFT, INBOX].map((target) => `hor_decided_${target}`), ...APPROVED.map((called) => `${called}_first`)].map((name) => ({
+      name, label: name, objectName: LIST, type: 'flow', target: name, locations: ['record_page'],
       params: [{ name: 'items', label: 'Items', type: 'json' }],
     })),
   } as never) as never, {
@@ -188,9 +231,10 @@ describe('a row whose id a flow hands to a flow it calls', () => {
     ['kept in a variable first', 'hor_kept'],
     ['a member, kept in a variable first', 'hor_kept_member'],
     ['one of a list written out, inside an `$and`', 'hor_among'],
+    ...IN_CALLED.flatMap(([how, name]) => [[how, name], [`${how}, from a map step`, `${name}_map`]] as Array<[string, string]>),
   ])('is worked on where the person who sent it may read it, and only there: %s', async (_where, name) => {
     const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
-    const start = (ref: string) => stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ ref }] } });
+    const start = (ref: string) => stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ ref, refs: [ref] }] } });
 
     const done = await start(own);
     expect(done.status, await done.text()).toBe(200);
@@ -212,11 +256,39 @@ describe('a row whose id a flow hands to a flow it calls', () => {
     }
   });
 
+  it.each(MADE_OF)('is worked on for no one, where the id is made of an item\'s own: %s', async (_how, name, _sets, _source, id) => {
+    for (const row of ['7', 't7']) {
+      if (!(await ql.findOne(CLAIM, { where: { id: row }, ...SYSTEM }))) await ql.insert(CLAIM, { id: row, name: 'row' }, SYSTEM);
+    }
+    const refused = await stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ id }] } });
+    const text = await refused.text();
+    expect(refused.status, text).toBe(400);
+    expect(text).toContain('itemObject');
+    expect([await settled('7'), await settled('t7')]).toEqual([false, false]);
+  });
+
   it.each([[7.5], [true], [2 ** 53], [[7.5]]])('is worked on for no one, where an item holds %j for its id', async (none) => {
     const refused = await stack.apiAs(token.ann!, 'POST', '/automation/hor_own_name/trigger', { params: { items: [{ id: none }] } });
     const text = await refused.text();
     expect(refused.status, text).toBe(400);
     expect(text).toContain('neither text nor a whole number');
+  });
+});
+
+describe('a row whose id a flow hands to one that goes on as whoever approves in it', () => {
+  it.each(APPROVED)('is read for who sent it before it starts: %s', async (called) => {
+    const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    const start = async (ref: string) => {
+      const list = await create('ann', LIST);
+      return { list, answer: await stack.apiAs(token.ann!, 'POST', `/actions/${LIST}/${called}_first/${list}`, { params: { items: [{ ref }] } }) };
+    };
+    const refused = await start(other);
+    expect(refused.answer.status, await refused.answer.text()).toBe(400);
+    expect(await requestsOn(refused.list)).toEqual([]);
+    const done = await start(own);
+    expect(done.answer.status, await done.answer.text()).toBe(200);
+    expect(await requestsOn(done.list)).toHaveLength(1);
+    expect(await settled(other)).toBe(false);
   });
 });
 

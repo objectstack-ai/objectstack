@@ -18,7 +18,9 @@
  *    there fails the step.
  *  - Where the called flow and every flow it calls, at any depth, run as the
  *    user, each reads the row as that user itself, so the run's own user is not
- *    asked; everybody else is.
+ *    asked; everybody else is. They are asked where one of these flows has a
+ *    step that a service alone lets go on, as `approval` has: the run goes on
+ *    from there as the person that service names.
  *  - A run whose every supplier is nobody, on a positive mark, asks nobody.
  *    Where nobody is asked, the inputs go on as they are.
  *  - An input the called flow reads ids in at more places than the walk follows
@@ -35,10 +37,14 @@
  * runs as the system.
  */
 
-import { flowRecordReads, hidesSteps, mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
+import { parseCelToAst } from '@objectstack/formula';
+import { flowRecordReads, hidesSteps, madeOfItemIds, mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
+import { collectFlowGraphs } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { mergeValueSuppliers, valueSupplierOf, type ValueSupplier } from '@objectstack/core';
 import type { ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
+import type { ExtensionsModule } from './engine-extensions.js';
+import { flowRunKey } from './flow-slots.js';
 import { runValueSuppliers } from './run-value-suppliers.js';
 import { subflowTargets } from './subflow-guards.js';
 import { holdsNoId, inputWithAnItemId, type ItemIds, type ItemStart } from './handed-on-item-ids.js';
@@ -52,8 +58,11 @@ const notAnId = (object: string, input: string) =>
 const tooManyPlaces = (flowName: string, input: string) =>
     `the flow '${flowName}' reads the ids of records in its input '${input}' at more places than can be checked. `
     + 'In it, and in the flows it calls, give each loop an item variable of its own, and set no variable to a member of itself in a loop.';
-const needsAnObject = (input: string) =>
-    `the input '${input}' hands on an item's own \`id\`, or a value made of it, the step names no object for the item, and the flow it starts, or a flow that one calls, runs as the system. `
+const tooManyWays = (flowName: string, input: string) =>
+    `the flow '${flowName}' comes to the ids of records in its input '${input}' in more ways than can be checked. `
+    + 'In it, and in the flows it calls, set a variable from another one in fewer steps.';
+const needsAnObject = (input: string, via: string | undefined) =>
+    `the input '${input}' hands on an item's own \`id\`, or a value made of it${via === undefined ? '' : `, from the variable '${via}'`}, the step names no object for the item, and the flow it starts, or a flow that one calls, runs as the system. `
     + 'Declare `itemObject` with the object of the rows. An item that names no stored row carries no `id`.';
 const ITEM_ID_IS_NONE =
     'an item\'s `id` is neither text nor a whole number. Give the item the id of its row. An item that names no stored row carries no `id`.';
@@ -80,8 +89,10 @@ export interface HandedOnRecordIds {
     admit(starts: readonly HandedOn[], read?: ReadRows): Promise<{ params: Array<Record<string, unknown>> } | { refused: HandedRecordRefusal }>;
 }
 
-/** The engine's members that say which flow a name means to a run. */
-export type CalledFlowsHost = Pick<ChildFlowStartAdmissionHost, 'resolveFlowCallOfRun' | 'flows'>;
+/** The engine's members that say which flow a name means to a run, and what a step of a type may do. */
+export type CalledFlowsHost = Pick<ChildFlowStartAdmissionHost, 'resolveFlowCallOfRun' | 'flows'> & {
+    readonly steps: Pick<ExtensionsModule, 'resolveCanonicalDescriptor' | 'readNodeExecutors'>;
+};
 
 /** The question `step` asks in the run of `context`. */
 export function handedOnRecordIds(
@@ -93,15 +104,25 @@ export function handedOnRecordIds(
     const { label } = step;
     const suppliers = runValueSuppliers(context).filter((supplier) => supplier.kind !== 'system');
     let asked: { reads: readonly FlowRecordRead[]; of: readonly ValueSupplier[] } | undefined;
-    let system: boolean | undefined;
-    const runsAsSystem = () => system ??= reachesSystem(flows, step.flowName, context);
+    let actor: CalledFlowsActor | undefined;
+    const actsAs = () => actor ??= whoTheyActAs(flows, step.flowName, context);
+    const runsAsSystem = () => actsAs() === 'system';
 
     /** The reads of the called flow, and whom they are asked of; none where that is nobody. */
     const readsToAsk = () => asked ??= (() => {
         const reads = readsOfCalled(flows, step.flowName, context);
-        const of = reads.length === 0 ? [] : runsAsSystem() ? suppliers : withoutOwn(suppliers, context);
+        const of = reads.length === 0 ? [] : actsAs() === 'user' ? withoutOwn(suppliers, context) : suppliers;
         return { of, reads: of.length === 0 ? [] : reads };
     })();
+
+    /** What the definition of the flow the step is in makes of its items' ids. */
+    let slots: ReturnType<typeof madeOfItemIds> | undefined;
+    const madeOf = (input: string) => {
+        const { config } = step.items!;
+        const own = flowRunKey(context);
+        slots ??= madeOfItemIds(own === undefined ? undefined : flows.flows.get(own), config, parseCelToAst);
+        return slots((config.input as Record<string, unknown>)[input]);
+    };
 
     return {
         async admit(starts, known) {
@@ -114,7 +135,7 @@ export function handedOnRecordIds(
             for (const read of reads) {
                 if (read.unfollowed) {
                     if (params.every((bag) => bag[read.input] === undefined || bag[read.input] === null || bag[read.input] === '')) continue;
-                    return { refused: { success: false, error: `${label}: ${tooManyPlaces(step.flowName, read.input)}` } };
+                    return { refused: { success: false, error: `${label}: ${(read.ways ? tooManyWays : tooManyPlaces)(step.flowName, read.input)}` } };
                 }
                 const ids = wanted.get(read.object) ?? wanted.set(read.object, new Set<string>()).get(read.object)!;
                 const visit = (value: unknown): unknown => {
@@ -134,8 +155,8 @@ export function handedOnRecordIds(
             if (bad) return { refused: { success: false, error: `${label}: ${notAnId(bad.object, bad.input)}` } };
             if (step.items && step.items.inputs.length > 0 && runsAsSystem()) {
                 if (step.items.ids.some(holdsNoId)) return { refused: { success: false, error: `${label}: ${ITEM_ID_IS_NONE}` } };
-                const input = inputWithAnItemId(starts, step.items, reads);
-                if (input !== undefined) return { refused: { success: false, error: `${label}: ${needsAnObject(input)}` } };
+                const found = inputWithAnItemId(starts, step.items, reads, madeOf);
+                if (found) return { refused: { success: false, error: `${label}: ${needsAnObject(found.input, found.via)}` } };
             }
             for (const [object, ids] of wanted) {
                 const answer = await readForSuppliers(host, context, { label, object, ids: [...ids], suppliers: of, notReadable: notReadable(object) });
@@ -163,23 +184,38 @@ function readsOfCalled(host: CalledFlowsHost, flowName: string, context: Automat
     return root ? flowRecordReads(root, ({ name, caller }) => flowOf(name, { flowName: caller } as AutomationContext)) : [];
 }
 
+/** Whom called flows act as: the system, or may; the run's own user, and from some step on another person, or may; that user alone. */
+type CalledFlowsActor = 'system' | 'another' | 'user';
+
 /**
- * Whether the flow `flowName` means to the run of `context`, or a flow a step of
- * it calls at any depth, runs as the system, or may: its steps are not all
- * listed. Each name is resolved for the flow
+ * Whom the flow `flowName` means to the run of `context`, and the flows its
+ * steps call at any depth, act as. One that is not found, or whose steps are
+ * not all listed, may be the system's. Each name is resolved for the flow
  * that calls it, as its own run would: two packages may ship one name.
  */
-function reachesSystem(host: CalledFlowsHost, flowName: string, context: AutomationContext | undefined): boolean {
+function whoTheyActAs(host: CalledFlowsHost, flowName: string, context: AutomationContext | undefined): CalledFlowsActor {
+    let actor: CalledFlowsActor = 'user';
     const read = new Set<string>();
     const pending: Array<{ name: string; by: AutomationContext | undefined }> = [{ name: flowName, by: context }];
     for (let call = pending.pop(); call; call = pending.pop()) {
         const resolved = host.resolveFlowCallOfRun(call.name, call.by);
         const flow = 'key' in resolved ? host.flows.get(resolved.key) : undefined;
-        if (!('key' in resolved) || !flow || flow.runAs === 'system' || hidesSteps(flow)) return true;
+        if (!('key' in resolved) || !flow || flow.runAs === 'system' || hidesSteps(flow)) return 'system';
         if (read.has(resolved.key)) continue;
         read.add(resolved.key);
+        if (collectFlowGraphs(flow).some(({ nodes }) => nodes.some(({ type }) => goesOnAsAnother(host, type)))) actor = 'another';
         const by = { flowName: resolved.key } as AutomationContext;
         pending.push(...subflowTargets(flow).map((name) => ({ name, by })));
     }
-    return false;
+    return actor;
+}
+
+/**
+ * Whether a run may go on from a step of `type` as another person: only the
+ * service that owns a pause names one (`resolveDecisionSegmentContext`), so not
+ * where the type declares that anybody may resume it, or that it never pauses.
+ */
+function goesOnAsAnother({ steps }: CalledFlowsHost, type: string): boolean {
+    const descriptor = steps.resolveCanonicalDescriptor(type);
+    return descriptor ? descriptor.supportsPause === true && descriptor.resumeAuthority !== 'any' : steps.readNodeExecutors().has(type);
 }

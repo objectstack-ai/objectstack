@@ -26,7 +26,7 @@
  * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
  * store, consumed-suspension journal and the members a pause, a cancel and a
  * late branch call (#38905 item 5); the dispatch module's run-started note;
- * and the extensions module's node execution and vocabulary warning. The
+ * and the extensions module's node execution, descriptors and vocabulary warning. The
  * engine's logger and its user-grants resolver are read off the collaborators
  * holder the engine hands it by reference (#38905 item 6). Three public engine
  * members the bodies call, `cancelRun`, `listRunsPage` and
@@ -253,7 +253,7 @@ export class RunModule {
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly noteRunStarted: DispatchModule['noteRunStarted'],
         private readonly executeNode: ExtensionsModule['executeNode'],
-        private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'warnIfNodeTypeVocabularyNeverSealed' | 'resolveCanonicalDescriptor' | 'readNodeExecutors'>,
     ) {
         this.advancingRuns = collaborators.advancingRuns;
         this.firstRuns = collaborators.firstRuns;
@@ -288,7 +288,7 @@ export class RunModule {
     /** `AutomationEngine#calledFlowRecords`: the headers of `./handed-on-record-ids.ts` and `./map-item-records.ts` are its contract. */
     calledFlowRecords(step: HandedOnStep & { itemObject?: string }, context: AutomationContext | undefined): CalledFlowRecords {
         const { flows, resolveFlowCallOfRun, collaborators } = this;
-        const called = { flows, resolveFlowCallOfRun };
+        const called = { flows, resolveFlowCallOfRun, steps: this.readExtensions() };
         const { label, itemObject: object } = step;
         const inputs = handedOnRecordIds(collaborators, called, step, context);
         if (object === undefined) return { inputs };
@@ -449,7 +449,7 @@ export class RunModule {
         // all. Say so once. Placed after the two guards above so the trigger is
         // an execution and not a typo'd flow name (which is already loud) or a
         // flow that cannot run. See the helper for why here and not earlier.
-        this.warnIfNodeTypeVocabularyNeverSealed();
+        this.readExtensions().warnIfNodeTypeVocabularyNeverSealed();
 
         // Re-entrancy loop guard KEY (see `activeRecordFlows`). Only the key is
         // computed here; the CHECK itself lives downstream of the start-condition

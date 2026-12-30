@@ -210,58 +210,57 @@ export function walkFlowNodes(flow: AnyRec, flowPath: string, maxDepth: number =
   const out: WalkedFlowNode[] = [];
   if (!isRec(flow)) return out;
 
-  const visitList = (nodes: unknown, basePath: string, trail: string, depth: number): void => {
-    if (!Array.isArray(nodes) || depth > maxDepth) return;
-    nodes.forEach((raw, index) => {
-      if (!isRec(raw)) return;
-      const path = `${basePath}[${index}]`;
-      // The slots this node OWNS — the same lookup that decides where the walk
-      // descends below, so `localConfig` removes exactly what was walked
-      // separately and nothing else.
-      const ownSlots = ownRegionKeys(raw.type);
-      out.push({
-        node: raw,
-        path,
-        localConfig: stripRegions(raw.config, ownSlots),
-        regionTrail: trail,
-        depth,
-      });
-
-      const type = strName(raw.type);
-      const slots = ownSlots.length > 0 ? ownSlots : undefined;
-      if (!slots || !isRec(raw.config)) return;
-      const config = raw.config;
-      const here = `${type} "${flowNodeLabel(raw, index)}"`;
-
-      for (const slot of slots) {
-        const value = config[slot];
-        if (slot === 'branches') {
-          // parallel: an array of regions, each with its own nodes.
-          if (!Array.isArray(value)) continue;
-          value.forEach((branch, b) => {
-            if (!isRec(branch)) return;
-            const branchName = strName(branch.name) ?? `#${b}`;
-            visitList(
-              branch.nodes,
-              `${path}.config.branches[${b}].nodes`,
-              joinTrail(trail, `${here} › branch ${branchName}`),
-              depth + 1,
-            );
-          });
-          continue;
-        }
-        if (!isRec(value)) continue;
-        visitList(
-          value.nodes,
-          `${path}.config.${slot}.nodes`,
-          joinTrail(trail, `${here} › ${slot}`),
-          depth + 1,
-        );
-      }
-    });
+  // The lists still open, the innermost last: a flow may nest deeper than calls may.
+  const open: Array<{ nodes: unknown[]; basePath: string; trail: string; depth: number; next: number }> = [];
+  const enter = (nodes: unknown, basePath: string, trail: string, depth: number): void => {
+    if (Array.isArray(nodes) && depth <= maxDepth) open.push({ nodes, basePath, trail, depth, next: 0 });
   };
+  enter(flow.nodes, `${flowPath}.nodes`, '', 0);
+  for (let list = open[open.length - 1]; list; list = open[open.length - 1]) {
+    const { nodes, basePath, trail, depth } = list;
+    const index = list.next;
+    list.next += 1;
+    if (index >= nodes.length) {
+      open.pop();
+      continue;
+    }
+    const raw = nodes[index];
+    if (!isRec(raw)) continue;
+    const path = `${basePath}[${index}]`;
+    // The slots this node OWNS — the same lookup that decides where the walk
+    // descends below, so `localConfig` removes exactly what was walked
+    // separately and nothing else.
+    const ownSlots = ownRegionKeys(raw.type);
+    out.push({
+      node: raw,
+      path,
+      localConfig: stripRegions(raw.config, ownSlots),
+      regionTrail: trail,
+      depth,
+    });
+    if (ownSlots.length === 0 || !isRec(raw.config)) continue;
+    const config = raw.config;
+    const here = `${strName(raw.type)} "${flowNodeLabel(raw, index)}"`;
 
-  visitList(flow.nodes, `${flowPath}.nodes`, '', 0);
+    // Entered last to first, so that the first is walked first.
+    for (const slot of [...ownSlots].reverse()) {
+      const value = config[slot];
+      if (slot === 'branches') {
+        // parallel: an array of regions, each with its own nodes.
+        if (!Array.isArray(value)) continue;
+        for (let b = value.length - 1; b >= 0; b -= 1) {
+          const branch: unknown = value[b];
+          if (!isRec(branch)) continue;
+          const branchName = strName(branch.name) ?? `#${b}`;
+          enter(branch.nodes, `${path}.config.branches[${b}].nodes`, joinTrail(trail, `${here} › branch ${branchName}`), depth + 1);
+        }
+        continue;
+      }
+      if (!isRec(value)) continue;
+      enter(value.nodes, `${path}.config.${slot}.nodes`, joinTrail(trail, `${here} › ${slot}`), depth + 1);
+    }
+  }
+
   return out;
 }
 

@@ -317,6 +317,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             ids: ids.map((own) => own?.id),
             inputs: handedOn.map(({ name }) => name),
             computed: handedOn.flatMap(({ name, slot }) => (placeOfSlot(slot) === undefined ? [name] : [])),
+            config: cfg as unknown as Record<string, unknown>,
             evaluate: (name, idx, view, now) => {
               const scope = views.get(view) ?? views.set(view, new Map(Array.from(variables, ([key, value]) => [key, view(value)]))).get(view)!;
               scope.set(iteratorVariable, view(collection[idx]));
