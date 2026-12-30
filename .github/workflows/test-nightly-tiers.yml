@@ -337,8 +337,8 @@ jobs:
       # `!cancelled()`: a red smoke must not hide this verdict. The builds the
       # showcase leg made replay from the local turbo cache. vitest is run
       # directly because turbo's strict env mode would strip both variables. Its
-      # report lands where "Collect this shard's reports" looks, and
-      # `NAMED_NIGHTLY_FILES` in scripts/nightly-tiers.mjs puts a red on the card.
+      # report lands where "Collect this shard's reports" looks, so a red file is
+      # on the card beside the tier files.
       - name: Run the print render test
         if: ${{ !cancelled() }}
         timeout-minutes: 20
