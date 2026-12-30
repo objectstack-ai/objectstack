@@ -24,7 +24,14 @@ const firstCells = () => drawn().map((tr) => tr.querySelector('td')!.textContent
 
 /** The frames the page asks for, run by hand: what is on the screen before the next one can be read. */
 let frames: FrameRequestCallback[] = [];
-const nextFrame = () => {
+/**
+ * The first lines are on the screen before the effect that asks for the next
+ * frame has run. That effect also listens for a print, in the same go: once a
+ * frame is asked for, both are there.
+ */
+const frameAsked = () => waitFor(() => expect(frames).not.toHaveLength(0));
+const nextFrame = async () => {
+  await frameAsked();
   const due = frames;
   frames = [];
   act(() => due.forEach((run) => run(0)));
@@ -52,7 +59,7 @@ describe('a report of many lines', () => {
     expect(screen.queryByTestId('dataset-report-total-row')).toBeNull();
     expect(screen.queryByTestId('report-export')).toBeNull();
 
-    nextFrame();
+    await nextFrame();
     await screen.findByTestId('dataset-report-total-row');
     expect(firstCells()).toEqual([...Array.from({ length: LINES }, (_, i) => `Item ${i + 1}`), 'Total']);
     expect(screen.getByRole('table')).not.toHaveAttribute('aria-busy');
@@ -62,6 +69,7 @@ describe('a report of many lines', () => {
   it('a page printed before that has every line', async () => {
     render(<DatasetReportRenderer report={REPORT as never} dataSource={sourceOf(answerOf(LINES))} />);
     await waitFor(() => expect(drawn()).toHaveLength(100));
+    await frameAsked();
     act(() => void window.dispatchEvent(new Event('beforeprint')));
     expect(drawn()).toHaveLength(LINES + 1);
   });
@@ -70,7 +78,7 @@ describe('a report of many lines', () => {
     const source = sourceOf(answerOf(LINES));
     const { rerender } = render(<DatasetReportRenderer report={REPORT as never} dataSource={source} />);
     await waitFor(() => expect(drawn()).toHaveLength(100));
-    nextFrame();
+    await nextFrame();
     await screen.findByTestId('dataset-report-total-row');
     rerender(<DatasetReportRenderer report={{ ...REPORT } as never} dataSource={source} className="again" />);
     expect(drawn()).toHaveLength(LINES + 1);
@@ -81,7 +89,7 @@ describe('a report of many lines', () => {
     const queryDataset = vi.fn(async () => ({ ...answers.shift()!, object: 'stock_ledger' }));
     render(<DatasetReportRenderer report={REPORT as never} dataSource={{ queryDataset }} />);
     await waitFor(() => expect(drawn()).toHaveLength(100));
-    nextFrame();
+    await nextFrame();
     await screen.findByTestId('report-export');
     const seen: number[] = [];
     const watch = new MutationObserver(() => seen.push(drawn().length));
@@ -99,11 +107,11 @@ describe('a report of many lines', () => {
     const queryDataset = vi.fn(async () => answerOf(LINES));
     const { rerender } = render(<DatasetReportRenderer report={REPORT as never} dataSource={{ queryDataset }} />);
     await waitFor(() => expect(drawn()).toHaveLength(100));
-    nextFrame();
+    await nextFrame();
     await screen.findByTestId('dataset-report-total-row');
     rerender(<DatasetReportRenderer report={{ ...REPORT, runtimeFilter: { item: 'x' } } as never} dataSource={{ queryDataset }} />);
     await waitFor(() => expect(drawn()).toHaveLength(100));
-    nextFrame();
+    await nextFrame();
     await screen.findByTestId('dataset-report-total-row');
     expect(drawn()).toHaveLength(LINES + 1);
   });
@@ -122,7 +130,7 @@ describe('a report of many lines', () => {
       render(<DatasetReportRenderer report={REPORT as never} dataSource={sourceOf(answerOf(LINES))} />);
       await waitFor(() => expect(document.querySelectorAll('[data-testid=report-phone-detail]')).toHaveLength(100));
       expect(drawn()).toHaveLength(0);
-      nextFrame();
+      await nextFrame();
       await screen.findByTestId('report-phone-total');
       expect(document.querySelectorAll('[data-testid=report-phone-detail]')).toHaveLength(LINES);
       expect(drawn()).toHaveLength(LINES + 1);
