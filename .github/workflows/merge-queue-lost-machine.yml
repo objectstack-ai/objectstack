@@ -8,10 +8,11 @@ name: Merge Queue Lost Machine
 # are lost with it. So the watch has to stand outside.
 #
 # `scripts/ci/end-lost-machine-group.mjs` decides, and its header is the authority:
-# the job feeds a required check, and its step has run ten minutes longer than it
-# ever took in the last 100 green queue runs. A step that only fetches from GitHub
-# gets 27 minutes instead. Anything less removes nobody. ⛔ No time limit of a job or
-# a step is lowered here, and no test is skipped.
+# the job feeds a required check, and its step has run ten minutes longer than a
+# quarter over the longest it took in the last 100 green queue runs. A step that only
+# fetches from GitHub must be past the time limit at which a living machine ends it.
+# Anything less removes nobody. ⛔ No time limit of a job or a step is lowered here, and
+# no test is skipped.
 #
 # ## When it looks
 #
@@ -28,7 +29,11 @@ name: Merge Queue Lost Machine
 # and the job again, writes the audit comment on the pull request, sends the removal,
 # and reads the queue back. GitHub then builds the groups behind it anew, on other
 # machines. ⛔ Nothing queues the pull request again and nothing re-runs the job: the
-# comment says what was seen and when it may be queued again.
+# comment says what was seen and that it may be queued again. A pull request is taken
+# out once; after that GitHub's own end applies to it.
+#
+# To switch it off in an emergency, disable this workflow in the Actions tab, or with
+# `gh workflow disable`. It takes write access to the repository's Actions.
 #
 # ## Trust
 #
@@ -61,8 +66,10 @@ on:
 permissions: {}
 
 concurrency:
-  # One group for the whole repository, so two looks never remove two entries of
-  # one queue. One look runs and one waits; a newer one replaces the one waiting.
+  # One group for the whole repository, so two looks of this workflow never remove
+  # two entries of one queue. (merge-queue-eject.yml has its own group and may remove
+  # another entry in the same minute.) One look runs and one waits; a newer one
+  # replaces the one waiting.
   # ⛔ Never cancel-in-progress: it could stop between the comment and the removal.
   group: merge-queue-lost-machine
   cancel-in-progress: false

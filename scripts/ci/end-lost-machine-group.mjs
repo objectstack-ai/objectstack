@@ -26,20 +26,29 @@
 //
 //   1. The job belongs to a live merge group and feeds a required check. GitHub
 //      does not wait for any other job.
-//   2. One step of it has been running for more than the longest time that step
-//      took in the last `HISTORY_RUNS` green merge-group runs, plus
+//   2. One step of it has been running for more than `USUAL_FACTOR` times the longest
+//      time that step took in the last `HISTORY_RUNS` green merge-group runs, plus
 //      `STOPPED_STEP_FLOOR_MS`. The shards of a job count together. A step seen in
-//      fewer than `MIN_SEEN` of those runs is never judged.
+//      fewer than `MIN_SEEN` of those runs is never judged, and neither is a job
+//      that GitHub lists without steps.
 //   3. A step that only fetches from GitHub, `Checkout …` or `Fetch …`, has no usual
-//      time: a bad network makes it slow in every group at once. It is judged by
-//      `FETCH_LIMIT_MS` instead, past the longest limit the workflows give such a
-//      step. The self-test holds that number to the workflow files.
+//      time: a bad network makes it slow in every group at once. It is judged by the
+//      limit at which a living machine ends it: its own `timeout-minutes`, else its
+//      job's, read from the workflow files, and `REPORT_MS` more. Without a limit
+//      there it is never judged.
 //
-// ⛔ A slow but living job must never end a group. Replayed over the 1.5 million
-// steps of the merge-group runs of 2026-12-23 to 12-30, the rule called four living
-// jobs. Each was ended by its own time limit later, so none could have passed. The
-// green step that came nearest was 268 s over its longest time, of 600; the green
-// checkout that came nearest took 1,156 s, of 1,620.
+// ⛔ A slow but living job must never end a group. The self-test keeps the jobs of
+// 2026-12-23 to 12-30 that came nearest, and the pull request that brought this rule
+// has the whole replay. Change a number here only with such a replay.
+//
+// A step may become slower for good, by a change that is right. Its pull request would
+// then be taken out at every try, and the history would never learn the new time. So a
+// pull request is removed ONCE: queued again, it is left alone, runs to its end, and a
+// green end is the new longest time.
+//
+// To switch all this off in an emergency, disable the workflow `Merge Queue Lost
+// Machine` in the Actions tab, or with `gh workflow disable`. It takes write access to
+// the repository's Actions, and nothing else depends on it.
 //
 // ## Requests
 //
@@ -53,9 +62,9 @@
 //
 // Every removal rebuilds the groups behind it, so one run removes at most one entry.
 // Skipped, and never holding up an entry behind them: the Version Packages pull
-// request, and an entry whose group already carries this actor's comment (so a
-// removal GitHub refuses is asked for once). A pull request on a governed surface is
-// removed like any other: GitHub would remove it too, half an hour later.
+// request, and a pull request that already carries this actor's removal comment. A pull
+// request on a governed surface is removed like any other: GitHub would remove it too,
+// half an hour later.
 // ⛔ Nothing here queues it again or re-runs the job.
 //
 // ## Exit codes
@@ -66,47 +75,62 @@
 //      then not sent), or the removal, sent and not confirmed
 //   2  NOT MEASURED: a reading the decision needs could not be taken; nothing was written
 
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
-import { MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, STOPPED_JOB_CAUSE, STOPPED_STEP_FLOOR_MS, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
+import { dequeueAuditBody, MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, STOPPED_JOB_CAUSE, STOPPED_STEP_FLOOR_MS, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 import { get, getAll, NotMeasured, plain, QUEUE_REF, QUEUE_REFS, readQueue, REQUESTS_KEPT, SHA, SHARD } from './eject-own-failure.mjs';
 
-/** Named in the audit comment where a seat's session stands; the same-group check reads it back. */
+/** Named in the audit comment where a seat's session stands; the once-only check reads it back. */
 export const ACTOR = 'merge-queue-lost-machine.yml';
+const AUDIT_OPENING = `Relay \`pr_dequeue\` · ${ACTOR} · `;
 /** The green runs a step's usual time is read from. With 20 instead of 100, one living job came within 151 s of a false call. */
 export const HISTORY_RUNS = 100;
 const MIN_SEEN = 20;
+/** A long step also varies by more: a package set cut anew made a passing `Test Core` slice take 1,745 s, against 1,135 at the longest before. */
+export const USUAL_FACTOR = 1.25;
 const BATCH = 5;
 const FETCH_STEP = /^(?:Checkout|Fetch) /;
-/** The longest `timeout-minutes` of such a step, and two more for its report. */
-const FETCH_STEP_MINUTES = 25;
-export const FETCH_LIMIT_MS = (FETCH_STEP_MINUTES + 2) * 60_000;
+/** From the limit to the moment GitHub shows the step ended. The longest of nine recorded was 28 s, but for one whose clean-up took five minutes, after its step had ended. */
+const REPORT_MS = 2 * 60_000;
 
 // ── Which jobs count ───────────────────────────────────────────────────────
 
 const JOB_ID = /^ {2}([\w-]+):\s*(?:#.*)?$/;
 const JOB_KEY = /^ {4}([\w-]+):(.*)$/;
+const unquoted = (text) => text.trim().replace(/^(['"])(.*)\1$/, '$2');
 
-/** A workflow's jobs as `id → { name, needs }`, read by indentation: this runs without an install, so without a YAML parser. Pure. */
+/**
+ * A workflow's jobs as `id → { name, needs, minutes, steps }`, read by indentation: this
+ * runs without an install, so without a YAML parser. `minutes` is the job's
+ * `timeout-minutes`, `steps` is `[{ name, minutes }]`; null where the file has no number.
+ * Pure.
+ */
 function jobsOf(text) {
   const jobs = new Map();
   let job = null;
   let key = null;
+  let step = null;
   for (const line of text.slice(text.search(/^jobs:/m)).split('\n').slice(1)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     const id = JOB_ID.exec(line)?.[1];
-    if (id) { job = { name: id, needs: [] }; key = null; jobs.set(id, job); continue; }
+    if (id) { job = { name: id, needs: [], minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
     const at = JOB_KEY.exec(line);
     if (at) key = at[1];
     const rest = (at ? at[2] : line).replace(/\s#.*$/, '');
-    if (key === 'name' && at) job.name = rest.trim().replace(/^(['"])(.*)\1$/, '$2');
+    if (key === 'name' && at) job.name = unquoted(rest);
     if (key === 'needs') job.needs.push(...(rest.match(/[\w][\w-]*/g) ?? []));
+    if (key === 'timeout-minutes' && at) job.minutes = Number(rest) || null;
+    if (key !== 'steps') continue;
+    if (/^ {6}- /.test(rest)) job.steps.push(step = { name: null, minutes: null });
+    const [, field, value] = /^ {6}(?:- | {2})(name|timeout-minutes): (.*)$/.exec(rest) ?? [];
+    if (field === 'name') step.name = unquoted(value);
+    if (field === 'timeout-minutes') step.minutes = Number(value) || null;
   }
   return jobs;
 }
@@ -116,27 +140,44 @@ const namePattern = (name) => new RegExp(`^${name.split(/\$\{\{.*?\}\}/).map((s)
 
 /**
  * The jobs that feed a required check, through any number of `needs:`: workflow file
- * → the patterns of their names. `texts` is workflow file → its text. Pure.
+ * → `[{ pattern, minutes, steps }]`, `pattern` for the job's name. `texts` is workflow
+ * file → its text. Pure.
  */
 export function feeders(texts, required = REQUIRED_CONTEXTS) {
   const out = new Map();
   for (const [file, text] of texts) {
     const jobs = jobsOf(text);
-    const names = new Map();
+    const found = new Map();
     const walk = (id) => {
       const job = jobs.get(id);
       if (!job) throw new NotMeasured(`${file}: no job "${id}" was read`);
-      if (names.has(id)) return;
-      names.set(id, job.name);
+      if (found.has(id)) return;
+      found.set(id, job);
       job.needs.forEach(walk);
     };
     const rows = required.filter((r) => r.workflow === file);
     rows.forEach((r) => walk(r.job));
     // A required job may choose its name in an expression, which would read as "any name".
-    rows.forEach((r) => names.set(r.job, r.context));
-    out.set(file, [...names.values()].map(namePattern));
+    rows.forEach((r) => found.set(r.job, { ...found.get(r.job), name: r.context }));
+    out.set(file, [...found.values()].map(({ name, minutes, steps }) => ({ pattern: namePattern(name), minutes, steps })));
   }
   return out;
+}
+
+/**
+ * The limit at which a living machine ends this step: its own, else its job's, which
+ * counts from the job's start. `{ of, minutes, since }`, or null when the file has none.
+ * Two steps of one name get the job's limit. A name that fits two jobs (a shard also
+ * fits its summary) gets the later end. Pure.
+ */
+export function limitOf(fits, job, { step, startedAt }) {
+  const ends = fits.map((f) => {
+    const named = f.steps.filter((s) => s.name === step);
+    if (named.length === 1 && named[0].minutes) return { of: 'step', minutes: named[0].minutes, since: startedAt };
+    return f.minutes ? { of: 'job', minutes: f.minutes, since: job.started_at } : null;
+  });
+  const at = (l) => Date.parse(l.since) + l.minutes * 60_000;
+  return ends.length === 0 || ends.includes(null) ? null : ends.reduce((a, b) => (at(b) > at(a) ? b : a));
 }
 
 // ── The rule ───────────────────────────────────────────────────────────────
@@ -153,14 +194,20 @@ export function oldSteps(job, now) {
     .filter((s) => s.age >= STOPPED_STEP_FLOOR_MS);
 }
 
+/** The longest usual time that explains an age, turned around: `usualOf` may stop reading at it. Pure. */
+const explains = (age) => (age - STOPPED_STEP_FLOOR_MS) / USUAL_FACTOR;
+
 /**
- * Does this step stand still? `usual` is `{ seen, longest }` over the green runs, not
- * needed for a step that only fetches. `{ stopped, why }`; `why` is what the comment
- * and the log quote. Pure.
+ * Does this step stand still? `usual` is `{ seen, longest }` over the green runs, and
+ * `limit` is `limitOf`'s answer for a step that only fetches; each step needs one of the
+ * two. `{ stopped, why }`; `why` is what the comment and the log quote. Pure.
  */
-export function judge({ step, age, usual }) {
-  if (FETCH_STEP.test(step)) return { stopped: age > FETCH_LIMIT_MS, why: `no such step is given more than ${FETCH_STEP_MINUTES} min` };
-  if (usual.longest + STOPPED_STEP_FLOOR_MS >= age) return { stopped: false, why: `it took ${seconds(usual.longest)} in a recent green queue run` };
+export function judge({ step, age, usual, limit, now }) {
+  if (FETCH_STEP.test(step)) {
+    if (!limit) return { stopped: false, why: 'the workflow gives neither this step nor its job a time limit' };
+    return { stopped: now - Date.parse(limit.since) > limit.minutes * 60_000 + REPORT_MS, why: `a living machine ends this ${limit.of} after ${limit.minutes} min` };
+  }
+  if (usual.longest >= explains(age)) return { stopped: false, why: `it took ${seconds(usual.longest)} in a recent green queue run` };
   if (usual.seen < MIN_SEEN) return { stopped: false, why: `only ${usual.seen} of the last ${HISTORY_RUNS} green queue runs had this step, too few to know its usual time` };
   return { stopped: true, why: `the longest it took in the last ${HISTORY_RUNS} green queue runs is ${seconds(usual.longest)}` };
 }
@@ -175,7 +222,7 @@ export function timeIn(jobs, family, step) {
 
 /** The audit comment's reason: the job, the step, since when, its usual time, and what a person does next. Pure. */
 export function reasonText({ group, job, step, startedAt, age, why }) {
-  const text = `[\`${plain(job.name, 90)}\`](${job.html_url}) stands still in its step \`${plain(step, 120)}\`: running since ${startedAt}, ${seconds(age)} when it was read, and ${why}. Either the machine was lost or the command hung; from outside the two look the same. The pull request may be queued again as it is. If it stops in the same step again, or if the change touches what that step runs, read the step first. Group: \`${group.head}\`.`;
+  const text = `[\`${plain(job.name, 90)}\`](${job.html_url}) stands still in its step \`${plain(step, 120)}\`: running since ${startedAt}, ${seconds(age)} when it was read, and ${why}. The machine was lost, or the command hung, or it is far slower than usual; from outside they look the same. The pull request may be queued again as it is, and this workflow does not take it out a second time. If the change touches what that step runs, read the step first. Group: \`${group.head}\`.`;
   if (Buffer.byteLength(text) > MAX_DEQUEUE_REASON_BYTES) throw new Error(`the reason is ${Buffer.byteLength(text)} bytes, over the relay's ${MAX_DEQUEUE_REASON_BYTES}`);
   return text;
 }
@@ -210,7 +257,8 @@ async function readScope(api, repo, group) {
   if (pull?.state !== 'open' || !SHA.test(pull.head?.sha ?? '')) return { why: 'it is not an open pull request' };
   if (String(pull.head.ref).startsWith(VERSION_PACKAGES_HEAD_PREFIX) || VERSION_PACKAGES_TITLE.test(pull.title ?? '')) return { why: 'it is the Version Packages pull request' };
   const comments = await getAll(api, `repos/${repo}/issues/${group.pr}/comments`, (b) => b);
-  if (comments.some((c) => c?.user?.login === RELAY_COMMENT_AUTHOR && String(c.body).includes(ACTOR) && String(c.body).includes(group.head))) return { why: 'its removal from this group was already asked for' };
+  // The relay writes every seat's comments too, so the opening of its audit comment is matched, never the bare name.
+  if (comments.some((c) => c?.user?.login === RELAY_COMMENT_AUTHOR && String(c.body).startsWith(AUDIT_OPENING))) return { why: 'it already carries this workflow\'s removal comment, and it is taken out only once: GitHub ends the job itself' };
   return { why: null, headSha: pull.head.sha };
 }
 
@@ -244,12 +292,14 @@ export async function look({ api, repo, texts, now = () => Date.now(), log = con
       for (const [run, jobs] of jobsOfRun) {
         if (run.head_sha !== group.head) continue;
         for (const job of jobs) {
-          if (!counts.get(run.path.split('/').at(-1)).some((name) => name.test(job.name))) continue;
-          for (const at of oldSteps(job, now())) {
+          const fits = counts.get(run.path.split('/').at(-1)).filter((f) => f.pattern.test(job.name));
+          if (fits.length === 0) continue;
+          const read = now();
+          for (const at of oldSteps(job, read)) {
             judged += 1;
             const say = (why) => log(`#${group.pr} · ${plain(job.name, 90)} · ${plain(at.step, 120)} · ${seconds(at.age)} · ${why}`);
-            const usual = FETCH_STEP.test(at.step) ? null : await usualOf(run, familyOf(job.name), at.step, at.age - STOPPED_STEP_FLOOR_MS);
-            const verdict = judge({ ...at, usual });
+            const usual = FETCH_STEP.test(at.step) ? null : await usualOf(run, familyOf(job.name), at.step, explains(at.age));
+            const verdict = judge({ ...at, usual, limit: limitOf(fits, job, at), now: read });
             if (!verdict.stopped) { say(`not stopped: ${verdict.why}`); continue; }
             if (groups.some((g) => g !== group && g.pr === group.pr)) { say('stopped, but the entry has two live groups'); continue; }
             scope ??= await readScope(counted, repo, group);
@@ -322,6 +372,7 @@ const SELF_TEST_BATTERY_FLOOR = 10;
 let selfTestReachedVerdict = false;
 
 const WORKFLOWS_DIR = new URL('../../.github/workflows/', import.meta.url);
+const SCRIPTS_DIR = new URL('../', import.meta.url);
 const REPO = 'objectstack-ai/objectstack';
 /** What the workflow must leave the removal: `eject-own-failure.mjs` has the measured time of one. */
 const REMOVAL_MINUTES = 3;
@@ -331,7 +382,7 @@ const NOW = Date.parse('2026-12-29T17:00:00Z');
 const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
 /** A job in progress whose last listed step, `step`, has run for `age` ms. */
 const runningJob = ({ name = 'Type Check · consumer gates', id = 2, step = 'Check docs', age = 11 * MIN, group = 2, status = 'in_progress' } = {}) => ({
-  id, name, status, html_url: `https://github.com/${REPO}/actions/runs/52566729755/job/${id}`,
+  id, name, status, started_at: iso(NOW - age - MIN), html_url: `https://github.com/${REPO}/actions/runs/52566729755/job/${id}`,
   head_sha: sha(group), head_branch: `${QUEUE_REFS}/main/pr-${group}-${sha(group === 1 ? 999 : group - 1)}`,
   steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success', started_at: iso(NOW - age - MIN), completed_at: iso(NOW - age) }, { name: step, status: 'in_progress', conclusion: null, started_at: iso(NOW - age), completed_at: null }],
 });
@@ -357,7 +408,7 @@ function fakeHub({ running = [runningJob()], green = Array(HISTORY_RUNS).fill(7)
       const n = Number(m[1]);
       if (n < 1000) return ok({ jobs: n === 2 ? running : [runningJob({ id: n, group: n, age: MIN })] });
       const took = green[n - 1000];
-      return ok({ jobs: [{ name: 'Type Check · consumer gates', steps: took === null ? [] : [{ name: 'Check docs', conclusion: 'success', started_at: iso(0), completed_at: iso(took * 1000) }] }] });
+      return ok({ jobs: [{ name: running[0].name, steps: took === null ? [] : [{ name: 'Check docs', conclusion: 'success', started_at: iso(0), completed_at: iso(took * 1000) }] }] });
     }
     if (p.startsWith('actions/workflows/7/runs?event=merge_group&status=success')) return ok({ workflow_runs: green.map((_, i) => ({ id: 1000 + i })) });
     if (/^pulls\/\d$/.test(p)) return ok({ state: 'open', title: 'fix: a', head: { sha: sha(77), ref: 'claude/a' }, ...pull });
@@ -391,7 +442,7 @@ async function selfTest() {
   {
     const B = 'which jobs feed a required check';
     const counts = feeders(texts);
-    const feeds = (file, name) => counts.get(file).some((p) => p.test(name));
+    const feeds = (file, name) => counts.get(file).some((f) => f.pattern.test(name));
     t(B, 'the required jobs themselves, by the name the ruleset has', REQUIRED_CONTEXTS.every((r) => feeds(r.workflow, r.context)));
     t(B, 'a shard behind a required job', feeds('ci.yml', 'Test Core (3/14)') && feeds('ci.yml', 'Dogfood Regression Gate (6/6)') && feeds('ci.yml', 'Test UI (16/16)'));
     t(B, 'a lane listed under `needs:` line by line', feeds('lint.yml', 'Type Check · consumer gates') && feeds('lint.yml', 'Lint · PM dispatch-gates'));
@@ -406,10 +457,10 @@ async function selfTest() {
   {
     const B = 'the rule: a step past its usual time';
     const stops = (age, usual, step = 'Run tests') => judge({ step, age: age * 1000, usual }).stopped;
-    t(B, 'over its longest time by more than ten minutes', stops(608, usualIs(7)));
-    t(B, 'ten minutes over to the second is not enough', !stops(607, usualIs(7)));
-    t(B, 'a step that always takes long gets all of that time', !stops(1700, usualIs(1125)) && stops(1726, usualIs(1125)));
-    t(B, 'a step seen in 20 runs is judged', stops(608, usualIs(7, 20)));
+    t(B, 'over a quarter more than its longest time, and ten minutes', stops(609, usualIs(7)) && stops(1601, usualIs(800)));
+    t(B, 'up to that it is left alone', !stops(608, usualIs(7)) && !stops(1600, usualIs(800)));
+    t(B, 'a step that always takes long gets more on top, in proportion', !stops(2006, usualIs(1125)) && stops(2007, usualIs(1125)));
+    t(B, 'a step seen in 20 runs is judged', stops(609, usualIs(7, 20)));
     t(B, 'one seen in 19 is not, and the log says so', !stops(9999, usualIs(7, 19)) && judge({ step: 'x', age: 9e6, usual: usualIs(7, 19) }).why.includes('too few'));
     const old = (over) => oldSteps(runningJob(over), NOW);
     t(B, 'a running step is read from ten minutes on, with its start', same(old({ age: 10 * MIN }), [{ step: 'Check docs', startedAt: iso(NOW - 10 * MIN), age: 10 * MIN }]));
@@ -419,12 +470,27 @@ async function selfTest() {
   }
   {
     const B = 'the rule: a step that only fetches';
-    const stops = (step, age) => judge({ step, age: age * 1000, usual: null }).stopped;
-    t(B, 'a checkout is not stopped at 27 minutes', !stops('Checkout repository', 1620));
-    t(B, 'and is past them', stops('Checkout repository', 1621) && stops("Fetch this commit's history and the base branch", 1621));
-    t(B, 'its usual time is not asked for', (await takeLook({ running: [runningJob({ step: 'Checkout repository', age: 28 * MIN })] })).calls.every((c) => !c.includes('/workflows/')));
-    const limits = [...texts.values()].flatMap((text) => text.split(/^ {6}- /m).filter((s) => /^name: (?:Checkout|Fetch) /.test(s)).map((s) => Number(/^ {8}timeout-minutes: (\d+)/m.exec(s)?.[1] ?? 0)));
-    t(B, `no workflow gives such a step more than ${FETCH_STEP_MINUTES} minutes (longest ${Math.max(...limits)})`, limits.length > 20 && Math.max(...limits) === FETCH_STEP_MINUTES);
+    const at = (ms) => iso(NOW - ms);
+    const fit = (minutes, ...steps) => ({ minutes, steps: steps.map(([name, limit]) => ({ name, minutes: limit })) });
+    // The step has run for `age` minutes, in a job that began `before` minutes earlier.
+    const stops = (fits, age, before = 3, step = 'Checkout repository') => {
+      const old = { step, startedAt: at(age * MIN), age: age * MIN };
+      return judge({ ...old, usual: null, limit: limitOf(fits, { started_at: at((age + before) * MIN) }, old), now: NOW });
+    };
+    const own = [fit(60, ['Checkout repository', 25])];
+    t(B, 'its own limit and two minutes, counted from its own start', !stops(own, 27).stopped && stops(own, 27.1).stopped);
+    t(B, 'and the comment states that limit', stops(own, 28).why === 'a living machine ends this step after 25 min');
+    const jobs = [fit(30, ['Checkout repository', null])];
+    t(B, 'without one, its job\'s limit and two minutes, counted from the job\'s start', !stops(jobs, 29).stopped && stops(jobs, 29.1).stopped && stops(jobs, 30).why === 'a living machine ends this job after 30 min');
+    t(B, 'without either it is never judged, and the log says so', !stops([fit(null, ['Checkout repository', null])], 9999).stopped && stops([fit(null)], 9999).why.includes('neither'));
+    t(B, 'two steps of one name: the job\'s limit', !stops([fit(60, ['Checkout repository', 5], ['Checkout repository', 25])], 58, 1).stopped);
+    t(B, 'a name that fits two jobs: the later limit, and none when one of them has none', !stops([fit(10), fit(60)], 50).stopped && !stops([fit(10), fit(null)], 9999).stopped);
+    const real = (file, name, step) => { const { of, minutes } = limitOf(feeders(texts).get(file).filter((f) => f.pattern.test(name)), { started_at: at(0) }, { step, startedAt: at(0) }); return `${of} ${minutes}`; };
+    t(B, 'read from the workflow files: a step limit of lint.yml and of ci.yml', real('lint.yml', 'Type Check · consumer gates', 'Checkout repository') === 'step 25' && real('ci.yml', 'Test Core (3/14)', "Fetch this commit's history and the base branch") === 'step 20');
+    t(B, 'and the job\'s, where the checkout has none: of the shard, not of its summary', real('ci.yml', 'Dogfood Regression Gate (2/6)', 'Checkout repository') === 'job 30' && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'job 60');
+    const fetches = (over) => takeLook({ running: [runningJob({ step: 'Checkout repository', ...over })] });
+    const late = await fetches({ age: 28 * MIN });
+    t(B, 'the look uses that limit, and does not ask for a usual time', late.removal?.reason.includes('after 25 min') && late.calls.every((c) => !c.includes('/workflows/')) && (await fetches({ age: 27 * MIN })).removal === null);
   }
   {
     const B = 'the usual time';
@@ -438,22 +504,27 @@ async function selfTest() {
   }
   {
     const B = 'recorded jobs';
-    // [job id, step, its longest time in the green runs before (0: not used), how long it ran, what became of the job, called?]
+    // [job id, step, its longest time in the green runs before, how long it ran, what became of the job, called?]
     for (const [id, step, longest, ran, fate, called] of [
       [162647887698, 'Check declared browser-reachable spec entries link no zod', 7, 2745, 'lost in the queue', true],
-      [162333947842, "Fetch this commit's history and the base branch", 0, 2810, 'lost on a pull request', true],
       [162522648396, 'Check docs YAML examples parse against live spec schemas', 9, 2412, 'hung, ended by its own limit', true],
       [161252627200, 'Type check workspace packages', 1125, 2758, 'hung, ended by its own limit', true],
       [159042993032, 'Build the workspace backend and the @objectstack packages objectui consumes', 714, 2327, 'slow, ended by its own limit', true],
-      [159964017862, 'Checkout repository', 0, 1798, 'slow, ended by its own limit', true],
       [158800992292, 'Boot example apps and exercise real user flows', 1163, 1724, 'slow, ended by its own limit', false],
       [159263606212, 'Run driver-sql suite against both live servers', 374, 707, 'slow, ended by its own limit', false],
       [161131266265, 'Type check workspace packages', 857, 1125, 'green', false],
       [158799166709, 'PM dispatch-gates self-test', 707, 973, 'green', false],
-      [159965735907, 'Checkout repository', 0, 1156, 'green', false],
-      [160004107405, 'Checkout repository', 0, 1577, 'the checkout passed, the job ran out of time', false],
+      [160172271792, "Run this shard's tests", 1135, 1745, 'green, a slice of the whole suite', false],
+      [162462300826, "Run this shard's tests", 1091, 1714, 'green, a slice of the whole suite', false],
     ]) t(B, `${id} ${step} (${fate}): ${called ? 'called' : 'left alone'}`, judge({ step, age: ran * 1000, usual: usualIs(longest) }).stopped === called);
-    t(B, 'the lost job of 2026-12-29 is called 10 min 8 s into its step, not before', !judge({ step: 'x', age: 607_000, usual: usualIs(7) }).stopped && judge({ step: 'x', age: 608_000, usual: usualIs(7) }).stopped);
+    // The same for steps that only fetch: [job id, its limit in minutes and whose, how long the step ran, how long the job had run before it, what became of it, called?]
+    for (const [id, minutes, of, ran, before, fate, called] of [
+      [162333947842, 20, 'step', 2810, 11, 'lost on a pull request', true],
+      [159964017862, 30, 'job', 1798, 2, 'slow, ended by its job\'s limit', false],
+      [160004107405, 30, 'job', 1577, 2, 'the checkout passed, the job ran out of time', false],
+      [159965735907, 25, 'job', 1156, 2, 'green', false],
+    ]) t(B, `${id} checkout or fetch (${fate}): ${called ? 'called' : 'left alone'}`, judge({ step: 'Checkout repository', age: ran * 1000, usual: null, limit: { of, minutes, since: iso(NOW - (of === 'job' ? ran + before : ran) * 1000) }, now: NOW }).stopped === called);
+    t(B, 'the lost job of 2026-12-29 is called 10 min 9 s into its step, not before', !judge({ step: 'x', age: 608_000, usual: usualIs(7) }).stopped && judge({ step: 'x', age: 609_000, usual: usualIs(7) }).stopped);
   }
 
   {
@@ -462,18 +533,26 @@ async function selfTest() {
     t(B, 'a stopped step comes back with what the removal needs', found.code === 0 && same({ ...found.removal, reason: '' }, { repo: REPO, pull: 2, headSha: sha(77), branch: `${QUEUE_REFS}/main/pr-2-${sha(1)}`, groupHead: sha(2), stopped: { job: 2, step: 'Check docs', startedAt: iso(NOW - 11 * MIN) }, reason: '' }));
     t(B, 'every request is a read', found.calls.every((c) => c.startsWith('GET ')));
     const nobody = async (state) => { const r = await takeLook(state); return r.code === 0 && r.removal === null; };
-    t(B, 'a job that feeds no required check removes nobody', await nobody({ running: [runningJob({ name: 'Some new advisory lane', step: 'Checkout repository', age: 28 * MIN })] }));
+    t(B, 'a job that feeds no required check removes nobody, whatever its history', await nobody({ running: [runningJob({ name: 'Some new advisory lane' })] }));
     t(B, 'a run on a branch that is no longer in the queue removes nobody', await nobody({ refs: [{ ref: `refs/heads/${QUEUE_REFS}/main/pr-2-${sha(1)}`, object: { sha: sha(8) } }] }));
     t(B, 'an entry with two live groups waits', await nobody({ refs: [2, 9].map((n) => ({ ref: `refs/heads/${QUEUE_REFS}/main/pr-2-${sha(n * 10)}`, object: { sha: sha(n) } })) }));
     t(B, 'the Version Packages pull request, by branch and by title', await nobody({ pull: { head: { sha: sha(77), ref: `${VERSION_PACKAGES_HEAD_PREFIX}main` } } }) && await nobody({ pull: { title: 'chore: version packages' } }));
     t(B, 'a closed pull request', await nobody({ pull: { state: 'closed' } }));
-    const asked = (login, head) => ({ comments: [{ user: { login }, body: `Relay · ${ACTOR} · Group: ${head}` }] });
-    t(B, 'a group this actor already asked about is not asked again', await nobody(asked(RELAY_COMMENT_AUTHOR, sha(2))));
-    t(B, 'the same words from anybody else, or about an older group, hold nothing up', (await takeLook(asked('someone', sha(2)))).removal?.pull === 2 && (await takeLook(asked(RELAY_COMMENT_AUTHOR, sha(9)))).removal?.pull === 2);
+    const audit = dequeueAuditBody({ session: ACTOR, requestId: 'run-1', number: 2, cause: 'stopped-job', reading: 'x', reason: `Group: ${sha(9)}` });
+    const said = (body, login = RELAY_COMMENT_AUTHOR) => ({ comments: [{ user: { login }, body }] });
+    const once = await takeLook(said(audit));
+    t(B, 'a pull request this workflow took out before, from any group, is left alone, and the log says so', once.code === 0 && once.removal === null && once.lines.some((l) => l.includes('taken out only once')));
+    t(B, 'the same words from anybody else hold nothing up', (await takeLook(said(audit, 'someone'))).removal?.pull === 2);
+    t(B, 'and neither does another comment of the relay that names this workflow, or its removal for another cause', (await takeLook(said(`Review record: ${ACTOR} reads well`))).removal?.pull === 2 && (await takeLook(said(audit.replace(ACTOR, 'merge-queue-eject.yml')))).removal?.pull === 2);
     const both = (over = {}) => ({ on: (path) => (/runs\/[13]\/jobs/.test(path) ? { status: 200, body: { jobs: [runningJob({ id: 1, group: 1 })] } } : undefined), ...over });
     t(B, 'three stopped groups: only the front one is removed', (await takeLook(both())).removal?.pull === 1);
     const skip = (path) => (path.endsWith('pulls/1') ? { status: 200, body: { state: 'closed' } } : both().on(path));
     t(B, 'one that may not be removed does not hold up the one behind it', (await takeLook({ on: skip })).removal?.pull === 2);
+    for (const part of ['status=in_progress', 'status=success']) {
+      const r = await takeLook({ on: (path) => (path.includes(part) ? { status: 200, body: {} } : undefined) });
+      t(B, `a listing without its rows (${part}): exit 2, nobody`, r.code === 2 && r.removal === null);
+    }
+    t(B, 'a job that GitHub lists without steps is not judged', await nobody({ running: [{ ...runningJob(), steps: undefined }] }));
     for (const [label, part] of Object.entries({ 'the queue branches': 'matching-refs', 'the running runs': 'status=in_progress', 'a job list': 'runs/2/jobs', 'a green run': 'runs/1000/jobs', 'the pull request': 'pulls/2' })) {
       const r = await takeLook({ on: (path) => (path.includes(part) ? { status: 502, body: undefined } : undefined) });
       t(B, `${label} could not be read: exit 2, nobody, and it says so`, r.code === 2 && r.removal === null && r.lines.some((l) => l.includes('NOT MEASURED')));
@@ -498,8 +577,8 @@ async function selfTest() {
     const B = 'the audit comment text';
     const text = (over = {}) => reasonText({ group: { head: sha(2) }, job: runningJob(), step: 'Check docs', startedAt: iso(NOW - 11 * MIN), age: 11 * MIN, why: judge({ step: 'x', age: 11 * MIN, usual: usualIs(7) }).why, ...over });
     t(B, 'it names the job, the step, its start, its age, its usual time and the group', ['Type Check', '/job/2)', 'Check docs', '2026-12-29T16:49:00Z', '660 s', 'is 7 s', sha(2)].every((part) => text().includes(part)));
-    t(B, 'it names both causes and does not choose', text().includes('Either the machine was lost or the command hung'));
-    t(B, 'it says when to queue again and when to read the step first', text().includes('may be queued again as it is') && text().includes('if the change touches what that step runs, read the step first'));
+    t(B, 'it names all three explanations and does not choose', text().includes('The machine was lost, or the command hung, or it is far slower than usual; from outside they look the same.'));
+    t(B, 'it says that it may be queued again, that this happens once, and when to read the step first', text().includes('may be queued again as it is, and this workflow does not take it out a second time') && text().includes('If the change touches what that step runs, read the step first'));
     const hostile = text({ step: '@everyone `<!-- a --> #1\nFixes [x](https://e)' });
     t(B, 'a step name cannot mention, break out of its code span or add a line', !/@everyone|<!--|\n/.test(hostile) && hostile.split('`').length === text().split('`').length);
     t(B, 'the longest job and step stay inside the relay\'s limit', Buffer.byteLength(text({ job: { ...runningJob(), name: 'j'.repeat(500) }, step: '测'.repeat(5000) })) <= MAX_DEQUEUE_REASON_BYTES);
@@ -534,6 +613,9 @@ async function selfTest() {
     t(B, 'refused at a fence: exit 0 with a warning', await run({ dequeue: async () => ({ ok: false, status: 'not sent', why: 'moved on' }) }).then((r) => r.code === 0 && r.lines.some((l) => l.startsWith('::warning::'))));
     t(B, 'sent and not landed: exit 1', await run({ dequeue: async () => ({ ok: false, call: 'POST', status: 200, why: 'UNCONFIRMED' }) }).then((r) => r.code === 1));
 
+    const naming = readdirSync(SCRIPTS_DIR, { recursive: true }).filter((f) => /\.[cm]?js$/.test(f) && !f.includes('node_modules') && readFileSync(new URL(f, SCRIPTS_DIR), 'utf8').includes('STOPPED_JOB_CAUSE'));
+    t(B, 'no other script names this cause', same(naming.sort(), ['ci/end-lost-machine-group.mjs', 'pm/fleet-write/execute.mjs', 'pm/fleet-write/ops.mjs']));
+
     // The real `dequeueAction`, on a platform that answers as GitHub does.
     const wire = async (job) => {
       const writes = [];
@@ -556,7 +638,7 @@ async function selfTest() {
     };
     const real = await wire(runningJob());
     t(B, 'the comment lands first, then one dequeue, then the queue is read back', real.code === 0 && same(real.writes.map(([kind]) => kind), ['comment', 'dequeue']) && real.lines.some((l) => l.startsWith('Removed:')));
-    t(B, 'the comment carries the cause, the proof and what the same-group check looks for', ['cause `stopped-job`', removal.reason, ACTOR, sha(2)].every((part) => real.writes[0][1].includes(part)));
+    t(B, 'the comment carries the cause, the proof and the opening the once-only check looks for', real.writes[0][1].startsWith(AUDIT_OPENING) && ['cause `stopped-job`', removal.reason, sha(2)].every((part) => real.writes[0][1].includes(part)));
     t(B, 'the dequeue names the pull request\'s node', same(real.writes[1][1], { id: 'PR_2' }));
     const moved = runningJob({ step: 'Check the next thing', age: 0 });
     moved.steps.push({ name: 'Check docs', status: 'completed', conclusion: 'success', started_at: iso(NOW - 11 * MIN), completed_at: iso(NOW) });

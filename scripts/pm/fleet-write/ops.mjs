@@ -1810,7 +1810,7 @@ export const RELAY_COMMENT_AUTHOR = 'objectstack-fleet[bot]';
 export const DEQUEUE_CAUSES = Object.freeze(['conflict', 'own-failure', 'seat-asks']);
 /** The cause no payload may name (header): a job of the entry's merge group stands still in one step. */
 export const STOPPED_JOB_CAUSE = 'stopped-job';
-/** The least time that step has been running. The script waits this long past the step's usual time as well. */
+/** The least time that step has been running. The script's own rule asks for more. */
 export const STOPPED_STEP_FLOOR_MS = 10 * 60_000;
 /** The `own-failure` readings: the entry's own state, or its merge-group commit's rollup. */
 export const DEQUEUE_FAILED_ENTRY_STATES = Object.freeze(['UNMERGEABLE']);
