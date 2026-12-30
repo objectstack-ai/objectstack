@@ -18,6 +18,7 @@ import {
 import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
 import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
 import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -268,7 +269,7 @@ export default class MigrateRecomputeBaseQuantities extends Command {
 
       if (flags.json) {
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           // On a transport that cannot hold DDL back, `--apply` created no table or column.
           ...skippedSchemaSyncField(stack),
@@ -282,7 +283,7 @@ export default class MigrateRecomputeBaseQuantities extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its objects were not read.');
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the

@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import chalk from 'chalk';
 import { printHeader, printSuccess, printWarning, printError, printInfo, emitJson, errorCodeFields, isExitSignal } from '../../../utils/format.js';
 import { bootSchemaStack, compositionBeforeWriting } from '../../../utils/schema-migrate.js';
+import { reportedDatabase } from '../../../utils/declared-default-database.js';
 import {
   INSTALLED_PACKAGES_NOT_READ,
   installedPackagesOf,
@@ -157,7 +158,7 @@ export default class MigrateStoredReferencesBind extends Command {
         });
         exitCode = outcome.outcome === 'refused' ? 1 : 0;
         if (json) {
-          await emitJson({ database: stack.dbLabel, installedPackages: installedPackagesOf(stack.composition), written: outcome.outcome === 'bound' ? 1 : 0, ...outcome });
+          await emitJson({ database: reportedDatabase(stack).database, installedPackages: installedPackagesOf(stack.composition), written: outcome.outcome === 'bound' ? 1 : 0, ...outcome });
         } else if (outcome.outcome === 'bound') {
           printSuccess(`${outcome.d8} ${outcome.table} "${outcome.id}": ${outcome.packageColumn} = "${outcome.packageId}" `
             + `(the reference to "${outcome.name}"). One row written; its sys_audit_log row records the change.`);

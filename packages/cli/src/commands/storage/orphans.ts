@@ -15,6 +15,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -172,7 +173,7 @@ export default class StorageOrphans extends Command {
       if (flags.json) {
         reads.notice(true);
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           readOnly: true,
           ...report,
           duration: timer.elapsed(),
@@ -180,7 +181,7 @@ export default class StorageOrphans extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       reads.notice(false);
       console.log('');
       // [#23726] The report's last line says the pass is READ-ONLY and wrote

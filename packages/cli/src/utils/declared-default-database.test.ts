@@ -19,6 +19,7 @@ import {
   describeLocalDatabase,
   isSameDatabase,
   printDatabaseRows,
+  printReportedDatabase,
   readDeclaredDefaultOfArtifact,
   readRoutedDefault,
 } from './declared-default-database.js';
@@ -200,7 +201,26 @@ describe('what the lines say', () => {
     expect(describeLocalDatabase('/p/o.db', ['sys_packages'], routed))
       .toBe('Local database file: /p/o.db, for sys_packages (the package registry), not kept in db:5432/app.');
     expect(describeLocalDatabase('/p/o.db', ['sys_packages', 'a', 'b', 'c', 'd', 'e', 'f'], routed)).toContain('a, b, c, d and 2 more table(s)');
-    expect(describeLocalDatabase('/p/o.db', [], routed)).toContain('no table of this deployment');
+    expect(describeLocalDatabase('/p/o.db', [], routed)).toContain('for no object of this deployment');
+  });
+
+  it('a data command prints the declared default, and the local file only where the run reads it', () => {
+    const NOTE = 'Local database file: /p/o.db, for log_x, not kept in db:5432/app.';
+    const primary = { dbLabel: '/p/o.db', dbSource: { kind: 'default' }, drivers: [] } as unknown as Parameters<typeof printReportedDatabase>[0];
+    const declared = (localObjects: boolean) => ({
+      ...primary, declaredDefault: { datasource: 'home', database: 'db:5432/app', driver: {} as never, localDatabaseNote: NOTE, localObjects },
+    });
+    const printed = (...args: Parameters<typeof printReportedDatabase>): string[] => {
+      const lines: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+      try { printReportedDatabase(...args); } finally { log.mockRestore(); }
+      // eslint-disable-next-line no-control-regex
+      return lines.map((line) => line.replace(/\u001b\[[0-9;]*m/g, '').replace(/^\W+/, ''));
+    };
+    expect(printed(primary, { localStep: true })).toEqual(['Database: /p/o.db']);
+    expect(printed(declared(false))).toEqual(['Database: db:5432/app']);
+    expect(printed(declared(true))).toEqual(['Database: db:5432/app', NOTE]);
+    expect(printed(declared(false), { localStep: true })).toEqual(['Database: db:5432/app', NOTE]);
   });
 
   it('os dev and os start print the declared default first, or the one row they always did', () => {
