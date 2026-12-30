@@ -24,7 +24,7 @@ import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/secur
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 
 import { SecurityPlugin } from './security-plugin.js';
-import { computedFieldsReadingWithheld, readComputedFieldExpression } from './field-masker.js';
+import { computedFieldsReadingWithheld, foldComputedFieldReads, readComputedFieldExpression, readComputedFieldInputs } from './field-masker.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { wireEngineSecuritySource } from './engine-security-source.testkit.js';
@@ -1061,5 +1061,100 @@ describe('what a computed field reads, as the masker names it', () => {
     const inputs = { opaque: { reads: null, hops: new Map() }, plain: { reads: new Set(['capacity']), hops: new Map() } };
     expect([...computedFieldsReadingWithheld(inputs, new Set(['open_cases']))]).toEqual(['opaque']);
     expect([...computedFieldsReadingWithheld(inputs, new Set())]).toEqual([]);
+  });
+});
+
+// [ADR-0144 D5, the maintainer's ruling of 2026-12-29 for the home amount;
+// ADR-0158 U7 R2, the same rule extended to the base quantity] A stored home
+// amount and a stored base quantity are computed from the amount or quantity
+// that declares them. Through the real engine and plugin:
+// `converted-value-field-permissions.integration.test.ts`.
+describe('what every field of an object is computed from, read off its whole field map', () => {
+  const home = (field: string, over: Record<string, unknown> = {}) => ({
+    type: 'currency',
+    currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field, rateDate: 'day', rateField: `${field}_rate` }, ...over },
+  });
+  const base = (field: string, over: Record<string, unknown> = {}) => ({
+    type: 'number',
+    unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field, factorUsedField: `${field}_factor` }, ...over },
+  });
+  const FIELDS: Record<string, Record<string, unknown>> = {
+    code: { type: 'text' }, day: { type: 'date' }, unit: { type: 'text' }, cost: { type: 'number' },
+    amount: home('amount_home'),
+    amount_home: { type: 'currency', readonly: true },
+    amount_home_rate: { type: 'number', readonly: true },
+    weight: base('weight_kg'),
+    weight_kg: { type: 'number', readonly: true },
+    weight_kg_factor: { type: 'number', readonly: true },
+    doubled: { type: 'number', expression: cel('record.cost * 2.0') },
+  };
+  const reads = (fields: unknown) =>
+    Object.fromEntries(Object.entries(readComputedFieldInputs(fields)).map(([name, input]) => [name, input.reads === null ? null : [...input.reads].sort()]));
+
+  it('a stored home amount reads its amount, a stored base quantity its quantity; the rate and the factor read nothing', () => {
+    expect(reads(FIELDS)).toEqual({ amount_home: ['amount'], weight_kg: ['weight'], doubled: ['cost'] });
+  });
+
+  it('answers the same for a field map and for a list of named fields', () => {
+    const list = Object.entries(FIELDS).map(([name, def]) => ({ name, ...def }));
+    expect(reads(list)).toEqual(reads(FIELDS));
+    for (const none of [undefined, null, 'fields', 7]) expect(readComputedFieldInputs(none)).toEqual({});
+  });
+
+  it('an object that declares neither a conversion nor an expression has no computed field', () => {
+    expect(readComputedFieldInputs({ name: { type: 'text' }, amount: { type: 'currency' }, weight: { type: 'number' } })).toEqual({});
+  });
+
+  it('a result named by two sources reads both, and one that is computed too reads its expression as well', () => {
+    const fields = {
+      ...FIELDS,
+      list_amount: home('amount_home'),
+      weight_kg: { type: 'number', readonly: true, expression: cel('record.cost * 1.0') },
+    };
+    expect(reads(fields)).toMatchObject({ amount_home: ['amount', 'list_amount'], weight_kg: ['cost', 'weight'] });
+    // Reads that cannot be named stay unnamed: they cover the source already.
+    const opaque = { ...FIELDS, weight_kg: { type: 'number', expression: cel('record[record.unit] * 1.0') } };
+    expect(reads(opaque).weight_kg).toBeNull();
+  });
+
+  it('a declaration outside `record` mode converts nothing, so the field it names is not computed', () => {
+    const fields = {
+      ...FIELDS,
+      amount: home('amount_home', { currencyMode: 'dynamic' }),
+      weight: base('weight_kg', { unitMode: 'fixed', unit: 'KGM' }),
+      // The declaration on a field of another type is not one either.
+      label: { type: 'text', currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'amount_home' } } },
+    };
+    expect(reads(fields)).toEqual({ doubled: ['cost'] });
+  });
+
+  it('a pointer that names no field of the object, itself, or nothing at all adds no computed field', () => {
+    const fields = {
+      ...FIELDS,
+      amount: home('no_such_field'),
+      weight: base('weight'),
+      other: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { rateDate: 'day' } } },
+      // A name every object inherits is a field only where the map declares it.
+      odd: home('constructor'),
+    };
+    expect(reads(fields)).toEqual({ doubled: ['cost'] });
+  });
+
+  it('follows its source through the fold: hidden, masked, or withheld for what the source reads; a stored field over it follows too', () => {
+    const fields = {
+      ...FIELDS,
+      amount: { ...home('amount_home'), expression: cel('record.cost * 3.0') },
+      fee: { type: 'number', expression: cel('record.amount_home * 2.0') },
+    };
+    const inputs = readComputedFieldInputs(fields);
+    const withheld = (perms: Record<string, { readable: boolean; editable: boolean }>, masked: string[] = []) =>
+      [...foldComputedFieldReads(perms, inputs, masked).withheld].sort();
+    const HIDDEN = { readable: false, editable: false };
+    expect(withheld({ weight: HIDDEN })).toEqual(['weight_kg']);
+    expect(withheld({}, ['weight'])).toEqual(['weight_kg']);
+    expect(withheld({ cost: HIDDEN })).toEqual(['amount', 'amount_home', 'doubled', 'fee']);
+    // Control: hiding the result, the rate or the factor withholds no source.
+    expect(withheld({ amount_home: HIDDEN, amount_home_rate: HIDDEN, weight_kg_factor: HIDDEN })).toEqual(['fee']);
+    expect(withheld({})).toEqual([]);
   });
 });

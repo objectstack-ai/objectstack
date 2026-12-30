@@ -68,6 +68,7 @@ import { resolvePackageScopedName, type PackageScopedRefusal } from '@objectstac
 import {
   PackageScopedNameRefusedError,
   isPackageScopedRegistry,
+  resolveDeclaredName,
   listedHoldersView,
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
@@ -900,6 +901,16 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
+   * Does the declared `rule` share with a queue no package declares now? A name it may not
+   * use from its package is refused, not gone: every pass of the rule fails then, and records nothing.
+   */
+  recipientQueueGone(rule: DeclaredSharingRule): boolean {
+    if (rule.recipientType !== 'queue') return false;
+    const { registry } = this.engine as { registry?: { listItems?(type: string): readonly unknown[] | undefined } };
+    return resolveDeclaredName(registry, 'queue', rule.recipientId, registry?.listItems?.('queue') ?? [], rule.packageId).status === 'not-found';
+  }
+
+  /**
    * [ADR-0170 D3, "Where it cannot run"] Why `rule` would never share anything though its
    * object is under record sharing: it names a unit, and the object's storage cannot match a
    * person to one. `null` for every other rule, and where grants are stored for each person.
@@ -943,6 +954,7 @@ export class SharingRuleService implements ISharingRuleService {
    * [ADR-0172 D1] Does `rule` take its business unit from the record where that is not
    * served: grants are stored for each person, or its width is no word this server knows?
    * ⛔ Then it names nobody. The value of its field is a unit and never a user.
+   * Nor does a rule that has a width on a recipient of another type, which takes none.
    */
   private sharesWithNobody(rule: SharingRuleRow): boolean {
     if (expandAsOf(rule) === null || this.storesUnitRows(rule)) return false;
@@ -951,10 +963,15 @@ export class SharingRuleService implements ISharingRuleService {
       this.fieldRuleWarned.add(key);
       reportError(
         this.logger,
-        `[sharing-rule] sharing rule '${rule.name ?? rule.id}' takes its business unit from a field of the record, `
-          + `${namesUnitOnRecord(rule) ? 'which this server does not serve' : `with a reach this server does not know ('${expandAsOf(rule)}')`}, `
+        `[sharing-rule] sharing rule '${rule.name ?? rule.id}' `
+          + (rule.recipient_type === 'field'
+            ? 'takes its business unit from a field of the record, '
+              + `${namesUnitOnRecord(rule) ? 'which this server does not serve' : `with a reach this server does not know ('${expandAsOf(rule)}')`}, `
+            : `has a reach ('${expandAsOf(rule)}') on a recipient of type '${rule.recipient_type}', which takes none, `)
           + 'so it shares with nobody (logged once per rule per process). '
-          + (namesUnitOnRecord(rule) ? personRowsRefusal(this.personRowsBecause) : 'Name the business unit on the rule itself, or switch the rule off.'),
+          + (namesUnitOnRecord(rule) ? personRowsRefusal(this.personRowsBecause)
+            : rule.recipient_type === 'field' ? 'Name the business unit on the rule itself, or switch the rule off.'
+              : 'Remove the reach (`expandAs`) from the rule, or switch the rule off.'),
         { rule: rule.name ?? rule.id, object: rule.object_name, field: rule.recipient_id, reach: expandAsOf(rule) },
       );
     }

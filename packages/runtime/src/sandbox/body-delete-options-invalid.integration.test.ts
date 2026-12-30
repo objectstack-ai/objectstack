@@ -143,6 +143,7 @@ describe('delete(id) in a sandboxed body', () => {
     ['a list of ids', '{ where: { id: { $in: [id] } }, multi: true }'],
     ['another filter, with `multi`', `{ where: { name: 'A' }, multi: true }`],
     ['a stray key that is null at run time', '{ where: { id }, note: none }'],
+    ['a bracket in a regular expression', `{ where: { name: 'A}'.replace(/\\}/g, ''), id: { $in: [id] } }, multi: true }`],
     ['a second argument, which nothing reads', '{ where: { id } }, { reason: 1 }'],
     ['the options held in a name spelled like an id', 'withId'],
     ['the same, and a second argument', 'withId, { note: 1 }'],

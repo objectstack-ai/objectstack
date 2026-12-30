@@ -745,9 +745,12 @@ A plain `lookup` child gets **New** as the button, and a **⋮** beside it holds
 **Link existing** (a picker of the child records with no parent yet, re-parented
 as one batch) and **Import**, each only where it is offered; with no New to
 offer, **Link existing** is the button (objectstack#45922). A `master_detail`
-child with a catalog keeps **Add**, which opens the catalog's picker, and one
-without keeps **New**; their Import stays a button of its own, as it does beside
-an authored `add`. That is from the width of a tablet up. On a phone **New** is
+child with a catalog gets the same header, and its picker in the ⋮ is **Add**,
+which lists the catalog and creates a row for each pick (objectstack#45272). The
+catalog is the child's one other required `lookup`, and only while that lookup
+has no default and every other required field fills itself. A `master_detail`
+child without one gets **New**; its Import stays a button of its own, as it does
+beside an authored `add`, which stays the button. That is from the width of a tablet up. On a phone **New** is
 the one button of every related list that offers it, and **Add** and **Import**
 are in the **⋮** (objectstack#46831).
 

@@ -295,7 +295,7 @@ describe('validateFormTotalVisibility · amounts in several currencies', () => {
       expect(hints).toHaveLength(2);
       for (const hint of hints) expect(hint).toContain(`field: '${field}', relationshipField: 'invoice' }, currencyConfig: { currencyMode: 'dynamic' }`);
       expect(hints[1]).toContain(says);
-      for (const hint of hints) expect(hint).toContain('Give the home amount and its rate the same field permissions as the amount. Then delete totalField');
+      for (const hint of hints) expect(hint).toContain('Give the rate field the same field permissions as the amount; the home amount follows the amount by itself. Then delete totalField');
     }
   });
 
@@ -420,6 +420,52 @@ describe('validateFormTotalVisibility · registry, publish door and user text', 
     for (const sentence of sentences) {
       for (const name of ['Invoice detail', 'Invoice line', 'Amount', 'Total']) expect(sentence).toContain(name);
       expect(sentence).not.toContain('undefined');
+    }
+  });
+});
+
+// A stored home amount and a stored base quantity follow the field permission
+// of the amount or quantity that declares them (ADR-0144 D5, the maintainer's
+// ruling of 2026-12-29 for the home amount; ADR-0158 U7 R2, the same rule
+// extended to the base quantity), so a form that adds one up is judged by that
+// field too.
+describe('validateFormTotalVisibility · an amount that is a stored home amount or base quantity', () => {
+  const converted = line({
+    currency_code: { type: 'text' },
+    doc_date: { type: 'date' },
+    unit: { type: 'text' },
+    net: {
+      type: 'currency', label: 'Net',
+      currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'net_home', rateDate: 'doc_date', rateField: 'net_rate' } },
+    },
+    net_home: { type: 'currency', label: 'Net (home)', readonly: true },
+    net_rate: { type: 'number', readonly: true },
+    weight: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'weight_kg', factorUsedField: 'weight_factor' } } },
+    weight_kg: { type: 'number', label: 'Weight (kg)', readonly: true, unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+    weight_factor: { type: 'number', readonly: true },
+  });
+  const hides = (field: string) => ({ fields: { [`invoice_line.${field}`]: { readable: false } } });
+  const over = (amountField: string, permission: AnyRec): AnyRec =>
+    stack({ objects: [invoice(), converted, product()], permissions: [set('clerk', permission)], pages: [page(panel({ amountField }))] });
+
+  it('a set that may not read the amount is reported for the home amount, and the message names both', () => {
+    const findings = validateFormTotalVisibility(over('net_home', hides('net')));
+    expect(findings.map((f) => f.rule)).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+    expect(findings[0]!.message).toContain('"invoice_line.net"');
+    expect(findings[0]!.message).toContain('which "invoice_line.net_home" is computed from');
+  });
+
+  it('a set that may not read the quantity is reported for the base quantity', () => {
+    const findings = validateFormTotalVisibility(over('weight_kg', hides('weight')));
+    expect(findings.map((f) => f.rule)).toEqual([FORM_TOTAL_AMOUNT_UNREADABLE]);
+    expect(findings[0]!.message).toContain('"invoice_line.weight"');
+  });
+
+  it('CONTROL: a set that reads the amount and the quantity is not reported; nor one that hides only the rate or the factor', () => {
+    for (const amountField of ['net_home', 'weight_kg']) {
+      expect(rules(over(amountField, {})), amountField).toEqual([]);
+      expect(rules(over(amountField, { fields: { 'invoice_line.net_rate': { readable: false }, 'invoice_line.weight_factor': { readable: false } } })), amountField)
+        .toEqual([]);
     }
   });
 });

@@ -52,7 +52,12 @@
  * never wider than they say — that is the whole shape where no security service
  * is registered, or where it has no answer for the object, and then a computed
  * field (one declaring an `expression`) is not served either while any field is
- * masked or withheld, because what it is computed from is not known here.
+ * masked or withheld, because what it is computed from is not known here. A
+ * stored home amount (`currencyConfig.homeAmount.field`) and a stored base
+ * quantity (`unitConfig.baseQuantity.field`) are computed from the amount or
+ * quantity that declares them, which IS known here: each is not served when
+ * that field is masked or withheld, and only then. The rate, the factor, the
+ * codes and the date stored beside them keep their own declarations.
  *
  * Each step only removes or masks: no answer here ever serves a field the
  * system-context read did not return.
@@ -135,10 +140,55 @@ function declaredShape(fields: Record<string, Record<string, unknown>>): { withh
   return { withheld, masked };
 }
 
-/** Withhold every computed field while any field is masked or withheld (what it reads is not known here). */
+const hasOwn = (map: object, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
+
+/**
+ * The field a `record`-mode amount or quantity has the engine store its
+ * conversion in: `currencyConfig.homeAmount.field` of a `currency` field
+ * (ADR-0144 D5), `unitConfig.baseQuantity.field` of a `number` field
+ * (ADR-0158 U7). A declaration outside `record` mode converts nothing. The
+ * same reading as the security plugin's `readComputedFieldInputs`.
+ */
+function convertedResultFieldOf(def: Record<string, unknown>): string | undefined {
+  const pointerOf = (config: unknown, mode: string, key: string): string | undefined => {
+    if (!isPlainObject(config) || config[mode] !== 'record') return undefined;
+    const declared = config[key];
+    const field = isPlainObject(declared) ? declared.field : undefined;
+    return typeof field === 'string' && field !== '' ? field : undefined;
+  };
+  if (def.type === 'currency') return pointerOf(def.currencyConfig, 'currencyMode', 'homeAmount');
+  if (def.type === 'number') return pointerOf(def.unitConfig, 'unitMode', 'baseQuantity');
+  return undefined;
+}
+
+/**
+ * Withhold what is computed from a field the shape does not serve whole.
+ *
+ * What an `expression` reads is not known here, so every field declaring one
+ * is withheld while any field is masked or withheld. A stored home amount or
+ * base quantity is computed from the amount or quantity that declares it,
+ * which is known: it is withheld when that field is withheld or masked, and
+ * only then. A result is a source in turn (a chain of conversions, or a
+ * source that is itself computed), so the pass repeats until nothing is added,
+ * whatever the order of the fields. A pointer that names no field of the
+ * object, or the declaring field itself, converts nothing.
+ */
 function withholdComputed(fields: Record<string, Record<string, unknown>>, shape: { withheld: Set<string>; masked: Record<string, FieldMaskingRule> }): void {
   if (shape.withheld.size === 0 && Object.keys(shape.masked).length === 0) return;
   for (const [name, def] of Object.entries(fields)) if (declaresExpression(def)) shape.withheld.add(name);
+  const conversions = Object.entries(fields).flatMap(([source, def]): Array<[string, string]> => {
+    const result = convertedResultFieldOf(def);
+    return result !== undefined && result !== source && hasOwn(fields, result) ? [[source, result]] : [];
+  });
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [source, result] of conversions) {
+      if (shape.withheld.has(result)) continue;
+      if (!shape.withheld.has(source) && !hasOwn(shape.masked, source)) continue;
+      shape.withheld.add(result);
+      grew = true;
+    }
+  }
 }
 
 /**

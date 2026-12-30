@@ -51,6 +51,8 @@ function makeProtocol() {
         async transaction(fn: (ctx: unknown) => Promise<unknown>) { return fn(undefined); },
         async execute() { return {}; },
         async getObjectSchema() { return undefined; },
+        getDefaultBodyRunner: () => undefined,
+        getDefaultActionRunner: () => () => undefined,
         registry: {
             getRegisteredTypes: () => [...SERVED_TYPES],
             registerItem: () => {},
@@ -105,6 +107,7 @@ describe('GetMetaTypesResponseSchema declares what GET /meta/types serves (objec
         expect(entries.filter((e: any) => e.schema !== undefined).length).toBeGreaterThan(0);
         expect(byType.get('hook').form.sections.length).toBeGreaterThan(0);
         expect(byType.get('hook').list.columns.length).toBeGreaterThan(0);
+        expect([...byType.values()].filter((e) => 'runsAuthoredBodies' in e).map((e) => [e.type, e.runsAuthoredBodies])).toEqual([['hook', false], ['action', true]]);
         expect(byType.get('datasource').actions.map((a: any) => a.name)).toContain('test_connection');
     });
 

@@ -33,9 +33,9 @@
  *
  * Read, never parsed or run: this rule gates the runtime `action`, `object`
  * and `hook` publish doors, where the source parsers may never load
- * (`runtime-lazy-deps.test.ts`, tier 1). Strings, template literals and
- * comments are blanked first, so a call spelled inside one is never read as
- * code. Then three shapes are recognised:
+ * (`runtime-lazy-deps.test.ts`, tier 1). Strings, template literals, regular
+ * expressions and comments are blanked first, so a call spelled inside one is
+ * never read as code. Then three shapes are recognised:
  *
  *   - a write called on `ctx.api.object(…)` itself (`?.` allowed);
  *   - the same on a local bound to `ctx.api` — `const api = ctx.api` or
@@ -64,19 +64,15 @@
  *
  * Anything else is not judged (a dynamic method, `ctx.api['object']`, a local
  * bound to such a local, an alias of a member alias): a missed finding, never a
- * false one. A regular-expression literal is not blanked; one that spells a
- * whole write call is the accepted remainder.
+ * false one.
  *
- * [#37838] Three more remainders of reading without a parse, accepted and
+ * [#37838] Two remainders of reading without a parse, accepted and
  * listed here so none reads as a guarantee:
  *
  *   - A template literal is blanked from its opening backtick to the next
  *     backtick, `${ }` included. A template nested inside `${ }` therefore
  *     ends the outer one early, and the nested template's own text is read as
  *     code: a call spelled there is a FALSE finding.
- *   - A regular-expression literal holding a quote (`/'/`) opens a string at
- *     that quote, so the rest of the line is read inverted: code after it is
- *     blanked (a missed finding) and string text after it is read as code.
  *   - A function parameter that shadows a bound alias is not a declaration
  *     the "declared once" count sees, so `function f(api) { api.object(…)
  *     .update(…) }` beside `const api = ctx.api` is read as the alias: a
@@ -236,38 +232,158 @@ export const SANDBOX_CAPABILITY_GATES: readonly SandboxCapabilityGate[] = [
   { token: 'api.read', member: 'title', shape: 'called-with-argument', leaves: [], kinds: ['hook'] },
 ];
 
-/** Blank string, template-literal and comment contents, keeping every offset. */
+/** Keywords after which an operand starts: a `[` there opens an array, a `++` there is a prefix, a `/` opens a regular expression. */
+const OPERATOR_KEYWORDS = new Set(['return', 'typeof', 'void', 'delete', 'await', 'yield', 'case', 'in', 'of', 'do', 'else', 'throw', 'new', 'instanceof']);
+
+/** The words whose `(…)` is a head: what follows its `)` is a statement, not the rest of an expression. */
+const HEAD_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+
+/** The index just past the string that opens at `at`, or past the line it never closes on. */
+function stringEnd(source: string, at: number): number {
+  let k = at + 1;
+  while (k < source.length && source[k] !== source[at] && source[k] !== '\n') k += source[k] === '\\' ? 2 : 1;
+  return k + 1;
+}
+
+/** The index just past the comment that opens at `at`: the line break that ends a `//` one is not in it. */
+function commentEnd(source: string, at: number): number {
+  const block = source[at + 1] === '*';
+  const close = block ? source.indexOf('*/', at + 2) : source.indexOf('\n', at);
+  return close < 0 ? source.length : block ? close + 2 : close;
+}
+
+/** The index of the `/` that closes the regular expression opening at `at`, or -1 when its line ends first. */
+function regExpClose(source: string, at: number): number {
+  let inClass = false;
+  for (let k = at + 1; k < source.length; k++) {
+    const escaped = source[k] === '\\';
+    if (escaped) k++;
+    const c = source[k];
+    if (c === undefined || /[\n\r\u2028\u2029]/.test(c)) return -1;
+    if (escaped) continue;
+    if (c === '/' && !inClass) return k;
+    if (c === '[') inClass = true;
+    else if (c === ']') inClass = false;
+  }
+  return -1;
+}
+
+/**
+ * Blank the contents of every comment, string, template literal and regular
+ * expression, keeping every offset.
+ *
+ * A `/` opens a regular expression where an operand may start, and divides
+ * where one has just ended: after a name that is no keyword, a literal, a `]`,
+ * and a `)` that closes no `if`, `while`, `for` or `with` head. After a `}` it
+ * opens one: a block may end there, and an object is not divided. One that does
+ * not close on its line is none, and nor is any other on that line: such a
+ * source does not compile, and is read as it stands.
+ *
+ * A template literal with another inside it is read from backtick to backtick
+ * (the header's accepted remainder), and up to the backtick that really closes
+ * it, so the code after it is read as code.
+ */
 export function maskBodySource(source: string): string {
   const out = source.split('');
   const blank = (from: number, to: number): void => {
-    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+    for (let k = from; k < Math.min(to, source.length); k++) if (out[k] !== '\n') out[k] = ' ';
   };
+  /** The word before each `(` open here, and for any other bracket the bracket; '`' is the `${` of a template. */
+  const open: string[] = [];
+  let interpolations = 0;
+  let template = 0; // where the outermost template open here starts
+  let nested = false; // whether another one opens inside it
+  let operand = false; // whether an operand ends just before `i`
+  let word = ''; // the word just before `i`, or the `.` before a member
   let i = 0;
+  let readsRegExpsFrom = 0;
+  /** From `k` in the text of a template to where code goes on: past its `${`, or past its closing backtick. */
+  const pastText = (k: number): number => {
+    while (k < source.length && source[k] !== '`' && !source.startsWith('${', k)) k += source[k] === '\\' ? 2 : 1;
+    operand = source[k] !== '$';
+    if (operand) {
+      if (interpolations === 0) blankTemplate(k + 1);
+      return k + 1;
+    }
+    open.push('`');
+    interpolations++;
+    return k + 2;
+  };
+  /** Blanks the outermost template, which ends at `end`: whole, or from backtick to backtick when another opens inside it. */
+  const blankTemplate = (end: number): void => {
+    if (!nested) blank(template + 1, end - 1);
+    let k = nested ? template : end;
+    while (k < end) {
+      const c = source[k];
+      let to = k + 1;
+      if (c === '/' && (source[to] === '/' || source[to] === '*')) blank(k, (to = Math.min(commentEnd(source, k), end)));
+      else if (c === '"' || c === "'") blank(k + 1, (to = Math.min(stringEnd(source, k), end)) - 1);
+      else if (c === '`') {
+        while (to < end && source[to] !== '`') to += source[to] === '\\' ? 2 : 1;
+        blank(k + 1, to++);
+      }
+      k = to;
+    }
+  };
   while (i < source.length) {
     const ch = source[i];
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i);
-      const end = nl === -1 ? source.length : nl;
-      blank(i, end);
+    let end = i + 1;
+    let next = ''; // the word this step reads
+    if (ch === '/' && (source[end] === '/' || source[end] === '*')) {
+      end = commentEnd(source, i);
+      if (interpolations === 0) blank(i, end);
       i = end;
-    } else if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      const end = close === -1 ? source.length : close + 2;
-      blank(i, end);
-      i = end;
-    } else if (ch === '"' || ch === "'" || ch === '`') {
-      let j = i + 1;
-      while (j < source.length && source[j] !== ch) {
-        if (source[j] === '\\') j++;
-        else if (ch !== '`' && source[j] === '\n') break;
-        j++;
-      }
-      blank(i + 1, Math.min(j, source.length));
-      i = j + 1;
-    } else {
-      i++;
+      continue;
     }
+    if (/\s/.test(ch)) {
+      i = end;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      end = stringEnd(source, i);
+      if (interpolations === 0) blank(i + 1, end - 1);
+      operand = true;
+    } else if (ch === '`') {
+      nested = interpolations > 0;
+      if (!nested) template = i;
+      end = pastText(end);
+    } else if (ch === '/' && !operand && i >= readsRegExpsFrom) {
+      const close = regExpClose(source, i);
+      if (close > 0) {
+        if (interpolations === 0) blank(end, close);
+        end = close + 1;
+        operand = true;
+      } else readsRegExpsFrom = source.indexOf('\n', i) + 1 || source.length;
+    } else if (/[\w$]|[^\x00-\x7F\s]/.test(ch)) {
+      while (end < source.length && /[\w$]|[^\x00-\x7F\s]/.test(source[end])) end++;
+      next = source.slice(i, end);
+      const member = word === '.';
+      operand = member || !OPERATOR_KEYWORDS.has(next) || (next === 'of' && open[open.length - 1] !== 'for');
+      if (member) next = '';
+      else if (next === 'await' && word === 'for') next = word;
+    } else if (ch === '(' || ch === '[' || ch === '{') {
+      open.push(ch === '(' ? word : ch);
+      operand = false;
+    } else if (ch === '}' && open[open.length - 1] === '`') {
+      open.pop();
+      interpolations--;
+      end = pastText(end);
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      const opened = open[open.length - 1] === '`' ? '' : open.pop();
+      operand = ch === ']' || (ch === ')' && !HEAD_KEYWORDS.has(opened ?? ''));
+    } else if ((ch === '+' || ch === '-') && source[end] === ch) {
+      end++; // a step: `i++ / 2` divides
+    } else if (ch === '.' && !source.startsWith('...', i)) {
+      operand = true;
+      next = ch;
+    } else {
+      if (ch === '.') end += 2;
+      operand = false;
+    }
+    word = next;
+    i = end;
   }
+  if (interpolations > 0) blankTemplate(source.length + 1);
   return out.join('');
 }
 
@@ -370,9 +486,7 @@ let lastScan: { masked: string; scan: DeclarationScan } | undefined;
  *
  * Every identifier inside a pattern counts, so a key or a default is counted
  * too: an over-count makes a name no root and no receiver, a missed finding,
- * never a false one. A regular-expression literal holding an unbalanced bracket
- * inside an initializer can hide the declarators after it in the same list;
- * that is the accepted remainder, as for the other shapes read below.
+ * never a false one.
  */
 function scanDeclarations(masked: string): DeclarationScan {
   if (lastScan?.masked === masked) return lastScan.scan;
@@ -412,9 +526,6 @@ function scanDeclarations(masked: string): DeclarationScan {
   lastScan = { masked, scan };
   return scan;
 }
-
-/** Keywords after which an operand starts: a `[` there opens an array, a `++` there is a prefix. */
-const OPERATOR_KEYWORDS = new Set(['return', 'typeof', 'void', 'delete', 'await', 'yield', 'case', 'in', 'of', 'do', 'else', 'throw', 'new', 'instanceof']);
 
 /**
  * Whether an operand ends just before `index` on the same line (a name that is
@@ -549,11 +660,20 @@ function memberReceivers(masked: string, member: string, roots: readonly string[
   return receivers;
 }
 
-/** The leaves called on `RECEIVER.object(…)`, directly or through a handle bound once to it. */
-function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+/** One call a reading found: its leaf, and where the `(` of its arguments stands in the masked source. */
+export interface ApiCallSite {
+  leaf: string;
+  open: number;
+}
+
+/** Each leaf of `sites` once, in first-seen order. */
+const leavesOf = (sites: readonly ApiCallSite[]): string[] => [...new Set(sites.map((site) => site.leaf))];
+
+/** The calls of a leaf on `RECEIVER.object(…)`, directly or through a handle bound once to it, and the names of those handles. */
+function objectLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[]): { calls: ApiCallSite[]; handles: string[] } {
   const alt = leafAlternation(leaves);
   const chained = new RegExp(String.raw`^\s*\??\.\s*(${alt})(?![\w$])\s*\(`);
-  const calls: string[] = [];
+  const calls: ApiCallSite[] = [];
   const handles: string[] = [];
   for (const receiver of receivers) {
     const handle = new RegExp(receiver + String.raw`\s*\??\.\s*object\s*\(`, 'g');
@@ -563,7 +683,7 @@ function objectLeafCalls(masked: string, receivers: readonly string[], leaves: r
       if (close < 0) continue;
       const leaf = chained.exec(masked.slice(close));
       if (leaf) {
-        calls.push(leaf[1]);
+        calls.push({ leaf: leaf[1], open: close + leaf[0].length - 1 });
         continue;
       }
       // `const repo = <receiver>.object(…)` with nothing chained after it.
@@ -574,21 +694,30 @@ function objectLeafCalls(masked: string, receivers: readonly string[], leaves: r
   }
   for (const name of handles) {
     const call = new RegExp(String.raw`(?<![\w$.])${escapeIdentifier(name)}\s*\??\.\s*(${alt})(?![\w$])\s*\(`, 'g');
-    for (const m of masked.matchAll(call)) calls.push(m[1]);
+    for (const m of masked.matchAll(call)) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
   }
-  return [...new Set(calls)];
+  return { calls, handles };
 }
 
-/** The leaves called on a receiver itself: `RECEIVER.LEAF(…)`. */
-function memberLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+/** The leaves of {@link objectLeafSites}. */
+function objectLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  return leavesOf(objectLeafSites(masked, receivers, leaves).calls);
+}
+
+/** The calls of a leaf on a receiver itself: `RECEIVER.LEAF(…)`, and `RECEIVER.LEAF?.(…)` unless `optional` is false. */
+function memberLeafSites(masked: string, receivers: readonly string[], leaves: readonly string[], optional = true): ApiCallSite[] {
   const alt = leafAlternation(leaves);
-  const calls: string[] = [];
+  const calls: ApiCallSite[] = [];
   for (const receiver of receivers) {
-    for (const m of masked.matchAll(new RegExp(receiver + String.raw`\s*\??\.\s*(${alt})(?![\w$])\s*(?:\?\.\s*)?\(`, 'g'))) {
-      calls.push(m[1]);
-    }
+    const call = receiver + String.raw`\s*\??\.\s*(${alt})(?![\w$])\s*${optional ? String.raw`(?:\?\.\s*)?` : ''}\(`;
+    for (const m of masked.matchAll(new RegExp(call, 'g'))) calls.push({ leaf: m[1], open: (m.index ?? 0) + m[0].length - 1 });
   }
-  return [...new Set(calls)];
+  return calls;
+}
+
+/** The leaves of {@link memberLeafSites}. */
+function memberLeafCalls(masked: string, receivers: readonly string[], leaves: readonly string[]): string[] {
+  return leavesOf(memberLeafSites(masked, receivers, leaves));
 }
 
 /** Whether a receiver is called with an argument: `RECEIVER(ARG)`. */
@@ -601,9 +730,41 @@ function calledWithArgument(masked: string, receivers: readonly string[]): boole
  * three shapes), in first-seen order: the gated ones, or `methods`.
  */
 export function bodyApiWriteCalls(source: string, methods: readonly string[] = SANDBOX_API_WRITE_METHODS): string[] {
-  if (!/\bapi\b/.test(source)) return [];
-  const masked = maskBodySource(source);
+  return /\bapi\b/.test(source) ? maskedApiWriteCalls(maskBodySource(source), methods) : [];
+}
+
+/** {@link bodyApiWriteCalls} of a body that is masked already. */
+export function maskedApiWriteCalls(masked: string, methods: readonly string[]): string[] {
   return objectLeafCalls(masked, memberReceivers(masked, 'api'), methods);
+}
+
+/**
+ * Every call of `objectLeaves` on `ctx.api.object(…)` and of `apiLeaves` on
+ * `ctx.api` itself in a masked body, through the receivers above, in source
+ * order. An optional call (`LEAF?.(…)`) is no such call: where the member is
+ * not there, it does nothing. `places` are patterns, each finding where the body
+ * names the context, `ctx.api` or a handle the calls were read through, and the
+ * offsets of the declarators.
+ */
+export function bodyApiCallSites(
+  masked: string,
+  objectLeaves: readonly string[],
+  apiLeaves: readonly string[],
+): {
+  onObject: ApiCallSite[];
+  onApi: ApiCallSite[];
+  places: { context: string[]; api: string[]; handles: string[]; declarators: ReadonlySet<number> };
+} {
+  const roots = contextRoots(masked);
+  const receivers = memberReceivers(masked, 'api', roots);
+  const { calls, handles } = objectLeafSites(masked, receivers, objectLeaves);
+  const named = (names: readonly string[]): string[] => names.map((name) => String.raw`(?<![\w$.])${escapeIdentifier(name)}(?![\w$])`);
+  const inOrder = (sites: ApiCallSite[]): ApiCallSite[] => sites.sort((a, b) => a.open - b.open);
+  return {
+    onObject: inOrder(calls),
+    onApi: inOrder(memberLeafSites(masked, receivers, apiLeaves, false)),
+    places: { context: named(roots), api: receivers, handles: named(handles), declarators: scanDeclarations(masked).starts },
+  };
 }
 
 /** The gated calls of one token that a body makes, spelled the way a message names them. */

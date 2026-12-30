@@ -149,9 +149,14 @@ writes these for you.
 
 A script that somebody writes or edits in Studio comes back with `os pull` like
 any other change, line by line. The plan that `os push` prints names each script
-that is new or changed, what it may use, and whether it runs as the system, which
-every action's script does. Read those lines before you answer yes: whoever pushes
-a script decides what runs on that server.
+or formula that is new or changed, what a script may use, and whether it runs as the
+system, which every action's script does. When a hook with `runAs: 'system'` moves to
+another object or event, the plan names the old place and the new one. Read those
+lines before you answer yes: whoever pushes a script decides what runs on that server.
+
+A server can be set to run none of these scripts, with
+[`OS_DISABLE_AUTHORED_HOOKS` or `OS_DISABLE_AUTHORED_ACTIONS`](/docs/deployment/environment-variables).
+`os push` then lists the items whose script will not run, and stores them all the same.
 
 ### Functions in `logic/`
 
