@@ -22,6 +22,12 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
     expect(readsOf(flow(['a', 'b'], [update({ $eq: cel('a') }), update({ $in: cel('vars.b') })], { runAs: 'system' }))).toEqual(['a claim!', 'b.[] claim!']);
   });
 
+  it('an entry of a list of ids written out, and a filter in `$and` or `$or`', () => {
+    expect(readsOf(flow(['a', 'b'], [update({ $in: [cel('a'), cel('b.ref'), 'x'] })]))).toEqual(['a claim*', 'b.ref claim*']);
+    const filter = { $and: [{ id: cel('a') }, { $or: [{ id: { $in: cel('b') } }, { name: cel('c') }] }] };
+    expect(readsOf(flow(['a', 'b', 'c'], [{ id: 'u', type: 'update_record', config: { objectName: 'claim', filter } }]))).toEqual(['a claim*', 'b.[] claim*']);
+  });
+
   it('a member of it, and an item of a list in it', () => {
     expect(readsOf(flow(['order'], [update(cel('order.ref')), update(cel('order["ref 2"]')), update(cel('order.lines[0].id')), update(cel('order.lines[i].id'))])))
       .toEqual(['order.ref claim*', 'order.ref 2 claim*', 'order.lines.0.id claim*', 'order.lines.[].id claim*']);
@@ -51,9 +57,77 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
   it('comes to an end where flows call each other, and where a loop walks its own item', () => {
     const one = flow(['doc'], [update(cel('doc')), call('two', { doc: cel('doc.next') })]);
     const flows = { two: flow(['doc'], [call('one', { doc: cel('doc.next') })]), one };
-    expect(readsOf(flow(['doc'], [call('one', { doc: cel('doc') })]), flows)).toEqual(['doc claim']);
+    expect(readsOf(flow(['doc'], [call('one', { doc: cel('doc') })]), flows)).toEqual(['doc claim', 'doc.next.next claim*', 'doc.next.next.next.next claim*', 'doc.next.next.next.next.next.next claim*']);
     const self = { id: 'l', type: 'loop', config: { collection: cel('row'), iteratorVariable: 'row' } };
-    expect(readsOf(flow(['row'], [self, update(cel('row'))])).length).toBeLessThan(20);
+    expect(readsOf(flow(['row'], [self, update(cel('row'))]))).toEqual(['row claim*', 'row.[] claim*']);
+  });
+});
+
+describe('flowRecordReads: many lists, many flows', () => {
+  const loop = (collection: string, nodes: unknown[] = [], iteratorVariable = 'item') =>
+    ({ id: 'l', type: 'loop', config: { collection: cel(collection), iteratorVariable, body: { nodes, edges: [] } } });
+  const inTime = <T>(work: () => T): T => {
+    const begun = performance.now();
+    const answer = work();
+    expect(performance.now() - begun).toBeLessThan(1000);
+    return answer;
+  };
+  const readsIn = (root: unknown, flows: Record<string, unknown> = {}) =>
+    inTime(() => flowRecordReads({ key: 'root', flow: root }, ({ name }) => (flows[name] ? { key: name, flow: flows[name] } : null)));
+  const members = (count: number) => Array.from({ length: count }, (_, at) => loop(`item.c${at}`));
+
+  it('a name bound to a list and to three members of its item stands for each of them', () => {
+    const reads = readsIn(flow(['rows'], [loop('rows', [...members(3), update(cel('item.id'))])]));
+    expect(reads).toHaveLength(16);
+    expect(reads.some(({ unfollowed }) => unfollowed)).toBe(false);
+    expect(reads.map(({ path }) => path.join('.'))).toEqual(expect.arrayContaining(['.id', '.c0..id', '.c2..c0..c1..id']));
+  });
+
+  it.each([6, 60, 600])('%i members bound to the same name: says that it did not follow them all', (count) => {
+    const reads = readsIn(flow(['rows', 'other'], [loop('rows', [...members(count), update(cel('item.id'))]), update(cel('other.id'))]));
+    expect(reads.filter(({ unfollowed }) => unfollowed)).toEqual([{ input: 'rows', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true }]);
+    expect(reads.filter(({ input }) => input === 'other')).toEqual([{ input: 'other', path: ['id'], object: 'claim', bySystem: false, inside: true }]);
+    expect(reads.length).toBeLessThan(300);
+  });
+
+  it('a name bound to a member of an item that was not followed is not followed either', () => {
+    const reads = readsIn(flow(['rows'], [loop('rows', members(6)), loop('item.lines', [update(cel('line.id'))], 'line')]));
+    expect(reads.some(({ unfollowed }) => unfollowed)).toBe(true);
+  });
+
+  it('a name of its own for each loop: all of them, however many', () => {
+    const own = Array.from({ length: 600 }, (_, at) => loop(`row.c${at}`, [update(cel(`r${at}.id`))], `r${at}`));
+    const reads = readsIn(flow(['rows'], [loop('rows', own.slice(0, 200), 'row')]));
+    expect(reads).toHaveLength(200);
+    expect(readsIn(flow(['rows'], [loop('rows', own, 'row')])).some(({ unfollowed }) => unfollowed)).toBe(true);
+  });
+
+  it('a list that is an input is always followed', () => {
+    const reads = readsIn(flow(['rows', 'more'], [loop('rows', members(6)), loop('more'), update(cel('item'))]));
+    expect(reads.map(({ input, path }) => [input, ...path])).toEqual(expect.arrayContaining([['rows', null], ['more', null]]));
+  });
+
+  it('more lists that are inputs than the places one name is followed to', () => {
+    const inputs = Array.from({ length: 200 }, (_, at) => `r${at}`);
+    const reads = readsIn(flow(inputs, [...inputs.map((input) => loop(input)), update(cel('item'))]));
+    expect(reads.map(({ input, path }) => [input, ...path])).toEqual(inputs.map((input) => [input, null]));
+  });
+
+  it('many places handed on by many steps, through many flows', () => {
+    const names = Array.from({ length: 20 }, (_, at) => `f${at}`);
+    const all = Object.fromEntries(names.map((name, at) => [name, flow(['rows'], [loop('rows', [...members(6), update(cel('item.id')),
+      ...Array.from({ length: 60 }, () => call(names[at + 1] ?? names[0]!, { rows: cel('item') }))])])]));
+    expect(readsIn(all.f0, all).some(({ unfollowed }) => unfollowed)).toBe(true);
+  });
+
+  it('flows that all call each other, and each what the one before it called twice', () => {
+    const names = Array.from({ length: 30 }, (_, at) => `f${at}`);
+    const all = Object.fromEntries(names.map((name) => [name, flow(['a', 'b'],
+      [update(cel('a')), ...names.map((other) => call(other, { a: cel('b'), b: cel('a') }))])]));
+    expect(readsIn(all.f0, all).map(({ input, path }) => [input, ...path])).toEqual([['a'], ['b']]);
+    const deep = Object.fromEntries(names.map((name, at) => [name, flow(['a'], [update(cel('a.id')),
+      ...Array.from({ length: 8 }, (_, by) => call(names[at + 1] ?? 'gone', { a: cel(`a.m${by}`) }))])]));
+    expect(readsIn(deep.f0, deep).some(({ unfollowed }) => unfollowed)).toBe(true);
   });
 });
 

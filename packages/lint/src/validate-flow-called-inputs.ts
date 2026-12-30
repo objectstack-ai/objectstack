@@ -24,7 +24,7 @@
 // Wired via REFERENCE_INTEGRITY_RULES, so `os validate`, `os lint`, `os compile`
 // and the runtime publish door for a flow all report it.
 
-import { flowRecordReads, placeOfSlot } from '@objectstack/metadata-core';
+import { flowRecordReads, placeOfSlot, rowIdSlots } from '@objectstack/metadata-core';
 
 import { walkFlowNodes, flowDisplayLabel, flowNodeLabel, type AnyRec } from './flow-walk.js';
 import { recordsOf } from './object-graph.js';
@@ -63,9 +63,8 @@ function computesAnIdFrom(flow: AnyRec, input: string): boolean {
   const reads = new RegExp(`(?<![\\w.$"'])(?:vars\\.)?${input.replace(/[^\w]/g, '\\$&')}(?![\\w$])`);
   return walkFlowNodes(flow, '').some(({ node }) => {
     if (!ROW_ADDRESSING_TYPES.has(node.type) || !isRec(node.config) || !isRec(node.config.filter)) return false;
-    const { id } = node.config.filter;
-    const operands = isRec(id) ? [id, id.$eq, id.$in] : [];
-    return operands.some((slot) => isRec(slot) && typeof slot.source === 'string' && placeOfSlot(slot) === undefined && reads.test(slot.source));
+    return rowIdSlots(node.config.filter).some(({ slot }) =>
+      isRec(slot) && typeof slot.source === 'string' && placeOfSlot(slot) === undefined && reads.test(slot.source));
   });
 }
 

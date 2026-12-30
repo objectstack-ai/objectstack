@@ -24,31 +24,46 @@
  *    object, whatever the rest of the definition does with it. It is added to
  *    the reads below, never in place of them;
  *  - a `get_record`, `update_record` or `delete_record` step with a literal
- *    `objectName`: its `filter.id`, `filter.id.$eq` or `filter.id.$in`;
+ *    `objectName`: its `filter.id`, `filter.id.$eq` or `filter.id.$in`, the
+ *    entries of a list written out there, and the same inside an `$and` or an
+ *    `$or` of the filter ({@link rowIdSlots});
  *  - a `screen` step with a literal `objectName`: its `recordId`;
  *  - a `screen` step's `type: 'lookup'` field of an input's own name, read from
  *    the field's `reference` object ({@link FlowRecordRead.screenField});
  *  - a `map` step with an `itemObject`: the `id` of each item of its
  *    `collection`;
  *  - a `subflow` or `map` step with a literal `flowName`: what the called flow
- *    reads of the input it is handed, {@link MAX_CALL_DEPTH} levels deep, never
- *    re-entering a flow already on the way.
+ *    reads of the input it is handed, {@link MAX_CALL_DEPTH} levels deep.
  *
  * ## Where the value stands
  *
  * A slot is followed where its whole CEL source names one place: a name, its
  * members and its list items (`doc`, `order.ref`, `rows[0].id`, `rows[i].id`).
  * A name a `loop` or a `map` binds stands for each item of the list it walks.
- * Anything computed is not followed: the definition does not say which object
- * such a value addresses.
+ * It keeps its last item after the loop, so it may stand for an item of every
+ * list bound to it, also of one that is a member of such an item; each list
+ * counts once on the way to a place. Anything computed is not followed: the
+ * definition does not say which object such a value addresses.
+ *
+ * ## What it costs
+ *
+ * Each flow and each step is read once, however the flows call each other.
+ * Lists bound to ONE name can stand for a number of places that doubles with
+ * each of them. {@link MAX_PLACES}, {@link MAX_READS} and {@link MAX_JOINS}
+ * bound that, and what is past a bound is told, never dropped:
+ * {@link FlowRecordRead.unfollowed}.
  */
 
 import { collectFlowGraphs, type FlowParsed } from '@objectstack/spec/automation';
 
 /** How deep the reads of called flows are followed. */
 export const MAX_CALL_DEPTH = 8;
-/** The longest place followed inside a value; a `loop` over its own item would otherwise never end. */
-const MAX_PATH = 16;
+/** How many places one bound name is followed to. Four loops that share a name, each over a member of the others' items, come to 65. */
+const MAX_PLACES = 128;
+/** How many places inside its inputs one flow is said to read. */
+const MAX_READS = 256;
+/** How many reads of called flows are joined to a place inside a value, in one walk. */
+const MAX_JOINS = 50_000;
 
 /** The CRUD steps that address existing rows through `config.filter`. */
 const ROW_ADDRESSING_TYPES: ReadonlySet<string> = new Set(['get_record', 'update_record', 'delete_record']);
@@ -79,6 +94,12 @@ export interface FlowRecordRead {
    * again. The doors that start a flow by name do not ask about these.
    */
   readonly inside?: true;
+  /**
+   * `true` where the definition reads ids in this input at more places than the
+   * walk follows: `path` and `object` are then not the whole answer, and who
+   * must not miss a read refuses the value. Always `inside` too.
+   */
+  readonly unfollowed?: true;
 }
 
 /** A flow the walk reads, by a key that tells it from every other flow. */
@@ -98,6 +119,12 @@ export interface FlowCallRead {
 /** A plain object, or `undefined`. */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function pushTo<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
+  const list = lists.get(key);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
 }
 
 /** A non-empty literal text at `key`. */
@@ -139,11 +166,38 @@ export function handedOnVariable(slot: unknown): string | undefined {
   return parts.length === 1 && source.includes('[') ? undefined : parts.join('.');
 }
 
+/**
+ * The slots of a CRUD step's `filter` that hold the id of a row it addresses.
+ * `many` is a slot that holds a list of ids. `nested` is one the start doors do
+ * not ask about: an entry of a list written out, or a filter in `$and` or `$or`.
+ */
+export function rowIdSlots(filter: unknown, nested = false): Array<{ slot: unknown; many: boolean; nested: boolean }> {
+  const own = recordOf(filter);
+  if (own === undefined) return [];
+  const id = recordOf(own.id);
+  const among = id?.$in;
+  return [
+    { slot: own.id, many: false, nested },
+    { slot: id?.$eq, many: false, nested },
+    ...(Array.isArray(among) ? among.map((slot: unknown) => ({ slot, many: false, nested: true })) : [{ slot: among, many: true, nested }]),
+    ...[own.$and, own.$or].flatMap((parts) => (Array.isArray(parts) ? parts.flatMap((part) => rowIdSlots(part, true)) : [])),
+  ].filter(({ slot }) => slot !== undefined);
+}
+
 /** Where the value of a slot comes from: a place in an input. */
 interface Origin {
   input: string;
   path: FlowValuePath;
   inside: boolean;
+  /** Some place in the input, past {@link MAX_PLACES}. */
+  unfollowed?: true;
+}
+
+/** A list a `loop` or a `map` binds its items of to a name: the name its place starts with, and the rest of the place. */
+interface BoundList {
+  item: string;
+  name: string;
+  rest: FlowValuePath;
 }
 
 /** What the names of one flow hold: its inputs, and the names its `loop` and `map` steps bind. */
@@ -154,11 +208,11 @@ class FlowNames {
   /** For each such name, the list items it stands for. */
   private readonly items = new Map<string, Origin[]>();
 
-  constructor(flow: FlowParsed, nodes: ReadonlyArray<{ type: string; config: Record<string, unknown> }>) {
+  constructor(flow: FlowParsed, nodes: readonly FlowStep[]) {
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
       if (variable?.isInput === true && typeof variable.name === 'string') this.inputs.add(variable.name);
     }
-    const lists: Array<{ item: string; collection: unknown }> = [];
+    const bound: Array<{ item: string; collection: unknown }> = [];
     for (const { type, config } of nodes) {
       if (type !== 'loop' && type !== 'map') continue;
       const item = literalText(config, 'iteratorVariable') ?? (type === 'map' ? 'item' : undefined);
@@ -166,51 +220,98 @@ class FlowNames {
       if (index !== undefined) this.rebound.add(index);
       if (item === undefined) continue;
       this.rebound.add(item);
-      lists.push({ item, collection: config.collection });
+      bound.push({ item, collection: config.collection });
     }
-    // A list may be the item of a list bound further on in the walk, so each
-    // pass can place one more; none is left after as many passes as lists.
-    for (let pass = 0; pass < lists.length; pass += 1) {
-      let placed = false;
-      for (const { item, collection } of lists) {
-        for (const of of this.originsOf(collection)) {
-          if (of.path.length >= MAX_PATH) continue;
-          placed = this.bind(item, { input: of.input, path: [...of.path, null], inside: true }) || placed;
-        }
-      }
-      if (!placed) break;
+    this.place(bound.flatMap(({ item, collection }) => {
+      const parts = placeOfSlot(collection);
+      const from = parts && this.nameIn(parts);
+      return from ? [{ item, ...from }] : [];
+    }));
+  }
+
+  /** Finds the places each bound name stands for, the lists that are inputs first. */
+  private place(lists: readonly BoundList[]): void {
+    const over = new Map<string, BoundList[]>();
+    for (const list of lists) pushTo(over, list.name, list);
+    const numbers = new Map(lists.map((list, at) => [list, at]));
+    const seen = new Set<string>();
+    const found: Array<{ name: string; origin: Origin; by: readonly BoundList[] }> = [];
+    const bind = (list: BoundList, from: Origin, by: readonly BoundList[]): void => {
+      const full = by.length > 0 && (this.items.get(list.item)?.length ?? 0) >= MAX_PLACES;
+      const origin: Origin = from.unfollowed || full
+        ? { input: from.input, path: [], inside: true, unfollowed: true }
+        : { input: from.input, path: [...from.path, ...list.rest, null], inside: true };
+      const way = origin.unfollowed ? [] : [...by, list];
+      const key = JSON.stringify([list.item, origin.input, origin.unfollowed ?? origin.path, way.map((each) => numbers.get(each)).sort()]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      pushTo(this.items, list.item, origin);
+      found.push({ name: list.item, origin, by: way });
+    };
+    for (const list of lists) if (this.inputs.has(list.name)) bind(list, { input: list.name, path: [], inside: false }, []);
+    for (let at = 0; at < found.length; at += 1) {
+      const { name, origin, by } = found[at]!;
+      for (const list of over.get(name) ?? []) if (!by.includes(list)) bind(list, origin, by);
     }
   }
 
-  private bind(name: string, origin: Origin): boolean {
-    const held = this.items.get(name) ?? [];
-    if (held.some((other) => samePlace(other, origin))) return false;
-    this.items.set(name, [...held, origin]);
-    return true;
+  /** The longest name of this flow that `parts` starts with. A bound name is no member of a shorter one. */
+  private nameIn(parts: FlowValuePath): { name: string; rest: FlowValuePath } | undefined {
+    for (let length = parts.length; length > 0; length -= 1) {
+      const head = parts.slice(0, length);
+      if (head.includes(null)) continue;
+      const name = head.join('.');
+      if (this.inputs.has(name) || this.rebound.has(name)) return { name, rest: parts.slice(length) };
+    }
+    return undefined;
   }
 
   /** The places in this flow's inputs a slot's value may come from. */
   originsOf(slot: unknown): Origin[] {
     const parts = placeOfSlot(slot);
-    if (parts === undefined) return [];
-    const plain = handedOnVariable(slot) !== undefined;
-    for (let length = parts.length; length > 0; length -= 1) {
-      const head = parts.slice(0, length);
-      if (head.includes(null)) continue;
-      const name = head.join('.');
-      const rest = parts.slice(length);
-      const from: Origin[] = (this.items.get(name) ?? []).map((item) => ({ ...item, path: [...item.path, ...rest] }));
-      if (this.inputs.has(name)) from.unshift({ input: name, path: rest, inside: rest.length > 0 || !plain || this.rebound.has(name) });
-      if (from.length > 0) return from;
-      // A name bound to a list the walk cannot place is not a member of a shorter name.
-      if (this.rebound.has(name)) return [];
+    const from = parts && this.nameIn(parts);
+    if (from === undefined) return [];
+    const { name, rest } = from;
+    const origins = (this.items.get(name) ?? []).map((item): Origin => (item.unfollowed ? item : { ...item, path: [...item.path, ...rest] }));
+    if (this.inputs.has(name)) {
+      const plain = handedOnVariable(slot) !== undefined;
+      origins.unshift({ input: name, path: rest, inside: rest.length > 0 || !plain || this.rebound.has(name) });
     }
-    return [];
+    return origins;
   }
 }
 
 const samePlace = (a: { input: string; path: FlowValuePath }, b: { input: string; path: FlowValuePath }): boolean =>
   a.input === b.input && JSON.stringify(a.path) === JSON.stringify(b.path);
+
+/** One step of a flow. */
+interface FlowStep {
+  type: string;
+  config: Record<string, unknown>;
+}
+
+/** One flow, read once: what it reads itself, and what it hands to the flows it calls, in the order of its steps. */
+interface FlowOnce {
+  steps: Array<FlowRecordRead | { call: FlowCallRead; carried: ReadonlyArray<Origin & { calleeInput: string }>; called?: string }>;
+}
+
+/** Reads, each once. */
+class Reads {
+  private readonly held = new Map<string, FlowRecordRead>();
+  private inside = 0;
+
+  add(found: FlowRecordRead): void {
+    const read: FlowRecordRead = found.inside && !found.unfollowed && this.inside >= MAX_READS ? { ...found, path: [], unfollowed: true } : found;
+    const key = JSON.stringify([read.input, read.path, read.object, read.bySystem, read.screenField, read.inside, read.unfollowed]);
+    if (this.held.has(key)) return;
+    this.held.set(key, read);
+    if (read.inside) this.inside += 1;
+  }
+
+  all(): FlowRecordRead[] {
+    return [...this.held.values()];
+  }
+}
 
 /**
  * The record reads of `root`'s inputs. A generator that yields each called flow
@@ -218,7 +319,61 @@ const samePlace = (a: { input: string; path: FlowValuePath }, b: { input: string
  * driver that awaits its reads and one that does not walk one copy.
  */
 export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, FlowRecordRead[], FlowToRead | null> {
-  return yield* readsOf(root, new Set(), 0);
+  // Every flow within reach, each read once, the nearest first.
+  const flows = new Map<string, FlowOnce>();
+  let level: FlowToRead[] = [root];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    const next: FlowToRead[] = [];
+    for (const { key, flow } of level) {
+      if (flows.has(key)) continue;
+      const once = readOnce(key, flow);
+      flows.set(key, once);
+      if (depth === MAX_CALL_DEPTH) continue;
+      for (const step of once.steps) {
+        if (!('call' in step)) continue;
+        const called = yield step.call;
+        if (!called) continue;
+        step.called = called.key;
+        next.push(called);
+      }
+    }
+    level = next;
+  }
+  // What the called flows read, one level of calls further in each round.
+  let joins = 0;
+  let reads = new Map<string, FlowRecordRead[]>();
+  for (let depth = 0; depth <= MAX_CALL_DEPTH; depth += 1) {
+    const before = reads;
+    reads = new Map();
+    for (const [key, { steps }] of flows) {
+      const own = new Reads();
+      for (const step of steps) {
+        if (!('call' in step)) {
+          own.add(step);
+          continue;
+        }
+        const byInput = new Map<string, FlowRecordRead[]>();
+        for (const read of (step.called === undefined ? undefined : before.get(step.called)) ?? []) {
+          pushTo(byInput, read.input, read);
+        }
+        for (const { calleeInput, input, path, inside, unfollowed } of step.carried) {
+          for (const read of byInput.get(calleeInput) ?? []) {
+            const { inside: readInside, unfollowed: readUnfollowed, ...rest } = read;
+            // A list handed on per item is a list of lists.
+            const deep = inside || readInside === true || (path.length > 0 && read.path.length > 0);
+            if (deep) joins += 1;
+            const past = unfollowed || readUnfollowed || (deep && joins > MAX_JOINS);
+            own.add({ ...rest, input, path: past ? [] : [...path, ...read.path], ...(deep ? { inside: true } : {}), ...(past ? { unfollowed: true } : {}) });
+            if (deep && joins > MAX_JOINS) break;
+          }
+        }
+      }
+      reads.set(key, own.all());
+    }
+    // A round that finds no more leaves nothing for the next one.
+    if ([...reads].every(([key, found]) => JSON.stringify(found) === JSON.stringify(before.get(key)))) break;
+  }
+  return reads.get(root.key) ?? [];
 }
 
 /** {@link flowRecordReadsWalk} for a driver that has every flow at hand. */
@@ -229,83 +384,63 @@ export function flowRecordReads(root: FlowToRead, callee: (call: FlowCallRead) =
   return step.value;
 }
 
-function* readsOf(self: FlowToRead, onWay: Set<string>, depth: number): Generator<FlowCallRead, FlowRecordRead[], FlowToRead | null> {
-  const flow = self.flow as FlowParsed | null | undefined;
-  if (!flow || typeof flow !== 'object' || onWay.has(self.key)) return [];
-  const nodes = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.flatMap((node) => {
+function readOnce(key: string, definition: unknown): FlowOnce {
+  const flow = definition as FlowParsed | null | undefined;
+  const steps: FlowOnce['steps'] = [];
+  const bySystem = recordOf(flow)?.runAs === 'system';
+  if (!flow || typeof flow !== 'object') return { steps };
+  const nodes = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.flatMap((node): FlowStep[] => {
     const config = recordOf(node.config);
     return config ? [{ type: String(node.type), config }] : [];
   }));
   const names = new FlowNames(flow, nodes);
-  if (names.inputs.size === 0) return [];
-  const bySystem = flow.runAs === 'system';
-  const reads: FlowRecordRead[] = [];
-  const add = (read: FlowRecordRead): void => {
-    if (!reads.some((held) => samePlace(held, read) && held.object === read.object && held.bySystem === read.bySystem
-      && held.screenField === read.screenField && held.inside === read.inside)) reads.push(read);
-  };
+  if (names.inputs.size === 0) return { steps };
   const addSlot = (slot: unknown, object: string, tail: FlowValuePath = [], insideTail = false): void => {
-    for (const { input, path, inside } of names.originsOf(slot)) {
-      add({ input, path: [...path, ...tail], object, bySystem, ...(inside || insideTail ? { inside: true } : {}) });
+    for (const { input, path, inside, unfollowed } of names.originsOf(slot)) {
+      steps.push({
+        input, path: unfollowed ? [] : [...path, ...tail], object, bySystem,
+        ...(inside || insideTail ? { inside: true } : {}), ...(unfollowed ? { unfollowed } : {}),
+      });
     }
   };
 
   for (const variable of flow.variables ?? []) {
     if (variable && names.inputs.has(variable.name) && typeof variable.objectName === 'string' && variable.objectName !== '') {
-      add({ input: variable.name, path: [], object: variable.objectName, bySystem });
+      steps.push({ input: variable.name, path: [], object: variable.objectName, bySystem });
     }
   }
-  onWay.add(self.key);
-  try {
-    for (const { type, config } of nodes) {
-      const object = literalText(config, 'objectName');
-      if (ROW_ADDRESSING_TYPES.has(type)) {
-        const id = recordOf(config.filter)?.id;
-        if (object === undefined || id === undefined) continue;
-        addSlot(id, object);
-        addSlot(recordOf(id)?.$eq, object);
-        addSlot(recordOf(id)?.$in, object, [null]);
-      } else if (type === 'screen') {
-        if (object !== undefined) {
-          addSlot(config.recordId, object);
-          continue;
-        }
-        for (const raw of Array.isArray(config.fields) ? config.fields : []) {
-          const field = recordOf(raw);
-          const name = field?.type === 'lookup' ? literalText(field, 'name') : undefined;
-          const reference = field && literalText(field, 'reference');
-          if (name !== undefined && reference !== undefined && names.inputs.has(name)) {
-            add({ input: name, path: [], object: reference, bySystem, screenField: true });
-          }
-        }
-      } else if (type === 'subflow' || type === 'map') {
-        const itemObject = type === 'map' ? literalText(config, 'itemObject') : undefined;
-        if (itemObject !== undefined) addSlot(config.collection, itemObject, [null, 'id'], true);
-        const name = literalText(config, 'flowName');
-        const handed = recordOf(config.input);
-        if (name === undefined || handed === undefined || depth + 1 > MAX_CALL_DEPTH) continue;
-        const item = type === 'map' ? literalText(config, 'iteratorVariable') ?? 'item' : undefined;
-        const carried = Object.entries(handed).flatMap(([calleeInput, slot]) =>
-          handedOn(names, slot, item, config.collection).map((origin) => ({ calleeInput, ...origin })));
-        if (carried.length === 0) continue;
-        const called = yield { name, caller: self.key, ...(carried.every((origin) => origin.inside) ? { inside: true } : {}) };
-        if (!called) continue;
-        const calledReads = yield* readsOf(called, onWay, depth + 1);
-        for (const { calleeInput, input, path, inside } of carried) {
-          for (const read of calledReads) {
-            if (read.input !== calleeInput) continue;
-            const { inside: readInside, ...rest } = read;
-            // A list handed on per item is a list of lists.
-            const deep = inside || readInside === true || (path.length > 0 && read.path.length > 0);
-            add({ ...rest, input, path: [...path, ...read.path], ...(deep ? { inside: true } : {}) });
-          }
+  for (const { type, config } of nodes) {
+    const object = literalText(config, 'objectName');
+    if (ROW_ADDRESSING_TYPES.has(type)) {
+      if (object === undefined) continue;
+      for (const { slot, many, nested } of rowIdSlots(config.filter)) addSlot(slot, object, many ? [null] : [], nested);
+    } else if (type === 'screen') {
+      if (object !== undefined) {
+        addSlot(config.recordId, object);
+        continue;
+      }
+      for (const raw of Array.isArray(config.fields) ? config.fields : []) {
+        const field = recordOf(raw);
+        const name = field?.type === 'lookup' ? literalText(field, 'name') : undefined;
+        const reference = field && literalText(field, 'reference');
+        if (name !== undefined && reference !== undefined && names.inputs.has(name)) {
+          steps.push({ input: name, path: [], object: reference, bySystem, screenField: true });
         }
       }
+    } else if (type === 'subflow' || type === 'map') {
+      const itemObject = type === 'map' ? literalText(config, 'itemObject') : undefined;
+      if (itemObject !== undefined) addSlot(config.collection, itemObject, [null, 'id'], true);
+      const name = literalText(config, 'flowName');
+      const handed = recordOf(config.input);
+      if (name === undefined || handed === undefined) continue;
+      const item = type === 'map' ? literalText(config, 'iteratorVariable') ?? 'item' : undefined;
+      const carried = Object.entries(handed).flatMap(([calleeInput, slot]) =>
+        handedOn(names, slot, item, config.collection).map((origin) => ({ calleeInput, ...origin })));
+      if (carried.length === 0) continue;
+      steps.push({ call: { name, caller: key, ...(carried.every((origin) => origin.inside) ? { inside: true } : {}) }, carried });
     }
-  } finally {
-    onWay.delete(self.key);
   }
-  return reads;
+  return { steps };
 }
 
 /**

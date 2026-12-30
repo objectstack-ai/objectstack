@@ -47,6 +47,11 @@ describe('validateFlowCalledInputs: a called flow says which object a record id 
     expect(pathsOf(outer, computes('"c-" + doc'))).toEqual([HERE]);
     expect(pathsOf(outer, computes('"c-" + vars.doc'))).toEqual([HERE]);
     expect(pathsOf(outer, computes('"doc" + other.doc'))).toEqual([]);
+    const filters = [{ id: { $in: [cel('"c-" + doc')] } }, { $or: [{ id: cel('"c-" + doc') }] }];
+    for (const filter of filters) {
+      const settle = flow('settle', [{ id: 'r', type: 'update_record', config: { objectName: 'claim', filter } }], { ...system, ...input('doc') });
+      expect(pathsOf(outer, settle)).toEqual([HERE]);
+    }
   });
 
   it('asks of a map step inside a region, and not for the id of an item whose object the step names', () => {

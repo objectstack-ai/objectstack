@@ -291,6 +291,30 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect(ran).toEqual(second === 'user' ? ['p2'] : []);
     });
 
+    it.each([[P2, false], [P1, true]])('the id a step hands on is asked of the object that the called flow\'s own package names: %s names one', async (named, started) => {
+        const taking = (body: object) => ({ ...body, variables: [{ name: 'doc', type: 'text', isInput: true }] });
+        const helper = (packageId: string) => ({
+            ...leaf('helper', packageId), runAs: 'system',
+            variables: [{ name: 'doc', type: 'text', isInput: true, ...(packageId === named ? { objectName: 'task' } : {}) }],
+        });
+        const handing = (name: string, child: string) => {
+            const body = caller(name, child);
+            body.nodes[1]!.config = { flowName: child, input: { doc: { dialect: 'cel', source: 'doc' } } } as never;
+            return taking(body) as unknown as { name: string };
+        };
+        engine.setItemRecordReader({ read: async () => [], accountIsOpen: async () => true });
+        engine.setUserGrantsResolver(async () => ({ positions: ['user'], permissions: ['sales'] }));
+        install(P1, [P2]);
+        ship(P1, handing('batch', 'outer'));
+        ship(P1, helper(P1));
+        ship(P2, handing('outer', 'helper'));
+        ship(P2, helper(P2));
+        const result = await engine.execute('batch', { userId: 'ann', params: { doc: 'a' } } as never);
+        expect(result.success, result.error).toBe(started);
+        if (!started) expect(result.error).toContain("names a record of 'task'");
+        expect(ran).toEqual(started ? [P2] : []);
+    });
+
     it('the second holder moves the incumbent\'s records to its qualified key, and its removal moves them back', async () => {
         engine.setFlowNameResolver(undefined);
         ship(P1, leaf('f', 'p1'));

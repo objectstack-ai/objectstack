@@ -304,7 +304,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       const { inputs, items: itemRows } = engine.calledFlowRecords({
         label: `map '${node.id}'`,
         flowName,
-        ...(itemObject ? { itemObject } : { data: { item: iteratorVariable, index: indexVariable, input: cfg.input } }),
+        ...(itemObject ? { itemObject } : { data: { item: iteratorVariable, index: indexVariable, collection: cfg.collection, input: cfg.input } }),
       }, context);
       let loadedFrom = state.started;
       let loadedTo = state.started;

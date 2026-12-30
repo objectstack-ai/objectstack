@@ -13,13 +13,15 @@
  * the run's values (`supplier-record-reads.ts`).
  *
  *  - An id is text or a whole number. A whole number is read as its text and
- *    handed on as that text, at every place that is asked about, so what is
- *    handed on is what was read. Empty text and `null` name no record. Any
- *    other value there fails the step.
- *  - A called flow that runs as the user reads the row as that user itself, so
- *    the run's own user is not asked about its reads; everybody else is.
- *  - A run whose every supplier is nobody, on a positive mark, asks nobody, and
- *    its inputs go on as they are.
+ *    handed on as that text, in every run, so what is handed on is what was
+ *    read. Empty text and `null` name no record. Any other value there fails
+ *    the step.
+ *  - Where the called flow and every flow it calls, at any depth, run as the
+ *    user, each reads the row as that user itself, so the run's own user is not
+ *    asked; everybody else is.
+ *  - A run whose every supplier is nobody, on a positive mark, asks nobody.
+ *  - An input the called flow reads ids in at more places than the walk follows
+ *    fails the step, where somebody is to be asked.
  *
  * Where the called flow shows no object for an input, the step goes on: the
  * author declares `objectName` on that input, and `objectstack validate` asks
@@ -29,12 +31,13 @@
  * flow that is not found counts as one that runs as the system.
  */
 
-import { flowRecordReads, mapPlaces, placeOfSlot, type FlowRecordRead, type FlowValuePath } from '@objectstack/metadata-core';
+import { flowRecordReads, mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { mergeValueSuppliers, valueSupplierOf, type ValueSupplier } from '@objectstack/core';
 import type { ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
 import { runValueSuppliers } from './run-value-suppliers.js';
 import { subflowTargets } from './subflow-guards.js';
+import { placesOfItemId, type Spot } from './item-id-places.js';
 import { readForSuppliers, rowIdOf, type HandedRecordRefusal, type SupplierReadsHost } from './supplier-record-reads.js';
 
 const notReadable = (object: string) =>
@@ -42,6 +45,9 @@ const notReadable = (object: string) =>
 const notAnId = (object: string, input: string) =>
     `the input '${input}' names a record of '${object}' by a value that is neither text nor a whole number. `
     + 'Hand on the id of the row.';
+const tooManyPlaces = (flowName: string, input: string) =>
+    `the flow '${flowName}' reads the ids of records in its input '${input}' at more places than can be checked. `
+    + 'Give each loop in it, and in the flows it calls, an item variable of its own.';
 const NEEDS_AN_OBJECT =
     'an item carries an `id`, the step names no object for it, and the flow it starts, or a flow that one calls, runs as the system. '
     + 'Declare `itemObject` with the object of the rows. An item that names no stored row carries no `id`.';
@@ -52,8 +58,8 @@ export interface HandedOnStep {
     label: string;
     /** The called flow, as the step names it. */
     flowName: string;
-    /** For a `map` that names no object for its items: the names it binds, and the inputs as authored. */
-    data?: { item: string; index?: string; input: Record<string, unknown> | undefined };
+    /** For a `map` that names no object for its items: the names it binds, its list, and the inputs as authored. */
+    data?: { item: string; index?: string; collection: unknown; input: Record<string, unknown> | undefined };
 }
 
 /** One start of the called flow. */
@@ -91,13 +97,9 @@ export function handedOnRecordIds(
     /** The reads of the called flow, each with the suppliers it is asked of. */
     const readsToAsk = () => asked ??= (() => {
         const reads = readsOfCalled(flows, step.flowName, context);
-        const ownIds = step.data ? placesOfItemId(step.data) : [];
-        const onlyByUser = (read: FlowRecordRead) => ownIds.some((place) => place !== null && isAt(read, place))
-            && !reads.some((other) => other.bySystem && sameSpot(other, read)) && reachesSystem(flows, step.flowName, context);
-        const others = withoutOwn(suppliers, context);
-        return reads
-            .map((read) => ({ read, of: read.bySystem || onlyByUser(read) ? suppliers : others }))
-            .filter(({ of }) => of.length > 0);
+        if (reads.length === 0) return [];
+        const of = reachesSystem(flows, step.flowName, context) ? suppliers : withoutOwn(suppliers, context);
+        return reads.map((read) => ({ read, of }));
     })();
 
     /** Whether an item's own `id` may not be handed on by this step. */
@@ -112,22 +114,24 @@ export function handedOnRecordIds(
     return {
         async admit(starts, known) {
             const params = starts.map((start) => start.params);
-            if (suppliers.length === 0) return { params };
-            if (starts.some(({ item }) => item !== null && typeof item === 'object' && 'id' in item) && stopsAnId()) {
+            if (suppliers.length > 0 && starts.some(({ item }) => item !== null && typeof item === 'object' && 'id' in item) && stopsAnId()) {
                 return { refused: { success: false, error: `${label}: ${NEEDS_AN_OBJECT}` } };
             }
-            /** The ids to read, by object and by whom they are read for. */
-            const wanted = new Map<string, { object: string; of: readonly ValueSupplier[]; ids: Set<string> }>();
+            /** The ids to read, by object. */
+            const wanted = new Map<string, { of: readonly ValueSupplier[]; ids: Set<string> }>();
             let bad: FlowRecordRead | undefined;
             for (const { read, of } of readsToAsk()) {
-                const key = JSON.stringify([read.object, of === suppliers]);
-                const { ids } = wanted.get(key) ?? wanted.set(key, { object: read.object, of, ids: new Set<string>() }).get(key)!;
+                if (read.unfollowed) {
+                    if (of.length === 0 || params.every((bag) => bag[read.input] === undefined || bag[read.input] === null || bag[read.input] === '')) continue;
+                    return { refused: { success: false, error: `${label}: ${tooManyPlaces(step.flowName, read.input)}` } };
+                }
+                const { ids } = wanted.get(read.object) ?? wanted.set(read.object, { of, ids: new Set<string>() }).get(read.object)!;
                 const visit = (value: unknown): unknown => {
                     if (value === undefined || value === null || value === '') return value;
                     // A lookup field of a screen may hold several.
                     if (read.screenField && Array.isArray(value)) return value.map(visit);
                     const id = rowIdOf(value);
-                    if (id === undefined) bad ??= read;
+                    if (id === undefined) bad ??= of.length > 0 ? read : undefined;
                     else if (known?.object !== read.object || !known.ids.has(id)) ids.add(id);
                     return id ?? value;
                 };
@@ -137,7 +141,8 @@ export function handedOnRecordIds(
                 }
             }
             if (bad) return { refused: { success: false, error: `${label}: ${notAnId(bad.object, bad.input)}` } };
-            for (const { object, of, ids } of wanted.values()) {
+            for (const [object, { of, ids }] of wanted) {
+                if (of.length === 0) continue;
                 const answer = await readForSuppliers(host, context, { label, object, ids: [...ids], suppliers: of, notReadable: notReadable(object) });
                 if ('refused' in answer) return answer;
             }
@@ -163,34 +168,10 @@ function readsOfCalled(host: CalledFlowsHost, flowName: string, context: Automat
     return root ? flowRecordReads(root, ({ name, caller }) => flowOf(name, { flowName: caller } as AutomationContext)) : [];
 }
 
-/** A place in the inputs: the input, and where in its value. */
-interface Spot { input: string; path: FlowValuePath }
-
 const sameSpot = (a: Spot, b: Spot): boolean => a.input === b.input && a.path.length === b.path.length && a.path.every((part, at) => part === b.path[at]);
 /** Whether `read` asks about what stands at `place`. */
 const isAt = (read: FlowRecordRead, place: Spot): boolean => sameSpot(read, place)
     || (read.input === place.input && read.path.length === place.path.length && read.path.every((part, at) => part === null || part === place.path[at]));
-
-const escaped = (name: string): string => name.replace(/[$]/g, '\\$&');
-/** A text of a CEL source that is no member's key. */
-const PLAIN_TEXT = /(?<![\w)\]]\s*\[\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g;
-
-/**
- * Where a `map` step's inputs carry the item's own `id`; `null` for an input
- * that is computed from it, which no read of the called flow can be matched to.
- */
-function placesOfItemId({ item, index, input }: NonNullable<HandedOnStep['data']>): Array<Spot | null> {
-    // The item by its name, or by its place in a list; then its `id`, or nothing: the item whole.
-    const byIndex = index ? `|\\[\\s*(?:vars\\.)?${escaped(index)}\\s*\\]` : '';
-    const carriesId = new RegExp(`(?:(?<![\\w.$"'])(?:vars\\.)?${escaped(item)}(?![\\w$])${byIndex})`
-        + `\\s*(?:\\.\\s*id(?![\\w$])|\\[\\s*(?:"id"|'id')\\s*\\]|(?![\\s.[]))`);
-    return Object.entries(input ?? {}).flatMap(([name, slot]): Array<Spot | null> => {
-        const { source } = (slot ?? {}) as { source?: unknown };
-        if (typeof source !== 'string' || !carriesId.test(source.replace(PLAIN_TEXT, '""'))) return [];
-        const place = placeOfSlot(slot);
-        return [place ? { input: name, path: place[place.length - 1] === 'id' ? [] : ['id'] } : null];
-    });
-}
 
 /**
  * Whether the flow `flowName` means to the run of `context`, or a flow a step of
