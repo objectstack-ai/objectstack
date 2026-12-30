@@ -838,6 +838,14 @@ export interface ListViewProps {
    */
   onSaveView?: () => void;
   /**
+   * objectstack#42846 — why the open view takes no change now (a draft of it
+   * is pending, …), as a sentence for the reader: the options menu says it
+   * where 保存 would be. Read only while `onSaveView` is absent. A host gives
+   * it only while the list differs from the view. A HOST prop, never a schema
+   * key. Absent or `null` ⇒ the menu says nothing.
+   */
+  saveViewRefusal?: string | null;
+  /**
    * The host's full reset (the 「已个性化」 marker's), drawn as the options
    * menu's 恢复默认 in place of the list's own reset. A host that reports
    * `onPersonalizationChange` and wires this only while the list differs
@@ -2816,6 +2824,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   onRowColorChange,
   onRenameView,
   onSaveView,
+  saveViewRefusal,
   onResetView,
   page,
   onPageChange,
@@ -8907,6 +8916,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onReset={onResetView ?? (onPersonalizationChange ? () => {} : resetDisplayToViewDefault)}
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
+      saveRefusal={saveViewRefusal}
       exportFormats={exportOffered && !hostDrawsExport ? exportableFormats : undefined}
       exportGrantLink={hostDrawsExport ? undefined : exportGrant}
       onExport={(format) => exportAs(format)}
