@@ -15,7 +15,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysImportJob } from '@objectstack/platform-objects/audit';
-import { importJobStarter, isOwnImportJob, isReadRefusal } from './import-job-starter.js';
+import { isOwnImportJob, isReadRefusal } from './import-job-starter.js';
 import { RestServer } from './rest-server.js';
 
 describe('[#47112] isOwnImportJob', () => {
@@ -27,7 +27,6 @@ describe('[#47112] isOwnImportJob', () => {
         ['the starter, who has left the organization', { userId: 'u1', accessible_org_ids: [] }, false],
         ['another person of the organization', { userId: 'u2', tenantId: 'org_a' }, false],
         ['nobody signed in', { tenantId: 'org_a' }, false],
-        ['the system', { userId: 'u1', tenantId: 'org_a', isSystem: true }, false],
         ['no context', undefined, false],
     ])('%s: %s', (_who, context, own) => {
         expect(isOwnImportJob(row, context)).toBe(own);
@@ -37,11 +36,6 @@ describe('[#47112] isOwnImportJob', () => {
         expect(isOwnImportJob({ id: 'imp_2', organization_id: 'org_a' }, { userId: 'u1', tenantId: 'org_a' })).toBe(false);
         expect(isOwnImportJob({ id: 'imp_2', organization_id: 'org_a' }, { tenantId: 'org_a' })).toBe(false);
         expect(isOwnImportJob(undefined, { userId: 'u1', tenantId: 'org_a' })).toBe(false);
-    });
-
-    it('the system asks for no job of its own: it reads them all', () => {
-        expect(importJobStarter({ userId: 'u1', tenantId: 'org_a' })).toBe('u1');
-        expect(importJobStarter({ userId: 'u1', tenantId: 'org_a', isSystem: true })).toBeUndefined();
     });
 
     it('only a missing read permission is a refusal, not a store that is down', () => {

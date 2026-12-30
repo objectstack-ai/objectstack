@@ -30,7 +30,6 @@ interface JobCaller {
     userId?: string;
     tenantId?: string;
     accessible_org_ids?: string[];
-    isSystem?: boolean;
 }
 
 /** The organizations a caller's own jobs are looked for in. */
@@ -40,12 +39,11 @@ function organizationsOf(caller: JobCaller): string[] {
 
 /**
  * The `created_by` of the caller's own jobs, or `undefined` for a caller who has
- * none to ask for: nobody signed in, a person of no organization, or the system
- * itself, which reads every job anyway.
+ * none to ask for: nobody signed in, or a person of no organization.
  */
 export function importJobStarter(context: unknown): string | undefined {
     const caller = (context ?? {}) as JobCaller;
-    if (caller.isSystem === true || !caller.userId) return undefined;
+    if (!caller.userId) return undefined;
     return organizationsOf(caller).length > 0 ? caller.userId : undefined;
 }
 

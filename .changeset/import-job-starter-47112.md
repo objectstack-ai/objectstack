@@ -6,7 +6,7 @@
 
 fix(rest,ui): the person who starts a background import can follow, cancel and undo it
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A person who may import into an object, but holds no read permission on `sys_import_job`, was told that a background import had failed with 0 rows although every row was saved, and could not undo it. An app no longer has to grant anything on `sys_import_job`:
