@@ -2012,7 +2012,8 @@ A read-only data command does not read a table it found missing, since that tabl
 holds nothing, and answers with empty work and exit 0. `os migrate value-shapes` is
 clean over zero records and names the objects it did not read. `os migrate
 recorded-by` has nothing to convert and `os migrate resume` no interrupted runs.
-`os migrate meta --stored` has no stored metadata to examine, `os migrate
+`os migrate meta --stored` has no stored metadata to examine (in a project with no
+build output [it refuses instead](#os-migrate-meta---stored)), `os migrate
 audit-metadata-bodies`, `os migrate audit-mail-bodies`, `os migrate audit-key-material` and `os migrate audit-side-copies` no audit copy to rewrite, and
 `os migrate account-issuer` no account to collide. `os secret orphans`, `os secret rewrap` and `os storage orphans`
 report no secret and no file. A read the command cannot avoid and that fails for any
@@ -3305,6 +3306,15 @@ os migrate meta --stored --apply            # Rewrite the rows (prompts)
 os migrate meta --stored --apply --yes --json   # CI / scripts
 os migrate meta --stored --type view --type object   # Restrict to a type (repeatable)
 ```
+
+Run it in the project root, after `os build`: the build output, `dist/objectstack.json`,
+names the database the project declares. Without build output, the command reads the
+declaration from `objectstack.config.ts`. It never answers clean over a database it could not
+find: if there is no build output and the database it opened has no `sys_metadata` table, it
+stops with exit 1 and names both (`error: "no_build_output"` under `--json`). If the config
+does not load either, the error is `host_config_unloadable`. Run `os build`, or name the
+database in `--database-url` or `OS_DATABASE_URL`. The refused run creates no database file,
+with `--apply` too. A database that has the table and no row in it is clean, exit 0.
 
 It walks `active` and `draft` rows across every organization (archived rows are
 a record of what *was* and are never read), replays the same chain the read path

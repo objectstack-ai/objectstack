@@ -108,6 +108,7 @@ afterEach(() => {
   stdout.mockRestore();
   stderr.mockRestore();
   log.mockRestore();
+  vi.unstubAllEnvs();
 });
 
 describe('os migrate meta --stored — the stored permission sets View All / Modify All no longer open fields for (ruling A on #36055)', () => {
@@ -133,6 +134,9 @@ describe('os migrate meta --stored — the stored permission sets View All / Mod
   }, RUN_TIMEOUT);
 
   it('a database with no `sys_metadata` yet answers an empty list, not a missing key', async () => {
+    // With build output: any file that exists, as the boot that reads it is
+    // replaced. Without it the command refuses such a database.
+    vi.stubEnv('OS_ARTIFACT_PATH', resolve(CLI_ROOT, 'package.json'));
     tableAbsent = (name) => name === 'sys_metadata';
 
     await MigrateMeta.run(['--stored', '--json'], { root: CLI_ROOT });
