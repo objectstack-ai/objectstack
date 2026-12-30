@@ -28,6 +28,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.6",
     "@objectstack/core": "workspace:*",
+    "@objectstack/metadata-core": "workspace:*",
     "@objectstack/observability": "workspace:*",
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*",
