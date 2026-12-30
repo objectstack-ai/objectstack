@@ -18,6 +18,8 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
+import { registerDateTextEquality } from './date-text-equality';
+import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
@@ -143,7 +145,7 @@ const UNBOUND: StdLibBinding = { now: () => new Date(), timezone: 'UTC', permiss
  * registers none. A Promise-valued scope value is refused (`Unsupported type:
  * Promise`, a `runtime` fault), so no continuation ever reads the slot later.
  */
-let activeBinding: StdLibBinding = UNBOUND;
+let activeBinding: StdLibBinding & { readonly dateText?: DateTextReading } = UNBOUND;
 
 /** An evaluation environment with the programs parsed on it. */
 interface EvaluationReading {
@@ -157,7 +159,11 @@ type Reading = (origin: TextOrigin) => EvaluationReading;
 function newReading(mixed?: MixedNumberReading): Reading {
   const built: Partial<Record<TextOrigin, EvaluationReading>> = {};
   return (origin) => (built[origin] ??= {
-    env: buildEnvReading(() => activeBinding, mixed, origin), programs: new Map(),
+    env: registerDateTextEquality(
+      buildEnvReading(() => activeBinding, mixed, origin),
+      () => activeBinding.dateText, (text) => coercionFor(text, 'temporal') === 'date',
+    ),
+    programs: new Map(),
   });
 }
 
@@ -3108,7 +3114,8 @@ function isNumericOverloadError(err: unknown): boolean {
  *    The separate problem that a `Field.date` string never equals a Timestamp is
  *    owned by {@link rewriteTemporalEquality}, which wraps it statically and
  *    per-occurrence on the CLEAN path, where the two sides are known from the
- *    source rather than guessed from an unrelated conjunct's fault.
+ *    source rather than guessed from an unrelated conjunct's fault, and by
+ *    {@link registerDateTextEquality} for an operand whose value only the run knows.
  *  - `in` — **answers** too (`"7" in [1, 7]` is a clean `false`). Absent for the
  *    same reason.
  */
@@ -3749,7 +3756,7 @@ export const celEngine: DialectEngine = {
       // receiver that is equal to the bound one and not the same as it.
       const scope = buildScope(ctx);
       const outer = activeBinding;
-      activeBinding = {
+      const binding = {
         now,
         timezone: ctx.timezone ?? 'UTC',
         permissionBinding: {
@@ -3760,7 +3767,9 @@ export const celEngine: DialectEngine = {
         optionLabels: ctx.optionLabels,
         workCalendars: ctx.workCalendars,
       };
-      try {
+      // One run of the formula. It reads a date's text as `dateText` says.
+      const run = (dateText: DateTextReading): unknown => {
+        activeBinding = { ...binding, dateText };
         // #3183 — coerce a date-field operand compared with `==`/`!=` against a
         // temporal function (`date(record.d) == today()`), so a `Field.date` string
         // matches the Timestamp instead of silently never equalling it. No-op (and
@@ -3792,20 +3801,32 @@ export const celEngine: DialectEngine = {
         const evalSource = textAt('every');
         const pass: EvaluationPass = { authored: source, reach: 'every', changed: false };
         const answerAsListed = (): unknown => answer(textAt('listed'), { authored: source, reach: 'listed', changed: false });
-        let raw: unknown;
         if (evalSource !== source && !isAcceptedCel(evalSource) && isAcceptedCel(textAt('listed'))) {
           // Refused with the wrappers around the deeper calls, and accepted without.
           readSource = textAt('listed');
-          raw = answerAsListed();
-        } else {
-          readSource = evalSource;
-          try {
-            raw = answer(evalSource, pass);
-          } catch (err) {
-            // #46987 — a row that faults now keeps the answer it had ({@link Reach}).
-            if (!pass.changed && textAt('listed') === evalSource) throw err;
-            try { raw = answerAsListed(); } catch { throw err; }
-          }
+          return answerAsListed();
+        }
+        readSource = evalSource;
+        try {
+          return answer(evalSource, pass);
+        } catch (err) {
+          // #47111 — first ask the same text with the comparison as it was: below.
+          if (dateText.decided) throw err;
+          // #46987 — a row that faults now keeps the answer it had ({@link Reach}).
+          if (!pass.changed && textAt('listed') === evalSource) throw err;
+          try { return answerAsListed(); } catch { throw err; }
+        }
+      };
+      try {
+        const dateText: DateTextReading = { asDate: true, decided: false };
+        let raw: unknown;
+        try {
+          raw = run(dateText);
+        } catch (err) {
+          // #47111 — a date that is equal now can lead to a branch that faults. Such
+          // a row is asked as before, and keeps the answer, or the fault, it had.
+          if (!dateText.decided) throw err;
+          raw = run({ asDate: false, decided: false });
         }
         return { ok: true, value: coerce(raw) as T };
       } finally {

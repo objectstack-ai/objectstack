@@ -28,15 +28,14 @@ With `due` today, on the record, its account and its first task, `start` in the 
 
 **No formula loses its answer.** An empty date or number behaves as before, and so does a guard such as `record.due != null && …`. Where the comparison is right now and the part behind it fails on a record, that record keeps the answer it had: `!(record.due == today()) ? 2 : record.bonus + 1` answers 2 while `due` is today and `bonus` is empty. A formula that fails on a record takes up to about 50 microseconds to say so, where it took about 20.
 
-**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly.** Before, both were wrong and could cancel each other; now one is right and the other is not. Three comparisons are still read wrongly:
+**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly.** Before, both were wrong and could cancel each other; now one is right and the other is not. These comparisons are still read wrongly:
 
 | Still read wrongly | Write |
 |:---|:---|
 | a number stored as text beside `==`, `!=` or `in`: `record.score == 5` is false while `score` is `'5.0'` | `record.score != null && double(record.score) == 5.0` |
-| a date under the name that `exists`, `all` or another list function gives a row: `record.tasks.exists(t, t.due == today())` | `date(t.due) == today()` |
-| a date that the formula computes: `coalesce(record.due, record.start) == today()` | `date(coalesce(record.due, record.start)) == today()` |
+| a date stored as text beside `in`: `today() in record.dates` | `record.dates.exists(d, d == today())` |
 
-So `!(record.due == today()) || record.score == 5.0` answered true on the day itself, and answers false until the second half is written with `double(…)`. A formula that had no answer can get a wrong one for the same reason. In a check of 347,444 generated formulas this was 2,035 of 35,300 changed answers, all but 8 of them in formulas written to hold two such comparisons.
+So `!(record.due == today()) || record.score == 5.0` answered true on the day itself, and answers false until the second half is written with `double(…)`. A formula that had no answer can get a wrong one for the same reason. A date in a row of a list, and a date that the formula computes, are read rightly too: see the note on a date in a list row in this release.
 
 **What to do after the upgrade**
 
