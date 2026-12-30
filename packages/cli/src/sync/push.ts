@@ -14,6 +14,7 @@
 
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning, sameValue, type StoredItem, type StoredItems } from './documents.js';
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
+import { accessLines } from './access.js';
 import { scriptNote } from './scripts.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
@@ -126,8 +127,11 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
     lines: [
       ...(served ? [] : [`create the package '${id}'`]),
       ...(manifestDiffers ? [`change the manifest (${SYNCED_MANIFEST_KEYS.filter((k) => !sameValue(held[k], declared[k])).join(', ')})`] : patch ? ['mark the package as synced (`syncable: true`)'] : []),
-      ...save.map((item) => `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)))}`),
-      ...remove.map((item) => `delete ${item.type} '${item.name}'${item.type === 'object' ? ' (its table and records stay in the database)' : ''}`),
+      ...save.flatMap((item) => [
+        `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)))}`,
+        ...accessLines(item, items.get(itemKey(item))).map((line) => `  ${line}`),
+      ]),
+      ...remove.map((item) => `delete ${item.type} '${item.name}'${item.type === 'object' ? ' (its table and records stay in the database)' : item.type === 'permission' || item.type === 'position' ? ' (refused by the server while anybody holds it)' : ''}`),
     ],
   };
 }

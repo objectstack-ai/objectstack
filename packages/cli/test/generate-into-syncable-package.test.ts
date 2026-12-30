@@ -120,6 +120,19 @@ describe('a syncable package takes', () => {
     expect(said).not.toContain('import');
   });
 
+  it('a permission set that grants the object just generated, which is what the note says to do', async () => {
+    const { said } = await generate('object', 'extra', '--package', ID);
+    expect(said).toContain(`g permission NAME --object leave_extra --package ${ID}`);
+    await generate('permission', 'staff', '--object', 'leave_extra', '--package', ID);
+    expect(read('permissions/leave_staff.permission.ts')).toContain("'leave_extra': {");
+    await passes();
+    expect((await generate('object', 'other', '--package', ID)).said).toContain("the set that should grant it, 'leave_staff'");
+
+    const file = join(project, 'packages', ID, 'permissions/leave_staff.permission.ts');
+    writeFileSync(file, read('permissions/leave_staff.permission.ts').replace(/^( *)name: 'leave_staff',/m, "$&\n$1isDefault: true,"));
+    expect((await generate('object', 'third', '--package', ID)).said).toContain("Every member holds set 'leave_staff' once an administrator accepts it in Setup");
+  });
+
   it('a file without a flag when the project is that one package', async () => {
     await generate('object', 'extra');
     expect(read('objects/leave_extra.object.ts')).toContain("name: 'leave_extra'");
