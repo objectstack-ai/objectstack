@@ -501,6 +501,8 @@ for (const r of ctx.result) {
 }
 ```
 
+An `afterFind` hook that runs on every read limits filters through its object: a list or a report filtered by a field of a related object with such a hook is refused once more than 1,000 of its records match. Give a hook that only fills in a value a `condition`, so that it runs only where the value is asked for: see [the `condition` gate](/docs/automation/hooks#the-condition-gate).
+
 `afterFind` runs for a list, for a single record (where `ctx.result` is that record, not a list) and for the records a lookup expands. The engine still checks the shape of what a hook leaves, and refuses what the operation cannot answer with:
 
 | Operation | What a hook may leave | Refused with |
