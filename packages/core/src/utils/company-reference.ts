@@ -221,7 +221,7 @@ export class NumberLookup {
       const kept = this.host.kept(object, display, meta, scope, row.ahead);
       // The names answer as they did: two records stay two, and a miss is one before and after held back rows are written.
       const asBefore = found !== undefined && (kept ? !!kept.ambiguous && !!found.plain.ambiguous
-        : !found.plain.ambiguous && await miss() && (row.ahead || !await this.host.onMiss?.(object) || await miss()));
+        : await miss() && (row.ahead || !await this.host.onMiss?.(object) || await miss()));
       if (!asBefore) {
         this.asked.delete(key);
         const plain = await wider();

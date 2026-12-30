@@ -337,76 +337,117 @@ describe('[#47053] a wider name wins in the row\'s own turn, over a number the v
 describe('[#47053] what is read before a row\'s turn answers no row once the import has written', () => {
   /** The key of these files is `doc`, a lookup of its own that is no part of what is asked here. */
   const DOCS = ['1', '2', '3', '4'].map((n): Row => ({ id: `d${n}`, title: `D${n}`, [CO]: 'c1' }));
-  const kept = (cr_payment: Row[], more: World = {}, batched = false) => {
+  const filled = (cr_payment: Row[], more: World = {}, batched = false) => {
     const w = world({ ...more, rows: { cr_payment: cr_payment.map((r) => ({ [CO]: 'c1', ...r })), cr_doc: DOCS.map((r) => ({ ...r })), ...more.rows } });
     w.updateData.mockImplementation(async ({ id, data }: any) => Object.assign(w.stored.cr_payment!.find((r) => r.id === id)!, data));
     if (batched) w.p.createManyData = async ({ object, records }) => ({ records: await Promise.all(records.map((data) => w.createData({ object, data }))) });
     return w;
   };
-  /** Per row its code, or what its `before` holds: what main's import answers for the same file. */
-  const answers = async (w: ReturnType<typeof world>, rows: Row[], more: Partial<RunImportOptions> = {}, field = 'before') => {
-    const asked: Row[] = [];
-    if (more.dryRun) w.p.validateData = async ({ data }: any) => { asked.push(...[data].flat()); return { results: [data].flat().map(() => ({ valid: true, errors: [], warnings: [] })) } as any; };
-    const done = await run(w, rows.map((r, n) => ({ ...r, memo: n })), { metaMap: new Map(metaMap).set('memo', { name: 'memo', type: 'number' }), ...more });
-    const wrote = more.dryRun ? asked : [...w.createData.mock.calls, ...w.updateData.mock.calls].map(([a]) => a.data);
-    return done.results.map((r, n) => (r.ok ? wrote.find((d) => d.memo === n)?.[field] ?? r.action : r.code));
+  /** A hook of the app: `does` its writes when the record with this title is created. */
+  const hooked = (w: ReturnType<typeof world>, no: string, does: () => void) => {
+    const create = w.createData.getMockImplementation()!;
+    w.createData.mockImplementation(async (a: any) => { if (a.data.no === no) does(); return create(a); });
+    return w;
+  };
+  /**
+   * Per row its code, or what its cell `field` holds. The file is imported twice, alone and
+   * below a row that names a record by its number: with that one all its rows are read ahead.
+   */
+  const answers = async (make: () => ReturnType<typeof world>, rows: Row[], { field = 'before', first = { doc: 'D4', no: 'first', order: 'X-1' }, ...more }: Partial<RunImportOptions> & { field?: string; first?: Row } = {}) => {
+    const says = [];
+    for (const file of [rows, [first, ...rows]]) {
+      const w = make();
+      const asked: Row[] = [];
+      if (more.dryRun) w.p.validateData = async ({ data }: any) => { asked.push(...[data].flat()); return { results: [data].flat().map(() => ({ valid: true, errors: [], warnings: [] })) } as any; };
+      const done = await run(w, file.map((r, n) => ({ ...r, memo: n })), { metaMap: new Map(metaMap).set('memo', { name: 'memo', type: 'number' }), ...more });
+      const wrote = more.dryRun ? asked : [...w.createData.mock.calls, ...w.updateData.mock.calls].map(([a]) => a.data);
+      says.push(done.results.map((r, n) => (r.ok ? String(wrote.find((d) => d.memo === n)?.[field] ?? r.action).replace(/^new\d+$/, 'one of the file') : r.code)).slice(file.length - rows.length));
+    }
+    expect(says[1], 'read ahead').toEqual(says[0]);
+    return says[0];
   };
   const EVERY = [true, false].flatMap((batched) => [true, false].map((dryRun) => ({ batched, dryRun })));
 
+  // Each of these files has no cell that needs a number, so this is what an import without such numbers answers.
   it('a second record of that title: ambiguous once it is written, the stored one while it waits for its batch or in a dry run', async () => {
     for (const { batched, dryRun } of EVERY) for (const mode of [{}, upsert(['doc'])]) {
-      const w = kept([{ id: 's1', no: 'T' }], {}, batched);
-      expect(await answers(w, [{ no: 'T', doc: 'D1' }, { no: 'r2', doc: 'D2', before: 'T' }], { dryRun, ...mode }), JSON.stringify({ batched, dryRun, mode }))
+      expect(await answers(() => filled([{ id: 's1', no: 'T' }], {}, batched), [{ no: 'T', doc: 'D1' }, { no: 'r2', doc: 'D2', before: 'T' }], { dryRun, ...mode }), JSON.stringify({ batched, dryRun, mode }))
         .toEqual(['created', batched || dryRun ? 's1' : 'reference_ambiguous']);
     }
   });
 
   it('a title that one update takes from a stored record and the next gives to another: the one that has it in the row\'s turn', async () => {
     for (const { batched, dryRun } of EVERY) {
-      const w = kept([{ id: 's1', no: 'T', doc: 'd1' }, { id: 's2', no: 'U', doc: 'd2' }], {}, batched);
-      expect(await answers(w, [{ doc: 'D1', no: 'X' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun }))
+      expect(await answers(() => filled([{ id: 's1', no: 'T', doc: 'd1' }, { id: 's2', no: 'U', doc: 'd2' }], {}, batched),
+        [{ doc: 'D1', no: 'X' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun }))
         .toEqual(['updated', 'updated', dryRun ? 's1' : 's2']);
     }
   });
 
-  it('a title that no record has any more is not found, and neither is a number', async () => {
-    for (const { batched, dryRun } of EVERY) for (const [was, is] of [[{ no: 'T' }, { no: 'X' }], [{ no: 'S', ref: 'T' }, { ref: 'X' }]] as Row[][]) {
-      const w = kept([{ id: 's1', doc: 'd1', ...was }], {}, batched);
-      expect(await answers(w, [{ doc: 'D1', ...is }, { doc: 'D2', no: 'r2', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun, was }))
-        .toEqual(['updated', dryRun ? 's1' : 'reference_not_found']);
+  it('a title that no record has any more is not found, and one of two that one has is', async () => {
+    for (const { batched, dryRun } of EVERY) for (const [more, ahead, after] of [[[], 's1', 'reference_not_found'], [[{ id: 's2', no: 'T' }], 'reference_ambiguous', 's2']] as Array<[Row[], string, string]>) {
+      expect(await answers(() => filled([{ id: 's1', doc: 'd1', no: 'T' }, ...more], {}, batched), [{ doc: 'D1', no: 'X' }, { doc: 'D2', no: 'r2', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun, more }))
+        .toEqual(['updated', dryRun ? ahead : after]);
     }
   });
 
   it('a record that is held back is not written for a title that a written one has', async () => {
-    const w = kept([{ id: 's1', no: 'S', doc: 'd1' }], {}, true);
-    expect(await answers(w, [{ doc: 'D1', no: 'T' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], upsert(['doc']))).toEqual(['updated', 'created', 's1']);
+    const make = () => filled([{ id: 's1', no: 'S', doc: 'd1' }], {}, true);
+    expect(await answers(make, [{ doc: 'D1', no: 'T' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], upsert(['doc']))).toEqual(['updated', 'created', 's1']);
+    // Nor for one that nobody has and only a later row names: the row before that one starts the reading ahead.
+    for (const early of [[], [{ before: 'nobody' }]]) {
+      const w = filled([{ id: 's1', no: 'T' }], {}, true);
+      const done = await run(w, [...early, { no: 'T' }, { order: 'X-1' }, { no: 'r1', before: 'T' }, { no: 'r2', before: 'nobody' }]);
+      expect(done.results.slice(early.length).map((r) => r.code ?? r.action)).toEqual(['created', 'created', 'created', 'reference_not_found']);
+      expect(w.createData.mock.calls.at(-1)![0].data.before).toBe('s1');
+    }
+  });
+
+  it('what a name answered a row in its turn is kept for the later ones, two records too, whatever field its cell shows', async () => {
+    const make = () => filled([], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('u1', 'c1', 'a', { title: 'V' }), order('u2', 'c1', 'b', { title: 'V' }), order('k', 'c1', 'c', { account: 'V' })] } }, true);
+    expect(await answers(make, [{ order: 'V' }, { shown: 'V' }], { field: 'order' })).toEqual(['reference_ambiguous', 'reference_ambiguous']);
+    expect(await answers(make, [{ no: 'r1', shown: 'V' }, { order: 'V' }], { field: 'order' })).toEqual(['created', 'k']);
+  });
+
+  // Here a row needs the number: without such numbers it is not found.
+  it('a number that a record has no more is not found, and what another cell shows its record by is no name for this one', async () => {
+    const make = () => filled([{ id: 's1', doc: 'd1', no: 'S', ref: 'T' }]);
+    expect(await answers(make, [{ doc: 'D1', ref: 'X' }, { doc: 'D2', no: 'r2', before: 'T' }], upsert(['doc']))).toEqual(['updated', 'reference_not_found']);
+    const two = () => filled([], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('k', 'c1', 'c', { account: 'X-1' })] } }, true);
+    expect(await answers(two, [{ order: 'X-1' }, { no: 'r2', shown: 'X-1' }], { field: 'order' })).toEqual(['o1', 'created']);
+  });
+
+  it('a number that a company got by an earlier row, and one that a second company got: then it does not settle the company', async () => {
+    const got = () => filled([{ id: 's2', no: 'S', ref: 'S-1', [CO]: 'c2' }]);
+    expect(await answers(got, [{ no: 'r1', before: 'S-1' }, { no: 'r2', ref: 'S-1' }, { no: 'r3', before: 'S-1' }])).toEqual(['reference_not_found', 'created', 'one of the file']);
+    const doubt = () => { const w = filled([], { sources: [['order', 'cr_order']], rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o3', 'c1', 'X-2')] } }); return hooked(w, 'N-1', () => w.stored.cr_order!.push(order('o2', 'c2', 'X-1'))); };
+    expect(await answers(doubt, [{ no: 'N-1' }, { no: 'N-2', order: 'X-1' }], { field: 'order', first: { no: 'first', order: 'X-2' } })).toEqual(['created', 'reference_not_found']);
   });
 
   it('a hook renames records of another object: the row links what has the name now, and is of its company', async () => {
-    const w = kept([], { sources: [['doc', 'cr_doc']] });
-    w.stored.cr_doc = [{ id: 'dx', title: 'Deal', [CO]: 'c1' }, { id: 'dy', title: 'Old', [CO]: 'c2' }];
-    const create = w.createData.getMockImplementation()!;
-    w.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') [w.stored.cr_doc![0]!.title, w.stored.cr_doc![1]!.title] = ['Old', 'Deal']; return create(a); });
-    const row = { order: 'X-1', doc: 'Deal' };
-    expect(await answers(w, [{ no: 'N-0', ...row }, { no: 'N-1' }, { no: 'N-2', order: 'X-1' }, { no: 'N-3', doc: 'Old', order: 'X-1' }], {}, 'order')).toEqual(['o1', 'created', 'o1', 'o1']);
-    expect(w.createData.mock.calls.at(-1)![0].data.doc).toBe('dx');
+    const rows = [{ no: 'N-0', order: 'X-1', doc: 'Deal' }, { no: 'N-1' }, { no: 'N-2', order: 'X-1', doc: 'Old' }, { no: 'N-3', order: 'X-1', doc: 'Other' }];
+    const make = () => {
+      const w = filled([], { sources: [['doc', 'cr_doc']], rows: { cr_doc: [...DOCS, { id: 'dx', title: 'Deal', [CO]: 'c1' }, { id: 'dy', title: 'Old', [CO]: 'c1' }, { id: 'dz', title: 'Other', [CO]: 'c1' }].map((r) => ({ ...r })) } });
+      return hooked(w, 'N-1', () => { w.stored.cr_doc!.splice(-2, 2, { id: 'dz', title: 'Old', [CO]: 'c2' }, { id: 'dy', title: 'Other', [CO]: 'c1' }); });
+    };
+    expect(await answers(make, rows, { field: 'order' })).toEqual(['o1', 'created', 'o2', 'o1']);
+    expect(await answers(make, rows, { field: 'doc' })).toEqual(['dx', 'created', 'dz', 'dy']);
   });
 
-  it('a name that a write inside the row itself gave is found by the next row', async () => {
-    const w = kept([], { person: 'c3' }, true);
-    const create = w.createData.getMockImplementation()!;
-    w.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') w.stored.cr_order!.push(order('h', 'c2', 'other', { title: 'X-1' })); return create(a); });
-    expect(await answers(w, [{ no: 'N-1' }, { order: 'X-1', before: 'nobody' }, { order: 'X-1' }], {}, 'order')).toEqual(['created', 'reference_not_found', 'h']);
-  });
-
-  it('what a name answered a row in its turn is kept for the later ones, two records too', async () => {
-    const w = kept([], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('u1', 'c1', 'a', { title: 'V' }), order('u2', 'c1', 'b', { title: 'V' }), order('k', 'c1', 'c', { account: 'V' })] } });
-    expect(await answers(w, [{ order: 'X-1' }, { order: 'V' }, { shown: 'V' }], {}, 'order')).toEqual(['o1', 'reference_ambiguous', 'reference_ambiguous']);
+  it('a name that a write inside a row gave is found by the next row', async () => {
+    const make = () => { const w = filled([], { person: 'c3' }, true); return hooked(w, 'N-1', () => w.stored.cr_order!.push(order('h', 'c2', 'other', { title: 'X-1' }))); };
+    expect(await answers(make, [{ no: 'N-1' }, { order: 'X-1', before: 'nobody' }, { order: 'X-1' }], { field: 'order' })).toEqual(['created', 'reference_not_found', 'h']);
   });
 
   it('a key that names a record by its number is read before any write, the other cells of the row are not', async () => {
-    const w = kept([{ id: 's1', no: 'T', order: 'o9' }], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o9', 'c1', 'X-9')] } });
-    expect(await answers(w, [{ order: 'title o9', no: 'X' }, { order: 'X-1', no: 'r2', before: 'T' }], upsert(['order']))).toEqual(['updated', 'reference_not_found']);
+    const make = () => filled([{ id: 's1', no: 'T', order: 'o9' }], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o9', 'c1', 'X-9'), order('o2', 'c1', 'X-2')] } });
+    expect(await answers(make, [{ order: 'title o9', no: 'X' }, { order: 'X-1', no: 'r2', before: 'T' }], { ...upsert(['order']), first: { order: 'X-2' } })).toEqual(['updated', 'reference_not_found']);
+    // The scope of a key cell is a number here, so only its row can ask within it.
+    const scoped = () => {
+      const w = filled([], { rows: { cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }, { id: 'a2', name: 'Acme', [CO]: 'c2' }], cr_order: [order('o1', 'c1', 'X-1', { title: 'T', account: 'a1' }), order('o2', 'c1', 'X-2', { account: 'a1' }), order('o3', 'c1', 'X-3')] } });
+      return hooked(w, 'N-1', () => { w.stored.cr_order![0]!.title = 'was T'; w.stored.cr_order![1]!.title = 'T'; });
+    };
+    expect(await answers(scoped, [{ no: 'N-1' }, { no: 'N-2', account: 'Acme', of: 'T' }], { ...upsert(['of']), blankKeyFields: ['of'], field: 'of', first: { of: 'o3' } })).toEqual(['created', 'o2']);
   });
 });
 
@@ -562,6 +603,16 @@ describe('[#47053] how often an import asks', () => {
     expect(asked(own, 'S-1')).toHaveLength(1 + 19);
   });
 
+  it('no row is read ahead twice, also where every row is written alone', async () => {
+    const reads = async (n: number) => {
+      const w = world();
+      expect((await run(w, Array.from({ length: n }, (_, i) => ({ no: `N-${i}`, order: 'X-1', ...(i ? { before: `N-${i - 1}` } : {}) })))).ok).toBe(n);
+      return w.findData.mock.calls.length;
+    };
+    const [ten, twenty, thirty] = [await reads(10), await reads(20), await reads(30)];
+    expect(thirty - twenty).toBe(twenty - ten);
+  });
+
   it('a title that two companies hold does not have the held-back rows written one by one', async () => {
     const batches: number[] = [];
     const w = world({ rows: { cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }, { id: 'a2', name: 'Acme', [CO]: 'c2' }] } });
@@ -661,6 +712,12 @@ describe('[#47053] a document and its lines', () => {
     expect(await file({ before: 'T' }, {})).toEqual(['updated', 'reference_not_found']);
     expect(await file({}, { paid: 'T' })).toEqual(['updated', 'reference_not_found']);
     expect(await file({ before: 'X' }, { paid: 'X' })).toEqual(['updated', 'created']);
+    // The scope of the key is a number here: what was found within it before is not what the document is written with.
+    const w = world({ rows: { cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }, { id: 'a2', name: 'Acme', [CO]: 'c2' }], cr_order: [order('o1', 'c1', 'X-1', { title: 'T', account: 'a1' }), order('o2', 'c1', 'X-2', { account: 'a1' }), order('o3', 'c1', 'X-3')] } });
+    const create = w.createData.getMockImplementation()!;
+    w.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') { w.stored.cr_order![0]!.title = 'was T'; w.stored.cr_order![1]!.title = 'T'; } return create(a); });
+    expect(says(await documents(w, [{ no: 'N-1', of: 'o3' }, { no: 'N-2', account: 'Acme', of: 'T' }], [{}, {}], {}, ['of'], false))).toEqual([undefined, undefined]);
+    expect(w.createData.mock.calls.map(([a]) => a.data.of)).toEqual(['o3', 'o2']);
   });
 
   it('a document that is refused has no company, so a number in its lines is not looked up in the person\'s', async () => {
