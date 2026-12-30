@@ -56,6 +56,25 @@ export function mayManageViews(isAdmin: boolean, canAuthorMetadata: boolean): bo
     return isAdmin && canAuthorMetadata;
 }
 
+/**
+ * objectstack#46825 — whether the open view's field lists are read from the
+ * object's definition, as Studio reads them, and not from the reader's
+ * permission answer: a SHARED view is being designed, so who edits it may
+ * place a field that they may not read themselves. It takes the mode on, a
+ * reader who may change shared views, and a key the open view is staged under:
+ * a stored shared view's ({@link sharedViewItemKey}) or the generated list's.
+ * One of the reader's own views has neither key, so it follows the permission
+ * answer with the mode on as well.
+ */
+export function designsSharedView({ designModeActive, mayManage, itemKey }: {
+    designModeActive: boolean;
+    mayManage: boolean;
+    /** The key the open view is staged under as a shared one, or `null`. */
+    itemKey: string | null;
+}): boolean {
+    return designModeActive && mayManage && itemKey !== null;
+}
+
 export interface UseViewSharing {
     /** The add-view card's door for a shared view; resolves whether it was created. */
     createShared: (config: Record<string, any>) => Promise<boolean>;

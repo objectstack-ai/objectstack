@@ -278,6 +278,28 @@ function inReaderOrder(columns: unknown[], order: readonly string[] | undefined)
 }
 
 /**
+ * The grouping a save keeps (objectstack#46825): `chosen`, the levels the
+ * reader has, with the view's own levels they were not shown (`isServed`
+ * answers no: a field they may not read) put back as the view stores them,
+ * where {@link inReaderOrder} puts a column. `null`, a grouping the reader
+ * removed, keeps those levels alone; `undefined` is still the view's own.
+ */
+export function withUnservedLevels(
+  stored: ListUrlState['grouping'],
+  chosen: ListUrlState['grouping'] | null,
+  isServed: (field: string) => boolean,
+): ListUrlState['grouping'] | null {
+  const own = stored?.fields ?? [];
+  if (chosen === undefined || own.every((level) => isServed(level.field))) return chosen;
+  const levels = chosen?.fields ?? [];
+  const kept = own.filter((level) => !isServed(level.field) || levels.some((l) => l.field === level.field));
+  const added = levels.filter((level) => !own.some((l) => l.field === level.field));
+  const fields = (inReaderOrder([...kept, ...added], levels.map((level) => level.field)) as typeof own)
+    .map((level) => levels.find((l) => l.field === level.field) ?? level);
+  return { ...(chosen ?? stored!), fields };
+}
+
+/**
  * The `ListView` body Save as my view stores: the open view's own body with
  * the list on screen laid over it.
  *

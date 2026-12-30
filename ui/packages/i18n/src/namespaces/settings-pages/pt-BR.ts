@@ -111,7 +111,7 @@ const pt = {
     redirectUriCopy: "Copiar",
     redirectUriCopied: "Copiado",
     redirectUriHint: "Registre exatamente este URI no cliente OAuth do fornecedor antes de continuar.",
-    redirectUriMissing: "Esta implantação não tem um endereço público fixo, então não tem URI de redirecionamento e a conexão é recusada. Defina OS_BASE_URL (ou OS_AUTH_URL) no servidor.",
+    redirectUriMissing: "Esta implantação não tem um endereço público fixo, então não tem URI de redirecionamento e a conexão é recusada. Defina OS_BASE_URL no servidor.",
     clientKeepHint: "Reconectar mantém este cliente e o segredo armazenado; nada é informado aqui.",
     clientKeep: "Manter o cliente armazenado",
     clientReplace: "Substituir o cliente armazenado",

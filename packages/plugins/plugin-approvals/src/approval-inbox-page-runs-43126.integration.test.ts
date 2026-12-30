@@ -34,6 +34,10 @@ import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 
+// A case opens dozens of real approval runs on a real engine: up to 4.5 s on the loaded Node 22 lane,
+// against a default limit of 5 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 const SYS = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
 const silent = { info() {}, warn() {}, error() {}, debug() {} } as any;

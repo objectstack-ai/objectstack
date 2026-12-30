@@ -10,8 +10,9 @@
  * The record a detail body edits in place answers its own field locks
  * (objectstack#27146, the residual of objectstack#26594 ruling B).
  *
- * `DetailSection` and `HeaderHighlight` ask a field's in-place edit of the
- * `recordEdit` row (`resolveFieldAffordance`), which reads `usePermissions()`.
+ * The details body (`./fieldEditability`) and `HeaderHighlight` ask a field's
+ * in-place edit of the `recordEdit` row (`resolveFieldAffordance`), which reads
+ * `usePermissions()`.
  * Under the page's provider alone that is `/auth/me/permissions`' answer, which
  * holds no row: a field permission whose `when` names only some rows is served
  * there as its lock, and the field was disabled on every row, the draft the

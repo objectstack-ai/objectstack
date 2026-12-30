@@ -30,7 +30,7 @@ import { printServerReady, type ServerReadyOptions } from './format.js';
  */
 
 /** Every banner line that names an address, or is about an address's origin. */
-const ADDRESS_ROW = /\b(?:API|Console|MCP):|connect an AI client|paths only|set OS_AUTH_URL/;
+const ADDRESS_ROW = /\b(?:API|Console|MCP):|connect an AI client|paths only|set OS_BASE_URL/;
 /** The banner's own no-server row, anchored so a plugin's "No HTTP server available" diagnostic is not it. */
 const NO_SERVER_LINE = /➜\s+No HTTP server:/;
 

@@ -222,6 +222,13 @@ Revealing it draws each section folded on its own.
 Neither fold applies in edit mode, which draws every section, nor on a print
 page, where every declared row prints, empty ones included, with no toggle.
 
+`record:details` leaves out the field the page heading shows as the record's
+title, so a reader sees it once. While the record is edited in place that field
+is an input where the layout puts it, for a reader who may edit it. A title that
+cannot be edited there (no write grant, read-only, an auto-number, a formula)
+stays in the heading only, and so does one the page hides with `hideFields`; one
+the `record:highlights` strip holds is edited in the strip.
+
 ### Basic Example
 
 ```tsx

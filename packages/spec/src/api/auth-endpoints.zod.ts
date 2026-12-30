@@ -454,7 +454,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   ),
   publicBaseUrl: z.string().optional().describe(
     'This deployment\'s public base URL, the one the auth layer builds every link it hands out on: the configured baseUrl '
-    + '(OS_AUTH_URL, then BETTER_AUTH_URL, then OS_BASE_URL) with any sub-path it carries, https:// prepended to a bare host, '
+    + '(OS_BASE_URL, unless one of its older names OS_AUTH_URL or BETTER_AUTH_URL is set, which is read first) with any sub-path it carries, https:// prepended to a bare host, '
     + 'and the loopback fallback when none is set. Served as an address only: scheme, host and path, with no trailing slash, '
     + 'credentials, query or fragment. The console encodes it in the mobile-app connect code, and refuses to when it names a '
     + 'loopback or private address or a public host on plain http. Absent when the configured value is not an absolute URL',
