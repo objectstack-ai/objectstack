@@ -110,6 +110,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.report.fields.description.label": "779a4342c8eb6707",
   "metadataForms.report.fields.type.label": "901bb552898b2cab",
   "metadataForms.seed.fields.mode.label": "74dde5013435abdc",
+  "metadataForms.sharing_rule.fields.condition.label": "bfcca3fe6f93b90c",
+  "metadataForms.sharing_rule.fields.description.label": "779a4342c8eb6707",
   "metadataForms.skill.fields.active.label": "eee107cf4e466779",
   "metadataForms.skill.fields.description.label": "779a4342c8eb6707",
   "metadataForms.skill.fields.instructions.label": "ed1cc73e669573d0",

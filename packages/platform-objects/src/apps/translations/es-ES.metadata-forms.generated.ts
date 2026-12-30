@@ -4631,21 +4631,92 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   sharing_rule: {
     label: "Regla de Compartición",
     description: "Una regla que un paquete declara para compartir registros; las organizaciones crean las suyas en Configuración",
-    fields: {
-      name: {
-        label: "Nombre"
+    sections: {
+      basics: {
+        label: "Datos básicos",
+        description: "Cómo se llama la regla y si concede acceso."
       },
+      records: {
+        label: "Registros que se comparten",
+        description: "La regla comparte los registros de un objeto que cumplen una condición."
+      },
+      access: {
+        label: "Quién obtiene acceso",
+        description: "Con quién se comparten los registros coincidentes y qué pueden hacer esas personas."
+      }
+    },
+    fields: {
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "El nombre que ven las personas, por ejemplo Grandes operaciones para finanzas."
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case."
+      },
+      description: {
+        label: "Descripción",
+        helpText: "Por qué existe la regla, para los administradores que se ocupan de ella."
+      },
+      active: {
+        label: "Activo",
+        helpText: "Desactívela para retirar el acceso que concedió esta regla y conservar la regla."
       },
       object: {
-        label: "Objeto"
+        label: "Objeto",
+        helpText: "El objeto cuyos registros comparte esta regla."
+      },
+      type: {
+        label: "Tipo de regla",
+        helpText: "Cómo elige la regla sus registros. Una regla siempre los elige por una condición.",
+        options: {
+          criteria: "Por condición"
+        }
+      },
+      condition: {
+        label: "Condición",
+        helpText: "Solo se comparten los registros que cumplen esta condición."
       },
       sharedWith: {
-        label: "Compartido con"
+        label: "Compartido con",
+        helpText: "Indique un destinatario para toda la regla, o un campo que señale el destinatario en cada registro."
+      },
+      "sharedWith.type": {
+        label: "Tipo de destinatario",
+        helpText: "Al elegir un equipo, un puesto, una unidad de negocio o una cola, se comparte con todas las personas que lo integran.",
+        options: {
+          user: "Usuario",
+          team: "Equipo",
+          position: "Puesto",
+          business_unit: "Unidad de negocio",
+          unit_and_subordinates: "Unidad de negocio y subordinadas",
+          queue: "Cola",
+          field: "Campo del registro"
+        }
+      },
+      "sharedWith.value": {
+        label: "Destinatario",
+        helpText: "ID o código del usuario, equipo, puesto o unidad de negocio, o el nombre de la cola. Para un campo del registro, el nombre de ese campo en snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Alcance de la unidad de negocio",
+        helpText: "Elíjalo cuando el campo contiene una unidad de negocio: cada registro se comparte con los miembros de esa unidad, o también con todas las unidades por debajo de ella. Déjelo en blanco cuando el campo contiene usuarios.",
+        options: {
+          business_unit: "Solo esa unidad",
+          unit_and_subordinates: "Esa unidad y las que están por debajo"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Solo dentro de la empresa del registro",
+        helpText: "Comparte cada registro únicamente con los titulares del puesto asignados en la empresa del registro o por encima de ella. Los registros sin empresa van a los titulares en lo más alto del grupo. No cambia nada mientras haya menos de dos empresas."
       },
       accessLevel: {
-        label: "Nivel de acceso"
+        label: "Nivel de acceso",
+        helpText: "Lo que los destinatarios pueden hacer con los registros compartidos.",
+        options: {
+          read: "Leer",
+          edit: "Leer y editar"
+        }
       }
     }
   },

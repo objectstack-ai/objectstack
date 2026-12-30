@@ -77,6 +77,8 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.report.fields.drilldown.label": "25ae77d240ced5f5",
   "metadataForms.report.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.sharing_rule.fields.name.label": "5274417ff1ccaf01",
+  "metadataForms.sharing_rule.fields.sharedWith.type.options.position": "9a24c02e441eb0b4",
+  "metadataForms.sharing_rule.fields.sharedWith.type.options.team": "42b87165ac826b2b",
   "metadataForms.skill.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.tool.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.tool.sections.schemas.label": "e288a14c24f0afe7",
