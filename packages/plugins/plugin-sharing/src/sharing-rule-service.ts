@@ -488,7 +488,7 @@ function ruleGrantScope(rule: SharingRuleRow): Record<string, unknown> {
   return where;
 }
 
-/** The rule by the last reading a later run of a pass made of it; none before the first. */
+/** The rule by the last reading a pass made of it after its first run; none before that, or when it failed. */
 interface TurnedRule { now?: SharingRuleRow }
 
 /** Is `row`, a rule-made grant with its `source_id` and `organization_id`, one of `rule`'s: {@link ruleGrantScope}, asked of a row. */
@@ -2408,8 +2408,15 @@ export class SharingRuleService implements ISharingRuleService {
     return {
       ...this.passSeams(rule, undefined),
       repeated,
+      standsFor: async () => standsFor([await this.turnedNow(rule, turned)]),
       unconfirmed: async () => { if (!turned.now || this.storesUnitRows(turned.now)) await this.oweWholePass([rule.id]); },
     };
+  }
+
+  /** {@link ruleNow}, kept in `turned`. ⛔ A reading that fails leaves none there, not the one before it. */
+  private async turnedNow(rule: SharingRuleRow, turned: TurnedRule): Promise<SharingRuleRow> {
+    turned.now = undefined;
+    return (turned.now = await this.ruleNow(rule));
   }
 
   /** One run of {@link reconcileAcrossOrganizations}. */
@@ -2888,7 +2895,7 @@ export class SharingRuleService implements ISharingRuleService {
             run.as = standsFor([rule]);
             return this.evaluateRuleForRecord(rule, recordId, pass, run, owed, await standingOf(rule));
           }
-          const now = turned.now = await this.ruleNow(rule);
+          const now = await this.turnedNow(rule, turned);
           run.as = standsFor([now]);
           const again: RuleEvaluationPass = { onFailedLedgerRead: 'refuse' };
           // One that shares with a business unit now gives no row that names a person, and the
@@ -3481,7 +3488,7 @@ export class SharingRuleService implements ISharingRuleService {
   async reconcileRuleForUser(rule: SharingRuleRow, userId: string, options: UserPassOptions = {}): Promise<SharingRuleReconcilePassResult> {
     if (options.changedSince) {
       const now = await this.ruleNow(rule);
-      if (now.active && now.recipient_type === 'field') return this.evaluateResolvedRule(now);
+      if (now.active && now.recipient_type === 'field' && !this.storesUnitRows(now)) return this.evaluateResolvedRule(now);
       return this.reconcileRuleForUser(now, userId);
     }
     // [ADR-0170 D5] Nor has a rule whose rows name a unit: who is in it is asked when a record is read.
@@ -3494,7 +3501,7 @@ export class SharingRuleService implements ISharingRuleService {
         run.as = standsFor([rule]);
         return this.evaluateRuleForUser(rule, userId, {}, run);
       }
-      const now = turned.now = await this.ruleNow(rule);
+      const now = await this.turnedNow(rule, turned);
       run.as = standsFor([now]);
       // One that shares with a business unit now gives this user no row of their own.
       if (this.storesUnitRows(now)) {

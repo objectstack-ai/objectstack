@@ -278,6 +278,37 @@ for (const database of DATABASES) {
       expect(await recipients(id)).toEqual(eachRecord(`business_unit ${UNIT}`));
     });
 
+    it.each(['one user', 'one record'] as const)('a pass for %s that cannot read the rule again once it is for a unit: the rule is owed a whole pass', async (pass) => {
+      await boot();
+      const one = await start(t.one);
+      const other = await start(await t.boot());
+      const { id } = await save(one, 'position');
+      await settled();
+      for (const row of await t.rowsOf(id)) await t.one.driver.delete('sys_record_share', row.id as never);
+      const rules = rulesOf(one);
+      const read = rules.ruleNow.bind(rules);
+      let reads = 0;
+      const reading = vi.spyOn(rules, 'ruleNow').mockImplementation((async (...args: unknown[]) => {
+        reads += 1;
+        // The second run still reads a rule for people, and has a grant of its own to write.
+        if (reads === 1 && pass === 'one user') records = [...records, ...await t.deals(1, 'open', { prefix: 'n' })];
+        if (reads === 1 && pass === 'one record') await hold('position', 'u_second');
+        if (reads !== 2) return read(...args);
+        await save(other, 'unit');
+        await settled();
+        throw new Error('unreadable in this test');
+      }) as never);
+      if (pass === 'one record') await rules.evaluateAllForRecord(DEAL, records[0], SYSTEM);
+      else await expect(rules.reconcileRuleForUser(await rules.getRule(id, SYSTEM), HOLDER)).rejects.toThrow('unreadable in this test');
+
+      expect(reads).toBe(2);
+      expect(await owed(id)).toBe(true);
+      reading.mockRestore();
+      await new UnitRowUpkeep({ engine: t.one.ql as never, rules, passes: new RulePassProgress(t.one.ql as never) }).run();
+      expect(await recipients(id)).toEqual(eachRecord(`business_unit ${UNIT}`));
+      expect(await owed(id)).toBe(false);
+    });
+
     it('from a unit to a position, under a whole pass: the people’s rows only', async () => {
       await boot();
       const one = await start(t.one);
