@@ -107,7 +107,9 @@ const CHANGES: Array<[title: string, change: (engine: any) => Promise<unknown>]>
 ];
 
 const total999: Hook = (ctx) => { ctx.input.data.total = 999; };
-const HOOKS: Array<[title: string, hook: Hook, priority?: number]> = [
+const note: Hook = (ctx) => { ctx.input.data.note = 'kept'; };
+/** `same` is the hook whose stored rows are the expected ones, where that is not a hook that does nothing. */
+const HOOKS: Array<[title: string, hook: Hook, priority?: number, same?: Hook]> = [
   ['sets a constant', total999],
   ['sets a constant, ahead of every other hook', total999, 1],
   ['sets a constant, after every other hook', total999, 9000],
@@ -115,6 +117,8 @@ const HOOKS: Array<[title: string, hook: Hook, priority?: number]> = [
   ['replaces the payload', (ctx) => { ctx.input.data = { ...ctx.input.data, total: 999, peak: 999 }; }],
   ['removes the total', (ctx) => { delete ctx.input.data.total; }],
   ['sets a roll-up over other rows', (ctx) => { ctx.input.data.tasks = 77; }],
+  ['hands back a frozen payload with another field changed', (ctx) => { ctx.input.data = Object.freeze({ ...ctx.input.data, note: 'kept' }); }, undefined, note],
+  ['changes another field and freezes the payload it got', (ctx) => { note(ctx); Object.freeze(ctx.input.data); }, undefined, note],
 ];
 
 describe('[#47095] a hook of the parent that writes over a roll-up on its recompute', () => {
@@ -138,26 +142,27 @@ describe('[#47095] a hook of the parent that writes over a roll-up on its recomp
   const stored = () => JSON.parse(JSON.stringify(['region', 'shelf'].map((object) =>
     [...db.rowsOf(object).values()].map(({ updated_at: _a, created_at: _c, ...row }) => row).sort((a, b) => (a.id < b.id ? -1 : 1)))));
 
-  /** What `change` stores and sends with no hook but one that does nothing, and with `hook`. */
-  const withAndWithout = async (change: (engine: any) => Promise<unknown>, hook: Hook, priority?: number, objects?: readonly any[]) => {
+  /** What `change` stores and sends with no hook but `same`, one that does nothing by default, and with `hook`. */
+  const withAndWithout = async (change: (engine: any) => Promise<unknown>, hook: Hook, priority?: number, objects?: readonly any[], same: Hook = () => {}) => {
     const run = async (one: Hook, at?: number) => {
       await boot(objects);
       beforeUpdate(one, at);
       await change(engine);
       return { rows: stored(), calls: [...db.calls] };
     };
-    const without = await run(() => {});
+    const without = await run(same);
     return { without, with: await run(hook, priority) };
   };
 
   beforeEach(() => boot());
 
-  describe.each(HOOKS)('that %s', (_title, hook, priority) => {
-    it.each(CHANGES)('changes nothing that is stored: %s', async (_change, change) => {
-      const runs = await withAndWithout(change, hook, priority);
+  describe.each(HOOKS)('that %s', (_title, hook, priority, same) => {
+    it.each(CHANGES)('changes no total that is stored: %s', async (_change, change) => {
+      const runs = await withAndWithout(change, hook, priority, undefined, same);
       expect(runs.with.rows).toEqual(runs.without.rows);
       // Nothing is read or written for it.
       expect(runs.with.calls).toEqual(runs.without.calls);
+      if (same) expect(db.rowsOf('shelf').get('s1')!.note).toBe('kept');
     });
   });
 

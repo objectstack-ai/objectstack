@@ -130,26 +130,30 @@ import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-ru
 const UPDATE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
 
 /**
- * [#47095] Undo what the `beforeUpdate` hooks of a roll-up recompute's write
- * left on the record's roll-ups. `totals` is what the recompute sent: a roll-up
- * it carries gets that value back, also where a hook removed it. One it does not
- * carry (it sums other rows, which did not move) keeps its stored value. Every
- * other field a hook wrote stays. Runs before anything reads the payload after
- * the hooks, so the computed fields, the rules and the roll-ups above read the
- * engine's total. Nothing is reported, as for a hook's value on a stored
- * computed field: `onFieldsDropped` names what a caller sent.
+ * [#47095] The payload of a roll-up recompute's write, without what its
+ * `beforeUpdate` hooks left on the record's roll-ups. `totals` is what the
+ * recompute sent: a roll-up it carries gets that value back, also where a hook
+ * removed it. One it does not carry (it sums other rows, which did not move)
+ * keeps its stored value. Every other field a hook wrote stays. A new object,
+ * since a hook may freeze the payload it got or hand back a frozen one. Runs
+ * before anything reads the payload after the hooks, so the computed fields, the
+ * rules and the roll-ups above read the engine's total. Nothing is reported, as
+ * for a hook's value on a stored computed field: `onFieldsDropped` names what a
+ * caller sent.
  */
 function keepEngineTotals(
   schema: { fields?: unknown } | null | undefined,
   payload: Record<string, unknown> | null | undefined,
   totals: Readonly<Record<string, unknown>>,
-): void {
-  if (!payload || typeof payload !== 'object') return;
+): Record<string, unknown> | null | undefined {
+  if (!payload || typeof payload !== 'object') return payload;
+  const kept = { ...payload };
   for (const [name, def] of Object.entries((schema?.fields ?? {}) as Record<string, { type?: unknown } | null | undefined>)) {
     if (def?.type !== 'summary') continue;
-    if (Object.prototype.hasOwnProperty.call(totals, name)) payload[name] = totals[name];
-    else delete payload[name];
+    if (Object.prototype.hasOwnProperty.call(totals, name)) kept[name] = totals[name];
+    else delete kept[name];
   }
+  return kept;
 }
 
 /**
@@ -1352,7 +1356,7 @@ export class UpdateFacet {
        // stored computed field is: whatever a hook left on one is put back to the
        // total this write was handed, or taken out where it carries none.
        if ((options as { [SUMMARY_RECOMPUTE_WRITE]?: unknown } | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true) {
-         keepEngineTotals(updateSchema, hookContext.input.data as Record<string, unknown> | null | undefined, suppliedValues);
+         hookContext.input.data = keepEngineTotals(updateSchema, hookContext.input.data as Record<string, unknown> | null | undefined, suppliedValues) as any;
        }
        // [ADR-0153 D4] A `_sync_` key a hook assigned, changed or removed is refused,
        // the pull's own write included (sync-provenance-write.ts, "The hooks' own writes").
