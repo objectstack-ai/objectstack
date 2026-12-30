@@ -132,7 +132,7 @@ export interface NumberLookupHost {
   /** The same for a row that is read before its turn: the answer goes to `early`, and nothing is written. */
   resolveAhead: WiderLookup<Promise<RefMatch>>;
   /** What the wider names answer without a read: kept, or in `early`. */
-  kept: WiderLookup<RefMatch | undefined>;
+  kept: (...lookup: [...Parameters<WiderLookup<void>>, ahead: boolean]) => RefMatch | undefined;
   /** What was found before its turn. ⛔ It answers no row once the import has written: {@link NumberLookup.noteWrite}. */
   early: Map<string, RefMatch>;
   /** May a wider name find a record now? `false` only where none does. */
@@ -190,15 +190,15 @@ export class NumberLookup {
       const key = JSON.stringify([object, display, meta.displayField, Object.entries(scope ?? {}).sort(([a], [b]) => a.localeCompare(b))]);
       const probe = !scope && row.scoped.has(meta.name);
       if (scope) row.scoped.add(meta.name);
-      const askNow = async (plain: RefMatch): Promise<Asked> => {
-        const found = await this.holders(object, display, fieldsToAsk(fields, plain), scope, plain);
+      const askNow = async ({ plain, missed }: Pick<Asked, 'plain' | 'missed'>): Promise<Asked> => {
+        const found = { plain, missed, at: this.writes, inTurn: false, lists: await this.holders(object, display, fieldsToAsk(fields, plain), scope) };
         this.asked.set(key, found);
         return found;
       };
       const note = async (found: Asked): Promise<RefMatch> => {
         let answer = await this.answerIn(row, meta.name, found);
         // What a company was not found to hold it may hold by now.
-        if (!answer && found.at !== this.writes) answer = await this.answerIn(row, meta.name, found = await askNow(found.plain));
+        if (!answer && found.at !== this.writes) answer = await this.answerIn(row, meta.name, found = await askNow(found));
         if (!row.ahead) found.inTurn = true;
         row.met.set(key, found);
         if (found.lists.length > 0) {
@@ -214,7 +214,7 @@ export class NumberLookup {
         if (found!.missed !== this.writes && found!.lists.length > 0 && !await this.host.mayBeWider(object, display, meta, scope)) found!.missed = this.writes;
         return found!.missed === this.writes;
       };
-      const kept = this.host.kept(object, display, meta, scope);
+      const kept = this.host.kept(object, display, meta, scope, row.ahead);
       // The names answer as they did: two records stay two, and a miss is one before and after held back rows are written.
       const asBefore = found !== undefined && (kept ? !!kept.ambiguous && !!found.plain.ambiguous
         : !found.plain.ambiguous && await miss() && (row.ahead || !await this.host.onMiss?.(object) || await miss()));
@@ -222,9 +222,9 @@ export class NumberLookup {
         this.asked.delete(key);
         const plain = await wider();
         if (plain.id !== undefined) return plain;
-        found = await askNow(plain);
+        found = await askNow({ plain, missed: this.writes });
       } else if (!found!.inTurn && found!.at !== this.writes) {
-        found = await askNow(found!.plain);
+        found = await askNow(found!);
       }
       return note(found!);
     };
@@ -241,8 +241,8 @@ export class NumberLookup {
     return more.every((h) => h.id === only!.id) && await this.nothingToTellApart(only!) ? { id: only!.id } : undefined;
   }
 
-  /** The records the caller reads by each of `fields`, a list for each field that has any, asked now beside what the wider names say. */
-  private async holders(object: string, display: string, fields: readonly string[], scope: Scope, plain: RefMatch): Promise<Asked> {
+  /** The records the caller reads by each of `fields`, a list for each field that has any. */
+  private async holders(object: string, display: string, fields: readonly string[], scope: Scope): Promise<Array<readonly Holder[]>> {
     const lists: Array<readonly Holder[]> = [];
     for (const field of fields) {
       if (scope && Object.prototype.hasOwnProperty.call(scope, field)) continue;
@@ -257,7 +257,7 @@ export class NumberLookup {
       }));
       if (held.length > 0) lists.push(held);
     }
-    return { plain, lists, at: this.writes, missed: this.writes, inTurn: false };
+    return lists;
   }
 
   /** Does the organization of this record keep fewer than two companies? A read that fails, or an unknown organization, is a "no". */

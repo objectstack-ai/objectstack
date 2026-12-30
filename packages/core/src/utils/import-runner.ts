@@ -1216,7 +1216,7 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
       .filter((f) => !scope || !Object.prototype.hasOwnProperty.call(scope, f));
   };
   type Scope = Parameters<RefResolver>[3];
-  const cacheKeysOf = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope): { cacheKey: string; earlyKey: string } => {
+  const cacheKeysOf = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope) => {
     // [#33523] A scoped lookup is a different question from the unscoped one:
     // the same name can be one record under one master and none under another.
     const cacheKey = scope
@@ -1224,15 +1224,19 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
       : `${referenceObject}::${display}`;
     return { cacheKey, earlyKey: `${meta.displayField ?? ''}::${cacheKey}` };
   };
+  /** The answer that is known already; one that was found early is kept from the first row that has its turn. */
+  const keptAnswer = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope, ahead: boolean): RefMatch | undefined => {
+    const { cacheKey, earlyKey } = cacheKeysOf(referenceObject, display, meta, scope);
+    const found = early.get(earlyKey);
+    if (found && !ahead && !refCache.has(cacheKey)) refCache.set(cacheKey, found);
+    return refCache.get(cacheKey) ?? found;
+  };
   const resolve = async (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope, ahead: boolean): Promise<RefMatch> => {
     const target = await servedTarget(referenceObject);
     if (!target) return {};
     const { cacheKey, earlyKey } = cacheKeysOf(referenceObject, display, meta, scope);
-    const cached = refCache.get(cacheKey);
+    const cached = keptAnswer(referenceObject, display, meta, scope, ahead);
     if (cached) return cached;
-    const known = early.get(earlyKey);
-    if (known && !ahead) refCache.set(cacheKey, known);
-    if (known) return known;
     const candidates = candidatesOf(target, meta, scope);
     const lookup = async (): Promise<RefMatch> => {
       let match: RefMatch = {};
@@ -1298,10 +1302,7 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
       find: async (object, query, as) => findRows(await p.findData(importReadRequest({ object, query: { object, ...query } }, { environmentId, context: as }))),
       context, resolveRef, onMiss, early,
       resolveAhead: (object, display, meta, scope) => resolve(object, display, meta, scope, true),
-      kept: (object, display, meta, scope) => {
-        const { cacheKey, earlyKey } = cacheKeysOf(object, display, meta, scope);
-        return refCache.get(cacheKey) ?? early.get(earlyKey);
-      },
+      kept: keptAnswer,
       // One read for all of them, less the usual identifiers this target does not declare: those would have it
       // refused. A read that is refused all the same says nothing, so they are asked one by one again.
       mayBeWider: async (object, display, meta, scope) => {
@@ -1649,8 +1650,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    */
   const readBefore = new Map<number, OpenRow>();
   let readUpTo = 0;
-  const readAhead = async (which: readonly number[]): Promise<ReadonlyMap<number, OpenRow>> => {
-    const waiting: Array<{ i: number; row: OpenRow }> = [];
+  const readAhead = async (which: readonly number[], inTurn: ReadonlyArray<{ i: number; row: OpenRow }> = []): Promise<ReadonlyMap<number, OpenRow>> => {
+    const waiting = [...inTurn];
     for (const i of which) {
       try {
         const row = await references.open(rows[i], rows[i], { ahead: true });
@@ -1683,13 +1684,13 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     const found = writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(row, {
       sets: keySets, blankKeyFields, isCompanyKey: async () => (matchTarget ??= await loadMatchTarget(opts, keySets)).isCompanyKey,
     }, (data) => findExisting(i, data, row.read.inexactNumbers));
-    if (!row.company && !readBefore.has(i) && i >= readUpTo) {
-      // To the end of the batch its creates are written in: a write makes the rest of a run stale.
-      readUpTo = Math.min(rows.length, i - (i % MAX_CREATE_BATCH_SIZE) + MAX_CREATE_BATCH_SIZE);
-      await readAhead(Array.from({ length: readUpTo - i }, (_, k) => i + k));
-    }
     row.company ??= readBefore.get(i)?.company;
-    if (!row.company) await references.settle([row]);
+    if (!row.company) {
+      // With it the rows to the end of the batch its creates are written in: a write makes the rest of a run stale.
+      const from = Math.max(i + 1, readUpTo);
+      readUpTo = Math.max(readUpTo, Math.min(rows.length, i - (i % MAX_CREATE_BATCH_SIZE) + MAX_CREATE_BATCH_SIZE));
+      await readAhead(Array.from({ length: readUpTo - from }, (_, k) => from + k), [{ i, row }]);
+    }
     return { ...await references.close(row), ...(found ? { found } : {}) };
   };
 
