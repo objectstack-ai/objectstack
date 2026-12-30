@@ -3930,7 +3930,7 @@ export const FIELDS = Object.freeze({
  * by the `workflow_dispatch`, `run_rerun_failed` and `version_pr_runs_approve`
  * rows alone, and minted only for a stroke carrying one of them
  * (`STROKE_SCOPED_PERMISSIONS`).
- * `repository-advisories: write` is spent by the six advisory rows that
+ * `repository-advisories: write` is spent by the eight advisory rows that
  * write alone, and minted only for a stroke carrying one of them, the same
  * way; `advisory_read` and `advisory_list` spend that grant at `read` (each
  * row's `grant`), so a read's stroke is minted the lower level and never write.

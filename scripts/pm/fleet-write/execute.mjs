@@ -2093,7 +2093,7 @@ async function graphqlVariables(req, payload, api, t) {
 
 /**
  * A pull's file list, every page (`enqueueFrontPreflight` and the arming's fence read it). Returns `{ files, pages }`, or
- * `{ fail: { status, why } }` for a page that did not answer 200 with an array, or a walk that would need
+ * `{ fail: { why } }` for a page that did not answer 200 with an array, or a walk that would need
  * more than `GOVERNED_REVIEW_FILES_PAGE_CAP` pages — a truncated list is a SUBSET and can hide a governed hit,
  * so it is never read as "nothing governed". `why` is the clause each caller's refusal opens with. Never throws.
  */
@@ -2102,12 +2102,12 @@ async function readPullFiles(repo, pull, api, t) {
   for (let page = 1; page <= GOVERNED_REVIEW_FILES_PAGE_CAP; page++) {
     const r = await rest(api, `/repos/${repo}/pulls/${pull}/files?per_page=${GOVERNED_REVIEW_FILES_PAGE_SIZE}&page=${page}`, {}, t);
     if (r.status !== 200 || !Array.isArray(r.json)) {
-      return { fail: { status: r.status, why: `${r.call} -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: pull #${pull}'s whole file list could not be read` } };
+      return { fail: { why: `${r.call} -> HTTP ${r.status}${r.detail ? ` (${r.detail})` : ''}: pull #${pull}'s whole file list could not be read` } };
     }
     files.push(...r.json);
     if (r.json.length < GOVERNED_REVIEW_FILES_PAGE_SIZE) return { files, pages: page };
   }
-  return { fail: { status: 200, why: `the walk of pull #${pull}'s file list hit its ${GOVERNED_REVIEW_FILES_PAGE_CAP}-page cap with ${files.length} file(s) collected and more pending, and a truncated list is a SUBSET that can hide a governed hit` } };
+  return { fail: { why: `the walk of pull #${pull}'s file list hit its ${GOVERNED_REVIEW_FILES_PAGE_CAP}-page cap with ${files.length} file(s) collected and more pending, and a truncated list is a SUBSET that can hide a governed hit` } };
 }
 
 /**
