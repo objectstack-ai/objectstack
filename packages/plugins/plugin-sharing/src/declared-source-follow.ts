@@ -30,7 +30,7 @@
  * share with it, stored ones included, are judged again as after a write of the
  * queue's members (`queue-hooks.ts`): withdrawn now, granted in the background. A
  * declared one loses its recorded version and gets none back in this process: the
- * version says nothing of the queue, which the next start may find declared again.
+ * queued grant half records none, so the next start runs the rule's pass.
  *
  * A pass that began before the difference writes no grant after it
  * (`declared-rule-gate.ts`), so what the answer withdrew stays withdrawn. In the
@@ -54,6 +54,7 @@ import { reportError } from './after-commit-repeat.js';
 import {
   canonicalHash,
   recordDeclaredRuleVersion,
+  versionButForMembers,
   versionToRecord,
   withdrawDeclaredRuleVersions,
   type DeclaredRuleBackfillEngine,
@@ -152,7 +153,7 @@ export class DeclaredSourceFollow {
       holders.set(name, [...(holders.get(name) ?? []), { package: declaredPackageIdOf(item), members }]);
     }
     return {
-      rules: new Map(declared.map((rule) => [rule.name, { rule, version: versionToRecord(rules, rule) }])),
+      rules: new Map(declared.map((rule) => [rule.name, { rule, version: versionButForMembers(rules, rule) }])),
       queues: new Map([...holders].map(([name, held]) => [name, canonicalHash(held)])),
     };
   }
@@ -217,7 +218,7 @@ export class DeclaredSourceFollow {
     // A pass that began before the change may still be writing: it ends first, so nothing follows the withdrawal.
     await tried(rules.turnDeclaredRule(name, after?.rule));
     if (before && !(after && sharesWithTheSame(before.rule, after.rule))) {
-      await rules.withdrawDeclaredRule(before.rule, (now) => versionToRecord(rules, now) === before.version);
+      await rules.withdrawDeclaredRule(before.rule, (now) => versionButForMembers(rules, now) === before.version);
     } else if ((await rules.declaredRulesHoldingGrants([name]))?.has(name) !== false) {
       // Without a grant there is nothing to withdraw, and the half that withdraws may be the whole pass (`declared-rule-backfill.ts`).
       await rules.reconcileDeclaredRule(name, { half: 'revoke', shouldStop });
@@ -255,9 +256,11 @@ export class DeclaredSourceFollow {
           await this.withdraw(was, undefined);
           continue;
         }
+        // Read before the pass: a queue given other members under it leaves a version the next start does not take.
+        const version = versionToRecord(rules, rule);
         const pass = await rules.reconcileDeclaredRule(name, { half: 'both', shouldStop });
         // Served nowhere, or records changed under the pass: no version, so the next start looks again.
-        if (pass && pass.changedDuringPass === 0 && !this.unrecorded.has(name)) await recordDeclaredRuleVersion(engine, name, versionToRecord(rules, rule));
+        if (pass && pass.changedDuringPass === 0 && !this.unrecorded.has(name)) await recordDeclaredRuleVersion(engine, name, version);
       } catch (err) {
         if (shouldStop?.()) return;
         if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy

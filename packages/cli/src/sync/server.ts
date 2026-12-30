@@ -73,6 +73,9 @@ export class SyncServer {
       const error = isRecord(answer.error) ? answer.error : answer;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const said = typeof error.message === 'string' ? error.message : typeof answer.error === 'string' ? answer.error : 'no reason given';
+      if (res.status === 401) {
+        throw new SyncRequestError(res.status, code, `${this.url} does not accept this key or sign-in: ${said.replace(/\.$/, '')}. Sign in again with \`os login --url ${this.url} --force\`, or pass an API key of that server with --token.`);
+      }
       throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
     }
     return isRecord(answer.data) ? answer.data : answer;

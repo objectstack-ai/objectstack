@@ -79,6 +79,11 @@ empty cell, or one naming the same record (by `value`, or by a text in
 `accepts`), imports; a row naming another is refused with a sentence that names
 the row, and is not sent.
 
+**Every row the wizard names** has the number the file shows beside it in Excel:
+the header is counted, and so is a blank row. `onComplete` hands the host another
+count: `errors[].row` is the position among the data rows, from 1, as the server
+answers it.
+
 ```tsx
 import type { ComponentProps } from 'react';
 import { ImportWizard } from '@object-ui/plugin-grid';

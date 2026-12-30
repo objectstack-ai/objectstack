@@ -61,6 +61,7 @@ import {
 } from './package-scoped-refusal.js';
 import { type StrandedContinuationSignal, TERMINAL_RUN_STATUSES } from './run-liveness.js';
 import { bodyHoldsNode } from './between-steps.js';
+import { sayingWhoSupplied } from './decision-outputs.js';
 import { RejectPathNotice } from './reject-path-notice.js';
 import { BranchMissingError, branchesNotNaming, WAITING_REQUEST_FLOW } from './decision-branch.js';
 import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
@@ -848,7 +849,7 @@ export class ApprovalRuns {
     branch?: 'labelled',
   ): Promise<SubflowParentStrandReport | undefined> {
     const unlabelled = signal.branchLabel === APPROVAL_BRANCH_LABELS.reject && branch !== 'labelled' ? await this.unlabelledRejectStep(runId) : undefined;
-    const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
+    const result = await this.automation!.resume!(runId, { ...sayingWhoSupplied(signal), [RESUME_AUTHORITY_SERVICE]: true });
     const reported = result as
       | ({ success?: boolean; code?: string; error?: string; status?: string } & ResumeRefusal)
       | undefined;

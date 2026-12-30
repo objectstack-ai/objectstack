@@ -2,14 +2,15 @@
 
 /**
  * A declared sharing rule that shares with a queue another package declares, over starts
- * with and without that package: what the queue's members read, and what each start costs.
+ * with and without that package, and with other members in a new release of it: what the
+ * queue's members read, and what each start costs.
  * Every start is a new server over one real database, everything bound by the plugin's own
- * start (`declared-rule-backfill.ts`, "A queue that is not there").
+ * start (`declared-rule-backfill.ts`, "A queue that is not there" and "A queue whose declared members change").
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
-import { canonicalHash, declaredRuleVersion, personRowVersions } from './declared-rule-backfill.js';
+import { canonicalHash, declaredRuleVersion, declaredRuleVersionWithMembers, isPersonRowVersion } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { SharingRuleService } from './sharing-rule-service.js';
@@ -25,6 +26,8 @@ const QUEUE = 'desk';
 const MEMBER = 'u_member';
 const OUTSIDER = 'u_outsider';
 const HELPER = 'u_helper';
+/** The position {@link HELPER} holds, which a new release of the package may declare in place of {@link POSITION}. */
+const HELPING = 'helper';
 
 const ORGANIZATIONS = {
   name: 'sys_organization', label: 'Organization', isSystem: true, systemFields: { tenant: false }, fields: { name: { type: 'text', label: 'Name' } },
@@ -39,6 +42,8 @@ interface Start {
   readonly dependsOn?: Record<string, string>;
   /** `false`: the start ends before the server listens, so no background pass runs. */
   readonly listens?: boolean;
+  /** `single`: the rule is served once for the whole deployment, and not once for each organization. */
+  readonly posture?: 'single';
 }
 
 for (const database of DATABASES) {
@@ -64,6 +69,7 @@ for (const database of DATABASES) {
       await t.one.ql.syncObjectSchema(ORGANIZATIONS.name);
       await t.create(ORGANIZATIONS.name, { id: ORG, name: ORG });
       await t.create('sys_user_position', { id: 'up_1', user_id: MEMBER, position: POSITION, organization_id: ORG });
+      await t.create('sys_user_position', { id: 'up_2', user_id: HELPER, position: HELPING, organization_id: ORG });
       for (const [id, stage] of [['d1', 'open'], ['d2', 'open'], ['d3', 'closed']]) {
         await t.create(DEAL, { id, stage, owner_id: 'u_owner', organization_id: ORG });
       }
@@ -79,7 +85,7 @@ for (const database of DATABASES) {
       started = [];
       await ruleRegrantQueue.whenIdle();
     };
-    const start = async ({ queue, sharedWith = TO_QUEUE, dependsOn = { [QUEUE_PACKAGE]: '^1.0.0' }, listens = true }: Start) => {
+    const start = async ({ queue, sharedWith = TO_QUEUE, dependsOn = { [QUEUE_PACKAGE]: '^1.0.0' }, listens = true, posture }: Start) => {
       await stopped();
       server = await t.boot();
       server.ql.registerObject(ORGANIZATIONS as never);
@@ -96,7 +102,7 @@ for (const database of DATABASES) {
       }
       sent = [];
       (server.driver as any).knex.on('query', ({ sql }: { sql: string }) => { sent.push(sql); });
-      const plugin = await startPlugin(server);
+      const plugin = await startPlugin(server, posture ? { services: { tenancy: { posture } } } : {});
       started.push(plugin);
       if (listens) await plugin.listening();
       await server.drained();
@@ -114,15 +120,24 @@ for (const database of DATABASES) {
 
     /** What the engine sends to put a table's times into its own form, at every start. */
     const NORMALISES = /set .?(created|updated|completed)_at.? = \(?(case|date)/i;
+    /** The reads of the records at a start that runs no pass: the sweep of the grants whose record is gone. */
+    const NO_PASS = { recordReads: 1, versionWrites: 0 };
     /** What the last start cost, its background passes included. */
     const cost = () => ({
       statements: sent.length,
       recordReads: recordReads(),
       versionWrites: sent.filter((sql) => /^(insert into|update|delete from) .?sys_sharing_rule_backfill\b/i.test(sql) && !NORMALISES.test(sql)).length,
     });
-    /** The start as it was before the version said whether the queue is there. */
+    /** The start as it was before the version said whether the queue is there, and with which members. */
     const asBefore = async (options: Start) => {
       const spy = vi.spyOn(SharingRuleService.prototype, 'recipientQueueGone').mockReturnValue(false);
+      const release = await startAsLastRelease(options);
+      spy.mockRestore();
+      return release;
+    };
+    /** The start of the release before this one: the version says whether the queue is there, and no members. */
+    const startAsLastRelease = async (options: Start) => {
+      const spy = vi.spyOn(SharingRuleService.prototype, 'recipientQueueMembers').mockReturnValue(null);
       try {
         return await start(options);
       } finally {
@@ -184,15 +199,27 @@ for (const database of DATABASES) {
       expect(await reads(MEMBER)).toEqual([]);
     });
 
-    it('costs a start nothing while the queue is there, whichever release recorded the version', async () => {
-      await asBefore({ queue: [POSITION] });
-      const [earlier] = await recorded();
-      await asBefore({ queue: [POSITION] });
+    it('costs a start nothing while the queue is there and its members are as they were', async () => {
+      await asBefore({ queue: [POSITION, HELPING] });
+      await asBefore({ queue: [POSITION, HELPING] });
       const before = cost();
-      await start({ queue: [POSITION] });
+      expect(before).toMatchObject(NO_PASS);
+      await start({ queue: [POSITION, HELPING] });
+      const [version] = await recorded();
+      // In another order, and one of them twice: the same members.
+      await start({ queue: [HELPING, POSITION, HELPING] });
       expect(cost()).toEqual(before);
-      expect(before).toMatchObject({ versionWrites: 0 });
-      expect(await recorded()).toEqual([earlier]);
+      expect(await recorded()).toEqual([version]);
+    });
+
+    it('takes the version of the last release for its own by one look at who holds the grants, and computes no rule', async () => {
+      await startAsLastRelease({ queue: [POSITION] });
+      const [earlier] = await recorded();
+      await start({ queue: [POSITION] });
+      expect(cost()).toMatchObject({ ...NO_PASS, versionWrites: 1 });
+      const [version] = await recorded();
+      expect(version).not.toBe(earlier);
+      expect(version).toHaveLength(64);
       expect(await grants()).toEqual(theirs);
     });
 
@@ -207,19 +234,19 @@ for (const database of DATABASES) {
       expect(await recorded()).toEqual([gone]);
       await asBefore({ queue: null });
       const [back] = await recorded();
-      expect(back).toBe(there);
+      expect(back).not.toBe(gone);
       await asBefore({ queue: null });
       expect(again).toEqual(cost());
       expect(again).toMatchObject({ recordReads: 0, versionWrites: 0 });
     });
 
-    it('shares with an organization\'s own queue of the name while no package declares it', async () => {
-      await start({ queue: [POSITION] });
+    it.each([undefined, 'single'] as const)('shares with an organization\'s own queue of the name while no package declares it (posture %s)', async (posture) => {
+      await start({ queue: [POSITION], posture });
       await stopped();
       // Written straight to the store, as before the package first came.
       await t.create('sys_queue', { id: 'q_own', name: QUEUE, label: 'Own', organization_id: ORG });
       await t.create('sys_queue_member', { id: 'qm_own', queue: QUEUE, recipient_type: 'user', recipient_id: HELPER, organization_id: ORG });
-      await start({ queue: null });
+      await start({ queue: null, posture });
       expect(await reads(HELPER)).toEqual(['d1', 'd2']);
       expect(await reads(MEMBER)).toEqual([]);
     });
@@ -235,6 +262,116 @@ for (const database of DATABASES) {
       expect(await reads(MEMBER)).toEqual(['d1', 'd2']);
       await start({ queue: [POSITION] });
       expect(await grants()).toEqual(theirs);
+    });
+
+    describe('when a new release of the package declares other members', () => {
+      const helpers = [`d1:${HELPER}:read`, `d2:${HELPER}:read`];
+      /** The rule's grants, and what each person reads. */
+      const given = async () => ({ grants: await grants(), member: await reads(MEMBER), helper: await reads(HELPER), outsider: await reads(OUTSIDER) });
+      const toHelpers = { grants: helpers, member: [], helper: ['d1', 'd2'], outsider: [] };
+      const toNobody = { grants: [], member: [], helper: [], outsider: [] };
+
+      it.each([
+        ['this release', 'one for each organization', {}, false],
+        ['this release', 'one for the deployment', { posture: 'single' }, false],
+        ['the last release', 'one for each organization', {}, true],
+        ['the last release', 'one for the deployment', { posture: 'single' }, true],
+      ] as const)('takes the grants before it listens and gives them to the new ones after: version of %s, served as %s', async (_by, _as, options, last) => {
+        await (last ? startAsLastRelease : start)({ queue: [POSITION], ...options });
+        expect(await grants()).toEqual(theirs);
+        const plugin = await start({ queue: [HELPING], listens: false, ...options });
+        expect(await given()).toEqual(toNobody);
+        await plugin.listening();
+        expect(await given()).toEqual(toHelpers);
+        expect(plugin.said('error')).toEqual([]);
+        await start({ queue: [HELPING], ...options });
+        expect(cost()).toMatchObject(NO_PASS);
+        expect(await given()).toEqual(toHelpers);
+      });
+
+      it.each([['this release', false], ['the last release', true]] as const)('gives them at the next start where one ended half way: version of %s', async (_by, last) => {
+        await (last ? startAsLastRelease : start)({ queue: [POSITION] });
+        await start({ queue: [HELPING], listens: false });
+        expect(await recorded()).toEqual([]);
+        // What the server wrote before it stopped: a record saved meanwhile gives its people its grants.
+        await server.ql.update(DEAL, { id: 'd1', stage: 'open' } as never, { context: SYSTEM } as never);
+        expect(await grants()).toEqual(helpers.slice(0, 1));
+        await start({ queue: [HELPING] });
+        expect(await given()).toEqual(toHelpers);
+      });
+
+      it('adds a member without taking anything from the others', async () => {
+        await start({ queue: [POSITION] });
+        await start({ queue: [POSITION, HELPING], listens: false });
+        expect(await grants()).toEqual(theirs);
+        await started[0]!.listening();
+        expect(await grants()).toEqual([...theirs, ...helpers].sort());
+      });
+
+      it('finds a member an earlier upgrade left with the records saved since', async () => {
+        await startAsLastRelease({ queue: [POSITION] });
+        await startAsLastRelease({ queue: [POSITION, HELPING] });
+        await server.ql.update(DEAL, { id: 'd2', stage: 'open' } as never, { context: SYSTEM } as never);
+        expect(await grants()).toEqual([...theirs, `d2:${HELPER}:read`].sort());
+        await start({ queue: [POSITION, HELPING] });
+        expect(await grants()).toEqual([...theirs, ...helpers].sort());
+      });
+
+      it('gives them from the first record, where a pass for the old members stopped half way', async () => {
+        await start({ queue: [POSITION] });
+        const [pass] = await t.read('sys_sharing_rule_pass', { rule: RULE });
+        await stopped();
+        await t.one.driver.update('sys_sharing_rule_pass', pass!.id, { owed: true, settled_through: 'd1' } as never);
+        await t.one.driver.delete('sys_sharing_rule_backfill', (await t.read('sys_sharing_rule_backfill', { rule: RULE }))[0]!.id);
+        await start({ queue: [HELPING] });
+        expect(await given()).toEqual(toHelpers);
+      });
+
+      it('gives them where the queue was away for a start between', async () => {
+        await start({ queue: [POSITION] });
+        await start({ queue: null });
+        expect(await given()).toEqual(toNobody);
+        await start({ queue: [HELPING] });
+        expect(await given()).toEqual(toHelpers);
+      });
+
+      it('gives them once where several servers start together', async () => {
+        await startAsLastRelease({ queue: [POSITION] });
+        const first = await start({ queue: [HELPING], listens: false });
+        const between = server;
+        started = [];
+        const second = await start({ queue: [HELPING], listens: false });
+        started.push(first);
+        await Promise.all([first.listening(), second.listening()]);
+        await between.drained();
+        expect(await given()).toEqual(toHelpers);
+        expect(await recorded()).toHaveLength(1);
+      });
+
+      it('runs the pass where it cannot read who is owed', async () => {
+        await startAsLastRelease({ queue: [POSITION] });
+        vi.spyOn(SharingRuleService.prototype, 'declaredRuleOwesRecipients').mockRejectedValueOnce(new Error('unreadable in this test'));
+        const plugin = await start({ queue: [HELPING], listens: false });
+        expect(plugin.said('warn')).toContainEqual(expect.stringContaining('could not read whether the members'));
+        expect(await given()).toEqual(toNobody);
+        await plugin.listening();
+        expect(await given()).toEqual(toHelpers);
+      });
+
+      it('leaves the members an administrator added, by the write that added them', async () => {
+        await start({ queue: [POSITION] });
+        const own = { queue: QUEUE, recipient_type: 'user', recipient_id: OUTSIDER, organization_id: ORG };
+        await server.ql.insert('sys_queue_member', own as never, { context: SYSTEM } as never);
+        await server.drained();
+        await ruleRegrantQueue.whenIdle();
+        expect(await reads(OUTSIDER)).toEqual(['d1', 'd2']);
+        const version = await recorded();
+        await start({ queue: [POSITION] });
+        expect(cost()).toMatchObject(NO_PASS);
+        expect(await recorded()).toEqual(version);
+        await start({ queue: [HELPING] });
+        expect([await reads(MEMBER), await reads(HELPER), await reads(OUTSIDER)]).toEqual([[], ['d1', 'd2'], ['d1', 'd2']]);
+      });
     });
 
     it('records nothing while its package may not use the queue of that name', async () => {
@@ -271,7 +408,20 @@ describe('the version of a rule that shares with a queue', () => {
     expect(declaredRuleVersion(rule, false, true)).not.toBe(declaredRuleVersion(rule));
   });
 
-  it('is known as this release\'s own either way', () => {
-    expect(personRowVersions(rule)).toEqual(new Set([declaredRuleVersion(rule), declaredRuleVersion(rule, false, true)]));
+  it('says who the members are, and the rule apart from them', () => {
+    const ofRule = (version: string) => version.split('.')[0];
+    const version = declaredRuleVersionWithMembers(rule, [POSITION]);
+    expect(declaredRuleVersionWithMembers(rule, [HELPING])).not.toBe(version);
+    expect(ofRule(declaredRuleVersionWithMembers(rule, [HELPING]))).toBe(ofRule(version));
+    expect(ofRule(declaredRuleVersionWithMembers({ ...rule, accessLevel: 'edit' }, [POSITION]))).not.toBe(ofRule(version));
+  });
+
+  it('is known as one for grants that name people, whichever release recorded it', () => {
+    const own = [
+      declaredRuleVersion(rule), declaredRuleVersion(rule, false, true), declaredRuleVersionWithMembers(rule, [POSITION]), declaredRuleVersionWithMembers(rule, []),
+    ];
+    expect(own.map((version) => isPersonRowVersion(rule, version))).toEqual([true, true, true, true]);
+    const others = [declaredRuleVersion(rule, true), declaredRuleVersionWithMembers({ ...rule, accessLevel: 'edit' }, [POSITION])];
+    expect(others.map((version) => isPersonRowVersion(rule, version))).toEqual([false, false]);
   });
 });

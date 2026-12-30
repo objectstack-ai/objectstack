@@ -167,7 +167,7 @@ export interface OwnershipQueueServiceOptions {
 }
 
 /** A declared queue as the registry serves it — only the keys this service reads. */
-interface DeclaredQueueItem {
+export interface DeclaredQueueItem {
   name: string;
   label?: string;
   members?: Array<{ type?: unknown; value?: unknown }>;
@@ -1045,7 +1045,7 @@ function routesToQueue(entries: unknown): boolean {
 }
 
 /** A declared queue's member specifications — positions, by the schema's own rule. */
-function declaredMemberSpecs(q: DeclaredQueueItem): QueueMemberSpec[] {
+export function declaredMemberSpecs(q: DeclaredQueueItem): QueueMemberSpec[] {
   const out: QueueMemberSpec[] = [];
   for (const m of Array.isArray(q.members) ? q.members : []) {
     const value = str(m?.value);
