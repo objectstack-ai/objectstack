@@ -6141,8 +6141,10 @@ function landingOnRecord({ guard, recognisers, landing, headSha, judge, more = {
 
 /**
  * The weekly audit also checks the record of a workflow-only seat landing. The states are `readRuleChangeLanding`'s,
- * without `unbound`: no landed tree is asked whether the split stood, so a landing older than the split is judged by
- * today's rule. `recordPassVerdict` is the queue's verdict on the record. Never throws.
+ * without `unbound`: no landed tree is asked whether the split stood. A landing whose first parent held the
+ * `workflows` row without its split (2026-10-13 to 2026-11-08) is not read here and stays on the maintainer's list;
+ * one older than that row is judged by today's rule. `recordPassVerdict` is the queue's verdict on the record. Never
+ * throws.
  */
 export async function readWorkflowLanding(entry, { paths, repo, readers, fetchers, runGit, attribution = null }) {
   const surfaces = entry?.surfaces ?? [];
