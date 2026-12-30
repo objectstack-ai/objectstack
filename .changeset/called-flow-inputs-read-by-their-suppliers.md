@@ -25,6 +25,8 @@ What stops, and what to do instead:
 
 - **A step that hands on the id of a row its own flow read as the system, and the person who started the run cannot read.** Start the flow on a schedule, or let the called flow, which runs as the system, find the row itself.
 - **A step that hands on an id from a field of a row the person can read, which names another row they cannot read**, such as the account of an order. Hand on the id of the row they can read, and let the called flow read the other id from it.
+- **Server code that starts or resumes a run with values and names no user.** The run hands on no record's id. At a start, pass the user's `userId`, or `startedBySystem: true` for a run no person asked for. At a resume, pass `suppliedBy(signal, [{ kind: 'person', userId }])` from `@objectstack/core`.
+- **A host, or a test, that builds an `AutomationEngine` itself.** Such a step fails there until the host says how rows are read: `engine.setItemRecordReader(...)`. The automation plugin does so.
 - **A called flow that compares such an id with a number.** A whole number arrives as its text, in every run. Compare with text, or convert it with `int()`.
 - **A value that is no text and no whole number where the called flow reads a record's id.** Hand on the id, not the record.
 - **A called flow with six or more loops that share one item name and walk members of its item**, where a step reads ids through that name. Give each loop its own `iteratorVariable`.
