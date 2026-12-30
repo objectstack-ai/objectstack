@@ -51,7 +51,7 @@ const CALLED = { type: 'autolaunched', runAs: 'system' };
 const settle = (id: string) => ({ id: 'write', type: 'update_record', label: 'Write', config: { objectName: CLAIM, filter: { id: cel(id) }, fields: { name: 'settled' } } });
 const each = (collection: string, input: Record<string, unknown>, config: Record<string, unknown> = {}) =>
   ({ id: 'each', type: 'map', label: 'Each', config: { collection: cel(collection), flowName: 'hor_settle', input, ...config } });
-const call = (input: Record<string, unknown>) => ({ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'hor_settle', input } });
+const call = (input: Record<string, unknown>, flowName = 'hor_settle') => ({ id: 'call', type: 'subflow', label: 'Call', config: { flowName, input } });
 const file = (objectName: string, lines: string, name = 'lines') =>
   ({ id: 'file', type: 'create_record', label: 'File', config: { objectName, fields: { name, lines: cel(lines) } } });
 const onCreate = (objectName: string, name = 'lines') =>
@@ -70,6 +70,18 @@ const FLOWS = [
     id: 'loop', type: 'loop', label: 'Loop',
     config: { collection: cel('items'), iteratorVariable: 'line', body: { nodes: [call({ doc: cel('line.ref') })], edges: [] } },
   }]),
+
+  // A flow of the person's own comes between, and the last one computes which row it writes.
+  flow('hor_settle_computed', ['doc'], [settle('doc + ""')], CALLED),
+  flow('hor_between', ['doc'], [call({ doc: cel('doc') }, 'hor_settle_computed')],
+    { type: 'autolaunched', variables: [{ name: 'doc', type: 'text', isInput: true, objectName: CLAIM }] }),
+  flow('hor_between_reads', ['doc'], [
+    { id: 'look', type: 'get_record', label: 'Look', config: { objectName: CLAIM, filter: { id: cel('doc') }, outputVariable: 'seen' } },
+    call({ doc: cel('doc') }, 'hor_settle_computed'),
+  ], { type: 'autolaunched' }),
+  flow('hor_through', ['items'], [call({ doc: cel('items[0].ref') }, 'hor_between')]),
+  flow('hor_through_reads', ['items'], [call({ doc: cel('items[0].ref') }, 'hor_between_reads')]),
+  flow('hor_through_map', ['items'], [each('items', { doc: cel('item.ref') }, { flowName: 'hor_between_reads' })]),
 
   // A run that files a list, whose write fires the flow that settles it.
   flow('hor_fired', [], [each('record.lines', {}, { flowName: 'hor_settle_record', itemObject: CLAIM })], { type: 'record_change' }, onCreate(LIST)),
@@ -145,6 +157,9 @@ describe('a row whose id a flow hands to a flow it calls', () => {
     ['an item of a computed list', 'hor_computed'],
     ['a member, from a subflow step', 'hor_called'],
     ['a member of a loop\'s item, from a subflow step', 'hor_loop'],
+    ['through a flow of their own that names the object', 'hor_through'],
+    ['through a flow of their own that looks it up', 'hor_through_reads'],
+    ['through a flow of their own, from a map step', 'hor_through_map'],
   ])('is worked on where the person who sent it may read it, and only there: %s', async (_where, name) => {
     const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
     const start = (ref: string) => stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ ref }] } });
