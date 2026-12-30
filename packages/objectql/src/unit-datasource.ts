@@ -51,7 +51,9 @@ export interface UnitDatasourceHost {
 }
 
 /** The answer; the module header is its contract. */
-export function unitDatasourceOf(engine: UnitDatasourceHost, told = false): UnitDatasource {
+export function unitDatasourceOf(owner: ObjectQL | UnitDatasourceHost, told = false): UnitDatasource {
+  // The engine's own members are private to its class; the host names the ones read here.
+  const engine = owner as unknown as UnitDatasourceHost;
   const name = engine.defaultDriver ?? undefined;
   const primary: UnitDatasource = { datasource: name, driver: name ? engine.drivers?.get(name) : undefined };
   const rules = engine.datasourceMapping;

@@ -34,6 +34,7 @@ import { homeAmountOutputs, planHomeAmounts } from './home-amount-projection.js'
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { ValidationError, buildFieldError, decimalPlacesOf, type ValidationMessageContext } from './validation/record-validator.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /** A judged `increment`: at least one field, each amount and bound a finite number. */
 export type CallerIncrement = Readonly<Record<string, DriverIncrement>>;
@@ -132,7 +133,7 @@ export function judgeCallerIncrement(
  *   whose rows those writers may be waiting for.
  */
 export function incrementGuard(
-  host: Pick<HooksAndFunctionsHost, 'isClosedUnitHandle' | 'txStore' | 'unitDatasource'>,
+  host: Pick<HooksAndFunctionsHost, 'facade' | 'isClosedUnitHandle' | 'txStore'>,
   driver: IDataDriver,
   context: ExecutionContext | undefined,
   reached: boolean,
@@ -141,7 +142,7 @@ export function incrementGuard(
   const open = reached || (threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined;
   const locks = driver.supports?.lockRows === true;
   if (open) return { by: locks && reached ? 'lock' : 'compare', inLine: false };
-  return locks && driver === host.unitDatasource().driver && driverSupportsTransactions(driver)
+  return locks && driver === unitDatasourceOf(host.facade).driver && driverSupportsTransactions(driver)
     ? { by: 'unit', inLine: false }
     : { by: 'compare', inLine: true };
 }

@@ -114,7 +114,7 @@ describe('incrementGuard', () => {
   const main = driverWith({ lockRows: true }, transactional);
   const other = driverWith({ lockRows: true }, transactional);
   const host = (over: object = {}) => ({
-    unitDatasource: () => ({ datasource: 'main', driver: main }),
+    facade: { defaultDriver: 'main', drivers: new Map([['main', main], ['other', other]]) },
     isClosedUnitHandle: (h: unknown) => h === 'closed', txStore: { getStore: () => undefined }, ...over,
   }) as unknown as Parameters<typeof incrementGuard>[0];
   const ambient = host({ txStore: { getStore: () => ({ transaction: 'open' }) } });
@@ -139,7 +139,7 @@ describe('incrementGuard', () => {
       ['a driver without transactions', driverWith({ lockRows: true }, {})],
       ['one that says it has none', driverWith({ lockRows: true, transactionsUnsupported: true }, transactional)],
     ] as const) {
-      expect(incrementGuard(host({ unitDatasource: () => ({ datasource: 'main', driver }) }), driver, undefined, false), why).toEqual(compare);
+      expect(incrementGuard(host({ facade: { defaultDriver: 'main', drivers: new Map([['main', driver]]) } }), driver, undefined, false), why).toEqual(compare);
     }
   });
 

@@ -55,6 +55,7 @@ import { runInSavepoint, savepointOnceWriting } from './open-transaction.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import type { WriteSavepoint } from './write-savepoint.js';
 import type { ObjectQL } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /** The events of a write: those a unit around the write surrounds. */
 const WRITE_EVENTS = [
@@ -89,7 +90,6 @@ interface UnitHost {
   readonly logger: ObjectQL['logger'];
   transactionCoversDriverFor: ObjectQL['transactionCoversDriverFor'];
   readonly txStore: ObjectQL['txStore'];
-  unitDatasource: ObjectQL['unitDatasource'];
 }
 
 /**
@@ -212,8 +212,8 @@ export function refuseFieldAddedOutsideUnit(
 }
 
 /** Can the engine open a unit that covers a write to `object`? The body of `ObjectQL#canRequireTransaction`. */
-export function canOpenUnitFor(host: Pick<UnitHost, 'getDriver' | 'unitDatasource'>, object: string): boolean {
-  const { driver } = host.unitDatasource();
+export function canOpenUnitFor(host: Pick<UnitHost, 'facade' | 'getDriver'>, object: string): boolean {
+  const { driver } = unitDatasourceOf(host.facade);
   try {
     return host.getDriver(object) === driver && driverSupportsTransactions(driver);
   } catch {
@@ -227,7 +227,7 @@ export function canOpenUnitFor(host: Pick<UnitHost, 'getDriver' | 'unitDatasourc
  * object no driver serves is left to the write, which reports it.
  */
 export function refuseUncoveredWrite(
-  host: Pick<UnitHost, 'getDriver' | 'transactionCoversDriverFor' | 'unitDatasource'>,
+  host: Pick<UnitHost, 'facade' | 'getDriver' | 'transactionCoversDriverFor'>,
   object: string,
   open: ExecutionContext['transaction'],
 ): void {

@@ -62,6 +62,7 @@ import { forgetCollectedProbes, nameRefusedCascadeChild, takeCollectedProbe } fr
 import type { CascadeDeleteSet, OwnDeleteLine } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link CascadePlanningFacet} read — every one of
@@ -102,7 +103,6 @@ export interface CascadePlanningHost {
   refuseOrganizationDeleteWhileOwned: ObjectQLClass['refuseOrganizationDeleteWhileOwned'];
   refuseRestrictsInsideOwnCascade: ObjectQLClass['refuseRestrictsInsideOwnCascade'];
   resolveObjectName: ObjectQLClass['resolveObjectName'];
-  unitDatasource: ObjectQLClass['unitDatasource'];
   update: ObjectQLClass['update'];
   walkReferencingRelations: ObjectQLClass['walkReferencingRelations'];
 }
@@ -174,7 +174,7 @@ export class CascadePlanningFacet {
    * cascade, so an unreadable registry now fails the delete before any row is
    * touched.
    */
-  static planCascadeAtomicity(this: Pick<CascadePlanningHost, '_registry' | 'getDriver' | 'resolveObjectName' | 'unitDatasource'>, object: string): 'none' | 'split' | 'atomic' {
+  static planCascadeAtomicity(this: Pick<CascadePlanningHost, '_registry' | 'facade' | 'getDriver' | 'resolveObjectName'>, object: string): 'none' | 'split' | 'atomic' {
     const objects: ServiceObject[] = this._registry.getAllObjects();
 
     // Which objects reference `name` via a relation the cascade would follow.
@@ -236,7 +236,7 @@ export class CascadePlanningFacet {
     const firstLevel = referencing(object);
     if (firstLevel.length === 0) return 'none';
 
-    const { driver: unitDriver } = this.unitDatasource();
+    const { driver: unitDriver } = unitDatasourceOf(this.facade);
     if (!unitDriver) return 'split';
     const onUnitDriver = (name: string): boolean => {
       try { return this.getDriver(name) === unitDriver; } catch { return false; }
@@ -270,10 +270,10 @@ export class CascadePlanningFacet {
    * train readers to skim `error`, which AGENTS.md names as the mirror-image
    * mistake.
    */
-  static warnCascadeNotAtomic(this: Pick<CascadePlanningHost, 'cascadeNotAtomicReported' | 'logger' | 'unitDatasource'>, object: string): void {
+  static warnCascadeNotAtomic(this: Pick<CascadePlanningHost, 'cascadeNotAtomicReported' | 'facade' | 'logger'>, object: string): void {
     if (this.cascadeNotAtomicReported.has(object)) return;
     this.cascadeNotAtomicReported.add(object);
-    const { datasource } = this.unitDatasource();
+    const { datasource } = unitDatasourceOf(this.facade);
     this.logger.warn(
       `Cascade delete of '${object}' cannot run as one unit of work: the cascade reaches an object routed ` +
         `to a datasource other than the default one ('${datasource ?? '<none>'}'), and a transaction ` +

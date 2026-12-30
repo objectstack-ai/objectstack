@@ -50,7 +50,6 @@ import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext }
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
-import { unitDatasourceOf, type UnitDatasource } from './unit-datasource.js';
 import { relationSemiJoinServes } from './relation-semi-join.js';
 import { compilesReadableIdsLeafFor } from './engine-readable-ids-leaf-capability.js';
 import { fixedReadLeafClassAnswerOf } from './fixed-read-leaf-engine-answer.js';
@@ -5406,14 +5405,11 @@ export class ObjectQL implements IObjectQLEngine {
    *   which THROWS {@link TransactionUnsupportedError} instead (#5696 point 1).
    * - On callback success the transaction is committed; on any thrown error
    *   it is rolled back and the original error is re-thrown.
-   * - It opens on the primary driver, or, where `datasourceMapping` sends the
-   *   objects of the deployment to a declared datasource, on that one. Which of
-   *   the two, and the cases that keep the primary: `unit-datasource.ts`.
-   * - The transaction covers ONE driver's connection, that one, as
-   *   ADR-0119 D1 declared and this engine still provides (no two-phase
-   *   commit). What a write routed elsewhere gets is decided by
-   *   {@link enforceTransactionOrigin} (#5351 / #5696, 2026-08-06 ruling): a
-   *   BUSINESS write is refused with
+   * - The transaction covers ONE driver's connection, as ADR-0119 D1 declared
+   *   (no two-phase commit): the primary, or the declared datasource that
+   *   `datasourceMapping` keeps the objects in (`unitDatasourceOf`).
+   *   {@link enforceTransactionOrigin} decides what a write routed elsewhere
+   *   gets (#5351 / #5696, 2026-08-06 ruling): a BUSINESS write is refused with
    *   {@link CrossDatasourceTransactionWriteError}; an append-only SYSTEM
    *   LEDGER (`lifecycle.class` audit / telemetry / event) is carved out and
    *   executed OUTSIDE the transaction, so it survives a rollback — the orphan
@@ -5466,17 +5462,6 @@ export class ObjectQL implements IObjectQLEngine {
   private datasourceNameOf(driver: IDataDriver): string {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return TransactionsSectionFacet.datasourceNameOf.call(transactionsSectionHost.of(this), driver);
-  }
-
-  /** [#47276] Where a unit of work opens. The one answer, and its contract: `unitDatasourceOf`, `unit-datasource.ts`. */
-  private unitDatasource(told?: boolean): UnitDatasource {
-    return unitDatasourceOf({
-      defaultDriver: this.defaultDriver,
-      drivers: this.drivers,
-      datasourceMapping: this.datasourceMapping,
-      _registry: this._registry,
-      resolveMappedDatasource: (name) => this.resolveMappedDatasource(name),
-    }, told);
   }
 
   private warnTransactionUnsupported(datasource: string | undefined, declaredUnsupported = false): void {
@@ -5840,7 +5825,6 @@ export class ObjectQL implements IObjectQLEngine {
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       update: (...a) => engine.update(...a),
       walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a), buildDriverOptions: (...a) => engine.buildDriverOptions(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), facade: engine, validationMessageContext: (...a) => engine.validationMessageContext(...a), // [ADR-0162 D6, D8]
-      unitDatasource: (...a) => engine.unitDatasource(...a),
     }));
     compatibilitySectionHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -5968,7 +5952,6 @@ export class ObjectQL implements IObjectQLEngine {
       get residualOwnerSources() { return engine.residualOwnerSources; },
       transactionCoversDriverFor: (...a) => engine.transactionCoversDriverFor(...a),
       get txStore() { return engine.txStore; },
-      unitDatasource: (...a) => engine.unitDatasource(...a),
     }));
     insertHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -6224,7 +6207,6 @@ export class ObjectQL implements IObjectQLEngine {
       get openedUnits() { return engine.openedUnits; },
       runOpenedUnit: (...a) => engine.runOpenedUnit(...a),
       get txStore() { return engine.txStore; },
-      unitDatasource: (...a) => engine.unitDatasource(...a),
       warnTransactionUnsupported: (...a) => engine.warnTransactionUnsupported(...a),
     }));
     updateHost.install((engine) => ({

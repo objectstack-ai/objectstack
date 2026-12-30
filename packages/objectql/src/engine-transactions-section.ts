@@ -41,6 +41,7 @@ import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, isStoodInFor
 import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link TransactionsSectionFacet} read — every one of
@@ -58,7 +59,6 @@ export interface TransactionsSectionHost {
   readonly openedUnits: ObjectQL['openedUnits'];
   runOpenedUnit: ObjectQL['runOpenedUnit'];
   readonly txStore: ObjectQL['txStore'];
-  unitDatasource: ObjectQL['unitDatasource'];
   warnTransactionUnsupported: ObjectQL['warnTransactionUnsupported'];
 }
 
@@ -69,7 +69,7 @@ export class TransactionsSectionFacet {
    * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
    * only short transactions opens one.
    */
-  static async transaction<T>(this: Pick<TransactionsSectionHost, 'facade' | 'runOpenedUnit' | 'txStore' | 'unitDatasource' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
+  static async transaction<T>(this: Pick<TransactionsSectionHost, 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
     // second connection (a deadlock on single-connection pools like the
@@ -88,7 +88,7 @@ export class TransactionsSectionFacet {
     }
     // [#47276] The datasource the deployment keeps its records in, one answer
     // for every opener: `unitDatasourceOf`.
-    const { driver, datasource: opensOn } = this.unitDatasource(opts?.require === true || isForOneSave(opts));
+    const { driver, datasource: opensOn } = unitDatasourceOf(this.facade, opts?.require === true || isForOneSave(opts));
     const drv = driver as any;
     // [#18063] The gate is the DECLARATION, not bare method presence. A
     // subclass inherits `beginTransaction` from a base whose transport has
