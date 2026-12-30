@@ -154,6 +154,7 @@ const en = {
       documentWithRows: '{{document}} (rows {{from}}–{{to}})',
       errorRowPrefix: 'Row {{row}}: ',
       referenceNotFound: 'No matching record for "{{value}}"',
+      referencePerCompany: 'Each company can have its own "{{value}}", and the company of this row does not settle which one is meant — name the right company in the row, or use the record id',
       referenceAmbiguous: '"{{value}}" matches more than one record — use a unique value or the record id',
       referenceOutOfScope: '"{{value}}" was found, but not under {{scope}}',
       scopeEntry: '{{label}} "{{value}}"',

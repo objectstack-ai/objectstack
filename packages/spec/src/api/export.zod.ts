@@ -461,6 +461,8 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + '(`field`, `code`, `message`). The list holds the import\'s cell-coercion errors, and a cell error never '
     + 'carries the advisory-only `rule` or `severity`. A `reference_out_of_scope` cell error also carries '
     + '`scope`: the row\'s own columns the lookup was resolved within, each with the cell the row gave it. '
+    + 'A `reference_not_found` one carries `perCompany: true` where each company can have its own such number and '
+    + 'the company of the row does not settle which one is meant. '
     + 'Present only on a failed row that has at least one cell error, so a row '
     + 'that failed for another reason (a duplicate or ambiguous match key, say) omits it. The first-error keys '
     + '`field`, `code` and `error` stay and name element 0, so a reader of those keys sees the same answer '
