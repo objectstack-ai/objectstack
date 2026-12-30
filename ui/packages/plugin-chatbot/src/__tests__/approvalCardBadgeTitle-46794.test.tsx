@@ -681,7 +681,7 @@ describe('what an approved action says it did', () => {
   describe('a decision made in the details panel of the inbox', () => {
     /** An inbox whose list follows its one row, as the server's does; opened on that row's panel. */
     async function openPanel(
-      tab: '待处理' | '全部',
+      tab: '待审批' | '全部',
       { status = 'executed', result = WITH_SENTENCE as unknown, pollInterval = 0 } = {},
     ) {
       const row: Record<string, unknown> = {
@@ -718,7 +718,7 @@ describe('what an approved action says it did', () => {
     }
 
     it('on the Pending tab: the panel closes with its row, and the line is in reach', async () => {
-      const { press } = await openPanel('待处理');
+      const { press } = await openPanel('待审批');
       press('通过并执行');
       await saysOnThePage(`对 pa_1… 的通过操作：${SENTENCE}`);
       // It is closed, not only hidden: the row on another tab does not open it again.
@@ -737,27 +737,27 @@ describe('what an approved action says it did', () => {
     });
 
     it('an action that is held leaves the Pending tab the same way', async () => {
-      const { press } = await openPanel('待处理', { status: 'held' });
+      const { press } = await openPanel('待审批', { status: 'held' });
       press('通过并执行');
       await saysOnThePage('对 pa_1… 的通过操作：审批中');
     });
 
     it('a rejection closes the reason dialog and the panel', async () => {
-      const { press } = await openPanel('待处理');
+      const { press } = await openPanel('待审批');
       press('拒绝');
       fireEvent.click(await screen.findByTestId('ai-inbox-reject-confirm'));
       await saysOnThePage('对 pa_1… 的拒绝操作：已拒绝');
     });
 
     it('a row that somebody else decided takes its panel with it', async () => {
-      const { server } = await openPanel('待处理', { pollInterval: 20 });
+      const { server } = await openPanel('待审批', { pollInterval: 20 });
       server.row.status = 'rejected';
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(screen.getByText('暂无待处理操作')).toBeInTheDocument();
     });
 
     it('stays open while the list is read again, and when that read fails', async () => {
-      const { server, list } = await openPanel('待处理', { pollInterval: 20 });
+      const { server, list } = await openPanel('待审批', { pollInterval: 20 });
       const open = () => expect(within(screen.getByRole('dialog')).getByRole('button', { name: '通过并执行' })).toBeEnabled();
       let answer: (response: Response) => void = () => {};
       const next = () => new Promise<Response>((resolve) => { answer = resolve; });
