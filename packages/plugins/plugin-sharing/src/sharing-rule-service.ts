@@ -943,6 +943,7 @@ export class SharingRuleService implements ISharingRuleService {
    * [ADR-0172 D1] Does `rule` take its business unit from the record where that is not
    * served: grants are stored for each person, or its width is no word this server knows?
    * ⛔ Then it names nobody. The value of its field is a unit and never a user.
+   * Nor does a rule that has a width on a recipient of another type, which takes none.
    */
   private sharesWithNobody(rule: SharingRuleRow): boolean {
     if (expandAsOf(rule) === null || this.storesUnitRows(rule)) return false;
@@ -951,10 +952,15 @@ export class SharingRuleService implements ISharingRuleService {
       this.fieldRuleWarned.add(key);
       reportError(
         this.logger,
-        `[sharing-rule] sharing rule '${rule.name ?? rule.id}' takes its business unit from a field of the record, `
-          + `${namesUnitOnRecord(rule) ? 'which this server does not serve' : `with a reach this server does not know ('${expandAsOf(rule)}')`}, `
+        `[sharing-rule] sharing rule '${rule.name ?? rule.id}' `
+          + (rule.recipient_type === 'field'
+            ? 'takes its business unit from a field of the record, '
+              + `${namesUnitOnRecord(rule) ? 'which this server does not serve' : `with a reach this server does not know ('${expandAsOf(rule)}')`}, `
+            : `has a reach ('${expandAsOf(rule)}') on a recipient of type '${rule.recipient_type}', which takes none, `)
           + 'so it shares with nobody (logged once per rule per process). '
-          + (namesUnitOnRecord(rule) ? personRowsRefusal(this.personRowsBecause) : 'Name the business unit on the rule itself, or switch the rule off.'),
+          + (namesUnitOnRecord(rule) ? personRowsRefusal(this.personRowsBecause)
+            : rule.recipient_type === 'field' ? 'Name the business unit on the rule itself, or switch the rule off.'
+              : 'Remove the reach (`expandAs`) from the rule, or switch the rule off.'),
         { rule: rule.name ?? rule.id, object: rule.object_name, field: rule.recipient_id, reach: expandAsOf(rule) },
       );
     }
