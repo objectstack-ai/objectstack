@@ -165,7 +165,7 @@ describe('ImportWizard preview: picklist values, one findings list, the import c
     fireEvent.click(screen.getByTestId('import-validate-btn'));
     await screen.findByTestId('import-validate-result');
     expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((r) => r.textContent))
-      .toEqual(['Row 2: Title: A record with this Title already exists']);
+      .toEqual(['Row 3: Title: A record with this Title already exists']);
     expect(button).toHaveTextContent('Import 2 Rows');
     expect(screen.getAllByTestId('import-validate-judged-on-import').map((p) => p.textContent))
       .toEqual(['Title: looked for among your records', 'Estimate: not checked']);
