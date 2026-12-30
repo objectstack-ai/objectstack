@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import path from 'path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 // Source aliases for the two workspace packages this package's tests read by
 // VALUE. `src/kernel-cache.ts` reads a service's self-description from
@@ -14,7 +15,7 @@ import path from 'path';
 // Array form with anchored patterns, deliberately: the object form matches by
 // PREFIX, so a bare `@objectstack/spec` key would swallow `@objectstack/spec/api`
 // and resolve it to `spec/src/index.ts/api` (ENOTDIR).
-export default {
+export default withSharedTestLimits({
   test: {
     // Late console writes must not redden a green suite (#10374) — see the
     // mechanism docblock in examples/app-showcase/vitest.config.ts. Enforced
@@ -38,4 +39,4 @@ export default {
       { find: /^@objectstack\/service-cluster-redis$/, replacement: path.resolve(__dirname, '../service-cluster-redis/src/index.ts') },
     ],
   },
-};
+});

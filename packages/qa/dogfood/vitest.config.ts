@@ -80,21 +80,14 @@
 // caller set alone.
 import { defineConfig } from 'vitest/config';
 import path from 'path';
-import {
-  parseCLI,
-  type Reporter,
-  type TestModule,
-  type TestSuite,
-  type TestUserConfig,
-  type Vite,
-  type Vitest,
-} from 'vitest/node';
+import { parseCLI, type TestUserConfig } from 'vitest/node';
 import { platformBundle } from './platform-bundle.mjs';
 import {
   exactAndGlobPopulations,
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../vitest-filter-preflight/src/index.js';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 // Files proven eligible for the worker-shared plain showcase stack.
 const SHARED_SHOWCASE = [
@@ -207,60 +200,17 @@ runProjectCliOverridePreflight({
 // Both modules' headers carry the rest, including what a dogfood author owes.
 const PER_FILE_CWD = './test/per-file-cwd.setup.ts';
 
-// #43497 -- THE TIME LIMITS OF THIS SUITE, AND A LINE FOR EVERY STEP THAT PASSES
-// THE OLD ONES. A real boot, install or publish takes seconds on a busy runner,
-// and vitest's own 5 s / 10 s stopped such steps with no assertion failing. Named
+// #43497 -- THE TIME LIMITS OF THIS SUITE. A real boot, install or publish takes
+// seconds on a busy runner, and vitest's own 5 s / 10 s stopped such steps with no
+// assertion failing. Stated here, though `withSharedTestLimits` below has the same
+// two numbers: this suite's need for them does not depend on that default. Named
 // in EACH project below: inline projects inherit nothing from the root block. A
-// limit that a case or a hook sets for itself wins over this one.
+// limit that a case or a hook sets for itself wins over this one. The report-only
+// `[slow-wait]` line for a step that passes the old limits comes from
+// `vitest.preset.mts`, which adds its reporter to each project.
 const TIME_LIMITS = { testTimeout: 60_000, hookTimeout: 60_000 };
-const OLD_TEST_LIMIT_MS = 5_000;
-const OLD_HOOK_LIMIT_MS = 10_000;
 
-// Report-only, so that the higher limit does not hide "it got slower". The prefix
-// is the one `ui/vitest.setup.slow-wait-report.ts` prints.
-//
-// It is ADDED to the resolved reporter list from a plugin, ⛔ not named in
-// `test.reporters`, for the reason recorded above at `runFilterPreflight`.
-// `configureVitest` runs for the plugins of a PROJECT, so each project names it and
-// the first one adds it; vitest creates the reporters from that list right after.
-//
-// Both numbers are durations the WORKER measured. A case's includes its own
-// `beforeEach` / `afterEach`. A suite's or file's hooks are what its duration has
-// beyond its children: `beforeAll` and `afterAll` together, one line per suite or
-// file. So a line can name two steps that each stayed under the old limit; none
-// that passed it goes missing while cases run one at a time, which is all this
-// suite does. ⛔ Not the reporter's `onHookStart` / `onHookEnd`: vitest batches
-// those events, and a 3 s `beforeEach` was measured as 0 ms between them.
-const slowWaitReporter = (vitest: Vitest): Reporter => {
-  const durationOf = ({ id }: { id: string }) => vitest.state.idMap.get(id)?.result?.duration ?? 0;
-  const line = (kind: string, ms: number, oldMs: number, where: string) => {
-    if (ms > oldMs) vitest.logger.log(`[slow-wait] ${kind} ${Math.round(ms)}ms (old limit ${oldMs}ms): ${where}`);
-  };
-  const hooksMs = (suite: TestSuite | TestModule) => {
-    let ms = durationOf(suite);
-    for (const child of suite.children) ms -= durationOf(child);
-    return ms;
-  };
-  return {
-    onTestCaseResult: (testCase) =>
-      line('vitest-test', durationOf(testCase), OLD_TEST_LIMIT_MS, `${testCase.module.relativeModuleId} > ${testCase.fullName}`),
-    onTestSuiteResult: (suite) =>
-      line('vitest-hooks', hooksMs(suite), OLD_HOOK_LIMIT_MS, `${suite.module.relativeModuleId} > ${suite.fullName}`),
-    onTestModuleEnd: (module) =>
-      line('vitest-hooks', hooksMs(module), OLD_HOOK_LIMIT_MS, `${module.relativeModuleId} > (file-level hooks)`),
-  };
-};
-let slowWaitReporterAdded = false;
-const SLOW_WAIT_REPORT: Vite.Plugin = {
-  name: 'dogfood-slow-wait-report',
-  configureVitest({ vitest }) {
-    if (slowWaitReporterAdded) return;
-    slowWaitReporterAdded = true;
-    vitest.config.reporters.push(slowWaitReporter(vitest));
-  },
-};
-
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // The file-level slice, when the dogfood gate runs one (#20820) -- see the
     // section above `export default` for why it is spread and typed this way.
@@ -269,7 +219,6 @@ export default defineConfig({
     globalSetup: ['./test/per-file-cwd.global-setup.ts'],
     projects: [
       {
-        plugins: [SLOW_WAIT_REPORT],
         test: {
           // #43497: see `TIME_LIMITS` above.
           ...TIME_LIMITS,
@@ -298,7 +247,7 @@ export default defineConfig({
         { name: 'isolated', plugins: [platformBundle()], include: ['test/**/*.test.ts'], exclude: [...SHARED_SHOWCASE, ...OWN_MODULE_COPY] },
         { name: 'isolated-own-modules', plugins: [], include: OWN_MODULE_COPY, exclude: [] },
       ].map(({ name, plugins, include, exclude }) => ({
-        plugins: [SLOW_WAIT_REPORT, ...plugins],
+        plugins,
         // [#16679] `resolve.alias` at the ROOT of this config is NOT
         // inherited by `test.projects[]` — measured empirically (a
         // deliberately broken replacement path for
@@ -541,4 +490,4 @@ export default defineConfig({
       })),
     ],
   },
-});
+}));

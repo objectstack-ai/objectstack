@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     alias: [
       // Subpath BEFORE the bare package: `@objectstack/core` is a PREFIX match with a
@@ -66,4 +67,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-});
+}));

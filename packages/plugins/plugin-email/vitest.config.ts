@@ -2,11 +2,12 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 // The shared preset's one setting, plus this package's own.
 // `check-console-intercept-disarm.mjs` reads this file's source, so the
 // setting is spelled here instead of merged in from `vitest.preset.mts`.
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // [ADR-0150 D8 R20, #31684] `stored-template-package-backfill.test.ts` runs
     // the backfill on a real SQL engine, so the driver is this checkout's
@@ -42,4 +43,4 @@ export default defineConfig({
     // (ADR-0150 D3).
     env: { OS_REGISTRY_LOG: 'warn' },
   },
-});
+}));

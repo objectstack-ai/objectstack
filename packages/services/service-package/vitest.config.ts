@@ -7,8 +7,9 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -47,4 +48,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec\/kernel$/, replacement: path.resolve(__dirname, '../../spec/src/kernel/index.ts') },
     ],
   },
-});
+}));

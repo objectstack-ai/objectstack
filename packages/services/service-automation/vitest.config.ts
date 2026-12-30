@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 /**
  * [#12157] `plugin.ts` registers the ADR-0126 §4 activation ledger's object,
@@ -19,7 +20,7 @@ import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
  * time, from a config that reads as correct. Mirrors the identical rule in
  * `packages/services/service-messaging/vitest.config.ts`.
  */
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -165,4 +166,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

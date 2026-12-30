@@ -22,10 +22,11 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -49,4 +50,4 @@ export default defineConfig({
       { find: /^@objectstack\/platform-objects$/, replacement: path.resolve(HERE, '../../platform-objects/src/index.ts') },
     ],
   },
-});
+}));

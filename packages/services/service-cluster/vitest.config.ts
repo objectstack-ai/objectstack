@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 /**
  * [#11968] `authz-cluster-bridge-plugin.ts` reads the grants-cache TTL and
@@ -18,7 +19,7 @@ import path from 'node:path';
  * config that reads as correct. Mirrors the identical rule in
  * `packages/services/service-messaging/vitest.config.ts`.
  */
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -36,4 +37,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

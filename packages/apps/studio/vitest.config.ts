@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite: vitest's worker forwards
     // console output over RPC and a write landing after teardown is rejected
@@ -29,4 +30,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

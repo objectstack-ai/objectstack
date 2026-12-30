@@ -18,8 +18,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): the shared
     // preset's one setting, spelled here because this config replaces it.
@@ -35,4 +36,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

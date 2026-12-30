@@ -9,8 +9,9 @@
 // would swallow `/contracts` into `…/src/index.ts/contracts`.
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // The shared preset's setting (`vitest.preset.mts`): a late console.* must
     // not redden a green suite. Enforced by scripts/check-console-intercept-disarm.mjs.
@@ -35,4 +36,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/index.ts') },
     ],
   },
-});
+}));

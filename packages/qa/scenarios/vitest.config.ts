@@ -4,8 +4,9 @@
 // to fall outside of, so vitest's own `printNoTestFound()` covers it.
 import path from 'path';
 import { defineConfig } from 'vitest/config';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -44,4 +45,4 @@ export default defineConfig({
       { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts') },
     ],
   },
-});
+}));

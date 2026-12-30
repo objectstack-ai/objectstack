@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -87,4 +88,4 @@ export default defineConfig({
   // this config now costs the disarm as well as the alias (#16189). Paraphrased
   // rather than quoted, so a census grep for the retired wording does not land
   // back on this file.
-});
+}));

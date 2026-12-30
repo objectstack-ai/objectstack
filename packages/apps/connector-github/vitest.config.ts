@@ -5,10 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
   // vitest process tree: 4.70 GB with the workspace `dist/` maps, 2.73 GB
   // without. The plugin's header says why.
@@ -38,4 +39,4 @@ export default defineConfig({
       { find: /^@objectstack\/verify$/, replacement: path.resolve(HERE, '../../verify/src/index.ts') },
     ],
   },
-});
+}));

@@ -3,6 +3,7 @@
 import path from 'path';
 import { defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 // This package re-exported the shared preset until #27306. It now carries one
 // key of its own, `test.env`, so the preset's one setting is restated below (a
@@ -18,7 +19,7 @@ import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
 // drift-detection, migration-entries) and the run took 211 s, against all
 // green in 17 s idle; with TMPDIR there, under the same writers, all green in
 // 17 s. Assertions and budgets are untouched.
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -37,4 +38,4 @@ export default defineConfig({
       { find: /^@objectstack\/observability$/, replacement: path.resolve(__dirname, '../../observability/src/index.ts') },
     ],
   },
-});
+}));

@@ -6,8 +6,9 @@
 // that).
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // [#25634] `boot-reconcile.integration.test.ts` boots the REAL kernel over
     // the REAL SQLite driver with the REAL `sys_migration` object, so those
@@ -34,4 +35,4 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
   },
-});
+}));

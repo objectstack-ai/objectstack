@@ -653,6 +653,7 @@ import { integrationTestFiles, unitTestFiles } from './vitest-tiers.js';
 import { fileWeight, planSlices } from './vitest-slices.js';
 import { readTierMode } from '../../scripts/nightly-tiers.mjs';
 import { memoryBackedTmpEnv } from '../../scripts/vitest-memory-tmp.mjs';
+import { withSharedTestLimits } from '../../vitest.preset.mjs';
 
 // The two tiers, DERIVED from what the files DO — never written down — over
 // the population `OS_TEST_TIERS` selects. `vitest-tiers.ts` holds the
@@ -840,7 +841,7 @@ class DeclarationReaderSequencer extends BaseSequencer {
 const OCLIF_MANIFEST_SETUP =
   readTierMode() === 'queue' ? [path.resolve(__dirname, 'test/helpers/oclif-manifest.global-setup.ts')] : [];
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // Array form with an ANCHORED pattern, per the trap the gate documents:
     // the object form matches by PREFIX, so a bare key whose replacement is a
@@ -1109,4 +1110,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

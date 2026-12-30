@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 /**
  * [#9371] `plugin-shutdown-stops-dispatchers.test.ts` asserts a property of the
@@ -17,7 +18,7 @@ import path from 'node:path';
  * config that reads as correct. Mirrors the identical rule in
  * `examples/app-showcase/vitest.config.ts`.
  */
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -43,4 +44,4 @@ export default defineConfig({
       { find: /^@objectstack\/metadata-protocol$/, replacement: path.resolve(__dirname, '../../metadata-protocol/src/index.ts') },
     ],
   },
-});
+}));

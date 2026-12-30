@@ -6,8 +6,9 @@
 // records the incident that taught that).
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -63,4 +64,4 @@ export default defineConfig({
       },
     ],
   },
-});
+}));

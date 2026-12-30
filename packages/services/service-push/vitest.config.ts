@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../../vitest.preset.mjs';
 
 /**
  * The transports read their configuration types and the plugin parses its
@@ -9,7 +10,7 @@ import path from 'node:path';
  * instead (`pnpm check:test-source-alias` is the gate). Anchored regex, array
  * form: a bare string `find` matches by PREFIX.
  */
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374).
     // Mechanism + measured costs: examples/app-showcase/vitest.config.ts.
@@ -30,4 +31,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(__dirname, '../../spec/src/contracts/index.ts') },
     ],
   },
-});
+}));
