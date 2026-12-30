@@ -84,7 +84,7 @@ const zhHant = {
       importInterrupted: '匯入在完成前中斷，至少已處理 {{processed}}/{{total}} 行。已寫入的行會保留，之後的行可能未匯入。',
       importInterruptedUndo: '可以撤銷此次匯入：重新開啟此對話方塊，選擇“歷史”，再選擇“撤銷匯入”。',
       importUnknown: '匯入結果未知',
-      importUnknownHint: '匯入已在背景開始，但無法讀取結果。部分或全部列可能已經匯入。請先檢查記錄，再決定是否重新匯入此檔案。',
+      importUnknownHint: '匯入已在後臺開始，但無法讀取結果。部分或全部行可能已經匯入。請先檢查記錄，再決定是否重新匯入此檔案。',
       imported: '已匯入 {{count}} 條',
       skippedCount: '已跳過 {{count}} 條',
       moreErrors: '…還有 {{count}} 個錯誤',
