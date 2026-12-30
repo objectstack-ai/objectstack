@@ -127,6 +127,27 @@ for (const database of DATABASES) {
         await agreed(FIRST);
       }, 60_000);
 
+      it.each(Object.entries(WRITES))('a rule that comes to share with a business unit gives the record of an %s the row of the unit alone', async (_, { write, record }) => {
+        await boot({ criteria_json: '{"stage":"open"}' });
+        await inTransaction(async () => {
+          await write();
+          await changed({ recipient_type: 'business_unit', recipient_id: UNIT });
+        });
+        expect(await granted(FIRST)).toEqual([[record, UNIT]]);
+        await agreed(FIRST);
+        expect(started[0]!.said('error')).toEqual([]);
+      }, 60_000);
+
+      it.each(Object.entries(WRITES))('a rule that comes to share with a position gives the record of an %s the rows of its people alone', async (_, { write, record }) => {
+        await boot({ criteria_json: '{"stage":"open"}', recipient_type: 'business_unit', recipient_id: UNIT });
+        await inTransaction(async () => {
+          await write();
+          await changed({ recipient_type: 'position', recipient_id: POSITION });
+        });
+        expect(await granted(FIRST)).toEqual([[record, HOLDER]]);
+        await agreed(FIRST);
+      }, 60_000);
+
       it.each(Object.entries(WRITES))('a rule switched off gives nothing on the record of an %s', async (_, { write }) => {
         await boot({ criteria_json: '{"stage":"open"}' });
         await inTransaction(async () => {
