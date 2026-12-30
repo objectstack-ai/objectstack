@@ -47,7 +47,7 @@ async function heldAdapter() {
       });
     }
     if (init?.method === 'PATCH' || init?.method === 'DELETE') {
-      return Promise.resolve(json({ success: true, data: { id: 'P1', deleted: true } }));
+      return Promise.resolve(json({ success: true, data: { id: 'P1', success: true } }));
     }
     return Promise.resolve(json({ success: true, data: { capabilities: {}, routes: {} } }));
   });
