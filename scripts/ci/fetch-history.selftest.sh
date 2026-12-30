@@ -294,7 +294,7 @@ release_steps=$(awk -v l="          GIT_HTTP_LOW_SPEED_LIMIT: '$script_limit'" -
   env && $0 == l { own_l = 1 }
   env && $0 == t { own_t = 1 }
   END { flush() }' "$release_wf")
-check "release.yml's every checkout step was read" '[ -n "$release_steps" ] && [ "$(grep -cE "^(bound|bare)$" <<< "$release_steps")" = "$(grep -cE "^ *(- )?uses: *[\"'"'"']?actions/checkout@" "$release_wf")" ]'
+check "release.yml's every checkout step was read" '[ -n "$release_steps" ] && [ "$(grep -cE "^(bound|bare)$" <<< "$release_steps")" = "$(grep -vE "^ *#" "$release_wf" | grep -ciE "actions/checkout@")" ]'
 check "each checkout step of release.yml carries the two values" '! grep -qx bare <<< "$release_steps"'
 check "no other step of release.yml names either" '! grep -qx other <<< "$release_steps"'
 

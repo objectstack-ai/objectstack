@@ -6141,7 +6141,8 @@ function landingOnRecord({ guard, recognisers, landing, headSha, judge, more = {
 
 /**
  * The weekly audit also checks the record of a workflow-only seat landing. The states are `readRuleChangeLanding`'s,
- * without `unbound`; `recordPassVerdict` is the queue's verdict on the record. Never throws.
+ * without `unbound`: no landed tree is asked whether the split stood, so a landing older than the split is judged by
+ * today's rule. `recordPassVerdict` is the queue's verdict on the record. Never throws.
  */
 export async function readWorkflowLanding(entry, { paths, repo, readers, fetchers, runGit, attribution = null }) {
   const surfaces = entry?.surfaces ?? [];
@@ -6155,7 +6156,7 @@ export async function readWorkflowLanding(entry, { paths, repo, readers, fetcher
   const [work] = guard.decomposeGovernedWork(rows, repo).governed;
   if (!work) return null;
   const verdicts = work.surfaces.map((s) => s.splitVerdict);
-  const unread = verdicts.find((v) => v?.measured !== true) ?? null;
+  const unread = verdicts.some((v) => v?.measured !== true);
   const hot = verdicts.flatMap((v) => v?.files ?? []).filter((f) => f.tier !== GOVERNED_TIER_S);
   if (hot.length > 0) return { state: 'tier-h', headSha, reasons: hot.map((f) => `${f.path}: ${f.reasons.join('; ')}`) };
   if (sizeLimbFires(entry.size)) return { state: 'tier-h', headSha, reasons: [`the landed diff crosses the ${HUMAN_MERGE_LINE_THRESHOLD}-line human-merge line`] };
@@ -6170,7 +6171,7 @@ export async function readWorkflowLanding(entry, { paths, repo, readers, fetcher
   }
   if (unread) {
     const clearance = await readLandingClearance({ entry, headSha, events, guard, fetchers, attribution });
-    return clearance.settled?.state === 'cleared' ? clearance.settled : unmeasured(`its workflow diff could not be read (${unread.reason}), so how its queue read the landing is not known`);
+    return clearance.settled?.state === 'cleared' ? clearance.settled : unmeasured(`its workflow diff could not be read (${verdicts.find((v) => v?.measured !== true && v?.reason)?.reason ?? 'a governed file of it has no split reading'}), so how its queue read the landing is not known`);
   }
   const head = { number: entry.pr, body: pull.body, labels: pull.labels, fork: pull.fork, head: { ref: pull.headRef } };
   const landing = await readLandingThreads({ entry, head, headSha, events, readers, fetchers, runGit, attribution, paths: work.paths, repo });
@@ -12787,7 +12788,9 @@ async function selfTest() {
       await wfState({ throws: 'pull' }, 'not-measured', /its pull request could not be read/) === true && await wfState({ throws: 'timeline' }, 'not-measured', /its timeline could not be read/) === true &&
       await wfState({ throws: 'reviews' }, 'not-measured', /its reviews could not be read/) === true && await wfState({ throws: 'comments' }, 'not-measured', /comment thread could not be read/) === true &&
       await wfState({ attribution: null }, 'not-measured', /its merge could not be read/) === true && await wfState({ rd: { available: false, reason: 'no guard' } }, 'not-measured', /no guard/) === true &&
-      await wfState({ git: gitOf() }, 'not-measured', /its workflow diff could not be read/) === true && await wfState({ git: gitOf(), reviews: [APPROVED('os-zhuang')] }, 'cleared') === true);
+      await wfState({ git: gitOf() }, 'not-measured', /its workflow diff could not be read/) === true && await wfState({ git: gitOf(), reviews: [APPROVED('os-zhuang')] }, 'cleared') === true &&
+      await wfState({ git: gitOf(), attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) } }, 'not-measured', /its workflow diff could not be read/) === true &&
+      await wfState({ entry: wfEntry(), paths: [WF, 'AGENTS.md'] }, 'not-measured', /a governed file of it has no split reading/) === true);
     assert('the-leg-reads-only-an-entry-with-a-PR-whose-every-governed-file-is-a-workflow',
       (await runWf({ entry: { ...wfEntry(), pr: null } })) === null && (await runWf({ entry: entryOf([CL, WF]) })) === null && (await runWf({ entry: wfEntry([WF, 'AGENTS.md']) })) === null &&
       wfEntry([WF, 'README.md']).surfaces.length === 1 && (await runWf({ paths: [WF, 'README.md'] }))?.state === 'pass');

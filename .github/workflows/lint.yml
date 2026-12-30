@@ -238,8 +238,11 @@ concurrency:
 #
 # THE PRICE: a slow transfer that would have ended is now cut too.
 #   - A full-ref fetch (`fetch-depth: 0`) is about 1.30 GiB, so it needs 930 KB/s
-#     to end in 25 minutes and 1,160 KB/s to end in 20. Under 500 KB/s it takes
-#     47 minutes or more: nothing that could have ended is lost.
+#     to end in 25 minutes and 1,160 KB/s to end in 20.
+#     Under 500 KB/s it takes 47 minutes or more: in the workflows that set the
+#     values at the top, nothing that could have ended is lost. release.yml's
+#     `publish` and `snapshot-next` have 120 minutes: there a fetch at 200 to
+#     500 KB/s could have ended, and is now cut and tried again.
 #   - A depth-1 checkout (`lint-eslint` here, every `Checkout repository` of
 #     ci.yml) is about 153 MiB: 5 minutes just under the floor. ci.yml's history
 #     fetch is about 123 MiB: 4 minutes. Those could end inside their budgets,
