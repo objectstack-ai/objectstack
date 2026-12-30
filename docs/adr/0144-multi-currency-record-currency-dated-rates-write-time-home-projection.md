@@ -447,6 +447,14 @@ parent the run cannot read, is listed as `code_blank`, and the remedy names the 
 pointer as it does for a sibling pointer. The code backfill still refuses a path pointer, `INVALID_FIELD` / 400 before
 any row is read (`packages/objectql/src/record-currency-backfill.ts`); that is the third edge of Open item 14.
 
+*Note (2026-12-29):* maintainer ruling of 2026-12-29, asked 「原金额对某人隐藏时，本位币金额要不要自动跟着隐藏？」:
+「自动跟着隐藏」. The stored home amount (`homeAmount.field`) follows the field-level security of the amount that
+declares it, as a computed field follows its inputs
+(`packages/plugins/plugin-security/src/field-masker.ts#readComputedFieldInputs`): a reader who is not served the amount
+whole is not served its home amount, and no key turns that off. The rate field, the code and the document date keep
+their own permissions, so the advice of 2026-12-25 above now reads: give a follower's amount and rate the same field
+permissions as the original's.
+
 ### D6 — Q4: raw aggregates over a record-mode field refuse, and consolidation reads the home field (letter A)
 
 - A raw aggregate over a record-mode amount refuses at build unless it groups by that amount's code field.

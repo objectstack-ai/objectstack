@@ -36,8 +36,8 @@
  *
  * By `validate-action-body-capabilities.ts`, asked through
  * {@link bodyApiWriteCalls} for these names: `ctx.api` itself, a local bound
- * once to it, a handle bound once to `.object(…)`, with comments, strings and
- * template literals blanked. So this rule, its two siblings and the capability
+ * once to it, a handle bound once to `.object(…)`, with comments, strings,
+ * template literals and regular expressions blanked. So this rule, its two siblings and the capability
  * rule cannot disagree about a receiver, and its accepted remainders are this
  * rule's too. Read, never parsed or run: this rule gates the runtime `action`,
  * `object` and `hook` doors, where the source parsers may never load.

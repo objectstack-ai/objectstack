@@ -33,8 +33,10 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'create, edit or delete its records) but not read the amount: its field entry says `readable: false`, ' +
       'or the field\'s `requiredPermissions` names a capability the set does not hold. A field the amount\'s ' +
       '`expression` reads counts too, through other computed fields and one hop through a reference, because ' +
-      'the server withholds a computed value from whoever may not read what it is computed from. When no set ' +
-      'in the stack may change the lines, `requiredPermissions` alone decides.',
+      'the server withholds a computed value from whoever may not read what it is computed from. A stored ' +
+      'home amount or base quantity is computed from the amount or quantity that declares it, so that field ' +
+      'counts for it in the same way. When no set in the stack may change the lines, `requiredPermissions` ' +
+      'alone decides.',
     'Each set is judged on its own: neither the read a holder gains from a second set, nor a second set that ' +
       'only hides the field, is counted with it. Not judged: a parent or child object this stack does not ' +
       'define, a total the server already computes (a `summary`, a `formula`, or a field with an ' +
@@ -69,7 +71,7 @@ export const FORM_TOTAL_SEVERAL_CURRENCIES_EXPLANATION: RuleExplanation = {
       '`currencyMode: \'dynamic\'` that receives the converted amount; `rateDate`, the `date` or `datetime` ' +
       'field whose day picks the rate; and `rateField`, a `number` field that receives the rate used. Declare ' +
       '`field` and `rateField` with `readonly: true`: the server alone writes them. ' +
-      'Give the home amount and its rate the same field permissions as the amount.',
+      'Give `rateField` the same field permissions as the amount; the home amount follows the amount by itself.',
     'If a document and its lines are always in one currency, keep the code on the document alone and let the ' +
       'amount follow it: `currencyField: \'MASTER_DETAIL_FIELD.CODE_FIELD\'`. Let the total follow it too, with ' +
       '`currencyConfig: { currencyMode: \'record\', currencyField: \'CODE_FIELD\' }`: a total that stays in the ' +
