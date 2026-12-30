@@ -788,7 +788,8 @@ describe('#19403 round 6 — the composite blind spot, hook side, CLOSED', () =>
     // `params` joined, and 14 since #34575, when the `texts` record's
     // `message` / `params` joined.
     expect(HOOK_ENUMERATED.covered.length, 'hookForm enumerates no repeater row properties').toBe(0);
-    expect(HOOK_ENUMERATED.skipped.length).toBe(14);
+    // 15 since #47157: a `texts` entry takes `locale`.
+    expect(HOOK_ENUMERATED.skipped.length).toBe(15);
     for (const child of SHARED_BODY_CHILDREN) expect(HOOK_ENUMERATED.skipped).toContain(`body.${child}`);
     expect(HOOK_ENUMERATED.skipped).toContain('retryPolicy.maxRetries');
     expect(HOOK_ENUMERATED.skipped).toContain('retryPolicy.backoffMs');
