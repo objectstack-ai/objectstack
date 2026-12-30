@@ -71,6 +71,7 @@ import {
   describeLocalDatabase,
   isSameDatabase,
   readRoutedDefault,
+  scopeDeclaredConnects,
 } from './declared-default-database.js';
 import { reserveStdoutForJson } from './json-stdout.js';
 import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
@@ -807,6 +808,8 @@ const MANAGED_DATASOURCES_ONLY = {
  * in-memory database (`sqliteAbsentFile`, #6743), as the primary's does. Not
  * composed when the composition already brings a publisher (a host config
  * listing `DatasourceAdminServicePlugin`): the kernel refuses a second.
+ *
+ * [#47247] `scope` says which of them: see {@link scopeDeclaredConnects}.
  */
 export class DeclaredDatasourceConnectionPlugin {
   name = 'com.objectstack.cli.declared-datasource-connection';
@@ -814,7 +817,7 @@ export class DeclaredDatasourceConnectionPlugin {
   /** ADR-0116: the service `init()` registers on every path. */
   providesServices = [DATASOURCE_CONNECTION_SERVICE];
 
-  constructor(private readonly options: { readOnlyProbe?: boolean; dataDirectory?: string } = {}) {}
+  constructor(private readonly options: { readOnlyProbe?: boolean; dataDirectory?: string; scope?: 'every' | 'platform' } = {}) {}
 
   init = async (ctx: any) => {
     // Lazy, as every driver-adjacent import in this module is (#5726).
@@ -824,11 +827,12 @@ export class DeclaredDatasourceConnectionPlugin {
     const factory = createDefaultDatasourceDriverFactory(
       this.options.readOnlyProbe ? { sqliteAbsentFile: 'empty-in-memory' } : {},
     );
-    ctx.registerService(DATASOURCE_CONNECTION_SERVICE, new DatasourceConnectionService({
+    const engine = (): any => {
+      try { return ctx.getService('data'); } catch { return undefined; }
+    };
+    const service = new DatasourceConnectionService({
       factory: () => factory,
-      engine: () => {
-        try { return ctx.getService('data'); } catch { return undefined; }
-      },
+      engine,
       policy: MANAGED_DATASOURCES_ONLY,
       dataDirectory: this.options.dataDirectory,
       projectDatasources: () => {
@@ -836,7 +840,13 @@ export class DeclaredDatasourceConnectionPlugin {
       },
       logger: ctx.logger,
       ...(envCredentials ? { envCredentials } : {}),
-    }));
+    });
+    scopeDeclaredConnects(service, {
+      scope: this.options.scope ?? 'every',
+      home: () => engine()?.resolveMappedDatasource?.('') ?? undefined,
+      logger: ctx.logger,
+    });
+    ctx.registerService(DATASOURCE_CONNECTION_SERVICE, service);
   };
 }
 
@@ -1433,11 +1443,24 @@ export async function bootSchemaStack(
      */
     connectInstalledDatasources?: boolean;
     /**
-     * [#24120] Connect the deployment's declared MANAGED datasources as `os
-     * serve` connects them — through the `datasource-connection` service,
-     * under their declared names ({@link DeclaredDatasourceConnectionPlugin})
-     * — and plan each one the deployment's objects live in beside the primary
-     * ({@link SchemaStack.drivers}). Set by `os migrate plan` and `os migrate
+     * Which of the deployment's declared MANAGED datasources this boot connects,
+     * through the `datasource-connection` service, under their declared names
+     * ({@link DeclaredDatasourceConnectionPlugin}). Each one the deployment's
+     * objects live in is planned beside the primary ({@link SchemaStack.drivers}).
+     *
+     * **Left out** ([#47247], and right for a command over the platform's own
+     * tables): the declared default, and a datasource a rule keeps a platform
+     * object in ({@link scopeDeclaredConnects}). The rule is installed on every
+     * boot, so without its datasource every read of such a command was refused:
+     * `os migrate meta --stored` could not run on a declared default.
+     *
+     * **`false`**: none. Only for a command that works on the primary's own
+     * handle, with its reason at the call site and in
+     * `data-command-database.contract.test.ts`.
+     *
+     * **`true`** ([#24120]): every one `os serve` connects, for a command that
+     * walks every object. One that is down then stops the command, as it stops
+     * `os serve`. Set by `os migrate plan` and `os migrate
      * apply`, so the plan an operator reads and the apply that confirms it
      * cover the same datasources, by `os migrate unmapped-columns`, a
      * filter over that plan's own findings, by `os migrate
@@ -1669,12 +1692,13 @@ export async function bootSchemaStack(
   // [#24120] The publisher `AppPlugin` connects declared datasources through,
   // unless the composition already brought one.
   if (
-    opts.composeDeclaredDatasources === true
+    opts.composeDeclaredDatasources !== false
     && !publishesDatasourceConnection([...stack.plugins, ...composition.plugins, ...(opts.extraPlugins ?? [])])
   ) {
     await kernel.use(new DeclaredDatasourceConnectionPlugin({
       readOnlyProbe: opts.readOnlyProbe === true,
       dataDirectory: await platformDataDirectory(projectRoot),
+      scope: opts.composeDeclaredDatasources === true ? 'every' : 'platform',
     }) as any);
   }
   await runtime.start();
@@ -1707,7 +1731,7 @@ export async function bootSchemaStack(
   const telemetryDriver = telemetryDatabase !== null ? findTelemetryDriver(kernel) : null;
   const servedDrivers: SqlDriverLike[] = [driver, telemetryDriver]
     .filter((d): d is SqlDriverLike => d !== null);
-  const declaredDrivers = opts.composeDeclaredDatasources === true
+  const declaredDrivers = opts.composeDeclaredDatasources !== false
     ? findDeclaredDatasourceDrivers(kernel, servedDrivers)
     : [];
   const plannedDrivers: SqlDriverLike[] = [...servedDrivers, ...declaredDrivers.map((d) => d.driver)];
