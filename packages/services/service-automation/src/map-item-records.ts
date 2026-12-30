@@ -9,7 +9,7 @@
  * A flow works on a row a person sent only if that person may read it. An item
  * is a record where the step names the object of its items (`itemObject`) and
  * the item carries an `id`; every other item is data, and its flow starts with no
- * record and no object, its caller's included. An `id` is text or a number, read
+ * record and no object, its caller's included. An `id` is text or a whole number, read
  * as its text; any other value under that key fails the step. Two questions
  * about a record, kept apart:
  *
@@ -49,7 +49,7 @@ const READ_CHUNK = 500;
 const notReadable = (object: string, who: string) =>
     `an item names a record of '${object}' that ${who} cannot read, or that does not exist.`;
 const notAnId = (object: string) =>
-    `an item carries an \`id\` that is neither text nor a number, so it names no record of '${object}'. `
+    `an item carries an \`id\` that is neither text nor a whole number, so it names no record of '${object}'. `
     + 'Give the item the id of its row. An item that names no stored row carries no `id`.';
 const NOT_KNOWN =
     'this run does not say who supplied its values, so no record its items name can be read for them. '
@@ -72,7 +72,7 @@ export interface MapItemRecordsStep {
 /** The id of the row an item's `id` names, or `undefined` where it can name none. */
 export function rowIdOf(id: unknown): string | undefined {
     if (typeof id === 'string') return id || undefined;
-    return typeof id === 'bigint' || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : undefined;
+    return typeof id === 'bigint' || Number.isSafeInteger(id) ? String(id) : undefined;
 }
 
 /** The rows of a step's items, for one entry of the step. */

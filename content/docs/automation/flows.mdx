@@ -2518,8 +2518,8 @@ started the run, whose write started it, and who sent a decision's outputs, a
 screen's answers or a resume's values. This holds under `runAs: 'system'` too.
 One row that is not delivered fails the step. The first entry of the step loads
 the whole list, so it fails before any item starts; after a pause, each item is
-loaded again at its turn. An `id` is text or a number, which is read as its text;
-any other value under that key fails the step.
+loaded again at its turn. An `id` is text or a whole number, which is read as its
+text; any other value under that key fails the step.
 
 - A child that runs as the system gets the row as its own `get_record` would,
   with the fields the starter does not see. Any other child gets it as the one

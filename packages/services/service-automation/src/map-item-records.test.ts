@@ -145,7 +145,7 @@ describe('an item that names a record', () => {
     expect((await start('batch', ['bens'])).error).toBe((await start('batch', ['none'])).error);
   });
 
-  it('may be named by a number, which is read as its text', async () => {
+  it('may be named by a whole number, which is read as its text', async () => {
     rows.set('7', { row: { id: '7', amount: 7 }, readers: ['ann'] });
     expect((await start('batch', [{ id: 7 }, { id: 7n }, '7'])).success).toBe(true);
     expect(reads.map((r) => r.ids)).toEqual([['7']]);
@@ -154,11 +154,11 @@ describe('an item that names a record', () => {
     expect((await start('batch', [{ id: 7 }])).error).toContain(refusal);
   });
 
-  it.each([['no value', null], ['an empty text', ''], ['an object', { id: 'anns' }], ['no finite number', NaN], ['a truth value', true]])(
+  it.each([['no value', null], ['an empty text', ''], ['an object', { id: 'anns' }], ['no finite number', NaN], ['a number with a fraction', 7.5], ['a number past the safe range', 2 ** 53], ['a truth value', true]])(
     'stops the step before any item starts where its id is %s, in every run', async (_what, id) => {
       for (const context of [undefined, { startedBySystem: true }]) {
         const result = await start('batch', ['anns', { id }], context);
-        expect(result.error).toContain('neither text nor a number');
+        expect(result.error).toContain('neither text nor a whole number');
       }
       expect([given, reads]).toEqual([[], []]);
     });
