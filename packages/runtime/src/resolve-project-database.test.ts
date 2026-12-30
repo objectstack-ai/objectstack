@@ -323,6 +323,8 @@ describe('resolveProjectDatabaseUrl — config-declared default datasource', () 
       { ...mysql, config: { url: 'mysql://app:inline@db/crm' } },
       { driver: 'postgres', config: { url: 'postgres://app@db/crm?password=inline' } },
       { ...mysql, config: { url: 'mysql://app@db/crm?password1=inline' } },
+      // A login with a reserved character as it is: no client reads it, and it is still a login.
+      { ...mysql, config: { url: 'mysql://app:in/line@db/crm' } },
       { ...mysql, external: { credentialsRef: 'sys_secret:1' } },
       { ...mysql, external: { connector: 'erp' } },
       // A file has no password.
