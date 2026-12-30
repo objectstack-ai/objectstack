@@ -292,8 +292,8 @@ export class ApprovalNotifier {
     this.relativeEmailLinkWarned = true;
     this.logger?.warn?.(
       'ApprovalsServicePlugin: no public base URL — this approval e-mail, and every one after it, links to the '
-      + 'request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this '
-      + 'deployment\'s address, or pass the publicBaseUrl option.',
+      + 'request with a relative URL, which a mail client cannot open. Set OS_BASE_URL to this '
+      + 'deployment\'s address.',
     );
   }
 

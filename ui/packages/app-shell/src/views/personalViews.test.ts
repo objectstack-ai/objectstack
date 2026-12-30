@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 // inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 import { ListViewSchema } from '@objectstack/spec/ui';
-import { buildPersonalViewConfig, layListStateOverView, personalViewEntry, personalViewPanelFilters, readPersonalViewRows } from './personalViews';
+import { buildPersonalViewConfig, layListStateOverView, personalViewEntry, personalViewPanelFilters, readPersonalViewRows, withUnservedLevels } from './personalViews';
 
 const row = (extra: Record<string, unknown> = {}) => ({
   id: 'pv_1',
@@ -365,5 +365,33 @@ describe('a column the reader is not served keeps its place in the stored view',
     const secret = { field: 'secret', label: 'Margin', width: 240, align: 'right', summary: 'sum' };
     expect(stored([{ field: 'a', width: 90 }, secret, { field: 'b' }], order('b', 'a')))
       .toEqual([{ field: 'b' }, { field: 'a', width: 90 }, secret]);
+  });
+});
+
+describe('withUnservedLevels: a grouping saved keeps the levels its reader was not shown (objectstack#46825)', () => {
+  const levels = (names: string, order = 'asc') => [...names].map((field) => ({ field, order, collapsed: false })) as never[];
+  const kept = (stored: string, chosen: string | null | undefined) => {
+    const out = withUnservedLevels(
+      { fields: levels(stored, 'desc') },
+      chosen == null ? chosen : { fields: levels(chosen) },
+      (field) => field !== 'x',
+    );
+    // `x-`: as the view stores it (`desc`); the reader's own levels are `asc`.
+    return out?.fields.map((l) => (l.order === 'desc' ? `${l.field}-` : l.field)).join(' ') ?? out;
+  };
+
+  it.each([
+    ['xab', 'ab', 'x- a b'],
+    ['axb', 'ba', 'b a x-'],
+    ['axb', 'abc', 'a x- b c'],
+    ['axb', 'b', 'x- b'],
+    ['abx', 'abc', 'a b x- c'],
+    ['axb', '', 'x-'],
+    ['axb', null, 'x-'],
+    ['ab', 'ba', 'b a'],
+    ['ab', null, null],
+    ['axb', undefined, undefined],
+  ])('a view grouped by %s, saved as %s, stores %s', (stored, chosen, expected) => {
+    expect(kept(stored, chosen)).toBe(expected);
   });
 });

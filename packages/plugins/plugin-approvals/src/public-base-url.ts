@@ -16,8 +16,7 @@ import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/co
  * of it: its option is registered in `init()` ({@link registerPublicBaseUrlOption})
  * and its links are built, from `start()` on, under whatever the resolver
  * answers — the registered origin, else the deployment's address in the order
- * `os serve` reads it (`OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then
- * `OS_BASE_URL`).
+ * `os serve` reads it (`PUBLIC_ORIGIN_ENV_NAMES`, `@objectstack/core`).
  *
  * ⛔ Never the `http://localhost:<port>` tail plugin-email ends that chain
  * with: an address nobody configured is a guess, and a guessed origin in an
@@ -32,6 +31,16 @@ import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/co
 
 /** The name this plugin's `publicBaseUrl` option registers the origin under. */
 export const PUBLIC_BASE_URL_REGISTRANT = '@objectstack/plugin-approvals publicBaseUrl option';
+
+/**
+ * What `start()` warns when a host still passes the option. It keeps working
+ * until the next major version, so a host that sets only this option gets the
+ * same links as before, and is told what to set instead.
+ */
+export const PUBLIC_BASE_URL_OPTION_DEPRECATED =
+  'ApprovalsServicePlugin: the publicBaseUrl option is deprecated and is removed in the next major version. '
+  + 'Set OS_BASE_URL to this deployment\'s address and remove the option. A host that builds several kernels in one '
+  + 'process passes each kernel\'s address to plugin-auth\'s baseUrl instead.';
 
 /**
  * Register the plugin's `publicBaseUrl` option as the deployment's public

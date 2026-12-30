@@ -7,7 +7,7 @@
  * The server URL is the one the server publishes (`features.publicBaseUrl` on
  * the public auth config), never `window.location`, which can be an internal
  * or proxied host. A loopback or private address, or a public host on plain
- * `http:`, gets a refusal naming `OS_AUTH_URL` instead of a code a phone
+ * `http:`, gets a refusal naming `OS_BASE_URL` instead of a code a phone
  * cannot use; a server that does not serve the key gets a refusal saying so.
  * The code carries the normalised server address only, never a credential.
  */
@@ -30,7 +30,7 @@ import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { mobileConnectTarget, PUBLIC_ADDRESS_SETTING, type MobileConnectTarget } from './mobileConnect.js';
 
-/** An address the remedy shows as the shape `OS_AUTH_URL` takes. */
+/** An address the remedy shows as the shape `OS_BASE_URL` takes. */
 const PUBLIC_ADDRESS_EXAMPLE = 'https://os.example.com';
 
 type Load = { readonly state: 'loading' } | { readonly state: 'failed' } | { readonly state: 'read'; readonly target: MobileConnectTarget };

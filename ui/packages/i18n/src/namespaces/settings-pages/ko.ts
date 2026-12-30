@@ -111,7 +111,7 @@ const ko = {
     redirectUriCopy: "복사",
     redirectUriCopied: "복사됨",
     redirectUriHint: "계속하기 전에 이 URI를 그대로 공급업체의 OAuth 클라이언트에 등록하세요.",
-    redirectUriMissing: "이 배포에는 고정된 공개 주소가 없어 리디렉션 URI가 없으며 연결이 거부됩니다. 서버에서 OS_BASE_URL(또는 OS_AUTH_URL)을 설정하세요.",
+    redirectUriMissing: "이 배포에는 고정된 공개 주소가 없어 리디렉션 URI가 없으며 연결이 거부됩니다. 서버에서 OS_BASE_URL을 설정하세요.",
     clientKeepHint: "다시 연결하면 이 클라이언트와 저장된 시크릿을 계속 사용합니다. 여기서 입력할 것은 없습니다.",
     clientKeep: "저장된 클라이언트 유지",
     clientReplace: "저장된 클라이언트 교체",

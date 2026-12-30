@@ -70,8 +70,11 @@ export const PUBLIC_ORIGIN_SERVICE = 'public-origin';
 
 /**
  * The variables that name the deployment's address, in the order they are
- * read: `OS_AUTH_URL`, its legacy spelling `BETTER_AUTH_URL`, then
- * `OS_BASE_URL`.
+ * read. `OS_BASE_URL` is the name to set and to recommend; `OS_AUTH_URL` and
+ * its legacy spelling `BETTER_AUTH_URL` are older names of the same setting,
+ * and are read FIRST. That order is kept on purpose: reversing it would move
+ * the links and the OAuth issuer of a running deployment that sets both to
+ * different addresses.
  */
 export const PUBLIC_ORIGIN_ENV_NAMES = ['OS_AUTH_URL', 'BETTER_AUTH_URL', 'OS_BASE_URL'] as const;
 
@@ -156,7 +159,7 @@ export function normalizePublicOrigin(value: string | undefined): string | undef
 export function resolveEnvPublicOrigin(env: PublicOriginEnv = process.env): PublicOriginResolution {
   const name = PUBLIC_ORIGIN_ENV_NAMES.find((candidate) => env[candidate] !== undefined);
   if (!name) {
-    return { origin: undefined, source: 'none', problem: 'none of OS_AUTH_URL, BETTER_AUTH_URL (legacy) or OS_BASE_URL is set' };
+    return { origin: undefined, source: 'none', problem: 'OS_BASE_URL is not set, nor either of its older names, OS_AUTH_URL and BETTER_AUTH_URL' };
   }
   const origin = normalizePublicOrigin(env[name]);
   if (!origin) {

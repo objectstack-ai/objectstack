@@ -28,8 +28,8 @@ import type { ApprovalBuiltinTemplate } from './approval-service.js';
  *    the inbox, rendered in their language (#24978) — this file adds only the
  *    link line, in each language the approval catalog carries.
  *  - the link is the payload's `approvalUrl`: the request page under the
- *    deployment's public origin (`publicBaseUrl`, else `OS_AUTH_URL` /
- *    `OS_BASE_URL`; relative when none resolves — `public-base-url.ts`).
+ *    deployment's public origin (`OS_BASE_URL`; relative when none
+ *    resolves — `public-base-url.ts`).
  *  - ⛔ No ADR-0043 action link and no token: the link opens the request page
  *    for a signed-in reader and decides nothing (#24564: a notification
  *    payload is kept at rest, so it carries no bearer credential).

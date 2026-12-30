@@ -66,8 +66,8 @@ fail, naming the connector.
    exact value, before any client exists, as `redirectUri` of
    `GET /api/v1/automation/connectors/docusign/connection`; the Console's
    **Connect** dialog (step 3) shows the same value. Use that answer, never
-   your browser's address bar: behind a proxy, or when `OS_AUTH_URL` /
-   `OS_BASE_URL` name another origin, the two differ.
+   your browser's address bar: behind a proxy, or when `OS_BASE_URL`
+   names another origin, the two differ.
 2. In the DocuSign developer console, add an app and integration key, choose
    **Authorization Code Grant**, add a secret key, and add the redirect URI
    from step 1. The app needs the `signature` scope, which is DocuSign's

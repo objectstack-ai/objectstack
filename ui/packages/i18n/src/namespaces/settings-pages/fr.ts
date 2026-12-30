@@ -111,7 +111,7 @@ const fr = {
     redirectUriCopy: "Copier",
     redirectUriCopied: "Copié",
     redirectUriHint: "Enregistrez exactement cet URI dans le client OAuth du fournisseur avant de continuer.",
-    redirectUriMissing: "Ce déploiement n'a pas d'adresse publique fixe : il n'a donc pas d'URI de redirection et toute connexion est refusée. Définissez OS_BASE_URL (ou OS_AUTH_URL) sur le serveur.",
+    redirectUriMissing: "Ce déploiement n'a pas d'adresse publique fixe : il n'a donc pas d'URI de redirection et toute connexion est refusée. Définissez OS_BASE_URL sur le serveur.",
     clientKeepHint: "La reconnexion conserve ce client et son secret enregistré ; rien n'est à saisir ici.",
     clientKeep: "Conserver le client enregistré",
     clientReplace: "Remplacer le client enregistré",
