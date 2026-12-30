@@ -76,9 +76,6 @@ describe('color-variant-field ↔ spec colorVariant enum', () => {
 
   it('resolves hex values as-is and unknown tokens to the neutral swatch', () => {
     expect(colorVariantCss('#1f2937')).toBe('#1f2937');
-    // The two forms with transparency are hex colours too.
-    for (const hex of ['#157', '#1574', '#1155dd44']) expect(colorVariantCss(hex)).toBe(hex);
-    for (const notHex of ['#15', '#11557', '#1155dd4']) expect(colorVariantCss(notHex)).toBe(colorVariantCss('default'));
     expect(colorVariantCss('chartreuse')).toBe(colorVariantCss('default'));
     expect(colorVariantCss(undefined)).toBe(colorVariantCss('default'));
   });

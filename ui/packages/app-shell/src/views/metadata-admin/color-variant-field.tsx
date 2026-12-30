@@ -47,7 +47,7 @@ const CSS_BY_VALUE: Record<string, string> = {
 /** Resolve a token (or hex) to a CSS color; unknown tokens fall back to neutral. */
 export function colorVariantCss(value: string | undefined): string {
   if (!value) return '#9ca3af';
-  if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return value;
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return value;
   return CSS_BY_VALUE[value] ?? '#9ca3af';
 }
 
