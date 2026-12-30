@@ -241,6 +241,8 @@ export function useObjectViewListRenderer({
     listViewActions?: {
         rename?: (label: string) => boolean | Promise<boolean>;
         save?: () => void;
+        /** objectstack#42846 — why there is no `save` for a list that differs from its view (`ListView`'s `saveViewRefusal`); `null` says nothing. */
+        saveRefusal?: string | null;
         reset?: () => void;
         /**
          * objectstack#36194 — the footer's calculation picks go into the list's
@@ -303,6 +305,7 @@ export function useObjectViewListRenderer({
     const reportsEffectiveFilter = !!onEffectiveFilterChange;
     const offersRename = !!listViewActions?.rename;
     const offersSave = !!listViewActions?.save;
+    const saveRefusal = listViewActions?.saveRefusal ?? null;
     const offersReset = !!listViewActions?.reset;
     const offersSummaryPick = !!listViewActions?.draftsSummaries;
     // objectstack#27058 — below `sm` the title switcher is the phone's one
@@ -1267,6 +1270,7 @@ export function useObjectViewListRenderer({
                 // objectstack#35551 — the view's rename, 保存 and full reset in the options menu.
                 onRenameView={offersRename ? (label: string) => listViewActionsRef.current?.rename?.(label) ?? false : undefined}
                 onSaveView={offersSave ? () => listViewActionsRef.current?.save?.() : undefined}
+                saveViewRefusal={saveRefusal}
                 onResetView={offersReset ? () => listViewActionsRef.current?.reset?.() : undefined}
                 onColumnSummaryPick={summaryPickFields && summaryPickFields.length > 0 ? pickDraftSummary : undefined}
                 columnSummaryPickFields={summaryPickFields}
@@ -1417,7 +1421,7 @@ export function useObjectViewListRenderer({
                 {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, activeIsPersonal, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, activeIsPersonal, offersRename, offersSave, saveRefusal, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

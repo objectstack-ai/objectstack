@@ -445,9 +445,16 @@ describe('objectstack#39377 — inside the design mode, an ad-hoc filter does no
     if (designMode) {
       await waitFor(() => expect(menu.querySelector('[data-testid="list-draft-save-refusal"]')).toHaveTextContent('designMode.viewPendingDraft'));
       expect(menu).toHaveAccessibleDescription(/designMode\.viewPendingDraft/);
+      // The view settings menu says the same, where its Save would be.
+      expect(listProps.current?.onSaveView).toBeUndefined();
+      expect(listProps.current?.saveViewRefusal).toMatch(/designMode\.viewPendingDraft/);
+      // A list that is the view's own again has nothing to save, so nothing to explain.
+      fireEvent.click(screen.getByTestId('list-draft-discard'));
+      await waitFor(() => expect(listProps.current?.saveViewRefusal).toBeNull());
     } else {
       // Outside the mode no shared view is changed from the list, a draft of it or none.
       expect(menu.querySelector('[data-testid="list-draft-save-refusal"]')).toBeNull();
+      expect(listProps.current?.saveViewRefusal).toBeNull();
     }
   });
 });

@@ -177,6 +177,32 @@ describe('a pull into files that changed too', () => {
     expect(again.files).toEqual(folder);
   });
 
+  it('takes a field changed here and a field added below it there: neighbours are not one place (#47285)', async () => {
+    const request = 'objects/leave_request.object.ts';
+    const last = '    }),\n  },\n});\n';
+    const files = folderWith({ [request]: swap(last, "    }),\n    // Shown to the manager.\n    note: Field.textarea({ label: 'Note' }),\n  },\n});\n") });
+    const state = synced(files);
+    const folder = new Map(files).set(request, swap("label: 'Note'", "label: 'Reason'")(files.get(request)!));
+    const items = saved(state.items, 'object/leave_request', (b) => { b.fields.days.label = 'Days off'; b.fields.stand_in = { type: 'text', label: 'Stand-in' }; });
+    const result = await pull({ folder, state, items });
+    expect(result.conflicts).toEqual([]);
+    expect(lines(folder, result.files)).toEqual({ [request]: { out: ["days: Field.number({ label: 'Days', scale: 1 }),"], in: ["days: Field.number({ label: 'Days off', scale: 1 }),", "stand_in: { type: 'text', label: 'Stand-in' },"] } });
+    expect(await clean(result.files)).toEqual([]);
+    // The files' own change is still to be sent, and is the only one.
+    expect(result.unpushed).toEqual([{ what: "object 'leave_request'", differences: ['`fields.note.label`: "Note", now "Reason"'] }]);
+  });
+
+  it('puts two changes of the manifest together, and marks one key changed twice', async () => {
+    const state = synced();
+    const folder = folderWith({ 'index.ts': swap("name: 'Leave'", "name: 'Time off'") });
+    const apart = await pull({ folder, state, items: state.items, manifest: { description: 'Who is away' } });
+    expect(apart.conflicts).toEqual([]);
+    expect(apart.files.get('index.ts')).toContain("version: '1.0.0', // raised by hand");
+    expect(readPackageSource(reader, ID, apart.files).manifest.value).toMatchObject({ name: 'Time off', description: 'Who is away' });
+    const twice = await pull({ folder, state, items: state.items, manifest: { name: 'Absence' } });
+    expect(twice.conflicts).toEqual([{ file: 'index.ts', here: ['`name`: "Leave", now "Time off"'], there: ['`name`: "Leave", now "Absence"'] }]);
+  });
+
   it('marks one object made on both sides', async () => {
     const state = synced();
     const folder = folderWith({
