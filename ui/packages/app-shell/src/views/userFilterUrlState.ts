@@ -186,7 +186,7 @@ export interface ListUrlState {
  * field the object does not declare (a stale link) or one the user cannot read
  * is refused, and the entry naming it is dropped.
  */
-export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'sort') => boolean;
+export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'compared' | 'sort') => boolean;
 
 /**
  * The gate over one object's fields for one reader: a field it declares and
@@ -199,14 +199,24 @@ export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'sort') => bool
  * is designed `perms` answers for the definition, and a sort still follows the
  * reader's own answer. A field of `kept`, the sort the view itself stores, is
  * accepted: the list shows that level, and a save must not lose it.
+ *
+ * `keptFilter` names the fields the open view's own filter uses, where the
+ * Filter panel holds that filter (one of the reader's own views). One of them
+ * that is closed to the reader is accepted for a filter, also when the
+ * definition served to them leaves it out: the condition stays under a neutral
+ * name, theirs to remove, and a save must not lose it. `compared` is the field
+ * a condition compares with.
  */
 export function listFieldGate(
   objectDef: { name: string; fields?: unknown },
   perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>,
   sort?: { perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>; kept: ReadonlySet<string> },
+  keptFilter?: ReadonlySet<string>,
 ): ListUrlFieldGate {
   const fields = objectDef.fields as FieldContainerLike;
   return (field, axis) => {
+    if ((axis === 'filter' || axis === 'compared') && keptFilter?.has(field)
+      && (!perms.isLoaded || !perms.checkField(objectDef.name, field.split('.')[0], 'read'))) return true;
     const own = (axis === 'filter' && parseRelatedColumn(field, fields)?.lookup) || field;
     if (parentRelationshipFieldDef(fields, own) === undefined) return false;
     if (axis === 'sort' && sort?.kept.has(field)) return true;
@@ -222,7 +232,7 @@ export function listFieldGate(
  */
 export function acceptsFilterRule(rule: { field: string; value?: unknown }, acceptField: ListUrlFieldGate): boolean {
   return acceptField(rule.field, 'filter')
-    && (!isViewFilterFieldReference(rule.value) || acceptField(rule.value.$field));
+    && (!isViewFilterFieldReference(rule.value) || acceptField(rule.value.$field, 'compared'));
 }
 
 /**

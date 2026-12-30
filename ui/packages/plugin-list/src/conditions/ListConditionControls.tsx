@@ -56,7 +56,8 @@ import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
 import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
-import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { GoneIcon, closedFieldOf } from './closedConditions';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
@@ -171,6 +172,8 @@ function chipText(
 ) {
   // Its icon and the list's own line say it is not in force.
   if (field?.related?.gone) return field.label;
+  const closed = closedFieldOf({ field: fieldName, value }, fields);
+  if (closed) return closed.label;
   return t('listConditions.chips.pattern', {
     field: field?.label ?? fieldName ?? '',
     value: describeConditionValue(field, operator, value, t, nameOf, locale, fields),
@@ -189,6 +192,8 @@ function viewChipText(
     return chip.anyOf.map((member) => viewChipText(member, fields, t, nameOf, relatedFieldOf, locale)).join(t('listConditions.chips.or'));
   }
   if (!chip.field || !chip.operator) return t('listConditions.chips.viewFilter');
+  const closed = closedFieldOf(chip, fields);
+  if (closed) return closed.label;
   // A path the host reads for the filter panel is named by the panel's own words.
   const held = fields.find((f) => f.value === chip.field);
   const path = held ? undefined : relationPathOf(chip.field);
@@ -907,11 +912,6 @@ const ROW_TOUCH_TARGET = 'max-sm:h-11 max-sm:min-w-11';
 const EMPTY_BUTTON_CLASS =
   'max-sm:h-11 max-sm:min-w-11 inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed px-2 text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
-/** Marks a chip whose condition the list leaves out: no field answers for it. */
-function GoneIcon() {
-  return <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" data-testid="condition-gone-icon" />;
-}
-
 export function ConditionChipRow({
   sort,
   sortFields,
@@ -1127,7 +1127,7 @@ export function ConditionChipRow({
             aria-label={`${text} · ${t('listConditions.chips.viewOwn')}`}
             data-testid="view-condition-chip"
             data-locked="true"
-            data-field={chip.field}
+            data-field={closedFieldOf(chip, filterFields) ? undefined : chip.field}
           >
             {goneOf(chip.field) ? <GoneIcon /> : <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
             <span className="truncate">{text}</span>
@@ -1139,6 +1139,27 @@ export function ConditionChipRow({
         ? chipRows.map((row, at) => {
             const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale, rowFields);
+            if (closedFieldOf(row, rowFields)) {
+              return (
+                <span key={row.id} className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, 'bg-background text-foreground')} data-testid="filter-chip-closed">
+                  <GoneIcon />
+                  <span className="min-w-0 truncate" title={text}>{text}</span>
+                  <button
+                    type="button"
+                    className="ms-0.5 rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none"
+                    onClick={() => {
+                      leaving(at);
+                      onFiltersChange(removeCondition(filters, row.id));
+                    }}
+                    aria-label={t('listConditions.chips.remove', { label: text })}
+                    data-testid="filter-chip-remove-closed"
+                    {...FILTER_STOP}
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            }
             return (
               <span
                 key={row.id}

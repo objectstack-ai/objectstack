@@ -52,6 +52,7 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { ArrowUpDown, Check, ChevronLeft, GripVertical, Info, ListFilter, MoreHorizontal, Plus, X } from 'lucide-react';
 import { FieldList } from '../conditions/FieldList';
 import { isQuickRowApplied } from '../conditions/FilterValuePanel';
+import { GoneIcon, closedFieldOf } from '../conditions/closedConditions';
 import { FilterPanel, SortPanel, describeConditionValue, useLookupValueNames } from '../conditions/ListConditionControls';
 import { chipsAreIndependent, removeCondition, sortDirectionLabel, type ConditionField } from '../conditions/conditionModel';
 import { useListConditionTranslation } from '../conditions/conditionTranslations';
@@ -626,8 +627,32 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
       <div className="space-y-3">
         <div className="divide-y rounded-lg border" data-testid="phone-filter-items">
           {applied.map((row, at) => {
-            const field = fields.find((f) => f.value === row.field);
+            const closed = closedFieldOf(row, fields);
+            const field = closed ?? fields.find((f) => f.value === row.field);
             const label = field?.label ?? row.field;
+            const remove = () => {
+              leaving(at);
+              setStaged((current) => removeCondition(current, row.id));
+            };
+            if (closed) {
+              return (
+                <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item">
+                  <GoneIcon />
+                  <div className="min-w-0 flex-1 truncate text-sm font-medium">{label}</div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-11 w-11 shrink-0"
+                    onClick={remove}
+                    aria-label={t('listConditions.chips.remove', { label })}
+                    data-testid="phone-filter-item-remove"
+                    {...FILTER_STOP}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            }
             return (
               <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item" data-field={row.field}>
                 <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
@@ -654,10 +679,7 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"
-                      onSelect={() => {
-                        leaving(at);
-                        setStaged((current) => removeCondition(current, row.id));
-                      }}
+                      onSelect={remove}
                       data-testid="phone-filter-item-remove"
                     >
                       {t('listConditions.phone.remove')}
