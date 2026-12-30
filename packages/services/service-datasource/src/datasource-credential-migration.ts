@@ -134,7 +134,8 @@ export function urlCredentialKeys(config: Record<string, unknown> | undefined): 
 
 /**
  * Credential-shaped config keys this action will not bind: the pre-#8078 alias
- * spellings and any retired driver key whose stored value is still redacted
+ * spellings, a key another driver takes its credential from (`authToken` under
+ * postgres) and any retired driver key whose stored value is still redacted
  * (turso's `encryptionKey`).
  *
  * Derived by subtracting the driver's bindable slot from the READ path's own
@@ -274,7 +275,8 @@ export function planCredentialMigration(record: StoredDatasource): CredentialMig
         reason:
           `Datasource '${record.name}' holds ${named}, which the ${String(record.driver)} driver does not `
           + 'read as its credential — an alias spelling from before inline credentials were refused at '
-          + 'publish, which no connection builder reads, or a retired key that is credential-shaped '
+          + 'publish, which no connection builder reads, a key another driver takes its credential '
+          + 'from, or a retired key that is credential-shaped '
           + '(turso\'s `encryptionKey`, which never encrypted anything and is no longer accepted: '
           + 'the one slot carries the `authToken`). Binding one into the '
           + 'single secret slot would hand the driver a credential it does not use, or add authentication '

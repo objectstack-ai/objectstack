@@ -77,15 +77,14 @@ describe('derivation pin: the moved module derives EXACTLY what the service-data
     // origin/main at the move. Changing them is changing the platform's
     // credential-redaction surface — do it deliberately, with the driver
     // contract change that motivates it, never as clean-up.
-    expect(redactableConfigKeys('postgres')).toEqual(['password', ...ALIASES]);
-    expect(redactableConfigKeys('mysql')).toEqual(['password', ...ALIASES]);
-    expect(redactableConfigKeys('mongodb')).toEqual(['password', ...ALIASES]);
-    expect(redactableConfigKeys('turso')).toEqual(['authToken', ...ALIASES, 'encryptionKey']);
-
-    // A driver whose contract refuses nothing — or that ships no contract at
-    // all — falls back to BOTH canonical spellings by name: the registry is
-    // saying "nothing to check against", not "nothing to protect".
+    // Every driver hides BOTH canonical spellings by name, whichever of them its
+    // contract refuses, and so does a driver that ships no contract at all: the
+    // registry is saying "nothing to check against", not "nothing to protect".
     const fallback = ['password', 'authToken', ...ALIASES];
+    expect(redactableConfigKeys('postgres')).toEqual(fallback);
+    expect(redactableConfigKeys('mysql')).toEqual(fallback);
+    expect(redactableConfigKeys('mongodb')).toEqual(fallback);
+    expect(redactableConfigKeys('turso')).toEqual([...fallback, 'encryptionKey']);
     expect(redactableConfigKeys('sqlite')).toEqual(fallback);
     expect(redactableConfigKeys('sqlite-wasm')).toEqual(fallback);
     expect(redactableConfigKeys('memory')).toEqual(fallback);
@@ -387,6 +386,7 @@ describe('redactUrlCredentialQueryParams — the read half: a credential query p
   it.each([
     ['mysql', 'password'], ['mysql', 'password1'], ['mysql', 'passwordSha1'], ['mysql', 'password2'], ['mysql', 'password3'],
     ['mongodb', 'proxyPassword'], ['mongodb', 'tlsCertificateKeyFilePassword'], ['mongodb', 'key'], ['mongodb', 'passphrase'],
+    ['mongodb', 'pfx'],
   ])('%s: a stored `?%s=` is not served, in any letter case, and the rest of the query is', (driver, param) => {
     for (const name of [param, param.toLowerCase()]) {
       expect(redactDatasourceConfig(driver, { url: `${driver}://svc@db/app?a=1&${name}=x&b=2` }))
@@ -405,7 +405,8 @@ describe('redactUrlCredentialQueryParams — the read half: a credential query p
   it('a name hidden on read only is not one of the refused names, which other lists build on', () => {
     const readOnly = HIDDEN_URL_QUERY_PARAM_NAMES.filter((name) => !CREDENTIAL_URL_QUERY_PARAM_NAMES.includes(name));
     expect(readOnly.sort()).toEqual([
-      'authMechanismProperties', 'key', 'passphrase', 'password2', 'password3', 'proxyPassword', 'tlsCertificateKeyFilePassword',
+      'authMechanismProperties', 'key', 'passphrase', 'password2', 'password3', 'pfx', 'proxyPassword', 'ssl',
+      'tlsCertificateKeyFilePassword',
     ]);
   });
 });
@@ -897,5 +898,161 @@ describe('the datasource read rewrites a special-scheme URL\'s password where th
       const stored = make(`${lead}svc:hunter2@db.example.com/prod`);
       expect(redactDatasourceConfig(driver, stored).config[key]).toBe(stored[key]);
     });
+  });
+});
+
+describe('mysql `?ssl=`: hidden when its TLS options hold key material, served as stored otherwise', () => {
+  const address = (value: string) => `mysql://svc@db:3306/app?charset=utf8mb4&ssl=${value}&connectTimeout=10`;
+  const SERVED = 'mysql://svc@db:3306/app?charset=utf8mb4&connectTimeout=10';
+  const forms = (options: unknown): string[] => {
+    const text = JSON.stringify(options);
+    return [text, encodeURIComponent(text), encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (run) => run.toLowerCase())];
+  };
+
+  it.each([
+    [{ key: 'fixture-key' }],
+    [{ KEY: 'fixture-key' }],
+    [{ passphrase: 'fixture-passphrase' }],
+    [{ pfx: 'fixture-bundle' }],
+    [{ rejectUnauthorized: false, ca: 'fixture-ca', cert: 'fixture-cert', key: 'fixture-key' }],
+  ])('%j is hidden, plain and percent-encoded, and the rest of the query is served', (options) => {
+    for (const value of forms(options)) {
+      expect(redactDatasourceConfig('mysql', { url: address(value) }), value)
+        .toEqual({ config: { url: SERVED }, redactedKeys: ['url'], redactedPaths: [['url']] });
+    }
+  });
+
+  it('an object that names key material but does not parse is hidden too', () => {
+    for (const value of ['{"key":"fixture-key"', '%7B%22key%22%3A%22fixture%zz%22', '{"key":"fixture-key",}']) {
+      expect(redactUrlCredentials(address(value)), value).toBe(SERVED);
+    }
+  });
+
+  it.each([
+    'Amazon%20RDS', 'true', 'false', '', '{}', 'null', '1', '["key"]',
+    ...forms({ rejectUnauthorized: false }),
+    ...forms({ ca: 'fixture-ca', cert: 'fixture-cert' }),
+    ...forms({ key: '', passphrase: null }),
+    ...forms({ ca: 'the word key', servername: 'pfx' }),
+  ])('CONTROL: `?ssl=%s` is served byte for byte', (value) => {
+    expect(redactDatasourceConfig('mysql', { url: address(value) }))
+      .toEqual({ config: { url: address(value) }, redactedKeys: [], redactedPaths: [] });
+  });
+});
+
+describe('mongodb `options`: every secret the client reads there is hidden, and only that', () => {
+  const at = (path: readonly string[], value: unknown): Record<string, unknown> =>
+    path.reduceRight<unknown>((child, step) => ({ [step]: child }), value) as Record<string, unknown>;
+  const KMS = ['options', 'autoEncryption', 'kmsProviders'];
+
+  it.each([
+    [[...KMS, 'aws:one', 'secretAccessKey']],
+    [[...KMS, 'aws:one', 'sessionToken']],
+    [[...KMS, 'azure:x', 'clientSecret']],
+    [[...KMS, 'azure:x', 'accessToken']],
+    [[...KMS, 'gcp:x', 'privateKey']],
+    [[...KMS, 'gcp:x', 'accessToken']],
+    [[...KMS, 'local:x', 'key']],
+    [[...KMS, 'azure', 'accessToken']],
+    [[...KMS, 'gcp', 'accessToken']],
+    [['options', 'autoEncryption', 'proxyOptions', 'proxyPassword']],
+    [['options', 'autoEncryption', 'tlsOptions', 'aws', 'tlsCertificateKeyFilePassword']],
+    [['options', 'autoEncryption', 'tlsOptions', 'kmip:a', 'tlsCertificateKeyFilePassword']],
+    [['options', 'pfx']],
+  ])('%j is hidden and named by its exact path', (path) => {
+    const { config, redactedKeys, redactedPaths } = redactDatasourceConfig('mongodb', at(path, 'fixture-secret'));
+    expect(config).toEqual(at(path.slice(0, -1), {}));
+    expect(redactedKeys).toEqual([path.join('.')]);
+    expect(redactedPaths).toEqual([path]);
+  });
+
+  it('two named providers of one family are both hidden, a name with a dot included', () => {
+    const { config, redactedPaths } = redactDatasourceConfig('mongodb', at(KMS, {
+      'aws:one': { accessKeyId: 'a', secretAccessKey: 'fixture-secret' },
+      'aws:o.n': { accessKeyId: 'b', secretAccessKey: 'fixture-secret' },
+    }));
+    expect(config).toEqual(at(KMS, { 'aws:one': { accessKeyId: 'a' }, 'aws:o.n': { accessKeyId: 'b' } }));
+    expect(redactedPaths).toEqual([[...KMS, 'aws:o.n', 'secretAccessKey'], [...KMS, 'aws:one', 'secretAccessKey']]);
+  });
+
+  it('CONTROL: what is no secret there is served as stored', () => {
+    const stored = {
+      options: {
+        autoEncryption: {
+          keyVaultNamespace: 'encryption.__keyVault',
+          kmsProviders: {
+            'aws:one': { accessKeyId: 'a' }, 'azure:x': { tenantId: 't', clientId: 'c' }, 'gcp:x': { email: 'e' },
+            'kmip:k': { endpoint: 'kmip.internal:5696' }, awsome: { secretAccessKey: 'no provider of any family' },
+          },
+          proxyOptions: { proxyHost: 'proxy.internal', proxyPort: 1080, proxyUsername: 'svc' },
+          tlsOptions: { aws: { tlsCAFile: '/etc/ca.pem', tlsCertificateKeyFile: '/etc/key.pem' } },
+        },
+      },
+    };
+    expect(redactDatasourceConfig('mongodb', stored)).toEqual({ config: stored, redactedKeys: [], redactedPaths: [] });
+  });
+});
+
+describe('an address no client can read is served without its login', () => {
+  // [stored, served]: from the first `:` of the user part to the last `@`.
+  const UNREADABLE: Array<[string, string]> = [
+    ['mysql://svc:pa/ss@db:3306/app', 'mysql://svc@db:3306/app'],
+    ['mysql://svc:pa#ss@db:3306/app', 'mysql://svc@db:3306/app'],
+    ['mysql://svc:pa?ss@db:3306/app', 'mysql://svc@db:3306/app'],
+    ['mongodb://svc:pa/ss@h1:27017,h2:27017/app?w=1', 'mongodb://svc@h1:27017,h2:27017/app?w=1'],
+    ['libsql://svc:pa/ss@x.turso.io', 'libsql://svc@x.turso.io'],
+    ['postgresql://svc:pa/ss@db/app', 'postgresql://svc@db/app'],
+    ['https://svc:pa/ss@db/app', 'https://svc@db/app'],
+    ['mysql://svc:p:a/s@s@db/app', 'mysql://svc@db/app'],
+    ['mysql://svc:3306x/ss@db/app', 'mysql://svc@db/app'],
+    ['mysql://svc:123456/ss@db/app', 'mysql://svc@db/app'],
+    ['mysql://svc:12,ab/ss@db/app', 'mysql://svc@db/app'],
+    ['mysql://:pa/ss@db/app', 'mysql://@db/app'],
+    ['//svc:pa/ss@db/app', '//svc@db/app'],
+    [' mysql://svc:pa/ss@db/app ', ' mysql://svc@db/app '],
+  ];
+
+  it.each(UNREADABLE)('%j is served as %j for every driver, at every string position', (stored, served) => {
+    for (const driver of [...BUILTIN_DRIVER_IDS, 'com.vendor.custom']) {
+      expect(redactDatasourceConfig(driver, { url: stored, syncUrl: stored, nested: { url: stored } }), driver).toEqual({
+        config: { url: served, syncUrl: served, nested: { url: served } },
+        redactedKeys: ['nested.url', 'syncUrl', 'url'],
+        redactedPaths: [['nested', 'url'], ['syncUrl'], ['url']],
+      });
+    }
+    expect(redactUrlCredentials(served), 'the served form is stable').toBe(served);
+  });
+
+  it.each([
+    'https://host/a:b@c',
+    'mysql://db:3306/a:b@c',
+    'mysql://db/app?x=a:b@c',
+    'mysql://db:/app?x=a@b',
+    'mongodb://h1:27017,h2:27017/d?x=a@b',
+    'mongodb://h1,h2:27017/d?x=a@b',
+    'mysql://[::1]:3306/app?x=a@b',
+    'mysql://[2001:db8::1]/app?x=a@b',
+    'mysql://svc@db:3306/app?x=a@b',
+    'mysql://svc:/app',
+    'mysql://db:port/app',
+    'file:./data/a:b/c@d.db',
+    'file:///data/a:b/c@d.db',
+    'file://a:b/c@d.db',
+    ':memory:',
+    'a:b@c',
+    'svc:pa/ss@db',
+  ])('CONTROL: %j is served byte for byte', (url) => {
+    for (const driver of [...BUILTIN_DRIVER_IDS, 'com.vendor.custom']) {
+      expect(redactDatasourceConfig(driver, { url }), driver).toEqual({ config: { url }, redactedKeys: [], redactedPaths: [] });
+    }
+  });
+});
+
+describe('every driver hides every credential name, also the ones its own contract does not list', () => {
+  it.each([...BUILTIN_DRIVER_IDS, 'com.vendor.custom'])('%s', (driver) => {
+    for (const key of CREDENTIAL_KEY_SPELLINGS) {
+      expect(redactDatasourceConfig(driver, { host: 'db', [key]: 'fixture-secret' }), key)
+        .toEqual({ config: { host: 'db' }, redactedKeys: [key], redactedPaths: [[key]] });
+    }
   });
 });

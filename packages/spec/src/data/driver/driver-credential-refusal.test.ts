@@ -511,7 +511,7 @@ describe('a secret with no binder slot is not refused — the refusal would name
   });
 
   it.each([
-    'proxyPassword=x', 'tlsCertificateKeyFilePassword=x', 'key=x', 'passphrase=x',
+    'proxyPassword=x', 'tlsCertificateKeyFilePassword=x', 'key=x', 'passphrase=x', 'pfx=x',
     'authMechanismProperties=AWS_SESSION_TOKEN:x',
   ])('mongodb `?%s` stays accepted', (pair) => {
     const result = MongoConfigSchema.safeParse({ url: `mongodb://svc@mongo.example.com:27017/events?${pair}` });
@@ -1396,5 +1396,110 @@ describe('the shared userinfo parse reads a special scheme\'s authority however 
 
   it.each(NO_AUTHORITY_LEADS)('CONTROL: after %s there is no authority, so no userinfo', (_label, lead) => {
     expect(urlUserinfoUsername(`${lead}u:p@h/db`)).toBeUndefined();
+  });
+});
+
+describe('mysql `?ssl=` — a private key in it is refused, the datasource `ssl` block is its slot', () => {
+  const issuesOf = (value: string) => {
+    const result = MysqlConfigSchema.safeParse({ url: `mysql://svc@db.example.com:3306/prod?charset=utf8mb4&ssl=${value}` });
+    return result.success ? [] : result.error.issues;
+  };
+  const forms = (options: unknown): string[] => [JSON.stringify(options), encodeURIComponent(JSON.stringify(options))];
+
+  it.each([
+    [{ key: 'fixture-key' }],
+    [{ KEY: 'fixture-key' }],
+    [{ rejectUnauthorized: false, ca: 'fixture-ca', cert: 'fixture-cert', key: 'fixture-key' }],
+    [{ key: 'fixture-key', passphrase: 'fixture-passphrase' }],
+  ])('%j is refused at `url`, plain and percent-encoded, and the message names the block', (options) => {
+    for (const value of forms(options)) {
+      const issues = issuesOf(value);
+      expect(issues.map((i) => [i.code, i.path.join('.')]), value).toEqual([['custom', 'url']]);
+      expect(issues[0]!.message).toContain('`ssl: { enabled: true');
+      expect(issues[0]!.message, 'the value is not echoed').not.toContain('fixture-');
+    }
+  });
+
+  it('the parameter name is judged like every other one: any letter case, percent-encoded, at any position', () => {
+    for (const name of ['SSL', '%73sl']) {
+      const url = `mysql://svc@db.example.com/prod?a=1&${name}={"key":"fixture-key"}&b=2`;
+      expect(MysqlConfigSchema.safeParse({ url }).success, name).toBe(false);
+    }
+  });
+
+  it.each([
+    'Amazon%20RDS', 'true', 'false', '', '{}',
+    ...forms({ rejectUnauthorized: false }),
+    ...forms({ ca: 'fixture-ca', cert: 'fixture-cert' }),
+    ...forms({ key: '' }),
+    // The block has no slot for these two, so there is no place to send them to.
+    ...forms({ passphrase: 'fixture-passphrase' }),
+    ...forms({ pfx: 'fixture-bundle' }),
+  ])('CONTROL: `?ssl=%s` stays accepted', (value) => {
+    expect(issuesOf(value)).toEqual([]);
+  });
+
+  it('the block the message names is accepted beside the address', () => {
+    const result = DatasourceSchema.safeParse({
+      name: 'orders', driver: 'mysql', config: { url: 'mysql://svc@db.example.com:3306/prod' },
+      ssl: { enabled: true, rejectUnauthorized: true, ca: PEM('CERTIFICATE'), cert: PEM('CERTIFICATE'), key: PEM('PRIVATE KEY') },
+    });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  });
+});
+
+const PEM = (label: string) => `-----BEGIN ${label}-----\nZml4dHVyZQ==\n-----END ${label}-----\n`;
+
+describe('an address no client can read because its login holds a reserved character as it is — refused on every driver', () => {
+  const POSITIONS = [
+    { name: 'postgres url', schema: PostgresConfigSchema, key: 'url', scheme: 'postgresql', make: (url: string) => ({ url }) },
+    { name: 'mysql url', schema: MysqlConfigSchema, key: 'url', scheme: 'mysql', make: (url: string) => ({ url }) },
+    { name: 'mongodb url', schema: MongoConfigSchema, key: 'url', scheme: 'mongodb', make: (url: string) => ({ url }) },
+    { name: 'turso url', schema: TursoConfigSchema, key: 'url', scheme: 'libsql', make: (url: string) => ({ url }) },
+    { name: 'turso syncUrl', schema: TursoConfigSchema, key: 'syncUrl', scheme: 'libsql', make: (url: string) => ({ url: 'file:./replica.db', syncUrl: url }) },
+  ] as const;
+
+  describe.each(POSITIONS)('$name', ({ schema, key, scheme, make }) => {
+    const refusalsOf = (url: string) => {
+      const result = schema.safeParse(make(url));
+      return result.success ? [] : result.error.issues.filter((i) => i.path.join('.') === key);
+    };
+
+    it.each(['u:pa/ss@h/d', 'u:pa#ss@h/d', 'u:pa?ss@h/d', 'u:p:a/s@s@h/d'])('refuses `SCHEME://%s`', (tail) => {
+      const refusal = refusalsOf(`${scheme}://${tail}`).find((i) => i.message.includes('percent-encoded'));
+      expect(refusal?.code).toBe('custom');
+      expect(refusal!.message).toContain('external.credentialsRef');
+      expect(refusal!.message, 'the address is not echoed').not.toContain(tail);
+    });
+
+    it.each([
+      'h/a:b@c', 'h:1234/a:b@c', 'h/d?x=a:b@c', '[::1]:1234/d?x=a@b', 'h', 'h/d', 'u@h/d',
+    ])('CONTROL: `SCHEME://%s` is not refused as unreadable', (tail) => {
+      expect(refusalsOf(`${scheme}://${tail}`).filter((i) => i.message.includes('percent-encoded'))).toEqual([]);
+    });
+  });
+
+  it.each([
+    [MysqlConfigSchema, 'mysql://h/a:b@c'],
+    [MysqlConfigSchema, 'mysql://[::1]:3306/d?x=a@b'],
+    [MongoConfigSchema, 'mongodb://h1:27017,h2:27017/d?x=a@b'],
+    [TursoConfigSchema, 'https://host/a:b@c'],
+    [TursoConfigSchema, 'file:./data/a:b/c@d.db'],
+    [TursoConfigSchema, ':memory:'],
+  ] as const)('CONTROL: a readable address parses to itself (%#)', (schema, url) => {
+    expect((schema.parse({ url }) as { url: string }).url).toBe(url);
+  });
+});
+
+describe('mongodb `options` — a secret with no binder slot stays writable', () => {
+  it.each([
+    [{ pfx: 'fixture-secret' }],
+    [{ autoEncryption: { kmsProviders: { 'aws:one': { accessKeyId: 'a', secretAccessKey: 'fixture-secret' } } } }],
+    [{ autoEncryption: { kmsProviders: { azure: { accessToken: 'fixture-secret' }, gcp: { accessToken: 'fixture-secret' } } } }],
+    [{ autoEncryption: { proxyOptions: { proxyPassword: 'fixture-secret' } } }],
+    [{ autoEncryption: { tlsOptions: { aws: { tlsCertificateKeyFilePassword: 'fixture-secret' } } } }],
+  ])('%j', (options) => {
+    const result = MongoConfigSchema.safeParse({ url: 'mongodb://svc@mongo.example.com:27017/events', options });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
   });
 });

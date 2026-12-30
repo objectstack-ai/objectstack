@@ -172,3 +172,123 @@ export function urlUserinfoSpan(value: string): UrlUserinfoSpan | undefined {
     colon: colon === -1 ? -1 : rawOffsets[userinfoStart + colon]!,
   };
 }
+
+/** Is what follows a host's `:` a port number, or absent? A bracketed IPv6 address keeps its own colons. */
+function hasPortOrNone(host: string): boolean {
+  const rest = host.startsWith('[') ? host.slice(host.indexOf(']') + 1) : host;
+  const colon = rest.indexOf(':');
+  if (colon === -1) return true;
+  const port = rest.slice(colon + 1);
+  return port === '' || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+}
+
+/**
+ * The one scheme whose client takes a comma-separated host list
+ * (`mongodb://h1:27017,h2:27017`). `pg`, `mysql2` and the libsql client refuse
+ * one, so under their schemes the text after the `:` is judged whole.
+ */
+const HOST_LIST_SCHEME_RE = /^mongodb(?:\+srv)?:/i;
+
+/** Where the login of an address no client can read sits ({@link unreadableLoginSpan}). */
+export interface UnreadableLoginSpan {
+  /** Offset in the authored string of the FIRST `:` of the authority. */
+  colon: number;
+  /** Offset in the authored string of the LAST `@` of the whole address. */
+  end: number;
+}
+
+/**
+ * The login of an address no database client can read, or `undefined` for every
+ * other string: the authority holds no `@`, what follows a `:` in it is not a
+ * port number, and an `@` stands further on. An address reads that way when a
+ * reserved character of its password (`/`, `?` or `#`) is written as it is
+ * instead of percent-encoded (`mysql://user:pa/ss@host/db`): the character ends
+ * the authority inside the password.
+ *
+ * The datasource write door refuses such an address and the datasource read
+ * leaves out everything from the `:` to the last `@`, judged here once for both.
+ * It is a function beside {@link urlUserinfoSpan}, not a wider reading of it,
+ * because that one also answers for connector URLs and for the username a
+ * bound secret is paired with, and both read what a client reads.
+ *
+ * A readable address stays what it is, whatever its path or query holds: a host
+ * with no port (`https://host/a:b@c`), a mongodb host list
+ * (`mongodb://h1:27017,h2:27017/db?x=a@b`), a bracketed IPv6 host.
+ * A `file:` url names a path and has no login.
+ */
+export function unreadableLoginSpan(value: string): UnreadableLoginSpan | undefined {
+  const { text, rawOffsets } = urlAsParsed(value);
+  const start = authorityStart(text);
+  if (start === undefined || /^file:/i.test(text)) return undefined;
+  const length = text.slice(start).search(/[/?#]/);
+  if (length === -1) return undefined;
+  const authority = text.slice(start, start + length);
+  const at = text.lastIndexOf('@');
+  const hosts = HOST_LIST_SCHEME_RE.test(text) ? authority.split(',') : [authority];
+  if (authority.includes('@') || at < start || hosts.every(hasPortOrNone)) return undefined;
+  return { colon: rawOffsets[start + authority.indexOf(':')]!, end: rawOffsets[at]! };
+}
+
+/**
+ * Percent-decode a query key or value the way the measured clients do. A
+ * malformed escape stays raw and the rest is decoded, as `URLSearchParams`
+ * does; nothing throws inside a parse.
+ */
+export function decodeQueryPart(raw: string): string {
+  // `.replace` with a global regex, not `.replaceAll`: the DTS build's lib
+  // target predates es2021.
+  return raw.replace(/\+/g, ' ').replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+/** The raw `key=value` pairs of a URL-ish string's query: from the first `?` to the `#`, split on `&`. */
+export function urlQueryPairs(value: string): string[] {
+  const hashIdx = value.indexOf('#');
+  const head = hashIdx === -1 ? value : value.slice(0, hashIdx);
+  const queryIdx = head.indexOf('?');
+  return queryIdx === -1 ? [] : head.slice(queryIdx + 1).split('&');
+}
+
+/**
+ * The secret members of the TLS options object a client takes. `mysql2@3.26.1`
+ * hands `ca`, `cert`, `ciphers`, `crl`, `ecdhCurve`, `key`, `maxVersion`,
+ * `minVersion`, `passphrase`, `pfx`, `secureOptions` and `sigalgs` to
+ * `tls.createSecureContext` (`lib/tls_secure_context.js`); these three are the
+ * secret ones, the rest is public.
+ */
+const SSL_SECRET_MEMBERS: readonly string[] = ['key', 'passphrase', 'pfx'];
+
+/**
+ * The {@link SSL_SECRET_MEMBERS} the raw value of an `ssl` query parameter
+ * holds: the members of the JSON object it decodes to, in any letter case, with
+ * a non-empty value. A value that names one but does not parse as JSON is read
+ * by no client; it is judged by the names it spells.
+ */
+export function sslParamSecretMembers(rawValue: string): string[] {
+  const value = decodeQueryPart(withoutAsciiTabOrNewline(rawValue));
+  let named: string[];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object') return [];
+    named = Object.entries(parsed).filter(([, member]) => Boolean(member)).map(([name]) => name.toLowerCase());
+  } catch {
+    named = [...value.matchAll(/"([^"]*)"\s*:/g)].map((match) => match[1]!.toLowerCase());
+  }
+  return SSL_SECRET_MEMBERS.filter((member) => named.includes(member));
+}
+
+/** {@link sslParamSecretMembers} over every `ssl` parameter of a URL's query, named in any letter case. */
+export function urlSslSecretMembers(value: string): string[] {
+  const found = urlQueryPairs(value).flatMap((rawPair) => {
+    const pair = withoutAsciiTabOrNewline(rawPair);
+    const splitIdx = pair.indexOf('=');
+    if (splitIdx === -1 || decodeQueryPart(pair.slice(0, splitIdx)).toLowerCase() !== 'ssl') return [];
+    return sslParamSecretMembers(pair.slice(splitIdx + 1));
+  });
+  return SSL_SECRET_MEMBERS.filter((member) => found.includes(member));
+}

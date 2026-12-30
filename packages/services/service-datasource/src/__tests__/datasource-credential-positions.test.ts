@@ -1,0 +1,201 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A datasource's login secret lives in the bound secret and its certificates in
+ * the datasource-level `ssl` block. Each position of `config` a client reads a
+ * secret from, through the real admin service and routes: one that has a slot
+ * is refused on write, one that has none stays writable, and a read withholds
+ * both, names them, and gives nothing up on an untouched save.
+ */
+
+import { describe, it, expect } from 'vitest';
+// Pay the SQL driver's first load at collection, not inside a clocked `it()`
+// (`check:test-source-alias`).
+import '@objectstack/driver-sql';
+import type { StoredDatasource } from '../datasource-admin-service.js';
+import { mongoResolved, mountDoor, mysqlResolved } from './admin-door.fixture.js';
+
+const SECRET = 'fixture-secret';
+const MYSQL = 'mysql://app@db.internal:3306/app';
+const ssl = (options: unknown) => `ssl=${encodeURIComponent(JSON.stringify(options))}`;
+
+const create = (driver: string, config: Record<string, unknown>) => ({
+  name: 'orders', driver, schemaMode: 'external', external: {}, config,
+});
+const stored = (driver: string, config: Record<string, unknown>): StoredDatasource =>
+  ({ name: 'orders', driver, origin: 'runtime', config }) as StoredDatasource;
+
+/** Create is refused as a bad request, names nothing it was sent, and stores nothing. */
+async function expectRefused(driver: string, config: Record<string, unknown>) {
+  const { call, records } = mountDoor();
+  const res = await call('POST', '', create(driver, config));
+  expect(res.status).toBe(400);
+  expect(res.body.error.code).toBe('DATASOURCE_ADMIN_ERROR');
+  expect(JSON.stringify(res.body)).not.toContain(SECRET);
+  expect(records).toEqual([]);
+}
+
+/** A stored row is served as `served`, names `withheld`, and an untouched save keeps it. */
+async function expectWithheldAndKept(
+  row: StoredDatasource, served: Record<string, unknown>, withheld: string[],
+) {
+  const { call, records } = mountDoor([row]);
+  const read = await call('GET', '/orders');
+  expect(read.body.data.datasource.config).toEqual(served);
+  expect(read.body.data.datasource.redactedConfigKeys).toEqual(withheld);
+  expect(JSON.stringify(read.body)).not.toContain(SECRET);
+  const save = await call('PATCH', '/orders', { label: 'Orders', config: read.body.data.datasource.config });
+  expect(save.status, JSON.stringify(save.body)).toBe(200);
+  expect(records[0]).toMatchObject({ label: 'Orders', config: row.config });
+  expect(records[0]!.config).toEqual(row.config);
+}
+
+describe('mysql `?ssl=` with key material', () => {
+  it('a private key is refused, and the refusal names the datasource `ssl` block', async () => {
+    await expectRefused('mysql', { url: `${MYSQL}?${ssl({ key: SECRET })}` });
+    const res = await mountDoor().call('POST', '', create('mysql', { url: `${MYSQL}?${ssl({ key: SECRET })}` }));
+    expect(JSON.stringify(res.body)).toContain('`ssl: { enabled: true');
+  });
+
+  it('a passphrase or a bundle, which has no slot, is accepted, withheld and kept', async () => {
+    for (const options of [{ passphrase: SECRET }, { pfx: SECRET }]) {
+      const url = `${MYSQL}?charset=utf8mb4&${ssl(options)}`;
+      expect((await mountDoor().call('POST', '', create('mysql', { url }))).status).toBe(201);
+      await expectWithheldAndKept(stored('mysql', { url }), { url: `${MYSQL}?charset=utf8mb4` }, ['url']);
+    }
+  });
+
+  it('a stored row with a private key is served without it, kept by an untouched save, and connects as before', async () => {
+    const url = `${MYSQL}?${ssl({ ca: 'ca', cert: 'cert', key: SECRET })}`;
+    await expectWithheldAndKept(stored('mysql', { url }), { url: MYSQL }, ['url']);
+    expect((await mysqlResolved({ config: { url } })).ssl).toMatchObject({ ca: 'ca', cert: 'cert', key: SECRET });
+  });
+
+  it('the `ssl` block the refusal names reaches the client as the same TLS options', async () => {
+    const pem = (label: string) => `-----BEGIN ${label}-----\nZml4dHVyZQ==\n-----END ${label}-----\n`;
+    const block = { enabled: true, rejectUnauthorized: true, ca: pem('CERTIFICATE'), cert: pem('CERTIFICATE'), key: pem('PRIVATE KEY') };
+    const { enabled: _enabled, ...options } = block;
+    expect((await mysqlResolved({ config: { url: MYSQL }, ssl: block })).ssl).toEqual(options);
+    expect((await mysqlResolved({ config: { url: `${MYSQL}?${ssl(options)}` } })).ssl).toEqual(options);
+  });
+
+  it('CONTROL: a profile name and an object without key material are stored and served as written', async () => {
+    for (const query of ['ssl=Amazon%20RDS', ssl({ rejectUnauthorized: false })]) {
+      const { call } = mountDoor();
+      const url = `${MYSQL}?${query}`;
+      expect((await call('POST', '', create('mysql', { url }))).status).toBe(201);
+      const read = await call('GET', '/orders');
+      expect(read.body.data.datasource.config).toEqual({ url });
+      expect(read.body.data.datasource.redactedConfigKeys).toEqual([]);
+    }
+  });
+});
+
+describe('mongodb `options`: a secret with no slot is accepted, withheld and kept', () => {
+  const url = 'mongodb://app@db.internal:27017/app';
+  const options = {
+    replicaSet: 'rs0',
+    pfx: SECRET,
+    autoEncryption: {
+      keyVaultNamespace: 'encryption.__keyVault',
+      kmsProviders: {
+        aws: { accessKeyId: 'a', secretAccessKey: SECRET },
+        'aws:one': { accessKeyId: 'b', secretAccessKey: SECRET, sessionToken: SECRET },
+        azure: { accessToken: SECRET },
+        'azure:x': { tenantId: 't', clientId: 'c', clientSecret: SECRET },
+        gcp: { accessToken: SECRET },
+        'gcp:x': { email: 'e', privateKey: SECRET },
+        'local:x': { key: SECRET },
+      },
+      proxyOptions: { proxyHost: 'proxy.internal', proxyPassword: SECRET },
+      tlsOptions: { 'aws:one': { tlsCertificateKeyFile: '/etc/key.pem', tlsCertificateKeyFilePassword: SECRET } },
+    },
+  };
+  const servedOptions = {
+    replicaSet: 'rs0',
+    autoEncryption: {
+      keyVaultNamespace: 'encryption.__keyVault',
+      kmsProviders: {
+        aws: { accessKeyId: 'a' },
+        'aws:one': { accessKeyId: 'b' },
+        azure: {},
+        'azure:x': { tenantId: 't', clientId: 'c' },
+        gcp: {},
+        'gcp:x': { email: 'e' },
+        'local:x': {},
+      },
+      proxyOptions: { proxyHost: 'proxy.internal' },
+      tlsOptions: { 'aws:one': { tlsCertificateKeyFile: '/etc/key.pem' } },
+    },
+  };
+  const KMS = 'options.autoEncryption.kmsProviders';
+  const withheld = [
+    `${KMS}.aws.secretAccessKey`, `${KMS}.aws:one.secretAccessKey`, `${KMS}.aws:one.sessionToken`,
+    `${KMS}.azure.accessToken`, `${KMS}.azure:x.clientSecret`, `${KMS}.gcp.accessToken`, `${KMS}.gcp:x.privateKey`,
+    `${KMS}.local:x.key`, 'options.autoEncryption.proxyOptions.proxyPassword',
+    'options.autoEncryption.tlsOptions.aws:one.tlsCertificateKeyFilePassword', 'options.pfx',
+  ];
+
+  it('created, read back, and saved untouched', async () => {
+    const { call, records } = mountDoor();
+    expect((await call('POST', '', create('mongodb', { url, options }))).status).toBe(201);
+    expect(records[0]!.config).toEqual({ url, options });
+    await expectWithheldAndKept(stored('mongodb', { url, options }), { url, options: servedOptions }, withheld);
+  });
+
+  it('a change beside the withheld values keeps them, and a value entered again replaces the stored one', async () => {
+    const { call, records } = mountDoor([stored('mongodb', { url, options })]);
+    const served = structuredClone((await call('GET', '/orders')).body.data.datasource.config);
+    served.options.replicaSet = 'rs1';
+    served.options.autoEncryption.kmsProviders['local:x'].key = 'entered-again';
+    expect((await call('PATCH', '/orders', { config: served })).status).toBe(200);
+    const kept = structuredClone(options);
+    kept.replicaSet = 'rs1';
+    kept.autoEncryption.kmsProviders['local:x'].key = 'entered-again';
+    expect(records[0]!.config).toEqual({ url, options: kept });
+  });
+
+  it('`pfx` is read by the client from `options`', async () => {
+    expect((await mongoResolved(url, { pfx: SECRET })).pfx).toBe(SECRET);
+  });
+});
+
+describe('an address no client can read because its login holds a reserved character as it is', () => {
+  it.each([
+    ['postgres', 'url', 'postgresql'],
+    ['mysql', 'url', 'mysql'],
+    ['mongodb', 'url', 'mongodb'],
+    ['turso', 'url', 'libsql'],
+    ['turso', 'syncUrl', 'libsql'],
+  ])('%s `%s`: refused on create; a stored row is served without its login and kept by an untouched save', async (driver, key, scheme) => {
+    const beside = key === 'syncUrl' ? { url: 'file:./replica.db' } : {};
+    for (const mark of ['/', '#', '?']) {
+      const address = `${scheme}://app:p${mark}${SECRET}@db.internal:1234/app`;
+      await expectRefused(driver, { ...beside, [key]: address });
+      await expectWithheldAndKept(
+        stored(driver, { ...beside, [key]: address }),
+        { ...beside, [key]: `${scheme}://app@db.internal:1234/app` }, [key],
+      );
+    }
+  });
+
+  it('the migration refuses the row and sends the admin to the secret field', async () => {
+    const { call, records } = mountDoor([stored('mysql', { url: `mysql://app:p/${SECRET}@db.internal/app` })]);
+    const { result } = (await call('POST', '/orders/migrate-credential')).body.data;
+    expect(result).toMatchObject({ name: 'orders', status: 'refused' });
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(records[0]!.config).toEqual({ url: `mysql://app:p/${SECRET}@db.internal/app` });
+  });
+});
+
+describe('a credential name the driver\'s own contract does not list', () => {
+  it.each([
+    ['postgres', 'authToken', { host: 'db.internal', database: 'app' }],
+    ['mysql', 'authToken', { host: 'db.internal', database: 'app' }],
+    ['mongodb', 'authToken', { host: 'db.internal', database: 'app' }],
+    ['turso', 'password', { url: 'libsql://x.turso.io' }],
+  ])('%s `%s`: refused on create; a stored row is served without it and kept by an untouched save', async (driver, key, config) => {
+    await expectRefused(driver, { ...config, [key]: SECRET });
+    await expectWithheldAndKept(stored(driver, { ...config, [key]: SECRET }), config, [key]);
+  });
+});

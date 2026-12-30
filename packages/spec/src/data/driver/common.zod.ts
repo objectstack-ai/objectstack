@@ -1,7 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
-import { urlUserinfoSpan, withoutAsciiTabOrNewline } from './url-boundary';
+import {
+  decodeQueryPart,
+  sslParamSecretMembers,
+  unreadableLoginSpan,
+  urlQueryPairs,
+  urlUserinfoSpan,
+  withoutAsciiTabOrNewline,
+} from './url-boundary';
 
 /**
  * Shared building blocks for the per-driver `datasource.config` shapes.
@@ -187,6 +194,24 @@ export const URL_EMBEDDED_CREDENTIAL_REFUSED = (key: string): string =>
   + CODE_DEFINED_CREDENTIAL_ROUTE;
 
 /**
+ * Refusal prescription for an address no database client can read because its
+ * login holds a reserved character as it is (`unreadableLoginSpan`,
+ * `./url-boundary.ts`). It says why the address is unreadable and where the
+ * login belongs. ⛔ The address is not echoed.
+ */
+const URL_UNREADABLE_LOGIN_REFUSED = (key: string): string =>
+  `this \`${key}\` is not an address a database client can read: what follows the \`:\` before its `
+  + 'first `/`, `?` or `#` is not a port number, and an `@` stands further on. An address reads that way '
+  + 'when a password is written into it with a reserved character as it is: `/`, `?`, `#`, `@` and `:` of '
+  + 'a user name or password must be percent-encoded (`%2F`, `%3F`, `%23`, `%40`, `%3A`). A password does '
+  + 'not belong in the address at all, encoded or not. Write the address without it (a bare username, '
+  + '`user@host`, is fine) and bind the secret instead: the Setup → Datasources connection form\'s '
+  + 'secret field hands it to the datasource secret binder, which encrypts it into `sys_secret` and '
+  + 'stores only an opaque handle at `external.credentialsRef` — or reference the secrets store directly '
+  + 'with `external.credentialsRef`. '
+  + CODE_DEFINED_CREDENTIAL_ROUTE;
+
+/**
  * The userinfo component of a URL-ish string, or `undefined` when the string
  * carries none — what both userinfo accessors ({@link urlUserinfoPassword},
  * {@link urlUserinfoUsername}) split, deliberately unexported so no caller can
@@ -343,17 +368,24 @@ export const CREDENTIAL_URL_QUERY_PARAM_NAMES: readonly string[] =
  *
  *  - mysql, `mysql2@3.26.1` — `password2` / `password3`, the second and third
  *    authentication factors.
+ *  - mysql — `ssl`, whose value `mysql2`'s `parseUrl` reads as JSON: an object
+ *    is the TLS options themselves. The pair is judged by the object's members
+ *    (`sslParamSecretMembers`, `./url-boundary.ts`), so a profile name
+ *    (`Amazon RDS`), a boolean and an object without key material are served
+ *    as stored. The private key (`key`) has a slot, `key` of the
+ *    datasource-level `ssl` block, so the mysql contract refuses it
+ *    (`mysql.zod.ts`); `passphrase` and `pfx` have none.
  *  - mongodb, `mongodb@7.10.0` — `proxyPassword`,
- *    `tlsCertificateKeyFilePassword`, `key`, `passphrase`: connection-string
- *    options too, in any letter case.
+ *    `tlsCertificateKeyFilePassword`, `key`, `passphrase`, `pfx`:
+ *    connection-string options too, in any letter case.
  *  - mongodb — `authMechanismProperties`, a comma-separated list of which only
  *    `AWS_SESSION_TOKEN` is a secret. The pair is judged by that property
  *    ({@link AUTH_MECHANISM_SECRET_RE}), so a list without it
  *    (`SERVICE_NAME:…`) is served as stored.
  */
 const READ_HIDDEN_URL_QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
-  mysql: ['password2', 'password3'],
-  mongodb: ['proxyPassword', 'tlsCertificateKeyFilePassword', 'key', 'passphrase', 'authMechanismProperties'],
+  mysql: ['password2', 'password3', 'ssl'],
+  mongodb: ['proxyPassword', 'tlsCertificateKeyFilePassword', 'key', 'passphrase', 'pfx', 'authMechanismProperties'],
 };
 
 /** The one secret an `authMechanismProperties` list can hold. */
@@ -638,21 +670,6 @@ export function credentialFreeMongoOptions<S extends z.ZodType>(schema: S, key: 
   });
 }
 
-/** Percent-decode a query key or value the way the measured clients do; malformed encoding stays raw. */
-function decodeQueryPart(raw: string): string {
-  // `.replace` with a global regex, not `.replaceAll`: the DTS build's lib
-  // target predates es2021.
-  const plusDecoded = raw.replace(/\+/g, ' ');
-  try {
-    return decodeURIComponent(plusDecoded);
-  } catch {
-    // A malformed escape cannot spell a declared name once decoding fails, and
-    // the clients that would read it throw on it anyway (`URL_INVALID`); judge
-    // the raw spelling rather than letting a detector throw inside a parse.
-    return plusDecoded;
-  }
-}
-
 /**
  * The declared credential name a single raw `key=value` query pair carries, or
  * `undefined` — the ONE boundary definition behind both doors: the write-path
@@ -675,7 +692,8 @@ function decodeQueryPart(raw: string): string {
  *  - names match case-insensitively (rationale on
  *    {@link CREDENTIAL_URL_QUERY_PARAMS});
  *  - `authMechanismProperties` counts only when its list holds the one secret
- *    property ({@link AUTH_MECHANISM_SECRET_RE}).
+ *    property ({@link AUTH_MECHANISM_SECRET_RE}), and `ssl` only when its value
+ *    holds key material (`sslParamSecretMembers`, `./url-boundary.ts`).
  */
 export function credentialQueryParamOf(
   rawPair: string,
@@ -689,6 +707,7 @@ export function credentialQueryParamOf(
   if (name === 'authMechanismProperties' && !AUTH_MECHANISM_SECRET_RE.test(decodeQueryPart(pair.slice(splitIdx + 1)))) {
     return undefined;
   }
+  if (name === 'ssl' && sslParamSecretMembers(pair.slice(splitIdx + 1)).length === 0) return undefined;
   return name;
 }
 
@@ -709,12 +728,8 @@ export function urlCredentialQueryParams(
   params: readonly string[],
 ): string[] {
   if (params.length === 0) return [];
-  const hashIdx = value.indexOf('#');
-  const head = hashIdx === -1 ? value : value.slice(0, hashIdx);
-  const queryIdx = head.indexOf('?');
-  if (queryIdx === -1) return [];
   const found: string[] = [];
-  for (const pair of head.slice(queryIdx + 1).split('&')) {
+  for (const pair of urlQueryPairs(value)) {
     const match = credentialQueryParamOf(pair, params);
     if (match !== undefined && !found.includes(match)) found.push(match);
   }
@@ -733,6 +748,10 @@ export function urlCredentialQueryParams(
  * one (the rejected Option C shape). `credentialQueryParams` is the driver's
  * entry in {@link CREDENTIAL_URL_QUERY_PARAMS}; a key with none declared is
  * judged exactly as before.
+ *
+ * An address no client can read because its login holds a reserved character as
+ * it is (`unreadableLoginSpan`) is refused here too, for every driver, with its
+ * own message.
  */
 export function credentialFreeUrl<S extends z.ZodString>(
   schema: S,
@@ -743,6 +762,9 @@ export function credentialFreeUrl<S extends z.ZodString>(
     if (typeof value !== 'string') return;
     if (urlUserinfoPassword(value) !== undefined) {
       ctx.addIssue({ code: 'custom', message: URL_EMBEDDED_CREDENTIAL_REFUSED(key) });
+    }
+    if (unreadableLoginSpan(value) !== undefined) {
+      ctx.addIssue({ code: 'custom', message: URL_UNREADABLE_LOGIN_REFUSED(key) });
     }
     for (const param of urlCredentialQueryParams(value, credentialQueryParams)) {
       ctx.addIssue({ code: 'custom', message: URL_CREDENTIAL_QUERY_PARAM_REFUSED(key, param) });

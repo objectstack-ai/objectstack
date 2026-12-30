@@ -193,7 +193,20 @@ Two things live **outside** `config`, because they are not driver-specific:
   (`POST` / `PATCH /api/v1/datasources`) stores the block, and its connection
   test probes with it, but `key` is refused there: that door seals only the
   `secret` it is sent, so a client private key would sit in the stored row in
-  cleartext.
+  cleartext. Declare such a datasource in code.
+
+  A MySQL `url` can carry TLS options in its `ssl` parameter, as a JSON object.
+  A private key (`key`) in it is refused: leave the parameter out and move its
+  settings to the `ssl` block. A profile name (`?ssl=Amazon%20RDS`) and an
+  object without key material are accepted and served as written. The block has
+  no slot for a `passphrase` or a `pfx` bundle; see
+  [Secret-shaped keys with no binder slot](#secret-shaped-keys-with-no-binder-slot-accepted-at-rest-risk).
+- **The login** — a bound secret, never `config`. A connection `url` (and
+  `syncUrl`) takes at most a username (`user@host`). A reserved character in a
+  user name or password (`/`, `?`, `#`, `@`, `:`) must be percent-encoded;
+  written as it is, no database client can read the address, and it is refused
+  with every driver. A row stored with such an address is served without
+  everything from the first `:` of its user part to the last `@`.
 - **`schemaMode`** — the ownership mode, declared next to `driver`.
 
 A plugin-contributed driver (`com.vendor.snowflake`) has no contract in this
@@ -202,7 +215,7 @@ platform does not have, and is stored as written. The platform also does not
 guess which of its keys hold credentials. On read it withholds only what it
 withholds for every driver: a key named exactly `password` or `authToken`, or
 one of their former aliases (`FORMER_CREDENTIAL_ALIASES`), and, in a URL-shaped
-string value, the password in its userinfo and its credential query parameters
+string value, its login password and its credential query parameters
 (`HIDDEN_URL_QUERY_PARAM_NAMES`, such as `?password=`). Both apply at every
 depth of nested objects, but not inside arrays. Everything else in `config` is
 served to administrators as written (`redactDatasourceConfig` in
@@ -233,10 +246,14 @@ ObjectStack — is what makes them secrets:
 | `mongodb` | `options.tlsCertificateKeyFilePassword` | TLS key-file passphrase |
 | `mongodb` | `options.key` | TLS private key material (PEM) |
 | `mongodb` | `options.passphrase` | TLS key passphrase |
+| `mongodb` | `options.pfx` | TLS key and certificate bundle (PKCS #12) |
+| `mongodb` | `options.autoEncryption.kmsProviders` | the secrets of each provider, named ones (`aws:one`) included: `aws` `secretAccessKey` and `sessionToken`, `azure` `clientSecret` and `accessToken`, `gcp` `privateKey` and `accessToken`, `local` `key` |
+| `mongodb` | `options.autoEncryption.proxyOptions.proxyPassword` | SOCKS5 proxy password for the key requests |
+| `mongodb` | `options.autoEncryption.tlsOptions` | each provider's `tlsCertificateKeyFilePassword` |
 | `mongodb` | `options.authMechanismProperties.AWS_SESSION_TOKEN` | AWS STS session token (`MONGODB-AWS` auth) |
 
 Unlike `password` / `authToken` (typed `never` in their schemas — the parse
-refuses them outright), these five keys are **writable**: the parse accepts
+refuses them outright), these keys are **writable**: the parse accepts
 them, and they are stored **at rest in `sys_metadata` as plain text**, right
 alongside the rest of the datasource row. The protection that exists today is
 on the READ side only — every one of them is stripped before a datasource
@@ -247,7 +264,7 @@ round-tripping through a read; it is not encryption at rest, and an operator
 with direct access to the metadata store can still read the plain-text value.
 
 `options.authMechanismProperties.AWS_SESSION_TOKEN` is writable for a
-different reason than the other five: it isn't refused at the write door
+different reason than the others: it isn't refused at the write door
 because the MongoDB client **itself** throws on it under `authMechanism:
 'MONGODB-AWS'` (`MongoAPIError: AWS_SESSION_TOKEN cannot be provided…`,
 driver v7 requires AWS SDK-sourced credentials) — a spec-level refusal would
@@ -256,12 +273,15 @@ auth mechanism nothing reads it at all. Either way, a stored value is
 accepted, held in `sys_metadata` as plain text, and redacted on read exactly
 like the rest of this table.
 
-The same holds for the query string of `config.url`. The five names above, and
+The same holds for the query string of `config.url`. `proxyPassword`,
+`tlsCertificateKeyFilePassword`, `key`, `passphrase` and `pfx`, and
 `password2` / `password3` in a `mysql` URL (the second and third authentication
 factors), are accepted there, stored as plain text and stripped on read
-(`HIDDEN_URL_QUERY_PARAM_NAMES`), whichever driver the URL belongs to. An
-`authMechanismProperties` parameter is stripped only when it holds
-`AWS_SESSION_TOKEN`, and then whole. A save that returns the URL as it was
+(`HIDDEN_URL_QUERY_PARAM_NAMES`), whichever driver the URL belongs to. Two
+parameters are judged by their value and stripped whole:
+`authMechanismProperties` when it holds `AWS_SESSION_TOKEN`, and `ssl` when its
+JSON object holds a `passphrase` or a `pfx` (or a `key`, in a row stored before
+that was refused). A save that returns the URL as it was
 served keeps the stripped parameters; when you edit the URL, write them again.
 A parameter the client reads the login password from is refused instead: bind
 that secret.
