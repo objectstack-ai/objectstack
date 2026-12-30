@@ -10,8 +10,8 @@ changed there back into the files. The server may be on your machine or remote:
 the two commands are the same.
 
 It suits an app that is still being shaped: a few objects, their list views, the
-numbers people read in reports and on dashboards, pages, flows, a menu, the
-translations, and the short scripts of its hooks and actions. An app with jobs, with
+numbers people read in reports and on dashboards, pages, flows, a menu, who
+may do what, the translations, and the short scripts of its hooks and actions. An app with jobs, with
 flows that call its own functions or with much code is not one. Keep that in `src/`, where
 [`os dev`](/docs/deployment/cli#os-dev) and
 [`os build`](/docs/deployment/cli#os-compile) work on it.
@@ -70,14 +70,16 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | `dashboards/support.dashboard.ts` | `export const SupportDashboard: UI.Dashboard = { … };` |
 | `pages/ticket_board.page.ts` | `export const TicketBoardPage: UI.Page = { … };` — a page of components, or of code as text |
 | `apps/desk.app.ts` | `export const DeskApp: UI.App = { … };` — the app and its menu. A package has one at most |
+| `permissions/agent.permission.ts` | `export const AgentPermissionSet: Security.PermissionSet = { … };` — what a person who holds the set may do, see [Permission sets and positions](#permission-sets-and-positions) |
+| `positions/support_agent.position.ts` | `export const SupportAgentPosition: Identity.Position = { … };` — the permission sets that a position gives |
 | `translations/fr.translation.ts` | `export const Fr = defineTranslationBundle({ 'fr': { … } });` — one language |
 
 A file has the name of what it holds: the object, the hook, the flow, the action, the
-dataset, the report, the dashboard, the page or the app, the object of the list views, or the
+dataset, the report, the dashboard, the page, the app, the permission set or the position, the object of the list views, or the
 language. A folder that a package has no use for is left out, here and in
 `index.ts`. The types `UI.…` come from `import * as UI from '@objectstack/spec/ui';`,
-`Data.Hook` from `import * as Data from '@objectstack/spec/data';`, and `Automation.Flow`
-from `import * as Automation from '@objectstack/spec/automation';`.
+and the others in the same way from `@objectstack/spec/data`, `@objectstack/spec/automation`,
+`@objectstack/spec/security` and `@objectstack/spec/identity`.
 
 ```ts
 // packages/com.acme.leave/objects/index.ts
@@ -234,7 +236,9 @@ finds the line in `logic/` from the log, on the machine that ran `os push`.
 A flow is synced with all its steps but one: a `script` step calls a function that the
 server's own code registers, and a synced package has no such code. Both commands
 name the step by file and line, also when it is inside a loop. Use another step, or put
-the script in a hook or an action, or keep the flow in `src/`.
+the script in a hook or an action, or keep the flow in `src/`. When somebody adds such a
+step in Studio, `os pull` leaves the flow out and names the step, and `os push` stops
+until the step is changed there or the flow is moved to another package.
 
 A server runs flows when its config has `requires: ['automation', 'triggers']`. On a
 server without it, `os push` says that the flows it sends will not run, and stores them
@@ -249,17 +253,39 @@ plan says when it is new or changed. A server shows such pages only
 
 Leave `requires` out of an `html` page. The server works the list out from the page's code
 at each save, `os pull` does not write it, and a list that no longer fits the code is
-refused.
+refused. A change of that key alone is not pushed.
+
+### Permission sets and positions
+
+A permission set says what may be done with the package's objects, and a position
+names the permission sets it gives. The files hold these definitions only. Who holds
+a set or a position is data of the server: you say it there, in Setup, and neither
+command reads or changes it.
+
+The plan of `os push` says what each one gives and takes, object by object:
+
+```
+change permission 'leave_staff'
+  on 'leave_request': gives delete own; takes edit; `readScope` is "org", was "own"
+```
+
+A push of these is confirmed as any other push is. Read those lines first: what they
+say holds for everybody who has the set, as soon as the push is done. A set with
+`isDefault: true` is proposed for every member, and reaches them when an administrator
+accepts it in Setup. A position with `renamedFrom` makes the server move the holders of
+the old position to it.
+
+A set or a position whose file is gone is deleted on the server only when nobody holds it.
+Otherwise the push names it, and the next push tries again.
+
+A set may give rights on objects of this package and on the platform's, not on those of
+another package.
 
 ### Everything else goes in another package
 
-An item of any other type, such as a permission set or a job, is accepted
+An item of any other type, such as a job or a connector, is accepted
 by Studio and by the server, and both commands stop while the package holds one.
 Studio says so on the pages of those types. Make the item in a package of its own.
-
-That is also how the app gets its access rights. Create a second package in Studio,
-for example `com.acme.leave-access`, make the permission set there, and give it the
-rights on the objects of `com.acme.leave`. The first package stays synced.
 
 ## Check the files
 

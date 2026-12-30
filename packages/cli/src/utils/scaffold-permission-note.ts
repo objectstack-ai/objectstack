@@ -82,8 +82,9 @@ function listed(names: readonly string[]): string {
  * @param objectName the object's machine name, as the scaffold wrote it
  * @param config     the project's loaded config, with the scaffold in place;
  *                   `undefined` when it did not load
+ * @param syncable   the id of the syncable package the object went into
  */
-export function objectPermissionNote(objectName: string, config: unknown): ObjectPermissionNote | undefined {
+export function objectPermissionNote(objectName: string, config: unknown, syncable?: string): ObjectPermissionNote | undefined {
   const sets = declaredSets(config);
   if (sets.some((s) => s.objects.includes(objectName) || s.objects.includes('*'))) return undefined;
 
@@ -114,15 +115,15 @@ export function objectPermissionNote(objectName: string, config: unknown): Objec
   return {
     headline,
     lines: [
-      `This stack declares no permission set. \`${CLI_ALIAS} g permission NAME --object ${objectName}\` writes one`,
+      `This stack declares no permission set. \`${CLI_ALIAS} g permission NAME --object ${objectName}${syncable ? ` --package ${syncable}` : ''}\` writes one`,
       'that grants it; an administrator then grants that set in Setup, or mark it `isDefault: true` for every member.',
     ],
   };
 }
 
 /** Print {@link objectPermissionNote}'s note, when there is one. */
-export function reportObjectPermissionNote(objectName: string, config: unknown): void {
-  const note = objectPermissionNote(objectName, config);
+export function reportObjectPermissionNote(objectName: string, config: unknown, syncable?: string): void {
+  const note = objectPermissionNote(objectName, config, syncable);
   if (!note) return;
   printWarning(note.headline);
   for (const line of note.lines) console.log(chalk.dim(`    ${line}`));

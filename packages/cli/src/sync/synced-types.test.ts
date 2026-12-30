@@ -27,7 +27,9 @@ const FOLDER = folderWith({
     .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
     .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as pages from './pages/index.js';\nimport * as apps")
     .replace('  views:', '  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),\n  actions: exportsOf(actions),\n  views:')
-    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  pages: exportsOf(pages),\n  apps:'),
+    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  pages: exportsOf(pages),\n  apps:')
+    .replace("import * as translations", "import * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';\nimport * as translations")
+    .replace('  translations:', '  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),\n  translations:'),
   'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
   'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';
 
@@ -95,6 +97,28 @@ export const TeamBoardPage: UI.Page = {
       return <button onClick={() => setN(n + 1)}>{\\\`Seen \\\${n} times\\\`}</button>;
     }
   \`,
+};
+`,
+  'permissions/index.ts': "export { StaffPermissionSet } from './staff.permission.js';\n",
+  'permissions/staff.permission.ts': `import * as Security from '@objectstack/spec/security';
+
+export const StaffPermissionSet: Security.PermissionSet = {
+  name: 'staff',
+  label: 'Staff',
+  objects: {
+    // Own requests only.
+    leave_request: { allowRead: true, allowCreate: true, allowEdit: true, readScope: 'own' },
+    leave_type: { allowRead: true },
+  },
+};
+`,
+  'positions/index.ts': "export { EmployeePosition } from './employee.position.js';\n",
+  'positions/employee.position.ts': `import * as Identity from '@objectstack/spec/identity';
+
+export const EmployeePosition: Identity.Position = {
+  name: 'employee',
+  label: 'Employee',
+  permissionSets: ['staff'], // more to come
 };
 `,
   'actions/index.ts': "export { ApproveLeaveAction } from './approve_leave.action.js';\n",
@@ -178,7 +202,7 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'permissions/staff.permission.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
   },
   hook: {
     file: 'hooks/check_days.hook.ts', item: 'hook/check_days',
@@ -225,6 +249,16 @@ const CASES: Record<SyncedType, Case> = {
     file: 'apps/leave_app.app.ts', item: 'app/leave_app',
     change: (b) => { b.label = 'Time off'; },
     line: ["label: 'Leave',", "label: 'Time off',"],
+  },
+  permission: {
+    file: 'permissions/staff.permission.ts', item: 'permission/staff',
+    change: (b) => { b.objects.leave_request.readScope = 'org'; },
+    line: ["readScope: 'own'", "readScope: 'org'"],
+  },
+  position: {
+    file: 'positions/employee.position.ts', item: 'position/employee',
+    change: (b) => { b.label = 'Colleague'; },
+    line: ["label: 'Employee'", "label: 'Colleague'"],
   },
   translation: {
     file: 'translations/zh-Hans.translation.ts', item: 'translation/leave_zh_hans',
@@ -339,7 +373,7 @@ it('are the types a server names on a syncable package, from which Studio warns 
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps, permission sets, positions and translations');
 });
 
 it('says in the plan which scripts are new or changed, and what each may do', async () => {
@@ -383,6 +417,48 @@ it('says in the plan which page runs code in the browser, and which flow runs as
   expect(await push(swap(flow, "status: 'told'", "status: 'known'", system))).toEqual(["change flow 'tell_team' (it runs as the system)"]);
 });
 
+it('says in the plan what a permission set and a position give and take', async () => {
+  const [set, position] = ['permissions/staff.permission.ts', 'positions/employee.position.ts'];
+  const swap = (file: string, from: string, to: string, files: FolderFiles = FOLDER): FolderFiles => {
+    expect(files.get(file)).toContain(from);
+    return new Map(files).set(file, files.get(file)!.replace(from, to));
+  };
+  const about = (lines: readonly string[], start: string): string[] => {
+    const at = lines.findIndex((line) => line.startsWith(start));
+    const end = lines.findIndex((line, i) => i > at && !line.startsWith('  '));
+    return lines.slice(at, end < 0 ? undefined : end);
+  };
+  const first = await push(FOLDER);
+  expect(about(first, "add permission 'staff'")).toEqual([
+    "add permission 'staff'",
+    "  on 'leave_request': gives create, read, edit; `readScope` is \"own\"",
+    "  on 'leave_type': gives read",
+  ]);
+  expect(about(first, "add position 'employee'")).toEqual(["add position 'employee'", "  gives whoever holds it 'staff'"]);
+
+  const wider = swap(set, "allowEdit: true, readScope: 'own' },\n    leave_type: { allowRead: true },", "allowDeleteOwn: true, readScope: 'org' },\n    sys_user: { viewAllRecords: true },", swap(set, "label: 'Staff',", "label: 'All staff',\n  isDefault: true,\n  systemPermissions: ['export_data'],"));
+  expect(await push(wider)).toEqual([
+    "change permission 'staff'",
+    "  on 'leave_request': gives delete own; takes edit; `readScope` is \"org\", was \"own\"",
+    "  on 'leave_type': takes read",
+    "  on 'sys_user': gives view all records",
+    '  proposed for every member (`isDefault`): an administrator accepts it in Setup',
+    '  `systemPermissions`: added, ["export_data"]',
+  ]);
+  expect(await push(FOLDER)).toEqual(expect.arrayContaining(['  no longer proposed for every member (`isDefault`)', '  `systemPermissions`: removed']));
+
+  expect(await push(swap(position, "permissionSets: ['staff'],", "permissionSets: ['member_default'], delegatable: true, renamedFrom: ['worker'],"))).toEqual([
+    "change position 'employee'",
+    "  gives whoever holds it 'member_default'",
+    "  takes 'staff' from whoever holds it",
+    "  the server moves everyone who holds 'worker' to it (`renamedFrom`)",
+    '  `delegatable`: false, now true',
+  ]);
+  await push(FOLDER);
+  expect(await push(swap(set, "'Staff'", "'Our staff'"))).toEqual(["change permission 'staff'"]);
+  expect(await push(removed(FOLDER, position))).toEqual(["change permission 'staff'", "delete position 'employee' (refused by the server while anybody holds it)"]);
+});
+
 it('refuses a step that calls the server\'s own code, inside a loop too, at its line', async () => {
   const file = 'flows/tell_team.flow.ts';
   const step = (id: string): string => `{ id: '${id}', type: 'script', label: 'Call', config: { function: 'sendIt' } }`;
@@ -405,6 +481,25 @@ it('refuses a step that calls the server\'s own code, inside a loop too, at its 
       { name: 'a', nodes: [{ id: 'x', type: 'end', label: 'X' }], edges: [] },
       { name: 'b', nodes: [${step('second')}], edges: [] },
     ] } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'second' calls a function/)]);
+  expect(await at(`{ id: 'mark', type: 'try_catch', label: 'Try', config: {
+      try: { nodes: [{ id: 'x', type: 'end', label: 'X' }], edges: [] },
+      catch: { nodes: [${step('third')}], edges: [] },
+    } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'third' calls a function/)]);
+});
+
+it('leaves a flow with such a step on the server, names it, and pushes nothing over it', async () => {
+  await push(FOLDER);
+  const flow = structuredClone(doors.items.get('flow/tell_team')!.body);
+  flow.nodes[1] = { id: 'mark', type: 'script', label: 'Call', config: { function: 'sendIt' } };
+  doors.save('flow/tell_team', flow);
+  doors.save('page/request', { ...doors.items.get('page/request')!.body, label: 'One request' });
+  const held = await server.package(ID);
+  const { files, changes, unpulled, ...result } = await computePull({ reader, id: ID, folder: FOLDER, state, served: await server.read(ID, held!.manifest), replace: false, scratch: join(scratch, 'work') });
+  expect(unpulled).toEqual([{ what: "flow 'tell_team'", reason: expect.stringContaining("The step 'mark' calls a function of the server's own code") }]);
+  expect(changes).toHaveLength(1);
+  expect(files.get('flows/tell_team.flow.ts')).toBe(FOLDER.get('flows/tell_team.flow.ts'));
+  state = result.state;
+  await expect(push(files)).rejects.toMatchObject({ reasons: ["flow 'tell_team'"] });
 });
 
 it('says in the plan where a hook that runs as the system runs from now on', async () => {
