@@ -417,8 +417,8 @@ const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
 
 /**
  * `to_regclass` resolves the name as the statement does; a domain answers as the
- * type under it, and as that type's modifier. A `numeric` is read for its scale
- * alone, which rounds a text that is stored; a comparison with one is exact.
+ * type under it, and as that type's modifier. A `numeric` compares every number
+ * exactly, and its scale rounds a text that is stored.
  *
  * In a caller's transaction it runs in a savepoint: PostgreSQL gives up a
  * transaction in which a statement failed, and a failed read must not do that.
