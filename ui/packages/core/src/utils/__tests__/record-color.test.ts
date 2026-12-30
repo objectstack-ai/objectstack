@@ -72,14 +72,13 @@ describe('buildFieldColorMap', () => {
 });
 
 describe('isColorLiteral', () => {
-  it('accepts 3-, 6- and 8-digit hex', () => {
-    expect(isColorLiteral('#abc')).toBe(true);
-    expect(isColorLiteral('#AABBCC')).toBe(true);
-    // The deliberate widening: `plugin-calendar` already accepted this
-    // spelling, `plugin-timeline` did not. The narrow spelling was the only
-    // one under which a valid CSS colour could fall through to a DERIVED
-    // colour in the gantt.
-    expect(isColorLiteral('#aabbccdd')).toBe(true);
+  it.each(['#abc', '#1234', '#AABBCC', '#aabbccdd', '#AbCd'])('accepts the hex color %s', (value) => {
+    expect(isColorLiteral(value)).toBe(true);
+    expect(createFieldColorResolver(undefined)(value)).toBe(value);
+  });
+
+  it.each(['#12', '#12345', '#1234567', '#112233445', '#12g4'])('rejects %s, which is no hex color', (value) => {
+    expect(isColorLiteral(value)).toBe(false);
   });
 
   it('accepts rgb() and hsl() forms', () => {
@@ -91,8 +90,6 @@ describe('isColorLiteral', () => {
   it('rejects stored values that merely look like words', () => {
     expect(isColorLiteral('open')).toBe(false);
     expect(isColorLiteral('in_progress')).toBe(false);
-    expect(isColorLiteral('#12')).toBe(false);
-    expect(isColorLiteral('#1234567')).toBe(false);
     expect(isColorLiteral('bg-blue-500')).toBe(false);
   });
 });

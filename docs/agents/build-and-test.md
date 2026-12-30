@@ -59,6 +59,22 @@ point a path reaches, not where it ends.
 pnpm forwards the `--` separator itself into the child's argv, so this spelling only works
 where the receiving CLI tolerates a leading `--`.
 
+## The shared vitest time limits
+
+A test and a hook in a package under `packages/` run under 60 s, not under vitest's own 5 s and 10 s. The two
+numbers live in one place, `SHARED_TEST_LIMITS` in `packages/qa/vitest-filter-preflight/src/shared-test-limits.ts`, and
+a package-root config takes them by `export default withSharedTestLimits(defineConfig({ … }))` or by re-exporting
+`vitest.preset.mts`. A limit that a package, a project, a suite,
+a case or a hook sets for itself wins, also a lower one. `scripts/check-console-intercept-disarm.mjs` is red for a
+config that takes neither the shared limits nor both limits of its own.
+
+The higher limit does not hide a test that got slower: a case past 5 s and the hooks of a suite or a file past 10 s
+print one report-only line in the run's log.
+
+```
+[slow-wait] vitest-test 6003ms (old limit 5000ms): src/x.test.ts > suite > case
+```
+
 ## The SDUI manifest in CI
 
 ← [`ui/AGENTS.md` › Registry change](../../ui/AGENTS.md#registry-change-regenerate-the-committed-manifest)

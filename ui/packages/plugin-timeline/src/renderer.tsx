@@ -1511,6 +1511,13 @@ function formatDate(dateString: string, format: string | undefined, locale: stri
 }
 
 /**
+ * `color` at `percent` strength. Mixed, never the hex with two digits appended:
+ * a colour is `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` or `hsl()`, and
+ * only one of those is still the same colour with two more digits.
+ */
+const tint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
+
+/**
  * Render an inline option chip for the per-item metadata strip
  * (status, priority, …). Uses the option color when supplied so the
  * chip visually echoes the marker, falling back to a neutral pill
@@ -1518,7 +1525,7 @@ function formatDate(dateString: string, format: string | undefined, locale: stri
  */
 function MetaChip({ label, color }: { label: string; color?: string }) {
   const style = color
-    ? { backgroundColor: `${color}22`, color, borderColor: `${color}55` }
+    ? { backgroundColor: tint(color, 13), color, borderColor: tint(color, 33) }
     : undefined;
   return (
     <span
@@ -1654,7 +1661,7 @@ export const TimelineRenderer = ({ schema, className, style, ...hostProps }: { s
         // colour (e.g. amber for "in progress") without us hard-coding
         // every status into the variants enum.
         const markerStyle = item.color
-          ? { backgroundColor: `${item.color}33`, borderColor: item.color }
+          ? { backgroundColor: tint(item.color, 20), borderColor: item.color }
           : undefined;
         const dateLabel = item.time
           ? formatDate(item.time, dateFormat, displayLocale)
