@@ -27,19 +27,21 @@
  * Where the called flow shows no object for an input, the step goes on: the
  * author declares `objectName` on that input, and `objectstack validate` asks
  * for it. One case stops: a `map` that names no object for its items
- * (`itemObject`) and hands on an item's own `id` (`handed-on-item-ids.ts`),
- * whose flow, or a flow that one calls, runs as the system, and whose object
- * nothing in it shows. A called flow that is not found counts as one that runs
- * as the system.
+ * (`itemObject`) and hands on an item's own `id`, or what is made of one
+ * (`handed-on-item-ids.ts`), whose flow, or a flow that one calls, runs as the
+ * system, and whose object nothing in it shows. An item of such a step whose
+ * `id` is neither text nor a whole number stops it too. A called flow that is
+ * not found, or whose steps are nested too deep to be listed, counts as one that
+ * runs as the system.
  */
 
-import { flowRecordReads, mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
+import { flowRecordReads, hidesSteps, mapPlaces, type FlowRecordRead } from '@objectstack/metadata-core';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { mergeValueSuppliers, valueSupplierOf, type ValueSupplier } from '@objectstack/core';
 import type { ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
 import { runValueSuppliers } from './run-value-suppliers.js';
 import { subflowTargets } from './subflow-guards.js';
-import { handsOnAnItemId } from './handed-on-item-ids.js';
+import { holdsNoId, inputWithAnItemId, type ItemIds, type ItemStart } from './handed-on-item-ids.js';
 import { readForSuppliers, rowIdOf, type HandedRecordRefusal, type SupplierReadsHost } from './supplier-record-reads.js';
 
 const notReadable = (object: string) =>
@@ -50,9 +52,11 @@ const notAnId = (object: string, input: string) =>
 const tooManyPlaces = (flowName: string, input: string) =>
     `the flow '${flowName}' reads the ids of records in its input '${input}' at more places than can be checked. `
     + 'In it, and in the flows it calls, give each loop an item variable of its own, and set no variable to a member of itself in a loop.';
-const NEEDS_AN_OBJECT =
-    'an item\'s own `id` is handed on, the step names no object for it, and the flow it starts, or a flow that one calls, runs as the system. '
+const needsAnObject = (input: string) =>
+    `the input '${input}' hands on an item's own \`id\`, or a value made of it, the step names no object for the item, and the flow it starts, or a flow that one calls, runs as the system. `
     + 'Declare `itemObject` with the object of the rows. An item that names no stored row carries no `id`.';
+const ITEM_ID_IS_NONE =
+    'an item\'s `id` is neither text nor a whole number. Give the item the id of its row. An item that names no stored row carries no `id`.';
 
 /** The step that calls the flow. */
 export interface HandedOnStep {
@@ -60,21 +64,12 @@ export interface HandedOnStep {
     label: string;
     /** The called flow, as the step names it. */
     flowName: string;
-    /**
-     * For a `map` that names no object for its items: what each item of the list
-     * holds under `id`, and the inputs that may carry one, which are the computed
-     * ones.
-     */
-    items?: { ids: readonly unknown[]; inputs: readonly string[] };
+    /** For a `map` that names no object for its items: their ids, and what it hands on. */
+    items?: ItemIds;
 }
 
-/** One start of the called flow. */
-export interface HandedOn {
-    /** The evaluated inputs. */
-    params: Record<string, unknown>;
-    /** What the item of a `map` step holds under `id`. */
-    id?: unknown;
-}
+/** One start of the called flow; `item` is the item of a `map` step it is for. */
+export type HandedOn = ItemStart;
 
 /** Rows the step has read already for every supplier of the run's values. */
 export interface ReadRows { object: string; ids: { has(id: string): boolean } }
@@ -137,8 +132,10 @@ export function handedOnRecordIds(
                 }
             }
             if (bad) return { refused: { success: false, error: `${label}: ${notAnId(bad.object, bad.input)}` } };
-            if (step.items && runsAsSystem() && handsOnAnItemId(starts, step.items.inputs, step.items.ids, reads)) {
-                return { refused: { success: false, error: `${label}: ${NEEDS_AN_OBJECT}` } };
+            if (step.items && step.items.inputs.length > 0 && runsAsSystem()) {
+                if (step.items.ids.some(holdsNoId)) return { refused: { success: false, error: `${label}: ${ITEM_ID_IS_NONE}` } };
+                const input = inputWithAnItemId(starts, step.items, reads);
+                if (input !== undefined) return { refused: { success: false, error: `${label}: ${needsAnObject(input)}` } };
             }
             for (const [object, ids] of wanted) {
                 const answer = await readForSuppliers(host, context, { label, object, ids: [...ids], suppliers: of, notReadable: notReadable(object) });
@@ -168,7 +165,8 @@ function readsOfCalled(host: CalledFlowsHost, flowName: string, context: Automat
 
 /**
  * Whether the flow `flowName` means to the run of `context`, or a flow a step of
- * it calls at any depth, runs as the system. Each name is resolved for the flow
+ * it calls at any depth, runs as the system, or may: its steps are not all
+ * listed. Each name is resolved for the flow
  * that calls it, as its own run would: two packages may ship one name.
  */
 function reachesSystem(host: CalledFlowsHost, flowName: string, context: AutomationContext | undefined): boolean {
@@ -177,7 +175,7 @@ function reachesSystem(host: CalledFlowsHost, flowName: string, context: Automat
     for (let call = pending.pop(); call; call = pending.pop()) {
         const resolved = host.resolveFlowCallOfRun(call.name, call.by);
         const flow = 'key' in resolved ? host.flows.get(resolved.key) : undefined;
-        if (!('key' in resolved) || !flow || flow.runAs === 'system') return true;
+        if (!('key' in resolved) || !flow || flow.runAs === 'system' || hidesSteps(flow)) return true;
         if (read.has(resolved.key)) continue;
         read.add(resolved.key);
         const by = { flowName: resolved.key } as AutomationContext;

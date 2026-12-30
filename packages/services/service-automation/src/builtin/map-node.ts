@@ -1,11 +1,13 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { PluginContext } from '@objectstack/core';
-import { handedOnVariable } from '@objectstack/metadata-core';
+import { ExpressionEngine } from '@objectstack/formula';
+import { handedOnVariable, placeOfSlot } from '@objectstack/metadata-core';
 import { defineActionDescriptor, isExpressionEnvelopeShaped, MapConfigSchema } from '@objectstack/spec/automation';
 import type { MapConfigParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
+import { celScope } from '../dag-traversal.js';
 import { refuseNode } from '../guard-refusal.js';
 import { stepContinuesOnError } from '../continue-on-error.js';
 import { takeChildRunFailure } from '../child-run-failure.js';
@@ -23,15 +25,6 @@ const MAX_MAP_ITEMS = 10_000;
 /** What an item holds under `id`, or `undefined` where it has no such key: it is just data then. */
 function idOf(item: unknown): { id: unknown } | undefined {
   return item !== null && typeof item === 'object' && 'id' in item ? { id: item.id } : undefined;
-}
-
-/**
- * The inputs of a step that may carry an item's own `id`: what is written out is
- * none, and the item's index is a count.
- */
-function computedInputs(input: Record<string, unknown> | undefined, indexVariable: string | undefined): string[] {
-  return Object.entries(input ?? {}).flatMap(([name, slot]) =>
-    (isExpressionEnvelopeShaped(slot) && (indexVariable === undefined || handedOnVariable(slot) !== indexVariable) ? [name] : []));
 }
 
 /**
@@ -313,10 +306,28 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       const itemObject = cfg.itemObject || undefined;
       // Each item's `id` is read here, once for the entry, and handed on from here.
       const ids = collection.map(idOf);
+      const handedOn = Object.entries(cfg.input ?? {}).flatMap(([name, slot]) =>
+        (isExpressionEnvelopeShaped(slot) && (indexVariable === undefined || handedOnVariable(slot) !== indexVariable) ? [{ name, slot }] : []));
+      const views = new Map<unknown, typeof variables>();
       const { inputs, items: itemRows } = engine.calledFlowRecords({
         label: `map '${node.id}'`,
         flowName,
-        ...(itemObject ? { itemObject } : { items: { ids: ids.map((own) => own?.id), inputs: computedInputs(cfg.input, indexVariable) } }),
+        ...(itemObject ? { itemObject } : {
+          items: {
+            ids: ids.map((own) => own?.id),
+            inputs: handedOn.map(({ name }) => name),
+            computed: handedOn.flatMap(({ name, slot }) => (placeOfSlot(slot) === undefined ? [name] : [])),
+            evaluate: (name, idx, view, now) => {
+              const scope = views.get(view) ?? views.set(view, new Map(Array.from(variables, ([key, value]) => [key, view(value)]))).get(view)!;
+              scope.set(iteratorVariable, view(collection[idx]));
+              if (indexVariable) scope.set(indexVariable, idx);
+              const { source = '' } = (cfg.input as Record<string, { source?: string }>)[name]!;
+              const answer = ExpressionEngine.evaluate({ dialect: 'cel', source }, { ...celScope(scope, context), now });
+              if (!answer.ok) throw new Error(answer.error?.message);
+              return answer.value;
+            },
+          },
+        }),
       }, context);
       let loadedFrom = state.started;
       let loadedTo = state.started;
@@ -354,9 +365,9 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         const starts: HandedOn[] = [];
         const scope = new Map(variables);
         try {
-          for (const [at, each] of own.entries()) {
+          for (const at of own.keys()) {
             bind(from + at, scope);
-            starts.push({ params: paramsIn(scope), id: each?.id });
+            starts.push({ params: paramsIn(scope), item: from + at });
           }
         } catch (err) {
           if (starts.length > 0) return admitted(starts, read.rows);

@@ -7,7 +7,7 @@
  * the rows and who may read them are the test's.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STARTED_BY_KEY, suppliedBy, valueSuppliersOn, type ValueSupplier } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
@@ -431,6 +431,102 @@ describe('a called flow that shows no object', () => {
     expect((await run('outer', { items: [{ id: 'anns' }] })).error).toContain('Declare `itemObject`');
     expect([given, reads]).toEqual([[], []]);
     expect((await run('outer', { items: [{ id: 'anns' }] }, { startedBySystem: true })).success).toBe(true);
+  });
+
+  it.each([
+    ['int(item.id)', ['07', '+7', '7']],
+    ['item.id.trim()', [' anns', 'anns ']],
+    ['item.id.lowerAscii()', ['ANNS']],
+    ['item.id.substring(0, 4)', ['anns-1']],
+    ['item.id.split("-")[0]', ['anns-1']],
+    ['string(int(item.id))', ['07']],
+    ['{"of": {"row": int(items[i].id)}}', ['07']],
+    ['items.map(q, int(q.id))', ['07']],
+    ['kept.map(q, q.trim())[i]', ['anns ']],
+    ['item.id + 1', [6]],
+    ['item.id % 10', [17]],
+    ['item.id == "anns" ? "a" : "b"', ['anns']],
+  ])('does not start for what is made of an item\'s own id: %s', async (source, ids) => {
+    flow('outer', ['items'], [
+      { id: 'keep', type: 'assignment', config: { assignments: { kept: cel('items.map(q, q.id)') } } },
+      each({ name: cel('item.name'), doc: cel(source) }, { flowName: 'take_unsaid', indexVariable: 'i' }),
+    ]);
+    for (const id of ids) {
+      const { error } = await run('outer', { items: [{ id, name: 'n' }] });
+      expect(error, String(id)).toContain('Declare `itemObject`');
+      expect(error).toContain("the input 'doc'");
+    }
+    expect([given, reads]).toEqual([[], []]);
+  });
+
+  it.each([
+    'item.name + " " + string(i + 1)', 'items.size() * 100', 'item.id == items[i].id', 'item.id != ""', '[item.name]',
+    'items.filter(q, q.id == item.id).map(q, q.name)', 'now()', '{"at": now(), "due": today()}', 'duration("1h")', 'current_user.id', 'item.n / 2',
+  ])('starts for what is computed and not made of an item\'s own id: %s', async (source) => {
+    flow('outer', ['items'], [each({ doc: cel(source) }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+    for (const ids of [['anns', 'bens'], ['id', 'name'], [40, 41]]) {
+      const result = await run('outer', { items: ids.map((id, n) => ({ id, name: `n${n}`, n: 10 })) });
+      expect(result.success, result.error).toBe(true);
+    }
+  });
+
+  it('starts for the time, however long the step takes', async () => {
+    flow('outer', ['items'], [each({ doc: cel('now()') }, { flowName: 'take_unsaid' })]);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 0, 1) });
+    // A second goes by each time the run's values are looked at.
+    const own = { name: 'n', get id() { vi.setSystemTime(Date.now() + 1000); return 'anns'; } };
+    try {
+      const result = await run('outer', { items: [own] });
+      expect(result.success, result.error).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is asked about where its object is shown, also where no other id could be computed', async () => {
+    flow('outer', ['items'], [each({ doc: cel('{"anns": item.id, "bens": item.id}[item.id]') })]);
+    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+    expect((await run('outer', { items: [{ id: 'bens' }] })).success).toBe(false);
+  });
+
+  it('starts for how long an item\'s own id is, which is no part of it', async () => {
+    flow('outer', ['items'], [each({ doc: cel('size(item.id)') }, { flowName: 'take_unsaid' })]);
+    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+  });
+
+  it.each([7.5, -1.5, true, false, 1e21, 2 ** 53, [7.5], { of: true }])('does not start for an item whose id is no id: %j', async (id) => {
+    for (const input of [{ doc: cel('item.id') }, { doc: cel('item') }, { doc: cel('item.name') }]) {
+      flow('outer', ['items'], [each(input, { flowName: 'take_unsaid' })]);
+      expect((await run('outer', { items: [{ id: 'anns', name: 'n' }, { id, name: 'n' }] })).error).toContain('is neither text nor a whole number');
+    }
+    expect([given, reads]).toEqual([[], []]);
+    flow('outer', ['items'], [each({ doc: 'fixed' }, { flowName: 'take_unsaid' })]);
+    expect((await run('outer', { items: [{ id }] })).success).toBe(true);
+  });
+
+  it('does not start where the called flow nests its steps too deep to be listed', async () => {
+    const nested = (depth: number, last: unknown): any => (depth === 0 ? last
+      : { id: `l${depth}`, label: 'l', type: 'loop', config: { collection: [1], iteratorVariable: `i${depth}`, body: { nodes: [nested(depth - 1, last)], edges: [] } } });
+    flow('take_deep', ['doc'], [nested(33, { ...update(cel('doc')), label: 'w' })], SYSTEM);
+    flow('outer', ['order'], [call({ doc: cel('order.ref') }, 'take_deep')]);
+    expect((await run('outer', { order: { ref: 'anns' } })).error).toContain('at more places than can be checked');
+    // A flow of the user's own whose deep steps may call one that runs as the system.
+    flow('take_deep', ['doc'], [nested(33, { ...call({ doc: cel('doc') }, 'take_unsaid'), label: 'c' })]);
+    flow('outer', ['order'], [call({ doc: cel('order.ref') }, 'take_deep')]);
+    expect((await run('outer', { order: { ref: 'anns' } })).error).toContain('at more places than can be checked');
+    expect(given).toEqual([]);
+  });
+
+  it('is asked in time of a long list', async () => {
+    flow('outer', ['items', 'words'], [each({ a: cel('item.name + "x"'), b: cel('words'), c: cel('items.size() + i') }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+    const items = Array.from({ length: 2000 }, (_, at) => ({ id: at === 1999 ? 7.5 : `row${at}`, name: 'n', at }));
+    const begun = performance.now();
+    expect((await run('outer', { items, words: Array.from({ length: 2000 }, (_, at) => `w${at}`) })).error).toContain('is neither text');
+    items[1999]!.id = 'row1999';
+    flow('outer_last', ['items', 'words'], [each({ a: cel('item.name + "x"'), b: cel('words'), c: cel('i == 1999 ? int(item.id.substring(3, 4)) : 0') }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+    expect((await run('outer_last', { items, words: Array.from({ length: 2000 }, (_, at) => `w${at}`) })).error).toContain("the input 'c'");
+    expect(performance.now() - begun).toBeLessThan(5000);
+    expect(given).toEqual([]);
   });
 
   it('does not start for the id of another item of the list, nor for one its flow sets to a variable that nothing shows', async () => {

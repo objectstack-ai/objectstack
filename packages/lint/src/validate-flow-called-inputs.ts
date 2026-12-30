@@ -15,8 +15,13 @@
 //
 //   - a slot whose whole source ends in `.id` (`item.id`, `found.id`). Not
 //     `current_user.id`, and not the id of the run's own record;
-//   - an input the called flow computes a step's `filter.id` from, there or in
-//     an `assignment` whose variable the filter names.
+//   - an input the called flow computes a step's `filter.id` or a screen's
+//     `recordId` from, there or in the variables an `assignment` or a `loop`
+//     made of it on the way there, or compares `filter.id` with in a way the
+//     walk does not read (`$gte`, `$between`, inside a `$not`).
+//
+// A second rule says where the called flow reads ids in the input at more places
+// than the walk follows (`FlowRecordRead.unfollowed`): the step fails there.
 //
 // Skipped: a called flow this stack does not define (another package's), and
 // one that runs as the user together with every flow it calls. A warning: the
@@ -25,7 +30,8 @@
 // Wired via REFERENCE_INTEGRITY_RULES, so `os validate`, `os lint`, `os compile`
 // and the runtime publish door for a flow all report it.
 
-import { flowRecordReads, placeOfSlot, rowIdSlots } from '@objectstack/metadata-core';
+import { flowRecordReads, hidesSteps, placeOfSlot, rowIdSlots } from '@objectstack/metadata-core';
+import { collectFlowGraphs, flowFilterOperands } from '@objectstack/spec/automation';
 
 import { walkFlowNodes, flowDisplayLabel, flowNodeLabel, type AnyRec } from './flow-walk.js';
 import { recordsOf } from './object-graph.js';
@@ -46,6 +52,8 @@ export interface FlowCalledInputFinding {
 
 /** A called flow that runs as the system is handed a record's id and shows no object for it. */
 export const FLOW_CALLED_INPUT_OBJECT_MISSING = 'flow-called-input-object-missing';
+/** A called flow that runs as the system reads ids in an input at more places than are followed: the step fails. */
+export const FLOW_CALLED_INPUT_NOT_FOLLOWED = 'flow-called-input-not-followed';
 
 const isRec = (value: unknown): value is AnyRec => !!value && typeof value === 'object' && !Array.isArray(value);
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
@@ -59,19 +67,66 @@ const handsOnAnId = (slot: unknown): boolean => {
   return place !== undefined && place.length > 1 && place[place.length - 1] === 'id' && !OWN_ROOTS.has(place[0]!);
 };
 
-/** Whether the source of `slot` names the variable `name`. */
-const names = (slot: unknown, name: string): boolean =>
-  isRec(slot) && typeof slot.source === 'string' &&
-  new RegExp(`(?<![\\w.$"'])(?:vars\\.)?${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(slot.source);
+/** A name in a CEL source, with its members and quoted keys. */
+const CHAIN = /(?<![\w.$"'])[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*|\s*\[\s*(?:"[^"\\]*"|'[^'\\]*')\s*\])*/g;
+/** A text of a CEL source; `key` where it is the key of a value. */
+const TEXT = /(?<key>[\w)\]]\s*\[\s*)?(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g;
+/** The variables the source of `slot` may read. A variable may have a name of several parts, so each start of a chain is one. */
+function namesIn(slot: unknown): Set<string> {
+  const names = new Set<string>();
+  if (!isRec(slot) || typeof slot.source !== 'string') return names;
+  for (const [chain] of slot.source.replace(TEXT, (text, key?: string) => (key === undefined ? '""' : text)).matchAll(CHAIN)) {
+    const parts = Array.from(chain.matchAll(/"([^"]*)"|'([^']*)'|\w+/g), (part) => part[1] ?? part[2] ?? part[0]);
+    if (parts.length > 1 && parts[0] === 'vars') parts.shift();
+    parts.forEach((_, at) => names.add(parts.slice(0, at + 1).join('.')));
+  }
+  return names;
+}
 
-/** Whether a step of `flow` computes the id of a row from its variable `input`. */
+/** Every node of `flow`, in every region of it that is listed. */
+const nodesOf = (flow: AnyRec): Array<{ type: string; config: AnyRec }> =>
+  (Array.isArray(flow.nodes) ? collectFlowGraphs(flow as never) : [])
+    .flatMap(({ nodes }) => nodes.flatMap(({ type, config }) => (isRec(config) ? [{ type, config }] : [])));
+
+/**
+ * The slots of a step that say which row it addresses by its id, or which rows
+ * among some: `read` where the walk follows a place written there.
+ */
+function rowSlotsOf({ type, config }: { type: string; config: AnyRec }): Array<{ slot: unknown; read: boolean }> {
+  if (type === 'screen') return textOf(config.objectName) === undefined ? [] : [{ slot: config.recordId, read: true }];
+  if (!ROW_ADDRESSING_TYPES.has(type)) return [];
+  const read = new Set(rowIdSlots(config.filter).flatMap(({ slot }) => (Array.isArray(slot) ? slot : [slot])));
+  return flowFilterOperands(config.filter).flatMap(({ path, value }) => {
+    const at = path.findIndex((part) => typeof part !== 'number' && !['$and', '$or', '$not'].includes(part));
+    const others = path[at + 1] === '$ne' || path[at + 1] === '$nin';
+    return path[at] !== 'id' || (others && !path.includes('$not')) ? [] : [{ slot: value, read: read.has(value) }];
+  });
+}
+
+/**
+ * Whether a step of `flow` computes the id of a row from its variable `input`, or
+ * asks for the row by it in a way the walk does not read:
+ * in the slot itself, or in a variable an `assignment` or a `loop` made of it on
+ * the way there.
+ */
 function computesAnIdFrom(flow: AnyRec, input: string): boolean {
-  const computed = (slot: unknown): boolean => placeOfSlot(slot) === undefined && names(slot, input);
-  const nodes = walkFlowNodes(flow, '').flatMap(({ node }) => (isRec(node.config) ? [{ type: node.type, config: node.config }] : []));
-  const set = nodes.flatMap(({ type, config }) =>
-    (type === 'assignment' && isRec(config.assignments) ? Object.entries(config.assignments) : []).flatMap(([name, slot]) => (computed(slot) ? [name] : [])));
-  return nodes.some(({ type, config }) =>
-    ROW_ADDRESSING_TYPES.has(type) && rowIdSlots(config.filter).some(({ slot }) => computed(slot) || set.some((name) => names(slot, name))));
+  const nodes = nodesOf(flow);
+  /** The variables a step sets, by each name it sets them from. */
+  const made = new Map<string, Array<{ to: string; asItIs: boolean }>>();
+  for (const { type, config } of nodes) {
+    const item = type === 'loop' ? textOf(config.iteratorVariable) : undefined;
+    const slots = type === 'assignment' && isRec(config.assignments) ? Object.entries(config.assignments) : item !== undefined ? [[item, config.collection] as const] : [];
+    for (const [to, slot] of slots) {
+      for (const from of namesIn(slot)) (made.get(from) ?? made.set(from, []).get(from)!).push({ to, asItIs: placeOfSlot(slot) !== undefined });
+    }
+  }
+  /** The names that stand for the input or a part of it, and those that hold something computed from it. */
+  const same = new Set([input]);
+  const computed = new Set<string>();
+  for (const name of same) for (const { to, asItIs } of made.get(name) ?? []) (asItIs ? same : computed).add(to);
+  for (const name of computed) for (const { to } of made.get(name) ?? []) computed.add(to);
+  return nodes.some((node) => rowSlotsOf(node).some(({ slot, read }) =>
+    [...namesIn(slot)].some((name) => computed.has(name) || (same.has(name) && !(read && placeOfSlot(slot) !== undefined)))));
 }
 
 /** The flows of the stack, by name, with the names each calls. */
@@ -94,19 +149,23 @@ class CalledFlows {
     const flow = this.byName.get(name);
     if (!flow || seen.has(name)) return false;
     seen.add(name);
-    return flow.runAs === 'system' || walkFlowNodes(flow, '').some(({ node }) => {
+    // A flow whose steps are not all listed may.
+    return flow.runAs === 'system' || hidesSteps(flow) || nodesOf(flow).some((node) => {
       const called = calledFlowOf(node);
       return called !== undefined && this.reachesSystem(called, seen);
     });
   }
 
-  /** The inputs of the flow `name` whose object its definition shows. */
-  inputsWithObject(name: string): ReadonlySet<string> {
+  /** The inputs of the flow `name` whose object its definition shows, and those it reads at more places than are followed. */
+  inputsOf(name: string): { shown: ReadonlySet<string>; unfollowed: ReadonlySet<string> } {
     const reads = flowRecordReads({ key: name, flow: this.byName.get(name) }, (call) => {
       const flow = this.byName.get(call.name);
       return flow ? { key: call.name, flow } : null;
     });
-    return new Set(reads.filter(({ path }) => path.length === 0).map(({ input }) => input));
+    return {
+      shown: new Set(reads.filter(({ path, unfollowed }) => path.length === 0 && !unfollowed).map(({ input }) => input)),
+      unfollowed: new Set(reads.filter(({ unfollowed }) => unfollowed).map(({ input }) => input)),
+    };
   }
 }
 
@@ -132,37 +191,48 @@ export function validateFlowCalledInputs(stack: AnyRec): FlowCalledInputFinding[
 
   flows.forEach((flow, flowIndex) => {
     const flowName = textOf(flow.name) ?? `#${flowIndex}`;
-    walkFlowNodes(flow, `flows[${flowIndex}]`).forEach(({ node, path, regionTrail }, walkIndex) => {
+    walkFlowNodes(flow, `flows[${flowIndex}]`, Number.POSITIVE_INFINITY).forEach(({ node, path, regionTrail }, walkIndex) => {
       const name = calledFlowOf(node);
       const target = name === undefined ? undefined : called.get(name);
       if (name === undefined || !target || !isRec(node.config) || !isRec(node.config.input) || !called.reachesSystem(name)) return;
       const config = node.config;
-      const shown = called.inputsWithObject(name);
+      const { shown, unfollowed } = called.inputsOf(name);
       // The id of an item of a map that names the object of its items is that object's.
       const items = node.type === 'map' && textOf(config.itemObject) ? idsOfItems(config) : [];
       for (const [input, slot] of Object.entries(config.input as AnyRec)) {
+        const nodeName = flowNodeLabel(node, walkIndex);
+        const at = {
+          severity: 'warning' as const,
+          where: `flow "${flowName}" › ${regionTrail ? `${regionTrail} › ` : ''}node "${nodeName}"`,
+          path: `${path}.config.input.${input}`,
+          userTextParams: { flow: flowDisplayLabel(flow, flowIndex), node: nodeName, input, called: textOf(target.label) ?? name },
+        };
+        if (unfollowed.has(input)) {
+          findings.push({
+            ...at,
+            rule: FLOW_CALLED_INPUT_NOT_FOLLOWED,
+            message:
+              `hands input '${input}' to flow '${name}', which runs as the system or calls a flow that does, and that ` +
+              `flow reads the ids of records in the input at more places than can be checked, so the step fails`,
+            hint:
+              `In flow '${name}', and in the flows it calls, give each loop an iteratorVariable of its own, set no ` +
+              `variable to a member of itself in a loop, and nest loops less deep`,
+          });
+          continue;
+        }
         if (shown.has(input)) continue;
         const place = placeOfSlot(slot);
         if (place && items.some((own) => own.length === place.length && own.every((part, at) => (part === null ? isIndex(place[at]!) : part === place[at])))) continue;
         if (!handsOnAnId(slot) && !computesAnIdFrom(target, input)) continue;
-        const nodeName = flowNodeLabel(node, walkIndex);
         findings.push({
-          severity: 'warning',
+          ...at,
           rule: FLOW_CALLED_INPUT_OBJECT_MISSING,
-          where: `flow "${flowName}" › ${regionTrail ? `${regionTrail} › ` : ''}node "${nodeName}"`,
-          path: `${path}.config.input.${input}`,
           message:
             `hands a record's id to input '${input}' of flow '${name}', which runs as the system or calls a flow that ` +
             `does, and that flow does not say which object the record is of`,
           hint:
             `Set objectName on the input '${input}' of flow '${name}' to the object of the record, or ignore this if ` +
             `the value is no record's id`,
-          userTextParams: {
-            flow: flowDisplayLabel(flow, flowIndex),
-            node: nodeName,
-            input,
-            called: textOf(target.label) ?? name,
-          },
         });
       }
     });

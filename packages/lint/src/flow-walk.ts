@@ -204,13 +204,14 @@ export function stripRegions(
  * path, so a finding lands on the node that is actually wrong.
  *
  * `flowPath` is the caller's path prefix for the flow (e.g. `flows[3]`).
+ * `maxDepth` is for a rule that may not leave a nested node out in silence.
  */
-export function walkFlowNodes(flow: AnyRec, flowPath: string): WalkedFlowNode[] {
+export function walkFlowNodes(flow: AnyRec, flowPath: string, maxDepth: number = MAX_REGION_DEPTH): WalkedFlowNode[] {
   const out: WalkedFlowNode[] = [];
   if (!isRec(flow)) return out;
 
   const visitList = (nodes: unknown, basePath: string, trail: string, depth: number): void => {
-    if (!Array.isArray(nodes) || depth > MAX_REGION_DEPTH) return;
+    if (!Array.isArray(nodes) || depth > maxDepth) return;
     nodes.forEach((raw, index) => {
       if (!isRec(raw)) return;
       const path = `${basePath}[${index}]`;

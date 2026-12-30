@@ -2532,13 +2532,15 @@ step.
   flow, choose the rows with a `get_record` step of the flow itself.
 
 **An item that is data.** Without `itemObject` every item is data, and so is an
-item with no `id`. The child starts with no record, not even the one of the run
+item with no `id` (none, `null` or empty text). The child starts with no record, not even the one of the run
 that maps it: an expression on `record` fails the child, and an `approval` in it
 has no target object. Hand the child what it needs through `input`. An item's own
-`id` handed on there needs an object: that of `itemObject`, or the one the child
-shows for its input ([next section](#handed-on-record-id)). With neither, when the
-child runs as the system, or calls a flow that does, and a person supplied values
-to the run, the step fails.
+`id` handed on there, or a value made of it (`int(item.id)`), needs an object:
+that of `itemObject`, or the one the child shows for its input
+([next section](#handed-on-record-id)). With neither, when the child runs as the
+system, or calls a flow that does, and a person supplied values to the run, the
+step fails. There an item's `id` is text or a whole number: with any other, a
+step that computes an `input` fails.
 
 For one child per value of a list, all on the record of the run that maps it (one
 approval for each name, on one document), declare `itemObject` with the object of
@@ -2575,17 +2577,20 @@ each item. The called flow may set it to a variable first (`assignment`).
 - A `map` computes the `input` of every item before the first one starts, so what
   an item's flow changes is not seen in the `input` of a later one. After a pause
   it computes them again for the items that are left.
-- Give each `loop` of a called flow its own `iteratorVariable`. Where many loops
-  share one name and walk members of its item, the name can stand for more places
-  than are checked, and the step fails.
+- Give each `loop` of a called flow its own `iteratorVariable`, and set no
+  variable to a member of itself in a loop (`cur` to `cur.parent`). Where many
+  loops share one name and walk members of its item, where such a variable goes
+  further in each time, or where loops are nested deeper than 32 levels, the ids
+  stand at more places than are checked, and the step fails.
+  `objectstack validate` reports it (`flow-called-input-not-followed`).
 
 Declare `objectName` on every input of a called flow that holds a record's id.
 `objectstack validate` asks for it (`flow-called-input-object-missing`) where the
 called flow, or a flow it calls, runs as the system and shows no object, and the
-step hands on a value named `.id`, or the called flow computes a `filter.id` from
-the input, there or in an `assignment`. It does not report a called flow that
-uses the id in another way, such as in a script, where the value has another
-name.
+step hands on a value named `.id`, or the called flow computes a `filter.id` or a
+screen's `recordId` from the input, there or in the variables an `assignment` or a
+`loop` made of it, or compares `filter.id` with it in another way (`$gte`,
+`$between`, inside a `$not`).
 
 When a flow has to work on a row the person cannot read, such as the account of
 an order they can read, hand on the id of the row they can read, and let the

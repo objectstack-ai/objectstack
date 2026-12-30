@@ -1426,8 +1426,8 @@ export {
 export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-read-sorts.js';
 
 // A record's id a `subflow` or `map` step hands to a flow that runs as the
-// system, which names no object for it.
-export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING } from './validate-flow-called-inputs.js';
+// system, which names no object for it, or reads it at more places than are followed.
+export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED } from './validate-flow-called-inputs.js';
 export type { FlowCalledInputFinding } from './validate-flow-called-inputs.js';
 
 // A `notify` node's email-field recipient (`{ emailField }`) against the

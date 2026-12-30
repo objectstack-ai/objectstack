@@ -13,7 +13,8 @@ export const entry: SemanticMigration = {
     'Declare `objectName` on each input of a called flow that holds a record\'s id. Where a step hands on the id of a row '
     + 'its person may not read, hand on the id of a row they may read and let the called flow, declared `runAs: \'system\'`, '
     + 'read the other id from it, or start the flow on a schedule. Write an id that is a literal in the '
-    + 'step\'s `input` in the called flow instead. In a called flow that compares such an id with a number, convert it with `int()`',
+    + 'step\'s `input` in the called flow instead. In a called flow that compares such an id with a number, convert it with `int()`. There, set no variable to a '
+    + 'member of itself in a loop',
   reason:
     'A flow works on a row a person sent only if that person may read it. Before a `subflow` or `map` step starts the flow it '
     + 'calls, everybody who supplied values to the run must be able to read each row whose id the called flow reads from its '
@@ -22,6 +23,6 @@ export const entry: SemanticMigration = {
     + 'supplied them to that flow\'s run. The start of a flow that calls itself with its inputs under each other\'s names '
     + 'asks about each of them',
   acceptanceCriteria:
-    'objectstack validate reports no `flow-called-input-object-missing`; each flow with a `subflow` or `map` step runs once as '
+    'objectstack validate reports no `flow-called-input-object-missing` and no `flow-called-input-not-followed`; each flow with a `subflow` or `map` step runs once as '
     + 'a person who may read its rows and completes; no run fails with `an input names a record of`.',
 };

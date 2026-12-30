@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { flowRecordReads, handedOnVariable, mapPlaces, placeOfSlot } from './flow-record-reads.js';
+import { flowRecordReads, hidesSteps, handedOnVariable, mapPlaces, placeOfSlot } from './flow-record-reads.js';
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const flow = (inputs: Array<string | Record<string, unknown>>, nodes: unknown[], more: Record<string, unknown> = {}) => ({
@@ -130,11 +130,33 @@ describe('flowRecordReads: many lists, many flows', () => {
     ['a step that runs once', [set({ cur: 'row' }), set({ cur: 'cur.parent' }), read]],
     ['a loop that binds the name anew each time', [loop('row', [set({ cur: 'cur.parent' })], 'cur'), read]],
     ['a loop inside one that binds the name anew', [loop('n', [loop('row', [loop('cur.children', [], 'cur')], 'cur')], 'i'), read]],
+    ['a circle that goes no further in', [set({ x: 'row' }), set({ y: 'row' }), loop('n', [set({ x: 'x' }), set({ x: 'y' }), set({ y: 'x' })], 'i'), update(cel('x.ref'))]],
     ['two loops that do not run each other', [loop('row', [], 'cur'), loop('n', [set({ b: 'cur.parent' })], 'i'), loop('n', [set({ cur: 'b' })], 'j'), read]],
   ])('follows to the end: %s', (_how, nodes) => {
     const reads = readsIn(flow(['row', 'n'], nodes));
-    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.length).toBeGreaterThan(0);
     expect(reads.some(({ unfollowed }) => unfollowed)).toBe(false);
+  });
+
+  it('regions nested deeper than their steps are listed', () => {
+    const nested = (depth: number): unknown => (depth === 0 ? update(cel('row')) : loop('n', [nested(depth - 1)], `i${depth}`));
+    expect(readsIn(flow(['row', 'n'], [nested(32)]))).toEqual([{ input: 'row', path: [], object: 'claim', bySystem: false }]);
+    expect(readsIn(flow(['row', 'n'], [nested(33)])).map(({ input, unfollowed }) => [input, unfollowed])).toEqual([['row', true], ['n', true]]);
+    const last = nested(31) as { config: { body: { nodes: unknown[] } } };
+    expect(hidesSteps(flow([], [last]))).toBe(false);
+    expect(hidesSteps(flow([], [nested(33)]))).toBe(true);
+  });
+
+  it('a variable set from the one before it, however many: in time, and says where it stopped', () => {
+    const chain = (count: number) => readsIn(flow(['v0'], [...Array.from({ length: count }, (_, at) => set({ [`v${at + 1}`]: `v${at}` })), update(cel(`v${count}`))]));
+    expect(chain(100)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true }]);
+    expect(chain(30_000)).toEqual([{ input: 'v0', path: [], object: 'claim', bySystem: false, inside: true, unfollowed: true }]);
+  });
+
+  it('many ways back in a flow', () => {
+    const nodes = Array.from({ length: 5000 }, (_, at) => set({ [`v${at + 1}`]: 'v0.next' }, `n${at}`));
+    const edges = nodes.flatMap(({ id }, at) => [{ source: id, target: `n${at + 1}`, type: 'default' }, { source: `n${at + 1}`, target: id, type: 'back' }]);
+    expect(readsIn({ ...flow(['v0'], [...nodes, update(cel('v9'))]), edges })).toHaveLength(1);
   });
 
   it('says so too where the places handed on through many flows are more than it joins', () => {

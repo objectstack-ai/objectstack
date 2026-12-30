@@ -65,6 +65,8 @@ const OWN_IDS = [
   ['by the item\'s key', 'hor_own_key', 'vars["item"].id'],
   ['by a computed place in the list', 'hor_own_place', 'items[i + 0].id'],
   ['from a computed list', 'hor_own_list', 'items.map(q, q.id)[0]'],
+  ['trimmed', 'hor_own_trimmed', 'item.id.trim()'],
+  ['in two parts', 'hor_own_parts', 'item.id.substring(0, 4) + item.id.substring(4)'],
 ] as const;
 
 const FLOWS = [
@@ -201,13 +203,20 @@ describe('a row whose id a flow hands to a flow it calls', () => {
 
   it.each(OWN_IDS)('is worked on for no one, where it is an item\'s own id and nothing says of which object: %s', async (_how, name) => {
     const ids = [await create('ann', CLAIM), await create('ben', CLAIM)];
-    for (const id of ids) {
-      const refused = await stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ id }] } });
+    for (const id of ids) for (const own of [id, ` ${id} `]) {
+      const refused = await stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ id: own }] } });
       const text = await refused.text();
       expect(refused.status, text).toBe(400);
       expect(text).toContain('itemObject');
       expect(await settled(id)).toBe(false);
     }
+  });
+
+  it.each([[7.5], [true], [2 ** 53], [[7.5]]])('is worked on for no one, where an item holds %j for its id', async (none) => {
+    const refused = await stack.apiAs(token.ann!, 'POST', '/automation/hor_own_name/trigger', { params: { items: [{ id: none }] } });
+    const text = await refused.text();
+    expect(refused.status, text).toBe(400);
+    expect(text).toContain('neither text nor a whole number');
   });
 });
 
