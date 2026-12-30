@@ -6405,6 +6405,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // Of the named ones, those the caller may read (objectstack#46825).
         const namedCardFields = (Array.isArray(kanbanCardColumns) ? kanbanCardColumns : [])
           .filter((name) => typeof name !== 'string' || canReadField(perms, schema.objectName, name));
+        // While a shared view is designed, `perms` answers for the definition; a
+        // lane statistic over a field the answer itself closes is still not
+        // drawn: the server refuses its read, and the cards hold no value to
+        // total.
+        const closed = new Set(perms.getFieldPermissions(schema.objectName ?? '').filter((f) => !f.read).map((f) => f.field));
         const cardFields =
           namedCardFields.length > 0
             ? namedCardFields
@@ -6439,10 +6444,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           cardFields,
           ...(groupingConfig ? { grouping: groupingConfig } : {}),
           // objectui#11629: the board sums this field at the top of each lane.
-          ...(summarizeField ? { summarizeField } : {}),
+          ...(summarizeField && !closed.has(summarizeField) ? { summarizeField } : {}),
           // objectstack#36370 — the lane statistic at each lane's foot, and
           // how a card draws its fields; each relayed only when the view says.
-          ...(laneStatistic && typeof laneStatistic === 'object' ? { summary: laneStatistic } : {}),
+          ...(laneStatistic && typeof laneStatistic === 'object' && !closed.has(laneStatistic.field) ? { summary: laneStatistic } : {}),
           ...(typeof showFieldLabels === 'boolean' ? { showFieldLabels } : {}),
           ...(typeof hideEmptyFields === 'boolean' ? { hideEmptyFields } : {}),
           // objectstack#36423 — the counts at each card's foot, relayed only when declared.
@@ -8269,6 +8274,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setCurrentFilters(next);
     if (onFilterChange) onFilterChange(appliedFilterGroup(next));
   }, [onFilterChange]);
+  // objectstack#46825 — conditions picked while a shared view was designed, on
+  // fields the caller may not read, end with it: the server refuses them,
+  // and with them the whole list. One that was held under this answer already
+  // stays the caller's to remove.
+  const permsBefore = React.useRef(perms);
+  React.useEffect(() => {
+    const before = permsBefore.current;
+    permsBefore.current = perms;
+    if (before === perms || !before.isLoaded) return;
+    const closed = (name: string) => canReadField(before, schema.objectName, name) && !canReadField(perms, schema.objectName, name);
+    const conditions = currentFilters.conditions.filter((condition) => ![...fieldNamesOf([condition])].some(closed));
+    if (conditions.length < currentFilters.conditions.length) applyPanelFilters({ ...currentFilters, conditions });
+  }, [perms, schema.objectName, currentFilters, applyPanelFilters]);
   const applySort = React.useCallback((next: SortItem[]) => {
     // `setCurrentSort` takes the array WHOLE (the in-use exception depends on
     // it); `emitSortChange` is what the host persists.

@@ -304,6 +304,8 @@ describe('ListView on a board: its settings follow the permission answer, and th
 
     await openSettings({ groupByField: 'stage', columns: ['seats'], ...statistic }, { closed: ['amount'], designed: true });
     expect(screen.getByTestId('options-row-lane-summary')).toHaveTextContent('Amount');
+    // The board itself draws no figure over it: this reader is served no value.
+    expect(boards.at(-1)?.summary ?? boards.at(-1)?.summarizeField).toBeUndefined();
     fireEvent.click(screen.getByTestId('options-row-lane-summary'));
     expect(screen.getByTestId('options-lane-summary-sum:amount')).toBeTruthy();
   });
@@ -322,10 +324,12 @@ describe('ListView on a board: its settings follow the permission answer, and th
     const read = async (designed: boolean) => {
       await openSettings({ ...CARD, summary: { type: 'sum', field: 'amount' } }, { designed });
       const menu = document.querySelector('[data-testid="options-menu"]')?.textContent;
-      const node = boards.at(-1)?.cardFields;
+      const node = [boards.at(-1)?.cardFields, boards.at(-1)?.summary];
       cleanup();
       return { menu, node };
     };
-    expect(await read(true)).toEqual(await read(false));
+    const plain = await read(false);
+    expect(plain.node).toEqual([CARD.columns, { type: 'sum', field: 'amount' }]);
+    expect(await read(true)).toEqual(plain);
   });
 });

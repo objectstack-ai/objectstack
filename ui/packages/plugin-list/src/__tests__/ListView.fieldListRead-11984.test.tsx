@@ -49,7 +49,7 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
 import { SchemaRendererProvider } from '@object-ui/react';
-import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { MePermissionsProvider, ServerReadScope, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ListView } from '../ListView';
 
 const OBJECT = 'fls_ticket';
@@ -563,6 +563,30 @@ describe('a stored configuration on an unreadable field is kept as stored (objec
     expect(trigger).toHaveTextContent(/^Group1$/);
     const content = await openPopover(trigger);
     expect(within(content).getByTestId('grouping-field-0')).toHaveTextContent('Secret Status');
+  });
+
+  it('a condition picked on it while the shared view was designed ends with the design; another stays (objectstack#46825)', async () => {
+    const onFilterChange = vi.fn();
+    const dataSource = makeDataSource();
+    const conditions = [
+      { id: 'c1', field: 'secret_note', operator: 'contains', value: 'a' },
+      { id: 'c2', field: 'title', operator: 'contains', value: 'b' },
+    ];
+    const tree = (designed: boolean) => (
+      <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
+        <MePermissionsProvider initialPermissions={RESTRICTED}>
+          <ServerReadScope objects={designed ? [OBJECT] : []}>
+            {listFor({}, { onFilterChange, initialFilters: { logic: 'and', conditions } }, dataSource)}
+          </ServerReadScope>
+        </MePermissionsProvider>
+      </SchemaRendererProvider>
+    );
+    const { rerender } = render(tree(true));
+    await definitionLoaded();
+    expect(onFilterChange).not.toHaveBeenCalled();
+    rerender(tree(false));
+    await waitFor(() => expect(onFilterChange).toHaveBeenCalledTimes(1));
+    expect(onFilterChange.mock.lastCall?.[0].conditions.map((c: { field: string }) => c.field)).toEqual(['title']);
   });
 
   it('a hidden-field entry on it is not listed, counted or cleared, and every write keeps it', async () => {
