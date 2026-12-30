@@ -18,8 +18,7 @@ was declared by `host` and `port`, by `url` or by a SQLite `filename`:
   `stored-forms`, `stored-references` and `stored-references bind`.
 
 They now connect that datasource, and read and write the database the rows are
-in. `os db orphans`, which answered that there was nothing to clean without
-reading that database, reads it too.
+in. `os db orphans`, which reported those objects as unreadable, reads them too.
 
 If the declared default does not connect, the command stops with the error that
 `os serve` gives, and names `OS_DATABASE_URL` as the way round. Another declared
