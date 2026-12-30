@@ -676,7 +676,8 @@ function instantOf(value: unknown): string | undefined {
 /**
  * Refuse, before anything is written, a restore that would write what it
  * should not. Reads only, as the caller; the approvals judge reads its own
- * bookkeeping by its own rules.
+ * bookkeeping by its own rules, and {@link missingLookupTargets} asks as the
+ * system whether a target exists.
  *
  * Every row is judged for the PERMANENT refusals first (package uninstalled,
  * approval cancelled, parent purged, id or unique value taken, target of a
