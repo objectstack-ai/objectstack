@@ -470,6 +470,8 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 `options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`. An atomic batch can be [sent twice under one key](/docs/protocol/kernel/http-protocol#batch-operations) where `capabilities.idempotentBatch` is `true`.
 
+`atomic` belongs in `options`, on `/batch`, `/updateMany` and `/deleteMany` alike. Beside `operation` and `records`, beside `records` or `ids`, or on a row, nothing reads it, so the request is refused `400 INVALID_REQUEST` before any row and nothing is written; the message names the place and the repair. Two cases are answered as if the key were not there: a misplaced `atomic: false` where `options.atomic` is not `true`, which names the run you get anyway, and an `atomic` on a row of an object that declares a field of that name. The cross-object `POST /batch` is a different door and takes `atomic` at the top level.
+
 **Upsert by a business key (`matchFields`).** An `upsert` row with an `id` updates that record, or creates one under that id. To key the upsert on your own field instead (an ERP number, an email), name the field once on the request and leave `id` off the rows:
 
 ```json
@@ -525,7 +527,8 @@ Batch update multiple records.
 
 A row may carry `expectedVersion`, checked as on an `update` row of `/batch` above.
 
-The body is validated against the contract and unknown keys are dropped. The
+The body is validated against the contract and unknown keys are dropped, except a
+misplaced `atomic`, which is refused (see `options.atomic` under `/batch` above). The
 target object always comes from the URL — an `object` key in the body is
 ignored, on this route and on `deleteMany`.
 
@@ -537,8 +540,9 @@ Batch delete records by ID list.
 
 **Body**: `{ "ids": ["1", "2", "3"], "options": { "continueOnError": true } }` — `options` is
 the same `BatchOptions` bag `/batch` takes. The body is validated against the
-contract and unknown keys are dropped: the id list is the *only* thing that
-selects rows, so no body key can widen the delete into a filter.
+contract and unknown keys are dropped, except an `atomic` beside `ids`, which is
+refused (see `options.atomic` under `/batch` above). The id list is the *only* thing
+that selects rows, so no body key can widen the delete into a filter.
 
 **Response**: `BatchUpdateResponse` — one `results` entry per id, `200` when every id was deleted and `207` when any failed (see `/batch` above). Records are
 deleted one at a time by primary key, so each honours `deleteBehavior`
