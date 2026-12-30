@@ -1632,7 +1632,7 @@ function bracesHint(source: string): { text: string; ref: string } | null {
  * formula value. Shrinking and denormalising are safe everywhere; splitting is
  * offered only with the caveat that the site decides what splitting means.
  */
-function boundsHint(source: string): { text: string; limit?: CelLimitKey; limitValue?: number } | null {
+function boundsHint(source: string, besideNull: boolean): { text: string; limit?: CelLimitKey; limitValue?: number } | null {
   const parsed = parseCelToAstWithReason(source);
   // `celEngine.compile` said `bounds`, and both verdicts are graded by the same
   // `classifyCelFault`, so this holds — but a narrowing that ever stopped
@@ -1643,6 +1643,10 @@ function boundsHint(source: string): { text: string; limit?: CelLimitKey; limitV
   const bound = known
     ? `the \`${known.limit}\` budget (limit ${known.limitValue})`
     : "one of the platform's parse budgets";
+  // The formula fits as written; the engine's words already say what to do (#46989).
+  if (besideNull) {
+    return { ...(known ?? {}), text: `this is valid CEL, and it fits ${bound} without the \`null\` branch.` };
+  }
   return {
     ...(known ?? {}),
     text:
@@ -2700,7 +2704,7 @@ export function validateExpression(
   }
   // `compileCel` is `celEngine.compile` with the fault's cel-js code kept
   // beside the verdict (#27904), for the `invalid-cel` params below.
-  const { result: compiled, celCode } = compileCel(source);
+  const { result: compiled, celCode, besideNull = false } = compileCel(source);
   // One parse through the canonical front end, shared by the two passes that
   // read members — field existence and the relationship-traversal arm — and
   // taken only when one of them runs.
@@ -2733,7 +2737,7 @@ export function validateExpression(
     const celRole: CelFieldRole = role;
     const detail = compiled.error.message;
     const lead = `invalid CEL ${role}: ${detail}`;
-    const bounds = compiled.error.kind === 'bounds' ? boundsHint(source) : null;
+    const bounds = compiled.error.kind === 'bounds' ? boundsHint(source, besideNull) : null;
     const method = !bounds && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
     const unknownFn = !bounds && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
     const optionalRead = !bounds && !method && !unknownFn && compiled.error.kind === 'type'

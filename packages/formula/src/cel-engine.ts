@@ -13,7 +13,7 @@
  *    third-party plugins can't ship runaway predicates.
  */
 
-import { Environment, EvaluationError, ParseError, TypeError as CelTypeError, serialize } from '@marcbachmann/cel-js';
+import { Environment, EvaluationError, ParseError, TypeError as CelTypeError } from '@marcbachmann/cel-js';
 import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
@@ -22,9 +22,6 @@ import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdL
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
 import type { CelRootsRefusalCode, ExpressionRefusal } from './expression-refusal';
-
-// A host global wherever this ships; the package compiles without DOM or node types (see `field-predicate.ts`).
-declare const console: { warn(message?: unknown, ...optionalParams: unknown[]): void };
 
 /**
  * Default execution bounds. Picked conservatively — every metadata-authored
@@ -2477,43 +2474,15 @@ function wrapInDate(node: CelNode): CelNode {
 }
 
 /**
- * The text a rewritten tree is evaluated as: {@link printCel}'s, which keeps the
- * author's tree, wherever the engine accepts it.
- *
- * TEMPORARY (#46951, until #46989 refuses the two kinds below and removes this
- * function): the one place that still reads cel-js's `serialize`. That
- * printer drops brackets, and two kinds of formula are accepted only because it
- * does: one with no answer as written (`c ? -(a > b) : null` runs as `-a > b`),
- * and one nested to the parser's `maxDepth`. Until then they keep the text they
- * ran as before, whole, and so the answer too, right or wrong, and
- * {@link warnKeptText} says so. `authored` is the formula to name there: the
- * rewrites run one after another, and only the first reads the author's text.
- *
- * Accepted is what `compile` asks at publish, see {@link isAcceptedCel}. A fault
- * that only a row raises is NOT asked: the author's formula is then accepted, and
- * answering a faulting row with another formula's value is the defect this closes.
- * For the same reason {@link rewriteFaultedOperands}, which runs only after such a
- * fault, prints with `printCel`.
- */
-function printRewrite(ast: unknown, authored: string): string {
-  const printed = printCel(ast);
-  const unbracketed = serialize(ast as Parameters<typeof serialize>[0]);
-  // The same text needs no verdict, and the date-binding rewrite asks per row.
-  if (printed === unbracketed || isAcceptedCel(printed)) return printed;
-  // The null-branch rewrite prints the kept text again, and can drop more brackets.
-  const ran = rewriteNullableTernary(unbracketed, authored, 'listed');
-  if (!isAcceptedCel(ran)) return printed;
-  warnKeptText(authored, ran);
-  return unbracketed;
-}
-
-/**
  * `source` with `rewrite` applied to its tree, or `source` itself where `rewrite`
  * changes nothing or `source` does not parse (compile() and evaluate() report that).
- * Only `listed` can keep an old text ({@link printRewrite}): the deeper positions
- * must not bring a further formula to one.
+ *
+ * The text keeps every bracket of the author ({@link printCel}), so a formula that
+ * has no answer as written is refused in it too, in the words it gets without the
+ * rewrite (#46989). It can be one level deeper than the author's: see
+ * {@link tooDeepBesideNull}.
  */
-function rewriteTree(source: string, authored: string, reach: Reach, rewrite: (ast: unknown) => boolean): string {
+function rewriteTree(source: string, rewrite: (ast: unknown) => boolean): string {
   let ast: unknown;
   try {
     ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
@@ -2521,58 +2490,22 @@ function rewriteTree(source: string, authored: string, reach: Reach, rewrite: (a
     return source;
   }
   if (!rewrite(ast)) return source;
-  return reach === 'listed' ? printRewrite(ast, authored) : printCel(ast);
-}
-
-/** The formulas {@link warnKeptText} has named, oldest out first. */
-const keptTextWarned = new Set<string>();
-const KEPT_TEXT_WARNED_MAX = 500;
-
-/**
- * One warning per formula, for the process, that it runs as another text.
- *
- * Both texts are the author's metadata and never a row's data: the rewrites wrap
- * nodes of the parsed source, and where one reads the row (the date-binding arm)
- * the value only decides WHETHER to wrap. The object and the field are not known
- * here. Past the bound the oldest formula is forgotten, so it may be named again.
- */
-function warnKeptText(authored: string, ran: string): void {
-  if (keptTextWarned.has(authored)) return;
-  if (keptTextWarned.size >= KEPT_TEXT_WARNED_MAX) {
-    const first = keptTextWarned.values().next().value;
-    if (first !== undefined) keptTextWarned.delete(first);
-  }
-  keptTextWarned.add(authored);
-  console.warn(
-    '[formula] A formula has no answer as it is written, or its brackets are nested too deep: ' +
-      `${JSON.stringify(authored)}. It is read as before, without some of its brackets, as: ` +
-      `${JSON.stringify(ran)}. Its answer may not be the one its author meant. ` +
-      'Rewrite the formula so that it has an answer with its brackets.',
-  );
+  return printCel(ast);
 }
 
 /**
- * True when `source`, its null branches relaxed ({@link relaxNullBranches}),
- * parses within the bounds and type-checks.
+ * True when `source`, a text the rewrites are done with, parses within the bounds
+ * and type-checks. {@link celEngine.evaluate} asks it which {@link Reach} to run.
  *
- * Asked of {@link leftOperandReading} alone, so which formulas keep their old text
- * does not depend on the first reading.
- *
- * Relaxed, because the rewrites run one after another and that one runs last: a
- * text another rewrite printed can still have a typed branch beside `null`, which
- * the checker refuses whatever its brackets are.
- *
- * Remembered per text, oldest out first: the date-binding rewrite asks per row.
+ * Asked of {@link leftOperandReading} alone, so the {@link Reach} does not depend
+ * on the first reading. Remembered per text, oldest out first: it is asked per row.
  */
 function isAcceptedCel(source: string): boolean {
   const known = acceptedCel.get(source);
   if (known !== undefined) return known;
   let accepted = false;
   try {
-    const { env } = leftOperandReading();
-    const parsed = env.parse(source);
-    const last = relaxNullBranches(parsed.ast, 'listed') ? env.parse(printCel(parsed.ast)) : parsed;
-    accepted = last.check?.()?.valid !== false;
+    accepted = leftOperandReading().env.parse(source).check?.()?.valid !== false;
   } catch { /* It does not parse: refused. */ }
   if (acceptedCel.size >= ACCEPTED_CEL_MAX) acceptedCel.delete(acceptedCel.keys().next().value as string);
   acceptedCel.set(source, accepted);
@@ -2609,7 +2542,7 @@ const ACCEPTED_CEL_MAX = 500;
  * the source alone. The Date-valued-BINDING arm (#7168) cannot be — see
  * {@link rewriteTemporalEquality}.
  */
-function rewriteTemporalCallEquality(source: string, authored: string, reach: Reach): string {
+function rewriteTemporalCallEquality(source: string, reach: Reach): string {
   if (typeof source !== 'string' || !source.trim()) return source;
   const cached = temporalRewriteCache[reach].get(source);
   if (cached !== undefined) return cached;
@@ -2618,7 +2551,7 @@ function rewriteTemporalCallEquality(source: string, authored: string, reach: Re
     && [...timestampReturningFunctions()].some((fn) => source.includes(fn));
   if (!gated) { rememberRewrite(reach, source, source); return source; }
 
-  const out = rewriteTree(source, authored, reach, (ast) => {
+  const out = rewriteTree(source, (ast) => {
     let changed = false;
     walkCel(ast, reach, {
       enter: (node, bound) => {
@@ -2748,9 +2681,9 @@ function isDateBindingPair(c: BindingEqualityCandidate, scope: Record<string, un
  * Returns the source as it is when no operand qualifies.
  */
 function rewriteDateBindingEquality(
-  source: string, scope: Record<string, unknown>, authored: string, reach: Reach,
+  source: string, scope: Record<string, unknown>, reach: Reach,
 ): string {
-  return rewriteTree(source, authored, reach, (ast) => {
+  return rewriteTree(source, (ast) => {
     let changed = false;
     walkCel(ast, reach, {
       enter: (node, bound) => {
@@ -2796,14 +2729,14 @@ function rewriteDateBindingEquality(
  * — the overwhelming majority — take the memoized static path and never reparse.
  */
 export function rewriteTemporalEquality(
-  source: string, scope?: Record<string, unknown>, authored = source, reach: Reach = 'every',
+  source: string, scope?: Record<string, unknown>, reach: Reach = 'every',
 ): string {
-  const out = rewriteTemporalCallEquality(source, authored, reach);
+  const out = rewriteTemporalCallEquality(source, reach);
   if (!scope) return out;
   const candidates = bindingEqualityCandidates(out);
   if (candidates.length === 0) return out;
   if (!candidates.some((c) => isDateBindingPair(c, scope))) return out;
-  return rewriteDateBindingEquality(out, scope, authored, reach);
+  return rewriteDateBindingEquality(out, scope, reach);
 }
 
 /** True when `node` is the CEL `null` literal (`{ op: 'value', args: null }`). */
@@ -2856,7 +2789,7 @@ export function rewriteNullableTernary(
     rememberNullableRewrite(reach, source, source);
     return source;
   }
-  const out = rewriteTree(source, authored, reach, (ast) => relaxNullBranches(ast, reach));
+  const out = rewriteTree(source, (ast) => relaxNullBranches(ast, reach));
   rememberNullableRewrite(reach, source, out);
   return out;
 }
@@ -2940,7 +2873,7 @@ export function rewriteIndexedHas(source: string, reach: Reach = publishReach(so
     rememberIndexedHasRewrite(reach, source, source);
     return source;
   }
-  const out = rewriteTree(source, source, reach, (ast) => {
+  const out = rewriteTree(source, (ast) => {
     let changed = false;
     // Children first, so a `has()` nested inside a lowered receiver is lowered too.
     // Before #46987 this rewrite missed only the operand of `!` and of unary minus.
@@ -3482,6 +3415,8 @@ export interface CelCompileOutcome {
   readonly result: EvalResult<unknown>;
   /** cel-js's code for the fault ({@link celFaultCode}); absent on success or when it named none. */
   readonly celCode?: string;
+  /** True when the formula is too deep only beside `null` ({@link tooDeepBesideNull}). */
+  readonly besideNull?: true;
 }
 
 /**
@@ -3516,6 +3451,34 @@ function publishReach(source: string): Reach {
 }
 const publishReaches = new Map<string, Reach>();
 const PUBLISH_REACHES_MAX = 500;
+
+/**
+ * The refusal of a formula that fits {@link DEFAULT_LIMITS} as its author wrote it,
+ * and passes `maxDepth` only in `parsed`, the text the engine reads: the wrapper
+ * {@link rewriteNullableTernary} puts around a value beside `null` takes room of its
+ * own. No other rewrite the compile check runs adds a level. `null` for any other fault.
+ *
+ * cel-js's own message would name a limit the author did not pass, over a text they
+ * did not write. Asked only of a refusal: it parses `source` once more.
+ */
+function tooDeepBesideNull(err: unknown, source: string, parsed: string): EvalResult<never> | null {
+  if (parsed === source || classifyCelFault(err) !== 'bounds') return null;
+  const limit = err as ParseError;
+  if (limitKeyOf(limit) !== 'maxDepth') return null;
+  try {
+    compileEnv().parse(source);
+  } catch {
+    return null;
+  }
+  return {
+    ok: false,
+    error: {
+      kind: 'bounds',
+      message: `${limit.summary}: the formula is nested too deep to stand beside \`null\` in a condition, ` +
+        'where the engine needs room of its own. Shorten it, or put a part of it into a field of its own.',
+    },
+  };
+}
 
 /** The verdict on `parsed`, the text `source` was rewritten to. */
 function compileText(source: string, parsed: string): CelCompileOutcome {
@@ -3554,7 +3517,12 @@ function compileText(source: string, parsed: string): CelCompileOutcome {
     return { result: { ok: true, value: compiled.ast } };
   } catch (err) {
     const celCode = celFaultCode(err);
-    return { result: classifyError(err, parsed === source), ...(celCode ? { celCode } : {}) };
+    const beside = tooDeepBesideNull(err, source, parsed);
+    return {
+      result: beside ?? classifyError(err, parsed === source),
+      ...(celCode ? { celCode } : {}),
+      ...(beside ? { besideNull: true } : {}),
+    };
   }
 }
 
@@ -3749,7 +3717,7 @@ export const celEngine: DialectEngine = {
         // which cel-js's macro refuses, to the spec-equivalent `e.?f.hasValue()`.
         // All rewrites are no-ops for sources that don't need them.
         const textAt = (reach: Reach): string => rewriteNullableTernary(
-          rewriteTemporalEquality(rewriteIndexedHas(source, reach), scope, source, reach), source, reach,
+          rewriteTemporalEquality(rewriteIndexedHas(source, reach), scope, reach), source, reach,
         );
         const answer = (text: string, pass: EvaluationPass): unknown => {
           try {
@@ -3766,7 +3734,7 @@ export const celEngine: DialectEngine = {
         const answerAsListed = (): unknown => answer(textAt('listed'), { reach: 'listed', changed: false });
         let raw: unknown;
         if (evalSource !== source && !isAcceptedCel(evalSource) && isAcceptedCel(textAt('listed'))) {
-          // No room for the deeper calls, or a formula that keeps its old text ({@link printRewrite}).
+          // No room for the deeper calls.
           readSource = textAt('listed');
           raw = answerAsListed();
         } else {
@@ -3784,6 +3752,9 @@ export const celEngine: DialectEngine = {
         activeBinding = outer;
       }
     } catch (err) {
+      // Too deep only beside `null`: the words of the compile check, on every row.
+      const compiled = readSource !== source && classifyCelFault(err) === 'bounds' ? compileCel(source) : undefined;
+      if (compiled?.besideNull && !compiled.result.ok) return compiled.result;
       return classifyError(err, readSource === source);
     }
   },
