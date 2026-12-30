@@ -216,7 +216,7 @@ describe('#31382: scheduleAppArtifactJobs — `scheduledWorkPolicy` in place of 
 
     describe('absent ⇒ the deployment resolvers, exactly as before', () => {
         let prior: string | undefined;
-        beforeEach(() => { prior = process.env[SCHEDULED_WORK_ENV]; delete process.env[SCHEDULED_WORK_ENV]; });
+        beforeEach(() => { prior = process.env[SCHEDULED_WORK_ENV]; process.env[SCHEDULED_WORK_ENV] = 'false'; });
         afterEach(() => {
             if (prior === undefined) delete process.env[SCHEDULED_WORK_ENV];
             else process.env[SCHEDULED_WORK_ENV] = prior;
@@ -231,6 +231,16 @@ describe('#31382: scheduleAppArtifactJobs — `scheduledWorkPolicy` in place of 
             expect(String(h.logger.info.mock.calls[0][0])).toBe(
                 `[Test] declarative jobs NOT scheduled — ${SCHEDULED_WORK_DISABLED_REASON}`,
             );
+        });
+
+        it('a value that is neither on nor off: withheld, and said at `warn` with the value quoted', async () => {
+            process.env[SCHEDULED_WORK_ENV] = 'ture';
+            const h = jobs();
+            const out = await h.run([job('a_job')]);
+
+            expect(out.withheld).toBe('scheduled-work-disabled');
+            expect(h.logger.info).not.toHaveBeenCalled();
+            expect(String(h.logger.warn.mock.calls[0][0])).toContain('"ture"');
         });
 
         it('switch OFF but the host hands `enabled: true`: the policy, not the switch, decides', async () => {

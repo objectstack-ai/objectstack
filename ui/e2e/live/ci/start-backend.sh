@@ -79,7 +79,8 @@ start() {
   fi
   echo "[live-backend] starting objectstack dev on :$PORT (log: $BACKEND_DIR/backend.log)"
   # --fresh: throwaway sqlite db, auto-removed on SIGTERM. OS_CLOUD_URL=off:
-  # no marketplace/cloud calls — the lane must be hermetic.
+  # no marketplace/cloud calls — the lane must be hermetic. Scheduled work is
+  # off, so no packaged job writes rows beside a spec.
   # The `cd` runs first and only the `nohup …` command goes to the background,
   # so `$!` is the `objectstack dev` process itself (nohup and pnpm's bin shim,
   # which ends in `exec node …/packages/cli/bin/run.js`, both exec in place);
@@ -89,7 +90,7 @@ start() {
   # the `already running` check above never matches, because the subshell's
   # cmdline is this script's (objectui#12676).
   (cd "$APP_DIR"
-    OS_CLOUD_URL=off nohup "$CLI_BIN" dev \
+    OS_CLOUD_URL=off OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false nohup "$CLI_BIN" dev \
       --seed-admin --fresh -p "$PORT" > "$BACKEND_DIR/backend.log" 2>&1 &
     echo $! > "$BACKEND_DIR/backend.pid")
 

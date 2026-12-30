@@ -3016,7 +3016,7 @@
       "title": "The flow state Studio shows is the state the deployment runs: the flow's header reads what GET /api/v1/automation/_status reports — Switched on, Switched off, Not running here with its cause and the platform's reason — and an enabled record-triggered flow actually runs",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3027,16 +3027,16 @@
         "requires": [
           "a fresh boot of the showcase on its own port and DB (dogfood §0) with OS_PORT exported, signed in as the seeded admin, and a console built from this tree with `pnpm console:build` — the root `pnpm build` does not refresh packages/console/dist (QA run #26715 needed the console build on every card)",
           "a writable package with a published object, a record-triggered flow on it (created Off: through Studio's New automation, or over the API with status 'obsolete' — an API flow saved with status 'draft' is enabled and bound and fires on a create, by design, packages/services/service-automation/src/plugin.ts: 'draft flows still fire their triggers'; the Studio switch writes active ↔ obsolete, ui/packages/app-shell/src/views/studio-design/AutomationsPillar.tsx toggleEnabled), a manual flow, and a schedule flow",
-          "TWO boots for the schedule leg, named in the run record: a default boot (package-authored scheduled work OFF) and a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 exported (RUNNER.md environment facts), which is the .claude/launch.json entry showcase-scheduled-work-3778 (a FIXED port 3778 and DB, OS_PORT exported); a run beside other runners can boot the same env on a port of its own instead. Its DB starts fresh, so author the writable package and its schedule flow again on that boot"
+          "TWO boots for the schedule leg, named in the run record: an \"off\" boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false exported and a boot that runs package-authored scheduled work (the default; RUNNER.md environment facts), such as the .claude/launch.json entry showcase-scheduled-work-3778 (a FIXED port 3778 and DB, OS_PORT exported); a run beside other runners can boot the same env on a port of its own instead. Its DB starts fresh, so author the writable package and its schedule flow again on that boot"
         ]
       },
       "steps": [
-        "on the default boot open each flow of the package from its Flow list (/_console/studio/PKG/metadata/flow?package=PKG → the row → /_console/studio/PKG/metadata/flow/NAME); for every flow read the header's status words, then GET /api/v1/automation/_status and pair each flow's row (enabled, bound, reason). The list itself carries no status: the rail that drew a dot per flow went with the Automations pillar (objectstack#36903)",
+        "on the off boot open each flow of the package from its Flow list (/_console/studio/PKG/metadata/flow?package=PKG → the row → /_console/studio/PKG/metadata/flow/NAME); for every flow read the header's status words, then GET /api/v1/automation/_status and pair each flow's row (enabled, bound, reason). The list itself carries no status: the rail that drew a dot per flow went with the Automations pillar (objectstack#36903)",
         "enable the record-triggered flow with the header switch (it was Off by default); read the toast ('Switched on, live now', engine.studio.auto.enabledToast). The switch saves and publishes the flow at once (PUT …?mode=draft, then POST …/publish), so there is nothing left to publish; re-read the header and _status",
         "create a record of the watched object (POST /api/v1/data/OBJ) and read the flow's runs for it",
-        "read the schedule flow on the default boot: its header reads 'Not running here', titled with the cause line (the worded unboundCause where _status names a known one, on a default boot deployment_policy: 'This deployment keeps scheduled work that comes with a package switched off. Whoever operates this deployment can switch it on.'; otherwise the platform's reason), and Problems carries a note (not counted as a problem) whose detail, the hover title of its cause line, is the platform's reason verbatim; _status answers bound: false with that reason and its unboundCause",
-        "boot the canonical showcase boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 exported, on a fresh file DB and a port of its own, beside the default boot (the .claude/launch.json entry showcase-scheduled-work-3778 is that boot on the fixed port 3778); its boot banner counts more bound flows than the default boot's. Author the schedule flow there; re-read the schedule flow in Studio and _status, and wait for its first run (QA run #33914 read the first schedule-trigger run of an interval 60000 flow about 62 s after it was authored)",
-        "on the default boot, switch the record-triggered flow off with the same switch (toast 'Switched off, live now'); create another record and confirm no new run"
+        "read the schedule flow on the off boot: its header reads 'Not running here', titled with the cause line (the worded unboundCause where _status names a known one, here deployment_policy: 'This deployment keeps scheduled work that comes with a package switched off. Whoever operates this deployment can switch it on.'; otherwise the platform's reason), and Problems carries a note (not counted as a problem) whose detail, the hover title of its cause line, is the platform's reason verbatim; _status answers bound: false with that reason and its unboundCause",
+        "boot the canonical showcase boot with scheduled work on (the variable unset), on a fresh file DB and a port of its own, beside the off boot (the .claude/launch.json entry showcase-scheduled-work-3778 is that boot on the fixed port 3778); its boot banner counts more bound flows than the off boot's. Author the schedule flow there; re-read the schedule flow in Studio and _status, and wait for its first run (QA run #33914 read the first schedule-trigger run of an interval 60000 flow about 62 s after it was authored)",
+        "on the off boot, switch the record-triggered flow off with the same switch (toast 'Switched off, live now'); create another record and confirm no new run"
       ],
       "acceptance": [
         {
@@ -3058,14 +3058,14 @@
           "evidence": "the run reads"
         },
         {
-          "clause": "on the boot that enables scheduled work, a schedule flow authored the same way reads 'Switched on', _status reports bound: true, and it runs",
+          "clause": "on the boot that runs scheduled work, a schedule flow authored the same way reads 'Switched on', _status reports bound: true, and it runs",
           "oracle": "api",
           "verify": "Studio's words and _status agree on the second boot; a run with trigger type schedule completes within the schedule window",
           "evidence": "the second-boot pairing + the run"
         }
       ],
       "negative": [
-        "a green 'Switched on' status — the header's status pill, the surface this item reads, not the Enabled switch, which reflects `enabled` and stays green on an enabled flow beside 'Status: Not running here' — for a flow _status reports unbound, or a schedule flow read as a defect on a default boot, is a FAIL of this item — the deployment policy is not a fault, and Studio must not paint it as either health or error"
+        "a green 'Switched on' status — the header's status pill, the surface this item reads, not the Enabled switch, which reflects `enabled` and stays green on an enabled flow beside 'Status: Not running here' — for a flow _status reports unbound, or a schedule flow read as a defect on the off boot, is a FAIL of this item — the deployment policy is not a fault, and Studio must not paint it as either health or error"
       ],
       "traps": [
         "hydration-race",
@@ -3079,7 +3079,7 @@
       "source": [
         "ui/packages/app-shell/src/views/studio-design/AutomationsPillar.tsx (the flow page's header: the status words beside the Enabled switch, 'Not running here' titled with the cause line describeFlowRunStatus words — the known unboundCause's designer row, else the reason; toggleEnabled saves and publishes the flip; objectui#11779, #11281) + ui/packages/app-shell/src/views/metadata-admin/previews/flow-problems.ts#describeFlowRunStatus. The rail and its per-flow dot (AutomationsFlowRail.tsx FlowStatusDot, objectui#12454) were removed with the Automations pillar (objectstack#36903)",
         "packages/services/service-automation/src/engine.ts (getFlowRuntimeStates — the rows GET /automation/_status passes through)",
-        "RUNNER.md environment facts (package-authored scheduled work is OFF unless OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1)",
+        "RUNNER.md environment facts (package-authored scheduled work runs unless OS_AUTOMATION_SCHEDULED_WORK_ENABLED switches it off)",
         "cross-ref: the API kill switch ({enabled} at the automation door) is automation.flow-toggle-kill-switch; scheduled-work policy itself is the RUNNER.md fact, not a defect"
       ],
       "history": [
@@ -3136,6 +3136,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended; card #36910): the Automations rail and its per-flow dot are gone (#36903), so the status this item reads is the flow page's header, opened from the package's Flow list; every 'rail dot' reading is dropped and the clauses keep the header. The switch changed with the save model: it saves and publishes the flip at once (toast 'Switched on, live now' / 'Switched off, live now'; it read 'Switched on — publish to apply'), so steps[1] and [5] no longer publish and acceptance[2] reads 'switched on / switched off' where it read 'enabled and published / disabled and published'. Measured on the showcase at 54f3450e for the record leg: header 'Switched off' with _status { enabled: false, bound: false }; the switch sent PUT …?mode=draft and POST …/publish, the header read 'Switched on' and _status { enabled: true, bound: true, status: active }; a record created then produced one completed run; switched off again, a second record produced none. The schedule legs (the two boots) were not re-driven in this round. The jsdom refs FlowStatusDot.test.tsx and StudioDesignSurface.railUnboundReason-11281.test.tsx no longer exist and are dropped.",
           "ref": "#40018"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-29",
+          "change": "package-authored scheduled work runs by default (#46522): the leg that reads 'Not running here' is a boot that exports the variable as false, and the default boot is the leg that runs the schedule flow. What each clause asserts is unchanged, not re-run",
+          "ref": "#46522"
         }
       ]
     },
