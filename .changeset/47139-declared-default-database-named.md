@@ -24,7 +24,8 @@ setup only:
 The question `os migrate apply` asks before it writes names the database, or
 databases, the listed changes go to. The notice `os start` prints in production
 no longer calls the local file the database, and says which database
-`OS_DATABASE_URL` has to name; the Console's deployment notice no longer says
+`OS_DATABASE_URL` has to name, or, under a rule for `objectPattern: '*'`, that
+the rule has to become `default: true` first; the Console's deployment notice no longer says
 that the business data is that file.
 
 A default declared by `url` or by a SQLite `filename`, and a database named by

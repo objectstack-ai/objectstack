@@ -25,7 +25,7 @@
  *    before their `serve` child boots. The compiled artifact answers.
  *
  * Both answer nothing when an operator named the database (`--database`,
- * `OS_DATABASE_URL`): the default rule yields to it, and it is the primary.
+ * `OS_DATABASE_URL`): a `default: true` rule yields to it, and it is the primary.
  */
 
 import path from 'node:path';
@@ -133,6 +133,12 @@ export interface DeclaredDefault {
   database: string;
   /** A rule also sends objects to `default`, the local file. */
   localObjects: boolean;
+  /**
+   * `OS_DATABASE_URL` takes the rule's place (`yieldDefaultRules`,
+   * `@objectstack/runtime`). A rule for `objectPattern: '*'` stays, and the boot
+   * refuses a named database that would hold no object.
+   */
+  yields: boolean;
 }
 
 /**
@@ -175,6 +181,7 @@ export async function readDeclaredDefaultOfArtifact(
     datasource: rule.datasource,
     database: describeDatabase(ds.config) ?? String(resolveDriverId(ds.driver) ?? ds.driver),
     localObjects: rules.slice(0, rules.indexOf(rule)).some((r: any) => r.datasource === 'default'),
+    yields: rule.default === true && rule.objectPattern !== '*',
   };
 }
 

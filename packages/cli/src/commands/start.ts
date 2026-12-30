@@ -918,10 +918,10 @@ export function formatDurabilityBootBlock(
   const vars: DurableVariable[] = [];
   if (declared) {
     rows.push(
-      `      · Local database file: ${declared.file}, which holds ${describeLocalFileOf(declared)} (OS_DATABASE_URL is not set).`,
+      `      · Local database file: ${declared.file}, which holds ${describeLocalFileOf(declared)}${declared.yields ? ' (OS_DATABASE_URL is not set)' : ''}.`,
       `        The other data is in ${declared.database}, ${describeDeclaredDefaultSource(declared.datasource)}.`,
     );
-    vars.push('OS_DATABASE_URL');
+    if (declared.yields) vars.push('OS_DATABASE_URL');
   }
   if (findings.databaseFile !== undefined) {
     rows.push(`      · Database: a SQLite file, ${findings.databaseFile} (OS_DATABASE_URL is not set)`);
@@ -947,9 +947,15 @@ export function formatDurabilityBootBlock(
     ...rows,
     `    If this disk is not kept (a container replaced, a machine rebuilt), they are lost: ${declared ? 'what that file holds' : 'the data'}, every`,
     '    sign-in and every saved credential.',
-    `    To move them off this disk, set ${joinNames(vars)}, carrying the current values over from the files above.`,
-    // Every object follows OS_DATABASE_URL, so any other database named there leaves the data behind.
-    ...(declared ? [`    OS_DATABASE_URL has to be the URL of that same database, ${declared.database}: every object is read from the one it names.`] : []),
+    ...(vars.length === 0 ? [] : [`    To move them off this disk, set ${joinNames(vars)}, carrying the current values over from the files above.`]),
+    // The objects of a default rule follow OS_DATABASE_URL, so any other database named there leaves the data behind.
+    ...(!declared ? [] : declared.yields ? [
+      `    OS_DATABASE_URL has to be the URL of that same database, ${declared.database}: every object the default rule`,
+      '    covers is then read from it. Rows already in the local file are not moved.',
+    ] : [
+      `    To stop using the local file, first replace objectPattern: '*' with default: true in the datasourceMapping rule for`,
+      `    "${declared.datasource}". Until then do not set OS_DATABASE_URL: the server may not start with it.`,
+    ]),
     // The Console is handed the findings alone, and none of them is this file.
     ...(Object.keys(findings).length === 0 ? [] : [declared
       ? '    Administrators see this notice in the Console too, without the database file.'

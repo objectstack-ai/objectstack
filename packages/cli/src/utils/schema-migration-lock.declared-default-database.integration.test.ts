@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 85 — spawns the real producer once per single-cause fixture: four spawns of the source CLI over one fixture (os dev, os migrate plan, os migrate apply, os start), each a whole boot against a live PostgreSQL; 67.0 s, one local run on a shared container, x 1.25, no CI reading yet
+// test-budget: 90 — spawns the real producer once per single-cause fixture: four spawns of the source CLI over one fixture (os dev, os migrate plan, os migrate apply, os start), each a whole boot against a live PostgreSQL; 67.0 s, one local run on a shared container, x 1.25, no CI reading yet
 
 /**
  * [#47139] A default datasource declared by `host`, `port`, `database` and

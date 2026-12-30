@@ -49,7 +49,7 @@ describe('readDeclaredDefaultOfArtifact: a server declared by host and port', ()
   ])('%s %j is named, and the opened file beside it', async (driver, config, database) => {
     const { source, declared } = await read(home(driver, config));
     expect(source).toBe('unified-default');
-    expect(declared).toEqual({ datasource: 'home', database, localObjects: false });
+    expect(declared).toEqual({ datasource: 'home', database, localObjects: false, yields: true });
   });
 
   it('reads the rules as the engine does: lowest priority first, and one for every name is a default', async () => {
@@ -60,7 +60,17 @@ describe('readDeclaredDefaultOfArtifact: a server declared by host and port', ()
       { objectPattern: 'log_*', datasource: 'default', priority: 10 },
     ]);
     const { declared } = await read({ ...stack, datasources: [...stack.datasources, other] });
-    expect(declared).toEqual({ datasource: 'home', database: 'db.internal:5433/app', localObjects: true });
+    expect(declared).toEqual({ datasource: 'home', database: 'db.internal:5433/app', localObjects: true, yields: false });
+  });
+
+  it.each([
+    [{ default: true }, true],
+    [{ default: true, namespace: 'crm' }, true],
+    [{ objectPattern: '*' }, false],
+    [{ default: true, objectPattern: '*' }, false],
+  ])('the rule %j gives way to OS_DATABASE_URL: %s', async (rule, yields) => {
+    const { declared } = await read(home('postgres', SERVER, [{ ...rule, datasource: 'home' }]));
+    expect(declared?.yields).toBe(yields);
   });
 });
 
@@ -157,7 +167,7 @@ describe('what the lines say', () => {
     const lines: string[] = [];
     const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
     try {
-      printDatabaseRows('file:/p/o.db', { datasource: 'home', database: 'db:5432/app', localObjects: false });
+      printDatabaseRows('file:/p/o.db', { datasource: 'home', database: 'db:5432/app', localObjects: false, yields: true });
       printDatabaseRows('file:/p/o.db', undefined);
     } finally {
       log.mockRestore();
