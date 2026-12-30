@@ -217,8 +217,8 @@ export function printDatabaseRows(opened: string, declared: DeclaredDefault | un
 export function describeLocalDatabase(file: string, tables: readonly string[], routed: { database: string }): string {
   const shown = tables.slice(0, 5).map((table) => (table === 'sys_packages' ? 'sys_packages (the package registry)' : table));
   const more = tables.length > shown.length ? ` and ${tables.length - shown.length} more table(s)` : '';
-  if (tables.length === 0) return `Local database file: ${file} holds no table of this deployment.`;
-  return `Local database file: ${file} holds ${shown.join(', ')}${more}, which ${tables.length === 1 ? 'is' : 'are'} not in ${routed.database}.`;
+  if (tables.length === 0) return `Local database file: ${file}, for no table of this deployment.`;
+  return `Local database file: ${file}, for ${shown.join(', ')}${more}, not kept in ${routed.database}.`;
 }
 
 /**
