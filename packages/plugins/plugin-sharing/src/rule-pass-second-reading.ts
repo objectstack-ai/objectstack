@@ -33,6 +33,21 @@
  * is now, whether or not a grant landed. That is no failure, and each start over
  * needs another change of what is declared.
  *
+ * A run that took or lowered a row did so by the rule as it had read it. When the rule reads
+ * differently once the run is over, a pass of the rule as it is now may have written that
+ * row, so the runs from the second on follow, or start over, and give it back. That costs a
+ * pass which withdrew one more reading of the rule, and each start over needs another change
+ * of it.
+ *
+ * A run from the second on that the database refuses because of another transaction is made
+ * again, a few times (`lock-conflict-retry.ts`), and reads the rule again too. What the refused
+ * one did is not known, so it counts as one that took rows by the rule as it had read it; the
+ * answer's counts leave it out.
+ *
+ * A rule that shares with a business unit by a later reading is not this pass's to write:
+ * its rows name the unit (`unit-rule-pass.ts`). A pass over the whole rule then starts over
+ * with that writer, and one over a record or a user withdraws the rows that name people.
+ *
  * ## After the commit, outside the transaction
  *
  * A grant takes effect when the transaction it was written in commits, so a
@@ -64,8 +79,9 @@
  * stand that no reading has confirmed. After a commit nobody else hears it, so a
  * pass over the whole rule, in one organization or across them, tells the
  * service as well, which leaves the rule owed a whole pass
- * (`rule-pass-progress.ts`). A pass over one record or one user has only the
- * log line.
+ * (`rule-pass-progress.ts`). So does a pass over one record or one user when the
+ * rule shares with a business unit by then, or could not be read; every other one
+ * has only the log line.
  */
 
 import { DeclaredRuleOvertaken } from './declared-rule-gate.js';
@@ -81,6 +97,10 @@ export interface RulePassRun {
   readonly withdrawOnly: boolean;
   /** Grants this run wrote, counted as each one lands, so a run that fails midway still answers it. */
   landed: number;
+  /** What the rule stood for where the run read it, as `seams.standsFor` says it. */
+  as?: string;
+  /** What a run after the first would warn of: told once the run is over, and not when it is made again. */
+  readonly held: Array<() => void>;
   /** What the pass has already said in the log, shared by its runs: a later run does not repeat the first one's lines. */
   readonly said: Set<string>;
 }
@@ -140,6 +160,9 @@ interface PassCounts {
   changedDuringPass?: number;
 }
 
+/** Did a run withdraw a grant, or change the level of one? */
+const tookRows = (counts: PassCounts | null): boolean => counts !== null && counts.grantsRevoked + counts.grantsUpdated > 0;
+
 /**
  * The answer of a pass whose later runs ran in place: what stands now. The
  * second run read everything afresh, so what it matched and expanded is the
@@ -171,15 +194,18 @@ function standingAnswer<T extends PassCounts>(first: T, later: readonly T[]): T 
  * a pass on purpose (a server shutting down): they pass through as they are,
  * and the next boot's own pass confirms what they left. `seams.unconfirmed`
  * hears of every run that was ended so, and of every later run that failed.
- * `seams.nothing` is the answer of a first run that was overtaken.
+ * `seams.nothing` is the answer of a first run that was overtaken, and `seams.standsFor`
+ * says what the rule stands for by a reading made now. `seams.mayTryAgain` is asked whether a later
+ * run that failed so many times in a row is made again, and waits before it says so. `seams.repeated`: the pass is run
+ * again after the commit whatever it did, so one that only took rows reads nothing more.
  */
 export async function runRulePass<T extends PassCounts>(
-  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void>; nothing: () => T },
+  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void>; nothing: () => T; standsFor: () => Promise<string>; mayTryAgain?: (error: unknown, tried: number) => Promise<boolean>; repeated?: boolean },
   rule: Pick<SharingRuleRow, 'id' | 'name' | 'object_name'>,
   run: (run: RulePassRun) => Promise<T | null>,
   endsUnconfirmed: (error: unknown) => boolean = () => false,
 ): Promise<T | null> {
-  const first: RulePassRun = { first: true, withdrawOnly: false, landed: 0, said: new Set() };
+  const first: RulePassRun = { first: true, withdrawOnly: false, landed: 0, said: new Set(), held: [] };
   let answer: T | null = null;
   let failure: { error: unknown } | undefined;
   let overtaken = false;
@@ -194,27 +220,57 @@ export async function runRulePass<T extends PassCounts>(
       throw error;
     } else failure = { error };
   }
-  if (first.landed === 0 && !overtaken) {
+  const confirms = first.landed > 0 || overtaken;
+  if (!confirms) {
     if (failure) throw failure.error;
-    return answer;
+    if (seams.repeated || !tookRows(answer)) return answer;
   }
+  /** Did `run` take rows by a rule that has changed since it was read? */
+  const isPast = async (run: RulePassRun, counts: PassCounts | null): Promise<boolean> =>
+    tookRows(counts) && (await seams.standsFor()) !== run.as;
+  /** The same of the refused runs that read the rule as one of `as`. */
+  const isPastRefused = async (as: ReadonlySet<string>): Promise<boolean> => {
+    if (as.size === 0) return false;
+    const now = await seams.standsFor();
+    return [...as].some((each) => each !== now);
+  };
 
   const later: T[] = [];
   let unconfirmed: { error: unknown } | undefined;
   const confirm = async (): Promise<void> => {
     try {
+      if (!confirms && !(await isPast(first, answer))) return;
+      // What the rule stood for in each refused run since the last whole one, and how many were refused in a row.
+      const refusedAs = new Set<string>();
+      let refused = 0;
       for (let withdrawOnly = false; ;) {
-        const next: RulePassRun = { first: false, withdrawOnly, landed: 0, said: first.said };
+        const next: RulePassRun = { first: false, withdrawOnly, landed: 0, said: first.said, held: [] };
+        const tell = () => { for (const line of next.held) line(); };
+        let pass: T | null;
         try {
-          const pass = await run(next);
+          pass = await run(next);
           if (pass) later.push(pass);
         } catch (error) {
-          if (!(error instanceof DeclaredRuleOvertaken)) throw error;
-          withdrawOnly = false;
+          if (error instanceof DeclaredRuleOvertaken) {
+            tell();
+            withdrawOnly = false;
+            continue;
+          }
+          refused += 1;
+          if (endsUnconfirmed(error) || !(await seams.mayTryAgain?.(error, refused))) {
+            tell();
+            throw error;
+          }
+          if (next.as !== undefined) refusedAs.add(next.as);
           continue;
         }
-        if (next.landed === 0 || withdrawOnly) return;
-        withdrawOnly = true;
+        tell();
+        refused = 0;
+        // A whole run read the rule after them and gave back what it owes.
+        if (!withdrawOnly) refusedAs.clear();
+        if (next.landed > 0 && !withdrawOnly) withdrawOnly = true;
+        else if ((await isPast(next, pass)) || (await isPastRefused(refusedAs))) withdrawOnly = false;
+        else return;
       }
     } catch (error) {
       await seams.unconfirmed?.();

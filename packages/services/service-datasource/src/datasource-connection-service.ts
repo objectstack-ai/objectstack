@@ -483,6 +483,13 @@ export class DatasourceConnectionService {
      * datasource names its file inside the platform's data directory (`datasource-file-place.ts`).
      */
     installed?: readonly ConnectableDatasource[];
+    /**
+     * [#47189] `false`: connect only, and leave the tables of the objects to
+     * the caller. The engine plugin's schema sync runs under the
+     * schema-migration lock; a connect that comes just before it must not
+     * create the same tables outside that lock. Default `true`.
+     */
+    syncObjects?: boolean;
   }): Promise<ConnectResult[]> {
     const objects = input.objects ?? [];
     const mappedObjects = input.mappedObjects ?? {};
@@ -509,6 +516,7 @@ export class DatasourceConnectionService {
             mappedObjects: mapped,
             context: { origin: ds.origin ?? 'code', trigger: 'declared-auto' },
             installed: input.installed?.includes(ds) === true,
+            ...(input.syncObjects === false ? { syncObjects: false } : {}),
           }),
         );
       } catch (err) {
@@ -592,6 +600,8 @@ export class DatasourceConnectionService {
        * through — so a boot-time failure with any of them is fatal.
        */
       mappedObjects?: readonly string[];
+      /** [#47189] `false` leaves the objects' tables to the caller's own sync. See {@link connectDeclared}. */
+      syncObjects?: boolean;
       context?: DatasourceConnectContext;
       /**
        * Register the built driver as the engine's DEFAULT driver, under the
@@ -749,7 +759,7 @@ export class DatasourceConnectionService {
 
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean; serverAddress?: boolean; declared?: string },
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; syncObjects?: boolean; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean; serverAddress?: boolean; declared?: string },
     provenance: DatasourceProvenance,
   ): Promise<ConnectResult> {
     const name = record.name;
@@ -1058,7 +1068,11 @@ export class DatasourceConnectionService {
       // "Degradation log levels" sends to `error`. The connect is deliberately
       // NOT failed: one object's DDL refusal must not take every other object
       // on the datasource down with it.
-      for (const objectName of [...(opts.objects ?? []), ...(opts.mappedObjects ?? [])]) {
+      //
+      // [#47189] `syncObjects: false`: the caller syncs them, under the
+      // schema-migration lock this connect does not take.
+      const toSync = opts.syncObjects === false ? [] : [...(opts.objects ?? []), ...(opts.mappedObjects ?? [])];
+      for (const objectName of toSync) {
         try {
           await engine.syncObjectSchema?.(objectName);
         } catch (err) {

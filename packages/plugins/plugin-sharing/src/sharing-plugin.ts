@@ -116,6 +116,7 @@ import {
 } from './rule-hooks.js';
 import type { RuleHooksOnOtherObjects } from './rule-hooks-other-objects.js';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { againOnLockConflict } from './lock-conflict-retry.js';
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
@@ -774,8 +775,10 @@ export class SharingServicePlugin implements Plugin {
         await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
           await rebindOrWarn();
           try {
-            await scheduleReconcile(ruleId, deleted, previous, current, true);
+            await againOnLockConflict(engine, () => scheduleReconcile(ruleId, deleted, previous, current, true));
           } catch (err: any) {
+            // Wherever it failed, the rule is owed its whole pass.
+            if (!deleted) await this.rulePasses?.owe([ruleId]);
             if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
             const rule = String((current ?? previous)?.name ?? ruleId);
             reportError(

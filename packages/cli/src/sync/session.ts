@@ -196,7 +196,9 @@ export async function readServed({ id, server }: SyncSession, held: { manifest: 
   }
   const served = await server.read(id, held.manifest);
   if (served.others.length > 0) {
-    throw new SyncStop(`'${id}' also holds ${served.others.join(', ')}. A syncable package holds ${SYNCED_TYPES_IN_WORDS} only. Move the rest to another package.`);
+    throw new SyncStop(`'${id}' also holds what cannot be synced:`, [
+      ...served.others, `A syncable package holds ${SYNCED_TYPES_IN_WORDS} only. Move the rest to another package, or delete it on the server.`,
+    ]);
   }
   if (served.hidden.length > 0) {
     throw new SyncStop(`'${id}' holds things that the server does not show to you, so whether they changed cannot be told:`, [
