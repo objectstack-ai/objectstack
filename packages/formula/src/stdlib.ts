@@ -864,6 +864,16 @@ export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand';
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
  *
+ * One pair of the same type is missing too: cel-js ships no `double % double`,
+ * so `record.n % record.a` compiled and faulted on every record (#47008). It is
+ * the JS remainder of the mixed pairs: the sign follows the left operand, and a
+ * remainder by zero is `NaN`. `by-value` has it because `evaluate` answers from
+ * there, and `at-compile` so that publish accepts what evaluates (`7.5 % 2.0`).
+ * Both declare the `double` it is, as cel-js does for two decimals: `compile`
+ * then refuses `daysFromNow(7.5 % 2.0)`, which no row answers. `by-left-operand`
+ * goes without: it keeps the types as they were, and there `dyn % 5.0` counts as
+ * an int, which `daysFromNow(max(7, 3) % 5.0)` and `[max(7, 3) % 5.0, 2]` need.
+ *
  * `reading` is what the type check says of that result (#46986). `by-value`, the
  * default, declares it `dyn`: the next step looks at the value, a `double`.
  * `by-left-operand` declares nothing, and cel-js then takes the left operand's
@@ -889,6 +899,7 @@ export function registerNumericCoercions(env: Environment, reading: MixedNumberR
     env.registerOperator(`double ${op} int${decimalFirst}`, impl);
     env.registerOperator(`int ${op} double${wholeFirst}`, impl);
   }
+  if (reading !== 'by-left-operand') env.registerOperator('double % double: double', ops['%']);
   return env;
 }
 
