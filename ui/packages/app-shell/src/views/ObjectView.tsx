@@ -845,7 +845,12 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
-    const acceptListField = listFieldGate(objectDef, listFieldPerms);
+    // A sort asks `perms` in the design of a shared view too, and the levels
+    // the view itself sorts by stay (objectstack#46825).
+    const viewSort: unknown = (activeView as any)?.sort;
+    const ownSortFields = new Set(Array.isArray(viewSort) ? viewSort.map((level) => level?.field) : []);
+    const sortGate = { perms, kept: ownSortFields };
+    const acceptListField = listFieldGate(objectDef, listFieldPerms, sortGate);
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
@@ -929,6 +934,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         viewResolving: awaitingPersonalViews,
         listDraft: listDraft.draft,
         perms: listFieldPerms,
+        designedSort: byDefinition ? sortGate : undefined,
         user,
         searchParams,
         setSearchParams,

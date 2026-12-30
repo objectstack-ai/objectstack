@@ -45,7 +45,7 @@ import {
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
 import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
-import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
+import { UserFilters, countedFilterFields, defaultUserFilterConditions, type ListUserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import {
   ConditionChipRow,
@@ -1353,6 +1353,8 @@ function mergeEffectiveFilterSources(
 
 /** No chip draws a count, so none is asked. */
 const NO_COUNTED_FIELDS: readonly string[] = [];
+/** No quick filter chip was ended with the design of a shared view. */
+const NO_ENDED_CHIPS: ReadonlySet<string> = new Set();
 
 /** One condition of the "In a queue" filter, in the filter AST's triple form. */
 export type QueueSittingCondition = readonly [field: string, operator: string, value: boolean];
@@ -2374,6 +2376,24 @@ export function canReadField(
 }
 
 /**
+ * Whether the reader's OWN permission answer closes a field, also while a
+ * shared view is designed and `canReadField` answers for the definition
+ * (objectstack#46825): `ServerReadScope` leaves `getFieldPermissions` the
+ * provider's. For what the design does not offer (a sort, a board's lane
+ * field) and for a read the server would refuse (a total, a count). A field
+ * that one of several roles opens is open.
+ */
+export function isFieldClosedToReader(
+  perms: ReturnType<typeof usePermissions>,
+  objectName: string | undefined,
+  field: string,
+): boolean {
+  if (!perms?.isLoaded || !objectName) return false;
+  const entries = perms.getFieldPermissions(objectName).filter((entry) => entry.field === field);
+  return entries.length > 0 && entries.every((entry) => !entry.read);
+}
+
+/**
  * Whether the object definition marks a field `hidden: true`: the injected
  * system columns `@objectstack/spec` hides from pickers (`organization_id`,
  * `queue`, the `__search` companion). The toolbar's field lists ask this one
@@ -2557,7 +2577,11 @@ export function sortConditionFieldsOf(
   let picked = false;
   const fields: Array<{ value: string; label: string; disabled?: boolean; type?: string }> = [];
   for (const field of candidates) {
-    const offered = canReadField(perms, objectName, field.value) && !isDeclaredHidden(defs, field.value);
+    // A sort is no part of what a shared view's design offers from the
+    // definition: it asks the reader's own answer there too (objectstack#46825).
+    const offered = canReadField(perms, objectName, field.value)
+      && !isFieldClosedToReader(perms, objectName, field.value)
+      && !isDeclaredHidden(defs, field.value);
     if (!offered && !inUse.has(field.value)) continue;
     const relational = EXPANDABLE_FIELD_TYPES.has(field.type);
     const platformSortable = !draftOnly.has(field.value) && (platformSortability
@@ -3599,7 +3623,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>(UNREPORTED_USER_FILTERS);
   // The mounted chip bar's handle: the empty state's "Clear filters" clears
   // the chips through it (objectstack#29052). The selection stays the bar's.
-  const userFiltersRef = React.useRef<UserFiltersHandle>(null);
+  const userFiltersRef = React.useRef<ListUserFiltersHandle>(null);
+  // objectstack#46825 — the chips whose selection ended with the design of a
+  // shared view (the effect beside `applyPanelFilters`).
+  const [endedChips, setEndedChips] = React.useState<ReadonlySet<string>>(NO_ENDED_CHIPS);
 
   // The user filter this component APPLIES — its fetch, the export, the node of
   // a view that queries for itself, the empty-state copy. Empty while a
@@ -6409,7 +6436,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // lane statistic over a field the answer itself closes is still not
         // drawn: the server refuses its read, and the cards hold no value to
         // total.
-        const closed = new Set(perms.getFieldPermissions(schema.objectName ?? '').filter((f) => !f.read).map((f) => f.field));
+        const closed = (field: unknown) => typeof field === 'string' && isFieldClosedToReader(perms, schema.objectName, field);
         const cardFields =
           namedCardFields.length > 0
             ? namedCardFields
@@ -6444,10 +6471,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           cardFields,
           ...(groupingConfig ? { grouping: groupingConfig } : {}),
           // objectui#11629: the board sums this field at the top of each lane.
-          ...(summarizeField && !closed.has(summarizeField) ? { summarizeField } : {}),
+          ...(summarizeField && !closed(summarizeField) ? { summarizeField } : {}),
           // objectstack#36370 — the lane statistic at each lane's foot, and
           // how a card draws its fields; each relayed only when the view says.
-          ...(laneStatistic && typeof laneStatistic === 'object' && !closed.has(laneStatistic.field) ? { summary: laneStatistic } : {}),
+          ...(laneStatistic && typeof laneStatistic === 'object' && !closed(laneStatistic.field) ? { summary: laneStatistic } : {}),
           ...(typeof showFieldLabels === 'boolean' ? { showFieldLabels } : {}),
           ...(typeof hideEmptyFields === 'boolean' ? { hideEmptyFields } : {}),
           // objectstack#36423 — the counts at each card's foot, relayed only when declared.
@@ -7806,9 +7833,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const condition of userFilterConditions) if (Array.isArray(condition)) held.add(condition[0]);
     return {
       ...resolvedUserFilters,
-      fields: resolvedUserFilters.fields.filter((f) => held.has(f.field) || canReadField(perms, schema.objectName, f.field)),
+      fields: resolvedUserFilters.fields.filter((f) =>
+        (held.has(f.field) && !endedChips.has(f.field)) || canReadField(perms, schema.objectName, f.field)),
     };
-  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, perms, schema.objectName]);
+  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, endedChips, perms, schema.objectName]);
 
   /**
    * objectstack#28950 — what of this list differs from its view, reported to a
@@ -8091,7 +8119,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // the set, so the bar counts those itself.
   const countedFields = userFilterBarShown && !inlineRows && objectDefLoaded
     ? countedFilterFields(filterElements, objectDef).filter((field) =>
-        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field))
+        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field) && !isFieldClosedToReader(perms, schema.objectName, field))
     : NO_COUNTED_FIELDS;
   const userFilterCounts = useUserFilterCounts({
     dataSource,
@@ -8274,19 +8302,29 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setCurrentFilters(next);
     if (onFilterChange) onFilterChange(appliedFilterGroup(next));
   }, [onFilterChange]);
-  // objectstack#46825 — conditions picked while a shared view was designed, on
-  // fields the caller may not read, end with it: the server refuses them,
-  // and with them the whole list. One that was held under this answer already
-  // stays the caller's to remove.
+  // objectstack#46825 — conditions and quick filter chips picked while a shared
+  // view was designed, on fields the caller may not read, end with it: the
+  // server refuses them, and with them the whole list. One that was held under
+  // this answer already stays the caller's to remove.
   const permsBefore = React.useRef(perms);
   React.useEffect(() => {
     const before = permsBefore.current;
     permsBefore.current = perms;
     if (before === perms || !before.isLoaded) return;
-    const closed = (name: string) => canReadField(before, schema.objectName, name) && !canReadField(perms, schema.objectName, name);
+    const mayRead = (answer: typeof perms, name: string) => {
+      const related = parseRelatedColumn(name, objectDef?.fields);
+      return canReadField(answer, schema.objectName, related?.lookup ?? name)
+        && (!related || canReadField(answer, related.target, related.field));
+    };
+    const closed = (name: string) => mayRead(before, name) && !mayRead(perms, name);
     const conditions = currentFilters.conditions.filter((condition) => ![...fieldNamesOf([condition])].some(closed));
     if (conditions.length < currentFilters.conditions.length) applyPanelFilters({ ...currentFilters, conditions });
-  }, [perms, schema.objectName, currentFilters, applyPanelFilters]);
+    const chips = (resolvedUserFilters?.fields ?? []).map((f) => f.field).filter(closed);
+    if (chips.length > 0) {
+      setEndedChips(new Set(chips));
+      userFiltersRef.current?.clear(chips);
+    }
+  }, [perms, schema.objectName, objectDef?.fields, currentFilters, applyPanelFilters, resolvedUserFilters]);
   const applySort = React.useCallback((next: SortItem[]) => {
     // `setCurrentSort` takes the array WHOLE (the in-use exception depends on
     // it); `emitSortChange` is what the host persists.
@@ -8607,8 +8645,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // titled by name (objectstack#36643). A many-valued reference puts one
         // card in several lanes and a drag cannot say which to replace, and a
         // boolean has no options to title its lanes, so the picker leaves
-        // them out.
+        // them out. While a shared view is designed, a field this reader's own
+        // answer closes is left out as well: the board reads each lane by it.
         laneFieldOptions: groupOptions.filter((option) => {
+          if (isFieldClosedToReader(perms, schema.objectName, option.value)) return false;
           const def = (objectDef?.fields as Record<string, { type?: unknown; multiple?: unknown } | undefined> | undefined)?.[option.value];
           const type = typeof def?.type === 'string' ? def.type : undefined;
           if (type === 'select' || type === 'radio') return true;

@@ -3023,8 +3023,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    * Withhold the sort affordance from a column the server cannot honestly order
    * by, when the sort is the server's (objectui#3096 + #3106, #3950).
    *
-   * TWO reasons, one mechanism — a column is offered as a sort key only when
-   * both hold:
+   * THREE reasons, one mechanism — a column is offered as a sort key only when
+   * none holds:
    *
    *  - RELATIONAL (`lookup` / `master_detail` / `user` / `tree`): the column
    *    stores a foreign-key id and shows the related record's name. A server
@@ -3042,13 +3042,21 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    * reasons; a clickable header would have been the same illusion through a
    * different control.
    *
+   *  - CLOSED to the reader (objectstack#46825): while a shared view is
+   *    designed the list draws a column of the object's definition that the
+   *    reader's own permission answer closes, and the server refuses a sort on
+   *    it. `getFieldPermissions` is that answer, whatever read scope is mounted.
+   *
    * Only under manual sorting. A client-side sort keys off the value the cell
    * renders (`getSortValue`, #3096) — the resolved label for a relational
    * column, the server-hydrated result for a formula one — which is honest, so
    * those headers stay.
    */
+  const fieldAnswer = manualSortingOn && perms.isLoaded && objectName ? perms.getFieldPermissions(objectName) : [];
   const withSortability = (col: any) => {
     if (!manualSortingOn || col.sortable === false) return col;
+    const own = fieldAnswer.filter((entry) => entry.field === col.accessorKey);
+    if (own.length > 0 && own.every((entry) => !entry.read)) return { ...col, sortable: false };
     const fieldDef = (objectSchema as any)?.fields?.[col.accessorKey];
     // RELATIONAL — unchanged, and deliberately NOT delegated to the platform
     // signal. The projection answers `sortable: true` for a `lookup` (measured:

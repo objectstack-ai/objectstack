@@ -235,6 +235,14 @@ export interface UserFiltersHandle {
 }
 
 /**
+ * The handle as `ListView` holds it (objectstack#46825): `clear` may name the
+ * chips to clear, and the others keep their selection.
+ */
+export interface ListUserFiltersHandle extends UserFiltersHandle {
+  clear(only?: readonly string[]): void;
+}
+
+/**
  * A part of a preset's `filter` that cannot be read, as the author wrote it,
  * inside a node that is no condition (objectstack#46927). The list's own
  * normalizing keeps the node, no reader on the way lowers what it holds, and
@@ -840,10 +848,13 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
   // `clear()` names every chip field, held or not: a host that persists the
   // selection per field drops only the fields a report names.
   React.useImperativeHandle(handleRef, () => ({
-    clear: () => {
-      const cleared: DropdownSelection = {};
-      for (const field of [...fields.map(f => f.field), ...Object.keys(selectedValues)]) cleared[field] = [];
-      commitSelection(cleared, Object.keys(cleared));
+    clear: (only?: readonly string[]) => {
+      const named = only?.filter(field => (selectedValues[field]?.length ?? 0) > 0)
+        ?? [...fields.map(f => f.field), ...Object.keys(selectedValues)];
+      if (only && named.length === 0) return;
+      const cleared: DropdownSelection = only ? { ...selectedValues } : {};
+      for (const field of named) cleared[field] = [];
+      commitSelection(cleared, named);
     },
   }));
 
@@ -1481,10 +1492,11 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
   };
 
   React.useImperativeHandle(handleRef, () => ({
-    clear: () => {
-      const none = new Set<string>();
-      setActiveToggles(none);
-      emitFilters(none);
+    clear: (only?: readonly string[]) => {
+      if (only && !only.some(field => activeToggles.has(field))) return;
+      const kept = new Set<string>(only ? [...activeToggles].filter(field => !only.includes(field)) : []);
+      setActiveToggles(kept);
+      emitFilters(kept);
     },
   }));
 

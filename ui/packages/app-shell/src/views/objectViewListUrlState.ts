@@ -12,6 +12,7 @@ import { useLocation, useNavigationType, type SetURLSearchParams } from 'react-r
 import type { useAuth } from '@object-ui/auth';
 import type { usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { parentRelationshipFieldDef, type FieldContainerLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import {
     LIST_FILTER_PARAM,
@@ -112,7 +113,7 @@ export function acceptStoredSort(
     acceptField: ListUrlFieldGate,
 ): ListSortRule[] | undefined {
     if (!sort) return undefined;
-    const kept = sort.filter(level => acceptField(level.field));
+    const kept = sort.filter(level => acceptField(level.field, 'sort'));
     return sort.length === 0 || kept.length > 0 ? kept : undefined;
 }
 
@@ -213,6 +214,7 @@ export function useObjectViewListUrlState({
     viewResolving,
     listDraft,
     perms,
+    designedSort,
     user,
     searchParams,
     setSearchParams,
@@ -230,6 +232,8 @@ export function useObjectViewListUrlState({
     /** objectstack#35955 — the open list's unsaved changes (`./listDraftStore.ts`). */
     listDraft: ListDraft;
     perms: ReturnType<typeof usePermissions>;
+    /** What a sort is judged by while a shared view is designed (`listFieldGate`), else absent. */
+    designedSort?: Parameters<typeof listFieldGate>[2];
     user: ReturnType<typeof useAuth>['user'];
     searchParams: URLSearchParams;
     setSearchParams: SetURLSearchParams;
@@ -352,6 +356,8 @@ export function useObjectViewListUrlState({
         reset?: boolean;
         /** objectstack#31869 — the link's `uf__filter` was refused whole; the notice is owed once. */
         refusedLinkFilter?: boolean;
+        /** objectstack#46825 — the address's quick filters on a field closed to the reader, not restored. */
+        closedChips?: string[];
     } | undefined>(undefined);
     const { t } = useObjectTranslation();
     // A list the reader navigated to (PUSH) is a link's, whatever was reloaded.
@@ -383,7 +389,15 @@ export function useObjectViewListUrlState({
         // older than the field's deletion) or one this user cannot read is
         // dropped. Field-level permissions gate only once loaded — the same
         // gate `ListView` puts on its columns.
-        const acceptField = listFieldGate(objectDef, perms);
+        const acceptField = listFieldGate(objectDef, perms, designedSort);
+        // objectstack#46825 — a quick filter picked while a shared view was
+        // designed stays in the address: a list opened from it outside the
+        // design does not take it, as it does not take such a condition.
+        const closedChips = perms.isLoaded
+            ? Object.keys(parseUserFilterParams(searchParams) ?? {}).filter(field =>
+                parentRelationshipFieldDef(objectDef.fields as FieldContainerLike, field) !== undefined
+                && !perms.checkField(objectDef.name, field, 'read'))
+            : [];
         const carried = userFilterParamsKey(searchParams);
         // An arrival is no reload, and no Discard: the address it brought is
         // the list asked for.
@@ -394,14 +408,15 @@ export function useObjectViewListUrlState({
         if (arrival || (carried && carried !== ownListParamsRef.current && !reset)) {
             const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
             const carriedConditions = linkFilterConditionCount(searchParams);
-            const refusedLinkFilter = carriedConditions > 0
+            const refusedConditions = carriedConditions > 0
                 && (state.filters?.conditions.length ?? 0) < carriedConditions;
-            if (refusedLinkFilter) delete state.filters;
+            if (refusedConditions) delete state.filters;
             listSeedRef.current = {
                 key: listIdentityKey,
                 source: 'url',
                 state,
-                refusedLinkFilter,
+                refusedLinkFilter: refusedConditions || closedChips.length > 0,
+                closedChips,
             };
         } else {
             listSeedRef.current = {
@@ -414,13 +429,17 @@ export function useObjectViewListUrlState({
                     grouping: acceptGroupingConfig(seedDraft.grouping, acceptField, listUrlSchemas),
                 },
                 reset,
+                closedChips,
             };
         }
     }
     useEffect(() => {
         const seed = listSeedRef.current;
         if (!seed || seed.key !== listIdentityKey) return;
-        const next = applyListStateParams(seed.reset ? withoutListStateParams(searchParams) : searchParams, {
+        const opened = seed.reset
+            ? withoutListStateParams(searchParams)
+            : applyUserFilterParams(searchParams, Object.fromEntries((seed.closedChips ?? []).map(field => [field, []])));
+        const next = applyListStateParams(opened, {
             filters: seed.state.filters ?? null,
             search: seed.state.search ?? null,
             sort: seed.state.sort ?? null,
@@ -679,8 +698,10 @@ export function useObjectViewUrlFilters({
         // objectstack#28950 — the list Discard opened, and the one a reload
         // opened (objectstack#44701), starts with no chip selected: its seed
         // strips their params from the address bar.
-        const reset = !!listSeedRef?.current?.reset;
-        ufSelectionsRef.current = { key: listIdentityKey, selections: reset ? undefined : parseUserFilterParams(searchParams) };
+        const seed = listSeedRef?.current;
+        const selections = seed?.reset ? undefined : parseUserFilterParams(searchParams);
+        for (const field of seed?.closedChips ?? []) delete selections?.[field];
+        ufSelectionsRef.current = { key: listIdentityKey, selections };
     }
     const initialUfSelections = listIdentityKey && ufSelectionsRef.current?.key === listIdentityKey
         ? ufSelectionsRef.current.selections
