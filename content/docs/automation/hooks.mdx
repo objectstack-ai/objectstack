@@ -456,11 +456,12 @@ its `defaultValue` or no key, and a create has no `ctx.submitted`. See
 [Static `readonly` fields on the write path](/docs/protocol/objectql/security#static-readonly-fields-on-the-write-path)
 for the five rules and the migration.
 
-When a child record changes and the engine stores the parent's new
-[roll-up](/docs/data-modeling/field-types#summary) total, a `beforeUpdate` hook
-of the parent reads that total in `ctx.input`, and what it sets on a roll-up
-field is not stored: the engine's total stands, as the computed value of a
-stored computed field does on every write.
+A [roll-up](/docs/data-modeling/field-types#summary) total is the engine's: what
+a `beforeUpdate` hook sets on a roll-up field in `ctx.input` is not stored, on
+any update of the record. The total stands, as the computed value of a stored computed field does
+on every write. When a child record changes and the engine stores the parent's
+new total, the hook reads that total in `ctx.input`. A `beforeInsert` hook can
+still set the value a record is created with.
 
 <Callout type="warn" title="`id` / `options` / `ast` / `data` are RESERVED on the flat `ctx.input` face">
 These four names always resolve to the envelope, never to a record field —
