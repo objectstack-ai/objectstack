@@ -15,6 +15,7 @@ import type { ObjectStackDefinitionInput } from '@objectstack/spec';
 import {
   PACKAGE_INDEX_FILE, SourceFileReader, type Finding, type ReadValue, type SourceReader,
 } from './source-file.js';
+import { storedForm, type MadeScripts } from './logic.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, rowOf, type SyncedType } from './synced-types.js';
 
 export type { Finding } from './source-file.js';
@@ -74,7 +75,8 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
     return dir === folder && more === undefined && name !== undefined && (name === PACKAGE_INDEX_FILE || (name.endsWith(ending) && name !== ending));
   });
   for (const rel of files.keys()) {
-    if (!isKnown(rel)) {
+    // The functions that hooks and actions name: read by `makeScripts`, and never written.
+    if (!isKnown(rel) && !rel.startsWith('logic/')) {
       findings.push({ file: rel, message: `This file cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only, in ${SYNCED_TYPES.map((f) => `\`${f.folder}/NAME${f.ending}\``).join(', ')}.` });
     }
   }
@@ -194,8 +196,8 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
     for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
       for (const [path, name] of namesAt(doc.value, at.split('.'))) {
         if (type === 'platform') {
-          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It reads the object '${name}', which is neither in this package nor one of the platform's.`);
-        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It reads the ${type} '${name}', which is not in this package.`);
+          if (!own.has(name) && !hasPlatformObjectPrefix(name)) refuse(path, `It names the object '${name}', which is neither in this package nor one of the platform's.`);
+        } else if (!held.has(documentKey({ type, name }))) refuse(path, `It names the ${type} '${name}', which is not in this package.`);
       }
     }
   }
@@ -273,6 +275,16 @@ function menuRefusals(node: unknown, path: Array<string | number>, held: Readonl
       : `The menu entry opens the ${type} '${name}', which is not in this package.`);
   }
   for (const [key, value] of Object.entries(node)) if (typeof value === 'object') menuRefusals(value, [...path, key], held, refuse);
+}
+
+/** The source as an environment stores it: each `handler` with the script made of it. What could not be made is a finding. */
+export function storedSource(source: PackageSource, { scripts, refusals }: MadeScripts): PackageSource {
+  const docs = new Map([...source.docs].map(([key, doc]) => [key, scripts.has(key) ? storedForm(doc, scripts.get(key)!.source) : doc]));
+  const findings = refusals.map(({ key, message }) => {
+    const doc = source.docs.get(key)!;
+    return { file: doc.file, line: doc.lineOf(['handler']), message };
+  });
+  return { ...source, docs, findings: [...source.findings, ...findings] };
 }
 
 /**

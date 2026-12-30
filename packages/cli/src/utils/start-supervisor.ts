@@ -16,8 +16,9 @@
  * `ServeRestartCoordinator` and nothing else, and spawns `serve` from it.
  *
  * ⛔ It does not become `serve` itself, although that would save one more
- * process: a `serve` killed by a signal would then be reported to the caller
- * as that signal, where `os start` exits with the coordinator's `code ?? 0`.
+ * process: a stop that was asked for would then be reported to the caller as
+ * whatever `serve` ended with, where the coordinator answers 0 for a `serve`
+ * that the signal itself ended.
  *
  * Where the process cannot be replaced (Windows; Node before 22.15; the source
  * entry under tsx) the function returns, and `start` supervises from the
@@ -43,7 +44,8 @@ const SERVE_ARGS_MARK = '--';
  * calls `requestRestart`, so what is reached is that `beginShutdown` forwards
  * SIGINT / SIGTERM and lets the child's exit end the parent, that
  * `killChildOnParentExit` reaps the child on whatever path ends the parent,
- * and that a child that exits on its own ends the parent with `code ?? 0`.
+ * and that a child that ends on its own ends the parent with its exit code, or
+ * with 128 plus the signal's number where a signal ended it.
  * ⛔ No forwarding or reaping logic here: what a signal DOES belongs in the
  * coordinator, where `dev` gets the same change.
  */

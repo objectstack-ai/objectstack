@@ -33,7 +33,7 @@ export interface MinimalEngine {
   registerHook(
     event: string,
     handler: (ctx: any) => any | Promise<any>,
-    options?: { object?: string | string[]; priority?: number; packageId?: string },
+    options?: { object?: string | string[]; priority?: number; packageId?: string; settledRollUps?: boolean },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
   registerInsertRecomputeListener?(
@@ -113,7 +113,8 @@ export function bindSearchCompanionHooks(engine: MinimalEngine, logger?: Minimal
   const opts = { packageId: PINYIN_SEARCH_HOOK_PACKAGE, priority: 150 };
   const handler = (ctx: any) => stampCompanion(engine, ctx, logger);
   engine.registerHook('beforeInsert', handler, opts);
-  engine.registerHook('beforeUpdate', handler, opts);
+  // [#46908] The companion follows the row as last written.
+  engine.registerHook('beforeUpdate', handler, { ...opts, settledRollUps: true });
   // [#25073] A name field whose stored `expression` reads the record number is
   // computed again once the number is issued, after `beforeInsert` ran, so
   // the companion is stamped again from that value before the row is written.

@@ -5,10 +5,11 @@ import path from 'node:path';
 import { Args, Command, Flags } from '@oclif/core';
 import { bodyMapsFolder, locateBodies } from '../utils/body-maps.js';
 import { printError } from '../utils/format.js';
+import { pushedMapsFolder } from '../sync/logic.js';
 
 export default class Locate extends Command {
   static override description =
-    'Find the source file and line of a failed hook, action or job in a server log. Reads the `[BodyRunner]` lines of the log and the source maps `os build` wrote beside the artifact.';
+    'Find the source file and line of a failed hook, action or job in a server log. Reads the `[BodyRunner]` lines of the log and the source maps that `os build` wrote beside the artifact or `os push` kept in `.objectstack/sync`.';
 
   static override examples = [
     '$ os locate server.log',
@@ -39,7 +40,7 @@ export default class Locate extends Command {
       this.exit(1);
     }
     const folder = bodyMapsFolder(path.resolve(flags.artifact));
-    const bodies = locateBodies(log, folder);
+    const bodies = locateBodies(log, folder, pushedMapsFolder(process.cwd()));
     if (bodies.length === 0) {
       printError('The log has no line of a failed hook, action or job with `at` and `checksum`.');
       this.exit(1);
@@ -47,7 +48,7 @@ export default class Locate extends Command {
     for (const { at, checksum, places } of bodies) {
       console.log(at);
       if (places === undefined) {
-        console.log(`  no source map for ${checksum} in ${folder}: build the release the server ran, or, for a body `
+        console.log(`  no source map for ${checksum} in ${folder}: build the release the server ran, look on the machine that ran \`os push\`, or, for a body `
           + 'written as text, read the line in the body itself');
       } else if (places.length === 0) {
         console.log('  the place is in the text the build added, not in a source file');

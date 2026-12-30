@@ -432,6 +432,25 @@ delegated by-id write keeps the `created_by` floor whatever the verdict, so a de
 is refused. Merge question 14 carries the alternatives. Explain gains the reason `queue-claim`; a claim is reported by
 that reason, not by explain's `object_crud` verdict for `transfer` (amended 2026-11-10, Context §1).
 
+**Amended** (2026-12-29, card [#46791](https://github.com/objectstack-ai/objectstack/issues/46791), built by PR
+[#46892](https://github.com/objectstack-ai/objectstack/pull/46892), on ruling record
+[`5578140650`](https://github.com/objectstack-ai/objectstack/issues/16549#issuecomment-5578140650)
+on #16549) — **a claim made for a person is answered as that person's own claim.** The paragraph above says that "the
+delegated by-id write keeps the `created_by` floor whatever the verdict, so a delegated claim of a guest-written record
+is refused". That no longer holds. The ruling (option 1, maintainer 「其他同意」, 2026-09-08) has an OAuth agent run with
+the person's own permissions, less the subtractions that are written down, and the kept floor was written nowhere. So:
+
+- **What changed.** The person's half of a by-id write made for them is composed as their own write is. The `allow` that
+  lifts the floor for the person, from the queue or from an `edit` share, lifts it here too. A delegated claim of a
+  record that a guest, or anyone else, wrote lands where the person's own claim lands, and the record becomes the
+  person's. A release back to the home queue follows in the same way.
+- **What stands.** Both principals still pass the same gate. A claim the person may not make is refused to whoever acts
+  for them. The acting principal's own half keeps a `created_by` floor its own permission sets carry; the OAuth ceilings
+  carry none.
+- **What an assistant still may not do, where its person may.** Claim a record that only Modify All opens to the person,
+  because the ceiling carries no `modifyAllRecords`. Move a record to another queue, or give it to another owner,
+  because the ceiling carries no `allowTransfer`.
+
 **One owner.** The write is conditional on the pre-image — "where `owner_id` is still empty" — so two callers claiming
 at once produce exactly one owner. The engine has no such primitive on its by-id update today (the by-id branch reads the
 prior record and calls `driver.update(object, id, data)`); the PR adds a **by-id write precondition**, an engine-internal

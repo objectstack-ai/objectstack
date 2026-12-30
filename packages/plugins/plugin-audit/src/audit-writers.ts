@@ -3233,7 +3233,8 @@ export function installAuditWriters(
   installAuditEntryBound(engine as any, packageId);
   // [#44245] What the engine owes the rows a unit of work holds.
   installAuditUnitHooks(engine, packageId, unitRows);
-  engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
+  // [#46908] An update that stores roll-ups alone writes no entry (`COMPUTED_FIELD_TYPES`).
+  engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId, settledRollUps: true });
   engine.registerHook('afterDelete', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
 
   /**

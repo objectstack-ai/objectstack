@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { buildEnv, celEngine, rewriteTemporalEquality, collectCelRootIdentifiers, timestampReturningFunctions } from './cel-engine';
 import { CEL_STDLIB_FUNCTIONS } from './validate';
@@ -943,5 +943,274 @@ describe('a date field compared with any Timestamp-returning call (#38135)', () 
       }
     }
     expect(missed).toEqual([]);
+  });
+});
+
+// #46951: a rewrite prints the parsed expression and the engine evaluates that
+// text. cel-js's own printer lost brackets, digits and characters on the way, so
+// a rewritten formula answered another value than the author's, with no error.
+describe('celEngine: a rewritten formula answers what its author wrote (#46951)', () => {
+  const record = {
+    a: 3, t: 100, p: 50, r: 20, x: 7.5, no: false, name: 'ab',
+    text: '100', d: '2026-06-20', tags: ['x'], rows: [{ n: 1 }],
+  };
+  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record, previous: { d: new Date('2026-06-20T00:00:00Z') } };
+  const answer = (source: string): unknown => {
+    const r = celEngine.evaluate(cel(source), ctx);
+    return r.ok ? r.value : `${r.error.kind}: ${r.error.message.split('\n')[0]}`;
+  };
+
+  it.each([
+    ['record.a > 1 ? record.t - (record.p - record.r) : null', 70],
+    ['record.a > 1 ? record.t - (record.p + record.r) : null', 30],
+    ['record.t - (record.p - record.r)', 70],
+    ['record.a > 1 ? int(record.t) % (int(record.a) * 2) : null', 4],
+    ['record.a > 1 ? record.no == (record.a == 1) : null', true],
+    ['record.a > 1 ? record.no == (record.a == record.r) : null', true],
+  ])('%s is %s', (source, value) => {
+    expect(answer(source)).toBe(value);
+    expect(celEngine.compile(source).ok).toBe(true);
+  });
+
+  it.each([
+    ['0.12345678901234', 0.12345678901234],
+    ['0.0000000001 * 1.0', 1e-10],
+    ['1e30', 1e30],
+    ['1.5e-7', 1.5e-7],
+    ['"paid \u{1f600}"', 'paid \u{1f600}'],
+    ['record.name + "\u{1f600}"', 'ab\u{1f600}'],
+  ])('under a condition, %s is the value as written', (written, value) => {
+    expect(answer(`record.a > 1 ? ${written} : null`)).toBe(value);
+    expect(celEngine.compile(`record.a > 1 ? ${written} : null`).ok).toBe(true);
+  });
+
+  // The plain formula is evaluated as it was typed, so it is the oracle.
+  it.each([
+    'record.t - (record.p - (record.r - record.a))',
+    'record.t - (record.p - record.r) - (record.a - (1 - record.r))',
+    '-(record.t - (record.p - record.r))',
+    'record.t * double(int(record.p) % (int(record.r) - 13))',
+    'record.t / (record.p / (record.r / record.a))',
+    'record.t - (record.a > 1 ? record.p - (record.r - 1) : 0)',
+    'record.x - (record.t - (record.p + 0.5))',
+    'record.t - (record.x - (1.25 - record.a))',
+    'double(record.text) - (record.x - (record.p - record.r))',
+    'record.name + ("-" + (record.name + "!"))',
+    'size(record.name + (record.name + "!")) - (record.a - size(record.tags))',
+    'now() - (duration("3h") - duration("1h"))',
+    'now() - (now() - duration("1h"))',
+    '(now() - (now() - duration("90m"))) > duration("1h")',
+    'record.no == (record.t < record.p)',
+    '(record.t < record.p) == (record.no != (record.a in [1, 2]))',
+    '(record.a > 1) != (record.no || (record.t < record.p && record.no))',
+    'record.tags.map(i, record.t - (record.p - size(i)))[0]',
+    'record.rows.exists(i, record.a - (i.n - 1) == 3)',
+    '{"v": record.t - (record.p - record.r)}["v"]',
+  ])('%s answers the same with a condition around it and without', (formula) => {
+    const plain = celEngine.evaluate(cel(formula), ctx);
+    expect(plain.ok, JSON.stringify(plain)).toBe(true);
+    const conditional = celEngine.evaluate(cel(`record.a > 1 ? ${formula} : null`), ctx);
+    expect(conditional).toEqual(plain);
+    expect(celEngine.evaluate(cel(`record.a < 1 ? null : ${formula}`), ctx)).toEqual(plain);
+  });
+
+  // Generated from a fixed seed, so a failure names the same formula on each run.
+  // A formula with no answer as written is skipped: it has no answer to compare,
+  // and the `Cannot mix BigInt` fault of #46986 is one of those.
+  it('600 generated formulas answer the same with a condition around them', () => {
+    let seed = 46951;
+    const random = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)];
+    const number = (depth: number): string => {
+      if (depth === 0 || random() < 0.15) return pick(['2', '1.5', 'record.a', 'record.t', 'record.p', 'record.x']);
+      const shape = random();
+      if (shape < 0.08) return `-(${number(depth - 1)})`;
+      if (shape < 0.18) return `(${truth(depth - 1)} ? ${number(depth - 1)} : ${number(depth - 1)})`;
+      return `(${number(depth - 1)}) ${pick(['+', '-', '*', '/', '%'])} (${number(depth - 1)})`;
+    };
+    const truth = (depth: number): string => {
+      if (depth === 0 || random() < 0.15) return pick(['true', 'record.no']);
+      const operand = random() < 0.5 ? number : truth;
+      const ops = operand === number ? ['==', '!=', '<', '>='] : ['==', '!=', '&&', '||'];
+      return `(${operand(depth - 1)}) ${pick(ops)} (${operand(depth - 1)})`;
+    };
+    const differ: unknown[] = [];
+    let compared = 0;
+    for (let i = 0; i < 600; i++) {
+      const formula = (i % 2 ? number : truth)(3);
+      const plain = celEngine.evaluate(cel(formula), ctx);
+      if (!plain.ok) continue;
+      compared++;
+      const conditional = celEngine.evaluate(cel(`record.a > 1 ? ${formula} : null`), ctx);
+      if (!conditional.ok || !Object.is(conditional.value, plain.value)) differ.push({ formula, plain, conditional });
+    }
+    expect(differ).toEqual([]);
+    expect(compared).toBeGreaterThan(300);
+  });
+
+  // The other rewrites print too: each formula takes one, or two of them.
+  it.each([
+    ['a date field against today()', 'record.d == today() && record.t - (record.p - record.r) == 70', true],
+    ['a date field against a Date the driver bound', 'record.d == previous.d && record.t - (record.p - record.r) == 70', true],
+    ['has() over an indexed receiver', 'has(record.rows[0].n) && record.t - (record.p - record.r) == 70', true],
+    ['a number stored as text', 'record.t - (record.text - record.r)', 20],
+    ['a date text against a computed Timestamp', '(record.a > 1 ? now() : today()) - record.d > duration("9h") && record.t - (record.p - record.r) == 70', true],
+    ['two at once', 'record.d == today() ? record.t - (record.p - record.r) : null', 70],
+  ])('%s keeps the brackets', (_label, source, value) => {
+    expect(answer(source)).toBe(value);
+  });
+});
+
+// #46951: the rewrites run one after another, and a text the first one printed was
+// judged while its branch still stood typed beside `null`: refused, although the
+// last rewrite makes it valid. The text without brackets ran instead, with a warning.
+describe('celEngine: a formula that needs two rewrites keeps its brackets (#46951)', () => {
+  const now = new Date('2026-06-20T10:00:00Z');
+  // A Duration as the engine holds one; `evaluate` hands out plain values only.
+  const threeQuarters = buildEnv(() => now).parse('duration("45m")')({});
+  const ctx = {
+    now,
+    record: {
+      d: '2026-06-20', due: '2026-06-20', list: [{ k: 1 }], none: null, x: threeQuarters,
+      start_at: new Date('2026-06-20T08:00:00Z'), end_at: new Date('2026-06-20T09:30:00Z'),
+    },
+    previous: { due: new Date('2026-06-20T00:00:00Z') },
+  };
+  const FORMULAS = [
+    ['now() + (record.end_at - record.start_at)', '2026-06-20T11:30:00.000Z'],
+    ['now() - (duration("3h") - record.x)', '2026-06-20T07:45:00.000Z'],
+  ] as const;
+  const WRAPS = [
+    ['a date condition', 'record.d == today() ? @ : null'],
+    ['a date condition the driver bound', 'record.due == previous.due ? @ : null'],
+    ['has() over an indexed receiver', 'has(record.list[0].k) ? @ : null'],
+    ['has() with null first', 'has(record.list[0].k) == false ? null : @'],
+    ['three rewrites', 'has(record.list[0].k) && record.d == today() ? @ : null'],
+    ['four rewrites', 'has(record.list[0].k) && record.d == today() && record.due == previous.due ? @ : null'],
+    ['two rewrites and no null branch', 'has(record.list[0].k) && record.d == today() ? @ : record.none'],
+  ] as const;
+
+  it.each(FORMULAS.flatMap(([formula, value]) => WRAPS.map(([label, wrap]) => [formula, label, wrap, value] as const)))(
+    '%s under %s', (formula, _label, wrap, value) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const plain = celEngine.evaluate(cel(formula), ctx);
+        expect(JSON.stringify(plain)).toContain(value);
+        const source = wrap.replace('@', () => formula);
+        expect(celEngine.compile(source).ok).toBe(true);
+        expect(celEngine.evaluate(cel(source), ctx)).toEqual(plain);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+});
+
+// #46951, for a time: two kinds of formula were accepted only because the old
+// printer dropped their brackets. They keep the text they ran as, whole.
+describe('celEngine: a formula accepted only without its brackets keeps its text (#46951)', () => {
+  const record = { a: 3, t: 100, p: 50, r: 20, at: new Date('2026-06-20T08:00:00Z') };
+  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record };
+  const evaluate = (source: string) => celEngine.evaluate(cel(source), ctx);
+  const when = (formula: string): string => `record.a > 1 ? ${formula} : null`;
+
+  it.each([
+    ['-(record.p > record.r)', '-record.p > record.r', false],
+    ['-(record.p == record.r)', '-record.p == record.r', false],
+    ['now() - (duration("1h") - now())', 'now() - duration("1h") - now()', expect.anything()],
+    // Its first part has an answer, true; the whole formula has none, and the whole keeps its text.
+    [
+      'record.t - (record.p - record.r) > 60 || -(record.p > record.r)',
+      'record.t - record.p - record.r > 60 || -record.p > record.r',
+      false,
+    ],
+  ])('no answer as written: %s runs as %s', (written, ran, value) => {
+    expect(celEngine.compile(written).ok, 'refused without a condition').toBe(false);
+    expect(celEngine.compile(when(written)).ok).toBe(true);
+    const r = evaluate(when(written));
+    expect(r).toEqual({ ok: true, value });
+    expect(r).toEqual(evaluate(when(ran)));
+  });
+
+  it('nested to the depth limit: accepted at the levels it was, one more refused', () => {
+    const nested = (levels: number): string => '1 - ('.repeat(levels) + '1 - 1' + ')'.repeat(levels);
+    expect(evaluate(when(nested(29))), 'as written').toEqual({ ok: true, value: 1 });
+    expect(celEngine.compile(when(nested(30))).ok).toBe(true);
+    expect(evaluate(when(nested(30))), 'without its brackets').toEqual({ ok: true, value: 1 - 31 });
+    expect(celEngine.compile(when(nested(31))).ok).toBe(false);
+  });
+
+  it('a fault only a row raises keeps the text as written', () => {
+    const written = 'now() - (duration("1h") - record.at)';
+    expect(celEngine.compile(written).ok).toBe(true);
+    const plain = evaluate(written);
+    const conditional = evaluate(when(written));
+    expect(plain).toMatchObject({ ok: false, error: { kind: 'runtime' } });
+    expect(conditional).toMatchObject({ ok: false, error: { kind: 'runtime' } });
+    expect(evaluate(when('now() - duration("1h") - record.at')).ok, 'the text it ran as before').toBe(true);
+  });
+});
+
+// #46951: a formula that runs as another text than the author's is never silent.
+describe('celEngine: a formula that keeps its text says so once (#46951)', () => {
+  const SECRET = 'value-of-the-record';
+  const record = { a: 3, t: 100, p: 41234, r: 20, s: SECRET, d: '2031-07-19', rows: [{ n: 1 }] };
+  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record, previous: { d: new Date('2031-07-19T00:00:00Z') } };
+  const evaluate = (source: string, over: Record<string, unknown> = {}) =>
+    celEngine.evaluate(cel(source), { ...ctx, record: { ...record, ...over } });
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { warn.mockRestore(); });
+  const warnings = (): string[] => warn.mock.calls.map((args) => args.join(' '));
+
+  // Each formula is used by this test alone: a formula is named once per process.
+  it.each([
+    ['no answer as written', 'record.a > 1 ? -(record.p > record.t) : null', 'record.a > 1 ? dyn(-record.p > record.t) : null'],
+    ['nested to the depth limit', `record.a > 2 ? ${'1 - ('.repeat(30)}1 - 1${')'.repeat(30)} : null`, '1 - 1 - 1 - 1'],
+    ['two rewrites', 'record.d == today() ? -(record.t > record.p) : null', 'record.d == today() ? dyn(-record.t > record.p) : null'],
+    ['has() over an indexed receiver first', 'has(record.rows[0].n) ? -(record.t > record.r) : null', '.?n.hasValue() ? dyn(-record.t > record.r) : null'],
+  ])('%s: one warning, published and evaluated on many rows', (_label, source, ran) => {
+    expect(celEngine.compile(source).ok).toBe(true);
+    for (let row = 0; row < 5; row++) expect(evaluate(source, { r: row }).ok).toBe(true);
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain(JSON.stringify(source));
+    expect(warnings()[0]).toContain(ran);
+  });
+
+  it('a rewrite that depends on the row warns once and writes no value of the record', () => {
+    const source = 'record.d == previous.d && record.s != "" && -(record.p > record.t) == false';
+    // The second row's date is not one, so the rewrite does not run for it.
+    for (const d of ['2031-07-19', 'x', '2031-07-19']) evaluate(source, { d });
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain('date(record.d) == previous.d');
+    for (const value of [SECRET, '2031', '41234']) expect(warnings()[0]).not.toContain(value);
+  });
+
+  it.each([
+    'record.a > 1 ? record.t - (record.p - record.r) : null',
+    'record.a > 1 ? record.t - (record.p + record.r) : null',
+    'record.t - (record.p - record.r)',
+    // Refused with its brackets and without them: nothing is kept.
+    'record.a > 1 ? -("x") : null',
+  ])('%s: no warning', (source) => {
+    celEngine.compile(source);
+    evaluate(source);
+    expect(warnings()).toEqual([]);
+  });
+
+  it('forgets the oldest formula past its bound, and still names each new one', () => {
+    const nth = (n: number): string => `record.a > ${n} ? -(record.p > record.a) : null`;
+    for (let n = 1000; n < 1501; n++) celEngine.compile(nth(n));
+    expect(warnings()).toHaveLength(501);
+    celEngine.compile(nth(1500));
+    expect(warnings()).toHaveLength(501);
+    celEngine.compile(nth(1000));
+    expect(warnings()).toHaveLength(502);
   });
 });

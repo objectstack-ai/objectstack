@@ -234,12 +234,16 @@ describe('the record state\'s ONE group (objectstack#35593)', () => {
     expect(last.recordMenuItems).toBeTruthy();
     // The group took the row: the record's own inline buttons are not drawn.
     expect(inlineButtons(actionSlot)).not.toContain('Convert');
+    // objectstack#46632 — and the bar is told so, to keep the name's room.
+    expect(actionSlot.querySelector('[role="toolbar"]')?.hasAttribute('data-page-header-actions-levers')).toBe(true);
   });
 
   it('a group that returns the record\'s row draws the record\'s row unchanged', async () => {
     renderHeader({ bar: vi.fn(), state: { group: (parts) => parts.recordRow } });
     const actionSlot = screen.getByTestId('action-slot');
     await waitFor(() => expect(inlineButtons(actionSlot)).toContain('Convert'));
+    // objectstack#46632 — the record's row folds for the name; the bar stays one line.
+    expect(actionSlot.querySelector('[data-page-header-actions-levers]')).toBeNull();
   });
 
   it('without a host bar the state\'s tags sit under the record\'s name', async () => {

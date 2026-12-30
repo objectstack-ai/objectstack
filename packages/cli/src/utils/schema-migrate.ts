@@ -2097,6 +2097,25 @@ export function summarize(drift: ManagedDriftEntry[]): string {
 }
 
 /**
+ * The tables a running server keeps as one physical table for each period
+ * (`lifecycle.storage.strategy: 'rotation'`), with the period, on the drivers
+ * that do it. Its hourly lifecycle sweep creates the table of a new period, so
+ * for up to about an hour the plan finds that one missing and nothing is wrong.
+ * The pending entry is the same on a database that has none of them yet.
+ */
+export function selfCreatedTables(stack: Pick<SchemaStack, 'drivers' | 'allObjects'>): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const object of stack.allObjects() as Array<{ name: string; lifecycle?: { storage?: { strategy?: string; unit?: string } } }>) {
+    const storage = object?.lifecycle?.storage;
+    if (storage?.strategy !== 'rotation' || !storage.unit) continue;
+    const table = StorageNameMapping.resolveTableName(object);
+    const rotates = stack.drivers.some((d) => (d as any).supportsRotation === true && (d as any).managedObjectFields?.has(table));
+    if (rotates) out.set(table, storage.unit);
+  }
+  return out;
+}
+
+/**
  * Render the work the boot sync was held back from doing (#3917), in two
  * sections split by whether it touches existing data (#3954).
  *
@@ -2109,8 +2128,14 @@ export function summarize(drift: ManagedDriftEntry[]): string {
  * convergence, which rewrites rows (SQLite) or rebuilds a column (MySQL). Those
  * get their own heading, and their row counts, because "how long will this hold
  * the table" is the question they raise and the additive kinds do not.
+ *
+ * `selfCreated` ({@link selfCreatedTables}) adds to a table of those that a
+ * running server needs no apply for it.
  */
-export async function renderPendingSchemaWork(pending: PendingSchemaWork[]): Promise<void> {
+export async function renderPendingSchemaWork(
+  pending: PendingSchemaWork[],
+  selfCreated: ReadonlyMap<string, string> = new Map(),
+): Promise<void> {
   if (pending.length === 0) return;
 
   const isInPlaceSchemaWork = await loadIsInPlaceSchemaWork();
@@ -2125,6 +2150,11 @@ export async function renderPendingSchemaWork(pending: PendingSchemaWork[]): Pro
         ? `[create_table, ${p.columns.length} column(s)]`
         : `[add_columns: ${p.columns.join(', ')}]`;
       console.log(`    ${chalk.cyan('+')} ${chalk.cyan(p.table)} ${chalk.dim(detail)}`);
+      const period = p.kind === 'create_table' ? selfCreated.get(p.table) : undefined;
+      if (period !== undefined) {
+        console.log(chalk.dim(`        Kept as one table per ${period}. A running server creates the table of a new ${period} by itself, `
+          + `within about an hour after the ${period} begins (UTC), so this needs no "os migrate apply" then.`));
+      }
     }
     console.log('');
   }

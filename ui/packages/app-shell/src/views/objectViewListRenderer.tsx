@@ -439,8 +439,14 @@ export function useObjectViewListRenderer({
         // One report carries the order and the widths: the order is a draft,
         // the widths are the reader's layout (a drag that changed only a width
         // hands back the order the draft already holds).
+        // objectstack#47052 — a header drag names the columns drawn. The hidden
+        // ones follow, where the list draws them once shown again, so a column
+        // the order leaves out is one the list does not know, and a save keeps
+        // its place (`layListStateOverView`).
         const persistListColumnState = (state: { order?: string[]; widths?: Record<string, number> }) => {
-            listDraft.patch({ columnOrder: state.order && state.order.length > 0 ? state.order : undefined });
+            const order = state.order ?? [];
+            const hidden = (viewPref?.hiddenFields ?? viewHiddenFields ?? []).filter((name) => !order.includes(name));
+            listDraft.patch({ columnOrder: order.length > 0 ? [...order, ...hidden] : undefined });
             const keptWidths = listLayout.layout.perView?.[viewDef.id]?.widths;
             if (JSON.stringify(state.widths ?? {}) !== JSON.stringify(keptWidths ?? {})) {
                 listLayout.patchView(viewDef.id, { widths: state.widths ?? null });

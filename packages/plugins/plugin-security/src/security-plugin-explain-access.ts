@@ -392,11 +392,12 @@ async function explainForCallerSettledOnce(
   // delegated principal at its agent-leg depth, then, if that admits, once
   // for the delegator at the delegator's own depth. The delegator's own
   // write filter, which step 2.7 ANDs into the pre-image re-read, is composed
-  // by the engine, as the gate composes it: once with the floor standing
-  // (`computeRlsFilter`), once as the delegator's own record composition
-  // (`computeLayeredRlsFilter` below, asked with the delegator's context, so
-  // its floor decision is the delegator's own). The floor decision still
-  // excludes the delegated context itself, as the gate's does. The delegated
+  // by the engine, as the gate composes it: the delegator's own record
+  // composition (`computeLayeredRlsFilter` below, asked with the delegator's
+  // sets and context), so its floor decision is the one the delegator's own
+  // by-id write gets. [#46791] No second composition with the floor standing
+  // is ANDed beside it. The decision for the delegated context's own half
+  // still says no floor comes off, as the gate's does. The delegated
   // READ depths are not modelled on explain's record
   // path: the read filter is asked with the delegated context as it stands.
   const actsOnBehalfOf = (c: any): boolean => !!c?.onBehalfOf?.userId;
@@ -778,7 +779,15 @@ async function explainForCallerSettledOnce(
       // the ownership gate's claim admission reads.
       ...(ownershipQueues ? { queueMember: (u: string, q: string, org: string | null) => ownershipQueues.isMember(u, q, org) } : {}),
       // A default visibility opens no change of owner, so the claim is asked without it, as at the gate.
-      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, withOwnCompanyDefaultWithheld(c ?? {})),
+      // Acting on somebody's behalf, both principals must be positively admitted, as there.
+      claimVerdict: async (o: string, rid: string, c: any) => {
+        const asked = (who: any) => this.resolveSharingWriteVerdict('update', o, rid, withOwnCompanyDefaultWithheld(who ?? {}));
+        const own = await asked(c);
+        if (own !== 'allow' || !actsOnBehalfOf(c)) return own;
+        const del = await resolveDelegatorContext(this.ql, c);
+        if (del.kind !== 'resolved' || delegatedOrganizationRefusal(c, del.context, this.tenancyPosture) !== undefined) return 'deny';
+        return asked(del.context);
+      },
     };
   };
 

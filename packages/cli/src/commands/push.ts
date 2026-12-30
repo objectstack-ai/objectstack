@@ -7,7 +7,10 @@
 
 import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
+import { join } from 'node:path';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { itemKey } from '../sync/documents.js';
+import { writePushedMaps } from '../sync/logic.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
 import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { syncedManifest, writeSyncState } from '../sync/state.js';
@@ -59,8 +62,9 @@ export default class Push extends Command {
 
   /** Resolves false when something the files say is not on the server. */
   private async push(session: SyncSession, flags: { yes: boolean; replace: boolean; allow: ReadonlySet<string> }): Promise<boolean> {
-    const { id, server, folder, source, state, reader } = session;
+    const { id, server, folder, stored: source, made, state, reader } = session;
     if (!folder || !source) throw new SyncStop(`There is no folder packages/${id} to push.`);
+    this.judgeScripts(session);
     printStep(`Comparing packages/${id} with ${server.url}`);
     const held = await server.package(id);
     const served = held && await readServed(session, held);
@@ -71,7 +75,7 @@ export default class Push extends Command {
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
-    const adopted = await adoptDrafts(id, server, plan, served?.drafts ?? []);
+    const { adopted, left } = await adoptDrafts(id, server, plan, served?.drafts ?? []);
     const objects = plan.remove.filter((item) => item.type === 'object' && !flags.allow.has(`object/${item.name}`));
     if (objects.length > 0) {
       throw new PushStop('These objects are not in the files any more. Deleting one takes it out of the app and leaves its table and records in the database:',
@@ -80,6 +84,7 @@ export default class Push extends Command {
 
     console.log(`  On ${server.url} this will:`);
     for (const line of plan.lines) console.log(`    ${line}`);
+    for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -107,6 +112,11 @@ export default class Push extends Command {
       }
       return false;
     }
+    if (made) writePushedMaps(session.projectRoot, id, made);
+    if (outcome.alsoPublished.length > 0) {
+      printWarning(`${server.url} is older than this command and published these drafts too, though nobody asked for it:`);
+      for (const what of outcome.alsoPublished) console.log(`    ${what}`);
+    }
     for (const what of outcome.unregistered) printWarning(`${what} is published, and the server could not take it into use. Restart the server.`);
     if (plan.save.length > 0 && !outcome.commitId) printWarning('The server recorded no commit for this push, so it cannot be reverted in one step.');
     if (outcome.undeleted.length > 0) {
@@ -116,6 +126,16 @@ export default class Push extends Command {
     }
     printSuccess(`${server.url} now holds packages/${id}`);
     return true;
+  }
+
+  /** The types of the functions in `logic/`, which bundling leaves unread, and what is said about their size. */
+  private judgeScripts({ id, projectRoot, made }: SyncSession): void {
+    if (!made || made.scripts.size === 0) return;
+    const here = (file: string): string => `packages/${id}/${file}`;
+    const { refusals, note } = checkHandlerTypes(join(projectRoot, 'objectstack.config.ts'),
+      [...made.scripts.values()].map(({ bundled }) => ({ ...bundled, file: here(bundled.file), files: bundled.files.map(here) })));
+    if (refusals.length > 0) throw new SyncStop('The functions in `logic/` do not fit their types:', [...refusals.map(({ message }) => message), ...(note ? [note] : [])]);
+    for (const remark of made.remarks) printWarning(remark);
   }
 
   private refusals(id: string, refusals: readonly Refusal[]): void {

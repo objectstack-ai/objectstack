@@ -40,6 +40,13 @@ export async function installDefaultOrganization(engine: {
   // Seeded through the driver: the organization is data at rest, not a write
   // the suite under test should observe (an audit or activity mirror would).
   const driver = engine.getDriverForObject('sys_organization')!;
-  if (await driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } })) return;
-  await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
+  const installed = () => driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } });
+  if (await installed()) return;
+  try {
+    await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
+  } catch (error) {
+    // The files with live cells share one database and run side by side: another
+    // one may have written the record between the look and the write.
+    if (!(await installed())) throw error;
+  }
 }

@@ -1190,6 +1190,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
                 onDiscard={handleResetView}
                 onSaveToView={saveToThisView}
                 stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
+                saveToViewRefusal={sharedViewStaging.reason}
                 onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
             />
             {toolbarFocus}

@@ -34,6 +34,7 @@ describe('inert node date verdicts on a record-triggered flow (#39598 N1)', () =
   const cases: Array<[string, string]> = [
     ['due_date > 5', 'date ordered against a number'],
     ['due_date + copies > 5', 'date arithmetic'],
+    ['now() - due_date < now()', 'date operands that do not fit'],
   ];
   for (const [src, lead] of cases) {
     it(`grades \`${src}\` a warning on an inert node and an error on the start node`, () => {

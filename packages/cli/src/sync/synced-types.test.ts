@@ -24,8 +24,49 @@ import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-t
 /** The fixture's folder with a file of each type it does not hold itself. */
 const FOLDER = folderWith({
   'index.ts': (text) => text
+    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
     .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as apps")
+    .replace('  views:', '  hooks: exportsOf(hooks),\n  actions: exportsOf(actions),\n  views:')
     .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  apps:'),
+  'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
+  'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';
+
+export const CheckDaysHook: Data.Hook = {
+  name: 'check_days',
+  object: 'leave_request',
+  events: ['beforeInsert', 'beforeUpdate'],
+  body: {
+    language: 'js',
+    // Half days are fine, nothing below that.
+    source: \`
+      const { days, name } = ctx.input;
+      if (days !== undefined && days < 0.5) {
+        throw new Error(\\\`At least half a day: \\\${name}\\\`);
+      }
+    \`,
+    capabilities: [],
+  },
+};
+`,
+  'actions/index.ts': "export { ApproveLeaveAction } from './approve_leave.action.js';\n",
+  'actions/approve_leave.action.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const ApproveLeaveAction: UI.Action = {
+  name: 'approve_leave',
+  label: 'Approve',
+  objectName: 'leave_request',
+  locations: ['record_page'], // beside Edit
+  type: 'script',
+  body: {
+    language: 'js',
+    source: \`
+      await ctx.api.object('leave_request').update({ id: ctx.recordId, status: 'approved' });
+      return { ok: true };
+    \`,
+    capabilities: ['api.write'],
+  },
+};
+`,
   'datasets/index.ts': "export { LeaveNumbersDataset } from './leave_numbers.dataset.js';\n",
   'datasets/leave_numbers.dataset.ts': `import * as UI from '@objectstack/spec/ui';
 
@@ -88,7 +129,17 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+  },
+  hook: {
+    file: 'hooks/check_days.hook.ts', item: 'hook/check_days',
+    change: (b) => { b.body.source = b.body.source.replace('days < 0.5', 'days < 1'); },
+    line: ['days < 0.5', 'days < 1'],
+  },
+  action: {
+    file: 'actions/approve_leave.action.ts', item: 'action/approve_leave',
+    change: (b) => { b.body.source = b.body.source.replace('ok: true', 'approved: true'); },
+    line: ['ok: true', 'approved: true'],
   },
   view: {
     file: 'views/leave_request.view.ts', item: 'view/leave_request.all',
@@ -141,7 +192,7 @@ async function push(folder: FolderFiles): Promise<readonly string[]> {
   const held = await server.package(ID);
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: false });
-  const adopted = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
+  const { adopted } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
   await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, allowDataLoss: new Set(), record: (next) => { state = next; } });
   return plan.lines;
 }
@@ -229,7 +280,67 @@ it('are the types a server names on a syncable package, from which Studio warns 
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, list views, datasets, reports, dashboards, apps and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, actions, list views, datasets, reports, dashboards, apps and translations');
+});
+
+it('says in the plan which scripts are new or changed, and what each may do', async () => {
+  const withAction = (source: string): FolderFiles => new Map(FOLDER).set('objects/leave_type.object.ts', FOLDER.get('objects/leave_type.object.ts')!.replace('  fields: {', `  actions: [
+    { name: 'recount', label: 'Recount', type: 'script', body: { language: 'js', source: '${source}', capabilities: ['api.read', 'log'] } },
+  ],
+  fields: {`));
+  expect(await push(withAction('return 1;'))).toEqual(expect.arrayContaining([
+    "add object 'leave_request'",
+    "add object 'leave_type' (the script of action 'recount' is new, may use api.read, log, runs as the system)",
+    "add hook 'check_days' (its script is new, may use no capability)",
+    "add action 'approve_leave' (its script is new, may use api.write, runs as the system)",
+  ]));
+  const hook = FOLDER.get('hooks/check_days.hook.ts')!;
+  const next = withAction('return 2;')
+    .set('hooks/check_days.hook.ts', hook.replace("  object: 'leave_request',", "  object: 'leave_request',\n  runAs: 'system',"))
+    .set('actions/approve_leave.action.ts', FOLDER.get('actions/approve_leave.action.ts')!.replace("'Approve'", "'Approve it'"));
+  expect(await push(next)).toEqual([
+    "change object 'leave_type' (the script of action 'recount' changes, may use api.read, log, runs as the system)",
+    "change hook 'check_days' (its script changes, may use no capability, runs as the system)",
+    "change action 'approve_leave'",
+  ]);
+});
+
+it('merges a script line by line, and writes one that was made on the server as lines', async () => {
+  await push(FOLDER);
+  const file = 'hooks/check_days.hook.ts';
+  const mine = new Map(FOLDER).set(file, FOLDER.get(file)!.replace('const { days, name }', 'const { name, days }'));
+  const there = structuredClone(doors.items.get('hook/check_days')!.body);
+  there.body.source = there.body.source.replace('At least', 'Not under');
+  doors.save('hook/check_days', there);
+  doors.save('hook/stamp', { name: 'stamp', object: ['leave_request'], events: ['beforeInsert'], body: { language: 'js', source: "ctx.input.name = `\\n${ctx.input.name}`;\nctx.log.info('$5');", capabilities: ['log'] } });
+  const { files, conflicts } = await pull(mine);
+  expect(conflicts).toEqual([]);
+  expect(files.get(file)).toBe(mine.get(file)!.replace('At least', 'Not under'));
+  expect(files.get('hooks/stamp.hook.ts')).toBe(`import * as Data from '@objectstack/spec/data';
+
+export const StampHook: Data.Hook = {
+  name: 'stamp',
+  object: ['leave_request'],
+  events: ['beforeInsert'],
+  body: {
+    language: 'js',
+    source: \`ctx.input.name = \\\`\\\\n\\\${ctx.input.name}\\\`;
+ctx.log.info('$5');\`,
+    capabilities: ['log'],
+  },
+};
+`);
+  expect(await push(files)).toEqual([expect.stringMatching(/^change hook 'check_days'/)]);
+});
+
+it('keeps the line ends of a file whose script changes', async () => {
+  const file = 'hooks/check_days.hook.ts';
+  const crlf = new Map(FOLDER).set(file, FOLDER.get(file)!.replace(/\n/g, '\r\n'));
+  await push(crlf);
+  const body = structuredClone(doors.items.get('hook/check_days')!.body);
+  body.body.source = body.body.source.replace('days < 0.5', 'days < 1');
+  doors.save('hook/check_days', body);
+  expect((await pull(crlf)).files.get(file)).toBe(crlf.get(file)!.replace('days < 0.5', 'days < 1'));
 });
 
 it('refuses a name that stands for nothing in the package, at its line', async () => {
@@ -238,20 +349,26 @@ it('refuses a name that stands for nothing in the package, at its line', async (
     return (await checkPackageSource(readPackageSource(reader, ID, new Map(FOLDER).set(file, FOLDER.get(file)!.replace(from, to))))).map(({ file: at, line, message }) => `${at}:${line} ${message}`);
   };
   expect(await refused('datasets/leave_numbers.dataset.ts', "object: 'leave_request'", "object: 'sys_user'"))
-    .toEqual(["datasets/leave_numbers.dataset.ts:6 It reads the object 'sys_user', which is not in this package."]);
+    .toEqual(["datasets/leave_numbers.dataset.ts:6 It names the object 'sys_user', which is not in this package."]);
+  expect(await refused('hooks/check_days.hook.ts', "object: 'leave_request'", "object: 'sys_user'"))
+    .toEqual(["hooks/check_days.hook.ts:5 It names the object 'sys_user', which is not in this package."]);
+  expect(await refused('hooks/check_days.hook.ts', "object: 'leave_request'", "object: ['leave_request', '*']"))
+    .toEqual(["hooks/check_days.hook.ts:5 It names the object '*', which is not in this package."]);
+  expect(await refused('actions/approve_leave.action.ts', "objectName: 'leave_request'", "objectName: 'sys_user'"))
+    .toEqual(["actions/approve_leave.action.ts:6 It names the object 'sys_user', which is not in this package."]);
   expect(await refused('reports/leave_by_type.report.ts', "dataset: 'leave_numbers'", "dataset: 'sales'"))
-    .toEqual(["reports/leave_by_type.report.ts:7 It reads the dataset 'sales', which is not in this package."]);
+    .toEqual(["reports/leave_by_type.report.ts:7 It names the dataset 'sales', which is not in this package."]);
   expect(await refused('reports/leave_by_type.report.ts', "  type: 'summary',\n  dataset: 'leave_numbers',\n  rows: ['type'],\n  values: ['requests', 'days'], // the total comes last", "  type: 'joined',\n  blocks: [\n    { name: 'one', dataset: 'sales', values: ['days'] },\n  ],"))
-    .toEqual(["reports/leave_by_type.report.ts:8 It reads the dataset 'sales', which is not in this package."]);
+    .toEqual(["reports/leave_by_type.report.ts:8 It names the dataset 'sales', which is not in this package."]);
   expect(await refused('dashboards/leave_overview.dashboard.ts', "type: 'bar', dataset: 'leave_numbers'", "type: 'bar', dataset: 'sales'"))
-    .toEqual(["dashboards/leave_overview.dashboard.ts:9 It reads the dataset 'sales', which is not in this package."]);
+    .toEqual(["dashboards/leave_overview.dashboard.ts:9 It names the dataset 'sales', which is not in this package."]);
   const filters = (...objects: string[]): string => `label: 'Leave overview',\n  globalFilters: [\n${objects.map((object) => `    ${object}\n`).join('')}  ],`;
   expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
     "{ field: 'account', object: 'sales_order', type: 'lookup' },",
     "{ field: 'region', type: 'lookup', optionsFrom: { object: 'sales_region', valueField: 'id', labelField: 'name' } },",
   ))).toEqual([
-    "dashboards/leave_overview.dashboard.ts:7 It reads the object 'sales_order', which is neither in this package nor one of the platform's.",
-    "dashboards/leave_overview.dashboard.ts:8 It reads the object 'sales_region', which is neither in this package nor one of the platform's.",
+    "dashboards/leave_overview.dashboard.ts:7 It names the object 'sales_order', which is neither in this package nor one of the platform's.",
+    "dashboards/leave_overview.dashboard.ts:8 It names the object 'sales_region', which is neither in this package nor one of the platform's.",
   ]);
   expect(await refused('dashboards/leave_overview.dashboard.ts', "label: 'Leave overview',", filters(
     "{ field: 'leave_type', object: 'leave_request', type: 'lookup', optionsFrom: { object: 'leave_type', valueField: 'id', labelField: 'name' } },",

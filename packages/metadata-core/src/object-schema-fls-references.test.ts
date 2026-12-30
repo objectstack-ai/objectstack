@@ -27,6 +27,7 @@ import {
     OBJECT_REFERENCE_POSITIONS,
     ACTION_NOTICE_POSITIONS,
     ACTION_SCRIPT_KEYS,
+    ACTION_SENTENCE_POSITIONS,
     UNATTRIBUTED_READ,
     mentionsDenied,
     objectOverrideReads,
@@ -361,6 +362,47 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
                 ],
             });
             expect(served.actions.map((a: any) => a.name)).toEqual(['label_says']);
+        });
+
+        // [#47063] A param of a declared sentence is a hole the handler fills, not a field.
+        it('keeps an action whose refusals or texts name the denied field: a param, a code, a reason, a key', () => {
+            const source = 'throw { code: "ON_HOLD", params: { secret_score: "7" } };';
+            const actions = [
+                script('refusal_param', source, {
+                    refusals: { ON_HOLD: { message: '{{secret_score}} is on hold.', status: 409, params: ['secret_score'] } },
+                }),
+                script('refusal_reason', source, {
+                    refusals: { ON_HOLD: { message: 'On hold.', reasons: { secret_score: { message: 'secret_score is on hold.' } } } },
+                }),
+                // Named like keys the general walk reads in another way.
+                script('refusal_reason_filter', source, {
+                    refusals: { ON_HOLD: { message: 'On hold.', params: ['secret_score'], reasons: { filter: { message: '{{ secret_score }}' }, where: { message: 'x' } } } },
+                }),
+                script('text_param', source, { texts: { secret_score: { message: '{{ secret_score }} set.', params: ['secret_score'] } } }),
+                script('clean', source),
+            ];
+            const served = mask({ name: 'thing', fields: fieldsWith(), actions });
+            expect(served.actions).toBe(actions);
+        });
+
+        it('…while the same action is withheld for a position it is served, and for a key or shape nothing declares', () => {
+            const source = 'return {};';
+            const refusals = { ON_HOLD: { message: '{{secret_score}}', params: ['secret_score'] } };
+            const served = mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    script('own_param', source, { refusals, params: [{ field: 'secret_score' }] }),
+                    script('own_condition', source, { refusals, visible: 'record.secret_score > 0' }),
+                    script('unknown_key', source, { refusals: { ON_HOLD: { message: 'x', futureFacet: 'secret_score' } } }),
+                    script('unknown_key_of_a_reason', source, { refusals: { ON_HOLD: { message: 'x', reasons: { closed: { message: 'x', futureFacet: 'secret_score' } } } } }),
+                    script('params_not_names', source, { refusals: { ON_HOLD: { message: 'x', params: [{ field: 'secret_score' }] } } }),
+                    script('entry_not_an_object', source, { refusals: { ON_HOLD: 'secret_score' } }),
+                    script('catalogue_not_a_map', source, { texts: ['secret_score'] }),
+                    script('control', source, { refusals }),
+                ],
+            });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['control']);
         });
 
         it('serves a caller denied nothing the document it was handed', () => {
@@ -1315,6 +1357,15 @@ describe('[ADR-0106 D1] every position is classified — closed against the live
         const keys = declaredKeys((record._def ?? record.def).valueType);
         expect(keys.filter((key) => !(key in ACTION_NOTICE_POSITIONS)), 'classify each new action notice key').toEqual([]);
         expect(Object.keys(ACTION_NOTICE_POSITIONS).filter((key) => !keys.includes(key))).toEqual([]);
+        // [#47063] …and so are the keys of a refusal, of its reasons and of a text.
+        const valueKeys = (slot: unknown) => {
+            const map = peel(slot, (n) => (n?._def ?? n?.def)?.type === 'record');
+            return peel((map._def ?? map.def).valueType, (n) => !!n?.shape).shape as Record<string, unknown>;
+        };
+        const refusal = valueKeys(action.shape.refusals);
+        const sentenceKeys = [...Object.keys(refusal), ...Object.keys(valueKeys(refusal.reasons)), ...Object.keys(valueKeys(action.shape.texts))];
+        expect(sentenceKeys.filter((key) => !(key in ACTION_SENTENCE_POSITIONS)), 'classify each new key of a declared sentence').toEqual([]);
+        expect(Object.keys(ACTION_SENTENCE_POSITIONS).filter((key) => !sentenceKeys.includes(key))).toEqual([]);
         // [#46075] The script keys the mask never reads are keys the action declares.
         expect(ACTION_SCRIPT_KEYS.filter((key) => !(key in action.shape))).toEqual([]);
     });
