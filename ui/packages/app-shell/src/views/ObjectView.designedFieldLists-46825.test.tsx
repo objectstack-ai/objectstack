@@ -318,3 +318,79 @@ describe('objectstack#46825 — a sort and a quick filter on a closed field', ()
     expect(list.props!.userFilterSelections).toEqual({ budget: ['5'], status: ['open'] });
   });
 });
+
+describe('objectstack#46825 — the filter of one of the reader\'s own views on a closed field', () => {
+  const BUDGET = { field: 'budget', operator: 'greater_than', value: 5 };
+  const NAME = { field: 'name', operator: 'contains', value: 'a' };
+  const rules = (rows: any) => (rows?.conditions ?? []).map(({ field, operator, value }: any) => ({ field, operator, value }));
+  const ownWith = (filter: unknown) => ({ ...OWN, config: { ...OWN.config, filter } });
+  const savedFilter = async (dataSource: ReturnType<typeof mount>) => {
+    await pickSave('list-draft-save-to-view');
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    return (dataSource.update.mock.calls[0][2] as { config: Record<string, any> }).config.filter;
+  };
+  const listed = () => waitFor(() => expect(list.props?.schema?.columns).toHaveLength(3));
+
+  it.each([false, true])('is a row of the Filter panel, theirs to remove, and no condition of the view that they cannot, design mode %s', async (on) => {
+    mount(OWN.id, { on, own: ownWith([BUDGET, NAME]) });
+    if (on) await screen.findByTestId('design-mode-bar');
+    await listed();
+    expect(rules(list.props!.initialFilters)).toEqual([BUDGET, NAME]);
+    expect(list.props!.schema.filter ?? []).toEqual([]);
+  });
+
+  it('a save of something else keeps it', async () => {
+    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    await listed();
+    await act(async () => {
+      list.props!.onSortChange([{ field: 'status', order: 'asc' }]);
+      list.props!.onPersonalizationChange(['sort']);
+    });
+    expect(await savedFilter(dataSource)).toMatchObject([BUDGET, NAME]);
+  });
+
+  it('a change of another condition and a save keep it', async () => {
+    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    await listed();
+    const [budget, name] = list.props!.initialFilters.conditions;
+    await act(async () => {
+      list.props!.onFilterChange({ id: 'root', logic: 'and', conditions: [budget, { ...name, value: 'b' }] });
+      list.props!.onPersonalizationChange(['filters']);
+    });
+    expect(await savedFilter(dataSource)).toMatchObject([BUDGET, { ...NAME, value: 'b' }]);
+  });
+
+  it('its removal and a save drop it alone from the reader\'s own view', async () => {
+    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    await listed();
+    const name = list.props!.initialFilters.conditions[1];
+    await act(async () => {
+      list.props!.onFilterChange({ id: 'root', logic: 'and', conditions: [name] });
+      list.props!.onPersonalizationChange(['filters']);
+    });
+    expect(await savedFilter(dataSource)).toMatchObject([NAME]);
+    expect(dataSource.updateView).not.toHaveBeenCalled();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it('a shared view keeps its own as the view\'s, not the reader\'s to remove', async () => {
+    mount(SHARED.name, { on: false, views: [{ ...SHARED, filter: [BUDGET] }] });
+    await listed();
+    expect(list.props!.initialFilters?.conditions ?? []).toEqual([]);
+    expect(JSON.stringify(list.props!.schema.filter ?? list.props!.schema.filters)).toContain('budget');
+  });
+
+  it('an address the reader comes back to keeps it with the view that stores it; a view that does not opens as stored', async () => {
+    const changed = { ...NAME, value: 'b' };
+    const query = `?uf__filter=${encodeURIComponent(JSON.stringify({ logic: 'and', conditions: [BUDGET, changed] }))}`;
+    mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]), query });
+    await listed();
+    expect(rules(list.props!.initialFilters)).toEqual([BUDGET, changed]);
+    cleanup();
+    resetListDraftStoreForTests();
+    list.props = null;
+    mount(OWN.id, { on: false, own: ownWith([NAME]), query });
+    await listed();
+    expect(rules(list.props!.initialFilters)).toEqual([NAME]);
+  });
+});

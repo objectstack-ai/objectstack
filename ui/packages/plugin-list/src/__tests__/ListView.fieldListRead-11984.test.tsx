@@ -815,12 +815,13 @@ describe('a stored configuration on an unreadable field is kept as stored (objec
       );
     }
     render(<Host />);
-    const chip = await screen.findByTestId('filter-badge-secret_status');
-    expect(chip).toHaveTextContent('Secret Status');
+    // Under a neutral name (objectstack#46825).
+    const chip = await screen.findByTestId('filter-badge-closed');
+    expect(chip.outerHTML).not.toMatch(UNREADABLE);
     await act(async () => {
-      fireEvent.click(screen.getByTestId('filter-clear-secret_status'));
+      fireEvent.click(screen.getByTestId('filter-clear-closed'));
     });
-    await waitFor(() => expect(screen.queryByTestId('filter-badge-secret_status')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('filter-badge-closed')).toBeNull());
     expect(screen.getByTestId('filter-badge-status')).toBeInTheDocument();
   });
 });

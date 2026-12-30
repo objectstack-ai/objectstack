@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import '@objectstack/spec/kernel';
 import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { listFieldGate, parseListStateParams } from '../userFilterUrlState';
-import { personalViewPanelFilters } from '../personalViews';
+import { personalViewFilterFields, personalViewPanelFilters } from '../personalViews';
 import { acceptStoredFilters, acceptStoredSort } from '../objectViewListUrlState';
 
 const OBJECT = {
@@ -82,5 +82,29 @@ describe('listFieldGate', () => {
     expect(acceptStoredFilters(held as never, gate())).toBe(held);
     expect(acceptStoredFilters(held as never, gate(['account']))).toBeUndefined();
     expect(acceptStoredSort([{ field: 'account.industry', order: 'asc' }], gate())).toBeUndefined();
+  });
+});
+
+// objectstack#46825 — the condition of one of the reader's own views stays theirs to remove.
+describe('a condition the open view stores on a field closed to the reader', () => {
+  const perms = { isLoaded: true, checkField: (_object: string, field: string) => field !== 'email' && field !== 'unserved' } as never;
+  const accept = listFieldGate(OBJECT, perms, undefined, new Set(['email', 'unserved', 'account']));
+
+  it('is accepted for a filter and as the second field of a comparison, also when the definition leaves the field out', () => {
+    for (const field of ['email', 'unserved']) {
+      expect(accept(field, 'filter')).toBe(true);
+      expect(accept(field, 'compared')).toBe(true);
+      expect(accept(field, 'sort')).toBe(false);
+      expect(accept(field)).toBe(false);
+    }
+    const rule = { field: 'account', operator: 'equals', value: { $field: 'email' } };
+    expect(personalViewPanelFilters({ filter: [rule] }, accept)?.conditions).toMatchObject([rule]);
+    expect([...personalViewFilterFields({ filter: [rule] })]).toEqual(['account', 'email']);
+  });
+
+  it('accepts no other field, and no readable name the definition does not declare', () => {
+    const other = listFieldGate(OBJECT, perms, undefined, new Set(['gone']));
+    expect(other('email', 'filter')).toBe(false);
+    expect(other('gone', 'filter')).toBe(false);
   });
 });
