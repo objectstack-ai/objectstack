@@ -8,8 +8,9 @@
 // than tuning one file.
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   // `@objectstack/metadata-core` is read from source, never its dist/, so a
   // unit test here is a verdict about the checkout
   // (scripts/check-test-source-alias.mjs). It is the one workspace package
@@ -54,4 +55,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

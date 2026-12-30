@@ -49,6 +49,7 @@ import {
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../qa/vitest-filter-preflight/src/index.js';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // #16466 -- two vitest projects, two turbo tasks. `repo` owns the tests that read
 // outside this package (the list is vitest.repo-tests.json, which
@@ -104,7 +105,7 @@ runProjectCliOverridePreflight({
   parse: parseCLI,
 });
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     alias: [
       // [#29627] The lint package ROOT, which `src/__fixtures__/lint-root-preload.testkit.ts`
@@ -166,4 +167,4 @@ export default defineConfig({
     // default. Header docblock carries the measurement and the rationale.
     env: { OS_REGISTRY_LOG: 'warn' },
   },
-});
+}));

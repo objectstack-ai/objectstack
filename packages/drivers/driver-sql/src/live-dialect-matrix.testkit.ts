@@ -459,7 +459,7 @@ export function declareUnprovisionedCell(cell: DialectCell | FederationDialectCe
  *
  * ## Why a live cell needs its own budget at all
  *
- * This package sets no `testTimeout`, so every cell inherited vitest's default
+ * When this was written the package ran on vitest's own default, so every cell inherited
  * 5000 ms — the SQLite cell, which does no I/O, and the live cells, which talk
  * to a separate server over a socket. Measured against a live Postgres 16.13
  * and a live MySQL 8.0.46 in ONE run, on the cell that actually timed out:
@@ -589,11 +589,11 @@ export function declareDialectCell<C extends DialectCell | FederationDialectCell
   // guard copy-pasted per suite is a guard that can weaken in one copy and
   // nowhere else, and a new live file would arrive without it.
   //
-  // ⛔ Deliberately NOT a package-wide `testTimeout` in `vitest.config.ts`.
-  // That is the one knob with no cell-level discrimination, so it would raise
-  // the ceiling for the SQLite cell too — measured at 21 ms idle / 24 ms hogged
-  // for the same test body the live-mysql cell spends 64-121 ms on — and this
-  // package's fast in-memory cells are where a 5 s guard is doing real work.
+  // Stated here and not left to the package's default. That default is the shared
+  // one of `withSharedTestLimits` (#47099) and is chosen for no driver bound: it may
+  // move below the FLOOR above without anyone looking at this package. It also has
+  // no cell-level discrimination. A SQLite cell that gets slow no longer fails at
+  // 5 s; it prints a `[slow-wait]` line instead.
   //
   // A suite-level `timeout` cascades to the tests the consumer's own describes
   // declare, and an explicit per-`it` third argument still wins over it — both
@@ -619,13 +619,13 @@ export function declareDialectCell<C extends DialectCell | FederationDialectCell
 // argument-less hook's timeout ONCE, when the hook is REGISTERED, by reading
 // `runner.config.hookTimeout` (`getDefaultHookTimeout()` in `@vitest/runner`),
 // and closes over the number. So a hook doing live DDL in a live cell ran under
-// the 10_000 ms hook default while the tests beside it had 60_000 ms, and timed
+// vitest's 10_000 ms hook default while the tests beside it had 60_000 ms, and timed
 // out on a loaded runner (`Error: Hook timed out in 10000ms`).
 //
 // Two things rule out the obvious routes:
 //
-//  - ⛔ a package-wide `hookTimeout` has the same lack of cell discrimination
-//    the comment above refuses `testTimeout` for;
+//  - the package's `hookTimeout` is the shared default, which the comment above
+//    declines to lean on for tests either;
 //  - `vi.setConfig({ hookTimeout })` around `measure(cell)` would miss most of
 //    them: vitest collects a nested `describe`'s body AFTER its parent's factory
 //    returns, so the consumer's own describes — where nearly every hook lives —
@@ -685,7 +685,7 @@ function installLiveCellHookBudget(): void {
   if (!config) {
     throw new Error(
       'declareDialectCell: no vitest worker config to install the live-cell hook budget on — ' +
-        'hooks in this live cell would silently keep the 10000 ms hook default',
+        'hooks in this live cell would silently keep the package hook default',
     );
   }
   if (BUDGETED_CONFIGS.has(config)) return;
