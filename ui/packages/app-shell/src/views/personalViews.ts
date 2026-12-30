@@ -213,6 +213,70 @@ function columnName(column: unknown): string | undefined {
   return undefined;
 }
 
+/** `columns` in the order a view's own `fieldOrder` draws them: the ones it does not name last. */
+function inFieldOrder(columns: unknown[], fieldOrder: unknown): unknown[] {
+  if (!Array.isArray(fieldOrder) || fieldOrder.length === 0) return columns;
+  const rank = new Map(fieldOrder.map((name: unknown, i: number) => [name, i]));
+  const at = (c: unknown) => rank.get(columnName(c)) ?? Number.MAX_SAFE_INTEGER;
+  return columns
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => at(a.c) - at(b.c) || a.i - b.i)
+    .map(({ c }) => c);
+}
+
+/**
+ * `columns` in the order the reader left them in (objectstack#47052). `order`
+ * is what they could arrange: the columns their list knows. A column it does
+ * not name was not on their list (a field they may not read, one the object no
+ * longer declares or a disabled package withholds), and they cannot know that
+ * it is there, so it keeps its place among its neighbours:
+ *
+ * - the longest run of named columns still in their old order are the ones that
+ *   stayed; the reader moved the others. Of several longest runs it is the one
+ *   that keeps the earlier columns: of two columns that trade places, the first
+ *   one stayed;
+ * - an unnamed column stands directly behind the last column that stayed and
+ *   stood before it, and at the front when there is none. One move therefore
+ *   changes the place of the moved column alone;
+ * - one that no named column stood behind is still last;
+ * - several unnamed columns keep their order among themselves.
+ */
+function inReaderOrder(columns: unknown[], order: readonly string[] | undefined): unknown[] {
+  if (!order || order.length === 0) return columns;
+  const rank = new Map(order.map((name, i) => [name, i]));
+  const isNamed = (c: unknown) => rank.has(columnName(c) ?? '');
+  const named = columns
+    .map((c, was) => ({ c, was }))
+    .filter(({ c }) => isNamed(c))
+    .sort((a, b) => rank.get(columnName(a.c)!)! - rank.get(columnName(b.c)!)! || a.was - b.was);
+  // The named columns as they stood, each with the place it has now (1 is the
+  // first) and the length of the longest run that starts with it.
+  const stood = named.map(({ was }, i) => ({ was, now: i + 1, run: 1 })).sort((a, b) => a.was - b.was);
+  for (let i = stood.length - 1; i >= 0; i -= 1) {
+    for (const next of stood.slice(i + 1)) {
+      if (next.now > stood[i].now) stood[i].run = Math.max(stood[i].run, next.run + 1);
+    }
+  }
+  const stayed = new Map<number, number>();
+  let left = Math.max(0, ...stood.map(({ run }) => run));
+  let place = 0;
+  for (const { was, now, run } of stood) {
+    if (run !== left || now < place) continue;
+    stayed.set(was, now);
+    place = now;
+    left -= 1;
+  }
+  // `behind[n]`: the unnamed columns that stand behind the first `n` named ones.
+  const behind: unknown[][] = Array.from({ length: named.length + 1 }, () => []);
+  const lastNamed = Math.max(-1, ...stood.map(({ was }) => was));
+  place = 0;
+  columns.forEach((c, was) => {
+    if (isNamed(c)) place = stayed.get(was) ?? place;
+    else behind[was > lastNamed ? named.length : place].push(c);
+  });
+  return behind.flatMap((unnamed, n) => (n === 0 ? unnamed : [named[n - 1].c, ...unnamed]));
+}
+
 /**
  * The `ListView` body Save as my view stores: the open view's own body with
  * the list on screen laid over it.
@@ -232,7 +296,8 @@ function columnName(column: unknown): string | undefined {
  * - **columns**: the view's and the ones the reader added, in the reader's
  *   dragged order, without the columns they hid (so `hiddenFields` and
  *   `fieldOrder` are applied, not carried), with the footer calculations the
- *   draft holds (objectstack#36194). **rowHeight**: the reader's density, else the view's.
+ *   draft holds (objectstack#36194). A column the reader's list did not draw
+ *   keeps its place ({@link inReaderOrder}). **rowHeight**: the reader's density, else the view's.
  *
  * The body is narrowed to the keys spec's closed `ListViewSchema` declares and
  * bound to this object (`config.data.object`) by `buildViewConfigSaveBody`,
@@ -284,7 +349,7 @@ export function layListStateOverView(
 
   const pref = state.preference;
   const hidden = new Set<string>(pref?.hiddenFields ?? (Array.isArray(view.hiddenFields) ? view.hiddenFields : []));
-  const order = pref?.columnState?.order ?? (Array.isArray(view.fieldOrder) ? view.fieldOrder : undefined);
+  const order = pref?.columnState?.order;
   let columns: unknown[] | undefined = Array.isArray(view.columns) ? [...view.columns] : undefined;
   // objectstack#35955 — the fields the reader added as columns (objectstack#30077)
   // are columns of the saved view, after the view's own, in the same spelling.
@@ -296,14 +361,11 @@ export function layListStateOverView(
     }
   }
   if (columns) {
-    if (order && order.length > 0) {
-      const rank = new Map(order.map((name: string, i: number) => [name, i]));
-      const at = (c: unknown) => rank.get(columnName(c) ?? '') ?? Number.MAX_SAFE_INTEGER;
-      columns = columns
-        .map((c, i) => ({ c, i }))
-        .sort((a, b) => at(a.c) - at(b.c) || a.i - b.i)
-        .map(({ c }) => c);
-    }
+    // A field added after the last move is not in the order yet: the list draws it last.
+    columns = inReaderOrder(
+      inFieldOrder(columns, view.fieldOrder),
+      order?.length ? [...order, ...(pref?.addedFields ?? []).filter((field) => !order.includes(field))] : undefined,
+    );
     columns = columns.filter((c) => !hidden.has(columnName(c) ?? ''));
     // objectstack#36194 — and the footer calculations the reader picked, on
     // the columns the body keeps.
