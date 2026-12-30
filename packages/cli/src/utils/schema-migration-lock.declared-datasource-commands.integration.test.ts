@@ -1,0 +1,334 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#47247] A command that boots the schema stack reads and writes the default
+ * datasource the project declares, here `os migrate meta --stored` and `os
+ * plugin trust`. Before, the boot installed the `datasourceMapping` rule and
+ * not its datasource, so each of them stopped on "Datasource … mapped for
+ * object 'sys_metadata' is not registered".
+ *
+ * Two declarations: a SQLite `filename`, which every run has, and a PostgreSQL
+ * `host` and `port`, which needs `OS_TEST_POSTGRES_URL`. The second one is the
+ * setup where the boot opens a local SQLite file as its primary, so a row that
+ * is changed in the server cannot have been changed by way of the primary.
+ * Without the URL that cell is a NAMED skip, and a FAILURE under
+ * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`.
+ *
+ * That no caller leaves the datasource out is held for the whole family by
+ * `data-command-database.contract.test.ts`.
+ *
+ * It is not about the migration lock. The file name starts with
+ * `schema-migration-lock` because that is how ci.yml's "Run the CLI live cells"
+ * step, which gives a test its server, selects the files beside this one.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { generateEd25519KeyPair } from '@objectstack/core';
+import { isExitSignal } from './format.js';
+import MigrateApply from '../commands/migrate/apply.js';
+import MigrateMeta from '../commands/migrate/meta.js';
+import PluginTrustAdd from '../commands/plugin/trust/add.js';
+import PluginTrustList from '../commands/plugin/trust/list.js';
+
+// [#10126] Pay the first transform of these dist-resolved workspace deps at
+// MODULE LOAD: the commands reach them through dynamic `import()`s inside
+// clocked cases (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/runtime';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-audit';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/metadata';
+import '@objectstack/cloud-connection';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+
+const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PG_URL = process.env.OS_TEST_POSTGRES_URL;
+const EXPECT_LIVE_DIALECTS = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
+const CASE_TIMEOUT_MS = 180_000;
+const EXITED = '__PROCESS_EXIT__';
+
+/**
+ * This file's live database, `os_lv_<slug>_<12 hex of sha256(path)>`: the
+ * derivation of `packages/drivers/driver-sql/src/live-dialect-matrix.testkit.ts`,
+ * a copy because that testkit is not on driver-sql's public surface.
+ */
+function liveDatabase(): string {
+  const testPath = expect.getState().testPath;
+  if (!testPath) throw new Error('live-dialect isolation: vitest reported no testPath, so this cell has no database of its own.');
+  let root = dirname(testPath);
+  while (!existsSync(join(root, 'pnpm-workspace.yaml')) && dirname(root) !== root) root = dirname(root);
+  const key = testPath.slice(root.length + 1).replace(/\\/g, '/');
+  const slug = basename(key).replace(/\.test\.tsx?$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 34);
+  return `os_lv_${slug}_${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+}
+const LIVE_DATABASE = liveDatabase();
+/** The login is a server-wide name, so it is the file's own in the same way. */
+const LOGIN = LIVE_DATABASE;
+const PASSWORD = `pw${randomBytes(12).toString('hex')}`;
+
+/** A pre-17 flow: `delete_record` carrying `config.filters`, which the stored pass renames to `filter`. */
+const LEGACY_FLOW = {
+  name: 'fx47247_purge', label: 'Purge', type: 'autolaunched', status: 'active',
+  nodes: [
+    { id: 'n0', type: 'start', label: 'Start' },
+    { id: 'n1', type: 'delete_record', label: 'Purge', config: { objectName: 'fx47247_thing', filters: { title: 'stale' } } },
+  ],
+  edges: [{ id: 'e1', source: 'n0', target: 'n1' }],
+};
+
+let dir: string;
+const savedCwd = process.cwd();
+const CLEARED = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME'] as const;
+const SET: Record<string, string> = {
+  NODE_ENV: 'production',
+  OS_TELEMETRY_DB: '0',
+  OS_CLOUD_URL: 'off',
+  OS_DATASOURCE_ENV_CREDENTIALS: 'on',
+  OS_DATASOURCE_HOME47247_PASSWORD: PASSWORD,
+};
+const savedEnv: Record<string, string | undefined> = {};
+
+/** The compiled artifact, which is where a command that composes no host config reads the declaration. */
+function writeArtifact(home: Record<string, unknown>, more: { datasources?: unknown[]; objects?: unknown[] } = {}): void {
+  mkdirSync(join(dir, 'dist'), { recursive: true });
+  writeFileSync(join(dir, 'dist', 'objectstack.json'), JSON.stringify({
+    manifest: { id: 'com.example.fx47247', name: 'fx47247', version: '0.0.0', type: 'app' },
+    datasources: [{ name: 'home47247', ...home }, ...(more.datasources ?? [])],
+    datasourceMapping: [{ default: true, datasource: 'home47247' }],
+    objects: [{ name: 'fx47247_thing', sharingModel: 'private', fields: { title: { type: 'text' } } }, ...(more.objects ?? [])],
+  }));
+}
+
+/**
+ * What the run under way wrote. One pair of stream functions for the whole
+ * file: a `--json` command ends its process with stdout still reserved, so in
+ * one process the next command writes its report to the stream function the
+ * first one found.
+ */
+const captured = { stdout: '', all: '' };
+const keep = (toStdout: boolean) => ((chunk: unknown, ...rest: unknown[]) => {
+  if (toStdout) captured.stdout += String(chunk);
+  captured.all += String(chunk);
+  (rest.find((a) => typeof a === 'function') as (() => void) | undefined)?.();
+  return true;
+}) as typeof process.stdout.write;
+const keepStdout = keep(true);
+const keepStderr = keep(false);
+
+/** One command, run through oclif as the binary runs it: everything it wrote, and its exit code. */
+async function run(
+  command: { run(argv: string[], opts: { root: string }): Promise<unknown> },
+  argv: string[],
+): Promise<{ stdout: string; all: string; exitCode: number }> {
+  const saved = { exitCode: process.exitCode, stdout: process.stdout.write, stderr: process.stderr.write };
+  captured.stdout = '';
+  captured.all = '';
+  process.stdout.write = keepStdout;
+  process.stderr.write = keepStderr;
+  for (const method of ['log', 'info', 'warn', 'error'] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      (method === 'log' ? keepStdout : keepStderr)(`${args.map(String).join(' ')}\n`);
+    });
+  }
+  let thrownExit: number | undefined;
+  // A one-shot command ends its own process. The first code is the verdict: a
+  // second one is the command's catch handling this stub's own throw.
+  vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+    thrownExit ??= code ?? 0;
+    throw new Error(EXITED);
+  }) as never);
+  try {
+    await command.run(argv, { root: CLI_ROOT }).catch((error: Error & { oclif?: { exit?: number } }) => {
+      if (error.message === EXITED) return;
+      if (!isExitSignal(error)) throw error;
+      thrownExit ??= error.oclif?.exit;
+    });
+    expect(captured.all).not.toContain(PASSWORD);
+    return { ...captured, exitCode: thrownExit ?? (process.exitCode as number | undefined) ?? 0 };
+  } finally {
+    process.exitCode = saved.exitCode;
+    process.stdout.write = saved.stdout;
+    process.stderr.write = saved.stderr;
+    vi.restoreAllMocks();
+  }
+}
+
+async function runJson(command: Parameters<typeof run>[0], argv: string[], code = 0): Promise<any> {
+  const { stdout, all, exitCode } = await run(command, [...argv, '--json']);
+  expect(exitCode, `${argv.join(' ')}:\n${all.slice(-6000)}`).toBe(code);
+  return report(stdout);
+}
+
+/** The JSON report among the log lines, which this in-process capture has on the same stream. */
+function report(stdout: string): any {
+  const text = /^(\{.*\}|\{$[\s\S]*?^\})$/m.exec(stdout)?.[0];
+  if (!text) throw new Error(`no JSON report in:\n${stdout.slice(-1500)}`);
+  return JSON.parse(text);
+}
+
+/** One statement on a connection of this test's own. */
+async function onDatabase<T>(config: ConstructorParameters<typeof SqlDriver>[0], work: (knex: any) => Promise<T>): Promise<T> {
+  const driver = new SqlDriver(config);
+  try {
+    return await work(driver.getKnex());
+  } finally {
+    await driver.disconnect();
+  }
+}
+const sqlite = (filename: string): ConstructorParameters<typeof SqlDriver>[0] =>
+  ({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
+const localTables = async (): Promise<string[]> => {
+  const file = join(dir, '.objectstack', 'data', 'objectstack.db');
+  if (!existsSync(file)) return [];
+  return onDatabase(sqlite(file), async (k) =>
+    (await k('sqlite_master').where({ type: 'table' }).whereNot('name', 'like', 'sqlite_%').select('name')).map((t: { name: string }) => t.name));
+};
+
+/** One command that adds a row, one that reads it and one that rewrites stored metadata, each on `home`. */
+async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], database: string, url?: string): Promise<void> {
+  await runJson(MigrateApply, ['--yes']);
+  const now = new Date().toISOString();
+  await onDatabase(home, (k) => k('sys_metadata').insert({
+    id: 'fx47247', type: 'flow', name: LEGACY_FLOW.name, state: 'active', version: 1, checksum: 'sha256:fx47247',
+    created_at: now, updated_at: now, metadata: JSON.stringify(LEGACY_FLOW),
+  }));
+
+  writeFileSync(join(dir, 'publisher.pub.pem'), generateEd25519KeyPair().publicKeyPem);
+  const added = await run(PluginTrustAdd, [join(dir, 'publisher.pub.pem'), '--key-id', 'fx47247']);
+  expect(added.exitCode, added.all.slice(-1500)).toBe(0);
+  expect(await onDatabase(home, async (k) => (await k('sys_trusted_key').select('key_id')).map((r: { key_id: string }) => r.key_id)))
+    .toEqual(['fx47247']);
+  // The write left its ledger row beside it.
+  expect(await onDatabase(home, async (k) => (await k('sys_audit_log').where({ object_name: 'sys_trusted_key' })).length)).toBe(1);
+  expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id)).toEqual(['fx47247']);
+
+  const config = async (): Promise<unknown> => onDatabase(home, async (k) => {
+    const { metadata } = await k('sys_metadata').where({ id: 'fx47247' }).first('metadata');
+    return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata).nodes[1].config;
+  });
+  // A preview that finds work ends with exit 1, so that a pipeline can gate on it.
+  expect(await runJson(MigrateMeta, ['--stored'], 1)).toMatchObject({ database, scanned: 1, pending: 1 });
+  // The rewrite is one engine transaction, and the engine opens that on the
+  // primary, which does not hold `sys_metadata` here. So the row is refused and
+  // stays as stored. When the engine opens it where the row is, this run
+  // answers `rewritten: 1` with exit 0, and the run with the URL can go.
+  expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'], 1)).toMatchObject({ database, rewritten: 0, failed: 1 });
+  expect(await config()).toEqual({ objectName: 'fx47247_thing', filters: { title: 'stale' } });
+  if (url === undefined) return;
+  // The way round where the default is declared by host and port: the same
+  // database, named by the operator. (Named by the URL it is declared by, the
+  // rule keeps its datasource, and the refusal above stands.)
+  process.env.OS_DATABASE_URL = url;
+  expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ scanned: 1, rewritten: 1, failed: 0 });
+  expect(await config()).toEqual({ objectName: 'fx47247_thing', filter: { title: 'stale' } });
+  delete process.env.OS_DATABASE_URL;
+  expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database, scanned: 1, pending: 0, canonical: 1 });
+}
+
+/** A port nothing listens on. */
+async function closedPort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => (address && typeof address === 'object' ? done(address.port) : fail(new Error('no port'))));
+    });
+  });
+}
+
+beforeAll(() => {
+  for (const key of [...CLEARED, ...Object.keys(SET)]) savedEnv[key] = process.env[key];
+});
+
+beforeEach(() => {
+  for (const key of CLEARED) delete process.env[key];
+  Object.assign(process.env, SET);
+  dir = mkdtempSync(join(tmpdir(), 'os-47247-'));
+  process.chdir(dir);
+  dir = process.cwd();
+});
+
+afterEach(() => {
+  process.chdir(savedCwd);
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the commands over the platform\'s own tables, on a default datasource declared by a SQLite filename', () => {
+  it('they read and write the declared file', async () => {
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runFamily(sqlite(file), file);
+    expect(await localTables()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a second declared datasource whose server is down does not stop them; a declared default that is down does, by name', async () => {
+    const down = { driver: 'postgres', config: { host: '127.0.0.1', port: await closedPort(), database: 'fx47247', username: 'fx47247' } };
+    const archived = { name: 'fx47247_old', sharingModel: 'private', datasource: 'archive47247', fields: { title: { type: 'text' } } };
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    writeArtifact(
+      { driver: 'sqlite', config: { filename: './data/home.db' } },
+      { datasources: [{ name: 'archive47247', ...down }], objects: [archived] },
+    );
+    expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ scanned: 0, failed: 0 });
+
+    writeArtifact(down);
+    const refused = await run(MigrateMeta, ['--stored', '--json']);
+    expect(refused.exitCode).toBe(1);
+    const { error } = report(refused.stdout);
+    expect(error).toContain("'home47247'");
+    expect(error).toContain('OS_DATABASE_URL');
+  }, CASE_TIMEOUT_MS);
+});
+
+if (!PG_URL) {
+  describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
+    it.skipIf(!EXPECT_LIVE_DIALECTS)('is provisioned — set OS_TEST_POSTGRES_URL to run this cell', () => {
+      expect.fail('OS_TEST_POSTGRES_URL is unset while OS_EXPECT_LIVE_DIALECT_MATRIX=1: this cell must not be skipped.');
+    });
+  });
+} else {
+  describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
+    const server = new URL(PG_URL);
+    const admin = { client: 'pg', connection: PG_URL } as const;
+    const dropAll = async (): Promise<void> => onDatabase(admin, async (k) => {
+      await k.raw(`DROP DATABASE IF EXISTS "${LIVE_DATABASE}" WITH (FORCE)`);
+      await k.raw(`DROP ROLE IF EXISTS "${LOGIN}"`);
+    });
+
+    beforeAll(async () => {
+      await dropAll();
+      await onDatabase(admin, async (k) => {
+        await k.raw(`CREATE ROLE "${LOGIN}" LOGIN PASSWORD '${PASSWORD}'`);
+        await k.raw(`CREATE DATABASE "${LIVE_DATABASE}" OWNER "${LOGIN}"`);
+      });
+    }, CASE_TIMEOUT_MS);
+    afterAll(dropAll, CASE_TIMEOUT_MS);
+
+    it('they read and write the server', async () => {
+      const port = Number(server.port || 5432);
+      writeArtifact({ driver: 'postgres', config: { host: server.hostname, port, database: LIVE_DATABASE, username: LOGIN } });
+      const live = new URL(PG_URL);
+      live.pathname = `/${LIVE_DATABASE}`;
+      await runFamily({ client: 'pg', connection: live.toString() }, `${server.hostname}:${port}/${LIVE_DATABASE}`, live.toString());
+      // The primary, the local file, was never the place of any of it.
+      expect(await localTables()).toEqual(['sys_packages']);
+    }, CASE_TIMEOUT_MS);
+  });
+}

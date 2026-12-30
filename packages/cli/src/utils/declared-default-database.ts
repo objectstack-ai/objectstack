@@ -224,12 +224,16 @@ export function scopeDeclaredConnects(
     const isHome = (ds: { name: string }): boolean => ds?.name === home;
     const others = input.datasources.filter((ds) => !isHome(ds) && input.mappedObjects?.[ds?.name]?.some(hasPlatformObjectPrefix));
     const results = await connectHome({ ...input, datasources: input.datasources.filter(isHome) });
-    try {
-      results.push(...await connect({ ...input, datasources: others }));
-    } catch (error) {
-      opts.logger?.warn?.(
-        `${error instanceof Error ? error.message : String(error)} This command goes on without it: only a read or a write of an object kept there fails.`,
-      );
+    // One by one, so that one that is down does not keep the next from connecting.
+    for (const ds of others) {
+      try {
+        results.push(...await connect({ ...input, datasources: [ds] }));
+      } catch (error) {
+        opts.logger?.warn?.(
+          `This command goes on without '${ds.name}': only a read or a write of an object kept there fails. `
+          + (error instanceof Error ? error.message : String(error)),
+        );
+      }
     }
     return results;
   };
