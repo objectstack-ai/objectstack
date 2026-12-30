@@ -280,11 +280,11 @@ export class RunModule {
     /** `AutomationEngine#mapItemRecords`: `./map-item-records.ts`, whose header is its contract. */
     mapItemRecords(step: MapItemRecordsStep, context: AutomationContext | undefined): MapItemRecords {
         const { flows, resolveFlowCallOfRun } = this;
-        const { label, object } = step;
-        const itemFlow = runnableChild({ flows, resolveFlowCallOfRun }, step.flowName, context);
+        const { object } = step;
+        const host = { flows, resolveFlowCallOfRun };
         return object === undefined
-            ? mapDataItems(flows, label, itemFlow, context)
-            : mapItemRecords(this.collaborators, { ...step, object }, itemFlow?.runAs, context);
+            ? mapDataItems(host, step, context)
+            : mapItemRecords(this.collaborators, { ...step, object }, runnableChild(host, step.flowName, context)?.runAs, context);
     }
 
     /** `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */

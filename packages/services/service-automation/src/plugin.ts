@@ -35,6 +35,7 @@ import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentia
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
 import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
+import { serveFamilyRead } from './builtin/crud-nodes.js';
 import { passedUnregisteredType } from './resume-judges.js';
 import type { SuspendedRun } from './engine-resume.js';
 import { resolveRunDataContext } from './runtime-identity.js';
@@ -2978,12 +2979,14 @@ export class AutomationServicePlugin implements Plugin {
 
                 // The rows a `map` step's items name, read in the scope
                 // of each person who supplied values to the run
-                // (`./map-item-records.ts`), over the same engine.
+                // (`./map-item-records.ts`), over the same engine and served
+                // as a `get_record` step serves them.
                 const readRows = (object: string, query: Record<string, unknown>) =>
                     (engineQl.find as (o: string, q: Record<string, unknown>) => Promise<unknown>).call(engineQl, object, query);
                 this.engine.setItemRecordReader({
                     read: async (object, ids, scope) => {
-                        const rows = await readRows(object, { where: { id: { $in: [...ids] } }, limit: ids.length, context: scope });
+                        const rows = await serveFamilyRead(engineQl as unknown as IDataEngine, object, undefined, () =>
+                            readRows(object, { where: { id: { $in: [...ids] } }, limit: ids.length, context: scope }));
                         return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
                     },
                     accountIsOpen: async (userId) => {

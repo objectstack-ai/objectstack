@@ -21,7 +21,8 @@
  *  - WHAT THE RECORD IS: the stored row, in the scope the item's flow runs in.
  *    A `runAs: 'system'` flow gets it as its own `get_record` would; so does
  *    the item of a run nobody supplied values to. Any other flow gets it as
- *    the first supplier reads it.
+ *    the first supplier reads it. Either way it is served as that step serves
+ *    a row: one function reads for both (`serveFamilyRead`).
  *
  * ## What the step answers
  *

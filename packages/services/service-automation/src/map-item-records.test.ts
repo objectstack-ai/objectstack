@@ -151,6 +151,17 @@ describe('an item that names a record', () => {
     expect(given).toHaveLength(3);
   });
 
+  it('may be the batch\'s own record, once for each value of a list', async () => {
+    engine.registerFlow('batch', chain('batch', [each("items.map(n, {'id': record.id, 'name': n})", {
+      input: { name: { dialect: 'cel', source: 'item.name' } },
+    })], ITEMS));
+    const result = await start('batch', [], { userId: 'ann', object: 'task', record: { id: 'anns' } });
+    expect(result.success, result.error).toBe(true);
+    const both = await engine.execute('batch', { userId: 'ann', object: 'task', record: { id: 'anns' }, params: { items: ['x', 'y'] } } as never);
+    expect(both.success, both.error).toBe(true);
+    expect(given).toEqual(['x', 'y'].map((name) => ({ record: { id: 'anns', amount: 20 }, object: 'task', params: { name } })));
+  });
+
   it('is loaded again at its turn after a pause', async () => {
     const run = await start('batch_held', ['anns', 'shared']);
     expect(run.status, run.error).toBe('paused');
@@ -256,6 +267,17 @@ describe('an item that is data and carries an id, whose flow runs as the system'
     expect((await start('unnamed', [{ ref: 'anns' }])).success).toBe(true);
     expect((await start('unnamed', ['anns'], { startedBySystem: true })).success).toBe(true);
     expect(given).toHaveLength(2);
+  });
+
+  it.each([
+    ['an agent', { userId: 'bot', onBehalfOf: { userId: 'ann' }, permissions: ['sales'], principalKind: 'agent' }],
+    ['a guest', { principalKind: 'guest', positions: ['guest'] }],
+    ['a guest whose write began it', { userId: 'ann', beganForGuest: true }],
+  ])('fails the step for %s too', async (_who, context) => {
+    calls('outer', 'as_system');
+    maps('outer');
+    expect((await start('unnamed', ['anns'], context)).error).toContain('Declare `itemObject`');
+    expect(given).toEqual([]);
   });
 
   it('is asked to the end where the flows it calls call each other', async () => {
@@ -364,6 +386,16 @@ describe('values that arrive while the run is under way', () => {
     const result = await engine.resume(run.runId!, sends([id], [person('ben')]));
     expect(result.success, result.error).toBe(passes);
     expect(given).toHaveLength(passes ? 1 : 0);
+  });
+
+  it('are given as the starter reads the row, where the sender reads it too', async () => {
+    engine.setItemRecordReader({
+      read: async (_object, ids, scope) => ids.map((id) => ({ id, readBy: readerOf(scope as never) })),
+      accountIsOpen: async () => true,
+    });
+    const run = await start('asks_then_batch', []);
+    await engine.resume(run.runId!, sends(['shared'], [person('ben')]));
+    expect(given.map((g) => g.record)).toEqual([{ id: 'shared', readBy: 'ann' }]);
   });
 
   it.each([['bens', 1], ['anns', 0]])('in a run a schedule started, by the one who sent them: %s', async (id, started) => {

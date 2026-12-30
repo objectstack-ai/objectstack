@@ -2537,6 +2537,13 @@ child runs as the system, or calls a flow that does, and a person supplied value
 to the run, items with an `id` fail the step: declare `itemObject`, or hand the
 rows on without the key `id`.
 
+For one child per value of a list, all on the record of the run that maps it (one
+approval for each name, on one document), declare `itemObject` with the object of
+that record and give each item its id:
+`names.map(n, {'id': record.id, 'name': n})`. Hand the name on through `input`.
+`objectstack validate` reports a child that reads `record` where the `map`
+declares no `itemObject`. It does not report one that only holds an `approval`.
+
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the
 map node to start the next item. Resuming the map's own run id while an item is
