@@ -69,8 +69,9 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 - **Keep these in sync when you change the port** (mismatch ⇒ better-auth
   `Invalid origin` 403 / CORS failures):
   - reverse-proxy upstream (`nginx`/`caddy`)
-  - `OS_AUTH_URL` / better-auth `baseURL` + `callbackURL`, and an approvals
-    `publicBaseUrl` if set (a mismatch fails the boot: pitfalls)
+  - `OS_BASE_URL`, the deployment's one public address: better-auth's `baseURL`
+    + `callbackURL` and every link in a message follow it. `OS_AUTH_URL` is its
+    older name: it still works, and it wins when both are set
   - `OS_TRUSTED_ORIGINS` (CORS allow-list)
   - the app's `hostname`
 - **Recommended topology:** TLS on a reverse proxy (`:443`) in front of the
@@ -232,5 +233,5 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
 | LiteKernel test passes, ObjectKernel boot fails | Compare your test's `use()` list against the `os dev` boot log |
 | Hot reload misses new objects | Barrel `src/objects/index.ts` not re-exporting |
 | Login works but **Setup / Studio missing** | The user isn't a platform admin: Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human**. Either sign up first or check `sys_user_permission_set` for your user's `admin_full_access` link owned by the Default Organization (slug `default`, else the only one). An error log `platform-admin promotion WITHHELD` means none was named and nothing was granted. Don't edit nav code first. |
-| Boot exits: `Public origin: '…' registers …, but '…' already registered` (`PublicOriginRegistrationError`) | plugin-auth's `baseUrl` (`os serve` fills it from `OS_AUTH_URL`, else `BETTER_AUTH_URL`, `OS_BASE_URL`; a loopback one registers nothing) and plugin-approvals' `publicBaseUrl` name two public origins. Set both to the same address, or drop `publicBaseUrl`. |
+| Boot exits: `Public origin: '…' registers …, but '…' already registered` (`PublicOriginRegistrationError`) | plugin-auth's `baseUrl` (`os serve` fills it from `OS_BASE_URL`, or from its older names `OS_AUTH_URL` and `BETTER_AUTH_URL`, read first; a loopback one registers nothing) and plugin-approvals' `publicBaseUrl` name two public origins. Set `OS_BASE_URL` to the deployment's address and drop `publicBaseUrl`, which is deprecated and removed in the next major. |
 | The official image exits at start naming `OS_DATABASE_URL` / `OS_AUTH_SECRET` / `OS_SECRET_KEY` | The image presets `OS_DEPLOYMENT_DURABILITY_CHECK_ENABLED=true`: with any of the three unset, `os start` exits 1 before it writes a database file or a secret. Set the named ones on the run command. Upgrading a container that ran on the image's defaults? **Keep its generated values**, read from the old container's `/home/node/.objectstack` (`docker exec <container> cat <file>`, or its volume): `OS_AUTH_SECRET` is the contents of `auth-secret`, `OS_SECRET_KEY` the contents of `dev-crypto-key`, and the data is `data/objectstack.db` (`OS_DATABASE_URL=file:…` on the kept volume, or migrate it). Fresh values leave every saved credential unreadable and sign everyone out. |
