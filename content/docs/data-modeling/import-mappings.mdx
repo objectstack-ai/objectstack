@@ -807,7 +807,9 @@ its own row with the offending column named.
 A number that is [unique inside a company](/docs/data-modeling/indexing#one-holder-per-company)
 (`unique: 'company'`) names one record in each company: order `X-1` of South and order `X-1` of East.
 A cell with such a number is looked up in **the company of the row**, after the target's other
-identifying fields found nothing. The first line that applies says which company that is:
+identifying fields found nothing, or in its own place among them where it is one of those fields: the
+title, the display field, or a field named `name`, `title`, `label`, `full_name`, `email` or `username`.
+The first line that applies says which company that is:
 
 | The row | The number is looked up in |
 |:---|:---|
@@ -820,16 +822,18 @@ identifying fields found nothing. The first line that applies says which company
   names the source document, and nothing before it does), it is looked up in the company of the
   owner or the importing person. If another record with that number, one the person can read, would
   put the row into another company, the cell fails.
-- **The title or display field of the target is asked first**, also where it is such a number itself.
-  If the person can read exactly one record by it, that record is taken whatever its company, even
-  where the row names another one. A record that an earlier row of the file wrote counts too: a row
-  that names it by its title gets it, also where that title is the number of a stored record. A title
-  that an earlier row gave to another record, or took away, counts from that row on, unless a row
-  before it already named a record by that title: what a title found is kept for the rest of the
-  import. The names in
-  the match key are read before the import writes anything, and the record they found is kept; so are
-  those of every lookup where the match key itself is
-  [unique inside a company](#a-key-that-is-unique-inside-a-company).
+- **The title or display field of the target is asked first.** Where it is not unique inside a company
+  and the person can read exactly one record by it, that record is taken whatever its company, even where the row names another one. A
+  record that an earlier row of the file wrote counts too: a row that names it by its title gets it,
+  also where that title is the number of a stored record. A title that an earlier row gave to another
+  record, or took away, counts from that row on, unless a row before it already named a record by that
+  title: what a title found is kept for the rest of the import. The names in the match key are read
+  before the import writes anything, and the record they found is kept; so are those of every lookup
+  where the match key itself is [unique inside a company](#a-key-that-is-unique-inside-a-company).
+- **A title, a display field or another of the fields named above that is itself unique inside a
+  company is such a number.** It keeps its place in the order, but the record it finds must be in the
+  company of the row. Where only another company
+  has it, the cell fails, also where the person can read that record.
 - **What is not certain fails**, with `reference_not_found`, and nothing of the row is written: a
   company that cannot be told, or one that does not have the number. The sentence says that each
   company can have its own number. Name the right company in `owning_company_id`, or put the record
