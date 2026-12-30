@@ -54,9 +54,10 @@
  * (`'unfit'`): without strict mode MySQL cuts the id to the column, or stores 0,
  * and the row is there under a key that nobody was told.
  *
- * Both readings are held, since a numeric id asks for one too, and a row that is
- * to be refused by a held one reads the catalog again: a refused row costs one
- * read, and no other row does.
+ * Both readings are held, since a numeric id asks for one too. A row that is to be
+ * refused by one {@link READING_TRUSTED_MS} old reads the catalog again, and no
+ * other row does. Where that read fails, the refusal stands: the driver's own id
+ * would be cut to the column it was refused for.
  *
  * An id sent as `null` or as an empty text is no key either, so a row of an
  * external table carrying one is a row without a key ({@link dropEmptyKey}).
@@ -72,7 +73,7 @@ import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types'
 import type { Knex } from 'knex';
 import { nanoid } from 'nanoid';
 import { DEFAULT_ID_LENGTH } from './sql-driver-top-level.js';
-import type { KeyCatalog } from './sql-driver-federated-key-text.js';
+import { READING_TRUSTED_MS, type KeyCatalog } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -113,7 +114,7 @@ const REFUSED = {
     'a key. Send an id, or have the database generate one for that column.',
   unreported:
     'may be filled by a default or a trigger of the database, and MySQL does not say which key a new row got, ' +
-    'so the stored record could not be answered. Send an id, or make the column AUTO_INCREMENT.',
+    'so the stored record could not be answered. Send an id, or make the column an integer with AUTO_INCREMENT.',
   unfit:
     `cannot hold the id the platform makes, a text of ${DEFAULT_ID_LENGTH} characters, ` +
     'so the record would be stored under another key. Send an id that the column can hold.',
@@ -140,7 +141,7 @@ const MSSQL_NUMERIC = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal'
 const ORACLE_NUMERIC = new Set(['NUMBER', 'FLOAT', 'BINARY_FLOAT', 'BINARY_DOUBLE']);
 
 /** The readings, per root knex client: a reconnect starts with none. */
-const readings = new WeakMap<object, Map<string, KeyReading>>();
+const readings = new WeakMap<object, Map<string, { read: KeyReading; readAt: number }>>();
 
 /** What makes the key of a row `object` is given without one: refused where nothing does. See the module docblock. */
 export async function insertKeySource(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<InsertKeySource> {
@@ -152,7 +153,7 @@ export async function insertKeySource(host: InsertKeyHost, object: string, optio
 /**
  * {@link insertKeySource} for a caller that has a key to write, which a column in
  * {@link REFUSED} takes like any other. `refusing`: a held reading that refuses
- * is read again.
+ * is read again when it is old.
  */
 export async function insertKeyReading(host: InsertKeyHost, object: string, options?: DriverOptions, refusing = false): Promise<KeyReading> {
   if (!isExternal(host, object)) return 'nanoid';
@@ -172,7 +173,7 @@ export async function insertKeyReading(host: InsertKeyHost, object: string, opti
   if (known === undefined) readings.set(builder.client, (known = new Map()));
   const key = JSON.stringify([schema ?? null, table, column]);
   const held = known.get(key);
-  if (held !== undefined && !(refusing && isRefused(held))) return held;
+  if (held !== undefined && !(refusing && isRefused(held.read) && Date.now() - held.readAt >= READING_TRUSTED_MS)) return held.read;
 
   // `remoteName` may spell its schema (`dbo.customers`), which knex splits in
   // the statement; the catalog is asked for the same relation.
@@ -185,12 +186,12 @@ export async function insertKeyReading(host: InsertKeyHost, object: string, opti
     read = await readKey(runner, path, column);
   } catch (error) {
     if (host.keyCatalog !== undefined) throw error;
-    return 'nanoid';
+    return held?.read ?? 'nanoid';
   }
-  if (read === undefined) return 'nanoid';
+  if (read === undefined) return held?.read ?? 'nanoid';
   // Not held: a default or an identity added later is seen by the next insert.
   if (read === 'unfilled') return read;
-  known.set(key, read);
+  known.set(key, { read, readAt: Date.now() });
   return read;
 }
 
@@ -258,9 +259,9 @@ async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
   if (found.extra.includes('auto_increment')) return 'database';
   if (type === 'uuid' || (type === 'binary' && length === 16)) return 'uuid';
   if (MYSQL_KEEPS_TEXT.test(type) && length >= DEFAULT_ID_LENGTH) return length >= 36 && /^uuid\(\)$/i.test(preset ?? '') ? 'uuid' : 'nanoid';
+  if (!MYSQL_NUMERIC.test(type)) return 'unfit';
   // MariaDB spells "no default" as the text NULL.
-  if (Number(found.triggered) === 1 || (preset != null && preset !== 'NULL')) return 'unreported';
-  return MYSQL_NUMERIC.test(type) ? 'nanoid' : 'unfit';
+  return Number(found.triggered) === 1 || (preset != null && preset !== 'NULL') ? 'unreported' : 'nanoid';
 }
 
 /**

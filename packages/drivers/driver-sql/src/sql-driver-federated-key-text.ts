@@ -301,7 +301,7 @@ function isSuspect(text: unknown, dialect: string): text is string {
 }
 
 /** How long a reading is taken at its word when a value is to be refused by it: on the dialects of {@link REFUSES_UNREAD}, and for a row MySQL is sent. */
-const READING_TRUSTED_MS = 10_000;
+export const READING_TRUSTED_MS = 10_000;
 
 /** The texts SQL Server reads whole as one uuid. */
 const MSSQL_GUID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\})\s*$/i;

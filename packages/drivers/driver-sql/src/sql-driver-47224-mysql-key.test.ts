@@ -11,7 +11,7 @@
  * strict mode, on a live MySQL (`OS_TEST_MYSQL_URL`); the last block needs none.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from './sql-driver.js';
 import { insertKeyReading, insertKeySource, newKeyMaker, type InsertKeyHost } from './sql-driver-federated-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
@@ -32,8 +32,8 @@ const KEYS: Record<string, { ddl: string; trigger?: string; create: RegExp | 're
   literal_zero: { ddl: "int not null default '0'", create: 'required', maker: 'none' },
   expression: { ddl: 'bigint not null default (40 + 2)', create: 'required', maker: 'none' },
   trigger: { ddl: 'bigint not null', trigger: 'set new.k = 77', create: 'required', maker: 'none' },
-  moment: { ddl: 'timestamp not null default current_timestamp', create: 'required', maker: 'none' },
   // Cannot hold the id the driver makes.
+  moment: { ddl: 'timestamp not null default current_timestamp', create: 'required', maker: 'none' },
   short_char: { ddl: 'char(10)', create: 'required', maker: 'none' },
   short_varchar: { ddl: 'varchar(15)', create: 'required', maker: 'none' },
   short_bytes: { ddl: 'varbinary(8)', create: 'required', maker: 'none' },
@@ -137,7 +137,7 @@ declareDialectCell(MYSQL_CELL, 'a key left out', (cell) => {
         expect((await driver.create('short_varchar', { id: '\u{1F600}'.repeat(15), title: 'a' }, BYPASS)).id).toBe('\u{1F600}'.repeat(15));
       });
 
-      it('the catalog is read once for the creates that work, and once for each that is refused', async () => {
+      it('the catalog is read once for the creates that work, and again for one that an old reading would refuse', async () => {
         const own = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as never);
         try {
           for (const shape of ['auto', 'literal']) own.registerExternalObject({ name: shape, external: { remoteName: table(shape), columnMap: { k: 'id' } }, fields: { title: { type: 'text' } } } as never);
@@ -147,12 +147,16 @@ declareDialectCell(MYSQL_CELL, 'a key left out', (cell) => {
           expect(sent).toHaveLength(1);
           for (let id = 1; id < 4; id++) await own.create('literal', { id, title: 'a' }, BYPASS);
           expect(sent).toHaveLength(2);
-          await expect(own.create('literal', { title: 'a' }, BYPASS)).rejects.toMatchObject(refused('required'));
-          expect(sent).toHaveLength(3);
+          for (let i = 0; i < 3; i++) await expect(own.create('literal', { title: 'a' }, BYPASS)).rejects.toMatchObject(refused('required'));
+          expect(sent).toHaveLength(2);
           // The remedy counts without a reconnect.
           await run(`alter table ${table('literal')} modify k int not null auto_increment`);
+          const now = Date.now();
+          vi.spyOn(Date, 'now').mockImplementation(() => now + 10_000);
           expect(String((await own.create('literal', { title: 'a' }, BYPASS)).id)).toBe('4');
+          expect(sent).toHaveLength(3);
         } finally {
+          vi.restoreAllMocks();
           await run(`alter table ${table('literal')} modify k int not null default 7`);
           await own.disconnect();
         }
@@ -170,7 +174,8 @@ describe('[#47224] what is made of the catalog of MySQL, without a server', () =
     ['a trigger', { ...NUMBER, triggered: '1' }, 'unreported'],
     ["MariaDB's spelling of no default", { ...NUMBER, preset: 'NULL' }, 'nanoid'],
     ['a short text', { ...TEXT, length: '15' }, 'unfit'],
-    ['a short text with a default', { ...TEXT, length: 15, preset: '' }, 'unreported'],
+    ['a short text with a default', { ...TEXT, length: 15, preset: '' }, 'unfit'],
+    ['a date with a trigger', { ...NUMBER, type: 'date', triggered: 1 }, 'unfit'],
     ['a text that fits', { ...TEXT, length: 16, preset: 'x', triggered: 1 }, 'nanoid'],
     ['a text whose default is a uuid', { ...TEXT, preset: 'UUID()' }, 'uuid'],
     ['a text too short for the uuid of its default', { ...TEXT, length: 32, preset: 'uuid()' }, 'nanoid'],
@@ -186,5 +191,32 @@ describe('[#47224] what is made of the catalog of MySQL, without a server', () =
     else expect(await insertKeySource(host, 'ext')).toBe(reading);
     expect(await newKeyMaker({ client, raw: client.raw } as never, ['orders'], 'order_no'))
       .toBe(refuses || reading === 'nanoid' ? 'none' : reading);
+  });
+
+  it('a refusal stands when the catalog cannot be read again, and ends when it can', async () => {
+    let answer: () => unknown = () => [[{ ...TEXT, length: 10 }]];
+    const raw = vi.fn(async () => answer());
+    const client = { dialect: 'mysql', raw };
+    const host = {
+      physicalTableByObject: { ext: 'orders' }, remoteColumn: () => 'order_no', getBuilder: () => ({ client, _single: { table: 'orders' } }),
+    } as unknown as InsertKeyHost;
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      await expect(insertKeySource(host, 'ext')).rejects.toMatchObject(refused('required'));
+      clock.mockReturnValue(start + 9_999);
+      await expect(insertKeySource(host, 'ext')).rejects.toMatchObject(refused('required'));
+      expect(raw).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(start + 10_000);
+      for (const lost of [() => { throw new Error('connection lost'); }, () => [[]]]) {
+        answer = lost;
+        await expect(insertKeySource(host, 'ext')).rejects.toMatchObject(refused('required'));
+      }
+      expect(raw).toHaveBeenCalledTimes(3);
+      answer = () => [[TEXT]];
+      expect(await insertKeySource(host, 'ext')).toBe('nanoid');
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
