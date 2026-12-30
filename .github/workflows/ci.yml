@@ -2934,6 +2934,14 @@ jobs:
         # the other half of the compatibility claim. `-h 127.0.0.1` forces the
         # ping over TCP: the image's init phase runs mysqld with networking
         # disabled, so a socket ping would report healthy before init finishes.
+        #
+        # The data directory lives in memory (`--tmpfs`). On the runner's disk a
+        # table change waits for its files to be flushed, and that disk is busy
+        # writing what the install step unpacked: cases of 0.3 s took over 5 s
+        # and reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings
+        # does not replace it: a table change flushes its data files whatever
+        # they say. No server variable changes, and nothing here has to survive
+        # the job.
         image: mirror.gcr.io/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -2941,6 +2949,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -3133,6 +3142,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -3502,6 +3512,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
