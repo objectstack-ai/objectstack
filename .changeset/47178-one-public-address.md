@@ -3,7 +3,7 @@
 '@objectstack/cli': patch
 '@objectstack/plugin-approvals': patch
 '@objectstack/service-automation': patch
-'@objectstack/connector-docusign': patch
+'@objectstack/connector-app-docusign': patch
 '@objectstack/spec': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
