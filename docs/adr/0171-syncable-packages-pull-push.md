@@ -141,3 +141,50 @@ Later decisions: folding `installModes` into the key, a refusal at boot, becomin
 - Whether the writer, built for `os migrate meta --write`, takes an environment's change. Reading: the walk's three edits and one reorder, put through the writer over a D2 layout.
 - A list view: one container per object in the file, one item per view in the database. Reading: one container against its items.
 - The order inside D5's draft batch. Reading: a dropped field with the view that named it; two new objects that look each other up.
+
+## Addendum (2026-12-30, card 47030): a push names the drafts it publishes, and hooks and actions are synced
+
+A dated note. It adds to D2, D3, D5, D6 and D7 and rewrites none of them. It says what `main` holds at `c12ec0541`. Where a line above says something else, that line is the record as proposed, and this note is what the commands and the door do.
+
+zhuangjianguo, 2026-12-29, as cards #47009 and #47038 record the words:
+
+- 12:55Z: 「草稿处理更细：现在有任何草稿，推送都会停下；改成只拦有冲突的那一项，也能避免极少数情况下 Studio 刚保存的修改被覆盖」
+- 14:30Z: 「sync 软件包中不能包含 hook action 这种脚本吗？这是开发的基本需求。」
+- 15:05Z, on the card 「是否让可同步的软件包支持钩子和动作脚本?」, the option 「支持,两个 PR 都做」, which reads 「先做脚本文本，再做 logic/ 里的函数，写法和普通应用一样；ADR-0171 的改动另请你批准。」
+
+### D5: the batch names its drafts, each with its versions
+
+PR #47029 (`40cbb80ff`), card #47009.
+
+- `POST /api/v1/packages/:id/publish-drafts` reads an optional `items` list (`packages/spec/src/api/protocol.zod.ts#PublishPackageDraftsRequestSchema`). An entry is a `type` and a `name`, with an optional `draftVersion` and `parentVersion`, the two pins of the per-item publish. `parentVersion: null` says that nothing is published under that name.
+- With the list, the named drafts alone are published, still all or nothing and as one commit. The package's other drafts stay pending, and a named item that needs one of them is refused. A named item with no draft, or a pin that does not hold, refuses the whole batch with `outcome: 'refused'`. A list that is empty, malformed or names an item twice answers `400`. Without the list the door publishes every pending draft, as before.
+- Step 1 now: a draft is still taken as the push's own only when its body equals the file's. Another draft stops the push only when it is of an item the push changes or deletes. A draft of any other item stays a draft, and the command names it beside its plan.
+- Step 4 now: the reread still stops the push when a published item of the package moved. Of the drafts it looks only at those of the items the push changes or deletes. The batch then names every item the push saved, with the version of its draft and the published version it replaces, `null` for a new item.
+- The last line of D5, "The batch door takes no version pins", no longer describes a push. The server judges both pins with the write, so a change saved after step 4's read refuses the batch: it is not lost, and not published with the push. Step 5 follows as written.
+- A server older than this door does not read `items` and publishes every draft. The command then names the drafts that went live unasked.
+
+### D2: hooks and actions, with the script as text
+
+PR #47045 (`cd6575590`), card #47038.
+
+- `hooks/NAME.hook.ts` and `actions/NAME.action.ts` join D2's layout, one definition per file, each by D2's round-trip gate. Stage 4's list did not name them. The list of record is `packages/cli/src/sync/synced-types.ts#SYNCED_TYPES`, which also holds the types that entered before them.
+- The script is text in `body` (`language: 'js'`, `source`, `capabilities`), so the file stays data. D2's "Refused: ... code" stands for a definition file: a call, a constant, a spread or computed text is refused there as before.
+- A hook's `object` and an action's `objectName` name objects of the package.
+- A script written or changed in Studio comes back with a pull as any other change does.
+- D5's plan names each script that is new or changed, what it may use (`capabilities`), and whether it runs as the system, which an action's script always does (`packages/cli/src/sync/scripts.ts`). Since PR #47097 (`c12ec0541`) it also names a formula that is new or changed, and, for a hook that runs as the system, the objects and events it moved from and to.
+
+### D2, D3, D6 and D7: functions in the logic folder
+
+PR #47056 (`b7eda01f8`), card #47039.
+
+- D2 gains a folder that is not data: `packages/ID/logic/`. A hook or an action file may import a named function from it and name it in `handler`, with `capabilities` beside it. That is the only name a definition file may use, and its only import besides `@objectstack/spec`. A definition holds a `body` or a `handler`, never both. An action inside an object's file cannot name a function.
+- `os push` checks the types of those functions and bundles each, with what it imports from `logic/`, into one script, as `os build` does for an app (`packages/cli/src/utils/bundle-handlers.ts`). A type error stops the push. The server stores the script as text in `body`, so it holds no other form than D2's.
+- D3's "nothing loads it as code" stands. The commands read `logic/` as text and for its types, and run none of it. They still refuse while the project's config imports a file under `packages/ID/`.
+- D3's one check is put to the stored form, the definition with the script made of it, in both commands.
+- D6 gains an exception. A pull writes every setting beside such a script and never the script, and it writes or deletes no file in `logic/`. A script that changed on the server is named, its text is saved under `.objectstack/sync/`, and the command exits 1. The next push puts the function's script back.
+- The stored script opens with one comment line that names its function and file (`packages/spec/src/data/bundled-script.ts`). A function name and a path in `logic/` hold letters, digits, `_`, `-`, `.` and `$` only, and the line is always one line. Studio shows such a script locked, with that file beside it, and a person can unlock it ("Edit here anyway"). The line is text that anyone who may write a script can write, so nothing treats it as proof of where a script came from.
+- D7's state gains the source maps of what this machine pushed, under `.objectstack/sync/body-maps/`. `os locate` reads them.
+
+### One more known limit
+
+No door says whether a server has authored scripts switched off (`OS_DISABLE_AUTHORED_HOOKS`, `OS_DISABLE_AUTHORED_ACTIONS`), so a push cannot say that a script it sends will not run there. Card #47058 is open for it.
