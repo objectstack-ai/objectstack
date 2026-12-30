@@ -1068,7 +1068,8 @@ The value is a hex color: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, in either c
 was written. Every server write (create, update, import, seed, hook, flow) refuses anything else
 with `invalid_format`: a color name (`red` is `#ff0000`), a hex value without its `#`, spaces
 around the value. Only a value being written is judged. A record that already holds another value
-keeps it and still takes edits to its other fields.
+keeps it. An edit of another field still saves through the API and in place on the record page; the
+Console's full edit form asks for a hex color first, whichever field was changed.
 
 ### `rating`
 Star rating input.

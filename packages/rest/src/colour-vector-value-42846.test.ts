@@ -8,13 +8,14 @@
  * takes an edit of another field. Real routes over a real engine and sqlite.
  *
  * `email` stands beside the two in the doors that write a STORED value again
- * (clone, recycle bin), so this file says the two types follow it there.
+ * (clone, undo of an import), so this file says the two types follow it there.
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { SysImportJob } from '@objectstack/platform-objects/audit';
 import { RestServer } from './rest-server';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -80,7 +81,7 @@ beforeAll(async () => {
   driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   engine.registerDriver(driver, true);
   await engine.init();
-  engine.registry.registerObject(SWATCH as any);
+  for (const o of [SWATCH, SysImportJob]) engine.registry.registerObject(o as any);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
   const noop = () => {};
@@ -154,5 +155,30 @@ describe('[#42846] a bad value stored before the rule', () => {
     }
     expect((await clone('old', { id: 'copy', ...good }))._status).toBe(201);
     expect(await stored('copy')).toMatchObject({ name: 'Before', ...good });
+  });
+
+  it('the undo of an import puts a value back by a write, so a row whose stored value was bad stays as imported and is named, as with a bad e-mail', async () => {
+    const good = { contact: 'a@example.com', brand: '#ffffff', embedding: [1, 2, 3] };
+    const fields = ['contact', 'brand', 'embedding'] as const;
+    for (const field of fields) await storeAsBefore({ id: `undo ${field}`, name: 'Before', ...good, [field]: OLD[field] });
+    const started = await call('POST', '/api/v1/data/:object/import/jobs', {}, {
+      format: 'json', writeMode: 'update', matchFields: ['id'],
+      // The last row's import writes its name only, so the undo writes no bad value.
+      rows: [...fields.map((field) => ({ id: `undo ${field}`, name: 'After', [field]: good[field] })), { id: 'old', name: 'After' }],
+    });
+    const { jobId } = started._json;
+    await vi.waitFor(async () => {
+      expect((await call('GET', '/api/v1/data/import/jobs/:jobId', { jobId }, undefined))._json).toMatchObject({ status: 'succeeded', updated: 4 });
+    });
+
+    const undone = await call('POST', '/api/v1/data/import/jobs/:jobId/undo', { jobId }, undefined);
+    expect(undone._json).toMatchObject({ success: false, restored: 1, failed: 3 });
+    expect(undone._json.failures).toEqual(fields.map((field) => ({
+      id: `undo ${field}`, action: 'restore', code: 'VALIDATION_FAILED', error: expect.any(String),
+    })));
+    expect(undone._json.failures[1].error).toContain(BRAND.message);
+    expect(undone._json.failures[2].error).toContain(embedding(2).message);
+    for (const field of fields) expect(await stored(`undo ${field}`), field).toMatchObject({ name: 'After', ...good });
+    expect(await stored('old')).toMatchObject(OLD);
   });
 });

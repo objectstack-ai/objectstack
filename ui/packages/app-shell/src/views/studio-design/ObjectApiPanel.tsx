@@ -94,9 +94,15 @@ const FORMATTED_TEXT_SAMPLE: Partial<Record<FieldType, string>> = {
  */
 const VECTOR_SAMPLE_CAP = 8;
 
-/** How many numbers a `vector` field's value holds, where the field says. */
+/**
+ * How many numbers a `vector` field's value holds, where the field says. A
+ * draft can hold a `dimensions` that is no length (-1, 2.5, 0, a text), which
+ * the spec refuses: the panel then draws the field as one that declares none.
+ */
 function vectorLengthOf(def: FieldDef): number | undefined {
-  return def.type === 'vector' ? finiteNumber(def.dimensions) : undefined;
+  if (def.type !== 'vector') return undefined;
+  const length = finiteNumber(def.dimensions);
+  return length !== undefined && Number.isInteger(length) && length >= 1 ? length : undefined;
 }
 
 /**

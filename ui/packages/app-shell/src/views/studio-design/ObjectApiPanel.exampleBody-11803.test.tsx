@@ -237,6 +237,19 @@ describe('ObjectApiPanel example body: values the write path accepts (objectui#1
     expect(shownBody({ v: { ...long, required: true } }).v).toBe('<list of 1536 numbers>');
   });
 
+  it.each([-1, 2.5, 0, '4'])('a draft whose dimensions is %j, no length, draws as a vector that declares none', (dimensions) => {
+    const undeclared = shownBody({ v: { type: 'vector', label: 'V' } }).v;
+    cleanup();
+    expect(undeclared).toEqual([0, 0, 0]);
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions } }).v).toEqual(undeclared);
+  });
+
+  it.each([10_001, 5e9])('a draft with dimensions %d, more than any vector may have, writes no list out', (dimensions) => {
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions } })).toEqual({});
+    cleanup();
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions, required: true } }).v).toBe(`<list of ${dimensions} numbers>`);
+  });
+
   it("the value stays inside the field's declared bounds and value domain", () => {
     const body = shownBody({
       floor: { type: 'number', label: 'Floor', min: 5 },
