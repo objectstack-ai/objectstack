@@ -295,6 +295,8 @@ function judgeWalkedApproval(
   // on the object the node names for its items (else its caller's), and on its
   // caller's record where the item is not one; the check cannot read ahead
   // whether an item is a record unless the items are written out in the node.
+  // Wider than a run: there an item is a record only where the node names its
+  // object, and any other item starts its flow with no record.
   const objects = new Map<string, Set<string>>();
   for (const key of flows.keys()) objects.set(key, new Set());
   if (input.rootObject) objects.get(rootFlow.key)!.add(input.rootObject);
