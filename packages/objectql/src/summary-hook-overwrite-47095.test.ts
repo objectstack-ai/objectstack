@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appAuthoredSystemContext } from '@objectstack/core';
-import { ObjectQL } from './engine.js';
+import { ObjectQL, ObjectRepository } from './engine.js';
 import { appCodeRollUpWarning } from './app-code-roll-up.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import { backfillSummaryNulls } from './summary-backfill.js';
@@ -450,6 +450,23 @@ describe('[#47162] application code that writes a roll-up with a system context'
       });
     });
 
+    it.each([['with no `runAs`', {}], ['with `runAs: \'system\'`', { runAs: 'system' }]])('%s: application code\'s options are taken by name', async (_form, hook) => {
+      const writes: string[] = [];
+      bindHooksToEngine(engine, [{
+        name: 'own_total', object: 'shelf', events: ['afterUpdate'], ...hook,
+        handler: async (ctx: any) => {
+          if (writes.length > 0) return;
+          writes.push(ctx.input.id);
+          await ctx.api.object('shelf').update({ id: 's1', note: 'hook', total: 999 }, ctx.input.options);
+        },
+      } as any], { packageId: 'app:test' });
+      // The engine's own recompute runs the hook, and stores the sum.
+      await engine.update('line', { id: 'l1', amount: 15 }, USER);
+      expect(writes).toEqual(['s1']);
+      expect(shelf()).toMatchObject({ total: 35, note: 'hook' });
+      expect(db.rowsOf('region').get('r1')!.grand).toBe(45);
+    });
+
     it('platform code: a hook registered with no metadata binding still writes one through `sudo()`', async () => {
       let inside = false;
       engine.registerHook('afterUpdate', async (ctx: any) => {
@@ -477,5 +494,41 @@ describe('[#47162] application code that writes a roll-up with a system context'
     engine.registerHook('beforeUpdate', async (ctx: any) => { seen.push(['total' in ctx.input.data, ctx.submitted.total]); }, { object: 'shelf' });
     await engine.update('shelf', { id: 's1', note: 'x', total: 999 }, { context: WRITERS[1]![1] });
     expect(seen).toEqual([[false, 999]]);
+  });
+});
+
+describe('[#47162] application code\'s options are taken by name', () => {
+  const EXTRA = Symbol('extra');
+  const CONTEXT = { userId: 'u1' } as any;
+  const record = () => {
+    const sent: any[] = [];
+    const verb = async (_object: string, ...bags: any[]) => { sent.push(bags); return []; };
+    const engine: any = { find: verb, findOne: verb, count: verb, aggregate: verb, update: verb, delete: verb };
+    return { sent, repo: new ObjectRepository('shelf', CONTEXT, engine) as any };
+  };
+  const where = { id: 's1' };
+
+  it.each<[verb: string, call: (repo: any, bag: any) => Promise<unknown>, bag: Row]>([
+    ['find', (repo, bag) => repo.find(bag), { where, limit: 5 }],
+    ['findOne', (repo, bag) => repo.findOne(bag), { where, fields: ['id'] }],
+    ['count', (repo, bag) => repo.count(bag), { where }],
+    ['aggregate', (repo, bag) => repo.aggregate(bag), { where, groupBy: ['region'] }],
+    ['update', (repo, bag) => repo.update({ note: 'x' }, bag), { where, multi: true, strictReadonlyWrites: true }],
+    ['delete', (repo, bag) => repo.delete(bag), { where, multi: true }],
+  ])('%s hands on every named key, with the repository\'s own context', async (_verb, call, bag) => {
+    const { sent, repo } = record();
+    await call(repo, { ...bag, [EXTRA]: true, context: { isSystem: true } });
+    const handed = sent[0].at(-1);
+    expect(handed).toEqual({ ...bag, context: CONTEXT });
+    expect(Reflect.ownKeys(handed).filter((key) => typeof key === 'symbol')).toEqual([]);
+  });
+
+  it.each(['find', 'findOne'])('%s with `lockRows`, and a call with no options', async (verb) => {
+    const { sent, repo } = record();
+    await repo[verb]({ where, lockRows: true, [EXTRA]: true });
+    await repo[verb]();
+    await repo[verb](null);
+    expect(sent).toEqual([[{ where, context: CONTEXT }, { lockRows: true }], [{ context: CONTEXT }], [{ context: CONTEXT }]]);
+    expect(Reflect.ownKeys(sent[0][0]).filter((key) => typeof key === 'symbol')).toEqual([]);
   });
 });
