@@ -294,10 +294,11 @@ export const SysOrganization = ObjectSchema.create({
       refreshAfter: true,
       // ADR-0011 identity-actions note, bucket C: exposed, and the
       // confirmation is never relaxed.
+      // [#46717] Within 300 characters, so MCP `list_actions` lists it whole.
       ai: {
         exposed: true,
         description:
-          'Remove the caller from this organization (the record): they lose access to its environments and members, and their API keys, calendar links and connected apps (OAuth clients, AI assistants included) for this organization are ended for good. Joining again does not restore those. Tell the human this, and ask them to confirm before calling.',
+          'Remove the caller from this organization (the record): they lose all access to it, and their API keys, calendar links and connected apps (AI assistants included) for it are ended for good. Joining again does not restore those. Tell the human this, and ask them to confirm before calling.',
         requiresConfirmation: true,
       },
     },

@@ -103,7 +103,7 @@ import { actionInvocationBranch, actionInvocationBulkReading, actionInvocationFa
 import type { HttpProtocolContext } from './http-dispatcher.js';
 // The ONE admitted sequence every action door shares; `invokeBusinessAction`
 // below is its MCP door (posture `ai`).
-import { addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal } from './action-dispatch.js';
+import { actionCallerRefusal, addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal, type ResolvedActionCall } from './action-dispatch.js';
 import { listedJsonType, listedValueNote } from './action-param-listing.js';
 import { apiActionAttachmentTooLargeError, isRelayableAttachmentAnswer, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { admittingCredentialKind, type AdmittingCredentialKind } from './security/admitting-credential.js';
@@ -3843,11 +3843,16 @@ export function summarizeActionParams(
     action: any, obj: any, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any[] {
     const out: any[] = [];
+    const hints = action?.ai?.paramHints;
     for (const p of (Array.isArray(action?.params) ? action.params : [])) {
         const fieldRef: string | undefined = p?.field;
         const field = boundParamField(p, obj, objectOf);
         const name: string | undefined = p?.name ?? fieldRef;
         if (!name) continue;
+        // [ADR-0011] What the author wrote for the model about this param: its
+        // description takes the place of the label and help text a person
+        // reads, and its `enum` of the options.
+        const hint = hints && Object.prototype.hasOwnProperty.call(hints, name) ? hints[name] : undefined;
         // What the param takes, against what it is called. The run door resolves
         // the param with no `objectOf` ({@link enforceActionParams}), so under an
         // `objectOverride` it judges type, `multiple`, options and `required` by
@@ -3864,8 +3869,12 @@ export function summarizeActionParams(
         // schema reads its text, never the object — or an inline locale map
         // (#28266), read in the platform's source language.
         const help = paramHelpText(p?.helpText) ?? field?.description;
-        const description = [label, help, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
-        const optionSource = p?.options ?? judged?.options;
+        const told = typeof hint?.description === 'string' && hint.description ? [hint.description] : [label, help];
+        const description = [...told, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
+        // The row lists text values alone, so a hint of numbers says nothing here
+        // and the options stay.
+        const hinted = Array.isArray(hint?.enum) && hint.enum.some((v: unknown) => typeof v === 'string');
+        const optionSource = hinted ? hint.enum : p?.options ?? judged?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -3909,15 +3918,17 @@ export interface FlowInputParamSummary {
      * names no type, the variable's own type does, and there a `list` is
      * `'array'` and an `object` is `'object'`. What the list or the object
      * holds is not described: a flow variable does not declare it. A type
-     * neither reading knows is `'string'`.
+     * neither reading knows is `'string'`. An input that declares an
+     * `objectName` takes one record id, so it is `'string'` where either
+     * reading names a list, an object or a yes or no.
      */
     type: 'string' | 'number' | 'boolean' | 'array' | 'object';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
     /**
      * The collecting screen field's label, then what `type` leaves unsaid of
-     * the value (a `json` input takes any JSON value); absent when there is
-     * neither.
+     * the value (a `json` input takes any JSON value, one with an `objectName`
+     * a record id); absent when there is neither.
      */
     description?: string;
     /**
@@ -3978,9 +3989,17 @@ export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = field?.type != null ? listedJsonType(field.type) : flowVariableJsonType(v?.type);
+        const word = field?.type != null ? listedJsonType(field.type) : flowVariableJsonType(v?.type);
+        // An input with an `objectName` is the id of one record of that object,
+        // whatever its data type says: every door that starts the flow by name
+        // refuses anything but a text or a number there
+        // ({@link refuseUnreadableFlowStartRecords}). ⛔ The object is not named,
+        // as in {@link listedValueNote}.
+        const isRecordId = typeof v.objectName === 'string' && v.objectName !== '';
+        const type = isRecordId && word !== 'number' ? 'string' : word;
         const label = typeof field?.label === 'string' ? field.label : undefined;
-        const description = [label, listedValueNote(field?.type ?? v?.type)].filter(Boolean).join(' — ') || undefined;
+        const note = isRecordId ? 'Record id' : listedValueNote(field?.type ?? v?.type);
+        const description = [label, note].filter(Boolean).join(' — ') || undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -4132,7 +4151,12 @@ export function enforceActionParams(deps: ActionExecutionDeps,
     action: any,
     obj: any,
     bag: Record<string, unknown>,
-    where: { objectName?: string; actionName?: string },
+    where: {
+        objectName?: string;
+        actionName?: string;
+        /** [#46717] A door an agent drives: the text of a list or an object is refused on a `json` param. */
+        refuseJsonText?: boolean;
+    },
 ): string | null {
     const declaresParams = Array.isArray(action?.params) && action.params.length > 0;
     let issues: ReturnType<typeof validateActionParams>;
@@ -4146,7 +4170,7 @@ export function enforceActionParams(deps: ActionExecutionDeps,
         issues = validateActionParams([], Object.fromEntries(nearMisses.map((key) => [key, bag[key]])));
     } else {
         const resolved = resolveDeclaredActionParams(deps, action, obj);
-        issues = validateActionParams(resolved, paramBagUnderContract(action, resolved, bag));
+        issues = validateActionParams(resolved, paramBagUnderContract(action, resolved, bag), { refuseJsonText: where.refuseJsonText });
     }
     if (issues.length === 0) return null;
     const summary = issues.map((i) => i.message).join('; ');
@@ -5814,6 +5838,13 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
          * refusal then names that route.
          */
         elicitsCapableClients?: boolean;
+        /**
+         * [#46717] Resolve and gate only: throw the refusal the call would get
+         * whatever its body, and otherwise answer `undefined`. Nothing runs
+         * ({@link actionCallerRefusal}). MCP `list_actions` asks it about an
+         * action it does not list for the caller.
+         */
+        refusalOnly?: boolean;
     },
 ): Promise<any> {
     const { driver, envId, ec, getMeta, readObjects, readActions, callData, elicitConfirmation, elicitsCapableClients } = wiring;
@@ -5874,10 +5905,11 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
     // shares (`action-dispatch.ts`), under the AI posture: the REST door's
     // gates in the REST door's order (an undeclared name `404`, D4 `403`, the
     // ADR-0126 §8 consult, the owner gate, the type and availability checks,
-    // ADR-0104), plus the four AI-door rules — the fail-closed `sys_*`
+    // ADR-0104), plus the five AI-door rules — the fail-closed `sys_*`
     // exposure (#27681), the `ai.exposed` opt-in (#2849 / ADR-0011), the
-    // deployment feature gate (#40235) and the `ai.requiresConfirmation`
-    // gate (#15942 / #16293) — and this door's
+    // deployment feature gate (#40235), the `ai.requiresConfirmation`
+    // gate (#15942 / #16293) and the JSON text of a list or an object on a
+    // `json` param — and this door's
     // invokability check. A refusal is thrown with its `code` + `status`
     // (+ `details`), so the ADR-0112 envelope survives the bridge
     // (`resolveThrownHttpError`), and a refused call runs nothing and writes
@@ -5886,7 +5918,7 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
     // SECURITY MODEL (#2849, #3914): a script/body handler runs TRUSTED — its
     // `ctx.engine` / `ctx.api` bypass RLS/FLS — so every gate runs before it.
     const engine: any = await deps.getObjectQL(requestContext, envId).catch(() => undefined);
-    const run = await runResolvedAction(deps, requestContext, {
+    const call: ResolvedActionCall = {
         posture: 'ai',
         door: 'mcp',
         objectName,
@@ -5920,7 +5952,13 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
             ec, envId, driver, callData,
             actorEngine: async () => driver ?? await deps.getObjectQL(requestContext, envId),
         },
-    });
+    };
+    if (wiring.refusalOnly === true) {
+        const refused = await actionCallerRefusal(deps, requestContext, call);
+        if (refused) throw refusalThrownByBridge(refused);
+        return undefined;
+    }
+    const run = await runResolvedAction(deps, requestContext, call);
     if ('refused' in run) throw refusalThrownByBridge(run.refused);
     // [#33690] Handed to the person: the successful answer, nothing ran, and
     // no invocation row is written (the call did not run; the host's pending

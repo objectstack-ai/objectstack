@@ -3,7 +3,7 @@
 // [#33029] An action an administrator authors in the environment (no
 // `?package=`) bound to an object a package ships is the ENVIRONMENT's action:
 // MCP `list_actions` lists it once, with no namespace, and `run_action` runs
-// it by the face that row carries.
+// it by the face its full row carries.
 //
 // ## What was measured (stock showcase, admin session, live MCP transport)
 //
@@ -156,7 +156,8 @@ describe('[#33029] list_actions files an environment-authored action on a packag
     });
     expect(shared.status, await shared.clone().text()).toBe(200);
 
-    const listed = await tool('list_actions', {});
+    // The full rows: a short one carries a face only where the name alone is ambiguous.
+    const listed = await tool('list_actions', { objectName: OBJECT });
     expect(listed.isError, listed.text).toBe(false);
     rows = listed.payload.actions ?? [];
     refusedFaces = listed.payload.refusedFaces ?? [];

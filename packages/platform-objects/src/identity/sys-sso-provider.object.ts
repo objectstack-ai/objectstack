@@ -336,10 +336,12 @@ export const SysSsoProvider = ObjectSchema.create({
       },
       // ADR-0011 identity-actions note, bucket C: exposed, and the
       // confirmation is never relaxed.
+      // [#46717] What the delete ends for good stands within the first 300
+      // characters: MCP `list_actions` stops a platform text there.
       ai: {
         exposed: true,
         description:
-          'Delete an SSO provider (the record; param: its providerId). It unlinks every user who signed in through it, including users with no other sign-in method linked (no password, no other provider); every session signed in through it ends, the caller\'s own included if signed in through it; users left with no other sign-in method are signed out everywhere, their API keys are suspended (restorable by the owner after signing in again, or a platform administrator), their calendar links are deleted and cannot be restored (kept for users who can still sign in with a texted code or an emailed link), and the apps they authorized lose access, while their SCIM credentials and registered OAuth applications are left; its IdP group mappings and the grants they gave are removed. Ask the human to confirm before calling, naming those counts.',
+          'Delete an SSO provider (the record; param: its providerId): it unlinks every user who signed in through it and ends every session signed in through it. Its IdP group mappings and the grants they gave are removed, and users left with no other sign-in method lose their calendar links for good. Those users, with no password and no other provider linked, are also signed out everywhere, their API keys are suspended (restorable by the owner after signing in again, or a platform administrator) and the apps they authorized lose access, while their SCIM credentials and registered OAuth applications are left. The calendar links are kept for users who can still sign in with a texted code or an emailed link. The caller\'s own session ends too if signed in through the provider. Ask the human to confirm before calling, naming those counts.',
         requiresConfirmation: true,
       },
     },
