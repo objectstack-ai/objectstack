@@ -326,7 +326,8 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
           loadedTo = idx + ahead;
           ahead *= 2;
         }
-        variables.set(iteratorVariable, item);
+        // An item that is a record goes on with the id its row was read by, as text.
+        variables.set(iteratorVariable, itemObject && recordId !== undefined ? { ...(item as object), id: recordId } : item);
         if (indexVariable) variables.set(indexVariable, idx);
 
         // [#19939] `input.*` is a value slot (#11182 ruling D), resolved once

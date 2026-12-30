@@ -20,6 +20,7 @@ describe('valueSupplierOf: who is behind a context', () => {
     ],
     ['a guest known by its position', { positions: ['guest'], isSystem: true }, { kind: 'guest' }],
     ['the system principal', { isSystem: true }, { kind: 'system' }],
+    ['an elevated context that names a kind of principal and no user', { isSystem: true, principalKind: 'agent' }, { kind: 'unknown' }],
     ['a context that says nothing', {}, { kind: 'unknown' }],
     ['no context', undefined, { kind: 'unknown' }],
     ['a value that is not the mark', { isSystem: 'true' }, { kind: 'unknown' }],
