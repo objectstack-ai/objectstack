@@ -33,6 +33,10 @@
  * is now, whether or not a grant landed. That is no failure, and each start over
  * needs another change of what is declared.
  *
+ * A rule that shares with a business unit by a later reading is not this pass's to write:
+ * its rows name the unit (`unit-rule-pass.ts`). A pass over the whole rule then starts over
+ * with that writer, and one over a record or a user withdraws the rows that name people.
+ *
  * ## After the commit, outside the transaction
  *
  * A grant takes effect when the transaction it was written in commits, so a
