@@ -218,11 +218,11 @@ describe('a condition the reader holds on a field they may not use (objectstack#
 
   it('CONTROL: a reader who may use the field, and the design of a shared view, read the field, the operator and the value', async () => {
     mount({ rows: [BUDGET], perms: FULL });
-    expect(await screen.findByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/);
+    await waitFor(() => expect(screen.getByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/));
     expect(screen.queryByTestId('filter-chip-closed')).toBeNull();
     cleanup();
     mount({ rows: [BUDGET], designed: ['deal', 'account'] });
-    expect(await screen.findByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/);
+    await waitFor(() => expect(screen.getByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/));
     expect(screen.queryByTestId('filter-chip-closed')).toBeNull();
   });
 });
