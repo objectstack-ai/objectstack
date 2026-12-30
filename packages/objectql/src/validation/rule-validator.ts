@@ -2411,6 +2411,7 @@ export function stripReadonlyFields(
       strict,
       preserveAuditApplies: isPreservableUnderAudit(name, def),
       ...(options?.verb !== undefined ? { verb: options.verb } : {}),
+      ...(def?.type === 'summary' ? { rollUp: true } : {}),
     };
     logger?.warn?.(
       def?.readonly
@@ -2865,6 +2866,13 @@ export interface StripWarningOptions {
    * Offering the flag there would repeat #8141's defect one exemption over.
    */
   readonly preserveAuditApplies?: boolean;
+  /**
+   * [#47162] The field is a roll-up `summary`. No `beforeUpdate` hook stores a
+   * value in one, so on an update the line does not name a hook as a way to
+   * write it. On a create it still does: a `beforeInsert` hook sets the value a
+   * record is created with.
+   */
+  readonly rollUp?: boolean;
 }
 
 /**
@@ -3010,8 +3018,13 @@ export function readonlyStripWarning(
     consequence +
     ` Server-side code that legitimately writes read-only columns (a plugin, a cron / ` +
     `background job persisting a system-computed value) must declare itself trusted by passing ` +
-    `{ context: { isSystem: true } } on the write; a ${insert ? 'beforeInsert' : 'beforeUpdate'} ` +
-    `hook does NOT need this because hook-written keys are not caller-supplied.` +
+    `{ context: { isSystem: true } } on the write; ` +
+    (options?.rollUp === true && !insert
+      ? `a beforeUpdate hook is no way to write this one: it is a roll-up the engine computes from ` +
+        `the child records, and what a hook sets on it in ctx.input is not stored. For another number, declare a ` +
+        `field of its own with an 'expression' that reads the roll-up.`
+      : `a ${insert ? 'beforeInsert' : 'beforeUpdate'} ` +
+        `hook does NOT need this because hook-written keys are not caller-supplied.`) +
     preserveAuditRemedySentence(options) +
     observeInsteadSentence(options) +
     ` Forged read-only keys from untrusted client ` +

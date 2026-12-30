@@ -15,9 +15,10 @@
  * `packages/rest/src/update-each-dialects-one-sum-46908.test.ts`.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { backfillSummaryNulls } from './summary-backfill.js';
+import { readonlyStripWarning } from './validation/rule-validator.js';
 
 type Row = Record<string, any>;
 type Hook = (ctx: any) => Promise<void> | void;
@@ -286,6 +287,13 @@ describe('[#47095] a hook of the parent that writes over a roll-up on its recomp
       dropped.length = 0;
       await engine.update('shelf', { id: 's1', note: 'z' }, { ...USER, strictReadonlyWrites: true, onFieldsDropped: (event: unknown) => { dropped.push(event); } });
       expect(dropped).toEqual([]);
+    });
+
+    it('the log line for the caller\'s total does not name a hook as the way to write it', async () => {
+      beforeUpdate(total999);
+      const warn = vi.spyOn(engine.logger, 'warn').mockImplementation(() => {});
+      await engine.update('shelf', { id: 's1', note: 'x', total: 5 }, USER);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([readonlyStripWarning('total', 'shelf', { preserveAuditApplies: true, rollUp: true })]);
     });
 
     it('a stored computed field, a validation rule and the total above read the stored total', async () => {

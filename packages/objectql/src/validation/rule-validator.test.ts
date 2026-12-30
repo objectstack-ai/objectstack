@@ -1306,6 +1306,22 @@ describe('#8214 — strictReadonlyWrites: the line reports a REFUSAL, not a comm
     }
   });
 
+  it('[#47162] on an update of a roll-up, does not name a hook as the way to write it', () => {
+    const fields = { fields: { total: { type: 'summary', readonly: true } } };
+    const supplied = { total: 5 };
+    const { warns } = stripWithWarns(fields, { ...supplied }, supplied);
+    const line = readonlyStripWarning('total', undefined, { preserveAuditApplies: true, rollUp: true });
+    expect(warns).toEqual([line]);
+    const other = readonlyStripWarning('total', undefined, { preserveAuditApplies: true });
+    expect(line).not.toBe(other);
+    // The sentence that is true of every other field, and false here.
+    expect(other).toContain('hook-written keys are not caller-supplied');
+    expect(line).not.toContain('hook-written keys are not caller-supplied');
+    expect(line).toContain('{ context: { isSystem: true } }');
+    // A beforeInsert hook does set the value a record is created with.
+    expect(readonlyStripWarning('total', 'o', { verb: 'insert', rollUp: true })).toBe(readonlyStripWarning('total', 'o', { verb: 'insert' }));
+  });
+
   it('the runtime-owned twin does the same, keeping its own WHY', () => {
     const strict = runtimeOwnedStripWarning('code', 'autonumber', 'o', { strict: true });
     expect(strict).not.toContain('COMMITTED WITHOUT IT');
