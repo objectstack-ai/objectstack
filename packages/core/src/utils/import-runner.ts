@@ -6,7 +6,8 @@ import type { ExportFieldMeta } from './import-field-meta.js';
 import type { HookContext } from '@objectstack/spec/data';
 import { storedHookRow } from '../stored-hook-row.js';
 import { createUnitResolver } from './import-unit-names.js';
-import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { renderOperationMessage, renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { ImportDuplicates, type DuplicateCandidate, type DuplicateFinding, type DuplicateNote, type ImportUniqueKey } from './import-duplicates.js';
 import {
   canServeApiOperation, isCompanyUnique, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
   type DisplayNameObjectMeta, type DroppedFieldsEvent, type EnableLike, type SearchFieldMeta,
@@ -17,7 +18,7 @@ import { isMatchKeySets } from '@objectstack/spec/api';
 import { isFederatedObject } from '../security/tenant-field.js';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
-  inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  holdsKeyValue, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
   multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, withoutHeldKey, type MatchVerdict,
 } from './match-key.js';
 import {
@@ -75,6 +76,10 @@ import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDup
  * `evaluateValidationRules` `insert()` runs, under this deployment's own
  * ADR-0104 posture, and persists nothing. Agreement is by construction rather
  * than by a copy kept in step by hand.
+ *
+ * [#47113] One refusal is not the engine's to preview: a unique key that is
+ * taken, which only the database refuses. A row the engine accepts is therefore
+ * looked up by the object's unique keys, as the caller (`import-duplicates.ts`).
  *
  * ## The row carries the write's drop report, on both halves (#20701)
  *
@@ -1728,6 +1733,83 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
 
   /**
+   * [#47113] The dry run's look for taken unique keys; `undefined` where there
+   * is nothing to look for. A protocol with no validate-only operation gets
+   * none, for the reason {@link ImportProtocolLike.validateData} gives: its
+   * write is not the engine's.
+   */
+  let duplicates: Promise<ImportDuplicates | undefined> | undefined;
+  const loadDuplicates = async (): Promise<ImportDuplicates | undefined> => {
+    if (typeof p.validateData !== 'function' || typeof p.getMetaItem !== 'function') return undefined;
+    let item: unknown;
+    try {
+      item = ((await p.getMetaItem({ type: 'object', name: objectName })) as { item?: unknown } | undefined)?.item;
+    } catch { /* the declaration the caller has read, if any, says it */ }
+    const tenantId: unknown = context?.tenantId;
+    return ImportDuplicates.of(item ?? opts.declaration, typeof tenantId === 'string' && tenantId !== '' ? tenantId : undefined, {
+      idsOf: async (where) => findRows(await p.findData(findArgsBase({
+        object: objectName, query: { object: objectName, where, fields: ['id'], limit: 2 },
+      }))).map((record) => String(record?.id)),
+      companiesOf: (of) => companiesOfRows(opts, of, writeCtx),
+      changes: (field, stored, sent) => !holdsKeyValue(stored, sent, metaMap.get(field)?.type),
+    });
+  };
+  const keyLabel = (key: ImportUniqueKey): string => key.authored.map(fieldLabel).join(' + ');
+  /** The row a taken key refuses: the code the write answers, and for a stored record its sentence too. */
+  const duplicateRow = (rowNo: number, { key, heldBy }: DuplicateFinding): ImportRowResult => {
+    const say = { locale: coerceCtx.locale, translate: coerceCtx.translate };
+    const labels = key.authored.map((f) => metaMap.get(f)?.label?.trim());
+    // As the write's own sentence: a field with no label is not named.
+    const sentence = (): string => {
+      if (!labels.every((l): l is string => !!l)) return renderOperationMessage({ messageKey: 'duplicate_record' }, say);
+      if (labels.length === 1) return renderOperationMessage({ messageKey: 'duplicate_record_field', params: { field: labels[0]! } }, say);
+      const quoted = labels.map((label) => renderOperationMessage({ messageKey: 'field_label_quoted', params: { label } }, say));
+      const fields = quoted.join(renderOperationMessage({ messageKey: 'field_label_list_separator' }, say));
+      return renderOperationMessage({ messageKey: 'duplicate_record_fields', params: { fields } }, say);
+    };
+    return {
+      row: rowNo, ok: false, action: 'failed', code: 'UNIQUE_VIOLATION',
+      ...(key.authored.length === 1 ? { field: key.authored[0] } : {}),
+      error: heldBy === 'record' ? sentence()
+        : renderValidationMessage({ messageKey: 'import_duplicate_in_file', label: keyLabel(key), field: key.authored.join(' + ') }, say),
+    };
+  };
+  /** What the dry run has said about how far it looked: each key once, on the first row it is true of. */
+  const notedKeys = { checked: new Set<ImportUniqueKey>(), unchecked: new Set<ImportUniqueKey>() };
+  const duplicateWarnings = (note: DuplicateNote): ValidateDataIssue[] => (['checked', 'unchecked'] as const).flatMap((kind) => {
+    const keys = note[kind].filter((key) => !notedKeys[kind].has(key));
+    if (keys.length === 0) return [];
+    for (const key of keys) notedKeys[kind].add(key);
+    const field = keys[0]!.authored[0]!;
+    const message = renderValidationMessage(
+      { messageKey: kind === 'checked' ? 'import_duplicates_among_visible' : 'import_duplicates_not_checked', label: keys.map(keyLabel).join('; '), field },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+    return [{ field, code: 'judged_on_import', message }];
+  });
+  type PreviewedRow = { index: number; rowNo: number; verdict: PreviewVerdict | null; data: Record<string, any>; existing?: Record<string, any> };
+  /** Report rows the engine has judged, after the look for taken keys among those it accepts. */
+  const reportPreviews = async (previewed: readonly PreviewedRow[]): Promise<void> => {
+    const accepted = previewed.filter(({ verdict }) => verdict?.valid === true);
+    const looked = accepted.length > 0 ? await (duplicates ??= loadDuplicates()) : undefined;
+    const answers = looked ? await looked.judge(accepted.map(({ verdict, data, existing }): DuplicateCandidate => {
+      const written = { ...data };
+      for (const { fields } of verdict?.droppedFields ?? []) for (const f of fields) delete written[f];
+      return { data: written, ...(existing ? { target: existing } : {}) };
+    })) : [];
+    for (const { index, rowNo, verdict, existing } of previewed) {
+      const answer = answers[accepted.findIndex((row) => row.index === index)];
+      if (answer && 'heldBy' in answer) {
+        errCount++;
+        results[index] = duplicateRow(rowNo, answer);
+        continue;
+      }
+      const notes = answer ? duplicateWarnings(answer) : [];
+      reportPreview(index, rowNo, verdict && notes.length > 0 ? { ...verdict, warnings: [...(verdict.warnings ?? []), ...notes] } : verdict, existing);
+    }
+  };
+
+  /**
    * Compose a row's `error` from the engine's findings the way
    * `ValidationError` composes its own message — author-written rule text when
    * there is one, `field (code)` otherwise, joined by `; `. Presentation only:
@@ -2052,15 +2134,17 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     for (let start = 0; start < batch.length; start += runLength) {
       const run = batch.slice(start, start + runLength);
       const outcomes = await previewCreateRun(run);
+      const judged: PreviewedRow[] = [];
       run.forEach((b, k) => {
         const outcome = outcomes[k]!;
         if ('thrown' in outcome) {
           errCount++;
           results[b.index] = toFailedResult(b.rowNo, outcome.thrown, objectName);
         } else {
-          reportPreview(b.index, b.rowNo, outcome.verdict);
+          judged.push({ index: b.index, rowNo: b.rowNo, verdict: outcome.verdict, data: b.data });
         }
       });
+      await reportPreviews(judged);
     }
   };
 
@@ -2186,7 +2270,9 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // update is asked alone, as it is written alone.
               if (willUpdate) {
                 const target = existing as Record<string, any>;
-                reportPreview(i, rowNo, await previewVerdict({ ...updatePatch(data, matchedKeySet, target), id: target.id }, 'update', rowCtx), target);
+                const patch = updatePatch(data, matchedKeySet, target);
+                const verdict = await previewVerdict({ ...patch, id: target.id }, 'update', rowCtx);
+                await reportPreviews([{ index: i, rowNo, verdict, data: patch, existing: target }]);
               } else {
                 pendingPreviews.push({ index: i, rowNo, data, kept: keptOptionValues });
               }
