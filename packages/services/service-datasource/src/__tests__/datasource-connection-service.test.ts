@@ -32,6 +32,9 @@ import {
 } from '../default-datasource-driver-factory.js';
 import { MissingDriverPackageError } from '../missing-driver-package-error.js';
 
+// Paid at module load, not inside a clocked case (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/driver-sql';
+
 /** One `markDatasourceUnavailable` call, as the engine would receive it. */
 type UnavailableCall = { name: string; kind: 'blocked' | 'failed'; publicDetail?: string };
 
