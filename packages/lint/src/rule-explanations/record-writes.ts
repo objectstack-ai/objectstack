@@ -749,16 +749,18 @@ export const FLOW_UPDATE_SUMMARY_FIELD_EXPLANATION: RuleExplanation = {
     FLOW_FIELDS_CALLER_PAYLOAD,
     'A roll-up `summary` field is computed by the engine from its child records, so the engine treats it ' +
       'as `readonly: true` on create and on update whether or not the field declares it. A value a ' +
-      'non-system write sends for it is dropped, the rest of the write lands, the step still reports ' +
+      'flow\'s update sends for it is dropped whatever the flow runs as, `runAs: \'system\'` included, ' +
+      'and so is the value a `runAs: \'user\'` create sends; the rest of the write lands, the step still reports ' +
       'success and the drop is reported as `readonly`; under `strictReadonlyWrites` the whole write is ' +
       'refused. A created record starts the column as if no child record existed: `0` for `count` and ' +
       '`sum`, empty for `min`, `max` and `avg`.',
     'Reported as a warning, so it never blocks a build. A roll-up that declares `readonly: true` is ' +
-      'reported as `flow-update-readonly-field` instead, which does. A `runAs: \'system\'` flow writes the ' +
-      'column and is not reported, and neither is a create on a platform object, which the create-side ' +
-      'strip does not judge.',
+      'reported as `flow-update-readonly-field` instead, which does, when the flow is not ' +
+      '`runAs: \'system\'`. A `runAs: \'system\'` create stores the value and is not reported, and neither is ' +
+      'a create on a platform object, which the create-side strip does not judge.',
     'To fix it, remove the field from the node: the engine recomputes the value whenever a child record ' +
-      'is created, changed or deleted. To change what it adds up, change the child records or the ' +
+      'is created, changed or deleted. For another number, a total with tax for example, declare a field of ' +
+      'its own with an `expression` that reads the roll-up. To change what it adds up, change the child records or the ' +
       'roll-up\'s `summaryOperations`.',
   ],
 };
@@ -808,7 +810,7 @@ export const ACTION_API_UPDATE_READONLY_WHEN_FIELD_EXPLANATION: RuleExplanation 
   paragraphs: [
     'An action body\'s `ctx.api` runs elevated by design, in a system context. That exempts its writes ' +
       'from the STATIC `readonly` strip — a `readonly: true` field written there lands, so this surface ' +
-      'has no static-readonly rule — but NOT from the conditional one.',
+      'has no static-readonly rule (a roll-up is the exception, `action-api-update-summary-field`) — but NOT from the conditional one.',
     ...READONLY_WHEN_STRIP,
     'Only `ctx.api.object(NAME).update / updateById(…)` is judged. `ctx.record` is not a write surface ' +
       '(`action-record-write-discarded` owns that shape), and `id` in an update payload is the write\'s ' +
@@ -818,4 +820,30 @@ export const ACTION_API_UPDATE_READONLY_WHEN_FIELD_EXPLANATION: RuleExplanation 
       'object, or make sure the call only targets records whose `readonlyWhen` predicate is FALSE; ' +
       'otherwise drop the field from the payload. The warning never blocks a build.',
   ],
+};
+
+/** What the hook and the action half say alike about a roll-up written through `ctx.api`. */
+const API_UPDATE_SUMMARY = (body: string, elevation: string): readonly string[] => [
+  'A roll-up `summary` field is computed by the engine from its child records. On an update of a stored record ' +
+    `no application code writes one: the value ${body} sends for it is dropped, ${elevation}. The rest of ` +
+    'the write lands, the call still returns success, and the drop is reported as `readonly`; under ' +
+    '`strictReadonlyWrites` the whole write is refused.',
+  'Only `ctx.api.object(NAME).update / updateById(…)` with a literal object and a literal payload is judged. A ' +
+    'create is not: a system context stores the value a record is created with, and the next change of a child ' +
+    'record replaces it.',
+  'To fix it, drop the field from the payload: the engine recomputes the value whenever a child record is ' +
+    'created, changed or deleted. For another number, a total with tax for example, declare a field of its own ' +
+    'with an `expression` that reads the roll-up. The warning never blocks a build.',
+];
+
+export const HOOK_API_UPDATE_SUMMARY_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-api-update-summary-field',
+  covers: 'why a roll-up summary field write is dropped',
+  paragraphs: API_UPDATE_SUMMARY('a hook body', 'whatever the hook runs as and whoever triggers it, `runAs: \'system\'` included'),
+};
+
+export const ACTION_API_UPDATE_SUMMARY_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'action-api-update-summary-field',
+  covers: 'why a roll-up summary field write is dropped',
+  paragraphs: API_UPDATE_SUMMARY('an action body', 'though the body runs elevated, in a system context'),
 };

@@ -909,10 +909,33 @@ describe('validateReadonlyFlowWrites · a roll-up summary field without readonly
     expect(findings).toEqual([]);
   });
 
-  it.each(['create_record', 'update_record'] as const)('control: a runAs:system %s writing the roll-up draws nothing', (nodeType) => {
+  it('[#47162] a runAs:system update writing a roll-up, declared readonly or not: one warning each, naming the elevation', () => {
     const findings = validateReadonlyFlowWrites({
       objects: [accountObject],
-      flows: [flowWriting(nodeType, { order_total: 100 }, 'system')],
+      flows: [flowWriting('update_record', { order_total: 100, order_count: 3, credit_status: 'hold' }, 'system')],
+    });
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [FLOW_UPDATE_SUMMARY_FIELD, 'warning', 'flows[0].nodes[1].config.fields.order_total'],
+      [FLOW_UPDATE_SUMMARY_FIELD, 'warning', 'flows[0].nodes[1].config.fields.order_count'],
+    ]);
+    for (const f of findings) {
+      expect(f.message).toContain("runAs:'system' included");
+      expect(f.message.length).toBeLessThanOrEqual(200);
+      // Elevation is no remedy here.
+      expect(f.hint).not.toContain('runAs');
+    }
+  });
+
+  it('[#47162] the fix for a declared-readonly roll-up an update writes is not elevation either', () => {
+    const [finding] = validateReadonlyFlowWrites({ objects: [accountObject], flows: [flowWriting('update_record', { order_count: 3 })] });
+    expect(finding).toMatchObject({ rule: FLOW_UPDATE_READONLY_FIELD, severity: 'error' });
+    expect(finding.hint).not.toContain('runAs');
+  });
+
+  it('control: a runAs:system create_record writing the roll-up draws nothing, since the value is stored', () => {
+    const findings = validateReadonlyFlowWrites({
+      objects: [accountObject],
+      flows: [flowWriting('create_record', { order_total: 100 }, 'system')],
     });
     expect(findings).toEqual([]);
   });

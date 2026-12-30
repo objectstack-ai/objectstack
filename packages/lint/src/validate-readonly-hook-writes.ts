@@ -177,6 +177,8 @@ import {
   buildInsertStripExemptObjects,
   READONLY_INSERT_STRIP_OUTCOME,
   READONLY_WHEN_STRIP_SCOPE,
+  rollUpWriteRemedy,
+  summaryFieldIndex,
 } from './validate-readonly-flow-writes.js';
 import { recordsOf } from './object-graph.js';
 
@@ -196,6 +198,13 @@ export interface ReadonlyHookWriteFinding {
 // Rule ids (registry entries).
 export const HOOK_API_UPDATE_READONLY_FIELD = 'hook-api-update-readonly-field';
 export const HOOK_API_UPDATE_READONLY_WHEN_FIELD = 'hook-api-update-readonly-when-field';
+/**
+ * An `update` / `updateById` of a roll-up `summary` field: the engine takes it
+ * from a hook whatever the hook runs as (ruling record 8225076449, objectql's
+ * `app-code-roll-up.ts`). A warning, as the flow sibling's
+ * `flow-update-summary-field` is. A create is not judged: a system one lands.
+ */
+export const HOOK_API_UPDATE_SUMMARY_FIELD = 'hook-api-update-summary-field';
 
 /**
  * The `HOOK_BODY_WRITE_PATTERNS` shapes THIS rule consumes.
@@ -369,6 +378,7 @@ export function validateReadonlyHookWrites(
   // Built lazily: a stack whose hooks are all L1/handler-based never pays it.
   let roIndex: ReturnType<typeof buildReadonlyIndex> | null = null;
   let insertStripExempt: Set<string> | null = null;
+  let summaryIndex: ReturnType<typeof summaryFieldIndex> | null = null;
 
   hooks.forEach((hook, hookIndex) => {
     const body = hook.body;
@@ -383,8 +393,9 @@ export function validateReadonlyHookWrites(
     // always had). So the write this rule exists to catch — the one that is
     // silently dropped — does not happen, and reporting it would fail a build
     // over working code. Only `'system'` is exempt: `'user'` and `'inherit'`
-    // both reach the strip as an ordinary caller payload.
-    if (hook.runAs === 'system') return;
+    // both reach the strip as an ordinary caller payload. The one write
+    // elevation does not land is an update of a roll-up, judged below.
+    const elevated = hook.runAs === 'system';
 
     const extracted = extractHookBodyWriteSet(source);
     // A body that did not parse yields whatever error recovery left readable,
@@ -409,6 +420,7 @@ export function validateReadonlyHookWrites(
     // and stays on the declared objects.
     roIndex ??= buildServedReadonlyIndex(stack);
     insertStripExempt ??= buildInsertStripExemptObjects(recordsOf(stack.objects));
+    summaryIndex ??= summaryFieldIndex(stack);
 
     const hookName = typeof hook.name === 'string' && hook.name ? hook.name : `#${hookIndex}`;
     const where = `hook "${hookName}" > body`;
@@ -445,7 +457,9 @@ export function validateReadonlyHookWrites(
       // `buildInsertStripExemptObjects`); an update of it is still judged.
       if (isCreate && insertStripExempt.has(objectName)) continue;
 
-      if (meta.readonly) {
+      const updatesRollUp = !isCreate && summaryIndex.get(objectName)?.has(w.field) === true;
+
+      if (meta.readonly && !elevated) {
         reported.add(dedupeKey);
         findings.push({
           severity: 'error',
@@ -467,13 +481,29 @@ export function validateReadonlyHookWrites(
           // own-hook stamp survives, why sudo() is a TypeError from a body,
           // and the drop-the-field / drop-readonly alternatives are
           // `os explain hook-api-update-readonly-field`.
-          hint: isCreate
+          // [#47162] A roll-up is taken from an elevated update too.
+          hint: updatesRollUp
+            ? rollUpWriteRemedy(w.field, 'this call')
+            : isCreate
             ? `Declare runAs: 'system' on this hook, or stamp it in the beforeInsert hook of '${objectName}' ` +
               `(ctx.input.${w.field} = ...); ctx.api.sudo() is no option from a body`
             : `Stamp it on the record's OWN hook (ctx.input.${w.field} = ... in beforeInsert/beforeUpdate), or ` +
               `declare runAs: 'system' on this hook; ctx.api.sudo() is no option from a body`,
         });
-      } else if (meta.readonlyWhen && !isCreate) {
+      } else if (updatesRollUp) {
+        reported.add(dedupeKey);
+        findings.push({
+          severity: 'warning',
+          rule: HOOK_API_UPDATE_SUMMARY_FIELD,
+          where,
+          path,
+          message:
+            `body's ${call} writes roll-up summary field '${w.field}', which the engine computes and drops from a ` +
+            `hook's update, runAs: 'system' included` +
+            loc.messageSuffix,
+          hint: rollUpWriteRemedy(w.field, 'this call'),
+        });
+      } else if (meta.readonlyWhen && !isCreate && !elevated) {
         reported.add(dedupeKey);
         findings.push({
           severity: 'warning',
