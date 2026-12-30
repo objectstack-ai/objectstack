@@ -2928,9 +2928,9 @@ jobs:
         # The data directory lives in memory (`--tmpfs`): PostgreSQL waits for the
         # runner's disk as MySQL does, see its comment below. The path is this
         # image's PGDATA; the PostgreSQL 18 image has another. It stood at 169 MB
-        # or less, WAL included, through every suite of the three jobs, and MySQL's
-        # at 258. `size` only bounds a runaway: the server keeps about 1 GB of WAL
-        # at most (`max_wal_size`).
+        # or less, WAL included, through every suite of the three jobs. `size` only
+        # bounds a runaway: the server keeps about 1 GB of WAL at most
+        # (`max_wal_size`).
         image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
         env:
           POSTGRES_PASSWORD: postgres
@@ -2955,9 +2955,8 @@ jobs:
         # reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings does
         # not replace it: a table change flushes its data files whatever they
         # say. No server variable changes, and nothing here has to survive the
-        # job. The empty server takes 201 MB, and it stood at 202 to 209 MB after
-        # each of the three suites measured (metadata-protocol, two sharing files,
-        # driver-sql); the others are not measured. `size` only bounds a runaway.
+        # job. The empty server takes 201 MB, and it stood at 258 MB or less
+        # through every suite of the three jobs. `size` only bounds a runaway.
         image: mirror.gcr.io/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
