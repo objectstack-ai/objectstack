@@ -351,7 +351,8 @@ os pull
 
 Only what changed is written, in place: a renamed label changes one line, and the
 rest of the file stays as you wrote it. A new item becomes a new file with its
-export line. An item deleted on the server takes its file with it, unless you
+export line, and a field added to an object is written as the others are, `Field.text({ … })`.
+An item deleted on the server takes its file with it, unless you
 edited that file since the last sync; then the file stays and is named.
 
 A file that only looks different since the last sync, after a formatter or with
@@ -404,7 +405,7 @@ value. Put the two versions together, so that the file says what both sides
 changed, delete the marker lines, then push. Taking one side whole is right only
 when the other side's change is not wanted: a file with one such place is marked
 line by line, so a block between the marks can hold a neighbouring change too, for
-example a field that somebody added below the one that both of you renamed. Until the marks are gone, neither command goes on.
+example a field that somebody added below the one that both of you relabelled. Until the marks are gone, neither command goes on.
 
 ### A package that was made in Studio
 
