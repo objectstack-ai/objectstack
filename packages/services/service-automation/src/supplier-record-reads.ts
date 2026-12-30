@@ -107,7 +107,7 @@ const scopesOfSegment = new WeakMap<object, Map<string, Promise<RunDataContext |
 /** {@link scopeOf}, resolved once for a segment. A failure is not kept. */
 function scopeIn(host: SupplierReadsHost, context: AutomationContext | undefined, supplier: ValueSupplier): Promise<RunDataContext | null> {
     if (!context) return scopeOf(host, supplier);
-    const known = scopesOfSegment.get(context) ?? new Map<string, Promise<RunDataContext | null>>();
+    const known: Map<string, Promise<RunDataContext | null>> = scopesOfSegment.get(context) ?? new Map();
     scopesOfSegment.set(context, known);
     const key = JSON.stringify(supplier);
     const held = known.get(key);
