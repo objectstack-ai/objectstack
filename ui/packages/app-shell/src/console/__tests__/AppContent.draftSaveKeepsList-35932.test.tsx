@@ -191,10 +191,12 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMutationInvalidationBridge: () => {},
 }));
 
-// `AppContent` and `ObjectView` reach a dynamic `import('@objectstack/lint')`:
-// pay its load at collection, never inside a case's clocked window
-// (`check:test-source-alias`).
+// The packages `AppContent` and `ObjectView` load dynamically: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // The route element `AppContent` loads lazily (`routeChunk.lazy`), loaded at
 // collection so its factory resolves at once.
 import '../../views/ObjectView.js';
@@ -207,8 +209,11 @@ interface Server {
   /** Hold every `/meta/view` list read until `releaseViews`, as a request on the wire. */
   holdViews: boolean;
   releaseViews: () => void;
+  /** Hold every read of an object, by name or listed, until `releaseObjects`. */
+  holdObjects: boolean;
+  releaseObjects: () => void;
 }
-const server: Server = { holdViews: false, releaseViews: () => {} };
+const server: Server = { holdViews: false, releaseViews: () => {}, holdObjects: false, releaseObjects: () => {} };
 
 type BundleItems = Map<string, Map<string, { item: unknown; envelope: Record<string, unknown> }>>;
 /**
@@ -256,6 +261,11 @@ function resetBundle(on: boolean) {
 function makeAdapter() {
   const heldViews: Array<() => void> = [];
   server.releaseViews = () => heldViews.splice(0).forEach((go) => go());
+  const heldObjects: Array<() => void> = [];
+  server.releaseObjects = () => heldObjects.splice(0).forEach((go) => go());
+  /** An object read's answer: at once, or on the wire while `holdObjects` is set. */
+  const objectAnswer = <T,>(answer: T): Promise<T> =>
+    server.holdObjects ? new Promise((resolve) => heldObjects.push(() => resolve(answer))) : Promise.resolve(answer);
   const bundleHost = appBundle.on
     ? {
         peekAppBundle: () => {
@@ -285,18 +295,18 @@ function makeAdapter() {
         getItems: (type: string, options?: { packageId?: string; names?: readonly string[] }) => {
           if (options?.names) {
             const named = type === 'object' ? OBJECTS.filter((o) => options.names!.includes(o.name)) : [];
-            return Promise.resolve({ type, items: structuredClone(named) });
+            return objectAnswer({ type, items: structuredClone(named) });
           }
           const all: any[] = type === 'object' ? OBJECTS : type === 'app' ? APPS : type === 'view' ? [PUBLISHED_VIEW] : [];
           const items = options?.packageId ? all.filter((o: any) => o._packageId === options.packageId) : all;
           const answer = { type, items: structuredClone(items) };
           if (type === 'view' && server.holdViews) return new Promise((resolve) => heldViews.push(() => resolve(answer)));
-          return Promise.resolve(answer);
+          return type === 'object' ? objectAnswer(answer) : Promise.resolve(answer);
         },
         getItem: (type: string, name: string) => {
           const item = (type === 'object' ? OBJECTS : []).find((o) => o.name === name);
           return item
-            ? Promise.resolve({ type, name, item: structuredClone(item) })
+            ? objectAnswer({ type, name, item: structuredClone(item) })
             : Promise.reject(Object.assign(new Error('not found'), { httpStatus: 404, code: 'RESOURCE_NOT_FOUND' }));
         },
       },
@@ -370,6 +380,7 @@ const announceSave = () => act(() => emitMetadataRefresh());
 
 beforeEach(() => {
   server.holdViews = false;
+  server.holdObjects = false;
   saves.length = 0;
   forgetList();
   list.mounts = 0;
@@ -383,6 +394,7 @@ beforeEach(() => {
 
 afterEach(() => {
   server.releaseViews();
+  server.releaseObjects();
   appBundle.hold = false;
   releaseBundle();
   cleanup();
@@ -551,10 +563,18 @@ describe('objectstack#35932 — the same, on an app with a bundle', () => {
   it('CONTROL: a whole-type invalidation of `object` on the bundle route still shows the skeleton', async () => {
     boot(true, { bundle: true });
     await waitFor(() => expect(typeof list.props?.onColumnSummaryPick).toBe('function'), { timeout: 5000 });
+    // The route's object is read again; held, as a request on the wire. While
+    // the router's move to the app's canonical address is still a pending
+    // transition, React draws that first and the list in it asks the object: an
+    // answer that lands at once is then in hand before the route is drawn, and
+    // no skeleton comes (objectstack#47202).
+    server.holdObjects = true;
     act(() => {
       metadata.current!.invalidate('object');
     });
     await waitFor(() => expect(skeletonUp()).toBe(true));
+    server.holdObjects = false;
+    act(() => server.releaseObjects());
     await waitFor(() => expect(skeletonUp()).toBe(false));
   });
 });
