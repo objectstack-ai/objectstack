@@ -24,7 +24,7 @@ import { renderHook, act } from '@testing-library/react';
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
-import { mayManageViews, useViewSharing } from './objectViewViewSharing';
+import { designsSharedView, mayManageViews, useViewSharing } from './objectViewViewSharing';
 
 const t = ((key: string, options?: { defaultValue?: string; name?: string }) =>
     (options?.defaultValue ?? key).replace('{{name}}', options?.name ?? '')) as never;
@@ -71,6 +71,17 @@ describe('objectstack#36409 — who may share views', () => {
         expect(mayManageViews(true, false)).toBe(false); // an organization administrator
         expect(mayManageViews(false, true)).toBe(false);
         expect(mayManageViews(false, false)).toBe(false);
+    });
+});
+
+describe('objectstack#46825 — when a list\'s field lists follow the object\'s definition', () => {
+    it('with the design mode on, for who may manage views, on a view that is stored as a shared one; any part missing, the permission answer', () => {
+        const all = { designModeActive: true, mayManage: true, itemKey: `${OBJECT}.hot_leads` };
+        expect(designsSharedView(all)).toBe(true);
+        expect(designsSharedView({ ...all, designModeActive: false })).toBe(false);
+        expect(designsSharedView({ ...all, mayManage: false })).toBe(false);
+        // One of the reader's own views has no shared key.
+        expect(designsSharedView({ ...all, itemKey: null })).toBe(false);
     });
 });
 

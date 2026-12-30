@@ -29,6 +29,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, cleanup, fireEvent, screen } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
 import { SchemaRendererProvider, FilterScopeProvider } from '@object-ui/react';
+import { MePermissionsProvider, ServerReadScope, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ListView } from '../ListView';
 
 const OBJECT = 'settings_deal';
@@ -61,11 +62,14 @@ const objectDef = {
 const rows = [{ id: 'd1', name: 'Alpha', stage: 'new' }];
 
 let laneMenus: Array<Record<string, any> | undefined> = [];
+/** The board node's props, newest last. */
+let boards: Array<Record<string, any>> = [];
 
 ComponentRegistry.register(
   'object-kanban',
   (props: Record<string, any>) => {
     laneMenus.push(props.laneMenu);
+    boards.push(props);
     return <div data-testid="object-kanban-spy" />;
   },
   { namespace: 'test', label: 'object-kanban spy', category: 'view' },
@@ -214,5 +218,114 @@ describe('ListView on a board: each lane statistic offers its own fields (object
       const shown = CANDIDATES.filter((name) => screen.queryByTestId(`options-lane-summary-${fn}:${name}`) !== null);
       expect({ fn, shown }).toEqual({ fn, shown: offered });
     }
+  });
+});
+
+/**
+ * objectstack#46825 — the board's settings and the permission answer. A card
+ * field, a lane statistic's field or a lane field that the answer closes is not
+ * shown there under any name, and what the settings write keeps it in its place
+ * in the view. Under `ServerReadScope`, which the host mounts while a shared
+ * view is designed, the settings follow the object's definition.
+ */
+describe('ListView on a board: its settings follow the permission answer, and the definition while the view is designed (objectstack#46825)', () => {
+  const closing = (...fields: string[]): MePermissionsAuthenticatedResponse => ({
+    authenticated: true,
+    userId: 'u1',
+    tenantId: null,
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    positions: [],
+    permissionSets: ['member'],
+    objects: { [OBJECT]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false } },
+    fields: Object.fromEntries(fields.map((f) => [`${OBJECT}.${f}`, { readable: false, editable: false }])),
+  });
+
+  async function openSettings(kanban: Record<string, unknown>, { closed = [], designed = false }: { closed?: string[]; designed?: boolean }) {
+    laneMenus = [];
+    boards = [];
+    const onKanbanChange = vi.fn();
+    const dataSource = makeDataSource();
+    render(
+      <SchemaRendererProvider dataSource={dataSource}>
+        <MePermissionsProvider initialPermissions={closing(...closed)}>
+          <ServerReadScope objects={designed ? [OBJECT] : []}>
+            <ListView
+              schema={{ type: 'list-view', objectName: OBJECT, viewType: 'kanban', columns: ['name'], kanban } as never}
+              dataSource={dataSource}
+              onKanbanChange={onKanbanChange}
+            />
+          </ServerReadScope>
+        </MePermissionsProvider>
+      </SchemaRendererProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+    await waitFor(() => expect(boards.length).toBeGreaterThan(0));
+    return onKanbanChange;
+  }
+  const cardFields = () => Array.from(document.querySelectorAll('[data-testid^="options-card-fields-list-row-"]')).map((row) => row.textContent?.trim());
+  const CARD = { groupByField: 'stage', columns: ['close_date', 'amount', 'seats'] };
+
+  it('a closed card field is on neither list of the settings nor in the board\'s, and a write keeps it in place', async () => {
+    const onKanbanChange = await openSettings(CARD, { closed: ['amount'] });
+    expect(boards.at(-1)?.cardFields).toEqual(['close_date', 'seats']);
+    await waitFor(() => expect(cardFields()).toEqual(['Close date', 'Seats']));
+    expect(document.body.textContent).not.toMatch(/amount/i);
+    fireEvent.click(screen.getByTestId('options-add-card-field'));
+    await screen.findByTestId('options-page-card-fields');
+    expect(document.body.textContent).toMatch(/Close date/);
+    expect(document.body.textContent).not.toMatch(/amount/i);
+    fireEvent.click(screen.getByTestId('options-back'));
+    fireEvent.click(screen.getByTestId('options-card-fields-list-hide-seats'));
+    expect(onKanbanChange).toHaveBeenLastCalledWith({ columns: ['close_date', 'amount'] });
+  });
+
+  it('while the shared view is designed the same card field is listed by its label and written as any other', async () => {
+    const onKanbanChange = await openSettings(CARD, { closed: ['amount'], designed: true });
+    expect(boards.at(-1)?.cardFields).toEqual(['close_date', 'amount', 'seats']);
+    await waitFor(() => expect(cardFields()).toEqual(['Close date', 'Amount', 'Seats']));
+    fireEvent.click(screen.getByTestId('options-card-fields-list-hide-amount'));
+    expect(onKanbanChange).toHaveBeenLastCalledWith({ columns: ['close_date', 'seats'] });
+  });
+
+  it.each([
+    ['summary', { summary: { type: 'max', field: 'amount' } }],
+    ['summarizeField', { summarizeField: 'amount' }],
+  ])('a lane statistic over a closed field reads as none and is not offered; designed, it is named and offered (%s)', async (_key, statistic) => {
+    const onKanbanChange = await openSettings({ groupByField: 'stage', columns: ['seats'], ...statistic }, { closed: ['amount'] });
+    const row = screen.getByTestId('options-row-lane-summary');
+    expect(row).toHaveTextContent('None');
+    expect(document.body.textContent).not.toMatch(/amount/i);
+    fireEvent.click(row);
+    expect(screen.getByTestId('options-lane-summary-sum:seats')).toBeTruthy();
+    expect(screen.queryByTestId('options-lane-summary-sum:amount')).toBeNull();
+    expect(onKanbanChange).not.toHaveBeenCalled();
+    cleanup();
+
+    await openSettings({ groupByField: 'stage', columns: ['seats'], ...statistic }, { closed: ['amount'], designed: true });
+    expect(screen.getByTestId('options-row-lane-summary')).toHaveTextContent('Amount');
+    fireEvent.click(screen.getByTestId('options-row-lane-summary'));
+    expect(screen.getByTestId('options-lane-summary-sum:amount')).toBeTruthy();
+  });
+
+  it('a closed lane field is not named, and its lanes are not listed', async () => {
+    await openSettings({ groupByField: 'stage', columns: ['seats'] }, { closed: ['stage'] });
+    const row = screen.getByTestId('options-row-lane-field');
+    expect(row.textContent).not.toMatch(/stage/i);
+    expect(screen.queryByTestId('options-row-lanes')).toBeNull();
+    fireEvent.click(row);
+    expect(screen.queryByTestId('options-lane-field-stage')).toBeNull();
+    expect(screen.getByTestId('options-lane-field-tier')).toBeTruthy();
+  });
+
+  it('control: with nothing closed the settings are the same with the scope and without it', async () => {
+    const read = async (designed: boolean) => {
+      await openSettings({ ...CARD, summary: { type: 'sum', field: 'amount' } }, { designed });
+      const menu = document.querySelector('[data-testid="options-menu"]')?.textContent;
+      const node = boards.at(-1)?.cardFields;
+      cleanup();
+      return { menu, node };
+    };
+    expect(await read(true)).toEqual(await read(false));
   });
 });

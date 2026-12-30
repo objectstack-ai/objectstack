@@ -33,7 +33,7 @@
  *    is not offered and the list is otherwise today's; full read lists what no
  *    permission answer lists; before the answer loads, nothing is withheld.
  * 3. **Stored configuration** naming an unreadable field is kept as stored:
- *    a grouping level stays visible and removable, a hidden-field entry and a
+ *    a grouping level (objectstack#46825), a hidden-field entry and a
  *    row-color rule are withheld from the editors but never cleared by them,
  *    and a user-filter chip whose field a held selection names stays.
  *
@@ -516,33 +516,53 @@ describe('each field list, one pin per position (objectui#11984)', () => {
 describe('a stored configuration on an unreadable field is kept as stored (objectui#11984)', () => {
   afterEach(() => cleanup());
 
-  it('a grouping level on it stays visible under its name and removable, and nothing else offers it', async () => {
+  it('a grouping level on it is not shown, counted, cleared or offered (objectstack#46825)', async () => {
     const onGroupingChange = vi.fn();
-    mount(RESTRICTED, { grouping: { fields: [{ field: 'secret_note', order: 'asc', collapsed: false }] } }, { onGroupingChange });
+    const onPersonalizationChange = vi.fn();
+    mount(RESTRICTED, { grouping: { fields: [{ field: 'secret_note', order: 'asc', collapsed: false }] } }, { onGroupingChange, onPersonalizationChange });
     await definitionLoaded();
-    const content = await openPopover(toolbarButton(/^group/i));
-    const level = within(content).getByTestId('grouping-field-0');
-    expect(level).toHaveTextContent('secret_note');
-    // The Group editor offers the readable select alone (objectstack#36204).
-    expect(await comboboxOptions(level)).toEqual(['secret_note', 'Status']);
-    expect(onGroupingChange).not.toHaveBeenCalled();
-    // "Add group field" opens the field dropdown (objectstack#36204), which
-    // does not offer the unreadable field; the pick is the new level.
+    const trigger = toolbarButton(/^group/i);
+    // No level of this caller's: no badge, no Clear, no row.
+    expect(trigger).toHaveTextContent(/^Group$/);
+    const content = await openPopover(trigger);
+    expect(within(content).queryByTestId('grouping-field-0')).toBeNull();
+    expect(within(content).queryByTestId('clear-grouping')).toBeNull();
+    expect(content.textContent).not.toMatch(UNREADABLE);
     fireEvent.click(within(content).getByTestId('grouping-add'));
-    expect(onGroupingChange).not.toHaveBeenCalled();
     const offered = await screen.findByRole('listbox');
     expect(within(offered).getAllByRole('option').map(text)).toEqual(['Status']);
+    expect(onGroupingChange).not.toHaveBeenCalled();
+    // The pick is this caller's one level: the host's save puts the other back.
     fireEvent.click(within(offered).getByRole('option', { name: 'Status' }));
-    expect(onGroupingChange).toHaveBeenLastCalledWith({
-      fields: [
-        { field: 'secret_note', order: 'asc', collapsed: false },
-        { field: 'status', order: 'asc', collapsed: false },
-      ],
-    });
-    expect(await comboboxOptions(within(content).getByTestId('grouping-field-1'))).toEqual(['Status']);
-    // Its own level can be removed.
-    fireEvent.click(within(content).getByTestId('grouping-remove-0'));
     expect(onGroupingChange).toHaveBeenLastCalledWith({ fields: [{ field: 'status', order: 'asc', collapsed: false }] });
+    // The level left out was no change of theirs before the pick.
+    expect(onPersonalizationChange.mock.calls[0]?.[0] ?? []).not.toContain('grouping');
+  });
+
+  it('beside a level on it, the other levels are read, counted and edited as their own', async () => {
+    const onGroupingChange = vi.fn();
+    mount(RESTRICTED, { grouping: { fields: [
+      { field: 'secret_note', order: 'asc', collapsed: false },
+      { field: 'status', order: 'asc', collapsed: false },
+    ] } }, { onGroupingChange });
+    await definitionLoaded();
+    const trigger = toolbarButton(/^group/i);
+    expect(trigger).toHaveTextContent(/^Group1$/);
+    const content = await openPopover(trigger);
+    expect(within(content).getByTestId('grouping-field-0')).toHaveTextContent('Status');
+    expect(within(content).queryByTestId('grouping-field-1')).toBeNull();
+    fireEvent.click(within(content).getByTestId('grouping-remove-0'));
+    expect(onGroupingChange).toHaveBeenCalled();
+    expect(onGroupingChange.mock.lastCall?.[0]?.fields ?? []).toEqual([]);
+  });
+
+  it('control: with full read the same level is shown, counted and offered', async () => {
+    mount(FULL_READ, { grouping: { fields: [{ field: 'secret_status', order: 'asc', collapsed: false }] } });
+    await definitionLoaded();
+    const trigger = toolbarButton(/^group/i);
+    expect(trigger).toHaveTextContent(/^Group1$/);
+    const content = await openPopover(trigger);
+    expect(within(content).getByTestId('grouping-field-0')).toHaveTextContent('Secret Status');
   });
 
   it('a hidden-field entry on it is not listed, counted or cleared, and every write keeps it', async () => {
