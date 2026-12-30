@@ -16,6 +16,8 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoter
 The films are not committed. `upload.mjs` keeps them in private storage instead, by product and film:
 `upload.mjs film hotcrm/hotcrm-overview <film.mp4>` prints a link that plays one, `upload.mjs dir` keeps what a film
 was made from, and `upload.mjs get` brings that back.
+On a machine without the storage keys, GitHub signs the uploads (`storage-relay.mjs`); that needs the `gh` command and
+write access to this repository.
 `web-copy.mjs <film.mp4> <copy.mp4>` makes the 1080p copy that a website serves.
 
 ## What the command does

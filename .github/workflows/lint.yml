@@ -339,8 +339,8 @@ jobs:
     # gates run in the eight `Lint · *` lanes below, in parallel, and this job
     # is their aggregate: the shape `TypeScript Type Check` and its
     # `Type Check · *` lanes have in this file. The required context is this
-    # job's NAME, so the name is kept byte-identical (AGENTS.md's merge-queue
-    # paragraph: a required context is matched by check-run name). The lanes
+    # job's NAME, so the name is kept byte-identical (pm-dispatch
+    # `landing-operations.md`: a required context is matched by check-run name). The lanes
     # carry new names and are advisory on their own; what blocks is this
     # aggregate's verdict over them.
     #
@@ -5974,22 +5974,23 @@ jobs:
       # bookkeeping number before CI will go green, or the ledger charges a toll
       # on exactly the work it exists to encourage.
       #
-      # Here rather than beside its structural half because it runs the real
-      # compiler over ~34 projects, and tsc resolves workspace imports through
-      # each dependency's built `dist/*.d.ts` — so it needs the build steps
-      # above, which this job already pays for. The build filter is widened to
-      # the nested package groups (packages/services/*, packages/drivers/*,
-      # packages/plugins/*, …) because most ledgered packages have no
-      # `typecheck` script and therefore never entered the turbo task graph that
-      # would otherwise have built their dependencies; it is a superset of what
-      # the steps above already built, so it is cache hits plus the remainder.
-      # Measured cost of the re-measure itself: ~4 min, sequential by design
-      # (parallel tsc processes trade wall clock for an OOM risk on a job that
-      # has just built the whole workspace).
+      # Here rather than beside its structural half because an entry is measured
+      # with the real compiler, and tsc resolves workspace imports through each
+      # dependency's built `dist/*.d.ts`, so it needs the workspace built. Both
+      # ledgers are empty today, so it compiles no project; entries, when there
+      # are any, are compiled one after another by design (parallel tsc
+      # processes trade wall clock for an OOM risk on a job that has just built
+      # the whole workspace).
       #
-      # Kept for the two gates below, not for the ledger, which is empty. The sweep reads the `dist/` of packages only this
-      # step builds (`packages/apps/*`, `packages/qa/scenarios`, the `ui/` libraries dogfood imports), and the re-measure
-      # runs this same build itself, with no cache credentials: without this step that work moves there, after the sweep.
+      # So this build serves the two gates below, not a ledgered package. Its
+      # filter takes in the nested package groups (packages/services/*,
+      # packages/drivers/*, packages/plugins/*, …); what the build above already
+      # made is a cache hit. The sweep reads the `dist/` of packages only this
+      # step builds (`packages/apps/*`, `packages/qa/scenarios`, the `ui/`
+      # libraries dogfood imports), and the re-measure runs this same build
+      # itself, with no cache credentials: without this step that work moves
+      # there, after the sweep. The step keeps its old name because
+      # `scripts/pm/dispatch-gates.mjs` quotes it.
       - name: Build the ledgered packages' dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}

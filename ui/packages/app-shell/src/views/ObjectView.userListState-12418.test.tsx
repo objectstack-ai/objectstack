@@ -59,6 +59,11 @@ import { render, cleanup, act, screen, fireEvent, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { toast } from 'sonner';
+// The source under test loads these on demand: pay it at collection, never
+// inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const { session } = vi.hoisted(() => ({ session: { userId: 'u1' } }));
 
@@ -406,6 +411,19 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     expect(listProps.schema.columnState).toEqual({ order: ['amount', 'name'], widths: { name: 300 } });
     // A drag lights Discard and Save on its own: the list reports no part for it.
     expect(screen.getByTestId('list-draft')).toBeTruthy();
+  });
+
+  it('a header drag names the hidden columns too, last, where the list draws them once shown again (objectstack#47052)', async () => {
+    mount(makeDataSource());
+    await listReady();
+
+    act(() => listProps.onHiddenFieldsChange(['name']));
+    // The grid draws, and so names, the other column alone.
+    act(() => listProps.onColumnStateChange({ order: ['amount'] }));
+    await waitFor(() => expect(draftOf().columnOrder).toEqual(['amount', 'name']));
+    // A width reported afterwards hands the same order back.
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'name'], widths: { amount: 120 } }));
+    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'name'], widths: { amount: 120 } }));
   });
 
   it('the schema-level sort relay is the same draft write', async () => {

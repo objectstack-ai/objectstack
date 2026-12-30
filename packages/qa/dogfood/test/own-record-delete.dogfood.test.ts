@@ -122,7 +122,7 @@ describe('allowDeleteOwn: a member deletes their own record, and restores it', (
   };
   const remove = (who: Person, object: string, id: string) => call(who, 'DELETE', `/data/${object}/${id}`);
   const newDoc = (who: Person = 'member', more: Row = {}) => seed(DOC, { name: 'Document', owner_id: user[who], ...more });
-  /** A record `who` made themselves: an agent writes only a row its person created, whichever write it is. */
+  /** A record `who` made themselves. */
   const ownMade = async (who: Person, object = DOC, data: Row = {}): Promise<string> => {
     const made = await call(who, 'POST', `/data/${object}`, { name: 'Made here', ...data });
     expect(made.status, JSON.stringify(made.answer)).toBeLessThan(300);
@@ -519,7 +519,7 @@ describe('allowDeleteOwn: a member deletes their own record, and restores it', (
       if (rollback) await nothingRemoved([DOC, theirs.doc], ...theirs.rows);
     });
 
-    it('an agent takes the lines the person made, and is refused by one it could not delete itself', async () => {
+    it('an agent takes the lines with the person\'s own record, as the person does, and is refused by one its own sets do not reach', async () => {
       const ownTree = async () => {
         const doc = await ownMade('member');
         const line = await ownMade('member', LINE, { doc });
@@ -532,11 +532,20 @@ describe('allowDeleteOwn: a member deletes their own record, and restores it', (
       const second = await ownTree();
       expect(await agentDelete(EXTRA.agentDeletes.name, DOC, second.doc)).toMatchObject({ code: 'PERMISSION_DENIED' });
       await nothingRemoved([DOC, second.doc], ...second.rows);
-      // An agent writes no row its person did not create, a colleague's included.
-      const third = await ownTree();
-      const theirs = await seed(SUB, { name: 'A colleague\'s', line: third.rows[0][1] });
-      expect(await agentDelete(EXTRA.agentKey.name, DOC, third.doc)).toMatchObject({ code: 'PERMISSION_DENIED' });
-      await nothingRemoved([DOC, third.doc], ...third.rows, [SUB, theirs]);
+      // [#46791] A colleague's line goes with the person's own document, for the agent as for the person,
+      // under a ceiling that carries the key and under the one an assistant connected with write access has.
+      for (const ceiling of [EXTRA.agentKey.name, 'mcp_agent_data_write']) {
+        const third = await ownTree();
+        const theirs = await seed(SUB, { name: 'A colleague\'s', line: third.rows[0][1] });
+        const taken = await agentDelete(ceiling, DOC, third.doc);
+        for (const [object, id] of [[DOC, third.doc], ...third.rows, [SUB, theirs]]) {
+          expect(await read(object, id), `${ceiling}, ${object}/${id}: ${String(taken.message)}`).toBeNull();
+        }
+      }
+      // The person's own key still says whose document it is.
+      const colleagues = await newDoc('colleague');
+      expect(await agentDelete('mcp_agent_data_write', DOC, colleagues)).toMatchObject({ code: 'RECORD_NOT_FOUND' });
+      await nothingRemoved([DOC, colleagues]);
     });
   });
 });

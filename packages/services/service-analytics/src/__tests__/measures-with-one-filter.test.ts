@@ -192,8 +192,10 @@ for (const { label, config } of CELLS) {
 
       it('totals and a comparison take two for each of their reads', async () => {
         const compareTo = { kind: 'previousPeriod', dimension: 'posted' };
-        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] } })).toBe(4);
-        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] }, compareTo })).toBe(8);
+        // [#47027] On PostgreSQL the native path adds the totals up from the lines.
+        const reads = path === 'native' && label === 'live postgres' ? 1 : 2;
+        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] } })).toBe(2 * reads);
+        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] }, compareTo })).toBe(4 * reads);
       });
 
       it('balances share a statement where both the end and the filter are the same', async () => {

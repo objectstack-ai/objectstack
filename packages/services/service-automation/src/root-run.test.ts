@@ -22,12 +22,14 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { AutomationEngine } from './engine.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RecordRun, type RootRun } from './root-run.js';
+import { storesItemRows } from './item-records.testkit.js';
 
 function recordingLogger(): any {
   const lines: Array<{ level: string; msg: string }> = [];
@@ -100,6 +102,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
 
   function makeEngine(onStore = store): AutomationEngine {
     const engine: AutomationEngine = new AutomationEngine(logger, onStore);
+    storesItemRows(engine);
     engine.registerNodeExecutor({
       type: 'open_pause',
       descriptor: defineActionDescriptor({
@@ -202,7 +205,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
   it('two map items side by side read the parent, with the parent\'s object, never their own item\'s', async () => {
     const engine = makeEngine();
     const batch = await engine.execute('batch', {
-      object: 'crm_project', record: { id: 'p1' }, params: { items: [{ id: 't1' }, { id: 't2' }] },
+      object: 'crm_project', record: { id: 'p1' }, [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 't1' }, { id: 't2' }] },
     } as never);
     const [first] = parkedOf(engine, 'leaf');
     expect(((await store.load(first!.runId))!.context as any).object, 'the item run names its own item').toBe('crm_task');
@@ -335,7 +338,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
     it('a map item that is a record is its own record run, under the parent\'s root', async () => {
       const engine = makeEngine();
       const batch = await engine.execute('batch', {
-        object: 'crm_project', record: { id: 'p1' }, params: { items: [{ id: 't1' }] },
+        object: 'crm_project', record: { id: 'p1' }, [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 't1' }] },
       } as never);
       const [item] = parkedOf(engine, 'leaf');
       expect(recordOfLast(item!.runId)).toEqual({ runId: item!.runId, object: 'crm_task', recordId: 't1' });
@@ -345,19 +348,19 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
       });
     });
 
-    it('a map item that is not a record carries the parent\'s record, so the parent\'s record run', async () => {
+    it('a map item that is not a record is its own record run, on no record', async () => {
       const engine = makeEngine();
       const batch = await engine.execute('batch', {
         object: 'crm_project', record: { id: 'p1' }, params: { items: [{ name: 'not a record' }] },
       } as never);
       const [item] = parkedOf(engine, 'leaf');
       expect(item!.runId).not.toBe(batch.runId);
-      expect(recordOfLast(item!.runId)).toEqual({ runId: batch.runId, object: 'crm_project', recordId: 'p1' });
+      expect(recordOfLast(item!.runId)).toEqual({ runId: item!.runId, object: null, recordId: null });
     });
 
     it('a subflow under a map item that is a record inherits the item run', async () => {
       const engine = makeEngine();
-      await engine.execute('batch_wrapped', { params: { items: [{ id: 't1' }] } } as never);
+      await engine.execute('batch_wrapped', { [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 't1' }] } } as never);
       const [item] = parkedOf(engine, 'middle');
       const [leaf] = parkedOf(engine, 'leaf');
       expect(recordOfLast(leaf!.runId)).toEqual({ runId: item!.runId, object: 'crm_task', recordId: 't1' });
@@ -366,7 +369,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
     it('a pre-change map item is derived its own record run, in the same walk as its root run', async () => {
       const parker = makeEngine();
       const batch = await parker.execute('batch', {
-        object: 'crm_project', record: { id: 'p1' }, params: { items: [{ id: 't1' }] },
+        object: 'crm_project', record: { id: 'p1' }, [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 't1' }] },
       } as never);
       const [item] = parkedOf(parker, 'leaf');
       await forgetRootRuns([batch.runId!, item!.runId]);
@@ -379,7 +382,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
 
     it('a pre-change subflow under a map item is derived the item run, the root above it', async () => {
       const parker = makeEngine();
-      const batch = await parker.execute('batch_wrapped', { params: { items: [{ id: 't1' }] } } as never);
+      const batch = await parker.execute('batch_wrapped', { [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 't1' }] } } as never);
       const [item] = parkedOf(parker, 'middle');
       const [leaf] = parkedOf(parker, 'leaf');
       await forgetRootRuns([batch.runId!, item!.runId, leaf!.runId]);

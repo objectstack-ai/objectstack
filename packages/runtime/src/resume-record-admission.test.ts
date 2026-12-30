@@ -10,6 +10,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FlowSchema } from '@objectstack/spec/automation';
 import { RESUME_SUPPLIED_ADMISSION, type ResumeSuppliedStep, type ScreenSpec } from '@objectstack/spec/contracts';
+import { valueSupplierOf, valueSuppliersOn } from '@objectstack/core';
 import '@objectstack/metadata';
 import { withSuppliedRecordAdmission } from './resume-record-admission.js';
 
@@ -112,13 +113,16 @@ describe('the record ids a resume supplies', () => {
         expect(await ask({ account_id: 'a2' }, { screen: OBJECT_FORM }, [], { ec: { isSystem: true } })).toEqual({ answer: 'admitted', read: [] });
     });
 
-    it('a signal that supplies no variable and no output carries no check', () => {
+    it('a signal that supplies no variable and no output carries no check and no supplier', () => {
         const door = { automation: {}, registry: async () => undefined, executionContext: CALLER, readRecord: async () => null };
         for (const signal of [{}, { variables: {} }, { output: {} }, { variables: {}, output: {} }]) {
             expect(withSuppliedRecordAdmission(signal, door)).toBe(signal);
+            expect(valueSuppliersOn(withSuppliedRecordAdmission(signal, door))).toBeUndefined();
         }
         for (const signal of [{ variables: { id: 'x' } }, { output: { id: 'x' } }]) {
+            expect(valueSuppliersOn(withSuppliedRecordAdmission(signal, door)), 'says whose values they are').toEqual([valueSupplierOf(CALLER)]);
             expect(withSuppliedRecordAdmission(signal, door)[RESUME_SUPPLIED_ADMISSION]).toBeTypeOf('function');
+            expect(valueSuppliersOn(withSuppliedRecordAdmission(signal, { ...door, executionContext: undefined })), 'and that nobody is named').toEqual([{ kind: 'unknown' }]);
         }
     });
 });

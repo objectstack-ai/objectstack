@@ -204,6 +204,8 @@ const de = {
       importFailed: "Import fehlgeschlagen",
       importInterrupted: "Der Import wurde unterbrochen, bevor er abgeschlossen war. Mindestens {{processed}} von {{total}} Zeilen wurden verarbeitet. Bereits geschriebene Zeilen bleiben erhalten; die Zeilen danach wurden möglicherweise nicht importiert.",
       importInterruptedUndo: "Sie können diesen Import rückgängig machen: Öffnen Sie diesen Dialog erneut, wählen Sie „Verlauf“ und dann „Import rückgängig machen“.",
+      importUnknown: 'Importergebnis unbekannt',
+      importUnknownHint: 'Der Import wurde im Hintergrund gestartet, aber sein Ergebnis konnte nicht gelesen werden. Möglicherweise wurden einige oder alle Zeilen importiert. Prüfen Sie die Datensätze, bevor Sie diese Datei erneut importieren.',
       imported: "{{count}} importiert",
       skippedCount: "{{count}} übersprungen",
       moreErrors: "…und {{count}} weitere Fehler",

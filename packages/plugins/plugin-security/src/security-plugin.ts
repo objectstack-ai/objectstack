@@ -321,6 +321,7 @@ import {
   owdDeclaresOpenRowWrites,
   owdOpenWritesCoversOperation,
 } from './platform-ownership-policies.js';
+import { platformRulesRowsOf } from './platform-row-rules.js';
 import { OwnershipFloorAlternates } from './ownership-floor-alternates.js';
 import { PlatformBaselineSets, readPlatformBaselineOverridesOption, type PlatformBaselineOverrides } from './platform-baseline-sets.js';
 import {
@@ -360,7 +361,7 @@ import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import {
   type MatchesFilterOptions,
 } from '@objectstack/formula';
-import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldExpression, type ComputedFieldInput, type ComputedFieldInputs } from './field-masker.js';
+import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldInputs, type ComputedFieldInputs } from './field-masker.js';
 import {
   PermissionDeniedError,
 } from './errors.js';
@@ -577,6 +578,8 @@ interface ObjectSecurityMeta {
    * not resolve, which every access decision refuses on its own.
    */
   unownedBusinessObject: boolean;
+  /** [#46586] The platform's own rules decide this object's rows (`platformRulesRowsOf`): no approval step sets them aside. */
+  platformRulesRows: boolean;
   requiredPermissions: NormalizedRequiredPermissions;
   fieldRequiredPermissions: Record<string, string[]>;
   /**
@@ -588,8 +591,9 @@ interface ObjectSecurityMeta {
    */
   fieldMaskingRules: Record<string, FieldMaskingRule>;
   /**
-   * What each computed field of this object (a `formula`, or a stored field
-   * declaring an `expression`) is computed from ({@link readComputedFieldExpression}).
+   * What each computed field of this object (a `formula`, a stored field
+   * declaring an `expression`, or a stored home amount or base quantity) is
+   * computed from ({@link readComputedFieldInputs}).
    * Field-level security covers what a value is computed from: every reader
    * of the field map — the result masker, the query guard, the read
    * projection and the explain `fls` layer — withholds a computed field from
@@ -681,6 +685,13 @@ export function isPrincipalLessContext(context: any): boolean {
  */
 interface RlsFilterOptions {
   /**
+   * [#46586 · ruling 8183297368] Join to Layer 1 the records a pending approval
+   * step waits on the caller for: no row rule takes such a record from them.
+   * Set by the composers of a person's OWN read. ⛔ A caller that leaves it out
+   * reads less, never more.
+   */
+  pendingApproverReads?: boolean;
+  /**
    * Drop the PLATFORM's own row-level write ownership floor
    * (`owner_only_writes` / `owner_only_deletes` — see
    * `platform-ownership-policies.ts`) from Layer 1 where it is the OR's last term; beside an authored `using` term it stays one (#35917).
@@ -740,7 +751,10 @@ interface RlsFilterOptions {
    * `masterGovernsRowWrites`). The maintainer ruling that removes this floor
    * removes it "only where the master gate demonstrably covers the same
    * operation; otherwise the change is a bare widening" — and coverage is a
-   * property of the CALL SITE, not of the object:
+   * property of the CALL SITE, not of the object. [ADR-0090 D10] Each site that
+   * sets it does so for the half of a principal who acts for nobody else: the
+   * caller's, or on an on-behalf-of write the delegator's. The half of a caller
+   * who acts for someone keeps the floor its own sets carry:
    *
    *   • the by-id write pre-image gate (step 2.7) sets it, because step 2.8
    *     sits directly below it on the same middleware pass, guarded by a
@@ -748,24 +762,25 @@ interface RlsFilterOptions {
    *     `ql` triple, same single target id, one extra operation — `insert`);
    *   • [#23093] the chain walk's master-edit leg
    *     ({@link SecurityPlugin.assertMasterRowEditable}) sets it on a hop whose
-   *     master is itself `controlled_by_parent`, on a non-delegated write. Why
+   *     master is itself `controlled_by_parent`. Why
    *     the walk covers that master's write is stated once, at that call site's
    *     `masterGateCoversThisWrite` bullet — not restated here;
    *   • [ADR-0055 §3 as amended 2026-11-22 · ruling record 7073030861] the
-   *     addressed PREDICATE write (`multi: true` update or delete) sets it,
-   *     for a caller not acting on another user's behalf, once step 2.8 has
-   *     judged the write on that caller's pass and refused nothing: with no
-   *     single id, `assertControlledByParentWrite` judges every master of the
+   *     addressed PREDICATE write (`multi: true` update or delete) sets it
+   *     once step 2.8 has judged the write and refused nothing, on the
+   *     caller's pass and on an on-behalf-of write on the delegator's too:
+   *     with no single id, `assertControlledByParentWrite` judges every master of the
    *     rows the write selects, and each selected row that names none by the
    *     owner rule, and refuses the write whole on the first it may not write
    *     under. The vouch is the gate's own record of the rows it judged
-   *     (`predicateWriteRowIdsJudgedByMasterGate`), and the write is scoped to
+   *     (`predicateWriteRowIdsJudgedByMasterGate`), those both passes judged
+   *     where there are two, and the write is scoped to
    *     those rows, so the floor is handed over for no row whose master went
    *     unjudged. The ruling applies the precondition quoted above to this
    *     path; it replaces an earlier bullet here that kept the floor on it
    *     as "a separate decision". A write the gate did not judge (a shape the
    *     engine does not route down its predicate path, a nested or
-   *     referential write, a delegated one) carries no record and keeps the
+   *     referential write) carries no record and keeps the
    *     floor: the posture alone still drops nothing;
    *   • `getReadFilter` and `checkAuthoredRowWrite` do not, and need not: the
    *     floor is `update`/`delete`-only so the read path never carries it, and
@@ -3101,14 +3116,15 @@ export class SecurityPlugin implements Plugin {
    *    no reason to spend a sharing probe.
    *  - `allow` alone drops it; `abstain` and `deny` leave it standing
    *    ({@link resolveSharingWriteVerdict} has the reasons).
-   *  - [ADR-0090 D10] The on-behalf-of path is deliberately EXCLUDED. The
-   *    bypass predicate the verdict folds through already fails closed for a
-   *    delegated context (`hasWriteBypass`: "no D10 delegator intersection on
-   *    this path", ADR-0111 D2), so composing here could only produce a verdict
-   *    resolved against the wrong identity. The delegated write keeps both
-   *    principals' floors, exactly as before — and beside the delegator's
-   *    floor-standing filter it also ANDs the delegator's own composition,
-   *    asked here AS the delegator ({@link delegatorOwnWriteFloorOptions}).
+   *  - [ADR-0090 D10] The half of a caller who acts for someone (`delegated`)
+   *    is deliberately EXCLUDED. The bypass predicate the verdict folds through
+   *    already fails closed for a delegated context (`hasWriteBypass`: "no D10
+   *    delegator intersection on this path", ADR-0111 D2), so composing here
+   *    could only produce a verdict resolved against the wrong identity. That
+   *    half keeps the floor its own sets carry (an OAuth ceiling carries none).
+   *    [#46791] The delegator's half is asked here AS the delegator, not
+   *    delegated ({@link delegatorOwnWriteFloorOptions}), so their floor comes
+   *    off where it comes off their own write.
    */
   private resolvePreImageFloorDrop(
     rlsOperation: string,
@@ -3162,17 +3178,16 @@ export class SecurityPlugin implements Plugin {
    * its own context, not delegated) and the coverage vouch the caller makes
    * for that write.
    *
-   * An on-behalf-of principal never exceeds its delegator. Every delegated
-   * row gate composes the delegator's filter with the floor standing (the
-   * delegated path's exclusion), which is a different composition from the one
-   * the delegator's own write of the same row gets, so on its own it does not
-   * bound the delegated write by what the delegator may write. Each such gate
-   * therefore also composes the delegator's filter with THESE options and ANDs
-   * the two: the by-id pre-image (step 2.7), its post-image check (step 3.6)
-   * and the master gate's delegator pass ({@link assertMasterRowEditable}).
-   * The AND only ever narrows — a row passes only where today's composition
-   * AND the delegator's own both admit it — so nothing refused before is
-   * admitted by it.
+   * An on-behalf-of principal never exceeds its delegator, and [#46791, on
+   * ruling of record 5578140650] what the ceiling takes away beside that is
+   * written down. So the delegator's half of the by-id pre-image (step 2.7),
+   * and of its post-image check (step 3.6), is composed with THESE options and
+   * no others: it admits what the delegator's own write of the row admits, no
+   * more and no less, and is ANDed beside the caller's half. It used to be
+   * ANDed with a second composition whose floor always stood, which refused
+   * rows the delegator may write. The master gate's delegator pass
+   * ({@link assertMasterRowEditable}) makes the same decision for the master
+   * row itself, from the context of that pass.
    *
    * `masterGateCoversThisWrite` is the vouch the caller's own direct
    * composition makes, passed rather than assumed, because coverage is a fact
@@ -5152,6 +5167,8 @@ export class SecurityPlugin implements Plugin {
     crossedByPlatformAdmin: boolean;
     /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
     callerIsPlatformAdmin: boolean;
+    /** [#46586] The row rules without the records of a pending step that joined `layer1`; absent where none did. */
+    rowRulesBesidePendingStep?: Record<string, unknown>;
   }> {
     // [#25223 cut 7] The body moved to `security-plugin-rls-filter.ts` (see `RlsFilterHost`).
     const readLogger = () => this.logger;
@@ -5160,7 +5177,7 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readRlsCompiler = () => this.rlsCompiler;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
+    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       datetimeFieldNamesCache: this.datetimeFieldNamesCache,
       extractTargetField: (...a) => this.extractTargetField(...a),
@@ -5171,6 +5188,7 @@ export class SecurityPlugin implements Plugin {
       get logger() { return readLogger(); },
       get metadata() { return readMetadata(); },
       numberComparandFieldsCache: this.numberComparandFieldsCache,
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       platformFloorYieldsToObjectWriteModel: (...a) => this.platformFloorYieldsToObjectWriteModel(...a),
       get ql() { return readQl(); },
@@ -6369,7 +6387,8 @@ export class SecurityPlugin implements Plugin {
    * ({@link readableRowsScopeForPredicateWrite}), so every row that write can
    * reach is among them. They can be MORE than it writes: the write-class
    * scopes (the detail's own write policy, and the platform ownership floor
-   * on a write this gate does not vouch for, a delegated one) still
+   * on a write this gate does not vouch for, or in the own sets of a caller
+   * who acts for someone) still
    * leave some of them unwritten, and a row among them under a master the
    * caller may not edit refuses the write all the same. The caller named that
    * row and can read it, and its master too (the detail's read scope is the
@@ -6578,12 +6597,6 @@ export class SecurityPlugin implements Plugin {
     const fieldRequiredPermissions: Record<string, string[]> = {};
     // [#8993] Per-field partial-masking rules: { fieldName -> FieldMaskingRule }.
     const fieldMaskingRules: Record<string, FieldMaskingRule> = {};
-    // What each computed field is computed from: { fieldName -> its reads }.
-    const computedFieldInputs: Record<string, ComputedFieldInput> = {};
-    const collectComputedReads = (fname: string, fdef: unknown) => {
-      const input = readComputedFieldExpression(fdef);
-      if (input !== undefined) computedFieldInputs[fname] = input;
-    };
     const collectMaskingRule = (fname: string, fdef: any) => {
       const raw = fdef?.maskingRule;
       if (raw === undefined || raw === null) return;
@@ -6610,16 +6623,18 @@ export class SecurityPlugin implements Plugin {
           fieldRequiredPermissions[String(f.name)] = f.requiredPermissions.map(String);
         }
         if (f?.name) collectMaskingRule(String(f.name), f);
-        if (f?.name) collectComputedReads(String(f.name), f);
       }
     } else if (fields && typeof fields === 'object') {
       for (const [fname, fdef] of Object.entries(fields)) {
         const rp = (fdef as any)?.requiredPermissions;
         if (Array.isArray(rp) && rp.length > 0) fieldRequiredPermissions[fname] = rp.map(String);
         collectMaskingRule(fname, fdef);
-        collectComputedReads(fname, fdef);
       }
     }
+    // What each computed field is computed from: { fieldName -> its reads }.
+    // Read off the whole map: a stored home amount and a stored base quantity
+    // are declared on the amount and the quantity they convert.
+    const computedFieldInputs = readComputedFieldInputs(fields);
     const meta = {
       isPrivate: (obj as any)?.access?.default === 'private',
       // The object's own two clauses, and nothing else. This meta is the single
@@ -6662,6 +6677,7 @@ export class SecurityPlugin implements Plugin {
       // [#8023] The author's DECLARED OWD, not the effective sharing bucket.
       owdOpensRowWrites: owdDeclaresOpenRowWrites(obj),
       unownedBusinessObject: isUnownedBusinessObject(obj),
+      platformRulesRows: platformRulesRowsOf(object, obj),
       requiredPermissions: normalizeRequiredPermissions((obj as any)?.requiredPermissions),
       fieldRequiredPermissions,
       fieldMaskingRules,

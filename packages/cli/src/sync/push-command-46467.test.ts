@@ -133,6 +133,42 @@ describe('the yes it waits for', () => {
   });
 });
 
+describe('says which scripts the server will not run', () => {
+  const body = (source: string): string => `body: { language: 'js', source: '${source}', capabilities: [] }`;
+  const scripted = (source: string): ReadonlyMap<string, string> => folderWith({
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as hooks from './hooks/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  hooks: exportsOf(hooks),'),
+    'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
+    'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';\n\nexport const CheckDaysHook: Data.Hook = {\n  name: 'check_days',\n  object: 'leave_request',\n  events: ['beforeInsert'],\n  ${body(source)},\n};\n`,
+    'objects/leave_type.object.ts': swap('  fields: {', `  actions: [\n    { name: 'recount', label: 'Recount', type: 'script', ${body(source)} },\n  ],\n  fields: {`),
+  });
+
+  it.each([
+    [['hook', 'action'], ["hook or action script", "    object 'leave_type'\n    hook 'check_days'", 'with OS_DISABLE_AUTHORED_HOOKS and OS_DISABLE_AUTHORED_ACTIONS.']],
+    [['hook'], ["runs no hook script", ":\n    hook 'check_days'\n", 'with OS_DISABLE_AUTHORED_HOOKS.']],
+    [['action'], ["runs no action script", ":\n    object 'leave_type'\n", 'with OS_DISABLE_AUTHORED_ACTIONS.']],
+  ])('%j, before it asks, and pushes them all the same', async (unrun, lines) => {
+    doors.unrun = unrun;
+    put(scripted('return 1;'));
+    terminal.present = true;
+    const { exit, said } = await push('--url', REMOTE);
+    expect([exit, doors.writes, terminal.asked.length]).toEqual([0, [], 1]);
+    for (const line of lines) expect(said).toContain(line);
+    expect((await push()).exit).toBe(0);
+    expect(doors.items.has('hook/check_days')).toBe(true);
+  });
+
+  it('only of what the push sends, and nothing on a server that runs them or does not say', async () => {
+    for (const unrun of [undefined, []]) {
+      doors.unrun = unrun;
+      put(scripted(`return ${unrun?.length};`));
+      expect((await push()).said).not.toContain('will not run');
+    }
+    doors.unrun = ['hook', 'action'];
+    put(new Map(scripted('return 0;')).set('apps/leave_app.app.ts', folderWith().get('apps/leave_app.app.ts')!.replace("label: 'Leave'", "label: 'Time off'")));
+    expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
+  });
+});
+
 describe('exits 1', () => {
   beforeEach(async () => { put(folderWith()); await push(); });
 

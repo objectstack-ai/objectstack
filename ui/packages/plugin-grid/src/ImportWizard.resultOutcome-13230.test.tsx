@@ -110,7 +110,8 @@ async function runBackground(ds: object, cancel = false, language?: string) {
   fireEvent.click(within(background).getByRole('checkbox'));
   fireEvent.click(screen.getByTestId('import-run-btn'));
   if (cancel) fireEvent.click(await screen.findByTestId('import-cancel-async', undefined, WAIT));
-  await screen.findByTestId('import-close-btn', undefined, WAIT);
+  // After a cancel the wizard spends up to ten reads, 800 ms apart, on the outcome.
+  await screen.findByTestId('import-close-btn', undefined, cancel ? { timeout: 12000 } : WAIT);
 }
 
 function expectHeadline(expected: string) {
@@ -302,5 +303,52 @@ describe('ImportWizard: a background import that was interrupted (objectstack#45
     expect(screen.getByText('Worker crashed')).toBeInTheDocument();
     expect(screen.queryByTestId('import-interrupted')).not.toBeInTheDocument();
     expect(screen.queryByTestId('import-interrupted-undo')).not.toBeInTheDocument();
+  }, 20000);
+});
+
+/**
+ * A job that was started and cannot be read back (objectstack#47112). The rows
+ * may all be stored, so the wizard says that the result is unknown. It said
+ * "Import failed, 0 imported", and the person imported the file again.
+ */
+describe('ImportWizard: a background job that cannot be read back', () => {
+  const refused = () => vi.fn(async () => { throw Object.assign(new Error('You do not have permission'), { status: 403 }); });
+  const started = () => vi.fn(async () => ({ jobId: JOB_ID, object: 'task', status: 'pending' as const, total: 2 }));
+
+  function expectUnknown() {
+    expectHeadline(copy('grid.import.importUnknown'));
+    expect(screen.getByTestId('import-result-headline')).toHaveAttribute('data-outcome', 'unknown');
+    expect(screen.getByTestId('import-unknown-hint')).toHaveTextContent(copy('grid.import.importUnknownHint'));
+    expect(screen.queryByTestId('import-result-failed-icon')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ (imported|created|skipped)$/)).not.toBeInTheDocument();
+  }
+
+  it('its progress is refused: the result is unknown, not failed', async () => {
+    await runBackground({ createImportJob: started(), getImportJobProgress: refused(), getImportJobResults: refused() });
+    expectUnknown();
+  }, 20000);
+
+  it('its progress answers 404: the file is not imported a second time by the synchronous route', async () => {
+    const importRecords = vi.fn(async () => serverResult(2, 0));
+    await runBackground({
+      createImportJob: started(), importRecords, getImportJobResults: refused(),
+      getImportJobProgress: vi.fn(async () => { throw new Error('404 GET /data/import/jobs/imp_13230'); }),
+    });
+    expectUnknown();
+    expect(importRecords).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('neither the cancel nor a read is answered: the result is unknown, not cancelled', async () => {
+    await runBackground({
+      createImportJob: started(), getImportJobProgress: refused(), getImportJobResults: refused(), cancelImportJob: refused(),
+    }, true);
+    expectUnknown();
+  }, 20000);
+
+  it('its results are refused after its progress was read: the counts it read are shown', async () => {
+    const done: ImportJobProgressInfo = { ...runningJob, status: 'succeeded', processed: 2, created: 2, percentComplete: 100 };
+    await runBackground({ createImportJob: started(), getImportJobProgress: vi.fn(async () => done), getImportJobResults: refused() });
+    expectHeadline(COMPLETE);
+    expect(screen.getByText(copy('grid.import.createdCount_other').replace('{{count}}', '2'))).toBeInTheDocument();
   }, 20000);
 });

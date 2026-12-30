@@ -286,6 +286,25 @@ the expression reads, unmasked: the capability a field's
 masking rule with no gate masks the field for every caller until the
 field declares one.
 
+**A home amount and a base quantity follow their source** — a stored
+[home amount](/docs/data-modeling/currency#who-reads-the-home-amount)
+(`currencyConfig.homeAmount.field`) and a stored
+[base quantity](/docs/data-modeling/units#who-reads-the-base-quantity)
+(`unitConfig.baseQuantity.field`) are computed fields in this sense: each
+is the engine's conversion of the amount or quantity that declares it, so
+it is withheld, in every way above, from a caller who is not served that
+amount or quantity whole — a permission set marks it `readable: false`,
+the caller fails its `requiredPermissions`, it is served masked, or it is
+itself a computed field withheld for what it reads. A stored computed
+field that reads the home amount or the base quantity follows it in turn.
+Only the stored result follows: the rate and the factor stored beside it,
+the currency and unit codes and the document date are fields of their own
+and keep their own permissions, and hiding only the result leaves the
+amount or quantity readable. No key turns this off; to let a permission
+set's holders read the result, grant that set read on the amount or
+quantity, unmasked. A `summary` roll-up over the result still answers
+only to the parent field's permissions.
+
 **On write** — `insert` / `update` requests are checked **before** the
 operation reaches the driver. If the payload contains any field the
 caller is not permitted to edit, the engine throws

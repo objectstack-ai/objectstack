@@ -92,6 +92,7 @@ import { explicitDateRangeWindow } from '../date-range-array-arm.js';
 import { filterFieldNames } from '../dataset-next-step.js';
 import { RESTRICTED_BUCKET } from './cross-object-rebucket.js';
 // [#46907] The statement that adds up before it joins, and the queries it is for.
+import { answerLinesRequest } from '../total-from-lines.js';
 import { groupedBeforeJoin, preJoinStatementSql } from './pre-join-aggregation.js';
 
 /**
@@ -1641,6 +1642,13 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       takeGroupCount(rows, groupCount, { limit: query.limit, offset: query.offset });
     } else if (groupCount && !hasWindow(query)) {
       answerWholeGrid(rows, groupCount);
+    }
+    // [#47027] The same proof for a total built from these rows. A duration is
+    // no measure of the cube, so it names no aggregate here.
+    if (!hasWindow(query)) {
+      answerLinesRequest(query, rows, sqlDialectFor(ctx, objectName), (member) => (
+        durationOf(member) ? undefined : this.lookupMember(cube, member, 'measure')?.type
+      ));
     }
 
     // Build field metadata

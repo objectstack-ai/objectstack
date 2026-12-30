@@ -451,8 +451,11 @@ function declaredFieldsOf(data: IDataEngine | undefined, objectName: string): Re
  * taken back off the served rows), the redactor (`redactStoredMetadataRows`)
  * and the keyed serve (`serveStoredMetadataHashColumnRows`, under
  * {@link storedHashDigestOf}). Any other object is read and returned as is.
+ *
+ * The one read for every row a run is handed by its id or a filter: the plugin
+ * reads the rows of a `map` step's items through it too (`../map-item-records.ts`).
  */
-async function serveFamilyRead<A>(
+export async function serveFamilyRead<A>(
     data: IDataEngine,
     objectName: string,
     fields: string[] | undefined,

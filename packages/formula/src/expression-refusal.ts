@@ -70,6 +70,16 @@ interface TypeMismatchParams {
 }
 
 /**
+ * The params every `date-operand-mismatch*` code interpolates; the codes differ
+ * in the outcome their sentence states.
+ */
+interface DateOperandMismatchParams {
+  readonly operands: string;
+  readonly operator: string;
+  readonly reference?: string;
+}
+
+/**
  * The params every `date-text-call*` code interpolates; the codes differ in the
  * outcome their sentence states. `shift` is an optional clause's: present
  * exactly when the call is `timestamp(<date field>)` (#34363), naming the
@@ -388,6 +398,26 @@ export interface ExpressionRefusalParams {
     readonly reference?: string;
   };
   /**
+   * [#46195] ERROR: an operator handed a moment, a length of time or a date
+   * beside an operand it has no overload for, whatever the row holds:
+   * `now() - record.start_at < now()`, `record.start_at + record.end_at > 5`.
+   * This code at a site whose fault reads null (a formula field), and at a
+   * sharing rule, whose query filter cannot lower it. A date against a number,
+   * and arithmetic on a date field's text, keep their own codes above.
+   * `operands` are the operand types as the evaluator names them on a row that
+   * holds the date's text (`string > int` for the second), `operator` the
+   * operator, and `reference` the date field as written, when known.
+   */
+  'date-operand-mismatch': DateOperandMismatchParams;
+  /** [#46195] ERROR: the same at a site that FAILS CLOSED: the fault refuses the write. */
+  'date-operand-mismatch-fail-closed': DateOperandMismatchParams;
+  /** [#46195] ERROR: the same in an advisory validation rule, a site that FAILS OPEN: the fault skips the rule. */
+  'date-operand-mismatch-fail-open': DateOperandMismatchParams;
+  /** [#46195] ERROR: the same in a flow condition whose run is proven to hold the field: the fault fails the run. */
+  'date-operand-mismatch-run-fails': DateOperandMismatchParams;
+  /** [#46195] ERROR: the same in any other flow condition: it fails the run wherever the name holds the date. */
+  'date-operand-mismatch-run-may-fail': DateOperandMismatchParams;
+  /**
    * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a number-valued field
    * (`daysFromNow(record.amount)`): both are declared `(int)`, and the run
    * hands the field over as a double, so the call faults on every row it is
@@ -529,6 +559,11 @@ const CODE_TABLE = {
   'date-number-ordering': true,
   'date-number-ordering-fail-closed': true,
   'date-number-ordering-fail-open': true,
+  'date-operand-mismatch': true,
+  'date-operand-mismatch-fail-closed': true,
+  'date-operand-mismatch-fail-open': true,
+  'date-operand-mismatch-run-fails': true,
+  'date-operand-mismatch-run-may-fail': true,
   'day-offset-number-field': true,
   'day-offset-field': true,
   'field-near-miss': true,

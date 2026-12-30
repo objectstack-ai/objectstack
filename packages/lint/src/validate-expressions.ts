@@ -632,7 +632,7 @@ function isAlwaysValuedSummary(def: AnyRec): boolean {
 const FLOW_ENGINE_BOUND_NAMES: ReadonlySet<string> = new Set(['record', 'previous', 'vars', 'current_user']);
 
 /** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
-const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
+const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|operand-mismatch|text-arithmetic|text-call)(?:-|$)/;
 
 /**
  * [#29959, #30025] What one flow's bare condition names can hold instead of
@@ -1777,7 +1777,7 @@ function isFlattenedNearMissFor(diagnostic: string, roots: readonly string[]): b
  * `error` too: the twin refuses it, and a rule that can never be evaluated
  * never gives its advisory — the message says so instead of a refused write.
  * The date verdicts (`date-arithmetic`, `date-number-ordering`,
- * `date-text-arithmetic`, `date-text-call`) are an error at every site but an
+ * `date-operand-mismatch`, `date-text-arithmetic`, `date-text-call`) are an error at every site but an
  * inert node condition, where they take the warning above (#39598, the walk's
  * `gradeInertDateVerdicts`); in a flow condition the same outcome picks their sentence:
  * `-run-fails` under `run-fails`, `-run-may-fail` anywhere else (#30016); on
@@ -3883,7 +3883,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * [#39598 N1] A non-start node's `config.condition` is inert
      * (`flow-inert-node-condition`): no executor reads it, so nothing runs it
      * and nothing fails on it. The date verdicts (`date-arithmetic*`,
-     * `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`)
+     * `date-number-ordering*`, `date-operand-mismatch*`, `date-text-arithmetic*`,
+     * `date-text-call*`)
      * are errors at every flow site that declares no outcome, so on that key
      * `due_date > 5` failed the build over a predicate nothing evaluates. They
      * take the grade the `type-mismatch` verdict takes there (the ledger's

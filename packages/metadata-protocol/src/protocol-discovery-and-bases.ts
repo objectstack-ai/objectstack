@@ -647,7 +647,7 @@ export class ProtocolDiscoveryAndBasesFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#getMetaTypes`; the method's docblock there is its contract. */
-    static async getMetaTypes(host: Pick<ProtocolHost, 'envWritableTypes' | 'listLiveMetadataTypes'>): Promise<MetaTypesListing> {
+    static async getMetaTypes(host: Pick<ProtocolHost, 'engine' | 'envWritableTypes' | 'listLiveMetadataTypes'>): Promise<MetaTypesListing> {
         const allTypes = await host.listLiveMetadataTypes();
 
         // Phase 3a-1: enrich response with per-type registry metadata so admin
@@ -672,6 +672,14 @@ export class ProtocolDiscoveryAndBasesFacet {
         const registryByType = new Map(
             DEFAULT_METADATA_TYPE_REGISTRY.map((e) => [e.type, e] as const)
         );
+
+        // [ADR-0171] Read off the installed runners, not the `OS_DISABLE_AUTHORED_*`
+        // switches: a kernel with no AppPlugin runs no such body either.
+        const { engine } = host;
+        const bodyRunnerOf: Record<string, unknown> = {
+            ...(engine.getDefaultBodyRunner ? { hook: engine.getDefaultBodyRunner() ?? null } : {}),
+            ...(engine.getDefaultActionRunner ? { action: engine.getDefaultActionRunner() ?? null } : {}),
+        };
 
         const entries = allTypes.map((type) => {
             const singular = pluralToSingular(type) as string;
@@ -719,6 +727,7 @@ export class ProtocolDiscoveryAndBasesFacet {
                     form,
                     ...(list !== undefined ? { list } : {}),
                     ...(createSeed !== undefined ? { createSeed } : {}),
+                    ...(singular in bodyRunnerOf ? { runsAuthoredBodies: bodyRunnerOf[singular] !== null } : {}),
                     // Override the spread `base.actions` with the merged view
                     // (declarative + plugin-registered). Omit when empty to
                     // preserve the prior "no actions key" response shape.

@@ -400,13 +400,15 @@ export interface ExplainEngineDeps {
    * The middleware's RLS filter composition (same inputs, same output). Asked
    * for the operation the door composes the explained verb's row-level
    * security for ({@link rlsOperationForVerb}): a lifecycle verb arrives as its
-   * write class, every other verb as itself.
+   * write class, every other verb as itself. `opts` is asked for the explained
+   * person's own leg alone, as the read doors ask it (#46586).
    */
   computeRlsFilter: (
     sets: PermissionSet[],
     object: string,
     engineOperation: string,
     context: any,
+    opts?: { pendingApproverReads?: boolean },
   ) => Promise<Record<string, unknown> | null | undefined>;
   /**
    * [#42596] The middleware's row-level-security collection (`collectRLSPolicies`)
@@ -565,7 +567,12 @@ export interface ExplainEngineDeps {
     object: string,
     engineOperation: string,
     context: any,
-  ) => Promise<{ layer0: Record<string, unknown> | null; layer1: Record<string, unknown> | null }>;
+    opts?: { pendingApproverReads?: boolean },
+  ) => Promise<{
+    layer0: Record<string, unknown> | null;
+    layer1: Record<string, unknown> | null;
+    rowRulesBesidePendingStep?: Record<string, unknown>;
+  }>;
   /** Fetch the one record under a system context (organization_id / owner_id + fields for filter matching). */
   fetchRecord?: (object: string, recordId: string, engineOperation: string) => Promise<Record<string, unknown> | null>;
   /** The sharing service's own read-filter contribution for the object (owner-match OR granted-ids), same as enforcement AND-s in. */
@@ -2216,20 +2223,17 @@ interface RecordAttributionContext {
 /**
  * [ADR-0090 D10] The delegator's write filter an on-behalf-of by-id write's
  * pre-image re-read (step 2.7) ANDs beside the principal's, as the door
- * composes it — two compositions of the delegator's own sets and context,
- * ANDed:
+ * composes it: what the delegator's OWN direct by-id write of the record is
+ * held to (`by-id-write-composition.ts`).
  *
- *  - {@link ExplainEngineDeps.computeRlsFilter}: the delegator's filter as the
- *    delegated path composes it (the floor standing);
- *  - {@link ExplainEngineDeps.computeLayeredRlsFilter}: the delegator's OWN
- *    record-grained write composition — the one the delegator's own
- *    explanation of this record is judged on, carrying the floor decision the
- *    delegator's own by-id write of the record gets.
- *
- * So an on-behalf-of record write verdict never admits a row the delegator's
- * own record write verdict refuses. The AND only narrows. An engine that
- * cannot split the layers composes the first alone, as its record story does
- * for every principal.
+ * {@link ExplainEngineDeps.computeLayeredRlsFilter}, asked with the
+ * delegator's sets and context, is that composition: the one the delegator's
+ * own explanation of this record is judged on, carrying the floor decision and
+ * the coverage vouch the delegator's own write gets. So this half of an
+ * on-behalf-of verdict is the delegator's own record write verdict, no wider
+ * and no narrower. An engine that cannot split the layers composes
+ * {@link ExplainEngineDeps.computeRlsFilter} instead, whose floor stands, as
+ * its record story does for every principal.
  */
 async function delegatorRecordWriteFilter(
   deps: ExplainEngineDeps,
@@ -2237,15 +2241,9 @@ async function delegatorRecordWriteFilter(
   object: string,
   rlsOp: string,
 ): Promise<Record<string, unknown> | null> {
-  const parts: Record<string, unknown>[] = [];
-  const delegated = await deps.computeRlsFilter(delegator.sets, object, rlsOp, delegator.context);
-  if (delegated) parts.push(delegated);
-  const own = deps.computeLayeredRlsFilter
-    ? await deps.computeLayeredRlsFilter(delegator.sets, object, rlsOp, delegator.context)
-    : undefined;
-  const ownFilter = own ? andComposeLayers(own.layer0, own.layer1) : null;
-  if (ownFilter) parts.push(ownFilter);
-  return parts.length === 0 ? null : parts.length === 1 ? parts[0] : { $and: parts };
+  if (!deps.computeLayeredRlsFilter) return (await deps.computeRlsFilter(delegator.sets, object, rlsOp, delegator.context)) ?? null;
+  const own = await deps.computeLayeredRlsFilter(delegator.sets, object, rlsOp, delegator.context);
+  return andComposeLayers(own.layer0, own.layer1);
 }
 
 /**
@@ -2304,7 +2302,7 @@ async function applyRecordAttribution(
   // update-class policy and no ownership floor reached its verdict: a row an
   // update policy excludes was reported writable beside the door's 403.
   const layeredOrFault = deps.computeLayeredRlsFilter
-    ? await settle(deps.computeLayeredRlsFilter(sets, object, rlsOp, context))
+    ? await settle(deps.computeLayeredRlsFilter(sets, object, rlsOp, context, { pendingApproverReads: !delegator }))
     : undefined;
   const layeredFault = layeredOrFault === DEPENDENCY_FAULT;
   const layered = layeredOrFault === DEPENDENCY_FAULT ? undefined : layeredOrFault;
@@ -2922,6 +2920,13 @@ async function applyRecordAttribution(
       const membershipKeys = await membershipKeyOutcomesFor(context, object);
       const membershipLink = !excluded ? membershipKeyLinkOf(record as Record<string, unknown>, membershipKeys) : undefined;
       const membershipVia = membershipLink?.key ?? membershipKeys[0]?.key;
+      // [#46586] A record the row rules leave out and a pending step opens: the
+      // rule is reported as it answers, and the request as what admits.
+      const besideStep = layered?.rowRulesBesidePendingStep;
+      const rulePredicate = besideStep ?? recordLayer1;
+      const rulesDenyAll = isDenyAll(rulePredicate);
+      const onlyTheStep = !excluded && besideStep !== undefined && (rulesDenyAll || matches(besideStep) === false);
+      const ruleEffect = excluded || onlyTheStep ? 'excludes' as const : 'admits' as const;
       rlsLayer.record = {
         outcome: excluded ? 'excluded' : 'admitted',
         rowFilter: recordLayer1,
@@ -2932,22 +2937,31 @@ async function applyRecordAttribution(
                 kind: 'rls_policy',
                 name: objectDefault.name ?? '(unnamed)',
                 via: 'object_default',
-                predicate: recordLayer1,
-                effect: excluded ? 'excludes' : 'admits',
+                predicate: rulePredicate,
+                effect: ruleEffect,
               }
             : {
                 kind: 'rls_policy',
                 name: 'business_rls',
                 ...(membershipVia ? { via: `membership:${membershipVia}` } : {}),
-                predicate: recordLayer1,
-                effect: excluded ? 'excludes' : 'admits',
+                predicate: rulePredicate,
+                effect: ruleEffect,
               },
+          ...(onlyTheStep
+            ? approvalRequests.map((id) => ({
+                kind: 'record_share' as const, name: id, grants: 'read' as const, via: `approval request ${id}`, effect: 'admits' as const,
+              }))
+            : []),
         ],
-        detail: (deny
+        detail: (rulesDenyAll
           ? 'Business RLS composes to DENY ALL for this principal.'
-          : excluded
+          : excluded || onlyTheStep
             ? 'The record does not satisfy the business row-level predicate.'
             : 'The record satisfies the business row-level predicate.') +
+          (onlyTheStep
+            ? ` Read is granted via ${approvalRequests.length > 0 ? `approval request ${approvalRequests.join(', ')}` : 'a pending approval step'}, ` +
+              'whatever row rules the principal holds, until the step resolves.'
+            : '') +
           (delegatorWriteFilter
             ? ` On this on-behalf-of ${engineOp}, the predicate is the principal's business RLS AND the delegator's ` +
               'own write filter, as the by-id write composes them (ADR-0090 D10).'
@@ -4048,7 +4062,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // ── 9. rls — the composed machine artifact ─────────────────────────────
   let agentFilter: Record<string, unknown> | null | undefined;
   try {
-    agentFilter = await deps.computeRlsFilter(sets, object, rlsOp, context);
+    agentFilter = await deps.computeRlsFilter(sets, object, rlsOp, context, { pendingApproverReads: !delegatorSets });
   } catch {
     agentFilter = { id: DENY_ALL_SENTINEL_ID };
   }

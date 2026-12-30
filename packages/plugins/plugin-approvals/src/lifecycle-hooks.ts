@@ -165,6 +165,7 @@ interface MinimalEngine {
     excludeObjects?: string | string[];
     priority?: number;
     packageId?: string;
+    settledRollUps?: boolean;
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   find<T = any>(object: string, args: any, opts?: any): Promise<T[]>;
@@ -1144,7 +1145,8 @@ export function bindApprovalLockHook(
         : recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
       lockedError(sentence, sentence);
     }
-  }, { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+    // [#46908] A recompute of a roll-up passes the lock (`recomputesRollUps`).
+  }, { packageId: APPROVALS_HOOK_PACKAGE, priority: 50, settledRollUps: true });
 
   logger?.info?.('[approvals] record-lock hook bound');
 }
@@ -1561,7 +1563,8 @@ export function bindDetailRowLockHook(
     }
   };
   engine.registerHook('beforeInsert', guard('insert'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
-  engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  // [#46908] A recompute of a roll-up passes this lock as it passes the record's own.
+  engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50, settledRollUps: true });
   engine.registerHook('beforeDelete', guard('delete'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeRestore', guard('restore'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   for (const event of ['beforeInsert', 'beforeUpdate']) {

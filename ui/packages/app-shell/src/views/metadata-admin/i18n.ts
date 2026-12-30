@@ -432,7 +432,7 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     collection: { label: '集合', help: '要逐项处理的列表:求值为列表的公式(如 items),或以 JSON 数组写出的各项。' },
     flowName: { label: '每项子流程', help: '为每一项运行的子流程 —— 它可以暂停(如审批)。' },
     iteratorVariable: { label: '当前项变量' },
-    itemObject: { label: '项对象', help: '当项为记录时,它们所属的对象(将每项暴露为子流程的记录)。' },
+    itemObject: { label: '项对象', help: '当项为记录时,按项的 id 取该对象中已保存的行,作为子流程的记录。不填则每项只是数据,子流程没有记录。' },
     outputVariable: { label: '输出变量', help: '各项子流程的输出,按顺序收集。' },
   },
   create_record: {

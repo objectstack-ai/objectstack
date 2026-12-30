@@ -844,6 +844,11 @@ function lengthOf(v: unknown): number {
 }
 
 /**
+ * What the type check says of a mixed result, see {@link registerNumericCoercions}.
+ */
+export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand';
+
+/**
  * Register mixed `double <op> int` / `int <op> double` arithmetic overloads.
  *
  * cel-js types a record field number as `double` and a bare integer literal as
@@ -858,8 +863,27 @@ function lengthOf(v: unknown): number {
  * numeric arithmetic. Pure `int op int` is untouched, so integer division
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
+ *
+ * One pair of the same type is missing too: cel-js ships no `double % double`,
+ * so `record.n % record.a` compiled and faulted on every record (#47008). It is
+ * the JS remainder of the mixed pairs: the sign follows the left operand, and a
+ * remainder by zero is `NaN`. `by-value` has it because `evaluate` answers from
+ * there, and `at-compile` so that publish accepts what evaluates (`7.5 % 2.0`).
+ * Both declare the `double` it is, as cel-js does for two decimals: `compile`
+ * then refuses `daysFromNow(7.5 % 2.0)`, which no row answers. `by-left-operand`
+ * goes without: it keeps the types as they were, and there `dyn % 5.0` counts as
+ * an int, which `daysFromNow(max(7, 3) % 5.0)` and `[max(7, 3) % 5.0, 2]` need.
+ *
+ * `reading` is what the type check says of that result (#46986). `by-value`, the
+ * default, declares it `dyn`: the next step looks at the value, a `double`.
+ * `by-left-operand` declares nothing, and cel-js then takes the left operand's
+ * type: `100 - record.n` counts as an int, so `(100 - record.n) * 2` faults on
+ * every row and `100 - record.n == 93` is false. It stays only as the engine's
+ * second reading, `leftOperandReading` in `cel-engine.ts`. `at-compile` is
+ * `by-value` with one difference: a decimal written first keeps its type. Only
+ * the compile check asks for it, and `compileEnv` there says why.
  */
-export function registerNumericCoercions(env: Environment): Environment {
+export function registerNumericCoercions(env: Environment, reading: MixedNumberReading = 'by-value'): Environment {
   const ops: Record<string, (a: number, b: number) => number> = {
     '+': (a, b) => a + b,
     '-': (a, b) => a - b,
@@ -867,11 +891,15 @@ export function registerNumericCoercions(env: Environment): Environment {
     '/': (a, b) => a / b,
     '%': (a, b) => a % b,
   };
+  // Undeclared, cel-js takes the left operand's type.
+  const decimalFirst = reading === 'by-value' ? ': dyn' : '';
+  const wholeFirst = reading === 'by-left-operand' ? '' : ': dyn';
   for (const [op, fn] of Object.entries(ops)) {
     const impl = (a: unknown, b: unknown) => fn(Number(a), Number(b));
-    env.registerOperator(`double ${op} int`, impl);
-    env.registerOperator(`int ${op} double`, impl);
+    env.registerOperator(`double ${op} int${decimalFirst}`, impl);
+    env.registerOperator(`int ${op} double${wholeFirst}`, impl);
   }
+  if (reading !== 'by-left-operand') env.registerOperator('double % double: double', ops['%']);
   return env;
 }
 

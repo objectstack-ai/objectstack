@@ -560,8 +560,11 @@ function memberLeafRx(receiver: string, member: string, leaves: string): RegExp 
  * step broken by a line comment are a gated call to it; the patterns below read
  * this copy as well as the source itself, so a comment between the steps does
  * not hide the call, and a spelling inside a comment still infers what it
- * inferred before. The walk is the rule's own (`maskBodySource` in
- * `@objectstack/lint`) minus its blanking of strings.
+ * inferred before. The walk is not the rule's own (`maskBodySource` in
+ * `@objectstack/lint`): it keeps strings, and it does not read a regular
+ * expression as one, so what stands behind a quote, a backtick or two slashes
+ * in one may be misread, and a gated call there with a comment between its steps
+ * is missed.
  */
 function blankComments(source: string): string {
   const out = source.split('');

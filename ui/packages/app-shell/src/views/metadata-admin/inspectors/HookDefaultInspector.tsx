@@ -59,6 +59,7 @@ import type { MetadataDefaultInspectorProps } from '../default-inspector-registr
 import { SchemaForm } from '../SchemaForm.js';
 import { fallbackFormPatch } from './fallbackFormPatch.js';
 import { t } from '../i18n.js';
+import { useBundledScript } from '../BundledScriptNote.js';
 import {
   InspectorShell,
   InspectorTextField,
@@ -334,6 +335,7 @@ export function HookDefaultInspector({
   // A hook this reader cannot edit, whose stored body carries no `source` key:
   // the body as a reader who is no author is served it.
   const servedWithoutSource = !!readOnly && !!draft.body && typeof draft.body === 'object' && !('source' in body);
+  const bundled = useBundledScript(body.source, { readOnly, locale });
   const fallbackSchema = serverSchema as Record<string, unknown> | undefined;
   // objectstack#36725 — the served rows of SERVED_ROW_FIELDS, for the keys the
   // served schema declares, as a one-section form over the same schema.
@@ -521,12 +523,14 @@ export function HookDefaultInspector({
             value={typeof body.source === 'string' ? (body.source as string) : ''}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => patchBody({ source: e.target.value })}
             disabled={readOnly}
+            readOnly={bundled.locked}
             spellCheck={false}
             rows={8}
             placeholder={language === 'expression' ? 'record.amount >= 0' : '// (ctx) => { ... }\nreturn;'}
             className="text-xs font-mono"
           />
           )}
+          {bundled.note}
           <div className="text-[11px] text-muted-foreground/70">
             {language === 'expression'
               ? tr('engine.inspector.hook.bodyHint.expression')

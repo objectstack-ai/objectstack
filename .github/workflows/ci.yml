@@ -2907,23 +2907,37 @@ jobs:
     # (#22541).
     services:
       postgres:
+        # PostgreSQL 17, the version the self-hosting guide and the blank template
+        # install, and the only one these jobs run (ruling record 8186118816).
+        #
         # [#37095] pgvector's image, not the plain official one: it is
-        # `postgres:16` (same major, entrypoint, `pg_isready`, `psql`) with the
-        # `vector` extension built in, so the pgvector-backed knowledge store
-        # has a real server here. An EXACT tag (pgvector 0.8.7 on PG 16), not
-        # the moving `pg16`, AND its index digest (read 2026-11-24, the same on
-        # mirror.gcr.io and Docker Hub): with `tag@digest` Docker pulls by the
-        # digest, so a re-pushed tag cannot change the server under this job;
-        # a new pgvector release reaches it only by a reviewed edit of both.
+        # `postgres:17` (same major, base, entrypoint, `pg_isready`, `psql`) with
+        # the `vector` extension built in, so the pgvector-backed knowledge store
+        # has a real server here. ⛔ Not the tag without `-trixie`: that one is
+        # Debian 12, which still has the old time zone names. `postgres:17` is
+        # Debian 13, where `Asia/Calcutta` is refused (#46605). An EXACT tag
+        # (pgvector 0.8.7 on PG 17), not the moving `pg17-trixie`, AND its index
+        # digest (read 2026-12-30, the same on mirror.gcr.io and Docker Hub):
+        # with `tag@digest` Docker pulls by the digest, so a re-pushed tag cannot
+        # change the server under this job; a new pgvector release reaches it only
+        # by a reviewed edit of both.
         # Pinned by `driver-sql`'s sql-driver-37095-pgvector-extension test,
         # which the driver-sql step below runs: an image without the extension
         # fails its CREATE EXTENSION.
-        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        #
+        # The data directory lives in memory (`--tmpfs`): PostgreSQL waits for the
+        # runner's disk as MySQL does, see its comment below. The path is this
+        # image's PGDATA; the PostgreSQL 18 image has another. It stood at 169 MB
+        # or less, WAL included, through every suite of the three jobs. `size` only
+        # bounds a runaway: the server keeps about 1 GB of WAL at most
+        # (`max_wal_size`).
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
         env:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
+          --tmpfs=/var/lib/postgresql/data:size=2g
           --health-cmd="pg_isready -U postgres"
           --health-interval=5s
           --health-timeout=5s
@@ -2934,6 +2948,15 @@ jobs:
         # the other half of the compatibility claim. `-h 127.0.0.1` forces the
         # ping over TCP: the image's init phase runs mysqld with networking
         # disabled, so a socket ping would report healthy before init finishes.
+        #
+        # The data directory lives in memory (`--tmpfs`). On the runner's disk a
+        # table change waits until its files are flushed: seconds, while other
+        # writes are on their way there. Cases of 0.3 s ran over 5 s and
+        # reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings does
+        # not replace it: a table change flushes its data files whatever they
+        # say. No server variable changes, and nothing here has to survive the
+        # job. The empty server takes 201 MB, and it stood at 258 MB or less
+        # through every suite of the three jobs. `size` only bounds a runaway.
         image: mirror.gcr.io/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -2941,6 +2964,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -3111,16 +3135,18 @@ jobs:
       contents: read
 
     # The two servers of `temporal-conformance-drivers`, image for image: its
-    # comments hold the reasons for the registry, the digest and the health
-    # checks. Each leg has its own pair, so no suite here meets one of the other's.
+    # comments hold the reasons for the registry, the digest, the data
+    # directories in memory and the health checks. Each leg has its own pair, so no
+    # suite here meets one of the other's.
     services:
       postgres:
-        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
         env:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
+          --tmpfs=/var/lib/postgresql/data:size=2g
           --health-cmd="pg_isready -U postgres"
           --health-interval=5s
           --health-timeout=5s
@@ -3133,6 +3159,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -3481,15 +3508,17 @@ jobs:
       contents: read
 
     # The two servers of `temporal-conformance-drivers`, image for image: its comments
-    # hold the reasons for the registry, the digest and the health checks.
+    # hold the reasons for the registry, the digest, the data directories in memory
+    # and the health checks.
     services:
       postgres:
-        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
         env:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
+          --tmpfs=/var/lib/postgresql/data:size=2g
           --health-cmd="pg_isready -U postgres"
           --health-interval=5s
           --health-timeout=5s
@@ -3502,6 +3531,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs=/var/lib/mysql:size=4g
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s

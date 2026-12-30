@@ -1308,12 +1308,15 @@ export interface GridFieldMetadata extends BaseFieldMetadata {
    */
   addLabel?: string;
   /**
-   * The CHILD field the grid stamps with each row's index (0, 1, 2, …) on
-   * every change that adds, removes or moves a row, so the order a
-   * drag-reorder leaves survives a save and a reload. A cell edit moves no
-   * row and leaves every row's value of it as it was. It names a field on the
-   * row object, not one of {@link columns}: a column that is also the sort
-   * field has its typed value overwritten by every such change. Rows keep the
+   * The CHILD field the grid keeps the order of its rows in, so the order a
+   * drag-reorder leaves survives a save and a reload. It is stamped with each
+   * row's index (0, 1, 2, …) on every change that adds, removes or moves a
+   * row. A cell edit moves no row and leaves every row's value of it as it
+   * was. Where it is also one of {@link columns} and people can type in it,
+   * no index is stamped and their numbers stay (objectstack#46853): a removed
+   * row changes no other row's number, an added row goes on from the highest
+   * one, and a move hands the same numbers out in the new order, changing one
+   * only where it is empty or the order needs a higher one. Rows keep the
    * order they were entered in when it is unset.
    *
    * Its producer is `deriveDetail` in `@object-ui/plugin-form`, through

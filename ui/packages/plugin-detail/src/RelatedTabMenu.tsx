@@ -24,8 +24,9 @@ export interface RelatedHeadEntry {
 
 /**
  * The `⋮` menu in the head of a related list: what the head offers beside its
- * one button, in the order given. On the related tab of a plain lookup the
- * less used ways to add a row (objectstack#45922); on a phone everything but
+ * one button, in the order given. On a related tab whose picker the
+ * platform derived, the less used ways to add a row (objectstack#45922,
+ * objectstack#45272); on a phone everything but
  * the one button (`RelatedPhoneActions`). Draws nothing without an entry.
  */
 export const RelatedTabMenu: React.FC<{

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { AutomationEngine } from '../engine.js';
 import { flowNameResolver } from '../plugin.js';
@@ -8,6 +9,7 @@ import { registerMapNode } from './map-node.js';
 import { registerSubflowNode } from './subflow-node.js';
 import { registerNotifyNode } from './notify-node.js';
 import type { MessagingServiceSurface } from './notify-node.js';
+import { storesItemRows } from '../item-records.testkit.js';
 
 function createTestLogger() {
     return {
@@ -493,6 +495,7 @@ describe('notify click-through defaults to the trigger record', () => {
     // The runs a delete starts inherit its trigger word. A called flow is about
     // the deleted record too; a `map` item is a stored record of its own.
     it('drops the link in a flow the delete run calls, and keeps it for each record it maps over', async () => {
+        storesItemRows(engine);
         registerMapNode(engine, createCtx(messaging.service));
         registerSubflowNode(engine, createCtx(messaging.service));
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Heads up' }));
@@ -512,7 +515,7 @@ describe('notify click-through defaults to the trigger record', () => {
             ],
         } as any);
 
-        const result = await engine.execute('on_delete', { ...recordRun('record-after-delete'), params: { tasks: [{ id: 'k_1' }] } });
+        const result = await engine.execute('on_delete', { ...recordRun('record-after-delete'), [STARTED_BY_KEY]: { kind: 'system' }, params: { tasks: [{ id: 'k_1' }] } });
 
         expect(result, JSON.stringify(result)).toMatchObject({ success: true });
         expect(messaging.emitted.map((n) => n.source)).toEqual([undefined, { object: 'repair_task', id: 'k_1' }]);

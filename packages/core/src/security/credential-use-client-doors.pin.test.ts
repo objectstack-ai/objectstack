@@ -106,6 +106,11 @@ const CALLERS: Record<string, Classification> = {
     reason: 'a test kit, not a door: it drives the resolver for plugin-sharing\'s own tests and serves no request',
     calls: { resolveAuthzContext: 1 },
   },
+  'packages/plugins/plugin-security/src/__tests__/delegated-write-follows-person.testkit.ts': {
+    kind: 'seam',
+    reason: 'a test kit, not a door: it drives the resolver for plugin-security\'s own tests and serves no request',
+    calls: { resolveAuthzContext: 1 },
+  },
 
   // ── Doors wired by #31821: the CONTROL. ──
   'packages/rest/src/rest-server.ts': {
