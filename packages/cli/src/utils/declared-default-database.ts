@@ -257,12 +257,13 @@ export function printDatabaseRows(opened: string, declared: DeclaredDefault | un
 /**
  * The local database `os migrate plan` / `apply` opened beside the declared
  * default, and what of this deployment is in it: `tables` is what the boot
- * found there, `sys_packages` first when it composed the package registry.
+ * found there, `sys_packages` first when it composed the package registry. A
+ * data command's boot composes none, so an empty list speaks of objects alone.
  */
 export function describeLocalDatabase(file: string, tables: readonly string[], routed: { database: string }): string {
   const shown = tables.slice(0, 5).map((table) => (table === 'sys_packages' ? 'sys_packages (the package registry)' : table));
   const more = tables.length > shown.length ? ` and ${tables.length - shown.length} more table(s)` : '';
-  if (tables.length === 0) return `Local database file: ${file}, for no table of this deployment.`;
+  if (tables.length === 0) return `Local database file: ${file}, for no object of this deployment.`;
   return `Local database file: ${file}, for ${shown.join(', ')}${more}, not kept in ${routed.database}.`;
 }
 
