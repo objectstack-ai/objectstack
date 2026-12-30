@@ -106,8 +106,8 @@ const JOB_KEY = /^ {4}([\w-]+):(.*)$/;
 const unquoted = (text) => text.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 /**
- * A workflow's jobs as `id → { name, needs, minutes, steps }`, read by indentation: this
- * runs without an install, so without a YAML parser. `minutes` is the job's
+ * A workflow's jobs as `id → { name, needs, matrix, minutes, steps }`, read by indentation:
+ * this runs without an install, so without a YAML parser. `minutes` is the job's
  * `timeout-minutes`, `steps` is `[{ name, minutes }]`; null where the file has no number.
  * Pure.
  */
@@ -119,12 +119,13 @@ function jobsOf(text) {
   for (const line of text.slice(text.search(/^jobs:/m)).split('\n').slice(1)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     const id = JOB_ID.exec(line)?.[1];
-    if (id) { job = { name: id, needs: [], minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
+    if (id) { job = { name: id, needs: [], matrix: false, minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
     const at = JOB_KEY.exec(line);
     if (at) key = at[1];
     const rest = (at ? at[2] : line).replace(/\s#.*$/, '');
     if (key === 'name' && at) job.name = unquoted(rest);
     if (key === 'needs') job.needs.push(...(rest.match(/[\w][\w-]*/g) ?? []));
+    if (key === 'strategy') job.matrix = true;
     if (key === 'timeout-minutes' && at) job.minutes = Number(rest) || null;
     if (key !== 'steps') continue;
     if (/^ {6}- /.test(rest)) job.steps.push(step = { name: null, minutes: null });
@@ -135,8 +136,13 @@ function jobsOf(text) {
   return jobs;
 }
 
-/** The pattern of the names GitHub gives a job: every `${{ }}` may read anything, and a matrix adds its values. Pure. */
-const namePattern = (name) => new RegExp(`^${name.split(/\$\{\{.*?\}\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}(?: \\([^)]*\\))?$`);
+/**
+ * The pattern of the names GitHub gives a job: every `${{ }}` may read anything, and a
+ * matrix adds its values. Without a matrix nothing is added: a shard of a count that
+ * only a queued pull request knows must not pass for its summary, which has a far
+ * shorter limit. Pure.
+ */
+const namePattern = ({ name, matrix }) => new RegExp(`^${name.split(/\$\{\{.*?\}\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}${matrix ? '(?: \\([^)]*\\))?' : ''}$`);
 
 /**
  * The jobs that feed a required check, through any number of `needs:`: workflow file
@@ -159,7 +165,7 @@ export function feeders(texts, required = REQUIRED_CONTEXTS) {
     rows.forEach((r) => walk(r.job));
     // A required job may choose its name in an expression, which would read as "any name".
     rows.forEach((r) => found.set(r.job, { ...found.get(r.job), name: r.context }));
-    out.set(file, [...found.values()].map(({ name, minutes, steps }) => ({ pattern: namePattern(name), minutes, steps })));
+    out.set(file, [...found.values()].map((job) => ({ pattern: namePattern(job), minutes: job.minutes, steps: job.steps })));
   }
   return out;
 }
@@ -167,8 +173,8 @@ export function feeders(texts, required = REQUIRED_CONTEXTS) {
 /**
  * The limit at which a living machine ends this step: its own, else its job's, which
  * counts from the job's start. `{ of, minutes, since }`, or null when the file has none.
- * Two steps of one name get the job's limit. A name that fits two jobs (a shard also
- * fits its summary) gets the later end. Pure.
+ * Two steps of one name get the job's limit, and a name that fits two jobs the later
+ * end. Pure.
  */
 export function limitOf(fits, job, { step, startedAt }) {
   const ends = fits.map((f) => {
@@ -358,7 +364,7 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
 const SELF_TEST_BATTERIES = Object.freeze({
   'which jobs feed a required check': 9,
   'the rule: a step past its usual time': 9,
-  'the rule: a step that only fetches': 10,
+  'the rule: a step that only fetches': 11,
   'the usual time': 5,
   'recorded jobs': 15,
   'the look': 20,
@@ -489,7 +495,8 @@ async function selfTest() {
     t(B, 'a name that fits two jobs: the later limit, and none when one of them has none', !stops([fit(10), fit(60)], 50).stopped && !stops([fit(10), fit(null)], 9999).stopped);
     const real = (file, name, step) => { const { of, minutes } = limitOf(feeders(texts).get(file).filter((f) => f.pattern.test(name)), { started_at: at(0) }, { step, startedAt: at(0) }); return `${of} ${minutes}`; };
     t(B, 'read from the workflow files: a step limit of lint.yml and of ci.yml', real('lint.yml', 'Type Check · consumer gates', 'Checkout repository') === 'step 25' && real('ci.yml', 'Test Core (3/14)', "Fetch this commit's history and the base branch") === 'step 20');
-    t(B, 'and the job\'s, where the checkout has none: of the shard, not of its summary', real('ci.yml', 'Dogfood Regression Gate (2/6)', 'Checkout repository') === 'job 30' && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'job 60');
+    t(B, 'a shard of a count that the file does not know fits no job, its summary neither', !feeders(texts).get('ci.yml').some((f) => f.pattern.test('Dogfood Regression Gate (2/8)')));
+    t(B, 'and the job\'s, where the checkout has none', real('ci.yml', 'Dogfood Regression Gate (2/6)', 'Checkout repository') === 'job 30' && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'job 60');
     const fetches = (over) => takeLook({ running: [runningJob({ step: 'Checkout repository', ...over })] });
     const late = await fetches({ age: 28 * MIN });
     t(B, 'the look uses that limit, and does not ask for a usual time', late.removal?.reason.includes('after 25 min') && late.calls.every((c) => !c.includes('/workflows/')) && (await fetches({ age: 27 * MIN })).removal === null);
