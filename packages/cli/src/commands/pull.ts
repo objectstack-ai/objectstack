@@ -13,8 +13,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { isExitSignal, printError, printHeader, printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
 import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
-import { SyncStop, confirmed, findingLines, openSyncSession, readServed, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
-import { writeSyncState } from '../sync/state.js';
+import { SyncStop, confirmed, findingLines, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 
 export default class Pull extends Command {
   static override description =
@@ -42,6 +41,7 @@ export default class Pull extends Command {
     printHeader('Pull');
     try {
       const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
       const complete = await this.pull(session, flags);
       const line = settleProjectServer(session);
       if (line) printInfo(line);
@@ -81,7 +81,7 @@ export default class Pull extends Command {
       await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
     }
     writeFolder(session, result);
-    writeSyncState(session.stateFile, result.state);
+    recordSync(session, result.state);
     if (!flags.replace || !folder) this.report(result);
     return this.close(session, result);
   }

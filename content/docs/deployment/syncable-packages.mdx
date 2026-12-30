@@ -332,16 +332,27 @@ server. Anything else it holds is named, and nothing is written.
 
 ### Which server, and whose key
 
-Both commands go to the server that `--url` or `OS_RUNTIME_URL` names, else to the one
-the project keeps, which is the one it was first synced with. The address is in
-`.objectstack/sync/server.json` on your machine: delete that file to let the next sync
-set another.
+Both commands go to the first of these that is there:
 
-They use the key you pass with `--token` or in `OS_RUNTIME_TOKEN`, else the one that
-[`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
-remembered, else your sign-in with [`os login`](/docs/deployment/cli#os-login).
-Neither of the last two is sent to any server but its own. `os login` holds one
-sign-in: `--force` replaces that of another server.
+1. the server that `--url` or `OS_RUNTIME_URL` names;
+2. the server the project keeps;
+3. the one that [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
+   remembers on this machine, for every project;
+4. the one you signed in to with [`os login`](/docs/deployment/cli#os-login);
+5. `http://localhost:3000`.
+
+A project keeps the server of its first sync, and `--url` for one run does not change
+that. A project that was synced with an earlier version keeps none yet: it takes the
+server of its next run without `--url`. When the project's server comes before another
+one that `use-runtime` remembers, the command says so. The address is in
+`.objectstack/sync/server.json`: delete that file to let the next sync set another. Keep
+`.objectstack/` out of git, or everybody who clones the project goes to your server.
+
+The key is the one you pass with `--token` or in `OS_RUNTIME_TOKEN`, else the one that
+`use-runtime` remembers, else your sign-in with `os login`. Neither of the last two is
+sent to any server but its own. A key you pass is sent to the server of the list above,
+so name the server with it. `os login` holds one sign-in: `--force` replaces that of
+another server.
 
 For CI, or to work with several servers, make a key on the server itself: open the
 **Account** app, then **Developer**, **API Keys** and **Create Key**.

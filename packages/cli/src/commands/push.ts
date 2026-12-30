@@ -10,10 +10,10 @@ import { isExitSignal, printError, printHeader, printInfo, printStep, printSucce
 import { itemKey, type StoredItem } from '../sync/documents.js';
 import { writePushedMaps } from '../sync/logic.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
-import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { hasScript } from '../sync/scripts.js';
 import type { SyncServer } from '../sync/server.js';
-import { syncedManifest, writeSyncState } from '../sync/state.js';
+import { syncedManifest } from '../sync/state.js';
 
 export default class Push extends Command {
   static override description =
@@ -46,6 +46,7 @@ export default class Push extends Command {
     printHeader('Push');
     try {
       const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
       const done = await this.push(session, { yes: flags.yes, replace: flags.replace, allow: new Set(flags['allow-data-loss'] ?? []) });
       const line = settleProjectServer(session);
       if (line) printInfo(line);
@@ -74,7 +75,7 @@ export default class Push extends Command {
 
     const plan = planPush({ id, source, state, served, replace: flags.replace });
     if (plan.lines.length === 0) {
-      writeSyncState(session.stateFile, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
+      recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
@@ -98,7 +99,7 @@ export default class Push extends Command {
 
     const outcome = await sendPush(plan, {
       id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
-      record: (next) => writeSyncState(session.stateFile, next),
+      record: (next) => recordSync(session, next),
     });
     if (outcome.unknown) {
       printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);

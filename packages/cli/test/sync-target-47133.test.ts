@@ -129,7 +129,8 @@ describe('whose key', () => {
 });
 
 describe('the server a project keeps', () => {
-  const kept = (): unknown => JSON.parse(readFileSync(join(project, '.objectstack', 'sync', 'server.json'), 'utf8'));
+  const server = (): string => join(project, '.objectstack', 'sync', 'server.json');
+  const kept = (): unknown => JSON.parse(readFileSync(server(), 'utf8'));
 
   it('is that of the first sync, without the key; a run on another one does not move it', async () => {
     expect(await push('--url', LEAVE, '--token', 'a')).toMatchObject({ exit: 0, said: expect.stringContaining(`go to ${LEAVE}, unless --url names another server.`) });
@@ -140,15 +141,34 @@ describe('the server a project keeps', () => {
     // Before what this machine remembers for every project.
     remembered(OTHER);
     sent.clear();
-    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining('It is the server this project was first synced with.') });
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(`It is the server this project keeps, and it comes before ${OTHER}, which \`os environments use-runtime\` remembers.`) });
     signedIn(LEAVE);
+    expect((await push()).said).toContain(`This project goes to ${LEAVE}, not to ${OTHER}, which`);
+    remembered(LEAVE);
     expect((await push()).said).not.toContain('--url');
-    expect([...sent]).toEqual([`${LEAVE} Bearer session`]);
+    expect([...sent]).toEqual([`${LEAVE} Bearer session`, `${LEAVE} Bearer runtime-key`]);
   });
 
-  it('is not kept from a run that was answered no, or that stopped', async () => {
+  it('is not kept from a run that stopped', async () => {
     expect((await run(Push, '--url', LEAVE, '--token', 'a')).exit).toBe(1);
-    expect(existsSync(join(project, '.objectstack', 'sync', 'server.json'))).toBe(false);
+    expect(existsSync(server())).toBe(false);
+  });
+
+  it('of a project synced before servers were kept is the one of its next run that names none', async () => {
+    remembered(LEAVE);
+    await push();
+    rmSync(server());
+    doors = new Doors();
+    expect(await push('--url', OTHER, '--token', 'b')).toMatchObject({ exit: 0, said: expect.not.stringContaining('From now on') });
+    expect(existsSync(server())).toBe(false);
+    // Records of both servers are there, and a run that stops adds none.
+    put(folderWith({ 'objects/leave_type.object.ts': swap("label: 'Leave type'", "label: 'Kind'") }));
+    doors.save('object/other', { name: 'other' });
+    expect((await push()).exit).toBe(1);
+    expect(existsSync(server())).toBe(false);
+    put(folderWith());
+    doors = new Doors();
+    expect(await push()).toMatchObject({ exit: 0, said: expect.stringContaining(`go to ${LEAVE}`) });
   });
 });
 
@@ -172,6 +192,23 @@ describe('the files are checked before a key is asked for', () => {
     expect(answer.exit).toBe(1);
     expect(JSON.parse(answer.said)).toMatchObject({ valid: false, errors: [{ package: ID, path: `packages/${ID}/objects/leave_type.object.ts`, line: expect.any(Number), message: expect.any(String) }] });
     expect(sent.size).toBe(0);
+  });
+
+  it('by `os validate`, with the types of `logic/`', async () => {
+    linkSpec(project);
+    put(folderWith({
+      'index.ts': (text) => text.replace('import * as views', "import * as hooks from './hooks/index.js';\nimport * as views").replace('  views:', '  hooks: exportsOf(hooks),\n  views:'),
+      'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
+      'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';
+import { checkDays } from '../logic/rules.js';
+
+export const CheckDaysHook: Data.Hook = { name: 'check_days', object: 'leave_request', events: ['beforeInsert'], handler: checkDays, capabilities: [] };
+`,
+      'logic/rules.ts': "export const limit: number = 'ten';\nexport function checkDays(): void { if (limit > 10) throw new Error('Too many.'); }\n",
+    }));
+    const { exit, said } = await run(Validate, '--json');
+    expect(exit).toBe(1);
+    expect(JSON.parse(said).errors).toEqual([{ package: ID, path: `packages/${ID}/logic/rules.ts`, line: 1, message: expect.stringContaining('TS2322') }]);
   });
 
   it('by `os validate`, beside a config that is valid', async () => {

@@ -19,8 +19,8 @@ import {
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
 import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
 import { SYNCED_TYPES_IN_WORDS } from './synced-types.js';
-import { readSyncState, syncStateFile, type SyncState } from './state.js';
-import { keepProjectServer, projectServer, syncTarget } from './target.js';
+import { readSyncState, syncStateFile, writeSyncState, type SyncState } from './state.js';
+import { keepProjectServer, projectServer, syncTarget, wasSynced } from './target.js';
 
 /** A stop with its reason, and the lines that go under it. */
 export class SyncStop extends Error {
@@ -36,7 +36,7 @@ export const syncArgs = {
 export const syncFlags = {
   url: Flags.string({
     char: 'u',
-    description: `Server URL (default: the server this project was first synced with, else the one \`os environments use-runtime\` remembered, else the one \`os login\` signed in to, else ${DEFAULT_RUNTIME_INSTALL_URL})`,
+    description: `Server URL (default: the server this project keeps, which is the one of its first sync, else the one \`os environments use-runtime\` remembered, else the one \`os login\` signed in to, else ${DEFAULT_RUNTIME_INSTALL_URL})`,
     env: 'OS_RUNTIME_URL',
   }),
   token: Flags.string({
@@ -66,12 +66,24 @@ export interface SyncSession extends LocalPackage {
   stateFile: string;
   state: SyncState | null;
   scratch: string;
+  /** Whether this run may name the project's server: its first sync does, and later only a run that was told no server. */
+  mayKeep: boolean;
+  /** Set when the run has recorded a sync. */
+  recorded: boolean;
+  /** What to say before the run, when it does not go where `use-runtime` points. */
+  passedOver?: string;
+}
+
+/** Record what the package was at this sync. */
+export function recordSync(session: SyncSession, state: SyncState): void {
+  writeSyncState(session.stateFile, state);
+  session.recorded = true;
 }
 
 /** What stops both commands in the files of a package, by file and line. Files are relative to the project. */
 export class PackageStop extends SyncStop {
-  constructor(message: string, readonly findings: readonly Finding[]) {
-    super(message, findings.map(({ file, line, message: said }) => `${file}${line === undefined ? '' : `:${line}`}  ${said}`));
+  constructor(message: string, readonly findings: readonly Finding[], note?: string) {
+    super(message, [...findings.map(({ file, line, message: said }) => `${file}${line === undefined ? '' : `:${line}`}  ${said}`), ...(note ? [note] : [])]);
   }
 }
 
@@ -108,7 +120,12 @@ export function judgeLogicTypes({ id, projectRoot, made }: LocalPackage): void {
   const here = (file: string): string => `packages/${id}/${file}`;
   const { refusals, note } = checkHandlerTypes(join(projectRoot, 'objectstack.config.ts'),
     [...made.scripts.values()].map(({ bundled }) => ({ ...bundled, file: here(bundled.file), files: bundled.files.map(here) })));
-  if (refusals.length > 0) throw new SyncStop('The functions in `logic/` do not fit their types:', [...refusals.map(({ message }) => message), ...(note ? [note] : [])]);
+  if (refusals.length === 0) return;
+  // `FILE:LINE: ` is how a refusal of the type check begins.
+  throw new PackageStop('The functions in `logic/` do not fit their types:', refusals.map(({ message }) => {
+    const [, file, line, said] = /^([^:]+):(\d+): ([^]*)$/.exec(message) ?? [];
+    return file === undefined ? { file: here('logic'), message } : { file, line: Number(line), message: said! };
+  }), note);
 }
 
 /**
@@ -140,22 +157,27 @@ export async function openSyncSession(projectRoot: string, input: { id?: string;
   if (!target.token) {
     throw new SyncStop(`No key for ${target.url}.`, [
       `Sign in with \`os login --url ${target.url} --force\`, or pass an API key of that server with --token or in OS_RUNTIME_TOKEN.`,
-      ...(input.url || projectServer(projectRoot) !== target.url ? [] : ['It is the server this project was first synced with. To use another one, name it with --url.']),
+      ...(input.url || projectServer(projectRoot) !== target.url ? []
+        : [`It is the server this project keeps${target.passedOver ? `, and it comes before ${target.passedOver}, which \`os environments use-runtime\` remembers` : ''}. To use another one, name it with --url.`]),
     ]);
   }
   const stateFile = syncStateFile(projectRoot, target.url, id);
+  const passedOver = target.passedOver && `This project goes to ${target.url}, not to ${target.passedOver}, which \`os environments use-runtime\` remembers. To use that one, name it with --url.`;
   return {
     ...local, stateFile,
     server: new SyncServer(target.url, target.token),
     state: readSyncState(stateFile),
     scratch: join(projectRoot, '.objectstack', 'sync', `.work-${process.pid}`),
+    mayKeep: !input.url?.trim() || !wasSynced(projectRoot),
+    recorded: false,
+    ...(passedOver ? { passedOver } : {}),
   };
 }
 
 /** After a run: the project keeps its first server, and a run on another one says so. Resolves the line to print, if any. */
-export function settleProjectServer({ projectRoot, server, stateFile }: SyncSession): string | undefined {
+export function settleProjectServer({ projectRoot, server, mayKeep, recorded }: SyncSession): string | undefined {
   // Nothing was synced, for example because somebody answered no.
-  if (!existsSync(stateFile)) return undefined;
+  if (!recorded || (!mayKeep && projectServer(projectRoot) === undefined)) return undefined;
   const { url, isNew } = keepProjectServer(projectRoot, server.url);
   if (isNew) return `From now on \`os push\` and \`os pull\` of this project go to ${url}, unless --url names another server.`;
   return isSameControlPlane(url, server.url) ? undefined : `Without --url, this project still goes to ${url}.`;
