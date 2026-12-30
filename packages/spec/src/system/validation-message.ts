@@ -129,6 +129,13 @@
  * stored, nothing can tell, and the import does not send it again. `{{label}}`
  * is the key field's.
  *
+ * [#47113] Three are a dry run's answers about unique keys
+ * (`core/import-duplicates.ts`), `{{label}}` naming the key's fields:
+ * `import_duplicate_in_file` refuses a row whose key an earlier row takes;
+ * `import_duplicates_among_visible` says that only records the caller can read
+ * were compared, whether or not there are others; `import_duplicates_not_checked`
+ * says that a key could not be compared before the write.
+ *
  * The `import_document_*` sentences are for a mapping that brings a document
  * together with its lines (`children`, `core/import-documents.ts`): `_refused`
  * on the rows beside the row at fault (`{{rows}}`), `_judged_on_import` a dry
@@ -278,6 +285,9 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'The row\'s value for {{label}} has more digits than a number field holds exactly, so it could match another record and the row was not written: keep numbers this long in a text field and match on that field',
     import_inexact_match_key_sent_as_number: 'The row\'s value for {{label}} was sent as a number too long to keep all its digits, so it could match another record and the row was not written: send it as a string of its digits',
     import_outcome_unknown: 'The database makes the {{label}} of a new record itself, and it did not confirm that this row was stored, so it may be stored or not: look for the record before you import the row again',
+    import_duplicate_in_file: 'An earlier row of this import already has the same {{label}}',
+    import_duplicates_among_visible: '{{label}}: duplicates were looked for among the records you can see. The import also checks the others',
+    import_duplicates_not_checked: '{{label}}: duplicates could not be checked here. The import checks them when it runs',
     import_document_refused: 'The {{label}} this row belongs to was not written, because of row {{rows}}: correct it and import the {{label}} again with all its rows',
     import_document_rows_disagree: 'Rows {{rows}} name the same {{object}} but do not agree in {{label}}, so it was not written: write the same value in each row, or leave it blank after the first',
     import_document_split: 'The {{object}} is in more than one place of the file (rows {{rows}}, same {{label}}), so it was not written: keep all its rows together',
@@ -357,6 +367,9 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: '该行{{label}}的值位数过多,数字字段无法精确保存,可能匹配到另一条记录,因此该行未写入:这么长的号码请用文本字段保存,并以该字段匹配',
     import_inexact_match_key_sent_as_number: '该行{{label}}的值以数字形式发送,位数过多,末尾几位已丢失,可能匹配到另一条记录,因此该行未写入:请以数字字符串的形式发送',
     import_outcome_unknown: '新记录的{{label}}由数据库生成,而数据库没有确认该行是否写入,它可能已经存入,也可能没有:重新导入该行之前,请先查看记录是否已存在',
+    import_duplicate_in_file: '本次导入中更早的一行已使用相同的{{label}}',
+    import_duplicates_among_visible: '{{label}}:只在当前用户可见的记录中查找了重复,正式导入时还会检查其他记录',
+    import_duplicates_not_checked: '{{label}}:此处无法检查是否重复,正式导入时才会检查',
     import_document_refused: '该行所属的{{label}}未写入,原因在第 {{rows}} 行:修正后,请连同该{{label}}的所有行一起重新导入',
     import_document_rows_disagree: '第 {{rows}} 行是同一个{{object}},但{{label}}的内容不一致,因此未写入:请在每一行填写相同的值,或只在第一行填写',
     import_document_split: '同一个{{object}}出现在文件的不同位置(第 {{rows}} 行,{{label}}相同),因此未写入:请把它的所有行放在一起',
@@ -433,6 +446,9 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'この行の {{label}} の値は桁数が多く、数値項目では正確に保持できません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。このような長い番号はテキスト項目に保存し、その項目で照合してください',
     import_inexact_match_key_sent_as_number: 'この行の {{label}} の値は数値として送信されましたが、桁数が多く、すべての桁を保持できていません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。数字の文字列として送信してください',
     import_outcome_unknown: '新しいレコードの {{label}} はデータベースが付番しますが、この行が保存されたことをデータベースから確認できなかったため、保存されている場合も、されていない場合もあります。この行をもう一度インポートする前に、レコードがあるか確認してください',
+    import_duplicate_in_file: 'このインポートの前の行に同じ{{label}}があります',
+    import_duplicates_among_visible: '{{label}}:重複は、閲覧できるレコードの中だけで確認しました。それ以外のレコードはインポートの実行時に確認されます',
+    import_duplicates_not_checked: '{{label}}:重複はここでは確認できませんでした。インポートの実行時に確認されます',
     import_document_refused: 'この行が属する{{label}}は、{{rows}} 行目が原因で書き込まれませんでした。修正してから、その{{label}}のすべての行をもう一度インポートしてください',
     import_document_rows_disagree: '{{rows}} 行目は同じ{{object}}ですが、{{label}}の値が一致しないため、書き込まれませんでした。各行に同じ値を入力するか、最初の行だけに入力してください',
     import_document_split: '同じ{{object}}がファイル内の離れた場所にあるため({{rows}} 行目、{{label}}が同じ)、書き込まれませんでした。すべての行をまとめて並べてください',
@@ -509,6 +525,9 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_inexact_match_key: 'El valor de {{label}} en la fila tiene más dígitos de los que un campo numérico guarda con exactitud, así que podría coincidir con otro registro y la fila no se escribió: guarde los números tan largos en un campo de texto y use ese campo como clave',
     import_inexact_match_key_sent_as_number: 'El valor de {{label}} en la fila se envió como un número demasiado largo para conservar todos sus dígitos, así que podría coincidir con otro registro y la fila no se escribió: envíelo como una cadena con sus dígitos',
     import_outcome_unknown: 'La base de datos asigna {{label}} a cada registro nuevo y no confirmó que esta fila se guardara, así que puede estar guardada o no: compruebe si existe el registro antes de importar la fila de nuevo',
+    import_duplicate_in_file: 'Una fila anterior de esta importación ya tiene el mismo valor de {{label}}',
+    import_duplicates_among_visible: '{{label}}: los duplicados se buscaron entre los registros que usted puede ver. La importación también comprueba los demás',
+    import_duplicates_not_checked: '{{label}}: aquí no se pudieron comprobar los duplicados. Se comprueban al ejecutar la importación',
     import_document_refused: 'El registro de {{label}} al que pertenece esta fila no se escribió, a causa de la fila {{rows}}: corríjala e importe de nuevo el registro con todas sus filas',
     import_document_rows_disagree: 'Las filas {{rows}} nombran el mismo registro de {{object}} pero no coinciden en {{label}}, así que no se escribió: ponga el mismo valor en cada fila, o déjelo en blanco después de la primera',
     import_document_split: 'El mismo registro de {{object}} está en más de un lugar del archivo (filas {{rows}}, mismo valor en {{label}}), así que no se escribió: mantenga juntas todas sus filas',

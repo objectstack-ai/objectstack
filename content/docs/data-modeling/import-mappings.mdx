@@ -226,6 +226,15 @@ with `xlsxBase64` — and on the asynchronous
 Add `"dryRun": true` to get the same report with nothing persisted; the verdict comes
 from the engine's own write-path validation.
 
+A dry run also compares each row by the object's unique fields and unique indexes. A row
+whose key a record already holds, or an earlier row of the file takes, fails with
+`UNIQUE_VIOLATION`, as it would on the import. The dry run reads as the person who imports, so
+it never reports a record they cannot read. For each unique key it says so once, in the
+`warnings` of a row, under `judged_on_import`: the import also checks the records they cannot
+read, and may still refuse a row for one. The same code names a key that could not be compared
+at all, such as one that holds a computed value or a field the person may not read. A mapping
+with [`children`](#documents-with-their-lines-children) is not compared by unique keys before the import.
+
 A dry run runs no [hook](/docs/automation/hooks), so it does not know what a
 `beforeInsert` or `beforeUpdate` hook fills in, nor which rows a hook refuses. Where your
 app has such a hook for the object, a blank required field, or a blank unit or currency code
@@ -698,6 +707,7 @@ fails does **not** stop the import.
 | `failed` | `false` | `IMPORT_ROW_OUTCOME_UNKNOWN` | A new row of an external table whose key the database makes (an identity, a `serial`, an auto-increment column), and the database's answer was lost. Such rows are written one by one. The row may be stored or not, and the import does not send it again: look for the record before you import the row again. Also every row of a document of a mapping with `children`, when the database did not confirm that it was stored. |
 | `failed` | `false` | `DOCUMENT_ROWS_INVALID` | A mapping with `children`, and the rows of one document do not form one: they disagree, stand in two places of the file, have no document above them, or are too many. Nothing of the document is written; where an earlier place of the file has written it already, that one stays, and `error` says so. |
 | `failed` | `false` | `DOCUMENT_REFUSED` | A mapping with `children`, and another row of the same document is at fault. `error` names that row. Nothing of the document is written. |
+| `failed` | `false` | `UNIQUE_VIOLATION` | Another record already holds the row's value of a unique field, or its values of a unique index. On a dry run also a row whose key an earlier row of the file takes. `field` names the field when the key is one field. |
 | `failed` | `false` | a field error code | A cell could not be coerced, or the engine rejected the record. `field` names the column and `error` carries the message. |
 
 So "a row that does not match" is not one behaviour but three, chosen by `writeMode`

@@ -150,6 +150,27 @@ describe('ImportWizard preview: picklist values, one findings list, the import c
     expect(screen.getByTestId('import-preview-status')).toHaveTextContent('2 rows with errors');
   });
 
+  it('names a row whose key is taken, and says once each what only the import checks (objectstack#47113)', async () => {
+    const note = (field: string, message: string) => ({ field, code: 'judged_on_import', message });
+    const importRecords = vi.fn().mockResolvedValue({
+      object: 'task', dryRun: true, total: 3, ok: 2, errors: 1, created: 2, updated: 0, skipped: 0,
+      results: [
+        { row: 1, ok: true, action: 'created', warnings: [note('title', 'Title: looked for among your records')] },
+        { row: 2, ok: false, action: 'failed', field: 'title', code: 'UNIQUE_VIOLATION', error: 'A record with this Title already exists' },
+        { row: 3, ok: true, action: 'created', warnings: [note('title', 'Title: looked for among your records'), note('estimate', 'Estimate: not checked')] },
+      ],
+    });
+    const button = await openPreview('Title\tEstimate\nAlpha\t1\nBeta\t2\nGamma\t3', TASK_FIELDS, { importRecords });
+    expect(button).toHaveTextContent('Import 3 Rows');
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await screen.findByTestId('import-validate-result');
+    expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((r) => r.textContent))
+      .toEqual(['Row 3: Title: A record with this Title already exists']);
+    expect(button).toHaveTextContent('Import 2 Rows');
+    expect(screen.getAllByTestId('import-validate-judged-on-import').map((p) => p.textContent))
+      .toEqual(['Title: looked for among your records', 'Estimate: not checked']);
+  });
+
   it('does not mark a formatted number the server reads', async () => {
     const button = await openPreview('Title\tPriority\tEstimate\nAlpha\thigh\t1,234\nBeta\tLOW\t$12');
     expect(cell(0, 2)).toHaveAttribute('aria-invalid', 'false');
