@@ -4161,8 +4161,8 @@ async function writeViaRelay(repo, options, body, route, deps = {}) {
  * (`relayed` null on the direct transport), or `{ exit }` once the reason it
  * stopped is printed; a REST failure throws to `main`'s classifier as before.
  *
- * ⛔ A dispatch the platform ACCEPTED is answered by its run alone. No run in
- * the start window, or none completed, is UNCONFIRMED (6) under EVERY
+ * ⛔ A dispatch the platform ACCEPTED, or whose answer was LOST, is answered by
+ * its run alone. No run in the start window, or none completed, is UNCONFIRMED (6) under EVERY
  * transport request, `auto` included — never the direct verb after it: the
  * relay may merely be queued, and a direct write would book this act against
  * the seat's personal account instead of the fleet's, and may land it twice.
