@@ -5,9 +5,26 @@ import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 
 /**
- * Color field widget - provides a color picker input
- * Supports hex color values (e.g., #ff0000)
+ * A colour as this field stores it: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`,
+ * in either case, where the last digit or pair is the transparency. The
+ * `pattern` of both text inputs, and the server's rule for a `color` value: a
+ * form narrower than the server cannot save a record that the server holds.
  */
+const COLOR_PATTERN = '^#(?:[A-Fa-f0-9]{3,4}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$';
+const COLOR_RE = new RegExp(COLOR_PATTERN);
+
+/**
+ * The two halves of a stored colour: `rgb` as the `#rrggbb` that a native
+ * `<input type="color">` takes, and `alpha` as two digits, or `''` where the
+ * value has none. `undefined` for a value that is no colour.
+ */
+function splitColor(value: unknown): { rgb: string; alpha: string } | undefined {
+  if (typeof value !== 'string' || !COLOR_RE.test(value)) return undefined;
+  let digits = value.slice(1).toLowerCase();
+  if (digits.length < 6) digits = digits.replace(/./g, '$&$&');
+  return { rgb: `#${digits.slice(0, 6)}`, alpha: digits.slice(6) };
+}
+
 /**
  * The swatches the grid's cell editor offers (objectstack#35688): the 500
  * shade of each Tailwind hue, then black, grey and white.
@@ -18,9 +35,17 @@ const IN_CELL_SWATCHES = [
   '#8b5cf6', '#a855f7', '#d946ef', '#ec4899', '#000000', '#6b7280', '#ffffff',
 ] as const;
 
+/**
+ * Color field widget: a native color picker beside a text box for the hex
+ * value. The picker has no transparency, so a color picked there replaces the
+ * first six digits and keeps the transparency that the value already has.
+ */
 export function ColorField({ value, onChange, field, readonly, error, inCell, onCommit, ...props }: FieldWidgetComponentProps<string>) {
   const colorField = field as any;
   const { t } = useFieldTranslation();
+  const color = splitColor(value);
+  const pickerValue = color?.rgb ?? '#000000';
+  const onPick = (picked: string) => onChange(`${picked}${color?.alpha ?? ''}`);
 
   if (readonly) {
     return (
@@ -38,7 +63,9 @@ export function ColorField({ value, onChange, field, readonly, error, inCell, on
     // The grid's cell editor: the hex box takes the caret (Enter commits, Esc
     // leaves), a swatch picks and commits, and the browser's picker is one
     // more swatch for any other colour.
-    const current = (value || '').toLowerCase();
+    // A swatch is a full colour: it is pressed for that colour in any
+    // spelling, and not for a see-through one.
+    const current = color && (color.alpha === '' || color.alpha === 'ff') ? color.rgb : undefined;
     return (
       <div className="flex w-56 flex-col gap-1.5" data-slot="color-in-cell">
         <Input
@@ -47,7 +74,7 @@ export function ColorField({ value, onChange, field, readonly, error, inCell, on
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={colorField?.placeholder || '#000000'}
-          pattern="^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$"
+          pattern={COLOR_PATTERN}
           aria-invalid={!!error}
         />
         <div role="group" aria-label={t('fields.color.swatches')} className="grid grid-cols-10 gap-1">
@@ -74,8 +101,8 @@ export function ColorField({ value, onChange, field, readonly, error, inCell, on
           <input
             type="color"
             aria-label={t('fields.color.custom')}
-            value={/^#[0-9a-f]{6}$/i.test(value || '') ? value : '#000000'}
-            onChange={(e) => onChange(e.target.value)}
+            value={pickerValue}
+            onChange={(e) => onPick(e.target.value)}
             className="h-4! w-4 cursor-pointer rounded-sm border border-input p-0"
           />
         </div>
@@ -87,8 +114,8 @@ export function ColorField({ value, onChange, field, readonly, error, inCell, on
     <div className="flex items-center gap-2">
       <input
         type="color"
-        value={value || '#000000'}
-        onChange={(e) => onChange(e.target.value)}
+        value={pickerValue}
+        onChange={(e) => onPick(e.target.value)}
         disabled={readonly || props.disabled}
         className="w-10 h-10 rounded border border-input cursor-pointer"
         // Both focusable halves of this widget announce the same validation
@@ -105,7 +132,7 @@ export function ColorField({ value, onChange, field, readonly, error, inCell, on
         placeholder={colorField?.placeholder || '#000000'}
         disabled={readonly || props.disabled}
         className={props.className}
-        pattern="^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$"
+        pattern={COLOR_PATTERN}
         // AFTER the spread so this widget's own computation wins (#3222).
         aria-invalid={!!error}
       />
