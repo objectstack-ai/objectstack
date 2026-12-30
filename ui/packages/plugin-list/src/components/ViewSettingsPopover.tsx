@@ -32,7 +32,6 @@ import {
   PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
-  GroupingEditor,
   Select,
   SelectContent,
   SelectItem,
@@ -59,6 +58,9 @@ import { TOOLBAR_TEXT_TRIGGER } from '../listToolbarRow';
 import { ViewSwitcherFaceContext } from '../ViewSwitcher';
 import { ExportGrantNotice, type ExportGrantLink } from '../exportGrant';
 import { FieldList, type FieldListItem, type RelatedFieldGroup } from '../conditions/FieldList';
+import { UnreadCondition } from '../conditions/closedConditions';
+import { AllGroupLevels, clearedGrouping, clearsGrouping, closedLevelOf } from '../conditions/closedLevels';
+import type { ConditionField } from '../conditions/conditionModel';
 
 /**
  * A bar or panel control's touch size below `sm`: 44 px on both sides (WCAG
@@ -213,6 +215,8 @@ export type ViewSettingsKanbanSummaryFields = Record<'sum' | 'avg' | 'min' | 'ma
 export interface ViewSettingsKanban {
   /** The field the lanes come from, and the fields that may be it (objectstack#36204's range). */
   laneField?: string;
+  /** What the lane field's row says in place of a label: a lane field the reader may not use (objectstack#46825). */
+  laneFieldName?: React.ReactNode;
   laneFieldOptions: ReadonlyArray<{ value: string; label: string }>;
   onLaneFieldChange?: (field: string) => void;
   /** Every lane the lane field offers, in its own order. */
@@ -320,6 +324,8 @@ export interface ViewSettingsPopoverProps {
    * the column's label, else the field's name.
    */
   groupFieldLabel?: (field: string) => string | undefined;
+  /** The levels of `groupingConfig` on a field the reader may not use, under their neutral name (`closedLevels`). */
+  closedGroupLevels?: ReadonlyArray<ConditionField>;
 
   showColor?: boolean;
   rowColorConfig?: { field: string; colors?: Record<string, string> } | undefined;
@@ -688,6 +694,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     groupOptions,
     groupOptionsLoading,
     groupFieldLabel,
+    closedGroupLevels = [],
     showColor,
     rowColorConfig,
     setRowColorConfig,
@@ -726,7 +733,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   const hasFooter = !!onSave || !!onReset || hasExport || !!exportGrantLink;
 
   const fieldLabel = (name: string) => allFields.find((f) => f.name === name)?.label || name;
-  const groupLevelLabel = (name: string) => groupFieldLabel?.(name) || fieldLabel(name);
+  const groupLevelLabel = (name: string) =>
+    closedLevelOf(name, closedGroupLevels)?.label || groupFieldLabel?.(name) || fieldLabel(name);
   const none = t('list.none', { defaultValue: 'None' });
   const groupFields: string[] = Array.isArray(groupingConfig?.fields)
     ? groupingConfig.fields.map((f: { field?: string }) => f?.field).filter((f: unknown): f is string => typeof f === 'string' && !!f)
@@ -816,7 +824,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
         <MenuRow
           label={kanbanTitles.laneField}
           value={kanban.laneField
-            ? kanban.laneFieldOptions.find((o) => o.value === kanban.laneField)?.label || fieldLabel(kanban.laneField)
+            ? kanban.laneFieldName || kanban.laneFieldOptions.find((o) => o.value === kanban.laneField)?.label || fieldLabel(kanban.laneField)
             : none}
           onOpen={() => setPage('laneField')}
           testId="options-row-lane-field"
@@ -967,7 +975,11 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
         {showGroup && setGroupingConfig && (
           <MenuRow
             label={titles.group}
-            value={groupFields.length > 0 ? groupFields.map(groupLevelLabel).join(' › ') : none}
+            value={groupFields.length === 0
+              ? none
+              : closedGroupLevels.some((level) => level.unread)
+                ? <UnreadCondition />
+                : groupFields.map(groupLevelLabel).join(' › ')}
             onOpen={() => setPage('group')}
             testId="options-row-group"
           />
@@ -1189,10 +1201,11 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
         title={titles.group}
         onBack={back}
         testId="options-page-group"
-        action={groupingConfig ? clearAction(() => setGroupingConfig(undefined), 'options-group-clear') : undefined}
+        action={clearsGrouping(groupingConfig, closedGroupLevels) ? clearAction(() => setGroupingConfig(clearedGrouping(groupingConfig, closedGroupLevels)), 'options-group-clear') : undefined}
       >
         <div className="p-3">
-          <GroupingEditor
+          <AllGroupLevels
+            closed={closedGroupLevels}
             value={groupingConfig as any}
             fieldOptions={groupOptions ?? groupFieldOptions(allFields, fieldOrder)}
             askFieldOnAdd

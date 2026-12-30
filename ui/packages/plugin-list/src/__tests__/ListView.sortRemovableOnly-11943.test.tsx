@@ -13,9 +13,9 @@
  * The triage ruling: such a field "stays visible only as removable, marked
  * unavailable and never offered as a new choice". The picker keeps a field for
  * that reason in three cases, and each is measured here on the real
- * `SortBuilder`:
+ * `SortBuilder`. (A level on a field the reader may not use is a line of its
+ * own under a neutral name: `ListView.closedLevels-46825.test.tsx`.)
  *
- *  - UNREADABLE: field-level read denies it (`canReadField`, objectui#11943).
  *  - PLATFORM-REFUSED: the served projection refuses to order by it (#6455).
  *  - RELATIONAL: a lookup, listed as ordering by ID (objectui#4243).
  *  - HIDDEN: the object definition marks it `hidden: true` (objectstack#30037),
@@ -178,7 +178,6 @@ afterEach(() => {
 });
 
 const CASES = [
-  { name: 'unreadable', field: 'secret_note', label: 'Secret Note' },
   { name: 'platform-refused', field: 'remote_status', label: 'Remote Status' },
   { name: 'relational', field: 'owner', label: 'Owner (by ID)' },
   { name: 'hidden', field: 'search_index', label: 'Search Index' },

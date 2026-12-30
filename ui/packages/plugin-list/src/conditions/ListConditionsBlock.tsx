@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { SortBuilder, type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
+import { type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
 import { omitRelatedConditions, readObjectSortability } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -55,6 +55,7 @@ import {
   withRelatedConditionFields,
 } from './ListConditionControls';
 import { AdvancedFilterBuilder, withClosedConditionFields } from './closedConditions';
+import { AllSortLevels, closedLevelFields, closedLevelOf } from './closedLevels';
 import { fieldNamesOf } from './conditionModel';
 
 export interface ListConditionsHostProps {
@@ -154,18 +155,26 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
     ),
     [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, unread, filters.conditions, perms, objectName, objectDef],
   );
-  const sortFields = React.useMemo(
-    () => sortConditionFieldsOf(candidates, {
+  const sortFields = React.useMemo(() => {
+    const inUse = new Set(sort.map((item) => item.field).filter(Boolean));
+    // The page's own sort, not one the reader stores: a closed level is locked.
+    const closed = closedLevelFields(inUse, {
+      isClosed: (name) => isConditionFieldClosed(perms, objectName, objectDef, name),
+      isUnread: () => !objectDef,
+      isLocked: () => true,
+      label: goneLabel,
+    });
+    const { fields } = sortConditionFieldsOf(candidates.filter((f) => !closedLevelOf(f.value, closed)), {
       defs,
       perms,
       objectName,
-      inUse: new Set(sort.map((item) => item.field).filter(Boolean)),
+      inUse,
       platformSortability,
       draftOnly,
       byIdSuffix: t('list.sortByIdSuffix'),
-    }).fields,
-    [candidates, defs, perms, objectName, sort, platformSortability, draftOnly, t],
-  );
+    });
+    return [...fields, ...closed];
+  }, [candidates, defs, perms, objectName, objectDef, sort, platformSortability, draftOnly, goneLabel, t]);
 
   const applyFilters = React.useCallback((next: FilterBuilderRowGroup) => {
     const node = omitRelatedConditions(convertFilterGroupToAST(appliedFilterGroup(next), scope.multiValued, scope.fields), scope.gone) ?? [];
@@ -190,7 +199,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
       <div className="flex items-center justify-between border-b pb-2">
         <h4 className="font-medium text-sm">{t('list.sortRecords')}</h4>
       </div>
-      <SortBuilder fields={sortFields} value={[...sort]} onChange={onSortChange} />
+      <AllSortLevels fields={sortFields} value={sort} onChange={onSortChange} />
     </div>
   );
 

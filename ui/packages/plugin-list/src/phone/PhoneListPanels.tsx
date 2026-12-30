@@ -53,6 +53,7 @@ import { ArrowUpDown, Check, ChevronLeft, GripVertical, Info, ListFilter, MoreHo
 import { FieldList } from '../conditions/FieldList';
 import { isQuickRowApplied } from '../conditions/FilterValuePanel';
 import { GoneIcon, UnreadCondition, closedFieldOf } from '../conditions/closedConditions';
+import { ClosedLevelLine, closedLevelOf } from '../conditions/closedLevels';
 import { FilterPanel, SortPanel, describeConditionValue, useLookupValueNames } from '../conditions/ListConditionControls';
 import { chipsAreIndependent, removeCondition, sortDirectionLabel, type ConditionField } from '../conditions/conditionModel';
 import { useListConditionTranslation } from '../conditions/conditionTranslations';
@@ -357,6 +358,18 @@ function PhoneSortLevels({ fields, value, onChange, onChangeField }: {
   return (
     <div ref={listRef} className="divide-y rounded-lg border" data-testid="sort-builder-levels">
       {value.map((item, index) => {
+        const closed = closedLevelOf(item.field, fields);
+        if (closed) {
+          return (
+            <ClosedLevelLine
+              key={item.id}
+              field={closed}
+              onRemove={() => onChange(value.filter((level) => level.id !== item.id))}
+              testId="sort-closed-level"
+              className="flex min-h-14 items-center gap-2 px-3 text-sm"
+            />
+          );
+        }
         const field = fields.find((f) => f.value === item.field);
         const label = field?.label ?? item.field;
         const direction = {
