@@ -3442,9 +3442,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // The blank fields the dry run says the app may fill, each named once.
   const appMayFill = [...new Set((dryRunResult?.results ?? []).flatMap(appMayFillFields))]
     .map((name) => rowFieldLabels.get(name) ?? name);
-  // What only the import itself can check, in the server's own sentence.
-  const judgedOnImport = documentImport
-    && dryRunResult?.results.flatMap((r) => r.warnings ?? []).find((w) => w.code === JUDGED_ON_IMPORT)?.message;
+  // What only the import itself can check, in the server's own sentences, each once.
+  const judgedOnImport = [...new Set((dryRunResult?.results ?? []).flatMap((r) => r.warnings ?? [])
+    .flatMap((w) => (w.code === JUDGED_ON_IMPORT && w.message ? [w.message] : [])))];
   // The rows the import is expected to write: those with no finding at all, and
   // of a document, those of one that has no finding in any row.
   const importableRowCount = rows.length - (documentImport
@@ -4189,9 +4189,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                             />
                           </div>
                         )}
-                        {judgedOnImport && (
-                          <p className="text-xs text-muted-foreground" data-testid="import-validate-judged-on-import">{judgedOnImport}</p>
-                        )}
+                        {judgedOnImport.map((message) => (
+                          <p key={message} className="text-xs text-muted-foreground" data-testid="import-validate-judged-on-import">{message}</p>
+                        ))}
                         {appMayFill.length > 0 && (
                           <p className="text-xs text-muted-foreground" data-testid="import-validate-app-may-fill">
                             {t('grid.import.validateAppMayFill', { fields: appMayFill.join(', ') })}
