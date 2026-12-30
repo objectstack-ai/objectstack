@@ -29,7 +29,9 @@ import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
+  skippedSchemaSyncField,
   verifiedRunIncomplete,
   verifiedRunRefusal,
   withoutCleanAnswer,
@@ -270,7 +272,8 @@ export default class MigrateOwningCompanies extends Command {
     let stack: SchemaStack;
     try {
       // The dry run boots read-only; `--apply` holds the schema DDL back and runs
-      // it before it writes, so that the column is there (`rewritingBoot`).
+      // it before it writes, so that the column is there. Where the transport cannot
+      // hold DDL back, both boot with the schema sync skipped (`rewritingBoot`).
       let refused = null as ReturnType<typeof verifiedRunRefusal>;
       const booted = await this.own.start(async () => {
         const up = await bootSchemaStack({
@@ -296,7 +299,7 @@ export default class MigrateOwningCompanies extends Command {
       if (refused !== null) {
         await this.own.stop();
         if (flags.json) {
-          await emitJson({ ...refused, installedPackages: installedPackagesOf(booted.composition) }, 0, { compact: true });
+          await emitJson({ ...refused, ...skippedSchemaSyncField(booted), installedPackages: installedPackagesOf(booted.composition) }, 0, { compact: true });
         } else {
           printInstalledPackages(booted.composition, 'Its tables are not walked.');
           printError(refused.message);
@@ -313,11 +316,15 @@ export default class MigrateOwningCompanies extends Command {
       return;
     }
 
+    // Before any work: a missing column or table is what then ends the walk. The later boots of a run answer the same.
+    const skippedSync = skippedSchemaSyncField(stack);
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       const engine: OwningCompanyBackfillEngine = stack.kernel.getService('objectql');
       if (typeof engine?.getConfigs !== 'function') throw new Error('No ObjectQL engine on this stack.');
       if (COMPANY_SOURCES.some((object) => !engine.getObject(object))) {
-        if (flags.json) await emitJson({ error: 'business_units_not_composed', message: NO_BUSINESS_UNITS }, 0, { compact: true });
+        if (flags.json) await emitJson({ error: 'business_units_not_composed', message: NO_BUSINESS_UNITS, ...skippedSync }, 0, { compact: true });
         else printError(NO_BUSINESS_UNITS);
         this.exit(1);
         return;
@@ -355,6 +362,7 @@ export default class MigrateOwningCompanies extends Command {
           // The read-only boot creates no table: one that is not there holds no record.
           // Nor does it add a column: the tables that still lack this one hold empty records only.
           // An --apply added both before it read anything, also where this pass only decides.
+          // Where the boot skipped the schema sync nothing is known to be lacking: such a read fails, in both modes.
           const lacking = new Set(flags.apply ? [] : stack.pendingSchemaWork
             .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
             .map(({ table }) => table));
@@ -386,6 +394,8 @@ export default class MigrateOwningCompanies extends Command {
       if (flags.json) {
         await emitJson({
           database: reportedDatabase(stack).database,
+          // On a transport that cannot hold DDL back, no table or column was created or looked for.
+          ...skippedSync,
           installedPackages: installedPackagesOf(stack.composition),
           // Why the walk does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? (covered ? null : INSTALLED_PLUGINS_NOT_COMPOSED),
@@ -438,7 +448,7 @@ export default class MigrateOwningCompanies extends Command {
       if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSync }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {
