@@ -69,6 +69,7 @@ import '@objectstack/cloud-connection';
 import '@objectstack/plugin-hono-server';
 import '@objectstack/plugin-security';
 import '@objectstack/plugin-auth';
+import '@objectstack/spec/automation';
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;

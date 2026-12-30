@@ -10,6 +10,9 @@
 import { describe, expect, it } from 'vitest';
 import { ceremonyDriftOf, ceremonyDriverOf, refuseObjectsKeptElsewhere } from './organization-ownership-database.js';
 
+// Paid while the file loads: a member of the reading's module imports it inside a function.
+import '@objectstack/runtime';
+
 type Stack = Parameters<typeof ceremonyDriverOf>[0];
 
 const LOCAL = { name: 'primary', config: { client: 'better-sqlite3', connection: { filename: '/srv/app/local.db' } } };

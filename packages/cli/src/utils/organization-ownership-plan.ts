@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { OrganizationOwnershipPlanRefusal, type PlanRefusalReason } from './organization-ownership-plan-refusal.js';
 import { createHash } from 'node:crypto';
 import { DEFAULT_ORGANIZATION_SLUG, emailTemplateDefinitionFromRow, findDefaultOrganization } from '@objectstack/core';
 import { dialectOfDriver } from '@objectstack/metadata-core';
@@ -73,26 +74,7 @@ export interface PlanReader {
   query(sql: string, params?: readonly unknown[]): Promise<Record<string, unknown>[]>;
 }
 
-export type PlanRefusalReason =
-  | 'driver-unsupported'
-  | 'catalog-unreadable'
-  | 'not-an-objectstack-database'
-  | 'uninventoried-platform-table'
-  | 'unreadable-table'
-  | 'missing-column'
-  | 'unsafe-identifier';
-
-/** The plan could not enumerate a table. Nothing is written when this is thrown. */
-export class OrganizationOwnershipPlanRefusal extends Error {
-  constructor(
-    readonly reason: PlanRefusalReason,
-    message: string,
-    readonly table?: string,
-  ) {
-    super(message);
-    this.name = 'OrganizationOwnershipPlanRefusal';
-  }
-}
+export { OrganizationOwnershipPlanRefusal, type PlanRefusalReason };
 
 export interface UnattributableRow {
   id: string;

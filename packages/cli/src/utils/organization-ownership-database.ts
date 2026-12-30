@@ -22,7 +22,7 @@
 
 import { isFederatedObject } from '@objectstack/core';
 import { isSameDatabase, reportedDatabase } from './declared-default-database.js';
-import { OrganizationOwnershipPlanRefusal } from './organization-ownership-plan.js';
+import { OrganizationOwnershipPlanRefusal } from './organization-ownership-plan-refusal.js';
 import type { SchemaStack, SqlDriverLike } from './schema-migrate.js';
 
 /** `OPERATOR_NAMED_DATABASE_SERVICE` (`@objectstack/runtime`, not exported): present when an operator named the primary. */
