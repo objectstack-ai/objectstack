@@ -149,9 +149,10 @@ writes these for you.
 
 A script that somebody writes or edits in Studio comes back with `os pull` like
 any other change, line by line. The plan that `os push` prints names each script
-that is new or changed, what it may use, and whether it runs as the system, which
-every action's script does. Read those lines before you answer yes: whoever pushes
-a script decides what runs on that server.
+or formula that is new or changed, what a script may use, and whether it runs as the
+system, which every action's script does. When a hook with `runAs: 'system'` moves to
+another object or event, the plan names the old place and the new one. Read those
+lines before you answer yes: whoever pushes a script decides what runs on that server.
 
 ### Functions in `logic/`
 
