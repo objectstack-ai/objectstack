@@ -33,11 +33,10 @@
 
 import {
   buildTypedEnv,
+  checkedText,
   DATE_CEL_TYPES,
   offendingField,
   offendingRecordRead,
-  rewriteIndexedHas,
-  rewriteNullableTernary,
   UNSOUND_OVERLOAD_RE,
   type CelAstNode,
   type FieldCelType,
@@ -271,7 +270,7 @@ export function firstTemporalOperandMismatch(
       [name, kind === 'date' ? 'timestamp' : kind === 'number' ? number : 'dyn']),
   );
   try {
-    const parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
+    const parsed = checkedText(source);
     const envOf = (types: Types, roots: Types | undefined, temporal: 'text' | 'timestamp') =>
       buildTypedEnv(types, scope, temporal, roots, true);
     const found = (types: Types, roots: Types | undefined, operands: string, node: { start?: unknown; end?: unknown }) => {
