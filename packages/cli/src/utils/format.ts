@@ -1155,7 +1155,7 @@ export function printServerReady(opts: ServerReadyOptions) {
       // in `serve`), but only on the branch that registers auth — so on every
       // other boot shape this line is the only notice there is.
       console.error(chalk.dim('      paths only — this deployment\'s external base URL could not be resolved;'));
-      console.error(chalk.dim('      set OS_AUTH_URL to its public origin (e.g. https://app.example.com)'));
+      console.error(chalk.dim('      set OS_BASE_URL to its public origin (e.g. https://app.example.com), and remove OS_AUTH_URL if it is set'));
     }
   } else {
     // `--no-server` is named only when it is what left the boot without one:

@@ -4,7 +4,7 @@
  * The account app's Mobile App page (objectstack#29314): the QR code encodes
  * `objectos://connect?server=<the published public base URL>` and the same
  * link is on the page as copyable text; a loopback or private address, or no
- * published address, shows the `OS_AUTH_URL` remedy and no code.
+ * published address, shows the `OS_BASE_URL` remedy and no code.
  *
  * `t` echoes the KEY with any `address` / `setting` option appended, so the
  * assertions read which string the page asked for and with which value. The
@@ -95,24 +95,24 @@ describe('MobileAppPage: a public base URL renders the code and the copyable lin
 });
 
 describe('MobileAppPage: no code for an address a phone cannot reach', () => {
-  it.each(['http://localhost:3000', 'http://192.168.1.20'])('%s: the remedy names OS_AUTH_URL and no code renders', async (address) => {
+  it.each(['http://localhost:3000', 'http://192.168.1.20'])('%s: the remedy names OS_BASE_URL and no code renders', async (address) => {
     serving({ publicBaseUrl: address });
     render(<MobileAppPage />);
 
     const refusal = await screen.findByTestId('mobile-app-refusal');
     expect(refusal).toHaveTextContent('«mobileApp.unreachableTitle»');
-    expect(refusal).toHaveTextContent(`«mobileApp.unreachableBody|${address}|OS_AUTH_URL»`);
+    expect(refusal).toHaveTextContent(`«mobileApp.unreachableBody|${address}|OS_BASE_URL»`);
     expect(screen.queryByTestId('mobile-app-qr')).not.toBeInTheDocument();
     expect(screen.queryByTestId('mobile-app-link')).not.toBeInTheDocument();
   });
 
-  it('a public host on plain http: the HTTPS remedy names the address and OS_AUTH_URL, and no code renders', async () => {
+  it('a public host on plain http: the HTTPS remedy names the address and OS_BASE_URL, and no code renders', async () => {
     serving({ publicBaseUrl: 'http://os.acme.example/os' });
     render(<MobileAppPage />);
 
     const refusal = await screen.findByTestId('mobile-app-refusal');
     expect(refusal).toHaveTextContent('«mobileApp.insecureTitle»');
-    expect(refusal).toHaveTextContent('«mobileApp.insecureBody|http://os.acme.example/os|OS_AUTH_URL»');
+    expect(refusal).toHaveTextContent('«mobileApp.insecureBody|http://os.acme.example/os|OS_BASE_URL»');
     expect(screen.queryByTestId('mobile-app-qr')).not.toBeInTheDocument();
     expect(screen.queryByTestId('mobile-app-link')).not.toBeInTheDocument();
   });
@@ -122,7 +122,7 @@ describe('MobileAppPage: no code for an address a phone cannot reach', () => {
     render(<MobileAppPage />);
 
     const refusal = await screen.findByTestId('mobile-app-refusal');
-    expect(refusal).toHaveTextContent('«mobileApp.unreachableBody|http://192.168.1.20/os|OS_AUTH_URL»');
+    expect(refusal).toHaveTextContent('«mobileApp.unreachableBody|http://192.168.1.20/os|OS_BASE_URL»');
     expect(document.body.textContent).not.toContain('s3cret');
   });
 
@@ -134,7 +134,7 @@ describe('MobileAppPage: no code for an address a phone cannot reach', () => {
     expect(refusal).toHaveTextContent('«mobileApp.unpublishedTitle»');
     // The server does not serve the key: no setting can fix that, so none is named.
     expect(refusal).toHaveTextContent('«mobileApp.unpublishedBody»');
-    expect(refusal).not.toHaveTextContent('OS_AUTH_URL');
+    expect(refusal).not.toHaveTextContent('OS_BASE_URL');
     expect(screen.queryByTestId('mobile-app-qr')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(window.location.host);
   });

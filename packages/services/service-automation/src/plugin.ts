@@ -332,8 +332,8 @@ export interface AutomationServicePluginOptions {
      * fixed per deployment and never taken from a request: the absolute URL
      * at which this deployment serves `GET /api/v1/automation/connectors/oauth/callback`.
      * Absent, it is that path under the deployment's public origin
-     * (`OS_AUTH_URL`, then `OS_BASE_URL`); with neither, a connect is refused
-     * `503` naming them. Register this exact URI with each vendor's OAuth client.
+     * (`OS_BASE_URL`, unless its older name `OS_AUTH_URL` is set, which is
+     * read first); with neither, a connect is refused `503`. Register this exact URI with each vendor's OAuth client.
      */
     connectorOAuthRedirectUri?: string;
     /**
@@ -5001,7 +5001,7 @@ export class AutomationServicePlugin implements Plugin {
         if (redirectUri !== undefined) return redirectUri;
         throw credentialDoorRefusal(
             'This deployment has no fixed public origin for the OAuth redirect, so a connector instance cannot be connected: '
-                + 'set OS_BASE_URL (or OS_AUTH_URL) to the URL it is served at, or pass connectorOAuthRedirectUri to the '
+                + 'set OS_BASE_URL to the URL it is served at, or pass connectorOAuthRedirectUri to the '
                 + 'automation plugin. A redirect URI is never taken from the request (ADR-0143 D5).',
             'SERVICE_UNAVAILABLE',
             503,

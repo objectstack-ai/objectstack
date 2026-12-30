@@ -251,8 +251,8 @@ CSRF allow-list, the ready banner's `API:` / `MCP:` rows, the `🤖 MCP server`
 connect hint, and the runtime state file a supervisor reads. Without them nothing
 changes.
 
-Only the built-in default follows the listener. `OS_AUTH_URL` (and
-`OS_BASE_URL`) still win when set — they name where the deployment is *reached*,
+Only the built-in default follows the listener. `OS_BASE_URL` still wins
+when set — it names where the deployment is *reached*,
 which behind a proxy or a tunnel is a different address from the one this process
 bound — so an explicit value is never rewritten, `http://` ones included.
 
@@ -597,9 +597,9 @@ os start
 > **Port conflicts: production never auto-shifts.** Unlike `os dev` (which
 > hops to the next free port for local convenience), `os start` exits with an
 > error if its resolved port is in use. A silently drifted port would break
-> your reverse-proxy upstream, `OS_AUTH_URL` callbacks, and `OS_TRUSTED_ORIGINS`
+> your reverse-proxy upstream, `OS_BASE_URL` callbacks, and `OS_TRUSTED_ORIGINS`
 > (CORS). **Pin the port explicitly** (`OS_PORT=8080 os start`) and keep
-> `OS_AUTH_URL` / `OS_TRUSTED_ORIGINS` in sync when you change it.
+> `OS_BASE_URL` / `OS_TRUSTED_ORIGINS` in sync when you change it.
 
 **Resolution priority (artifact):** `--artifact` > `OS_ARTIFACT_URL` > `OS_ARTIFACT_PATH` > `<cwd>/dist/objectstack.json` > `<home>/dist/objectstack.json` > auto-compile from `objectstack.config.ts` (when present) > empty kernel.
 **Resolution priority (database):** `--database` > `OS_DATABASE_URL` > `DATABASE_URL` (legacy) > `file:<home>/data/objectstack.db`.
