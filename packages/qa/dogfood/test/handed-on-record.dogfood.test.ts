@@ -59,6 +59,14 @@ const onCreate = (objectName: string, name = 'lines') =>
 const approval = { id: 'lead', type: 'approval', label: 'Lead', config: { approvers: [{ type: 'user', value: BEN }], behavior: 'first_response', lockRecord: false } };
 const wait = { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'go' } };
 
+/** Ways to write an item's own id. */
+const OWN_IDS = [
+  ['by the item\'s name', 'hor_own_name', 'item.id'],
+  ['by the item\'s key', 'hor_own_key', 'vars["item"].id'],
+  ['by a computed place in the list', 'hor_own_place', 'items[i + 0].id'],
+  ['from a computed list', 'hor_own_list', 'items.map(q, q.id)[0]'],
+] as const;
+
 const FLOWS = [
   flow('hor_settle', ['doc'], [settle('doc')], CALLED),
   flow('hor_settle_row', ['row'], [settle('row.ref')], CALLED),
@@ -82,6 +90,21 @@ const FLOWS = [
   flow('hor_through', ['items'], [call({ doc: cel('items[0].ref') }, 'hor_between')]),
   flow('hor_through_reads', ['items'], [call({ doc: cel('items[0].ref') }, 'hor_between_reads')]),
   flow('hor_through_map', ['items'], [each('items', { doc: cel('item.ref') }, { flowName: 'hor_between_reads' })]),
+
+  // The called flow sets what it was handed to a variable, and works by that.
+  ...[['hor_settle_kept', 'doc', 'doc'], ['hor_settle_kept_member', 'row', 'row.ref']].map(([name, input, source]) => flow(name!, [input!], [
+    { id: 'keep', type: 'assignment', label: 'Keep', config: { assignments: { kept: cel(source!) } } }, settle('kept'),
+  ], CALLED)),
+  flow('hor_kept', ['items'], [each('items', { doc: cel('item.ref') }, { flowName: 'hor_settle_kept' })]),
+  flow('hor_kept_member', ['items'], [call({ row: cel('items[0]') }, 'hor_settle_kept_member')]),
+  flow('hor_among', ['items'], [call({ doc: cel('items[0].ref') }, 'hor_settle_among')]),
+  flow('hor_settle_among', ['doc'], [{
+    id: 'write', type: 'update_record', label: 'Write',
+    config: { objectName: CLAIM, filter: { $and: [{ id: { $in: [cel('doc')] } }] }, multi: true, fields: { name: 'settled' } },
+  }], CALLED),
+
+  // An item's own id, for a called flow whose definition does not show the object.
+  ...OWN_IDS.map(([, name, source]) => flow(name, ['items'], [each('items', { doc: cel(source) }, { flowName: 'hor_settle_computed', indexVariable: 'i' })])),
 
   // A run that files a list, whose write fires the flow that settles it.
   flow('hor_fired', [], [each('record.lines', {}, { flowName: 'hor_settle_record', itemObject: CLAIM })], { type: 'record_change' }, onCreate(LIST)),
@@ -160,6 +183,9 @@ describe('a row whose id a flow hands to a flow it calls', () => {
     ['through a flow of their own that names the object', 'hor_through'],
     ['through a flow of their own that looks it up', 'hor_through_reads'],
     ['through a flow of their own, from a map step', 'hor_through_map'],
+    ['kept in a variable first', 'hor_kept'],
+    ['a member, kept in a variable first', 'hor_kept_member'],
+    ['one of a list written out, inside an `$and`', 'hor_among'],
   ])('is worked on where the person who sent it may read it, and only there: %s', async (_where, name) => {
     const [own, other] = [await create('ann', CLAIM), await create('ben', CLAIM)];
     const start = (ref: string) => stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ ref }] } });
@@ -171,6 +197,17 @@ describe('a row whose id a flow hands to a flow it calls', () => {
     expect(refused.status, text).toBe(400);
     expect(text).not.toContain(other);
     expect([await settled(own), await settled(other)]).toEqual([true, false]);
+  });
+
+  it.each(OWN_IDS)('is worked on for no one, where it is an item\'s own id and nothing says of which object: %s', async (_how, name) => {
+    const ids = [await create('ann', CLAIM), await create('ben', CLAIM)];
+    for (const id of ids) {
+      const refused = await stack.apiAs(token.ann!, 'POST', `/automation/${name}/trigger`, { params: { items: [{ id }] } });
+      const text = await refused.text();
+      expect(refused.status, text).toBe(400);
+      expect(text).toContain('itemObject');
+      expect(await settled(id)).toBe(false);
+    }
   });
 });
 
