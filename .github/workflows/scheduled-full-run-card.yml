@@ -83,9 +83,10 @@ name: Scheduled Full Run Card
 # which triage grades. The rule, its cases and the text of those cards live in
 # `scripts/ci/main-push-red.mjs`, beside the push rule they share their readers with.
 #
-# Until the second try has ended, the run is in progress again, so the release
-# gate and the snapshot selection do not read it (`scheduled-full-run.mjs`,
-# HALF 3), and a pass on the second try counts as a pass there.
+# Until the second try has ended, the release gate refuses when this run is the
+# nearest one and says that it waits for it, and the snapshot selection takes an
+# older commit that is green itself (`scheduled-full-run.mjs`, HALF 3). A pass on
+# the second try counts as a pass there.
 #
 # ⛔ The nightly workflows (`UI Coverage`, `Node 22 Floor`) are not tried twice: the
 # job `file` files on their first red.
