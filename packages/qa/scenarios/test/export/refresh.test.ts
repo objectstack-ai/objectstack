@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { GalleryGuard } from '../../src/export/generic.js';
 import { parseIndex, serializeIndex, type GalleryApp } from '../../src/export/manifest.js';
@@ -22,6 +22,10 @@ import { galleryBranch, galleryRefresh, RefreshRefusal, runnerArgv, STABLE_VERSI
 import { parseArgs } from '../../src/runner/cli.js';
 import { CARD_ID, loadAllCards, loadCrm, runCrm, tempDir, writeRecord } from './fixture.js';
 import { noShots } from './screens-double.js';
+
+// A case runs git as real child processes, many times: up to 4 s on the loaded Node 22 lane, against a
+// default limit of 5 s.
+vi.setConfig({ testTimeout: 60_000 });
 
 /** The crm card is a `control` card the real guard refuses: this double lets it through, as the exporter's tests do. */
 const ELIGIBLE_DOUBLE: GalleryGuard = () => ({ eligible: true, reasons: [] });
