@@ -120,6 +120,21 @@ describe('flowRecordReads: many lists, many flows', () => {
     expect(readsIn(all.f0, all).some(({ unfollowed }) => unfollowed)).toBe(true);
   });
 
+  it('an input handed on as it is, or item by item, is followed beside any number of places that are not', () => {
+    const names = Array.from({ length: 8 }, (_, at) => `f${at}`);
+    const handed = { rows: cel('item'), order: cel('order'), claims: cel('claims') };
+    const all = Object.fromEntries(names.map((name, at) => [name, flow(['rows', 'order', 'claims'], [
+      loop('rows', [...members(300), update(cel('item.id')), ...Array.from({ length: 60 }, () => call(names[at + 1] ?? 'gone', handed))]),
+      update(cel('order.ref')), update(cel('claims[0].ref')),
+      ...(at === 7 ? [update(cel('order'), 'order'), map('last', 'claims', { doc: cel('one') }, { iteratorVariable: 'one' })] : []),
+    ])]));
+    const reads = readsIn(all.f0, { ...all, last: flow(['doc'], [update(cel('doc'), 'last')]) });
+    expect(reads.some(({ unfollowed }) => unfollowed)).toBe(true);
+    expect(reads.filter(({ inside }) => !inside)).toEqual([
+      { input: 'order', path: [], object: 'order', bySystem: false }, { input: 'claims', path: [null], object: 'last', bySystem: false },
+    ]);
+  });
+
   it('flows that all call each other, and each what the one before it called twice', () => {
     const names = Array.from({ length: 30 }, (_, at) => `f${at}`);
     const all = Object.fromEntries(names.map((name) => [name, flow(['a', 'b'],

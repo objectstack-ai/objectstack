@@ -21,6 +21,8 @@ Metadata-protocol: semantic — a `subflow` or `map` step that is already writte
 - **A flow that another flow's write starts.** Its values were supplied by those who supplied them to that run, and not by the one who only approved it.
 - **An item's own `id` in a `map` without `itemObject`.** The step fails only where it hands that `id` on to a flow that runs as the system, or calls one, and nothing in the called flow shows its object. Before, any item with an `id` failed it.
 
+- **The start of a flow that calls itself**, directly or through another flow, and hands its inputs on under each other's names. The person who starts it must be able to read each row whose id it reads from an input in any of those calls. Before, only the first call counted.
+
 What stops, and what to do instead:
 
 - **A step that hands on the id of a row its own flow read as the system, and the person who started the run cannot read.** Start the flow on a schedule, or let the called flow, which runs as the system, find the row itself.

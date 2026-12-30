@@ -19,7 +19,8 @@ export const entry: SemanticMigration = {
     + 'calls, everybody who supplied values to the run must be able to read each row whose id the called flow reads from its '
     + 'input, also inside a list or an object, or the step fails with `RECORD_NOT_FOUND`. A whole number that is such an '
     + 'id reaches the called flow as its text. A flow that another flow\'s write starts takes its values from those who '
-    + 'supplied them to that flow\'s run',
+    + 'supplied them to that flow\'s run. The start of a flow that calls itself with its inputs under each other\'s names '
+    + 'asks about each of them',
   acceptanceCriteria:
     'objectstack validate reports no `flow-called-input-object-missing`; each flow with a `subflow` or `map` step runs once as '
     + 'a person who may read its rows and completes; no run fails with `an input names a record of`.',

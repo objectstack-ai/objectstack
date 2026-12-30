@@ -364,7 +364,8 @@ export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, 
             if (deep) joins += 1;
             const past = unfollowed || readUnfollowed || (deep && joins > MAX_JOINS);
             own.add({ ...rest, input, path: past ? [] : [...path, ...read.path], ...(deep ? { inside: true } : {}), ...(past ? { unfollowed: true } : {}) });
-            if (deep && joins > MAX_JOINS) break;
+            // What is handed on as it is may still be read as it is.
+            if (inside && joins > MAX_JOINS) break;
           }
         }
       }
