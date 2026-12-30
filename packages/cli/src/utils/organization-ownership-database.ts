@@ -21,7 +21,7 @@
  */
 
 import { isFederatedObject } from '@objectstack/core';
-import { isSameDatabase } from './declared-default-database.js';
+import { isSameDatabase, reportedDatabase } from './declared-default-database.js';
 import { OrganizationOwnershipPlanRefusal } from './organization-ownership-plan.js';
 import type { SchemaStack, SqlDriverLike } from './schema-migrate.js';
 
@@ -30,7 +30,7 @@ const OPERATOR_NAMED_DATABASE_SERVICE = 'operator-named-database';
 
 type CeremonyStack = Pick<
   SchemaStack,
-  'driver' | 'dbLabel' | 'declaredDefault' | 'drivers' | 'kernel' | 'telemetryDatabase' | 'allObjects'
+  'driver' | 'dbLabel' | 'dbSource' | 'declaredDefault' | 'drivers' | 'kernel' | 'telemetryDatabase' | 'allObjects'
   | 'driverOf' | 'detectManagedDrift' | 'applyMigrationEntries'
 >;
 
@@ -79,18 +79,28 @@ export function ceremonyDriverOf(stack: CeremonyStack): SqlDriverLike | null {
 }
 
 /**
- * On a declared default beside the local file, the objects that are in neither
- * that database nor its telemetry sibling. The ceremony certifies ONE database,
- * so it refuses when an object of its inventory is elsewhere (a
- * `datasourceMapping` rule keeps it there), before the first read. The other
- * objects are answered as a sentence for the plan's warnings, or `null`.
+ * The objects the ceremony writes through the engine as well as by its own SQL:
+ * its ledger, the metadata it saves and the Default Organization it creates.
+ */
+const WRITTEN_THROUGH_THE_ENGINE = ['sys_migration', 'sys_metadata', 'sys_organization'] as const;
+
+/**
+ * The ceremony certifies ONE database, so it refuses, before its first read,
+ * when an object it has to have there is in another one (a `datasourceMapping`
+ * rule or a binding keeps it there):
  *
- * Asked only on that setup: it is the one this command could not run on at all
- * until now. On a primary that holds the objects nothing changes.
+ *  - on every setup, an object it writes through the engine: the engine would
+ *    write in one database what the ceremony's SQL reads in the other;
+ *  - on a declared default beside the local file, any object of its inventory.
+ *    An operator-named database keeps the reading it had: such an object counts
+ *    as one with no table there.
+ *
+ * On that second setup the deployment's other objects that are elsewhere are
+ * answered as a sentence for the plan's warnings, or `null`.
  */
 export function refuseObjectsKeptElsewhere(stack: CeremonyStack, inventoried: readonly string[]): string | null {
   const declared = stack.declaredDefault;
-  if (!declared) return null;
+  const { database } = reportedDatabase(stack);
   const engine = serviceOf(stack.kernel, 'objectql') as RoutingEngine | undefined;
   const mine = ceremonyDriversOf(stack);
   const isElsewhere = (object: string): boolean => {
@@ -101,16 +111,17 @@ export function refuseObjectsKeptElsewhere(stack: CeremonyStack, inventoried: re
       return true; // routed to a datasource with no live driver
     }
   };
-  for (const object of inventoried) {
+  for (const object of [...WRITTEN_THROUGH_THE_ENGINE, ...(declared ? inventoried : [])]) {
     if (!isElsewhere(object)) continue;
     throw new OrganizationOwnershipPlanRefusal(
       'unreadable-table',
-      `${object} is not kept in ${declared.database}, the project's default datasource '${declared.datasource}': a datasourceMapping `
-        + 'rule keeps it in another database. The ceremony plans, writes and certifies one database, so it does not plan part '
-        + `of a deployment. Move ${object} into that database, take the rule out, and run this again.`,
+      `${object} is not kept in ${database}, the database this run works on: a datasourceMapping rule keeps it in another one. `
+        + 'The ceremony plans, writes and certifies one database, so it does not plan part of a deployment. '
+        + `Move ${object} into that database, take the rule out, and run this again.`,
       object,
     );
   }
+  if (!declared) return null;
   const known = new Set(inventoried);
   const others = (stack.allObjects() as Array<{ name?: unknown } | null>)
     .filter((o): o is { name: string } => typeof o?.name === 'string' && !known.has(o.name) && !isFederatedObject(o as never))
@@ -118,7 +129,7 @@ export function refuseObjectsKeptElsewhere(stack: CeremonyStack, inventoried: re
     .filter(isElsewhere)
     .sort();
   if (others.length === 0) return null;
-  return `${others.length} object(s) are kept in another database than ${declared.database}, and this ceremony neither plans nor `
+  return `${others.length} object(s) are kept in another database than ${database}, and this ceremony neither plans nor `
     + `changes them: ${others.join(', ')}.`;
 }
 

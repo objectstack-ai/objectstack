@@ -20,7 +20,7 @@ const TELEMETRY = { name: 'telemetry', config: { client: 'better-sqlite3', conne
 
 function stackOf(opts: {
   home?: string; drivers?: Record<string, unknown>; planned?: unknown[]; named?: boolean; declared?: boolean;
-  telemetry?: boolean; keptIn?: Record<string, unknown>; objects?: unknown[]; drift?: unknown[]; driverOf?: (e: any) => unknown;
+  telemetry?: boolean; keptIn?: Record<string, unknown>; holder?: unknown; objects?: unknown[]; drift?: unknown[]; driverOf?: (e: any) => unknown;
 }): Stack {
   const engine = {
     resolveMappedDatasource: () => opts.home ?? null,
@@ -30,7 +30,7 @@ function stackOf(opts: {
         if (opts.keptIn[object] === null) throw new Error('is not registered');
         return opts.keptIn[object];
       }
-      return SERVER;
+      return opts.holder ?? SERVER;
     },
   };
   return {
@@ -74,10 +74,19 @@ describe('ceremonyDriverOf', () => {
 
 describe('refuseObjectsKeptElsewhere', () => {
   const inventory = ['sys_job', 'sys_audit_log'];
+  /** An operator named the primary, and it holds the objects. */
+  const NAMED = { named: true, holder: LOCAL };
 
   it('passes when every object is in the server or its telemetry sibling, and is silent on the other setups', () => {
     expect(refuseObjectsKeptElsewhere(stackOf({ declared: true, telemetry: true, keptIn: { sys_audit_log: TELEMETRY } }), inventory)).toBeNull();
-    expect(refuseObjectsKeptElsewhere(stackOf({ keptIn: { sys_audit_log: ARCHIVE } }), inventory)).toBeNull();
+    expect(refuseObjectsKeptElsewhere(stackOf({ ...NAMED, keptIn: { sys_audit_log: ARCHIVE } }), inventory)).toBeNull();
+  });
+
+  it('refuses on every setup an object the ceremony writes through the engine and reads by its own SQL', () => {
+    for (const object of ['sys_migration', 'sys_metadata', 'sys_organization']) {
+      expect(() => refuseObjectsKeptElsewhere(stackOf({ ...NAMED, keptIn: { [object]: ARCHIVE } }), inventory))
+        .toThrow(expect.objectContaining({ reason: 'unreadable-table', table: object }));
+    }
   });
 
   it('refuses the run when an object of the inventory is in the local file, another server, or nowhere it can reach', () => {
