@@ -77,14 +77,27 @@ const TEXT_SAMPLE = 'string';
 
 /**
  * String types whose written value the server also checks for FORMAT (the
- * email / url / phone checks of the record write path), so `"string"` would be
- * refused. Each sample is written to pass that check.
+ * email / url / phone / color checks of the record write path), so `"string"`
+ * would be refused. Each sample is written to pass that check.
  */
 const FORMATTED_TEXT_SAMPLE: Partial<Record<FieldType, string>> = {
   email: 'user@example.com',
   url: 'https://example.com',
   phone: '+1 555 0100',
+  color: '#3b82f6',
 };
+
+/**
+ * The longest vector written out number by number. The write path takes exactly
+ * the field's `dimensions` numbers, so the only sample of an embedding of 1536
+ * is 1536 numbers: such a field is left out, and a placeholder when required.
+ */
+const VECTOR_SAMPLE_CAP = 8;
+
+/** How many numbers a `vector` field's value holds, where the field says. */
+function vectorLengthOf(def: FieldDef): number | undefined {
+  return def.type === 'vector' ? finiteNumber(def.dimensions) : undefined;
+}
 
 /**
  * A member of each standard value domain a `text` field may declare
@@ -209,8 +222,10 @@ function exampleElementFor(type: string, def: FieldDef, picklists: PicklistCodes
       return {};
     case 'repeater':
       return [];
-    case 'vector':
-      return [0, 0, 0];
+    case 'vector': {
+      const length = vectorLengthOf(def) ?? 3;
+      return length > VECTOR_SAMPLE_CAP ? `<list of ${length} numbers>` : Array<number>(length).fill(0);
+    }
     default:
       return TEXT_SAMPLE;
   }
@@ -234,13 +249,14 @@ function exampleValueFor(def: FieldDef, picklists: PicklistCodes): unknown {
  * an author needs them: every required field first, then optional fields up to
  * {@link EXAMPLE_FIELD_CAP}. Computed, read-only and hidden fields are skipped.
  *
- * Two kinds of optional field never join the body, so a copied call with no
+ * Three kinds of optional field never join the body, so a copied call with no
  * required reference is accepted as it stands:
  * - a field the platform adds (`system: true`, such as `owner_id`), which the
  *   platform fills in when it is left out;
  * - a reference field, whose value must be the id of an existing record of its
  *   target — no sample can be one, and the write path refuses an id that
- *   names no record.
+ *   names no record;
+ * - a vector too long to write out ({@link VECTOR_SAMPLE_CAP}).
  * `omitted` names every optional field left out, these included, so the panel
  * can say so.
  */
@@ -255,7 +271,8 @@ function buildExampleBody(
   const required = writable.filter(({ def }) => def.required === true);
   const optional = writable.filter(({ def }) => def.required !== true);
   const neverShown = ({ def }: (typeof optional)[number]) =>
-    def.system === true || REFERENCE_VALUE_TYPES.has(String(def.type));
+    def.system === true || REFERENCE_VALUE_TYPES.has(String(def.type))
+    || (vectorLengthOf(def) ?? 0) > VECTOR_SAMPLE_CAP;
   const showable = optional.filter((entry) => !neverShown(entry));
   const room = Math.max(0, EXAMPLE_FIELD_CAP - required.length);
   const shown = [...required, ...showable.slice(0, room)];

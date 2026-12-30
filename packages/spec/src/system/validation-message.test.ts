@@ -82,6 +82,8 @@ describe('validation message catalog — completeness', () => {
       // every locale — from parameters, so the refusing door's range decides them.
       invalid_date_range: ['{{firstYear}}', '{{lastYear}}'],
       invalid_datetime_range: ['{{firstYear}}', '{{lastYear}}'],
+      invalid_color: ['#ff0000', '#rgb', '#rgba', '#rrggbb', '#rrggbbaa'],
+      invalid_vector_length: ['{{dimensions}}', '{{actual}}'],
     };
     for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
       for (const [key, placeholders] of Object.entries(required)) {
@@ -105,6 +107,8 @@ describe('renderValidationMessage — English output is unchanged, the field lab
     ['invalid_email', undefined, 'Amount must be a valid email address'],
     ['invalid_url', undefined, 'Amount must be a valid URL (scheme://...)'],
     ['invalid_phone', undefined, 'Amount must be a valid phone number'],
+    ['invalid_color', undefined, 'Amount must be a hex colour such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)'],
+    ['invalid_vector_length', { dimensions: 1536, actual: 4 }, 'Amount must be a list of 1536 numbers (got 4)'],
     ['invalid_number', undefined, 'Amount must be a number'],
     ['invalid_boolean', undefined, 'Amount must be true or false'],
     ['invalid_date', undefined, 'Amount must be a valid date (ISO-8601)'],
