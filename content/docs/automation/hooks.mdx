@@ -403,9 +403,10 @@ run on that read, the engine reads the ids of the matching orders first, and pas
 them the filter is refused, `INVALID_FILTER` / 400. A hook that only fills in a value avoids
 this with a `condition` that is `false` where the value is not asked for;
 [Filtering Across Relationships](/docs/protocol/objectql/query-syntax#filtering-across-relationships)
-has the form to copy and the cases in which the ids are read anyway. The other way out is
-to keep the value on an object no field points at. `os validate`, `os lint`, `os build` and
-the publish gate warn about such a hook (`hook-after-find-relation-cap`).
+has the form to copy and the cases in which the ids are read anyway. Give no such condition
+to a hook that hides records or values: it has to run on every read. The other way out is to
+keep the value on an object no field points at. `os validate`, `os lint`, `os build` and the
+publish gate warn about such a hook (`hook-after-find-relation-cap`).
 
 ## Elevation — `runAs`
 

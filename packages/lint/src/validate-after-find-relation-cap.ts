@@ -39,6 +39,11 @@
  * declare different datasources, the ids are read whatever hooks there are. The
  * way out this rule names would not lift that limit, so nothing is reported.
  *
+ * In two more cases the hook is not the reason either, and the rule warns all the
+ * same: two objects that a `datasourceMapping` sends to different datasources, and
+ * a hook on an object outside the stack (such as `sys_user`) when only objects on
+ * another datasource point at it.
+ *
  * Not seen, and so not reported: a relation of a package that is not in the
  * stack, and a hook a plugin registers in code. Nor does the stack say which
  * driver a deployment runs on: one that compiles no such filter (MongoDB)
@@ -149,8 +154,9 @@ export function validateAfterFindRelationCap(stack: Record<string, unknown>): Af
         `soon as more than ${CAP.toLocaleString('en-US')} \`${target}\` records match.${also}`,
       hint:
         'If the hook only fills in a value, let it run only where that value is asked for: condition: ' +
-        'P`!has(record.ast.fields) || \'FIELD\' in record.ast.fields`, with the name of the field for FIELD. Or keep the ' +
-        'value on an object of its own that no field points at.',
+        'P`!has(record.ast.fields) || \'FIELD\' in record.ast.fields`, with the name of the field for FIELD. ' +
+        'Give no such condition to a hook that hides records or values: it has to run on every read. ' +
+        'The other way out is to keep the value on an object of its own that no field points at.',
     });
   });
   return findings;

@@ -38,7 +38,7 @@ describe('hook-after-find-relation-cap', () => {
     expect(findings({ objects: [ORDER, LINE], hooks: [hook()] })).toEqual([{
       severity: 'warning', rule: HOOK_AFTER_FIND_RELATION_CAP, where: 'hook "order_margin"', path: 'hooks[0]',
       message: expect.stringMatching(/`afterFind` of `so_order` and has no `condition`, and `so_line\.order` points at .* `INVALID_FILTER` .* 1,000 `so_order` records/),
-      hint: expect.stringContaining("P`!has(record.ast.fields) || 'FIELD' in record.ast.fields`"),
+      hint: expect.stringMatching(/P`!has\(record\.ast\.fields\) \|\| 'FIELD' in record\.ast\.fields`.* Give no such condition to a hook that hides records or values: it has to run on every read\. /),
     }]);
   });
 

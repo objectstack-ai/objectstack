@@ -19,8 +19,9 @@ export const HOOK_AFTER_FIND_RELATION_CAP_EXPLANATION: RuleExplanation = {
       'With a field `margin`, write: condition: P`!has(record.ast.fields) || \'margin\' in record.ast.fields`. The ' +
       'read of the ids asks for no such field, so the hook does not run on it and the limit does not apply. A list ' +
       'or a page that shows the field runs the hook as before. Every `afterFind` hook of the object needs such a ' +
-      'condition: one hook without it is enough for the limit. Or keep the value on an object of its own that no ' +
-      'field points at.',
+      'condition: one hook without it is enough for the limit. ' +
+      'Give no such condition to a hook that hides records or values: it has to run on every read. ' +
+      'The other way out is to keep the value on an object of its own that no field points at.',
     'Reported for a hook on an object that a `lookup`, `master_detail`, `user` or `tree` field of the app ' +
       'points at, the columns the platform adds (`owner_id`, `created_by` and the like) included. A hook on ' +
       '`object: \'*\'` is reported once. A condition other than `true` is not judged: whether it holds is decided ' +
