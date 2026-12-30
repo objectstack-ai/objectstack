@@ -100,13 +100,15 @@
  *
  * ## The release bot's Version Packages PR is skipped, and named (#39863)
  *
- * A pull opened by the release bot on a `changeset-release/*` head whose every commit is the bot's owes no review:
- * its version bump touches published skill files only as release tooling does, and the maintainer releases by hand.
- * It is dropped from the owed list and named on the report (`release bot Version Packages PR, not owed`); one commit
- * by anyone else keeps it listed as before, the row saying why. The predicate and its fail-closed reading are
- * imported through the sibling `check-owed-reviews.release-bot.mjs`, which re-exports them from the queue guard: its
- * narrowed leg holds the same pull to the human half alone by the same predicate (#41909), and the guard's imports
- * must be governed rows. This file reads the commit list, for those candidates alone.
+ * A pull opened by the release bot on a `changeset-release/*` head whose every commit is the bot's, and whose head
+ * the bot itself pushed, owes no review: its version bump touches published skill files only as release tooling does,
+ * and the maintainer releases by hand. It is dropped from the owed list and named on the report (`release bot Version
+ * Packages PR, not owed`); one commit by anyone else, or a head somebody else pushed, keeps it listed as before, the
+ * row saying why. Both readings are the queue guard's own, so the two agree on a head (`releaseBotOwed`): the commits'
+ * attribution (`releaseBotSkip`, through the sibling `check-owed-reviews.release-bot.mjs`, #41909) and who pushed
+ * (`releaseBotPushReading`, #42544: GitHub authenticates a push, and a commit's author is whatever its email says).
+ * This file reads the commit list and the head ref's newest pushes, for those candidates alone; either read failing
+ * keeps the pull listed, as a gap that names the read.
  *
  * ## `--decisions` — the other review a presenting seat owes: a decision analysis at the tier
  *
@@ -161,7 +163,7 @@ import { isEntrypoint } from '../invoked-as.mjs';
 import { cardIntakeKeys, classifyRulingComment, CONTRACT_REVIEW_HEADING_MARKER, contractReviewVerdictLines, DECISION_INBOX_LABEL, isRulingRefComment, latestMarkedComment, readSignatureLine, ruledRecords, rulingInBox, seatNameId, seatIntakeKeys, signedSeatId, withSeatNumbers } from './check-half-states.mjs';
 import { lastWriteStamp } from './post-stamped.mjs';
 import { repoIdForSlug } from './check-governed-merges.mjs';
-import { GOVERNED_APPROVERS, NARROWING_FACE_LINE, narrowingDeclarationsIn, recordAuthorTrusted, recordTrustedAuthors } from './check-governed-queue-guard.mjs';
+import { GOVERNED_APPROVERS, NARROWING_FACE_LINE, narrowingDeclarationsIn, recordAuthorTrusted, recordTrustedAuthors, releaseBotPushReading } from './check-governed-queue-guard.mjs';
 import { FLEET_BOT_LOGIN } from './check-handover.mjs';
 import { readClause2Line } from './clause2-line.mjs';
 import { parseSeat } from './fleet-roster.mjs';
@@ -391,6 +393,19 @@ export function reviewSeatsOf(seats) {
 }
 
 /**
+ * Is this the release bot's Version Packages PR, by both of the queue guard's readings? null when it is no candidate;
+ * else `{ skip, reason }`, in the order and the words the guard's narrowed leg uses: the commits' attribution first,
+ * then who pushed the head, asked only of a pull the first would skip. `pull.headPushes` is the head ref's activity,
+ * newest first, or null when it was not read. Pure.
+ */
+export function releaseBotOwed(pull) {
+  const skip = releaseBotSkip(pull);
+  if (skip?.skip !== true) return skip;
+  const pushed = releaseBotPushReading({ headRef: pull.head.ref, sha: pull.head.sha, commits: pull.headCommits, pushes: pull.headPushes });
+  return pushed.skip === true ? { skip: true, reason: `${skip.reason}, ${pushed.reason}` } : pushed;
+}
+
+/**
  * One row for one pull request, or null when its face owes no review. Pure.
  *
  * @param {object} pull  a REST pull row plus `files` (paths), `comments`, `card`, `cardComments`,
@@ -401,7 +416,7 @@ export function owedReviewRow(pull, { now, seats, repo = DEFAULT_REPO }) {
   const owed = owedFace(pull, repo);
   if (owed.limbs.length === 0) return null;
   // The release bot's Version Packages PR (#39863): skipped is no row; a candidate kept listed says why.
-  const release = releaseBotSkip(pull);
+  const release = releaseBotOwed(pull);
   if (release?.skip === true) return null;
   const head = String(pull?.head?.sha ?? '');
   const committed = Date.parse(pull?.headCommittedAt ?? '');
@@ -504,7 +519,7 @@ export function releaseBotSkips(snapshot) {
   const repo = snapshot?.repo ?? DEFAULT_REPO;
   return (snapshot?.pulls ?? [])
     .filter((pull) => owedFace(pull, repo).limbs.length > 0)
-    .map((pull) => ({ pr: pull.number, skip: releaseBotSkip(pull) }))
+    .map((pull) => ({ pr: pull.number, skip: releaseBotOwed(pull) }))
     .filter((s) => s.skip?.skip === true)
     .map((s) => ({ pr: s.pr, reason: s.skip.reason }))
     .sort((a, b) => a.pr - b.pr);
@@ -774,19 +789,25 @@ export function readSnapshot({ repo, board, get = ghApi }) {
   if (!seatsRead.ok) gaps.push(`the seat posts on ${board} (${seatsRead.error}) — trigger (c) and the L2 seats are not judged`);
   const pulls = [];
   for (const raw of pullsRead.value) {
-    const pull = { ...raw, files: [], comments: [], card: null, cardComments: [], cardLabels: [], cardParent: null, headCommittedAt: null, headCommits: null, gaps: [] };
+    const pull = { ...raw, files: [], comments: [], card: null, cardComments: [], cardLabels: [], cardParent: null, headCommittedAt: null, headCommits: null, headPushes: null, gaps: [] };
     const files = list(`/repos/${repo}/pulls/${raw.number}/files`);
     if (files.ok) pull.files = files.value.flatMap((f) => [f.filename, f.previous_filename].filter((p) => typeof p === 'string'));
     else pull.gaps.push(`files (${files.error})`);
     pulls.push(pull);
     // Threads, card and commit only where a review is owed: the face is read first, from the paths, body and labels.
     if (files.ok && owedFace(pull, repo).limbs.length === 0) continue;
-    // The release bot's Version Packages PR (#39863): its commit list, read for that candidate alone; skipped, it owes no more reads.
+    // The release bot's Version Packages PR (#39863): its commit list, then who pushed the head, read for that candidate
+    // alone; skipped, it owes no more reads. The newest push decides (`releaseBotPushReading`), so one short page is read.
     if (releaseBotCandidate(raw)) {
       const commits = list(`/repos/${repo}/pulls/${raw.number}/commits`);
       if (commits.ok) pull.headCommits = commits.value;
       else pull.gaps.push(`commits (${commits.error}) — the release-bot skip is not judged, so it stays listed`);
-      if (releaseBotSkip(pull)?.skip === true) continue;
+      if (releaseBotSkip(pull)?.skip === true) {
+        const pushes = get(`/repos/${repo}/activity?ref=${encodeURIComponent(`refs/heads/${raw.head.ref}`)}&direction=desc&per_page=10`);
+        if (pushes.ok) pull.headPushes = pushes.value;
+        else pull.gaps.push(`pushes (${pushes.error}) — who pushed the head is not known, so the release-bot skip is not judged and it stays listed`);
+      }
+      if (releaseBotOwed(pull)?.skip === true) continue;
     }
     const comments = list(`/repos/${repo}/issues/${raw.number}/comments`);
     if (comments.ok) pull.comments = comments.value;
@@ -887,7 +908,7 @@ export function main(argv, { get = ghApi, log = console.log, error = console.err
 
 let selfTestReachedVerdict = false;
 
-const RELEASE_BOT_BATTERY = 'the release bot\'s Version Packages PR: skipped and named when every head commit is the bot\'s, listed as before when one is not';
+const RELEASE_BOT_BATTERY = 'the release bot\'s Version Packages PR: skipped and named when every head commit is the bot\'s and the bot pushed the head, listed as before when either is not so';
 
 const SELF_TEST_BATTERIES = Object.freeze({
   'arguments: modes and every refusal': 6,
@@ -913,7 +934,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the live read: every read through one reader; a failed read is INCOMPLETE, never clean': 6,
   'the report: one line per owing PR, TAKE first, exit 0': 5,
   // New with #39863: the release bot's Version Packages PR, both arms, the fail-closed readings and the live read.
-  [RELEASE_BOT_BATTERY]: 9,
+  // 9 → 14: who pushed the head, by the queue guard's own reader: another account's push, an unread or short push list.
+  [RELEASE_BOT_BATTERY]: 14,
   'the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT': 14,
   // The decision box (`--decisions`): the analysis tier read by the record's own parser, its carrier, its currency.
   // 22 → 31: the `ruled` state — a card still under a ruling owes its exit (H73's reading, one shared reader).
@@ -1146,13 +1168,20 @@ export function selfTest() {
     const botCommit = (sha = HEAD) => ({ sha, author: BOT, committer: BOT, commit: { author: { name: RELEASE_BOT_LOGIN } } });
     const humanCommit = { sha: HEAD2, author: { login: 'os-tesla' }, committer: { login: 'os-tesla' }, commit: { author: { name: 'os-tesla' } } };
     // PR #39794's shape (the card's reading): the bot's version bump rewrites published skill files, the rules face.
-    const release = (o = {}) => pull({ number: 39794, draft: false, user: BOT, head: { sha: HEAD, ref: 'changeset-release/main' }, body: 'This PR was opened by the Changesets release GitHub action.', files: ['skills/objectstack-data/SKILL.md', 'packages/spec/package.json', 'packages/spec/CHANGELOG.md'], cardLabels: [], headCommittedAt: '2026-10-28T07:30:00Z', headCommits: [botCommit()], ...o });
+    const botPush = (o = {}) => ({ ref: 'refs/heads/changeset-release/main', before: '1'.repeat(40), after: HEAD, timestamp: '2026-10-28T07:30:05Z', activity_type: 'force_push', actor: BOT, ...o });
+    const release = (o = {}) => pull({ number: 39794, draft: false, user: BOT, head: { sha: HEAD, ref: 'changeset-release/main' }, body: 'This PR was opened by the Changesets release GitHub action.', files: ['skills/objectstack-data/SKILL.md', 'packages/spec/package.json', 'packages/spec/CHANGELOG.md'], cardLabels: [], headCommittedAt: '2026-10-28T07:30:00Z', headCommits: [botCommit()], headPushes: [botPush()], ...o });
     te('the candidate is the bot\'s pull on a `changeset-release/*` head, nothing else', [releaseBotCandidate(release()), releaseBotCandidate(release({ head: { sha: HEAD, ref: 'claude/issue-1-x' } })), releaseBotCandidate(release({ user: { login: 'os-tesla' } }))], [true, false, false]);
     te('⭐ a bot-only release PR owing the rules face is skipped — no row — and named with the card\'s words', [owedFace(release()).limbs.includes('rules'), owedReviewRow(release(), { now: NOW, seats: SEATED }), releaseBotSkips({ pulls: [release()] }).map((s) => `${s.pr} ${s.reason.startsWith(RELEASE_SKIP_NOTE)}`)], [true, null, ['39794 true']]);
     const mixed = owedReviewRow(release({ headCommits: [botCommit(), humanCommit] }), { now: NOW, seats: SEATED });
     te('⭐ one non-bot commit on the release branch keeps it listed as today, the row saying why', [mixed !== null && mixed.face.includes('rules'), String(mixed?.release).includes('1 of 2 commit(s) not by the release bot'), renderRow(mixed).includes('release-bot head listed'), releaseBotSkips({ pulls: [release({ headCommits: [botCommit(), humanCommit] })] }).length], [true, true, true, 0]);
     te('⛔ a commit the bot only COMMITTED, authored by someone else, keeps it listed', owedReviewRow(release({ headCommits: [{ ...botCommit(), author: { login: 'os-tesla' } }] }), { now: NOW, seats: SEATED }) !== null, true);
     te('⛔ fail closed: commits unread, none read, or at the list\'s cap keep it listed', [null, [], Array.from({ length: PULL_COMMITS_CAP }, () => botCommit())].map((headCommits) => owedReviewRow(release({ headCommits }), { now: NOW, seats: SEATED }) !== null), [true, true, true]);
+    // Attribution is what a commit's email says; a push is authenticated. One bot-attributed commit another account pushed.
+    const forged = release({ headPushes: [botPush({ actor: { login: 'os-tesla' } })] });
+    const forgedRow = owedReviewRow(forged, { now: NOW, seats: SEATED });
+    te('⭐ a head whose every commit is attributed to the bot and which another account pushed is listed, the row naming who pushed', [releaseBotSkip(forged).skip, forgedRow !== null && forgedRow.face.includes('rules'), String(forgedRow?.release).includes('its head was pushed by os-tesla'), releaseBotSkips({ pulls: [forged] }).length], [true, true, true, 0]);
+    te('⛔ fail closed: pushes unread, none read, no array, or none that put this head there keep it listed', [null, [], { message: 'x' }, [botPush({ after: HEAD2 })]].map((headPushes) => owedReviewRow(release({ headPushes }), { now: NOW, seats: SEATED }) !== null), [true, true, true, true]);
+    te('⛔ a bot push that did not replace the branch, or a head of two bot commits, keeps it listed', [release({ headPushes: [botPush({ activity_type: 'push' })] }), release({ headCommits: [botCommit(HEAD2), botCommit()] })].map((p) => owedReviewRow(p, { now: NOW, seats: SEATED }) !== null), [true, true]);
     te('the face and the record rules do not move for any other pull: a human\'s PR of the same paths is a row with no release note', ((r) => [r !== null, r?.release])(owedReviewRow(release({ user: { login: 'os-tesla' }, head: { sha: HEAD, ref: 'claude/issue-1-x' } }), { now: NOW, seats: SEATED })), [true, null]);
     // The live read: the commit list read for the candidate alone, a skipped pull's threads never read, the skip printed.
     const relPaths = [];
@@ -1161,14 +1190,18 @@ export function selfTest() {
       '/repos/objectstack-ai/objectstack/pulls?': { ok: true, value: [owing, quiet, { number: 39794, draft: false, user: BOT, body: 'This PR was opened by the Changesets release GitHub action.', head: { sha: HEAD, ref: 'changeset-release/main' }, labels: [] }] },
       '/repos/objectstack-ai/objectstack/pulls/39794/files': { ok: true, value: [{ filename: 'skills/objectstack-data/SKILL.md' }, { filename: 'packages/spec/package.json' }] },
       '/repos/objectstack-ai/objectstack/pulls/39794/commits': { ok: true, value: [botCommit()] },
+      '/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&': { ok: true, value: [botPush()] },
     };
     const relGet = (path) => { relPaths.push(path); return fake(relRoutes)(path); };
     const relOut = [];
     const relCode = main(['--repo', DEFAULT_REPO, '--now', '2026-10-28T13:00:00Z'], { get: relGet, log: (l) => relOut.push(l), error: (l) => relOut.push(l) });
-    te('⭐ live: the skipped PR is no row, the report names it with the card\'s words, exit 0', [relCode, relOut.some((l) => /^(TAKE|WAIT|HELD|DONE) {2}#39794/.test(l)), relOut.some((l) => l.startsWith(`Skipped 1 — ${RELEASE_SKIP_NOTE}`)), relOut.some((l) => l.startsWith('  - #39794: ') && l.includes('all 1 commit(s) by the release bot'))], [EXIT_OK, false, true, true]);
+    te('⭐ live: the skipped PR is no row, the report names it with the card\'s words, exit 0', [relCode, relOut.some((l) => /^(TAKE|WAIT|HELD|DONE) {2}#39794/.test(l)), relOut.some((l) => l.startsWith(`Skipped 1 — ${RELEASE_SKIP_NOTE}`)), relOut.some((l) => l.startsWith('  - #39794: ') && l.includes('all 1 commit(s) by the release bot, put there by the release bot\'s own push'))], [EXIT_OK, false, true, true]);
+    te('live: the pushes are read once, for the candidate alone', relPaths.filter((p) => p.includes('/activity?')).length, 1);
     te('live: commits are read for the candidate alone, and a skipped pull\'s threads are never read', [relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/pulls/39794/commits')), relPaths.some((p) => /pulls\/(27136|27200)\/commits/.test(p)), relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/issues/39794/comments'))], [true, false, false]);
     const failed = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/pulls/39794/commits': { ok: false, error: 'HTTP 502' } }) });
     te('⛔ a failed commit read is a GAP and the pull stays listed — the skip is never assumed', [failed.gaps.some((g) => g.startsWith('#39794: commits (HTTP 502)')), owedReviewRows(failed, { now: NOW }).some((r) => r.pr === 39794), releaseBotSkips(failed).length], [true, true, 0]);
+    const unpushed = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&': { ok: false, error: 'HTTP 403' } }) });
+    te('⛔ a failed push read is a GAP that names the read, and the pull is a row — the skip is never assumed', [unpushed.gaps.some((g) => g.startsWith('#39794: pushes (HTTP 403)')), owedReviewRows(unpushed, { now: NOW }).filter((r) => r.pr === 39794).map((r) => [String(r.release).includes('no push on `changeset-release/main` was read'), renderRow(r).includes('UNREAD: pushes (HTTP 403)')]), releaseBotSkips(unpushed).length], [true, [[true, true]], 0]);
   }
 
   battery('the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT');
@@ -1293,7 +1326,7 @@ export function selfTest() {
     `✓ check-owed-reviews self-test: ${cases.length} cases pass in ${declared.length} batteries (the owed face from paths, `
       + 'the Clause-② line and the label, drafts included; the record on this head, an earlier head, none, unjudged, read by the queue guard\'s author binding with its verdict lines counted; '
       + 'the (a) / (b) / (c) triggers and the taker — the seat a hand-off names, an L2 seat on the delta of its own record, else the lane seat, never triage; claims holding and lapsing, the earliest live claim holding; the two live drafts as TAKE; '
-      + 'every read through one reader with failures as gaps; the report, exit 0; the release bot\'s Version Packages PR skipped and named, listed when one head commit is not the bot\'s; a lane\'s live hold holding (b) alone, '
+      + 'every read through one reader with failures as gaps; the report, exit 0; the release bot\'s Version Packages PR skipped and named, listed when one head commit is not the bot\'s or another account pushed the head; a lane\'s live hold holding (b) alone, '
       + 'cleared by a new head, an unreadable hold line voiding nothing and printed, listed at 24 hours and still WAIT; '
       + 'the decision box — each analysis\'s tier on its newest trusted carrier, at tier, below, missing or unjudged, a newer analysis with no line reading missing, stale after a ruling (a first-line `Ruling-ref:` too) or a body written since, `ruled` while still under a ruling the `Prior rulings on this card:` line does not name — exit owed, never re-run — and present-as-it-stands only at tier and current).',
   );
