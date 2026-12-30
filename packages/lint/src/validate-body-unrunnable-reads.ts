@@ -54,7 +54,8 @@
  * `ctx.api.object(…)`, the parameter of a `ctx.api.transaction` callback
  * included; `filter` for `where`, `top` for `limit`, and `lockRows` on `find`
  * and `findOne`, which all run. The other methods that are missing on
- * `ctx.api` (`update`, `delete`) are writes, and are not judged here.
+ * `ctx.api` (`update`, `delete`) are writes, and `body-unrunnable-write` judges
+ * them, through the same reading ({@link callsInAnUntouchedContext}).
  *
  * Nothing at all in a body that may put a member of its own on `ctx.api` or a
  * handle ({@link mayAddAMember}): the sandbox takes one in any spelling, and the
@@ -480,17 +481,35 @@ function mayAddAMember(masked: string, { context, api, handles, declarators }: R
   );
 }
 
-/** Every read of a body that always throws (see the header), in source order on each receiver. */
-export function bodyReadsThatAlwaysThrow(source: string): RefusedRead[] {
-  if (!/\bapi\b/.test(source)) return [];
+/**
+ * {@link bodyApiCallSites} of a body whose context is known to be the
+ * platform's own, and the masked source the offsets stand in. No site at all
+ * when a parameter or a function of the body takes the name, or when the body
+ * may put a member of its own there: the call may then answer.
+ */
+export function callsInAnUntouchedContext(
+  source: string,
+  objectLeaves: readonly string[],
+  apiLeaves: readonly string[],
+): { masked: string } & Pick<ReturnType<typeof bodyApiCallSites>, 'onObject' | 'onApi'> {
+  const none = { masked: '', onObject: [], onApi: [] };
+  if (!/\bapi\b/.test(source)) return none;
   const masked = maskBodySource(source);
   const readable = withoutShadowedNames(masked);
-  if (readable === undefined) return [];
-  const { onObject, onApi, places } = bodyApiCallSites(readable, [...SANDBOX_API_READ_METHODS, ...UNRUNNABLE_READ_METHODS], UNRUNNABLE_API_CALLS);
-  if ((onObject.length > 0 || onApi.length > 0) && mayAddAMember(readable, places)) return [];
+  if (readable === undefined) return none;
+  const { onObject, onApi, places } = bodyApiCallSites(readable, objectLeaves, apiLeaves);
+  if ((onObject.length > 0 || onApi.length > 0) && mayAddAMember(readable, places)) return none;
+  return { masked, onObject, onApi };
+}
+
+/** What a message says of a method that `ctx.api` itself does not have. */
+export const notOnApi = (leaf: string): { call: string; why: string } => ({ call: `ctx.api.${leaf}(…)`, why: `ctx.api.${leaf} is not a function` });
+
+/** Every read of a body that always throws (see the header), in source order on each receiver. */
+export function bodyReadsThatAlwaysThrow(source: string): RefusedRead[] {
+  const { masked, onObject, onApi } = callsInAnUntouchedContext(source, [...SANDBOX_API_READ_METHODS, ...UNRUNNABLE_READ_METHODS], UNRUNNABLE_API_CALLS);
   const calls = onApi.map(({ leaf }): RefusedRead => ({
-    call: `ctx.api.${leaf}(…)`,
-    why: `ctx.api.${leaf} is not a function`,
+    ...notOnApi(leaf),
     hint: `Write ctx.api.object('NAME').${ON_API.get(leaf)}, with the object's name in place of NAME.`,
   }));
   for (const { leaf, open } of onObject) {

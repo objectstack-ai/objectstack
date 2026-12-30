@@ -359,8 +359,13 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
       'cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
       'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
       'ran it. Granting `api.write` changes nothing.',
-    'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +
-      'methods it calls. A method of the same name on anything else, a `Map` or an object of your own, is not judged.',
+    '`ctx.api` itself has no write. `ctx.api.update(…)`, `ctx.api.delete(…)` and every other write called there is "not a ' +
+      'function", so name the object first: `ctx.api.object(NAME).update({ id, … })`. An `insert` there is reported as ' +
+      '`body-unrunnable-read`, with the reads.',
+    'The method alone decides it, which is why the finding is an error. A body is reported once for each such method it ' +
+      'calls, also where the call is caught, guarded or never reached. A method of the same name on anything else, a `Map` ' +
+      'or an object of your own, is not judged. Neither is a write on `ctx.api` in a script that writes to `ctx.api` or to a ' +
+      'handle, or hands one of them or the whole `ctx` on: it may have put a method of its own there.',
     BODY_GATES_READING,
     'For many records, write `update({ status: \'won\' }, { where: { … }, multi: true })` or `delete({ where: { … }, ' +
       'multi: true })`: each reaches every record the filter matches. For one record, write `delete({ where: { id } })`. ' +
