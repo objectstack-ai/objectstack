@@ -191,8 +191,11 @@ For `XBX`, a caller who reads English gets "box is not a unit of this item. Choo
 
 An inline hook `handler` is checked as the body `os build` turns it into. So one that calls `deleteById` is refused too, although the call deletes where the handler runs in process, as under `os serve` on a config that was not built.
 
+`ctx.api` itself has no write either. An action or hook body that calls one there (`ctx.api.update('deal', { … })`, `ctx.api.delete('deal', id)`) is refused in the same places. An `insert` there is refused too, as one of the [reads that always throw](#reads-that-always-throw).
+
 | Instead of | Write |
 |---|---|
+| `ctx.api.update('deal', { … })`, and `updateById`, `updateEach`, `delete`, `updateMany`, `deleteMany`, `deleteById` or `upsert` on `ctx.api` itself | `ctx.api.object('deal').update({ id, … })`, `updateById(id, { … })` and `updateEach([ … ])` likewise, and `delete({ where: { id } })`; for the last four, the forms below on `ctx.api.object('deal')` |
 | `updateMany({ … }, { where })` | `update({ … }, { where, multi: true })` |
 | `deleteMany({ where })` | `delete({ where, multi: true })` |
 | `deleteById(id)` | `delete({ where: { id } })` |

@@ -363,7 +363,7 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
       'function", so name the object first: `ctx.api.object(NAME).update({ id, … })`. An `insert` there is reported as ' +
       '`body-unrunnable-read`, with the reads.',
     'The method alone decides it, which is why the finding is an error. A body is reported once for each such method it ' +
-      'calls, also where the call is caught, guarded or never reached. A method of the same name on anything else, a `Map` ' +
+      'calls on `ctx.api`, and once for each it calls on the object, also where the call is caught, guarded or never reached. A method of the same name on anything else, a `Map` ' +
       'or an object of your own, is not judged. Neither is a write on `ctx.api` in a script that writes to `ctx.api` or to a ' +
       'handle, or hands one of them or the whole `ctx` on: it may have put a method of its own there.',
     BODY_GATES_READING,

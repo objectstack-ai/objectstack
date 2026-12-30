@@ -28,9 +28,11 @@ export const entry: SemanticMigration = {
     + 'on every use and the hook, under its default onError: \'abort\', failed the write that ran it, while every '
     + 'authoring door accepted the body and the draft verdict called it publishable. Nothing changes at run time. Stored '
     + 'metadata still loads; the next publish of the action, object or hook is refused until the call is replaced, and so '
-    + 'is a rollback to a version that holds it. The source is read, not run: a call that is caught or guarded, one on a '
+    + 'is a rollback to a version that holds it; duplicating the package copies the other items and reports this one as '
+    + 'failed. The source is read, not run: a call that is caught or guarded, one on a '
     + 'path that never runs and a call in a hook with onError: \'log\' are refused too, also where the body or the write '
-    + 'completes today. A body that writes to ctx.api or to a handle, or hands one of them or the whole ctx on, is not '
+    + 'completes today; so is a call of a method the body puts there without naming ctx.api ({ ...ctx }, a prototype, '
+    + 'eval), and text in a template literal nested inside another is read as code. A body that writes to ctx.api or to a handle, or hands one of them or the whole ctx on, is not '
     + 'judged, since it may put a method of its own there.',
   acceptanceCriteria:
     'Load every action and hook (`os validate` or `os build`): no `body-unrunnable-write` finding at '

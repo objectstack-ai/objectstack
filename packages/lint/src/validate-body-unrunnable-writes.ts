@@ -10,8 +10,9 @@
  * name to the engine's `ObjectRepository` (`packages/objectql/src/engine.ts`),
  * which has none of them, so the runner refuses the call. `deleteById` is a
  * method of that repository the sandbox does not install, so in a body the call
- * is `TypeError: not a function`. So is every write on `ctx.api` itself: it
- * offers `object` and `transaction`, in the sandbox and in process alike. (An
+ * is `TypeError: not a function`. So is every write on `ctx.api` itself: the
+ * sandbox puts `object` and `transaction` there, and in process it also has
+ * `sudo` and `withRunAs`, but a write in neither. (An
  * `insert` there is reported by `body-unrunnable-read`, with the reads: one
  * finding for one mistake.) Until this rule every authoring door accepted
  * such a body, the draft door's `publishable: true` included. The third sibling
