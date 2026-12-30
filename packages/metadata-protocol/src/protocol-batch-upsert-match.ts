@@ -122,6 +122,47 @@ export function refuseMisplacedMatchFields(request: Pick<BatchUpdateRequest, 'op
 }
 
 /**
+ * [#47144, ADR-0119 D4] An `atomic` written anywhere but in `options`: beside
+ * `operation` and `records`, where the cross-object `POST /batch` takes it, or
+ * on a row. Nothing reads it there, so a caller who asked for all or nothing
+ * got a best-effort run, with the rows before the bad one left written.
+ *
+ * D4 makes `atomic` real or refused, so it is refused, never honoured: a second
+ * spelling would be a second contract. Same code, same place in `batchData` and
+ * same reason for not asking the schema as {@link refuseMisplacedMatchFields}.
+ *
+ * Two values are let through, because nothing the caller sent is lost:
+ *
+ *  - `false` on a run that is not atomic: the caller gets the run they named.
+ *    Beside `options.atomic: true` it contradicts the run, and is refused.
+ *  - a row's `atomic` that is DATA. A create row without `data` is itself the
+ *    record (so is an upsert row with neither `data`, `id` nor `matchFields`),
+ *    and the engine judges the name there. An object that declares a field
+ *    named `atomic` is left alone on every row: beside `data` its value is
+ *    dropped like any other field's, and is no request for a transaction.
+ */
+export function refuseMisplacedAtomic(
+    request: Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>,
+    batchSchema: any,
+): void {
+    const { operation, matchFields, records, options } = request;
+    const lost = (holder: unknown): boolean => {
+        const value = typeof holder === 'object' && holder !== null ? (holder as { atomic?: unknown }).atomic : undefined;
+        return value !== undefined && !(value === false && options?.atomic !== true);
+    };
+    const isRecord = (row: BatchUpdateRequest['records'][number]): boolean =>
+        !row.data && (operation === 'create' || (operation === 'upsert' && !row.id && matchFields === undefined));
+    const declaresField = Object.prototype.hasOwnProperty.call(declaredFields(batchSchema) ?? {}, 'atomic');
+    const row = Array.isArray(records) && !declaresField ? records.findIndex((r) => lost(r) && !isRecord(r)) : -1;
+    const place = lost(request) ? 'atomic beside `operation` and `records`' : row >= 0 ? `records[${row}].atomic` : undefined;
+    if (place === undefined) return;
+    const remedy = options?.atomic !== undefined
+        ? 'delete it, as this request already has an `options.atomic`, and set the value you want there.'
+        : 'move it to `options`, as in { "operation": "create", "records": [...], "options": { "atomic": true } }.';
+    throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
+}
+
+/**
  * [#39764 R-a, ruling record 7787619400] The read check that comes before
  * match planning. A `matchFields` upsert reads the object to find each row's
  * record, so a caller who may not read the object is refused once, for the
