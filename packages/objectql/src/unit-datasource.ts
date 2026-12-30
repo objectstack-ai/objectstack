@@ -46,7 +46,7 @@ export interface UnitDatasourceHost {
   readonly defaultDriver?: ObjectQL['defaultDriver'];
   readonly drivers?: ObjectQL['drivers'];
   readonly datasourceMapping?: ObjectQL['datasourceMapping'];
-  readonly _registry?: Pick<ObjectQL['_registry'], 'getAllObjects'>;
+  readonly _registry?: Pick<ObjectQL['_registry'], 'getAllObjects'> & { readonly revision?: number };
   resolveMappedDatasource?: ObjectQL['resolveMappedDatasource'];
 }
 
@@ -69,10 +69,28 @@ export function unitDatasourceOf(owner: ObjectQL | UnitDatasourceHost, told = fa
   const worksThere = (datasource: string): boolean => isPrimary(datasource, name) || (refusesNothing && datasource !== declared);
   if (rules.some((rule) => worksThere(rule.datasource))) return primary;
   // On an object, `default` is what an object that names none has.
-  if (engine._registry?.getAllObjects().some(({ datasource }) => datasource && datasource !== 'default' && worksThere(datasource))) return primary;
+  if (engine._registry && [...datasourcesNamedIn(engine._registry)].some((datasource) => datasource !== 'default' && worksThere(datasource))) return primary;
   if (!told && !driverSupportsTransactions(driver) && driverSupportsTransactions(primary.driver)) return primary;
   return { datasource: declared, driver };
 }
 
 /** `default` in a rule is the primary, which is registered under its driver's own name. */
 const isPrimary = (datasource: string, name: string | undefined): boolean => datasource === 'default' || datasource === name;
+
+const namedIn = new WeakMap<object, { readonly revision: number; readonly datasources: ReadonlySet<string> }>();
+
+/**
+ * The datasources the objects of `registry` name. Every hooked write asks where
+ * a unit opens, and `getAllObjects` resolves every object, so the set is
+ * remembered until the registry's `revision` moves. Nothing else is remembered:
+ * the mapping, the primary and the drivers are read on each call.
+ */
+function datasourcesNamedIn(registry: NonNullable<UnitDatasourceHost['_registry']>): ReadonlySet<string> {
+  const { revision } = registry;
+  const known = namedIn.get(registry);
+  if (known && known.revision === revision) return known.datasources;
+  const datasources = new Set<string>();
+  for (const { datasource } of registry.getAllObjects()) if (datasource) datasources.add(datasource);
+  if (revision !== undefined) namedIn.set(registry, { revision, datasources });
+  return datasources;
+}

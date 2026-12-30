@@ -147,6 +147,63 @@ describe('a deployment that keeps some objects in the primary too', () => {
   });
 });
 
+// `canRequireTransaction` answers for an object by where a unit opens now.
+describe('what decides it is seen at once, on an engine that has answered already', () => {
+  const inHome = (engine: ObjectQL) => engine.canRequireTransaction('thing');
+  const pinned = { name: 'pinned', datasource: 'primary', fields: { title: { type: 'text' } } } as any;
+
+  it('an object that moves into the primary, and its leaving', async () => {
+    const { engine } = await engineOf(DEFAULT_TO_HOME);
+    expect(inHome(engine)).toBe(true);
+    engine.registry.registerObject(pinned, '__pinned__');
+    expect(inHome(engine)).toBe(false);
+    engine.registry.unregisterObjectsByPackage('__pinned__');
+    expect(inHome(engine)).toBe(true);
+  });
+
+  it('the mapping', async () => {
+    const { engine, primary, home } = await engineOf(DEFAULT_TO_HOME);
+    expect(inHome(engine)).toBe(true);
+    engine.setDatasourceMapping([{ objectPattern: 'local_*', datasource: 'default' }, ...DEFAULT_TO_HOME]);
+    expect(inHome(engine)).toBe(false);
+    engine.setDatasourceMapping([]);
+    await insertThing(engine);
+    expect(primary.log).toEqual(['begin', 'create thing in primary', 'commit']);
+    expect(home.log).toEqual([]);
+  });
+
+  it('the drivers', async () => {
+    const { engine, home } = await engineOf(DEFAULT_TO_HOME);
+    expect(inHome(engine)).toBe(true);
+    engine.unregisterDriver('home');
+    expect(inHome(engine)).toBe(false);
+    engine.registerDriver(home);
+    expect(inHome(engine)).toBe(true);
+    const other = driverOf('home', 'full');
+    engine.unregisterDriver('home');
+    engine.registerDriver(other);
+    await insertThing(engine);
+    expect(other.log).toEqual(['begin', 'create thing in home', 'commit']);
+    expect(home.log).toEqual([]);
+  });
+
+  it('the primary', async () => {
+    const { engine } = await engineOf(DEFAULT_TO_HOME, { pinned: 'second' });
+    expect(inHome(engine)).toBe(true);
+    // The object named a third datasource; with the primary replaced, it names the primary.
+    engine.unregisterDriver('primary');
+    engine.registerDriver(driverOf('second', 'full'), true);
+    expect(inHome(engine)).toBe(false);
+  });
+
+  it('and the objects are resolved again only when the registry changes', async () => {
+    const { engine } = await engineOf(DEFAULT_TO_HOME);
+    const resolved = vi.spyOn(engine.registry, 'getAllObjects');
+    for (let i = 0; i < 5; i++) inHome(engine);
+    expect(resolved.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+});
+
 // Control: green before the change too. No unit opens there, so nothing is refused.
 it('a primary with no transactions, with an object in a third datasource: a unit still writes to both, without a rollback', async () => {
   const { engine, primary, home } = await engineOf(DEFAULT_TO_HOME, { primary: 'none', pinned: 'third' });
