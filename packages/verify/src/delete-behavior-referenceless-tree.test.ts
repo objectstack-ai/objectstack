@@ -39,7 +39,7 @@
 //   - a nested relation condition `{ parent: { title } }` filters through the
 //     parent (it was `400`, "declares no related object").
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
 import { defineStack } from '@objectstack/spec';
 
@@ -47,6 +47,10 @@ import { bootStack, type VerifyStack } from './harness.js';
 // Pays this dist-resolved dep's first load at collection, never inside a clocked case.
 import '@objectstack/service-automation';
 import { runDeleteBehaviorProofs, type DeleteBehaviorReport } from './delete-behavior.js';
+
+// The cases send real requests to a booted server: up to 2 s on a normal runner, past the default limit of 5 s
+// on the loaded Node 22 lane.
+vi.setConfig({ testTimeout: 60_000 });
 
 // Booting the full in-process stack runs well past vitest's 5s default.
 const BOOT_TIMEOUT = 120_000;
