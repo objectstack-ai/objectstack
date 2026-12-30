@@ -12,6 +12,6 @@ Skills-docs: none — the platform skill's sentences on `os pull` and conflict m
 
 Where the text merge finds a conflict, the two sides are now compared value by value. When each side changed values of its own, both are written into the file, with its comments and its layout as they are.
 
-Still marked, for a person to decide: one value changed on both sides, something removed on one side and changed on the other, a field or a filter that became another kind of thing, fields moved in two ways, and entries added, removed or moved in one list, such as a menu or a view's columns, on both sides. A file that holds one such conflict is marked as before, its neighbouring changes included.
+Still marked, for a person to decide: one value changed on both sides, something removed on one side and changed on the other, a field or a filter that became another kind of thing (another `type`, `kind`, `language`, `operator` or `reference`), fields or list views moved in two ways, and entries added, removed or moved in one list, such as a menu or a view's columns, on both sides. A file that holds one such conflict is marked as before, its neighbouring changes included.
 
 Nothing to migrate.

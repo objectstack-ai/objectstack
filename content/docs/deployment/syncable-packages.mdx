@@ -376,9 +376,20 @@ pulled either. The order of the tabs is the order in the file.
 ### Both sides changed the same place
 
 A change in the files and a change on the server meet as two git branches do, and
-a place is a value, not a line: a field that you renamed and one that somebody added
-below it in Studio are both kept. When both sides changed the same value, it is left
-in the file with git's marks, and the command exits `1`:
+a place is a value, not a line: the label that you gave a field, and a field that
+somebody added below it in Studio, are both kept. So are the fields that each side
+added, and an order of the fields that one side changed.
+
+What the two sides cannot both have is left in the file with git's marks, and the
+command exits `1`:
+
+- one value changed on both sides;
+- something removed on one side and changed on the other;
+- a field, a filter or another item that one side made another kind of thing, for example
+  with another `type`, while the other side changed it;
+- the fields, or the list views, put in another order on both sides;
+- entries added, removed or moved in one list on both sides, such as a menu or the
+  columns of a view, or a plain list of names changed on both.
 
 ```ts
 <<<<<<< these files
@@ -391,9 +402,9 @@ in the file with git's marks, and the command exits `1`:
 Under the file's name the command lists what each side changed, one line for each
 value. Put the two versions together, so that the file says what both sides
 changed, delete the marker lines, then push. Taking one side whole is right only
-when the other side's change is not wanted: a block between the marks can hold
-several changes, for example when somebody moved the fields in Studio while you
-renamed one of them. Until the marks are gone, neither command goes on.
+when the other side's change is not wanted: a file with one such place is marked
+line by line, so a block between the marks can hold a neighbouring change too, for
+example a field that somebody added below the one that both of you renamed. Until the marks are gone, neither command goes on.
 
 ### A package that was made in Studio
 

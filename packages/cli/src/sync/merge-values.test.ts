@@ -14,6 +14,8 @@ const base = {
   fields: { name: text('Title'), days: { type: 'number', label: 'Days' }, note: text('Note') },
   navigation: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
   columns: ['name', 'days'],
+  filter: [{ field: 'status', operator: 'equals', value: 'open' }],
+  owner: { type: 'lookup', reference: 'person', label: 'Owner' },
 };
 const from = (change: (doc: any) => void): Record<string, unknown> => {
   const doc = structuredClone(base);
@@ -64,6 +66,11 @@ describe('what a person has to decide', () => {
     ['a field of another type there, and its label changed here', (d) => { d.fields.note.label = 'Reason'; }, (d) => { d.fields.note.type = 'select'; }],
     ['the fields moved two ways', (d) => { d.fields = { days: d.fields.days, name: d.fields.name, note: d.fields.note }; }, (d) => { d.fields = { note: d.fields.note, name: d.fields.name, days: d.fields.days }; }],
     ['elements added to one list on both sides', (d) => { d.navigation.push({ id: 'c', label: 'C' }); }, (d) => { d.navigation.push({ id: 'd', label: 'D' }); }],
+    ['an element of a list removed on one side and changed on the other', (d) => { d.navigation.pop(); }, (d) => { d.navigation[1].label = 'Theirs'; }],
+    ['a list moved here, and an element added to it there', (d) => { d.navigation.reverse(); }, (d) => { d.navigation.push({ id: 'c', label: 'C' }); }],
+    ['a value that became a record there, and was changed here', (d) => { d.label = 'Request'; }, (d) => { d.label = { en: 'Leave request' }; }],
+    ['another operator here, and another value for it there', (d) => { d.filter[0].operator = 'in'; }, (d) => { d.filter[0].value = 'closed'; }],
+    ['a lookup to another object here, and its label changed there', (d) => { d.owner.reference = 'team'; }, (d) => { d.owner.label = 'Person'; }],
     ['a plain list changed on both sides', (d) => { d.columns.push('note'); }, (d) => { d.columns = ['name']; }],
   ])('%s', (_what, ours, theirs) => {
     expect(mergeValues(base, from(ours), from(theirs))).toBeNull();

@@ -17,7 +17,7 @@ type Entries = ReadonlyMap<string, unknown>;
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The keys that say what the others beside them mean: with one of them changed, the record is another thing. */
-const DECIDING_KEYS = ['type', 'kind', 'language', 'operator'];
+const DECIDING_KEYS = ['type', 'kind', 'language', 'operator', 'reference'];
 
 const CONFLICT = Symbol('conflict');
 
