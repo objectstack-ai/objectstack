@@ -58,8 +58,8 @@ async function boot() {
     await route.handler({ params: { object: PRICE.name }, body: { format: 'json', rows, dryRun }, headers: {}, query: {} } as any, res);
     return res._json;
   };
-  const stored = async () => (await engine.find(PRICE.name, { context: { isSystem: true } } as any)).length;
-  await engine.insert(PRICE.name, [1, 2, 3, 4].map((n) => ({ code: `C${n}`, product: `P${n}`, region: 'North', year: '2026' })) as any, { context: { isSystem: true } } as any);
+  const stored = async () => (await engine.find(PRICE.name, { context: { isSystem: true, positions: [], permissions: [] } })).length;
+  await engine.insert(PRICE.name, [1, 2, 3, 4].map((n) => ({ code: `C${n}`, product: `P${n}`, region: 'North', year: '2026' })), { context: { isSystem: true, positions: [], permissions: [] } });
   return { importInto, stored };
 }
 

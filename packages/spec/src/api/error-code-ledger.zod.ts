@@ -1465,6 +1465,11 @@ export const ERROR_CODE_LEDGER = {
     // `status`. Raised while the kernel is still registering plugins, before
     // bootstrap and therefore before any HTTP boundary exists.
     'PLUGIN_CONTRACT_VIOLATION',
+    // [#47113] The row code of an import's dry run (`POST /data/:object/import`)
+    // for a unique key that is taken, stamped by `runImport`
+    // (`utils/import-runner.ts`). It is the code the import itself answers for
+    // the same row, so the two halves read alike. Provenance, not identity.
+    'UNIQUE_VIOLATION',
     // [#20919] The bulk-import runner (`utils/import-runner.ts`) and the
     // mapping pipeline (`utils/import-mapping.ts`) moved here from
     // `@objectstack/rest`, and their row and refusal codes moved with them

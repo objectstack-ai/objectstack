@@ -1,6 +1,6 @@
 ---
-'@objectstack/core': minor
-'@objectstack/spec': minor
+'@objectstack/core': patch
+'@objectstack/spec': patch
 '@object-ui/plugin-grid': patch
 ---
 

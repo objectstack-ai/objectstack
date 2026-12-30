@@ -1777,8 +1777,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   /** What the dry run has said about how far it looked: each key once, on the first row it is true of. */
   const notedKeys = { checked: new Set<ImportUniqueKey>(), unchecked: new Set<ImportUniqueKey>() };
   const duplicateWarnings = (note: DuplicateNote): ValidateDataIssue[] => (['checked', 'unchecked'] as const).flatMap((kind) => {
-    // The system reads every record.
-    if (kind === 'checked' && context?.isSystem) return [];
     const keys = note[kind].filter((key) => !notedKeys[kind].has(key));
     if (keys.length === 0) return [];
     for (const key of keys) notedKeys[kind].add(key);
