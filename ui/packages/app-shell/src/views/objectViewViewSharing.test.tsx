@@ -15,6 +15,9 @@
  *    saves there; a cancelled ask writes nothing and says nothing.
  */
 
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The source under test reaches `celAuthoring`'s dynamic `@objectstack/lint`
 // import; its first load is paid here, at collection (`check:test-source-alias`).
