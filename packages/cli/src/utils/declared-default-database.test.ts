@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveProjectDatabaseUrl } from '@objectstack/runtime';
+import { composeStacks, defineStack } from '@objectstack/spec';
 import '@objectstack/metadata-core';
 import {
   describeChangeTargets,
@@ -71,6 +72,45 @@ describe('readDeclaredDefaultOfArtifact: a server declared by host and port', ()
   ])('the rule %j gives way to OS_DATABASE_URL: %s', async (rule, yields) => {
     const { declared } = await read(home('postgres', SERVER, [{ ...rule, datasource: 'home' }]));
     expect(declared?.yields).toBe(yields);
+  });
+});
+
+describe('readDeclaredDefaultOfArtifact: a multi-package `preserve` artifact', () => {
+  type Body = Record<string, any>;
+  /** The real composer over two packages, `svc` first: each body keeps its collections, the top level keeps none. */
+  const composed = (svc: Body, crm: Body) => {
+    const pkg = (id: string, body: Body) => defineStack(
+      { manifest: { id: `com.example.${id}`, name: id, namespace: id, version: '1.0.0', type: 'app' }, ...body } as never, { strict: false });
+    const artifact = JSON.parse(JSON.stringify(composeStacks([pkg('svc', svc), pkg('crm', crm)], { manifest: 'preserve' })));
+    expect(artifact).not.toHaveProperty('datasourceMapping');
+    expect(artifact).not.toHaveProperty('datasources');
+    return artifact as { manifest: Body; packages: Array<{ manifest: Body }> };
+  };
+  // No inline password: a package body refuses one, at the boot and here.
+  const { datasources, datasourceMapping } = home('postgres', { host: 'db.internal', port: 5433, database: 'app', username: 'svc' });
+  const HOME = { datasource: 'home', database: 'db.internal:5433/app', localObjects: false, yields: true };
+
+  it.each([
+    ['one body', composed({}, { datasources, datasourceMapping })],
+    ['two bodies', composed({ datasourceMapping }, { datasources })],
+  ])('the rule and its datasource are read out of %s', async (_name, artifact) => {
+    expect(await read(artifact)).toEqual({ source: 'unified-default', declared: HOME });
+  });
+
+  it('at equal priority the first package\'s rule wins, as the engine reads the boot\'s own fold', async () => {
+    const other = { name: 'other', driver: 'postgres', config: { host: 'o', database: 'x' } };
+    const { declared } = await read(composed(
+      { datasources: [other], datasourceMapping: [{ default: true, datasource: 'other' }] },
+      { datasources, datasourceMapping },
+    ));
+    expect(declared).toEqual({ ...HOME, datasource: 'other', database: 'o/x' });
+  });
+
+  it('a body an older protocol wrote is converted before the fold, which refuses it as written', async () => {
+    const artifact = composed({}, { datasources, datasourceMapping });
+    artifact.manifest.engines = { protocol: '^16.0.0' };
+    artifact.packages[1]!.manifest.datasources[0].driver = 'mongo'; // `mongodb` since protocol 17
+    expect((await read(artifact)).declared).toEqual(HOME);
   });
 });
 
