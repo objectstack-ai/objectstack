@@ -28,6 +28,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { toast } from 'sonner';
 import { MePermissionsProvider, usePermissions, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -136,10 +137,10 @@ function Shell({ on, children }: { on: boolean; children: React.ReactNode }) {
   );
 }
 
-function mount(viewId: string, { on, views = [SHARED] }: { on: boolean; views?: Array<Record<string, unknown>> }) {
+function mount(viewId: string, { on, views = [SHARED], query = '', own = OWN }: { on: boolean; own?: typeof OWN; views?: Array<Record<string, unknown>>; query?: string }) {
   const dataSource = {
-    find: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? { data: [OWN], total: 1 } : { data: [], total: 0 })),
-    findOne: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? OWN : null)),
+    find: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? { data: [own], total: 1 } : { data: [], total: 0 })),
+    findOne: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? own : null)),
     create: vi.fn(async () => ({})),
     update: vi.fn(async (..._args: unknown[]) => ({})),
     delete: vi.fn(async () => ({})),
@@ -150,7 +151,7 @@ function mount(viewId: string, { on, views = [SHARED] }: { on: boolean; views?: 
   render(
     <MePermissionsProvider initialPermissions={ANSWER}>
       <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
-        <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
+        <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}${query}`]}>
           <Shell on={on}>
             <Routes>
               <Route
@@ -258,5 +259,62 @@ describe('objectstack#46825 — a save of the view keeps a field the permission 
     expect(config.columns).toEqual([KEPT, 'status', 'name']);
     expect(config.grouping.fields).toEqual([level('status'), level('budget')]);
     expect(JSON.stringify(config.filter)).toContain('"budget"');
+  });
+});
+
+describe('objectstack#46825 — a sort and a quick filter on a closed field', () => {
+  const asc = (field: string) => ({ field, order: 'asc' });
+  const link = (sort: string[], chips = '') => `?uf__sort=${encodeURIComponent(JSON.stringify(sort.map(asc)))}${chips}`;
+  const seededSort = async () => {
+    await waitFor(() => expect(list.props?.schema?.columns).toHaveLength(3));
+    return list.props!.schema.sort;
+  };
+
+  it.each([false, true])('an address does not sort the list by it, design mode %s', async (on) => {
+    mount(SHARED.name, { on, query: link(['budget', 'status']) });
+    if (on) await waitFor(() => expect(list.offers).toEqual(BY_DEFINITION));
+    expect(await seededSort()).toEqual([asc('status')]);
+  });
+
+  it('a level the shared view itself stores stays while it is designed, and a save of another level keeps it', async () => {
+    const sort = [asc('budget'), asc('name')];
+    mount(SHARED.name, { on: true, views: [{ ...SHARED, sort }], query: link(['budget', 'status']) });
+    await waitFor(() => expect(list.offers).toEqual(BY_DEFINITION));
+    expect(await seededSort()).toEqual([asc('budget'), asc('status')]);
+    await act(async () => {
+      list.props!.onSortChange([asc('budget'), asc('phase')]);
+      list.props!.onPersonalizationChange(['sort']);
+    });
+    await pickSave('list-draft-save-to-view');
+    await waitFor(() => expect(screen.getByTestId('design-mode-save')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await waitFor(() => expect(meta.client.save).toHaveBeenCalled());
+    expect(meta.client.save.mock.calls[0][2].config.sort).toEqual([asc('budget'), asc('phase')]);
+  });
+
+  it('a save of one of the reader\'s own views keeps the level it stores, when another one changed', async () => {
+    const own = { ...OWN, config: { ...OWN.config, sort: [asc('budget'), asc('name')] } };
+    const dataSource = mount(OWN.id, { on: false, own });
+    await seededSort();
+    await act(async () => {
+      list.props!.onSortChange([asc('budget'), asc('status')]);
+      list.props!.onPersonalizationChange(['sort']);
+    });
+    await pickSave('list-draft-save-to-view');
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect((dataSource.update.mock.calls[0][2] as { config: Record<string, any> }).config.sort).toEqual([asc('budget'), asc('status')]);
+  });
+
+  it('an address with a quick filter on it opens the list without that one and says so; designed, it is kept', async () => {
+    const chips = '&uf_budget=5&uf_status=open';
+    mount(SHARED.name, { on: false, query: link(['status'], chips) });
+    await seededSort();
+    expect(list.props!.userFilterSelections).toEqual({ status: ['open'] });
+    await waitFor(() => expect(vi.mocked(toast.warning)).toHaveBeenCalledTimes(1));
+    cleanup();
+    resetListDraftStoreForTests();
+    mount(SHARED.name, { on: true, query: link(['status'], chips) });
+    await waitFor(() => expect(list.offers).toEqual(BY_DEFINITION));
+    expect(list.props!.userFilterSelections).toEqual({ budget: ['5'], status: ['open'] });
   });
 });

@@ -320,6 +320,15 @@ describe('ListView on a board: its settings follow the permission answer, and th
     expect(screen.getByTestId('options-lane-field-tier')).toBeTruthy();
   });
 
+  it('while the shared view is designed a closed lane field is named, and only what the answer opens is offered in its place', async () => {
+    await openSettings({ groupByField: 'stage', columns: ['seats'] }, { closed: ['stage'], designed: true });
+    const row = screen.getByTestId('options-row-lane-field');
+    expect(row).toHaveTextContent(/stage/i);
+    fireEvent.click(row);
+    expect(screen.getByTestId('options-lane-field-tier')).toBeTruthy();
+    expect(screen.queryByTestId('options-lane-field-stage')).toBeNull();
+  });
+
   it('control: with nothing closed the settings are the same with the scope and without it', async () => {
     const read = async (designed: boolean) => {
       await openSettings({ ...CARD, summary: { type: 'sum', field: 'amount' } }, { designed });
