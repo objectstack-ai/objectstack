@@ -442,3 +442,53 @@ describe.each(READERS)('objectstack#46825 — the filter of one of the reader\'s
     expect(rules(list.props!.initialFilters)).toEqual([NAME]);
   });
 });
+
+describe('objectstack#46825 — a group level a view stores on a field missing from the definition its reader is served', () => {
+  const reader = MEMBER;
+  const desc = (field: string) => ({ ...level(field), order: 'desc' });
+  const grouped = async () => {
+    await waitFor(() => expect(list.props?.schema?.columns).toHaveLength(3));
+    return list.props!.schema.grouping?.fields;
+  };
+  const savedGrouping = async (dataSource: ReturnType<typeof mount>) => {
+    await act(async () => list.props!.onPersonalizationChange(['grouping']));
+    await pickSave('list-draft-save-to-view');
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    return (dataSource.update.mock.calls[0][2] as { config: Record<string, any> }).config.grouping.fields;
+  };
+
+  it('a save of another level keeps it, also after the page was left', async () => {
+    const left = mount(OWN.id, { on: false, reader });
+    await grouped();
+    await act(async () => list.props!.onGroupingChange({ fields: [level('budget'), desc('status')] }));
+    left.unmount();
+    list.props = null;
+    const dataSource = mount(OWN.id, { on: false, reader });
+    expect(await grouped()).toEqual([level('budget'), desc('status')]);
+    expect(await savedGrouping(dataSource)).toEqual([level('budget'), desc('status')]);
+  });
+
+  it('its removal and a save drop it alone from the reader\'s own view', async () => {
+    const dataSource = mount(OWN.id, { on: false, reader });
+    await grouped();
+    await act(async () => list.props!.onGroupingChange({ fields: [level('status')] }));
+    expect(await savedGrouping(dataSource)).toEqual([level('status')]);
+  });
+
+  it('CONTROL: an address groups no view by it that does not store it', async () => {
+    const own = { ...OWN, config: { ...OWN.config, grouping: { fields: [level('status')] } } };
+    mount(OWN.id, { on: false, reader, own, query: `?uf__group=${encodeURIComponent(JSON.stringify({ fields: [level('budget'), level('phase')] }))}` });
+    expect(await grouped()).toEqual([level('phase')]);
+  });
+
+  it('the list is told that a view is the reader\'s own, with a filter or without, and of a shared one that it is not', async () => {
+    mount(OWN.id, { on: false, reader });
+    await grouped();
+    expect(list.props!.viewDefaults).toHaveProperty('filters', undefined);
+    cleanup();
+    list.props = null;
+    mount(SHARED.name, { on: false, reader });
+    await grouped();
+    expect(list.props!.viewDefaults).not.toHaveProperty('filters');
+  });
+});

@@ -149,6 +149,7 @@ export function useObjectViewListRenderer({
     initialUfSelections,
     handleUserFilterSelectionsChange,
     viewPanelFilters,
+    activeIsPersonal,
     listViewActions,
     onBulkChangeOwner,
     bulkChangeOwnerOffered,
@@ -230,6 +231,8 @@ export function useObjectViewListRenderer({
      * time, and the list judges its draft filters against them.
      */
     viewPanelFilters?: FilterBuilderRowGroup;
+    /** The open view is one of the reader's own (`sys_personal_view`). */
+    activeIsPersonal: boolean;
     /**
      * objectstack#35551 — the open view's rename, 保存 and full reset, for
      * the list's options menu (`ListView`'s `onRenameView` / `onSaveView` /
@@ -1236,7 +1239,9 @@ export function useObjectViewListRenderer({
                 // list can tell the reader's from the view's.
                 // objectstack#35955 — and the view's own layout and row colour,
                 // under the draft's (`viewType` / `rowColor` above).
-                viewDefaults={{ hiddenFields: viewHiddenFields, rowHeight: viewRowHeight, sort: viewSort, grouping: listSchema.grouping, filters: viewPanelFilters, viewType: listSchema.viewType, rowColor: viewOwnRowColor }}
+                viewDefaults={{ hiddenFields: viewHiddenFields, rowHeight: viewRowHeight, sort: viewSort, grouping: listSchema.grouping, ...(activeIsPersonal ? { filters: viewPanelFilters } : {}), viewType: listSchema.viewType, rowColor: viewOwnRowColor }}
+                // objectstack#46825 — `filters` only in the reader's own view:
+                // the key tells the list that what the view stores is theirs.
                 // objectstack#28948 — those resets clear the user's state.
                 onRestoreViewDefaults={restoreViewDefaults}
                 // objectstack#28950 — what of the list differs from the view,
@@ -1412,7 +1417,7 @@ export function useObjectViewListRenderer({
                 {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, activeIsPersonal, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

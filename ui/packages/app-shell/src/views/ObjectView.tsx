@@ -850,7 +850,11 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // the view itself sorts by stay (objectstack#46825).
     const viewSort: unknown = (activeView as any)?.sort;
     const ownSortFields = new Set(Array.isArray(viewSort) ? viewSort.map((level) => level?.field) : []);
-    const sortGate = { perms, kept: ownSortFields };
+    const sortGate = {
+        perms,
+        kept: ownSortFields,
+        keptGrouping: new Set<string>((activeView?.grouping?.fields ?? []).map((level: { field: string }) => level.field)),
+    };
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
@@ -1619,6 +1623,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         initialUfSelections,
         handleUserFilterSelectionsChange,
         viewPanelFilters,
+        activeIsPersonal,
         // objectstack#35551 — the Options menu names the view (renamed in
         // place by its owner or an admin on a saved shared view) and, while
         // the list differs from its view, offers 保存 and 恢复默认: the
