@@ -153,6 +153,8 @@ export interface DeclaredRuleReconcilePort {
    */
   count?(object: string, options: Record<string, unknown>): Promise<number>;
   getSchema?(object: string): unknown;
+  /** Which of the rule's stored grants are this pass's, beside whose they are. Absent: all of them. */
+  grantFilter?: Record<string, unknown>;
   /** The ADR-0049 match-all backstop: an inert rule matches nothing. */
   isInert(rule: SharingRuleRow): boolean;
   /** A `field` rule's recipients, read off one matched row. */
@@ -772,7 +774,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   // One organization served: every read is scoped to it.
   const only = byOrganization.size === 1 ? [...byOrganization.keys()][0] : undefined;
   const sweepFilter = only === undefined ? criteria : { $and: [criteria, { [tenantColumn]: only }] };
-  const grantScope: Record<string, unknown> = { source: 'rule', source_id: first.id };
+  const grantScope: Record<string, unknown> = { ...port.grantFilter, source: 'rule', source_id: first.id };
   if (only !== undefined) grantScope.organization_id = only;
   const served = (organization: string | undefined): organization is string =>
     organization !== undefined && byOrganization.has(organization) && !failed.has(organization);

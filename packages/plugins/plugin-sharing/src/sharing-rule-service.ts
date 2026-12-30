@@ -76,7 +76,8 @@ import {
 import { listShareableObjects, type ShareableObjects, type ShareableObjectsEngine } from './shareable-objects.js';
 import { canonicalHash } from './declared-rule-backfill.js';
 import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } from './rule-pass-progress.js';
-import { DeclaredRuleGate } from './declared-rule-gate.js';
+import { DeclaredRuleGate, DeclaredRuleOvertaken } from './declared-rule-gate.js';
+import { againOnLockConflict } from './lock-conflict-retry.js';
 import {
   DeclaredRuleReconcileStopped,
   RECONCILE_GROUP_PAIRS,
@@ -244,6 +245,14 @@ function readsTheRecordAlone(criteria: unknown, inOperand = false): boolean {
     if (COMBINATORS.has(key)) return readsTheRecordAlone(value);
     return !key.startsWith('$') && !key.includes('.') && readsTheRecordAlone(value, true);
   });
+}
+
+/** How {@link SharingRuleService.reconcileRuleForUser} is asked by the write of a membership. */
+export interface UserPassOptions {
+  /** The write asks again after its commit, for the rules it judged by as well (`rule-pass-second-reading.ts`). */
+  repeated?: boolean;
+  /** `rule` was read before that commit, and has changed since: judge by the rule as it is now. */
+  changedSince?: boolean;
 }
 
 /** Which rules {@link SharingRuleService.listEveryRule} answers. */
@@ -478,6 +487,9 @@ function ruleGrantScope(rule: SharingRuleRow): Record<string, unknown> {
   if (isDeclaredSharingRule(rule) && !isDeploymentWideSharingRule(rule)) where.organization_id = rule.organization_id;
   return where;
 }
+
+/** The rule by the last reading a pass made of it after its first run; none before that, or when it failed. */
+interface TurnedRule { now?: SharingRuleRow }
 
 /** Is `row`, a rule-made grant with its `source_id` and `organization_id`, one of `rule`'s: {@link ruleGrantScope}, asked of a row. */
 function isGrantOfRule(rule: SharingRuleRow, row: Record<string, unknown>): boolean {
@@ -743,6 +755,10 @@ function rulePassVersion(rule: SharingRuleRow, unitRows = false): string {
 /** Every part of a declared rule that decides its grants, the same for each of its projections (`declared-rule-gate.ts`). */
 const declarationVersion = (rule: SharingRuleRow): string =>
   rulePassVersion({ ...rule, organization_id: undefined, deploymentWide: true } as SharingRuleRow);
+
+/** What `rules`, one stored rule or the projections of a declared one, give; the same for every rule that gives nothing. */
+const standsFor = (rules: readonly SharingRuleRow[]): string =>
+  canonicalHash(rules.filter((rule) => rule.active).map((rule) => [rule.organization_id ?? '', rulePassVersion(rule)].join(' ')).sort());
 
 const noCounts = (rule: SharingRuleRow): SharingRuleReconcilePassResult => ({
   ruleId: rule.id, matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
@@ -2168,7 +2184,7 @@ export class SharingRuleService implements ISharingRuleService {
     const whole = !isDeclaredSharingRule(rules[0])
       || rules.length === (await this.declaredRules(SYSTEM_CTX, { name: rules[0].name })).length;
     if (!whole && this.unitRules?.covers(rules[0])) return this.unitRules.evaluate(rules, { within: true });
-    return whole ? this.evaluateKeepingPlace(rules, options) : this.evaluateRules(rules, options.onFailedLedgerRead);
+    return whole ? this.evaluateKeepingPlace(rules, options) : this.evaluateRules(rules, options.onFailedLedgerRead, undefined, true);
   }
 
   /**
@@ -2179,12 +2195,26 @@ export class SharingRuleService implements ISharingRuleService {
     if (this.unitRules?.covers(rules[0])) return this.unitRules.evaluate(rules, options);
     if (!rules[0].active) {
       await this.releaseSwitchedOff(rules[0]);
-      return this.evaluateRules(rules, options.onFailedLedgerRead);
+      return this.withoutUnitRows(rules[0], await this.evaluateRules(rules, options.onFailedLedgerRead));
     }
     const pass = await this.beginRulePass(rules[0], options.onResumed);
-    const result = await this.evaluateRules(rules, options.onFailedLedgerRead, pass);
+    const result = await this.withoutUnitRows(rules[0], await this.evaluateRules(rules, options.onFailedLedgerRead, pass));
     if (!options.staysOwed) await this.finishRulePass(pass);
     return result;
+  }
+
+  /**
+   * `result` of the whole pass of `rule`, one for people, once the rows it still holds that
+   * name a unit are gone too. One of a declared rule is judged between starts by the upkeep
+   * (`unit-row-upgrade.ts`): another server may declare the rule for a unit.
+   */
+  private async withoutUnitRows(rule: SharingRuleRow, result: SharingRuleReconcilePassResult): Promise<SharingRuleReconcilePassResult> {
+    if (!this.unitRules || isDeclaredSharingRule(rule)) return result;
+    const held = await this.engine.find('sys_record_share', {
+      where: { ...ruleGrantScope(rule), recipient_type: { $in: [...UNIT_WORDS] } }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+    });
+    if (!Array.isArray(held) || held.length === 0) return result;
+    return { ...result, grantsRevoked: result.grantsRevoked + await this.withdrawUnservedUnitRows(rule.id) };
   }
 
   /**
@@ -2232,20 +2262,21 @@ export class SharingRuleService implements ISharingRuleService {
     return declared ? canonicalHash({ version, members: this.recipientQueueMembers(declared) }) : version;
   }
 
-  /** One pass over `rules`: one rule, or a declared rule's projections. */
+  /** One pass over `rules`: one rule, or a declared rule's projections, `within` when those are not all it has. */
   private async evaluateRules(
     rules: SharingRuleRow[],
     onFailedLedgerRead?: FailedLedgerReadAnswer,
     kept?: RulePass,
+    within = false,
   ): Promise<SharingRuleReconcilePassResult> {
-    if (rules.length === 1) return this.evaluateResolvedRule(rules[0], onFailedLedgerRead, kept);
+    if (rules.length === 1) return this.evaluateResolvedRule(rules[0], onFailedLedgerRead, kept, within);
     // [ADR-0131 D2] A declared rule under a wall, reported as the one rule it
     // is: one pass across every organization ({@link reconcileAcrossOrganizations}),
     // or, where that pass does not apply, one pass per organization's projection.
     // Its `expandedUsers` is summed per page (`declared-rule-reconcile.ts`),
     // an upper bound on the distinct users, as the per-projection sum below
     // has always been across organizations.
-    const across = await this.reconcileAcrossOrganizations(rules, undefined, 'both', onFailedLedgerRead, kept);
+    const across = await this.reconcileAcrossOrganizations(rules, undefined, 'both', onFailedLedgerRead, kept, within);
     if (across) {
       const { changedDuringPass: _changed, ...pass } = across;
       return pass;
@@ -2255,7 +2286,7 @@ export class SharingRuleService implements ISharingRuleService {
       grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
     };
     for (const rule of rules) {
-      const pass = await this.evaluateResolvedRule(rule, onFailedLedgerRead, withoutPlace(kept));
+      const pass = await this.evaluateResolvedRule(rule, onFailedLedgerRead, withoutPlace(kept), within);
       total.matchedRecords += pass.matchedRecords;
       total.expandedUsers += pass.expandedUsers;
       total.grantsCreated += pass.grantsCreated;
@@ -2323,11 +2354,20 @@ export class SharingRuleService implements ISharingRuleService {
     half: DeclaredRuleReconcileHalf = 'both',
     onFailedLedgerRead?: FailedLedgerReadAnswer,
     kept?: RulePass,
+    within = false,
   ): Promise<DeclaredRulePassResult | null> {
-    const seams = { ...this.passSeams(projections[0], kept), nothing: () => ({ ...noCounts(projections[0]), changedDuringPass: 0 }) };
+    const seams = {
+      ...this.passSeams(projections[0], kept),
+      nothing: () => ({ ...noCounts(projections[0]), changedDuringPass: 0 }),
+      standsFor: async () => standsFor(await this.projectionsNow(projections)),
+    };
     return runRulePass<DeclaredRulePassResult>(seams, projections[0], async (run) => {
+      if (run.first) run.as = standsFor(projections);
       if (run.first) return this.acrossOrganizations(projections, shouldStop, half, onFailedLedgerRead, run, kept);
       const served = await this.projectionsNow(projections);
+      run.as = standsFor(served);
+      const over = await this.startOverForUnit(served, within);
+      if (over) return { ...over, changedDuringPass: 0 };
       const servedIn = new Set(served.map((rule) => rule.organization_id));
       const gone = projections
         .filter((rule) => !servedIn.has(rule.organization_id))
@@ -2353,7 +2393,30 @@ export class SharingRuleService implements ISharingRuleService {
       logger: this.logger,
       unconfirmed: async () => (kept ? kept.unconfirmed() : this.oweWholePass([rule.id])),
       nothing: () => noCounts(rule),
+      standsFor: async () => standsFor([await this.ruleNow(rule)]),
     };
+  }
+
+  /**
+   * The same for a pass over one record or one user of `rule`, which keeps no place. One that
+   * could not confirm its grants leaves the rule owed a whole pass when the rule shares with a
+   * business unit by the last reading, or could not be read: that pass withdraws every row
+   * that names a person. `repeated`: the write that asked for it asks again after its commit,
+   * once for all its rows, also of a rule that has changed since.
+   */
+  private partSeams(rule: SharingRuleRow, turned: TurnedRule, repeated: boolean) {
+    return {
+      ...this.passSeams(rule, undefined),
+      repeated,
+      standsFor: async () => standsFor([await this.turnedNow(rule, turned)]),
+      unconfirmed: async () => { if (!turned.now || this.storesUnitRows(turned.now)) await this.oweWholePass([rule.id]); },
+    };
+  }
+
+  /** {@link ruleNow}, kept in `turned`. ⛔ A reading that fails leaves none there, not the one before it. */
+  private async turnedNow(rule: SharingRuleRow, turned: TurnedRule): Promise<SharingRuleRow> {
+    turned.now = undefined;
+    return (turned.now = await this.ruleNow(rule));
   }
 
   /** One run of {@link reconcileAcrossOrganizations}. */
@@ -2382,6 +2445,7 @@ export class SharingRuleService implements ISharingRuleService {
       find: (object, options) => read(object, () => this.engine.find(object, { ...options, context })),
       count: count && ((object, options) => read(object, () => count(object, options))),
       getSchema: this.schemaReader(),
+      grantFilter: this.personRowsOnly(),
       isInert: (rule) => this.isInertMatchAll(rule),
       recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
       expandRecipient: (rule) => this.expandRecipient(rule, { onFailedLedgerRead }),
@@ -2494,7 +2558,7 @@ export class SharingRuleService implements ISharingRuleService {
       ? undefined
       : await this.beginRulePass(projections[0], options.resume ? () => {} : undefined);
     if (across) {
-      const pass = await this.reconcileAcrossOrganizations(projections, options.shouldStop, half, undefined, place);
+      const pass = await this.reconcileAcrossOrganizations(projections, options.shouldStop, half, undefined, place, options.organization !== undefined);
       if (!pass) return total;
       pass.changedDuringPass += (place?.recordsChangedBefore ?? 0) + (await this.declaredAs(projections[0]) ? 0 : 1);
       await this.finishRulePass(place, pass.changedDuringPass > 0);
@@ -2502,7 +2566,9 @@ export class SharingRuleService implements ISharingRuleService {
     }
     for (const projection of projections) {
       if (options.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
-      const pass = await this.evaluateResolvedRule(projection, undefined, projections.length === 1 ? place : withoutPlace(place));
+      const pass = await this.evaluateResolvedRule(
+        projection, undefined, projections.length === 1 ? place : withoutPlace(place), options.organization !== undefined,
+      );
       total.matchedRecords += pass.matchedRecords;
       total.expandedUsers += pass.expandedUsers;
       total.grantsCreated += pass.grantsCreated;
@@ -2526,12 +2592,38 @@ export class SharingRuleService implements ISharingRuleService {
     rule: SharingRuleRow,
     onFailedLedgerRead?: FailedLedgerReadAnswer,
     kept?: RulePass,
+    within = false,
   ): Promise<SharingRuleReconcilePassResult> {
-    const pass = await runRulePass(this.passSeams(rule, kept), rule, async (run) => (run.first
-      ? this.evaluateWholeRule(rule, run, onFailedLedgerRead, kept)
-      : this.evaluateWholeRule(await this.ruleNow(rule), run, 'refuse')),
-    (error) => error instanceof DeclaredRuleReconcileStopped);
+    const pass = await runRulePass(this.passSeams(rule, kept), rule, async (run) => {
+      const now = run.first ? rule : await this.ruleNow(rule);
+      run.as = standsFor([now]);
+      if (run.first) return this.evaluateWholeRule(rule, run, onFailedLedgerRead, kept);
+      return await this.startOverForUnit([now], within) ?? this.evaluateWholeRule(now, run, 'refuse');
+    }, (error) => error instanceof DeclaredRuleReconcileStopped);
     return pass!;
+  }
+
+  /**
+   * The whole pass of a rule that has come to share with a business unit, for a later run of a
+   * pass that writes rows naming people: it starts over with the writer of such a rule, which
+   * also withdraws every row that names a person (`unit-rule-pass.ts`). `null` for every other rule.
+   * `within`: the pass is one of the organizations of `served` alone, so it judges and counts
+   * no other's rows, and whoever changed the rule has asked for the pass of them all.
+   */
+  private async startOverForUnit(served: readonly SharingRuleRow[], within: boolean): Promise<SharingRuleReconcilePassResult | null> {
+    const now = served[0];
+    if (!now || !this.unitRules?.covers(now)) return null;
+    if (within && isDeclaredSharingRule(now) && !isDeploymentWideSharingRule(now)) {
+      const pass = await this.unitRules.evaluate(served, { within });
+      // A pass so limited leaves the rows that name people, and the runs before this one wrote some.
+      for (const rule of served) pass.grantsRevoked += await this.purgeGrants(this.personGrantScope(rule));
+      return pass;
+    }
+    // ⛔ Every projection of a declared rule: that pass withdraws what the ones it is given do not give.
+    const rules = isDeclaredSharingRule(now) ? await this.declaredRules(SYSTEM_CTX, { name: now.name }, 'refuse') : [now];
+    // It moved on once more while they were read.
+    if (!this.unitRules.covers(rules[0])) throw new DeclaredRuleOvertaken(now.name);
+    return this.unitRules.evaluate(rules);
   }
 
   /** One run of {@link evaluateResolvedRule}. */
@@ -2543,7 +2635,7 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<SharingRuleReconcilePassResult> {
     if (!rule.active) {
       // Inactive — purge any leftover grants and report revoke count.
-      const revoked = await this.purgeGrants(ruleGrantScope(rule));
+      const revoked = await this.purgeGrants(this.personGrantScope(rule));
       // [#14754] An inactive rule attempts no grant, so it can refuse none.
       return { ruleId: rule.id, matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: revoked, grantsRefused: 0 };
     }
@@ -2568,7 +2660,7 @@ export class SharingRuleService implements ISharingRuleService {
     const { skipped, ...counts } = await reconcileRuleInPages({
       grants: { ...this.systemReadPort(), shouldStop },
       records: context && { ...this.readPortIn(context), shouldStop },
-      grantScope: ruleGrantScope(rule),
+      grantScope: this.personGrantScope(rule),
       desiredGrants: () => this.desiredGrantsForRule(rule, { onFailedLedgerRead }),
       grant: (recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId, run),
       lower: (grantIds) => this.lowerGrants(grantIds, rule.access_level),
@@ -2771,6 +2863,8 @@ export class SharingRuleService implements ISharingRuleService {
     object: string, recordId: string, rules: readonly SharingRuleRow[], owed?: Set<string>,
   ): Promise<SharingRuleReconcilePassResult[]> {
     const results: SharingRuleReconcilePassResult[] = [];
+    // In a transaction the read of the object's rules after the commit finds the changed ones (`unit-rule-record-write.ts`).
+    const repeated = this.unitRules?.records.repeats(object) === true;
     // [commit 04d03c3a0] ONE pass, so N rules naming the same position pay ONE catalogue
     // read — and the memo dies with this call, so the next pass re-reads and a
     // deactivation is honoured immediately.
@@ -2795,14 +2889,19 @@ export class SharingRuleService implements ISharingRuleService {
         // An inactive rule desires nothing; skip the criteria query entirely.
         // [#15072] The match read answers with the ROW, not a boolean: for a
         // `field` rule the recipients are on it, read by the per-record switch.
-        const result = await runRulePass({ engine: this.engine, logger: this.logger, nothing: () => noCounts(rule) }, rule, async (run) => {
-          if (run.first) return this.evaluateRuleForRecord(rule, recordId, pass, run, owed, await standingOf(rule));
-          const now = await this.ruleNow(rule);
+        const turned: TurnedRule = {};
+        const result = await runRulePass(this.partSeams(rule, turned, repeated), rule, async (run) => {
+          if (run.first) {
+            run.as = standsFor([rule]);
+            return this.evaluateRuleForRecord(rule, recordId, pass, run, owed, await standingOf(rule));
+          }
+          const now = await this.turnedNow(rule, turned);
+          run.as = standsFor([now]);
           const again: RuleEvaluationPass = { onFailedLedgerRead: 'refuse' };
           // One that shares with a business unit now gives no row that names a person, and the
           // row that names the unit is not this pass's (`unit-rule-record-write.ts`).
           if (this.storesUnitRows(now)) {
-            return this.evaluateRuleForRecord({ ...now, active: false }, recordId, again, run, undefined, await this.readPersonGrants(now, recordId));
+            return againOnLockConflict(this.engine, () => this.evaluateRuleForRecord({ ...now, active: false }, recordId, again, run));
           }
           // A rule moved onto another object gives nothing on this one.
           return this.evaluateRuleForRecord(now.object_name === object ? now : { ...now, active: false }, recordId, again, run);
@@ -2829,16 +2928,30 @@ export class SharingRuleService implements ISharingRuleService {
   private readPersonGrants(rule: SharingRuleRow, recordId: string): Promise<Record<string, unknown>[]> {
     return this.readEveryRow(
       'sys_record_share',
-      { ...ruleGrantScope(rule), record_id: recordId, recipient_type: { $nin: [...UNIT_WORDS] } },
+      { ...this.personGrantScope(rule), record_id: recordId },
       ['id', 'record_id', 'recipient_id', 'access_level'],
     );
+  }
+
+  /**
+   * Where rows that name a unit are stored, a pass of a rule for people neither counts nor
+   * withdraws one: the write of the rule takes them with it (`unit-rule-rows.ts`), and only
+   * under the lock on the rule's row is it known that they are nobody's ({@link withdrawUnservedUnitRows}).
+   */
+  private personRowsOnly(): Record<string, unknown> {
+    return this.unitRules ? { recipient_type: { $nin: [...UNIT_WORDS] } } : {};
+  }
+
+  /** {@link ruleGrantScope}, of the rows that name a person. */
+  private personGrantScope(rule: SharingRuleRow): Record<string, unknown> {
+    return { ...ruleGrantScope(rule), ...this.personRowsOnly() };
   }
 
   /** The grants the rules hold on ONE record, whichever rule made each. */
   private readStandingGrants(object: string, recordId: string): Promise<Record<string, unknown>[]> {
     return this.readEveryRow(
       'sys_record_share',
-      { source: 'rule', object_name: object, record_id: recordId },
+      { source: 'rule', object_name: object, record_id: recordId, ...this.personRowsOnly() },
       ['id', 'source', 'source_id', 'organization_id', 'record_id', 'recipient_id', 'access_level'],
     );
   }
@@ -2856,11 +2969,7 @@ export class SharingRuleService implements ISharingRuleService {
     standing?: Record<string, unknown>[],
   ): Promise<SharingRuleReconcilePassResult> {
     // The grants first, as the whole-rule pass reads them.
-    const existing = standing ?? await this.readEveryRow(
-      'sys_record_share',
-      { ...ruleGrantScope(rule), record_id: recordId },
-      ['id', 'record_id', 'recipient_id', 'access_level'],
-    );
+    const existing = standing ?? await this.readPersonGrants(rule, recordId);
     const matched = rule.active ? await this.matchRecord(rule, recordId) : null;
     const users = matched ? await this.expandRecipientForRecord(rule, matched, pass) : [];
     if (owed) for (const user of users) owed.add(recordGrantKey(rule.id, recordId, user, rule.access_level));
@@ -2879,7 +2988,7 @@ export class SharingRuleService implements ISharingRuleService {
         'sys_record_share',
         {
           source: 'rule', object_name: object, record_id: { $in: recordIds.slice(i, i + CHUNK) },
-          ...(this.unitRules ? { recipient_type: { $nin: [...UNIT_WORDS] } } : {}),
+          ...this.personRowsOnly(),
         },
         ['id', 'source_id', 'record_id', 'recipient_id', 'access_level'],
       ));
@@ -3094,7 +3203,7 @@ export class SharingRuleService implements ISharingRuleService {
     /** The recipients again, by the object and the kind of recipient their rows name. */
     const holders = new Map<string, { named: Record<string, unknown>; recipients: Set<string> }>();
     const columns = ['id', 'recipient_id', 'object_name', 'recipient_type'];
-    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), columns)) {
+    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', this.personGrantScope(rule), columns)) {
       for (const { recipient_id: rid, object_name, recipient_type } of page) {
         if (rid == null || rid === '') continue;
         granted.add(String(rid));
@@ -3142,7 +3251,7 @@ export class SharingRuleService implements ISharingRuleService {
     options: { onFailedLedgerRead?: FailedLedgerReadAnswer },
   ): Promise<number> {
     const held = await this.engine.find('sys_record_share', {
-      where: ruleGrantScope(rule), fields: ['id'], limit: 1, context: SYSTEM_CTX,
+      where: this.personGrantScope(rule), fields: ['id'], limit: 1, context: SYSTEM_CTX,
     });
     if (Array.isArray(held) && held.length === 0) return 0;
     const stale: string[] = [];
@@ -3151,7 +3260,7 @@ export class SharingRuleService implements ISharingRuleService {
     const { grantsRevoked } = await reconcileRuleInPages({
       grants: this.systemReadPort(),
       records: context && this.readPortIn(context),
-      grantScope: ruleGrantScope(rule),
+      grantScope: this.personGrantScope(rule),
       desiredGrants: () => this.recipientsByCompany(rule, options),
       grant: nothing,
       lower: (grantIds) => this.lowerGrants(grantIds, rule.access_level),
@@ -3376,14 +3485,28 @@ export class SharingRuleService implements ISharingRuleService {
    * ({@link evaluateAllForRecord}), so it is declined here, as it is at
    * {@link revokeRuleGrantsForRetiredRecipients}' door.
    */
-  async reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult> {
+  async reconcileRuleForUser(rule: SharingRuleRow, userId: string, options: UserPassOptions = {}): Promise<SharingRuleReconcilePassResult> {
+    if (options.changedSince) {
+      const now = await this.ruleNow(rule);
+      if (now.active && now.recipient_type === 'field' && !this.storesUnitRows(now)) return this.evaluateResolvedRule(now);
+      return this.reconcileRuleForUser(now, userId);
+    }
     // [ADR-0170 D5] Nor has a rule whose rows name a unit: who is in it is asked when a record is read.
     if (this.storesUnitRows(rule)) {
       return { ruleId: rule.id, matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0 };
     }
-    const pass = await runRulePass({ engine: this.engine, logger: this.logger, nothing: () => noCounts(rule) }, rule, async (run) => {
-      if (run.first) return this.evaluateRuleForUser(rule, userId, {}, run);
-      const now = await this.ruleNow(rule);
+    const turned: TurnedRule = {};
+    const pass = await runRulePass(this.partSeams(rule, turned, options.repeated === true), rule, async (run) => {
+      if (run.first) {
+        run.as = standsFor([rule]);
+        return this.evaluateRuleForUser(rule, userId, {}, run);
+      }
+      const now = await this.turnedNow(rule, turned);
+      run.as = standsFor([now]);
+      // One that shares with a business unit now gives this user no row of their own.
+      if (this.storesUnitRows(now)) {
+        return againOnLockConflict(this.engine, () => this.evaluateRuleForUser({ ...now, active: false }, userId, { onFailedLedgerRead: 'refuse' }, run));
+      }
       // A rule that names its people on each record now has no one user to check: its whole pass answers.
       if (now.active && now.recipient_type === 'field') return this.evaluateWholeRule(now, run, 'refuse');
       return this.evaluateRuleForUser(now, userId, { onFailedLedgerRead: 'refuse' }, run);
@@ -3409,7 +3532,7 @@ export class SharingRuleService implements ISharingRuleService {
     };
     if (!rule?.id || !userId || (rule.recipient_type === 'field' && (run.first || rule.active))) return pass;
 
-    const scope = { ...ruleGrantScope(rule), recipient_id: userId };
+    const scope = { ...this.personGrantScope(rule), recipient_id: userId };
     const existing = await this.readRuleGrants(scope, ['id', 'record_id', 'access_level']);
     const held: Map<string, any[]> = rowsByGrant(existing, (row) => String(row.record_id));
 
