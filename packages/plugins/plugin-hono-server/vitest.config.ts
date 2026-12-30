@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -26,6 +27,7 @@ export default defineConfig({
       { find: '@objectstack/core/egress', replacement: path.resolve(__dirname, '../../core/src/egress.ts') },
       { find: /^@objectstack\/core\/document-text$/, replacement: path.resolve(__dirname, '../../core/src/document-text.ts') },
       { find: '@objectstack/core', replacement: path.resolve(__dirname, '../../core/src/index.ts') },
+      { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts') },
       { find: '@objectstack/observability', replacement: path.resolve(__dirname, '../../observability/src/index.ts') },
       // #9457: ONE anchored rule for every `@objectstack/spec` namespace, in place
       // of the hand-maintained list of the subpaths this package's tests happened
@@ -56,4 +58,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec$/, replacement: path.resolve(__dirname, '../../spec/src/index.ts') },
     ],
   },
-});
+}));

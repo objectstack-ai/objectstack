@@ -15,6 +15,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 
 /**
  * `os migrate account-issuer` — the PLAN leg of the `sys_account.issuer`
@@ -160,12 +161,12 @@ export default class MigrateAccountIssuer extends Command {
 
       if (flags.json) {
         if (noAccountTableLine) console.error(noAccountTableLine);
-        await emitJson({ database: stack.dbLabel, ...report, duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, ...report, duration: timer.elapsed() });
         if (!report.ok) this.exit(1);
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       if (noAccountTableLine) printInfo(noAccountTableLine);
       console.log('');
       console.log(formatAccountIdentityPreflightReport(report));

@@ -78,6 +78,7 @@ const fr = {
       documentWithRows: "{{document}} (lignes {{from}}–{{to}})",
       errorRowPrefix: "Ligne {{row}} : ",
       referenceNotFound: "Aucun enregistrement correspondant à « {{value}} »",
+      referencePerCompany: "Chaque société peut avoir son propre « {{value}} », et la société de cette ligne ne permet pas de savoir lequel est visé — indiquez la bonne société dans la ligne ou utilisez l'identifiant de l'enregistrement",
       referenceAmbiguous: "« {{value}} » correspond à plusieurs enregistrements — utilisez une valeur unique ou l'identifiant de l'enregistrement",
       referenceOutOfScope: "« {{value}} » existe, mais pas sous {{scope}}",
       scopeEntry: "{{label}} « {{value}} »",

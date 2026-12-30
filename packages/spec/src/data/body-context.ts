@@ -103,7 +103,7 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   dispatch?: Readonly<Pick<HookDispatch, 'mode' | 'index'>>;
   /** This record's title, or the title of the record reference field `field` points at; `null` when there is none. */
   title(field?: AppLinkName<O>): Promise<string | null>;
-  /** One of the hook's declared `texts`, in the organization's language. */
+  /** One of the hook's declared `texts`, in the organization's language, or the caller's for one with `locale: 'caller'`. */
   text: HookTextReader;
   /** Tell the person who saves what the save did. Insert and update events only; absent on a restore. */
   notice?: HookNoticeSetter;

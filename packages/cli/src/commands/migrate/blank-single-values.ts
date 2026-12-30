@@ -19,6 +19,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   flushBeforeWriting,
@@ -570,7 +571,7 @@ export default class MigrateBlankSingleValues extends Command {
 
       if (flags.json) {
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           // Why the walk does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
@@ -582,7 +583,7 @@ export default class MigrateBlankSingleValues extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its tables were not walked.');
       console.log('');
       // [#23726] The read-only boot's connect may still switch a SQLite file's

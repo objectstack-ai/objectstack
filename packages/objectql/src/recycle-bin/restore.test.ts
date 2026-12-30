@@ -22,6 +22,7 @@ import {
   RECORD_RESTORED_EVENT,
 } from '@objectstack/spec/data';
 import { ObjectQL } from '../engine.js';
+import { DatasourceUnavailableError } from '../driver-connect-errors.js';
 import { TREE_PARENT_MAX_DEPTH } from '../tree-parent-cycle.js';
 import { relinkedValue } from './restore.js';
 
@@ -1441,4 +1442,224 @@ describe('a restore that would close a parent loop', () => {
     expect(await valueOf(branch, branchEntry)).not.toHaveProperty('value');
     // Walks chains of the greatest depth several times: 0.4 s idle, up to 5.1 s on a busy CI runner.
   }, 30_000);
+});
+
+// [#47070] A required lookup is refused as a create with the same values is.
+describe('a restore whose required lookup names a record that is gone', () => {
+  const lookup = (name: string, reference: string, extra: Row = {}) => ({ name, type: 'lookup' as const, reference, ...extra });
+  const buyer = { name: 'buyer', label: 'Buyer', fields: { id: text('id'), name: text('name'), organization_id: text('organization_id') } };
+  const sale = {
+    name: 'sale',
+    label: 'Sale',
+    fields: {
+      id: text('id'),
+      buyer: lookup('buyer', 'buyer', { label: 'Customer', required: true, deleteBehavior: 'restrict' }),
+      agent: lookup('agent', 'buyer', { deleteBehavior: 'restrict' }),
+      viewers: lookup('viewers', 'buyer', { multiple: true, required: true, deleteBehavior: 'restrict' }),
+      plugin_record: lookup('plugin_record', 'gone_object', { required: true }),
+      organization_id: text('organization_id'),
+    },
+  };
+  const saleLine = {
+    name: 'sale_line',
+    label: 'Sale Line',
+    fields: {
+      id: text('id'),
+      sale: { name: 'sale', type: 'master_detail' as const, reference: 'sale' },
+      buyer: lookup('buyer', 'buyer', { label: 'Ship to', required: true, deleteBehavior: 'restrict' }),
+      organization_id: text('organization_id'),
+    },
+  };
+  const refusalOf = (promise: Promise<unknown>): Promise<any> => promise.then(() => undefined, (e: unknown) => e);
+
+  /** `b1`, `b2` and `b3` are live; the sale `s1` names what `values` says and is deleted with its `lines`. */
+  async function deleteSale(values: Row, lines: Row[] = []) {
+    const made = await makeEngine();
+    const { engine, driver } = made;
+    for (const o of [buyer, sale, saleLine]) engine.registry.registerObject(o as any, '__test__');
+    for (const id of ['b1', 'b2', 'b3']) driver.seed('buyer', { id, name: id, organization_id: 'org_1' });
+    driver.seed('sale', { id: 's1', organization_id: 'org_1', ...values });
+    for (const l of lines) driver.seed('sale_line', { sale: 's1', organization_id: 'org_1', ...l });
+    await engine.delete('sale', { where: { id: 's1' }, ...ORG1_USER });
+    const remove = (id: string) => engine.delete('buyer', { where: { id }, ...ORG1_USER });
+    /** As the retention does: the entry goes, and nothing holds the record any more. */
+    const purge = async (id: string) => { await engine.purge(entryOf(driver, id).id as string, SYSTEM as any); };
+    return { ...made, remove, purge, entryId: entryOf(driver, 's1').id as string };
+  }
+
+  /** The refusal, with the proof that nothing was written and the entry stays. */
+  async function refusedRestore(made: Awaited<ReturnType<typeof deleteSale>>, options: any = ORG1_USER) {
+    const { engine, driver, published, entryId } = made;
+    const stored = () => structuredClone([driver.rowsOf('sale'), driver.rowsOf('sale_line'), driver.rowsOf('buyer'), entriesOf(driver)]);
+    const before = stored();
+    const error = await refusalOf(engine.restore(entryId, options));
+    expect(error, 'the restore must be refused').toBeDefined();
+    expect(stored()).toEqual(before);
+    expect(published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
+    return error;
+  }
+
+  it('in the recycle bin: names the row, the field and the entry to restore first, which then lets this one through', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    const { engine, driver, remove, entryId } = made;
+    await remove('b1');
+    const held = entryOf(driver, 'b1').id as string;
+
+    const error = await refusedRestore(made);
+    expect(error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fields: [{ field: 'buyer', code: 'reference_not_found', label: 'Customer', value: 'b1', constraint: { target: 'buyer', recycleBinEntryId: held } }],
+    });
+    expect(error.fields[0].message).toBe(
+      "This record cannot be restored yet: the Customer ('b1') of 'sale' 's1' is in the recycle bin. Restore that record first.",
+    );
+
+    await engine.restore(held, ORG1_USER);
+    await engine.restore(entryId, ORG1_USER);
+    expect(driver.rowOf('sale', 's1')).toMatchObject({ buyer: 'b1' });
+  });
+
+  it('gone for good: says so, and names no entry', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    await made.remove('b1');
+    await made.purge('b1');
+    const error = await refusedRestore(made);
+    expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'buyer', code: 'reference_not_found', value: 'b1' }] });
+    expect(error.fields[0].constraint).toEqual({ target: 'buyer' });
+    expect(error.fields[0].message).toBe(
+      "This record cannot be restored: the Customer ('b1') of 'sale' 's1' no longer exists, and Customer is required. Create the record again with another Customer.",
+    );
+  });
+
+  it('is judged for every row of the entry: a line names it, and one gone for good wins over one in the bin', async () => {
+    const made = await deleteSale({ buyer: 'b1' }, [{ id: 'l1', buyer: 'b2' }, { id: 'l2', buyer: 'b3' }]);
+    await made.remove('b2');
+    expect((await refusedRestore(made)).fields).toMatchObject([{ field: 'buyer', label: 'Ship to', value: 'b2' }]);
+    await made.remove('b3');
+    await made.purge('b3');
+    const error = await refusedRestore(made);
+    expect(error.fields).toMatchObject([{ value: 'b3', constraint: { target: 'buyer' } }]);
+    expect(error.fields[0].message).toContain("'sale_line' 'l2'");
+  });
+
+  it('refuses the system as well: no context makes the record exist', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    await made.remove('b1');
+    expect(await refusedRestore(made, SYSTEM)).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('keeps the id from a caller who may not query the field', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    await made.remove('b1');
+    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'sale' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) {
+        throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
+      }
+      await next();
+    });
+    const error = await refusedRestore(made);
+    expect(error.fields[0]).toMatchObject({ field: 'buyer', code: 'reference_not_found' });
+    expect(error.fields[0]).not.toHaveProperty('value');
+    expect(JSON.stringify([error.message, error.fields])).not.toContain('b1');
+  });
+
+  it('a multi-valued one is refused when none of its targets is left, and comes back as it stood while one is', async () => {
+    const some = await deleteSale({ buyer: 'b1', viewers: ['b2', 'b3'] });
+    await some.remove('b2');
+    await some.engine.restore(some.entryId, ORG1_USER);
+    expect(some.driver.rowOf('sale', 's1')).toMatchObject({ viewers: ['b2', 'b3'] });
+
+    const none = await deleteSale({ buyer: 'b1', viewers: ['b2', 'b3'] });
+    await none.remove('b2');
+    await none.remove('b3');
+    await none.purge('b2');
+    expect((await refusedRestore(none)).fields).toMatchObject([{ field: 'viewers', value: 'b3', constraint: { recycleBinEntryId: entryOf(none.driver, 'b3').id } }]);
+  });
+
+  it('CONTROL: an optional lookup, an empty required one, a target that is live but not readable or in no organization, and an object that is not registered', async () => {
+    const made = await deleteSale({ buyer: 'b1', agent: 'b2', viewers: [], plugin_record: 'p1' });
+    const { engine, driver, remove, entryId } = made;
+    await remove('b2');
+    driver.seed('buyer', { id: 'b1', name: 'b1', organization_id: null });
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.object === 'buyer' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = [];
+    });
+    await engine.restore(entryId, ORG1_USER);
+    expect(driver.rowOf('sale', 's1')).toMatchObject({ buyer: 'b1', agent: 'b2', plugin_record: 'p1' });
+  });
+
+  it('an entry that holds both the record and its target comes back', async () => {
+    const { engine, driver } = await makeEngine();
+    engine.registry.registerObject({
+      ...sale, name: 'pair',
+      fields: { id: text('id'), sale: { name: 'sale', type: 'master_detail' as const, reference: 'pair' }, first: lookup('first', 'pair', { required: true, deleteBehavior: 'restrict' }), organization_id: text('organization_id') },
+    } as any, '__test__');
+    driver.seed('sys_recycle_bin', {
+      id: 'e1', object_name: 'pair', record_id: 'p1', deleted_by: 'u_alice', organization_id: 'org_1',
+      snapshot: { rows: [{ object: 'pair', id: 'p1', values: { first: 'p2', organization_id: 'org_1' } }, { object: 'pair', id: 'p2', values: { sale: 'p1', first: 'p1', organization_id: 'org_1' } }], clearedReferences: [] },
+    });
+    await engine.restore('e1', ORG1_USER);
+    expect(driver.rowsOf('pair')).toHaveLength(2);
+  });
+
+  it('asks once for a target that many rows name, and refuses nothing when that read fails without a declared fault', async () => {
+    const lines = Array.from({ length: 30 }, (_, i) => ({ id: `l${i}`, buyer: 'b1' }));
+    const made = await deleteSale({ buyer: 'b1' }, lines);
+    const { engine, driver, entryId } = made;
+    const find = driver.find.bind(driver);
+    let reads = 0;
+    driver.find = async (o: string, ...rest: unknown[]) => {
+      if (o === 'buyer') { reads += 1; throw new Error('store down'); }
+      return find(o, ...rest);
+    };
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    await engine.restore(entryId, ORG1_USER);
+    expect(reads).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('did not check that they exist'), expect.objectContaining({ object: 'buyer' }));
+    expect(driver.rowsOf('sale_line')).toHaveLength(30);
+  });
+
+  it('answers the fault when the store of the target is not available, and writes nothing', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    const { driver } = made;
+    const find = driver.find.bind(driver);
+    const fault = new DatasourceUnavailableError('crm', 'buyer', 'remote');
+    driver.find = async (o: string, ...rest: unknown[]) => {
+      if (o === 'buyer') throw fault;
+      return find(o, ...rest);
+    };
+    expect(await refusedRestore(made)).toBe(fault);
+  });
+
+  it('a master-detail parent in the bin is answered before a target in the bin', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    const { engine, driver, remove } = made;
+    driver.seed('sale', { id: 's2', buyer: 'b1', organization_id: 'org_1' });
+    driver.seed('sale_line', { id: 'l9', sale: 's2', buyer: 'b2', organization_id: 'org_1' });
+    await engine.delete('sale_line', { where: { id: 'l9' }, ...ORG1_USER });
+    const line = { ...made, entryId: entryOf(driver, 'l9').id as string };
+    await engine.delete('sale', { where: { id: 's2' }, ...ORG1_USER });
+    await remove('b2');
+    expect(await refusedRestore(line)).toMatchObject({ code: 'RESTORE_PARENT_IN_RECYCLE_BIN', recordId: 'l9' });
+    await engine.restore(entryOf(driver, 's2').id as string, ORG1_USER);
+    made.published.length = 0;
+    expect(await refusedRestore(line)).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'buyer', value: 'b2' }] });
+  });
+
+  it('a parent loop is answered before a target in the bin, and after one gone for good', async () => {
+    const made = await deleteSale({ buyer: 'b1' });
+    const { engine, driver, remove, purge } = made;
+    engine.registry.registerObject({
+      name: 'plot', label: 'Plot',
+      fields: { id: text('id'), parent: { name: 'parent', type: 'tree' as const, reference: 'plot' }, buyer: lookup('buyer', 'buyer', { required: true, deleteBehavior: 'restrict' }), organization_id: text('organization_id') },
+    } as any, '__test__');
+    driver.seed('plot', { id: 'p1', parent: 'p1', buyer: 'b2', organization_id: 'org_1' });
+    await engine.delete('plot', { where: { id: 'p1' }, ...ORG1_USER });
+    const plot = { ...made, entryId: entryOf(driver, 'p1').id as string };
+    await remove('b2');
+    expect((await refusedRestore(plot)).fields).toMatchObject([{ field: 'parent' }]);
+    await purge('b2');
+    expect((await refusedRestore(plot)).fields).toMatchObject([{ field: 'buyer', code: 'reference_not_found' }]);
+  });
 });

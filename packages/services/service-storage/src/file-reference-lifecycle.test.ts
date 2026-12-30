@@ -1874,6 +1874,10 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       it.each([
         ['a getLocales() that throws', () => localesDown(), 'locale store down'],
         ['a resolver that throws', () => { throw new Error('no i18n here'); }, 'no i18n here'],
+        ['a getTranslations() that throws', () => ({
+          ...i18nOver({ en: {}, 'zh-CN': {} }),
+          getTranslations: () => { throw new Error('bundle store down'); },
+        }), 'bundle store down'],
       ])('%s is warned about once however often the write is refused, with nothing of the request', async (_kind, getI18n, reason) => {
         const { messages, warn } = await refusalsBehind(getI18n, 'zh-cn', 3);
         expect(messages).toEqual([sentence('zh-CN'), sentence('zh-CN'), sentence('zh-CN')]);

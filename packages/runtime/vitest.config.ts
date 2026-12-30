@@ -43,6 +43,7 @@ import {
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../qa/vitest-filter-preflight/src/index.js';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // #16466 -- two vitest projects, two turbo tasks. `repo` owns the tests that read
 // outside this package (the list is vitest.repo-tests.json, which
@@ -122,7 +123,7 @@ runProjectCliOverridePreflight({
 // other 2 at `2/2`. The partitioner's `--self-test` looks for the read in code
 // position, at its use site in the `test` block below.
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // ARRAY form, not the object form: only the array form accepts a RegExp
     // `find`, and the `@objectstack/platform-objects` entries below have to be
@@ -367,4 +368,4 @@ export default defineConfig({
     globals: true,
     environment: 'node',
   },
-});
+}));

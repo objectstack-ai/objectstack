@@ -7,6 +7,9 @@ import { InMemoryMetricsRegistry, OBSERVABILITY_METRICS_SERVICE, SEMCONV } from 
 import { CronJobAdapter } from '@objectstack/service-job';
 import { AppPlugin } from './app-plugin.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+// The source under test reaches this by dynamic import; paid here, at collection, not
+// inside a case's clock.
+import '@objectstack/metadata';
 
 /**
  * #4567 — declarative cron jobs must actually reach the scheduler.
@@ -109,7 +112,7 @@ describe('AppPlugin — declarative background jobs (#4567)', () => {
     // this file could weaken.
     describe('the deployment switch is OFF (#17396)', () => {
         const OFF = { ...process.env };
-        beforeEach(() => { delete process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED; });
+        beforeEach(() => { process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED = 'false'; });
         afterEach(() => {
             if (OFF.OS_AUTOMATION_SCHEDULED_WORK_ENABLED === undefined) {
                 delete process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED;

@@ -21,8 +21,9 @@
  *    added for this door (ruling 7184753035, question 2 A).
  *  - **update** (an edit, a credential migration): saved where its row is
  *    stored, the row's own package stated, so the save never moves it.
- *  - **an edit and a credential migration** send the body a read serves ({@link servedFormOf}), never
- *    the record at rest: the kernel's schema judges what the author wrote,
+ *  - **an edit and a credential migration** send the body a read serves ({@link servedFormOf}; an
+ *    edit's own `config` as it was sent, {@link editBodyOf}), never the record at
+ *    rest: the kernel's schema judges what the author wrote,
  *    and its credential carry-forward (#8154) puts back what the read
  *    withheld, after every gate, exactly as on the `/meta` door's GET → edit
  *    → PUT. A row stored before #8078 with cleartext in `config` therefore
@@ -73,6 +74,17 @@ export interface MetadataSaveDoorLike {
 function servedFormOf(record: StoredDatasource): StoredDatasource {
   const redactor = getMetadataTypeRedactor(DATASOURCE_TYPE);
   return redactor ? (redactor(record as unknown as Record<string, unknown>).item as unknown as StoredDatasource) : record;
+}
+
+/**
+ * The body an edit sends the kernel save: what a read serves for `record`, with
+ * the `config` the author sent where the edit sent one. The served form alone
+ * would withhold a value the author has just entered at a withheld position,
+ * and the carry-forward would then put the stored one back, or none.
+ */
+function editBodyOf(record: StoredDatasource, sentConfig: Record<string, unknown> | undefined): StoredDatasource {
+  const served = servedFormOf(record);
+  return sentConfig === undefined ? served : { ...served, config: sentConfig };
 }
 
 /**
@@ -200,7 +212,7 @@ export async function saveDatasourceRecord(args: {
     const answer = await protocol.saveMetaItem({
       type: DATASOURCE_TYPE,
       name: record.name,
-      item: write?.servedForm ? servedFormOf(record) : record,
+      item: write?.servedForm ? editBodyOf(record, write.sentConfig) : record,
       // [#40125] A create says it is one (`createOnly`): the pin alone asks
       // for no PUBLISHED row, so a pending draft of the name in the landing
       // package passed it (the door's own check reads only registered

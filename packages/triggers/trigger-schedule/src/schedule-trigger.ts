@@ -123,6 +123,12 @@ export interface JobServiceSurface {
      * unrecorded, exactly as before.
      */
     readArming?(name: string): Promise<JobArmingReading | null>;
+    /**
+     * Leave the job out on this server and leave its shared record to the other
+     * servers — OPTIONAL and adapter-local (`DbJobAdapter.standDown`). A job
+     * service without it is asked to {@link cancel} instead.
+     */
+    standDown?(name: string): Promise<void>;
 }
 
 /**
@@ -130,13 +136,16 @@ export interface JobServiceSurface {
  * `sys_job` row as the previous kernel left it.
  */
 export interface JobArmingReading {
-    /** Scheduled and never cancelled — a deliberate unbind cancels, a kernel that stops ticking does not. */
+    /** Scheduled, and since then neither cancelled nor stood down: a kernel that stops ticking does neither. */
     readonly active: boolean;
     /** The schedule the previous kernel armed. */
     readonly schedule: JobSchedule | null;
     /** The last instant the previous kernel is known to have been alive for this job (ISO-8601). */
     readonly lastAliveAt: string | null;
 }
+
+/** Switch the job off for every server, or leave it out on this one ({@link JobServiceSurface.standDown}). */
+type Disarming = 'cancel' | 'standDown';
 
 /** What a claimed dispatch turned into — mirror of the ledger's own type. */
 export type ScheduleDispatchOutcome = 'succeeded' | 'failed';
@@ -388,6 +397,36 @@ export interface ScheduledWorkTriggerOptions {
      * `requiresActingOrganization === enabled && runOwnership === 'declared'`.
      */
     scheduledWorkPolicy?: ScheduledWorkPolicySource;
+    /**
+     * What a bind waits for before its job starts ticking: the boot's own seed
+     * (`bootSeedSettled` in `@objectstack/core`, which both plugins hand in).
+     * Read at each bind; `undefined` means nothing is loading. The flow counts
+     * as bound meanwhile. Absent, nothing is waited for.
+     */
+    bootSeedSettled?: () => Promise<void> | undefined;
+}
+
+/**
+ * Put a bound flow's job on the job service: at once, or, while the boot's seed
+ * is still writing, once it has settled, so no tick runs on half-loaded data.
+ * Answers whether it was scheduled: `false` when the flow was unbound or bound
+ * again during the wait (`current`), and what replaced it owns the job.
+ */
+export async function armJob(
+    logger: TriggerLogger,
+    tag: 'schedule' | 'time-relative',
+    flowName: string,
+    seeded: Promise<void> | undefined,
+    current: () => boolean,
+    schedule: () => Promise<void> | void,
+): Promise<boolean> {
+    if (seeded) {
+        logger.info(`[${tag}] flow '${flowName}' waits for the boot's seed data; it starts ticking once that has finished loading`);
+        await seeded;
+        if (!current()) return false;
+    }
+    await schedule();
+    return true;
 }
 
 /**
@@ -399,7 +438,7 @@ export interface ScheduledWorkTriggerOptions {
  *
  * The two refusals answer to different people. An undeclared acting
  * organization is an AUTHORING defect with an authoring remedy — write the key.
- * A deployment that has not switched scheduled work on has no defect at all:
+ * A deployment that switched scheduled work off has no defect at all:
  * it is running the configuration it asked for, and the flow it ships is
  * perfectly well-formed. Reporting the second as "binding failed" sends an
  * operator to look for a broken flow, and sends an author to look for a key
@@ -420,11 +459,11 @@ export interface ScheduledWorkTriggerOptions {
  *
  * The repo's degradation-log-level rule asks whether the system still looks
  * normal from the outside while something it claims is in place has not
- * landed. Nothing here is claimed: the deployment declared this state, the
- * global default IS this state, and every structured surface reports it. It is
- * the rule's own functional class — "a trigger is not armed" — and it is
- * DELIBERATE, so it sits one step below even that: escalating the default
- * configuration of every deployment to `warn` is how a `warn` stops being read.
+ * landed. Nothing here is claimed: the deployment declared this state, and
+ * every structured surface reports it. It is the rule's own functional class —
+ * "a trigger is not armed" — and it is DELIBERATE, so it sits one step below
+ * even that. A switch holding a value nobody recognizes is not deliberate; the
+ * engine's bootstrap audit says it at `warn`, as it does every unbound flow.
  *
  * ## Why it still throws
  *
@@ -712,6 +751,8 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly logger: TriggerLogger;
     /** flowName → job name registered for it, so stop() can cancel it. */
     private readonly bound = new Map<string, string>();
+    /** flowName → its latest bind, so one that waited for the seed knows whether it still stands. */
+    private readonly turns = new Map<string, object>();
     /**
      * flowName → the job service {@link release} already disarmed its job on,
      * so a refusal repeated on every metadata reload asks it once. Dropped when
@@ -719,7 +760,7 @@ export class ScheduleTrigger implements FlowTrigger {
      * `JobServicePlugin` replaces its in-memory adapter with the persisted one
      * during the boot: a cancel the first one took reached no `sys_job` row.
      */
-    private readonly released = new Map<string, JobServiceSurface>();
+    private readonly released = new Map<string, { service: JobServiceSurface; how: Disarming }>();
     /** Dispatch-claim ledger (#14501), resolved lazily per fire. */
     private readonly getLedger: () => ScheduleDispatchLedger | null;
     /** Injectable clock so window math is deterministic under test. */
@@ -766,6 +807,7 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly armingRead = new Set<string>();
     /** [#19834] Per-kernel policy; absent ⇒ the deployment resolver. */
     private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
+    private readonly bootSeedSettled: () => Promise<void> | undefined;
 
     constructor(
         getJobService: () => JobServiceSurface | null,
@@ -779,6 +821,7 @@ export class ScheduleTrigger implements FlowTrigger {
         this.getLedger = getLedger;
         this.now = now;
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
+        this.bootSeedSettled = options.bootSeedSettled ?? (() => undefined);
     }
 
     start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
@@ -807,7 +850,7 @@ export class ScheduleTrigger implements FlowTrigger {
                 `[schedule] flow '${binding.flowName}' has no recognizable schedule descriptor — not bound`,
             );
             // [#25235] Not bound on purpose, so not a silence either.
-            this.release(binding.flowName);
+            this.disarm(binding.flowName);
             return;
         }
 
@@ -842,8 +885,8 @@ export class ScheduleTrigger implements FlowTrigger {
             // REMOVES the organization must not leave the previous, still-armed
             // job firing org-less ticks behind an error that says it was
             // refused — and the throw below leaves this method immediately.
-            // [#25235] Released, not just stopped: see {@link release}.
-            this.release(binding.flowName);
+            // [#25235] Disarmed, not just stopped: see {@link disarm}.
+            this.disarm(binding.flowName);
             refuseMissingOrganization(this.logger, 'schedule', binding.flowName, binding);
         }
 
@@ -857,7 +900,7 @@ export class ScheduleTrigger implements FlowTrigger {
 
         // Idempotent: drop any prior schedule for this flow before re-binding
         // (covers disable→enable cycles and hot reload).
-        this.stop(binding.flowName);
+        this.unbind(binding.flowName, 'cancel');
 
         const jobName = `${JOB_PREFIX}:${binding.flowName}`;
 
@@ -967,10 +1010,17 @@ export class ScheduleTrigger implements FlowTrigger {
 
         this.bound.set(binding.flowName, jobName);
         this.released.delete(binding.flowName);
+        const turn = {};
+        this.turns.set(binding.flowName, turn);
         // FlowTrigger.start is sync; the job service's schedule() is async.
         // Fire-and-forget with error logging.
-        void Promise.resolve(jobService.schedule(jobName, schedule, handler))
-            .then(() => {
+        void armJob(
+            this.logger, 'schedule', binding.flowName, this.bootSeedSettled(),
+            () => this.turns.get(binding.flowName) === turn,
+            () => jobService.schedule(jobName, schedule, handler),
+        )
+            .then((armed) => {
+                if (!armed) return;
                 this.logger.info(
                     `[schedule] bound flow '${binding.flowName}' → ${schedule.type}` +
                         (schedule.expression ? ` '${schedule.expression}'` : '') +
@@ -1042,8 +1092,8 @@ export class ScheduleTrigger implements FlowTrigger {
      * for any of them.
      *
      * A silence exists only when the previous kernel left the job ARMED: its
-     * `sys_job` row still `active`, because a kernel that stops ticking never
-     * cancels, while a deliberate unbind does. Its due times are those of the
+     * `sys_job` row neither cancelled nor stood down, because a kernel that
+     * stops ticking does neither, while a deliberate refusal or unbind does. Its due times are those of the
      * schedule THAT kernel armed — what was owed — strictly after its last-alive
      * instant and up to now; a kernel that ticked through has none. Each one is
      * then judged by the automation service against the dispatch ledger, which
@@ -1317,41 +1367,53 @@ export class ScheduleTrigger implements FlowTrigger {
     }
 
     /**
+     * The refusal under a scheduled-work policy that is off: the engine's, made
+     * before {@link start} is reached, or {@link start}'s own. That is a fact
+     * about THIS server, and the job's record may be shared with one that runs
+     * it, so the job stands down here and stays active on record
+     * (`JobServiceSurface.standDown`) until {@link stop} says the flow is off.
+     */
+    release(flowName: string): void {
+        this.disarm(flowName, 'standDown');
+    }
+
+    /**
      * [#25235] Disarm this flow's job by its deterministic name, whether or not
      * THIS kernel bound it — for a flow refused on purpose (the scheduled-work
      * policy is off, an acting organization is missing, the descriptor is
-     * unreadable). The engine calls it for the policy refusal it makes before
-     * {@link start} is reached; {@link start} calls it on its own refusals.
+     * unreadable).
      *
      * Why {@link stop} is not enough: it cancels only a binding this process
      * holds, so a kernel that refuses a flow it never bound left the `sys_job`
-     * row an EARLIER kernel armed still `active` — and the next kernel to bind
-     * the flow reads an active row as "the kernel stopped ticking", recording
+     * row an EARLIER kernel armed as it was — and the next kernel to bind
+     * the flow reads such a row as "the kernel stopped ticking", recording
      * every due time of the refusal as `missed`. Those due times were refused,
-     * not missed; a cancelled row says so.
+     * not missed; the row says so once it is cancelled or stood down.
      */
-    release(flowName: string): void {
+    private disarm(flowName: string, how: Disarming = 'cancel'): void {
+        const jobService = this.getJobService();
         if (this.bound.has(flowName)) {
-            this.stop(flowName); // cancels the job by the same name
+            this.unbind(flowName, how); // disarms the job by the same name
+            if (jobService) this.released.set(flowName, { service: jobService, how });
             return;
         }
         this.replayPasses.delete(flowName);
-        const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') {
             this.logger.debug?.(
                 `[schedule] flow '${flowName}' refused with no job service to disarm an earlier start's job`,
             );
             return;
         }
-        if (this.released.get(flowName) === jobService) return;
+        const done = this.released.get(flowName);
+        if (done?.service === jobService && done.how === how) return;
         const jobName = `${JOB_PREFIX}:${flowName}`;
         if (typeof jobService.setReplayGuard === 'function') {
             try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
         }
-        this.released.set(flowName, jobService);
+        this.released.set(flowName, { service: jobService, how });
         let cancelled: Promise<void>;
         try {
-            cancelled = Promise.resolve(jobService.cancel(jobName));
+            cancelled = Promise.resolve(this.disarmJob(jobService, jobName, how));
         } catch (err) {
             cancelled = Promise.reject(err);
         }
@@ -1374,22 +1436,39 @@ export class ScheduleTrigger implements FlowTrigger {
         return this.bound.has(flowName);
     }
 
+    /**
+     * The flow is unbound: withdrawn, disabled or bound anew. One this server
+     * only stood down ({@link release}) has no binding here, and its job is
+     * still active on record, so it is cancelled by name.
+     */
     stop(flowName: string): void {
+        if (this.bound.has(flowName)) this.unbind(flowName, 'cancel');
+        else if (this.released.get(flowName)?.how === 'standDown') this.disarm(flowName);
+    }
+
+    private unbind(flowName: string, how: Disarming): void {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
+        this.turns.delete(flowName);
         this.replayPasses.delete(flowName);
         const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') return;
         if (typeof jobService.setReplayGuard === 'function') {
             try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
         }
-        void Promise.resolve(jobService.cancel(jobName))
+        void Promise.resolve(this.disarmJob(jobService, jobName, how))
             .then(() => this.logger.debug?.(`[schedule] unbound flow '${flowName}'`))
             .catch((err) => {
                 this.logger.warn(
                     `[schedule] failed to unbind flow '${flowName}': ${(err as Error)?.message ?? String(err)}`,
                 );
             });
+    }
+
+    private disarmJob(jobService: JobServiceSurface, jobName: string, how: Disarming): Promise<void> {
+        return how === 'standDown' && typeof jobService.standDown === 'function'
+            ? jobService.standDown(jobName)
+            : jobService.cancel(jobName);
     }
 }

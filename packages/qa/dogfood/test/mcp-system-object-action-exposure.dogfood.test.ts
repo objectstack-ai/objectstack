@@ -115,9 +115,9 @@ describe('[#27681, #27900] sys_user identity actions over MCP: what each bucket\
     return row?.banned === true || row?.banned === 1;
   };
   const listedOnUser = async (token: string) => {
-    const listed = await tool(token, 'list_actions', {});
+    const listed = await tool(token, 'list_actions', { objectName: 'sys_user' });
     expect(listed.isError, listed.text).toBe(false);
-    return (listed.payload.actions as any[]).filter((a) => a.objectName === 'sys_user');
+    return listed.payload.actions as any[];
   };
   const flip = async (enabled: boolean) => {
     const res = await stack.apiAs(admin, 'POST', '/actions/_activation/sys_user/ban_user', { enabled });

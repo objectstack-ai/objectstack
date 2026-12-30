@@ -380,10 +380,12 @@ export const SysUser = ObjectSchema.create({
       ],
       // ADR-0011 identity-actions note, bucket C: exposed, and the
       // confirmation is never relaxed.
+      // [#46717] What the end of the ban does not bring back stands within the
+      // first 300 characters: MCP `list_actions` stops a platform text there.
       ai: {
         exposed: true,
         description:
-          'Ban a user (the record; optionally banReason): they are signed out, cannot sign in, and their API keys, OAuth access tokens and token refreshes are refused while the ban lasts. The ban also suspends the AI service accounts the user is accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted, and none of these comes back when the ban ends. Platform administrators only. Ask the human to confirm before calling.',
+          'Ban a user (the record; optionally banReason): they are signed out and cannot sign in. It also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted, and none of these comes back when the ban ends. Their API keys, OAuth access tokens and token refreshes are refused while the ban lasts. Platform administrators only. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },

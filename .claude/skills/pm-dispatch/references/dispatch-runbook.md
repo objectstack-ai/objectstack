@@ -35,7 +35,7 @@
 - L2 欠审:每席巡查跑 `check-owed-reviews.mjs`,只接 take 点名本席的行。
 - L2 前落 `Contract-review-claim:` 行,形、失效、双认照 `contract-review.md`;有活认领 ⛔ 不双做。
 - L2 审核照 `contract-review.md`;总监席巡查列等候逾 24h 的 PR。
-- 车道巡查同跑:hold/closed 解锁重验回队;本仓无卡 fork PR 按 `external-contributions.md` 立卡。
+- 车道巡查同跑:hold/closed 解锁重验回队;本仓 fork PR 按 `external-contributions.md` 走。
 
 ## 分诊席读数成本三则
 

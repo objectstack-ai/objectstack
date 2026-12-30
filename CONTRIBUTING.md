@@ -543,7 +543,11 @@ that body, the two declaration lines and the [Human Minimum](#human-minimum) che
    builds.
 2. **Code review:** maintainers review your change.
 3. **Feedback:** address the review comments.
-4. **Merge:** maintainers land the pull request through the merge queue.
+4. **Merge:** maintainers land the pull request through the merge queue. A pull request from
+   a fork needs a maintainer's approval of its latest commit, so a push after the approval
+   needs a new one. If it changes workflows, scripts, dependency files or the project's
+   agent rules, a maintainer carries the change over to a branch in this repository, with
+   you credited as co-author, and closes the original with a link.
 
 ## Community
 

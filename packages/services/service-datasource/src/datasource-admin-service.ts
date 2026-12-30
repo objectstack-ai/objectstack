@@ -342,6 +342,12 @@ export interface DatasourceRecordWrite {
    * slot at the save instead (ruling record 7416154891).
    */
   servedForm?: boolean;
+  /**
+   * With {@link servedForm}: the `config` this edit sent, as it was sent. It
+   * holds each withheld position as served, or the value the author entered
+   * there, and the save tells the two apart.
+   */
+  sentConfig?: Record<string, unknown>;
 }
 
 /**
@@ -1238,7 +1244,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // material back after every gate. This restore is what the POOL is built
     // from; the kernel's is what is stored.
     if (patch.config !== undefined && driverUnchanged) {
-      merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config);
+      merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config, {
+        sent: merged.external,
+        stored: existing.external,
+      });
     }
     // [#28633] The same carry-forward for the one `ssl` member a read withholds:
     // a patched `ssl` block without a private key (what `getDatasource()`
@@ -1307,6 +1316,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       // the save names it, so this answer does too.
       const saved = await this.config.putDatasourceRecord(merged, {
         servedForm: true,
+        ...(patch.config !== undefined ? { sentConfig: patch.config } : {}),
         ...(newRef !== undefined ? { mintedCredentialsRef: newRef } : {}),
       });
       dropped = saved?.droppedWithheldKeys ?? [];
