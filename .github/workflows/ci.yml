@@ -2941,7 +2941,9 @@ jobs:
         # reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings does
         # not replace it: a table change flushes its data files whatever they
         # say. No server variable changes, and nothing here has to survive the
-        # job. The suites use about 210 MB; `size` only bounds a runaway.
+        # job. The empty server takes 201 MB, and it stood at 202 to 209 MB after
+        # each of the three suites measured (metadata-protocol, two sharing files,
+        # driver-sql); the others are not measured. `size` only bounds a runaway.
         image: mirror.gcr.io/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -3120,8 +3122,9 @@ jobs:
       contents: read
 
     # The two servers of `temporal-conformance-drivers`, image for image: its
-    # comments hold the reasons for the registry, the digest and the health
-    # checks. Each leg has its own pair, so no suite here meets one of the other's.
+    # comments hold the reasons for the registry, the digest, MySQL's data
+    # directory in memory and the health checks. Each leg has its own pair, so no
+    # suite here meets one of the other's.
     services:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -3216,10 +3219,14 @@ jobs:
       # single shorter substring (`live-`) would select the same set today and
       # silently widen with the next unrelated file that happens to spell it.
       #
-      # The one time limit of these live files, 20 s and not vitest's 5 (#46952):
-      # their PostgreSQL still flushes to the runner's disk, where a case that
-      # stays under 1 s took 7 s in the run that reddened `main`. It stands here
-      # because the package's unit tests, in Test Core, keep the default.
+      # The one time limit of these live files, for cases AND hooks: 20 s, not
+      # vitest's 5 and 10 (#46952). Their PostgreSQL still flushes to the runner's
+      # disk, where a case that stays under 1 s took 7 s in the run that reddened
+      # `main`. Hooks too, because much of the table changes stands in them, and
+      # `--testTimeout` does not reach a hook. The concurrent-save cases of
+      # `sys-metadata-event-seq` keep the 60 s they set themselves. It stands here
+      # because the package's unit tests, in Test Core, keep the defaults. Keep the
+      # `=`: `check-temporal-live-filter` reads a bare number as a file filter.
       - name: Build metadata-protocol and its dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
@@ -3241,7 +3248,7 @@ jobs:
           # live file above turns its own missing URL into a named failure.
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
-          pnpm --filter @objectstack/metadata-protocol exec vitest run --testTimeout=20000 live-mysql live-postgres
+          pnpm --filter @objectstack/metadata-protocol exec vitest run --testTimeout=20000 --hookTimeout=20000 live-mysql live-postgres
 
       # ── The runtime package's live cells, on both servers ─────────────────
       #
@@ -3496,7 +3503,8 @@ jobs:
       contents: read
 
     # The two servers of `temporal-conformance-drivers`, image for image: its comments
-    # hold the reasons for the registry, the digest and the health checks.
+    # hold the reasons for the registry, the digest, MySQL's data directory in memory
+    # and the health checks.
     services:
       postgres:
         image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
