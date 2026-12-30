@@ -63,6 +63,8 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { printHeader, printSuccess, printError, printInfo, printStep, printWarning, createTimer, isReportedError, CLI_ALIAS } from '../utils/format.js';
 import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
+import { fillPackage, packageFileName, packageToFill, syncablePackageAt, type PackageToFill } from '../sync/generate-into.js';
+import { SyncStop } from '../sync/session.js';
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
 import { reportObjectTranslationNote } from '../utils/scaffold-translation-note.js';
@@ -706,7 +708,7 @@ export const ${scaffoldBinding('flow', name)}: Automation.Flow = {
  * ${toTitleCase(name)} Dashboard
  *
  * No app lists this dashboard until an entry in its navigation names it: add
- * this line to the \`navigation\` of your app (src/apps/*.app.ts), or to a
+ * this line to the \`navigation\` of your app (its *.app.ts file), or to a
  * 'group' entry's \`children\` there.
  *
  *   ${dashboardNavEntry(name, namespace)}
@@ -1997,7 +1999,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>, synced:
 async function runMetadataGeneration(
   type: string,
   name: string,
-  flags: { dir?: string; dryRun?: boolean; object?: string; flow?: string; notify?: boolean },
+  flags: { dir?: string; package?: string; dryRun?: boolean; object?: string; flow?: string; notify?: boolean },
 ): Promise<void> {
     printHeader('Generate');
 
@@ -2092,7 +2094,11 @@ async function runMetadataGeneration(
     // #16726 position puts every derivation after that gate. ABOVE the render,
     // the parse check and the dry-run branch, so a preview shows the object
     // name that would land.
-    const project = await readProjectNamespace();
+    //
+    // A syncable package is no part of that config (ADR-0171 D3): a run that
+    // writes into one reads the package's own `index.ts` in its place.
+    const fill = await orRefuse(packageToFill(process.cwd(), type, flags));
+    const project = fill?.project ?? await readProjectNamespace();
     let namespace: string | undefined;
     if (generator.namesObject) {
       if (project.kind === 'load-failed') {
@@ -2162,11 +2168,13 @@ async function runMetadataGeneration(
     const resolved = verdict?.ok ? verdict : undefined;
     const bindings = resolved?.bindings;
 
-    const dir = flags.dir || generator.defaultDir;
+    const dir = fill?.dir ?? (flags.dir || generator.defaultDir);
     // The written name comes from the registry's `filePatterns` for this type
     // — see `metadataFileName`, which carries why it is derived rather than
     // tabulated.
-    const fileName = metadataFileName(type, toSnakeCase(name));
+    const fileName = fill
+      ? packageFileName(fill, generator.itemName(name, namespace, bindings))
+      : metadataFileName(type, toSnakeCase(name));
     if (fileName === null) {
       // Unreachable for every registered generator, and pinned that way by
       // `generate-file-name-registry-parity.test.ts`. Reached only if someone
@@ -2330,6 +2338,13 @@ async function runMetadataGeneration(
       return;
     }
 
+    if (fill) {
+      const written = await orRefuse(fillPackage(fill, { name: fileName, exportName: binding, text: content }));
+      for (const { file, isNew } of written) printSuccess(`${isNew ? 'Created' : 'Updated'} ${file}`);
+      reportFilledPackage(fill, { type, itemName: generator.itemName(name, namespace, bindings), navEntry: generator.navEntry?.(name, namespace) });
+      return;
+    }
+
     // Check if file exists
     for (const target of [filePath, ...(notify ? [notify.filePath] : [])]) {
       if (fs.existsSync(target)) {
@@ -2447,6 +2462,13 @@ async function runMetadataGeneration(
     }
 
     for (const line of written) printSuccess(line);
+    const inPackage = syncablePackageAt(process.cwd(), dir);
+    if (inPackage) {
+      printWarning(`${scaffoldLabel} was written for this project, and packages/${inPackage} is a syncable package of its own`);
+      console.log(chalk.dim(`    \`${CLI_ALIAS} g ${type} NAME --package ${inPackage}\` writes one that \`os push\` takes. Delete this one.`));
+      console.log('');
+      return;
+    }
     reportStackReach(reach, { type, dir, scaffoldLabel, stackKey, itemName, requires, barrelDir: fullDir });
     if (notify) {
       const flowReach = await measureStackReach({ stackKey: 'flows', itemName: notify.flowName, requires: notify.requires });
@@ -2475,6 +2497,27 @@ async function runMetadataGeneration(
       await reportObjectTranslationNote(itemName, reach.configPath, [viewKey]);
     }
     reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
+}
+
+/** What a step on a syncable package resolves; its stop is a refusal of this command. */
+async function orRefuse<T>(step: Promise<T>): Promise<T> {
+  try {
+    return await step;
+  } catch (error) {
+    if (!(error instanceof SyncStop)) throw error;
+    return refuseGeneration(error.message, [...error.details, 'Nothing was written.']);
+  }
+}
+
+/** What is left to do after a file was written into a syncable package. */
+function reportFilledPackage({ local, project }: PackageToFill, item: { type: string; itemName: string; navEntry?: string }): void {
+  if (item.navEntry) reportNavEntry(item.navEntry, item.type, project.config);
+  if (item.type === 'object') {
+    printWarning(`Only an administrator can open ${item.itemName} until a permission set grants it`);
+    console.log(chalk.dim('    A syncable package holds no permission set: make one in another package, in Studio.'));
+    console.log('');
+  }
+  printInfo(`\`os push ${local.id}\` sends it to the server.`);
 }
 
 /**
@@ -4830,6 +4873,9 @@ export default class Generate extends Command {
 
   static override flags = {
     dir: Flags.string({ char: 'd', description: 'Target directory (overrides default)' }),
+    package: Flags.string({
+      description: 'The syncable package to write into, by its id: the folder `packages/ID/`. Default: the only one of a project without an objectstack.config.ts',
+    }),
     'dry-run': Flags.boolean({ description: 'Show what would be created without writing files' }),
     output: Flags.string({ char: 'o', description: 'Output file path' }),
     format: Flags.string({ description: 'Output format: sql or typescript. The sql format emits PostgreSQL-only DDL and makes no MySQL or SQLite claim.', default: 'typescript' }),
@@ -4881,6 +4927,10 @@ export default class Generate extends Command {
     const subCommand = Object.prototype.hasOwnProperty.call(SUB_COMMANDS, args.type)
       ? SUB_COMMANDS[args.type]
       : undefined;
+    if (subCommand && flags.package !== undefined) {
+      printHeader('Generate');
+      refuseGeneration(`\`${CLI_ALIAS} g ${args.type}\` takes no --package`, ['--package names the syncable package that a metadata file goes into. Nothing was written.']);
+    }
     if (subCommand) return subCommand(args.name, flags);
 
     // Metadata generation
@@ -4892,6 +4942,7 @@ export default class Generate extends Command {
 
     await runMetadataGeneration(args.type, args.name, {
       dir: flags.dir,
+      package: flags.package,
       dryRun: flags['dry-run'],
       object: flags.object,
       flow: flags.flow,

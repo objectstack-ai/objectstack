@@ -47,9 +47,10 @@ export default defineStack({
 ```
 
 The package lives on the server, where Studio can edit it. It is never built or
-loaded as code: `defineStack`, `os validate` and `os build` refuse a stack that
-declares `syncable: true`. So don't import its files from
-`objectstack.config.ts`.
+loaded as code, so don't import its files from `objectstack.config.ts`: `defineStack`,
+`os validate` and `os build` refuse a config that declares `syncable: true`, for itself
+or for one of its `packages`. The files in the package's folder are another matter:
+[`os validate` checks them](#check-the-files).
 
 ## The files
 
@@ -116,6 +117,21 @@ package cannot extend or change another package's object.
 
 Both commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.
+
+### Let `os generate` write a file
+
+```bash
+os generate object ticket --package com.acme.leave
+os generate view ticket --package com.acme.leave
+os generate action close_ticket --object ticket --package com.acme.leave
+```
+
+[`os generate`](/docs/deployment/cli#os-generate-alias-os-g) writes objects, list views,
+actions, datasets, dashboards and the app into the package: under its namespace, bound to
+its objects, in the file and folder of the table above, with the export line and the entry
+in `index.ts`. The file is kept only when `os push` would take the package with it;
+otherwise the folder is put back as it was, and the reason is printed. A project that is
+this one package, with no `objectstack.config.ts`, needs no `--package`.
 
 ### Scripts
 
