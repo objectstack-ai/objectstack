@@ -21,6 +21,10 @@ exits 1 and writes nothing; the local file is not used in its place. If a
 than a default declared by `host` and `port`, the command refuses and names the
 table.
 
+On every setup it also refuses when `sys_migration`, `sys_metadata` or
+`sys_organization` is kept in another database than the one it works on. Before,
+such a run failed at the first write to that table.
+
 With a database named by `--database-url` or `OS_DATABASE_URL`, or with no
 datasource declared, the command works on the same database as before. `--apply`
 now also prints which one, and the question about the backup names it.
