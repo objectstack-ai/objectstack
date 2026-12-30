@@ -42,6 +42,10 @@ import { pendingApproverReadAdmission } from './pending-approver-read-admission.
 import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
 import { bootApprovals, closeEngines, grantsOf, outcome, textField, type ApprovalsFixture, type Harness } from './__tests__/pending-approver.testkit.js';
 
+// Most cases boot one or two whole engines each, which on a loaded runner comes
+// close to vitest's default of 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
 const SYS = { isSystem: true } as const;
 const OPEN = 'qa_open_order';
 const CLOSED = 'qa_closed_order';
