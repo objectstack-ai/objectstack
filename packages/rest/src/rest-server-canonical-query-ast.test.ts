@@ -224,10 +224,13 @@ interface CensusEntry {
  * [#35402] 6, unchanged: the Change Owner doors (`change-owner-routes.ts`)
  * hand the engine no `query:` slot (each row's by-id update is built in
  * `@objectstack/core`'s `changeRecordsOwner`), so the new module's floor is 0.
+ *
+ * [#47112] `data-action-routes.ts` measures 5: the caller's own import job, by
+ * id and in the history, is read by a literal of its own.
  */
 const REGISTRAR_QUERY_SLOT_FLOORS: Readonly<Record<RestServerRegistrarFile, number>> = {
     'rest-server.ts': 0,
-    'data-action-routes.ts': 3,
+    'data-action-routes.ts': 5,
     'batch-routes.ts': 0,
     'approvals-routes.ts': 0,
     'sharing-routes.ts': 0,
@@ -515,10 +518,11 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         // [#35402] The sum unchanged by the Change Owner doors (no slot).
         // [#42690] The sum unchanged by the loose-item counts read (no slot).
         // [#44861] The sum 6 → 7: the import undo's existence read of an unconfirmed record.
+        // [#47112] The sum 7 → 9: the caller's own import job, by id and in the history.
         expect(Object.keys(REGISTRAR_QUERY_SLOT_FLOORS).sort()).toEqual([...REST_SERVER_REGISTRAR_FILES].sort());
         expect(CENSUS.filter(({ file }) => REGISTRAR_SOURCES.has(file)).map(({ file }) => file))
             .toEqual([...REST_SERVER_REGISTRAR_FILES]);
-        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(7);
+        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(9);
     });
 
     it('dropping comment lines leaves the code that is being censused', () => {
