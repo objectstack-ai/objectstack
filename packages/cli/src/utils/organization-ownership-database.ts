@@ -49,8 +49,8 @@ function serviceOf(kernel: unknown, name: string): unknown {
   }
 }
 
-/** `OS_DATABASE_URL` in one sentence, for the refusals below. */
-const NAME_THE_DATABASE = 'Or name the one database to run on in OS_DATABASE_URL (or --database-url).';
+/** The way out where the declared default cannot be the answer. */
+const NAME_THE_DATABASE = 'To run on another database, name it in OS_DATABASE_URL (or --database-url).';
 
 /**
  * The driver the ceremony reads and writes on, or `null` when the boot has no
@@ -107,7 +107,7 @@ export function refuseObjectsKeptElsewhere(stack: CeremonyStack, inventoried: re
       'unreadable-table',
       `${object} is not kept in ${declared.database}, the project's default datasource '${declared.datasource}': a datasourceMapping `
         + 'rule keeps it in another database. The ceremony plans, writes and certifies one database, so it does not plan part '
-        + `of a deployment. Move ${object} into that database and take the rule out. ${NAME_THE_DATABASE}`,
+        + `of a deployment. Move ${object} into that database, take the rule out, and run this again.`,
       object,
     );
   }
