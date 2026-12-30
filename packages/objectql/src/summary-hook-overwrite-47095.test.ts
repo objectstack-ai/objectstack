@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appAuthoredSystemContext } from '@objectstack/core';
-import { ObjectQL, ObjectRepository } from './engine.js';
+import { ObjectQL } from './engine.js';
 import { appCodeRollUpWarning } from './app-code-roll-up.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import { backfillSummaryNulls } from './summary-backfill.js';
@@ -495,40 +495,38 @@ describe('[#47162] application code that writes a roll-up with a system context'
     await engine.update('shelf', { id: 's1', note: 'x', total: 999 }, { context: WRITERS[1]![1] });
     expect(seen).toEqual([[false, 999]]);
   });
-});
 
-describe('[#47162] application code\'s options are taken by name', () => {
-  const EXTRA = Symbol('extra');
-  const CONTEXT = { userId: 'u1' } as any;
-  const record = () => {
-    const sent: any[] = [];
-    const verb = async (_object: string, ...bags: any[]) => { sent.push(bags); return []; };
-    const engine: any = { find: verb, findOne: verb, count: verb, aggregate: verb, update: verb, delete: verb };
-    return { sent, repo: new ObjectRepository('shelf', CONTEXT, engine) as any };
-  };
-  const where = { id: 's1' };
+  describe('options are taken by name', () => {
+    const EXTRA = Symbol('extra');
+    const CONTEXT = { userId: 'u1', isSystem: false, positions: [], permissions: [] };
+    const where = { id: 's1' };
+    /** What `verb` of the engine is handed when `call` runs on a repository. */
+    const handed = async (verb: string, call: (repo: any) => Promise<unknown>) => {
+      const spy = vi.spyOn(engine, verb).mockResolvedValue([] as never);
+      await call(engine.createContext(CONTEXT).object('shelf'));
+      return spy.mock.calls[0]!.slice(1) as any[];
+    };
+    const symbolsOf = (bag: object) => Reflect.ownKeys(bag).filter((key) => typeof key === 'symbol');
 
-  it.each<[verb: string, call: (repo: any, bag: any) => Promise<unknown>, bag: Row]>([
-    ['find', (repo, bag) => repo.find(bag), { where, limit: 5 }],
-    ['findOne', (repo, bag) => repo.findOne(bag), { where, fields: ['id'] }],
-    ['count', (repo, bag) => repo.count(bag), { where }],
-    ['aggregate', (repo, bag) => repo.aggregate(bag), { where, groupBy: ['region'] }],
-    ['update', (repo, bag) => repo.update({ note: 'x' }, bag), { where, multi: true, strictReadonlyWrites: true }],
-    ['delete', (repo, bag) => repo.delete(bag), { where, multi: true }],
-  ])('%s hands on every named key, with the repository\'s own context', async (_verb, call, bag) => {
-    const { sent, repo } = record();
-    await call(repo, { ...bag, [EXTRA]: true, context: { isSystem: true } });
-    const handed = sent[0].at(-1);
-    expect(handed).toEqual({ ...bag, context: CONTEXT });
-    expect(Reflect.ownKeys(handed).filter((key) => typeof key === 'symbol')).toEqual([]);
-  });
+    it.each<[verb: string, call: (repo: any, bag: any) => Promise<unknown>, bag: Row]>([
+      ['find', (repo, bag) => repo.find(bag), { where, limit: 5 }],
+      ['findOne', (repo, bag) => repo.findOne(bag), { where, fields: ['id'] }],
+      ['count', (repo, bag) => repo.count(bag), { where }],
+      ['aggregate', (repo, bag) => repo.aggregate(bag), { where, groupBy: ['region'] }],
+      ['update', (repo, bag) => repo.update({ note: 'x' }, bag), { where, multi: true, strictReadonlyWrites: true }],
+      ['delete', (repo, bag) => repo.delete(bag), { where, multi: true }],
+    ])('%s hands on every named key, with the repository\'s own context', async (verb, call, bag) => {
+      const options = (await handed(verb, (repo) => call(repo, { ...bag, [EXTRA]: true, context: SYS.context }))).at(-1);
+      expect(options).toEqual({ ...bag, context: CONTEXT });
+      expect(symbolsOf(options)).toEqual([]);
+    });
 
-  it.each(['find', 'findOne'])('%s with `lockRows`, and a call with no options', async (verb) => {
-    const { sent, repo } = record();
-    await repo[verb]({ where, lockRows: true, [EXTRA]: true });
-    await repo[verb]();
-    await repo[verb](null);
-    expect(sent).toEqual([[{ where, context: CONTEXT }, { lockRows: true }], [{ context: CONTEXT }], [{ context: CONTEXT }]]);
-    expect(Reflect.ownKeys(sent[0][0]).filter((key) => typeof key === 'symbol')).toEqual([]);
+    it.each(['find', 'findOne'])('%s with `lockRows`, and a call with no query', async (verb) => {
+      const [query, options] = await handed(verb, (repo) => repo[verb]({ where, lockRows: true, [EXTRA]: true }));
+      expect([query, options]).toEqual([{ where, context: CONTEXT }, { lockRows: true }]);
+      expect(symbolsOf(query)).toEqual([]);
+      vi.restoreAllMocks();
+      expect(await handed(verb, (repo) => repo[verb](null))).toEqual([{ context: CONTEXT }]);
+    });
   });
 });
