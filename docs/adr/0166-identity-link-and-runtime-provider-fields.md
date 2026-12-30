@@ -38,7 +38,7 @@
 
   > 2026-12-14 07:52Z 「决策卡 9 项 同意」
 
-  ("The decision card's nine items: agreed.") The [ruling record](https://github.com/objectstack-ai/cloud/issues/5730#issuecomment-7691536361) reads, for the eight items this record rests on (each "…" drops only the words that name the first consumer, which this record names in [Context](#context); *2026-12-30: and where it cites that vendor's documentation, for [D8](#d8) rule 10*):
+  ("The decision card's nine items: agreed.") The [ruling record](https://github.com/objectstack-ai/cloud/issues/5730#issuecomment-7691536361) reads, for the eight items this record rests on (each "…" drops only the words that name the first consumer, which this record names once, in [Context](#context); *note, 2026-12-30: and since then where it cites that vendor's documentation, for [D8](#d8) rule 10*):
 
   > - 1A: the Enterprise edition sells … sign-in, identity binding, the notification channel, admin pages and per-platform-user delivery; the app-credential token exchange stays open tier (ADR-0143 D2.2 unchanged).
   > - 2A: identity-based account linking (`linkByIdentity`) lands in the open framework (phase-1 card O2).
