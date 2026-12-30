@@ -458,7 +458,10 @@ if (!PG_URL) {
       expect(await localTables()).toEqual(['sys_packages']);
     }, CASE_TIMEOUT_MS);
 
-    it('[#47290] the ownership ceremony plans, writes and certifies the server, and leaves the local file alone', async () => {
+    it.each([
+      ['host and port', (live: URL) => ({ host: live.hostname, port: Number(live.port || 5432), database: LIVE_DATABASE, username: LOGIN })],
+      ['url', (live: URL) => ({ url: `postgres://${LOGIN}@${live.host}/${LIVE_DATABASE}` })],
+    ])('[#47290] the ownership ceremony plans, writes and certifies the server, and leaves the local file alone: default declared by %s', async (_by, config) => {
       withAuth();
       const live = new URL(PG_URL);
       live.pathname = `/${LIVE_DATABASE}`;
@@ -470,7 +473,7 @@ if (!PG_URL) {
       await runJson(MigrateApply, ['--yes']);
       await ageDatabase(local);
 
-      writeArtifact({ driver: 'postgres', config: { host: live.hostname, port: Number(live.port || 5432), database: LIVE_DATABASE, username: LOGIN } });
+      writeArtifact({ driver: 'postgres', config: config(live) });
       await runJson(MigrateApply, ['--yes']);
       await ageDatabase(home);
       await runCeremony(home, `${live.hostname}:${live.port || 5432}/${LIVE_DATABASE}`, async () => onDatabase(home, async (k) => {
