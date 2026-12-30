@@ -4024,7 +4024,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     run: (stack) => validateBodyDeleteOptions(stack),
   },
   // A `ctx.api` write method no script can run (`body-unrunnable-write`):
-  // `upsert`, `updateMany`, `deleteMany`, `deleteById`. Gating, read and
+  // `upsert`, `updateMany`, `deleteMany`, `deleteById`, and every write but
+  // `insert` on `ctx.api` itself. Gating, read and
   // dispatched as the two rows above, for the same reasons.
   {
     name: 'validateBodyUnrunnableWrites',
