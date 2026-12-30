@@ -110,6 +110,8 @@ describe('flowRecordReads: many lists, many flows', () => {
     'an inner loop over a member of its own item': [loop('n', [loop('cur.children', [], 'cur')], 'i'), loop('row', [], 'cur'), read],
     'two loops, one in the other, inside a third': [loop('row', [], 'cur'), loop('n', [loop('cur.a', [loop('cur.b', [], 'cur')], 'cur')], 'i'), read],
     'two loops that take from each other, one in the other, inside a third': [loop('row', [], 'cur'), loop('n', [loop('cur.a', [loop('p.b', [], 'cur')], 'p')], 'i'), read],
+    'a loop that binds one of two variables anew, while the other keeps what it holds': [loop('list', [set({ cur: 'row' }), set({ row: 'cur.parent' })], 'cur'), update(cel('row.ref'))],
+    'the same with two loops, one in the other': [loop('list', [loop('row', [set({ row: 'cur.parent' })], 'cur')], 'cur'), update(cel('row.ref'))],
   };
   it.each(Object.keys(again))('says that it did not follow what goes further in each time: %s', (how) => {
     const reads = readsIn(flow(['row', 'n'], again[how]!));

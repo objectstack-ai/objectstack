@@ -327,14 +327,14 @@ interface FlowStep {
 /**
  * Whether `bindings`, each of which binds what the next one starts from and the
  * last what the first does, can run again on what they bound, further in each
- * time. Not where a `loop`
- * between them and what runs them again binds one of their names anew.
+ * time. Not where they bind one name alone and a `loop` between them and what
+ * runs them again binds it anew: of two names, the other keeps what it holds.
  */
 function runAgain(bindings: readonly Binding[]): boolean {
   if (bindings.every(({ rest }) => rest.length === 0)) return false;
   const names = new Set(bindings.map(({ to }) => to));
   const own = new Set(bindings.map(({ step }) => step.config));
-  const anew = ({ item, loop }: Again): boolean => item !== undefined && names.has(item) && !own.has(loop!);
+  const anew = ({ item, loop }: Again): boolean => item !== undefined && names.size === 1 && names.has(item) && !own.has(loop!);
   return bindings[0]!.step.within.some((again) => bindings.every(({ step: { within } }) => {
     const at = within.indexOf(again);
     return at >= 0 && !within.slice(at).some(anew);
