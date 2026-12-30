@@ -61,7 +61,7 @@ import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { GroupingConfig, ViewFilterRule } from '@objectstack/spec/ui';
 import type { SpecUiRenderSchemas } from '@object-ui/react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
-import { parentRelationshipFieldDef, parseRelatedColumn, type FieldContainerLike } from '@object-ui/core';
+import { parentRelationshipFieldDef, parseRelatedColumn, readWithheldFieldNames, servedFieldTest, type FieldContainerLike } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { toFilterGroup } from '@object-ui/plugin-view/core';
 import { foldFilterGroupToSpecRules } from './viewFilterFold.js';
@@ -188,6 +188,9 @@ export interface ListUrlState {
  */
 export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'compared' | 'sort') => boolean;
 
+/** The part of the permission answer the gate reads. */
+type GatePermissions = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField' | 'hasCapabilities'>;
+
 /**
  * The gate over one object's fields for one reader: a field it declares and
  * the reader may read. A filter may also name a field of a related record
@@ -202,21 +205,28 @@ export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'compared' | 's
  *
  * `keptFilter` names the fields the open view's own filter uses, where the
  * Filter panel holds that filter (one of the reader's own views). One of them
- * that is closed to the reader is accepted for a filter, also when the
- * definition served to them leaves it out: the condition stays under a neutral
- * name, theirs to remove, and a save must not lose it. `compared` is the field
- * a condition compares with.
+ * that is closed to the reader is accepted for a filter: the condition stays
+ * under a neutral name, theirs to remove, and a save must not lose it.
+ * `compared` is the field a condition compares with.
+ *
+ * A field of `kept` or `keptFilter` that is missing from the definition served
+ * to the reader (`servedFieldTest`) is accepted as a closed one is: it is taken
+ * out of that definition because they may not use it, and nothing tells them so.
  */
 export function listFieldGate(
   objectDef: { name: string; fields?: unknown },
-  perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>,
-  sort?: { perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>; kept: ReadonlySet<string> },
+  perms: GatePermissions,
+  sort?: { perms: GatePermissions; kept: ReadonlySet<string> },
   keptFilter?: ReadonlySet<string>,
 ): ListUrlFieldGate {
   const fields = objectDef.fields as FieldContainerLike;
+  const unserved = (answer: GatePermissions, field: string) => !!fields && Object.keys(fields).length > 0
+    && parentRelationshipFieldDef(fields, field.split('.')[0]) === undefined
+    && !servedFieldTest({ fields }, answer)(field) && !readWithheldFieldNames(objectDef).has(field.split('.')[0]);
   return (field, axis) => {
     if ((axis === 'filter' || axis === 'compared') && keptFilter?.has(field)
-      && (!perms.isLoaded || !perms.checkField(objectDef.name, field.split('.')[0], 'read'))) return true;
+      && (!perms.isLoaded || !perms.checkField(objectDef.name, field.split('.')[0], 'read') || unserved(perms, field))) return true;
+    if (axis === 'sort' && sort?.kept.has(field) && unserved(sort.perms, field)) return true;
     const own = (axis === 'filter' && parseRelatedColumn(field, fields)?.lookup) || field;
     if (parentRelationshipFieldDef(fields, own) === undefined) return false;
     if (axis === 'sort' && sort?.kept.has(field)) return true;
@@ -232,7 +242,7 @@ export function listFieldGate(
  */
 export function acceptsFilterRule(rule: { field: string; value?: unknown }, acceptField: ListUrlFieldGate): boolean {
   return acceptField(rule.field, 'filter')
-    && (!isViewFilterFieldReference(rule.value) || acceptField(rule.value.$field, 'compared'));
+    && (!isViewFilterFieldReference(rule.value) || acceptField(rule.value.$field, rule.field.includes('.') ? undefined : 'compared'));
 }
 
 /**

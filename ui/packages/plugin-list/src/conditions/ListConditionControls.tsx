@@ -57,7 +57,7 @@ import type { DataSource } from '@object-ui/types';
 import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { GoneIcon, closedFieldOf } from './closedConditions';
+import { GoneIcon, closedFieldOf, namesOfCondition } from './closedConditions';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
@@ -348,6 +348,12 @@ export interface RelatedConditions {
   goneLabel: string;
   /** The reference fields the held conditions cross: what a refusal of one is about. */
   lookups: ReadonlySet<string>;
+  /**
+   * The paths a held condition compares with (`<lookup>.<field>`) that the
+   * reader may not use: closed to them, or missing from the related object's
+   * definition as they are served it (objectstack#46825).
+   */
+  closedCompared: ReadonlySet<string>;
 }
 
 /**
@@ -388,7 +394,14 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
   ])]);
   const held = React.useMemo(() => JSON.parse(heldKey) as string[], [heldKey]);
   const lookups = React.useMemo(() => new Set(held.map((path) => relationPathOf(path)!.lookup)), [held]);
-  const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: held });
+  const comparedKey = JSON.stringify([...new Set([
+    ...readViewConditions(viewFilter).flatMap((chip) => chip.anyOf ?? [chip]), ...(filters.conditions ?? []),
+  ].flatMap(namesOfCondition).filter((name) => relationPathOf(name) && !held.includes(name)))]);
+  const compared = React.useMemo(() => JSON.parse(comparedKey) as string[], [comparedKey]);
+  const readColumns = React.useMemo(() => [...held, ...compared], [held, compared]);
+  const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: readColumns });
+  const closedKey = JSON.stringify(compared.filter((path) => heldColumn(path)?.readable === false));
+  const closedCompared = React.useMemo(() => new Set(JSON.parse(closedKey) as string[]), [closedKey]);
 
   const choices = useRelatedFieldChoices({
     dataSource, objectName, fields: fields as Record<string, unknown> | undefined, enabled: asked,
@@ -442,7 +455,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     ...offered.filter(([, list]) => list.some(([name]) => offeredColumn(name)?.status === 'pending')).map(([lookup]) => lookup),
   ]);
   const loading = React.useMemo(() => new Set(JSON.parse(loadingKey) as string[]), [loadingKey]);
-  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups };
+  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups, closedCompared };
 }
 
 /**
@@ -1127,7 +1140,7 @@ export function ConditionChipRow({
             aria-label={`${text} · ${t('listConditions.chips.viewOwn')}`}
             data-testid="view-condition-chip"
             data-locked="true"
-            data-field={closedFieldOf(chip, filterFields) ? undefined : chip.field}
+            data-field={closedFieldOf(chip, filterFields) || goneOf(chip.field) ? undefined : chip.field}
           >
             {goneOf(chip.field) ? <GoneIcon /> : <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
             <span className="truncate">{text}</span>

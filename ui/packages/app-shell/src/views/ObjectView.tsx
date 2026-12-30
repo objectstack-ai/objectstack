@@ -854,7 +854,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
-    // One on a field closed to the reader is such a row too, theirs to remove (objectstack#46825).
+    // One on a field the reader may not use is such a row too, theirs to remove (objectstack#46825).
     const activeIsPersonal = !!activeView?.id && personalViewIds.has(activeView.id);
     const keptFilterFields = activeIsPersonal ? personalViewFilterFields(activeView) : undefined;
     const acceptListField = listFieldGate(objectDef, listFieldPerms, sortGate, keptFilterFields);
@@ -937,7 +937,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         viewResolving: awaitingPersonalViews,
         listDraft: listDraft.draft,
         perms: listFieldPerms,
-        designedSort: byDefinition ? sortGate : undefined,
+        sortGate,
         keptFilterFields,
         user,
         searchParams,

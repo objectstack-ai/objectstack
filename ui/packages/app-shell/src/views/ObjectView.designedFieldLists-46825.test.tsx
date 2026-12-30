@@ -137,26 +137,42 @@ function Shell({ on, children }: { on: boolean; children: React.ReactNode }) {
   );
 }
 
-function mount(viewId: string, { on, views = [SHARED], query = '', own = OWN }: { on: boolean; own?: typeof OWN; views?: Array<Record<string, unknown>>; query?: string }) {
+/**
+ * An ordinary reader who may not use `budget`: the definition they are served
+ * lacks it, and their permission answer says nothing about it.
+ */
+const { budget: _refused, ...MEMBER_FIELDS } = FIELDS;
+const MEMBER = {
+  answer: { ...ANSWER, permissionSets: ['member'], systemPermissions: ['read_reports'], fields: {} },
+  fields: MEMBER_FIELDS as Partial<typeof FIELDS>,
+};
+const READERS: Array<[string, typeof MEMBER]> = [
+  ['closed by the permission answer', { answer: ANSWER, fields: FIELDS } as never],
+  ['missing from the served definition', MEMBER],
+];
+
+function mount(viewId: string, { on, views = [SHARED], query = '', own = OWN, reader = READERS[0][1] }: {
+  on: boolean; own?: typeof OWN; views?: Array<Record<string, unknown>>; query?: string; reader?: typeof MEMBER;
+}) {
   const dataSource = {
     find: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? { data: [own], total: 1 } : { data: [], total: 0 })),
     findOne: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? own : null)),
     create: vi.fn(async () => ({})),
     update: vi.fn(async (..._args: unknown[]) => ({})),
     delete: vi.fn(async () => ({})),
-    getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: FIELDS })),
+    getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: reader.fields })),
     listViews: vi.fn(async () => views),
     updateView: vi.fn(async () => ({})),
   };
-  render(
-    <MePermissionsProvider initialPermissions={ANSWER}>
+  const { unmount } = render(
+    <MePermissionsProvider initialPermissions={reader.answer}>
       <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
         <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}${query}`]}>
           <Shell on={on}>
             <Routes>
               <Route
                 path="/apps/:appName/:objectName/view/:viewId"
-                element={<ObjectView dataSource={dataSource as never} objects={[{ name: OBJECT, label: 'Project', fields: FIELDS }]} onEdit={() => {}} />}
+                element={<ObjectView dataSource={dataSource as never} objects={[{ name: OBJECT, label: 'Project', fields: reader.fields }]} onEdit={() => {}} />}
               />
             </Routes>
           </Shell>
@@ -164,7 +180,7 @@ function mount(viewId: string, { on, views = [SHARED], query = '', own = OWN }: 
       </ExpressionProvider>
     </MePermissionsProvider>,
   );
-  return dataSource;
+  return { ...dataSource, unmount };
 }
 
 const BY_ANSWER = [`${OBJECT}.name`];
@@ -305,6 +321,38 @@ describe('objectstack#46825 — a sort and a quick filter on a closed field', ()
     expect((dataSource.update.mock.calls[0][2] as { config: Record<string, any> }).config.sort).toEqual([asc('budget'), asc('status')]);
   });
 
+  describe.each(READERS)('a save of one of the reader\'s own views keeps the level it stores, %s,', (_name, reader) => {
+    const own = { ...OWN, config: { ...OWN.config, sort: [asc('budget'), asc('name')] } };
+    const saved = async (dataSource: ReturnType<typeof mount>) => {
+      await act(async () => list.props!.onPersonalizationChange(['sort']));
+      await pickSave('list-draft-save-to-view');
+      await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+      return (dataSource.update.mock.calls[0][2] as { config: Record<string, any> }).config.sort;
+    };
+
+    it('when the address brought the sort', async () => {
+      const dataSource = mount(OWN.id, { on: false, own, reader, query: link(['budget', 'status']) });
+      expect(await seededSort()).toEqual([asc('budget'), asc('status')]);
+      expect(await saved(dataSource)).toEqual([asc('budget'), asc('status')]);
+    });
+
+    it('when the draft brought it back after the page was left', async () => {
+      const left = mount(OWN.id, { on: false, own, reader });
+      await seededSort();
+      await act(async () => list.props!.onSortChange([asc('budget'), asc('status')]));
+      left.unmount();
+      list.props = null;
+      const dataSource = mount(OWN.id, { on: false, own, reader });
+      expect(await seededSort()).toEqual([asc('budget'), asc('status')]);
+      expect(await saved(dataSource)).toEqual([asc('budget'), asc('status')]);
+    });
+  });
+
+  it.each(READERS)('CONTROL: an address sorts no view by it that does not store it, %s', async (_name, reader) => {
+    mount(OWN.id, { on: false, reader, query: link(['budget', 'status']) });
+    expect(await seededSort()).toEqual([asc('status')]);
+  });
+
   it('an address with a quick filter on it opens the list without that one and says so; designed, it is kept', async () => {
     const chips = '&uf_budget=5&uf_status=open';
     mount(SHARED.name, { on: false, query: link(['status'], chips) });
@@ -319,7 +367,7 @@ describe('objectstack#46825 — a sort and a quick filter on a closed field', ()
   });
 });
 
-describe('objectstack#46825 — the filter of one of the reader\'s own views on a closed field', () => {
+describe.each(READERS)('objectstack#46825 — the filter of one of the reader\'s own views on a field %s', (_reader, reader) => {
   const BUDGET = { field: 'budget', operator: 'greater_than', value: 5 };
   const NAME = { field: 'name', operator: 'contains', value: 'a' };
   const rules = (rows: any) => (rows?.conditions ?? []).map(({ field, operator, value }: any) => ({ field, operator, value }));
@@ -332,7 +380,7 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   const listed = () => waitFor(() => expect(list.props?.schema?.columns).toHaveLength(3));
 
   it.each([false, true])('is a row of the Filter panel, theirs to remove, and no condition of the view that they cannot, design mode %s', async (on) => {
-    mount(OWN.id, { on, own: ownWith([BUDGET, NAME]) });
+    mount(OWN.id, { reader, on, own: ownWith([BUDGET, NAME]) });
     if (on) await screen.findByTestId('design-mode-bar');
     await listed();
     expect(rules(list.props!.initialFilters)).toEqual([BUDGET, NAME]);
@@ -340,7 +388,7 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   });
 
   it('a save of something else keeps it', async () => {
-    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    const dataSource = mount(OWN.id, { reader, on: false, own: ownWith([BUDGET, NAME]) });
     await listed();
     await act(async () => {
       list.props!.onSortChange([{ field: 'status', order: 'asc' }]);
@@ -350,7 +398,7 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   });
 
   it('a change of another condition and a save keep it', async () => {
-    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    const dataSource = mount(OWN.id, { reader, on: false, own: ownWith([BUDGET, NAME]) });
     await listed();
     const [budget, name] = list.props!.initialFilters.conditions;
     await act(async () => {
@@ -361,7 +409,7 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   });
 
   it('its removal and a save drop it alone from the reader\'s own view', async () => {
-    const dataSource = mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]) });
+    const dataSource = mount(OWN.id, { reader, on: false, own: ownWith([BUDGET, NAME]) });
     await listed();
     const name = list.props!.initialFilters.conditions[1];
     await act(async () => {
@@ -374,7 +422,7 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   });
 
   it('a shared view keeps its own as the view\'s, not the reader\'s to remove', async () => {
-    mount(SHARED.name, { on: false, views: [{ ...SHARED, filter: [BUDGET] }] });
+    mount(SHARED.name, { reader, on: false, views: [{ ...SHARED, filter: [BUDGET] }] });
     await listed();
     expect(list.props!.initialFilters?.conditions ?? []).toEqual([]);
     expect(JSON.stringify(list.props!.schema.filter ?? list.props!.schema.filters)).toContain('budget');
@@ -383,13 +431,13 @@ describe('objectstack#46825 — the filter of one of the reader\'s own views on 
   it('an address the reader comes back to keeps it with the view that stores it; a view that does not opens as stored', async () => {
     const changed = { ...NAME, value: 'b' };
     const query = `?uf__filter=${encodeURIComponent(JSON.stringify({ logic: 'and', conditions: [BUDGET, changed] }))}`;
-    mount(OWN.id, { on: false, own: ownWith([BUDGET, NAME]), query });
+    mount(OWN.id, { reader, on: false, own: ownWith([BUDGET, NAME]), query });
     await listed();
     expect(rules(list.props!.initialFilters)).toEqual([BUDGET, changed]);
     cleanup();
     resetListDraftStoreForTests();
     list.props = null;
-    mount(OWN.id, { on: false, own: ownWith([NAME]), query });
+    mount(OWN.id, { reader, on: false, own: ownWith([NAME]), query });
     await listed();
     expect(rules(list.props!.initialFilters)).toEqual([NAME]);
   });

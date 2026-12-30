@@ -14,7 +14,9 @@
  * neither the field nor the operator nor the value. The reader can remove it
  * where they can remove any other condition, and cannot change it.
  *
- * The host says which fields are closed; here a closed one is an entry of the
+ * The host says which fields are closed (`isConditionFieldClosed` in
+ * `ListView`: refused by the reader's permission answer, or missing from the
+ * definition they are served); here a closed one is an entry of the
  * condition fields with `closed` set, so every reader of those fields finds it.
  */
 
@@ -40,7 +42,7 @@ interface NamingCondition {
  * The fields one condition uses: its own, and the one it compares with. On a
  * related record's field the second one is a field of that record too.
  */
-function namesOfCondition({ field, value }: NamingCondition): string[] {
+export function namesOfCondition({ field, value }: NamingCondition): string[] {
   if (!field) return [];
   if (!isViewFilterFieldReference(value)) return [field];
   const lookup = relationPathOf(field)?.lookup;

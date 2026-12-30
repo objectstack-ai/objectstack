@@ -87,7 +87,12 @@ describe('listFieldGate', () => {
 
 // objectstack#46825 — the condition of one of the reader's own views stays theirs to remove.
 describe('a condition the open view stores on a field closed to the reader', () => {
-  const perms = { isLoaded: true, checkField: (_object: string, field: string) => field !== 'email' && field !== 'unserved' } as never;
+  const reader = (...held: string[]) => ({
+    isLoaded: true,
+    checkField: (_object: string, field: string) => field !== 'email',
+    hasCapabilities: (required: string[]) => required.every((name) => held.includes(name)),
+  } as never);
+  const perms = reader();
   const accept = listFieldGate(OBJECT, perms, undefined, new Set(['email', 'unserved', 'account']));
 
   it('is accepted for a filter and as the second field of a comparison, also when the definition leaves the field out', () => {
@@ -102,9 +107,20 @@ describe('a condition the open view stores on a field closed to the reader', () 
     expect([...personalViewFilterFields({ filter: [rule] })]).toEqual(['account', 'email']);
   });
 
-  it('accepts no other field, and no readable name the definition does not declare', () => {
-    const other = listFieldGate(OBJECT, perms, undefined, new Set(['gone']));
-    expect(other('email', 'filter')).toBe(false);
-    expect(other('gone', 'filter')).toBe(false);
+  it('accepts no other field, and none the definition lacks for a reader who is served it whole, or that is a platform column or withheld by a disabled package', () => {
+    const kept = new Set(['gone', 'id', 'off']);
+    const def = { ...OBJECT, _withheldFields: { off: 'com.example.off' } };
+    const member = listFieldGate(def, perms, undefined, kept);
+    expect(['email', 'gone', 'id', 'off'].map((field) => member(field, 'filter'))).toEqual([false, true, false, false]);
+    const author = listFieldGate(def, reader('manage_metadata'), undefined, kept);
+    expect(author('gone', 'filter')).toBe(false);
+    expect(listFieldGate({ name: 'lead', fields: {} }, perms, undefined, kept)('gone', 'filter')).toBe(false);
+  });
+
+  it('a sort level the view stores on a field missing from the served definition is accepted for a sort alone', () => {
+    const accepts = listFieldGate(OBJECT, perms, { perms, kept: new Set(['unserved']) });
+    expect(accepts('unserved', 'sort')).toBe(true);
+    expect(accepts('unserved')).toBe(false);
+    expect(accepts('other', 'sort')).toBe(false);
   });
 });

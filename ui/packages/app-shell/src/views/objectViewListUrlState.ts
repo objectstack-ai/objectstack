@@ -214,7 +214,7 @@ export function useObjectViewListUrlState({
     viewResolving,
     listDraft,
     perms,
-    designedSort,
+    sortGate,
     keptFilterFields,
     user,
     searchParams,
@@ -233,8 +233,12 @@ export function useObjectViewListUrlState({
     /** objectstack#35955 — the open list's unsaved changes (`./listDraftStore.ts`). */
     listDraft: ListDraft;
     perms: ReturnType<typeof usePermissions>;
-    /** What a sort is judged by while a shared view is designed (`listFieldGate`), else absent. */
-    designedSort?: Parameters<typeof listFieldGate>[2];
+    /**
+     * What a sort is judged by (`listFieldGate`): the reader's own answer, also
+     * while a shared view is designed, and the levels the open view stores, so
+     * that a save keeps each of them however the list was opened.
+     */
+    sortGate?: Parameters<typeof listFieldGate>[2];
     /** The fields the open view's own filter uses, where the Filter panel holds it (`listFieldGate`), else none. */
     keptFilterFields?: ReadonlySet<string>;
     user: ReturnType<typeof useAuth>['user'];
@@ -392,7 +396,7 @@ export function useObjectViewListUrlState({
         // older than the field's deletion) or one this user cannot read is
         // dropped. Field-level permissions gate only once loaded — the same
         // gate `ListView` puts on its columns.
-        const acceptField = listFieldGate(objectDef, perms, designedSort, keptFilterFields);
+        const acceptField = listFieldGate(objectDef, perms, sortGate, keptFilterFields);
         // objectstack#46825 — a quick filter picked while a shared view was
         // designed stays in the address: a list opened from it outside the
         // design does not take it, as it does not take such a condition.

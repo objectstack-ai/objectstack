@@ -135,8 +135,8 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  *   reads `null`: an any-of group beside other conditions), or an element is
  *   not a flat rule naming a field;
  * - a condition names a field `acceptField` refuses (one the object no longer
- *   declares), as its own or as the second field it
- *   compares with. The list state the panel writes is
+ *   declares, where the reader is served the whole definition), as its own or
+ *   as the second field it compares with. The list state the panel writes is
  *   read back through that same gate, which would drop the row, and the view
  *   would then select more records than it declares.
  *
@@ -168,7 +168,7 @@ export function personalViewPanelFilters(
 /**
  * The fields a personal view's own conditions use, each one's own and the one
  * it compares with: what the list's field gate keeps for the panel when the
- * reader may not read them (`listFieldGate`, objectstack#46825).
+ * reader may not use them (`listFieldGate`, objectstack#46825).
  */
 export function personalViewFilterFields(config: Record<string, unknown> | undefined): ReadonlySet<string> {
   const rows = personalViewPanelFilters(config, () => true)?.conditions ?? [];

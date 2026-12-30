@@ -14,12 +14,17 @@
  * name. It still filters. The reader removes it where the condition is theirs;
  * one of the view's own is locked, as every other one of the view's is. While
  * a shared view is designed (`ServerReadScope`) the field is named as usual.
+ *
+ * Two readers may not use a field: one whose permission answer closes it, and
+ * one it is taken out of the served definition for, about whom the answer says
+ * nothing. Every case runs for both.
  */
 import * as React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
+import { attachObjectSortability } from '@object-ui/core';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -51,7 +56,7 @@ const DEFS: Record<string, { name: string; fields: Record<string, Record<string,
   account: { name: 'account', fields: { city: { type: 'text', label: 'City' }, rank: { type: 'number', label: 'Secret Rank' } } },
 };
 const CLOSED = { readable: false, editable: false };
-const answer = (closed: string[]): MePermissionsAuthenticatedResponse => ({
+const answer = (closed: string[], capabilities?: string[]): MePermissionsAuthenticatedResponse => ({
   authenticated: true,
   userId: 'u1',
   tenantId: null,
@@ -61,9 +66,28 @@ const answer = (closed: string[]): MePermissionsAuthenticatedResponse => ({
   permissionSets: ['member'],
   objects: Object.fromEntries(['deal', 'account'].map((name) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true }])),
   fields: Object.fromEntries(closed.map((name) => [name, CLOSED])),
+  ...(capabilities ? { systemPermissions: capabilities } : {}),
 });
 const RESTRICTED = answer(['deal.budget', 'deal.stage', 'account.rank']);
 const FULL = answer([]);
+/** An ordinary reader, and one who is served every definition whole. */
+const MEMBER = answer([], ['read_reports']);
+const AUTHOR = answer([], ['manage_metadata']);
+
+type Defs = typeof DEFS;
+const without = (defs: Defs, ...names: string[]): Defs => Object.fromEntries(Object.entries(defs).map(([object, def]) =>
+  [object, { ...def, fields: Object.fromEntries(Object.entries(def.fields).filter(([field]) => !names.includes(`${object}.${field}`))) }]));
+const SERVED = without(DEFS, 'deal.budget', 'deal.stage', 'account.rank');
+
+/** Who the cases below are for: set by `forEachReader`. */
+let reader: { perms: MePermissionsAuthenticatedResponse; defs: Defs } = { perms: RESTRICTED, defs: DEFS };
+const forEachReader = (cases: () => void) => describe.each([
+  ['closed by their permission answer', { perms: RESTRICTED, defs: DEFS }],
+  ['missing from the definition they are served', { perms: MEMBER, defs: SERVED }],
+])('%s', (_name, who) => {
+  beforeEach(() => { reader = who; });
+  cases();
+});
 
 type Row = { id: string; field: string; operator: string; value: unknown };
 const TITLE: Row = { id: 'open', field: 'title', operator: 'contains', value: 'zz' };
@@ -75,18 +99,18 @@ const SHAPES: Array<[string, Row]> = [
   ['the second field of a comparison', { id: 'closed', field: 'spent', operator: 'greater_than', value: { $field: 'budget' } }],
 ];
 
-function source(find: (object: string) => unknown = async () => ({ data: [], total: 0 })) {
+function source(find: (object: string) => unknown = async () => ({ data: [], total: 0 }), defs: Defs = reader.defs) {
   return {
     find: vi.fn(find),
     findOne: vi.fn(async () => null),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn(async (name: string) => DEFS[name]),
+    getObjectSchema: vi.fn(async (name: string): Promise<unknown> => defs[name]),
   };
 }
 
-function mount({ rows, logic = 'and', view = {}, perms = RESTRICTED, designed = [], dataSource = source(), props = {} }: {
+function mount({ rows, logic = 'and', view = {}, perms = reader.perms, designed = [], dataSource = source(), props = {} }: {
   rows?: Row[];
   logic?: 'and' | 'or';
   view?: Record<string, unknown>;
@@ -121,7 +145,7 @@ const saidBy = (el: Element) => el.outerHTML;
 const sentFilter = (dataSource: ReturnType<typeof source>) => JSON.stringify(dataSource.find.mock.lastCall);
 const rowIds = (group: { conditions: Row[] }) => group.conditions.map((row) => row.id);
 
-describe('a condition the reader holds on a field they may not use (objectstack#46825)', () => {
+describe('a condition the reader holds on a field they may not use (objectstack#46825)', () => forEachReader(() => {
   it.each(SHAPES)('%s: a neutral chip that still filters and can be removed, which keeps the other one', async (_name, closed) => {
     const { dataSource, onFilterChange } = mount({ rows: [closed, TITLE] });
     const chip = await screen.findByTestId('filter-chip-closed');
@@ -136,7 +160,7 @@ describe('a condition the reader holds on a field they may not use (objectstack#
   });
 
   it('through a lookup that is closed, to a related record\'s field: the chip names neither, and can be removed', async () => {
-    const { onFilterChange } = mount({ rows: [{ id: 'closed', field: 'account.city', operator: 'contains', value: 'Alpha' }], perms: answer(['deal.account']) });
+    const { onFilterChange } = mount({ rows: [{ id: 'closed', field: 'account.city', operator: 'contains', value: 'Alpha' }], ...(reader.defs === DEFS ? { perms: answer(['deal.account']) } : { dataSource: source(undefined, without(DEFS, 'deal.account')) }) });
     const open = await screen.findByRole('button', { name: NEUTRAL });
     expect(open).toHaveAttribute('title', NEUTRAL);
     fireEvent.click(screen.getByRole('button', { name: `Remove ${NEUTRAL}` }));
@@ -199,10 +223,10 @@ describe('a condition the reader holds on a field they may not use (objectstack#
   it('a record page\'s related list draws the same chip', () => {
     const onFiltersChange = vi.fn();
     render(
-      <MePermissionsProvider initialPermissions={RESTRICTED}>
+      <MePermissionsProvider initialPermissions={reader.perms}>
         <ListConditionsBlock
           objectName="deal"
-          objectDef={DEFS.deal}
+          objectDef={reader.defs.deal}
           shownFields={['title']}
           sort={[]}
           onSortChange={() => {}}
@@ -217,17 +241,17 @@ describe('a condition the reader holds on a field they may not use (objectstack#
   });
 
   it('CONTROL: a reader who may use the field, and the design of a shared view, read the field, the operator and the value', async () => {
-    mount({ rows: [BUDGET], perms: FULL });
+    mount({ rows: [BUDGET], perms: FULL, dataSource: source(undefined, DEFS) });
     await waitFor(() => expect(screen.getByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/));
     expect(screen.queryByTestId('filter-chip-closed')).toBeNull();
     cleanup();
-    mount({ rows: [BUDGET], designed: ['deal', 'account'] });
+    mount({ rows: [BUDGET], designed: ['deal', 'account'], perms: RESTRICTED, dataSource: source(undefined, DEFS) });
     await waitFor(() => expect(screen.getByTestId('filter-chip-open-budget')).toHaveTextContent(/Secret Budget.*7,?777/));
     expect(screen.queryByTestId('filter-chip-closed')).toBeNull();
   });
-});
+}));
 
-describe('the filter a shared view stores on such a field (objectstack#46825)', () => {
+describe('the filter a shared view stores on such a field (objectstack#46825)', () => forEachReader(() => {
   const rule = ({ field, operator, value }: Row) => ({ field, operator, value });
   const viewChips = () => screen.findAllByTestId('view-condition-chip');
 
@@ -252,20 +276,20 @@ describe('the filter a shared view stores on such a field (objectstack#46825)', 
   });
 
   it('CONTROL: while the shared view is designed, the chip names the field', async () => {
-    mount({ view: { filter: [rule(BUDGET)] }, designed: ['deal', 'account'] });
+    mount({ view: { filter: [rule(BUDGET)] }, designed: ['deal', 'account'], perms: RESTRICTED, dataSource: source(undefined, DEFS) });
     await waitFor(async () => expect((await viewChips())[0]).toHaveTextContent(/Secret Budget.*7,?777/));
   });
-});
+}));
 
 describe('a quick filter a selection holds on such a field (objectstack#46825)', () => {
-  it('dropdown: one neutral chip, which clears it', async () => {
+  forEachReader(() => it('dropdown: one neutral chip, which clears it', async () => {
     mount({ view: { userFilters: { element: 'dropdown', fields: [{ field: 'title' }, { field: 'stage' }] } }, props: { userFilterSelections: { stage: ['hush'] } } });
     const chip = await screen.findByTestId('filter-badge-closed');
     expect(chip).toHaveTextContent(NEUTRAL);
     expect(saidBy(screen.getByTestId('user-filters'))).not.toMatch(TOLD);
     fireEvent.click(within(chip).getByRole('button', { name: `Remove ${NEUTRAL}` }));
     await waitFor(() => expect(screen.queryByTestId('filter-badge-closed')).toBeNull());
-  });
+  }));
 
   it('toggle: one neutral chip while it is on, which turns it off', () => {
     const onFilterChange = vi.fn();
@@ -279,5 +303,95 @@ describe('a quick filter a selection holds on such a field (objectstack#46825)',
     fireEvent.click(within(chip).getByRole('button', { name: `Remove ${NEUTRAL}` }));
     expect(screen.queryByTestId('filter-badge-closed')).toBeNull();
     expect(onFilterChange).toHaveBeenLastCalledWith([]);
+  });
+});
+
+describe('a name the definition lacks that a filter rightly holds (objectstack#46825)', () => {
+  const rule = (field: string) => ({ field, operator: 'equals', value: '7777' });
+  const chipText = async () => (await screen.findByTestId('view-condition-chip')).textContent;
+  const LISTED = { deal: { name: 'deal', fields: { title: { type: 'text', label: 'Title' } } } } as Defs;
+
+  it.each(['id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'organization_id'])('the platform column %s', async (field) => {
+    mount({ view: { filter: [rule(field), rule('budget')] }, perms: MEMBER, dataSource: source(undefined, LISTED) });
+    // The other chip turned neutral: the definition has been judged.
+    await waitFor(() => expect(screen.getAllByTestId('view-condition-chip')[1]).toHaveTextContent(NEUTRAL));
+    expect(screen.getAllByTestId('view-condition-chip')[0]).toHaveAttribute('data-field', field);
+  });
+
+  it('a field of a related record and a key inside a field, by their path', async () => {
+    const defs = { ...SERVED, deal: { ...SERVED.deal, fields: { ...SERVED.deal.fields, address: { type: 'address', label: 'Address' } } } };
+    mount({ view: { filter: [rule('account.city'), rule('address.town'), rule('budget')] }, perms: MEMBER, dataSource: source(undefined, defs) });
+    await waitFor(() => expect(screen.getAllByTestId('view-condition-chip')[2]).toHaveTextContent(NEUTRAL));
+    const [path, key] = screen.getAllByTestId('view-condition-chip');
+    await waitFor(() => expect(path).toHaveTextContent(/City/));
+    expect(key).toHaveAttribute('data-field', 'address.town');
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['an object whose definition lists no field', async () => ({ name: 'deal', fields: {} })],
+    ['an object the server serves no definition of', async () => undefined],
+    ['a definition that failed to load', async () => { throw new Error('offline'); }],
+    ['a definition that is still loading', () => new Promise(() => {})],
+    ['a field of a package that is switched off', async () => ({ ...LISTED.deal, _withheldFields: { budget: 'com.example.off' } })],
+  ])('%s', async (_name, served) => {
+    const dataSource = source();
+    dataSource.getObjectSchema = vi.fn(served) as never;
+    mount({ view: { filter: [rule('budget')] }, perms: MEMBER, dataSource });
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(await chipText()).toMatch(/budget/);
+  });
+
+  it('a key of the rows the host handed in', async () => {
+    mount({ view: { filter: [rule('budget')], data: [{ id: '1', title: 'A' }, { id: '2', budget: '7777' }] }, perms: MEMBER, dataSource: source(undefined, LISTED) });
+    await screen.findAllByText('Title');
+    expect(await chipText()).toMatch(/budget/);
+  });
+
+  it('never says a declared field under the neutral name on the way to its label', async () => {
+    let answerNow: (def: unknown) => void = () => {};
+    const dataSource = source();
+    dataSource.getObjectSchema = vi.fn(() => new Promise((done) => { answerNow = done; })) as never;
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(document.body.textContent ?? ''));
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    mount({ rows: [TITLE], view: { filter: [rule('spent')] }, perms: MEMBER, dataSource });
+    await screen.findByTestId('view-condition-chip');
+    await act(async () => { answerNow(SERVED.deal); });
+    await waitFor(() => expect(screen.getByTestId('view-condition-chip')).toHaveTextContent('Spent'));
+    watch.disconnect();
+    expect(said.join('')).not.toContain(NEUTRAL);
+  });
+
+  it('a reader who is served the whole definition reads the unknown name, as an author who mistyped it must', async () => {
+    mount({ rows: [{ ...BUDGET, id: 'own' }], view: { filter: [rule('stage')], userFilters: { element: 'dropdown', fields: [{ field: 'stagee' }] } }, perms: AUTHOR, designed: ['deal'], dataSource: source(undefined, SERVED) });
+    expect(await screen.findByTestId('filter-chip-open-budget')).toHaveTextContent(/budget.*7777/);
+    expect(await chipText()).toMatch(/stage/);
+    expect(screen.queryByText(NEUTRAL)).toBeNull();
+  });
+});
+
+describe('what a member is offered beside it (objectstack#46825)', () => {
+  it('a quick filter the view offers on a missing field is not drawn, and the others are', async () => {
+    mount({ view: { userFilters: { element: 'dropdown', fields: [{ field: 'title' }, { field: 'stage' }] } }, perms: MEMBER, dataSource: source(undefined, SERVED) });
+    await waitFor(() => expect(saidBy(screen.getByTestId('user-filters'))).not.toMatch(/stage/));
+    expect(screen.getByTestId('user-filters')).toHaveTextContent('Title');
+  });
+
+  it('the second field of a comparison on a related record is read off the related object\'s definition', async () => {
+    mount({ view: { filter: [{ field: 'account.city', operator: 'equals', value: { $field: 'rank' } }] }, perms: MEMBER, dataSource: source(undefined, SERVED) });
+    await waitFor(() => expect(screen.getByTestId('view-condition-chip')).toHaveTextContent(NEUTRAL));
+    expect(saidBy(screen.getByTestId('view-condition-chip'))).not.toMatch(TOLD);
+  });
+
+  it('a change of one sort level keeps the level the view stores on a missing field', async () => {
+    const onSortChange = vi.fn();
+    const deal = attachObjectSortability({ ...SERVED.deal }, { fields: { title: { sortable: true }, spent: { sortable: true } } });
+    const asc = (field: string) => ({ field, order: 'asc' });
+    mount({ view: { sort: [asc('budget'), asc('title'), asc('spent')] }, perms: MEMBER, dataSource: source(undefined, { ...SERVED, deal }), props: { onSortChange } });
+    fireEvent.click(await screen.findByTestId('condition-sort'));
+    const rows = await screen.findAllByTestId('sort-builder-row');
+    fireEvent.click(within(rows[rows.length - 1]).getByRole('button', { name: /remove sort/i }));
+    await waitFor(() => expect(onSortChange).toHaveBeenCalled());
+    expect(onSortChange.mock.lastCall![0]).toMatchObject([asc('budget'), asc('title')]);
   });
 });
