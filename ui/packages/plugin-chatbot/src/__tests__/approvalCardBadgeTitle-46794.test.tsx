@@ -731,7 +731,7 @@ describe('what an approved action says it did', () => {
       const { press } = await openPanel('全部');
       press('通过并执行');
       const panel = screen.getByRole('dialog');
-      expect(await within(panel).findByTestId('ai-inbox-outcome')).toHaveTextContent(SENTENCE);
+      await waitFor(() => expect(within(panel).getByTestId('ai-inbox-outcome')).toHaveTextContent(SENTENCE));
       expect(within(panel).getByText('已执行')).toBeInTheDocument();
       expect(within(panel).queryByRole('button', { name: '通过并执行' })).not.toBeInTheDocument();
       await act(async () => {});
