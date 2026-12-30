@@ -375,9 +375,10 @@ pulled either. The order of the tabs is the order in the file.
 
 ### Both sides changed the same place
 
-A change in the files and a change on the server meet as two git branches do.
-Different places are merged. The same place is left in the file with git's marks,
-and the command exits `1`:
+A change in the files and a change on the server meet as two git branches do, and
+a place is a value, not a line: a field that you renamed and one that somebody added
+below it in Studio are both kept. When both sides changed the same value, it is left
+in the file with git's marks, and the command exits `1`:
 
 ```ts
 <<<<<<< these files
