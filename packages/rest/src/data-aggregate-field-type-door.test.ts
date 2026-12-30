@@ -283,3 +283,199 @@ for (const cell of CELLS) {
     },
   );
 }
+
+/**
+ * [#47142] `orderBy` on a grouped query orders the groups, before `limit` cuts
+ * them, through the same door. Before, the door dropped a key naming a field of
+ * the object (200, one order whatever was asked, and with `limit` the wrong
+ * groups kept) and refused an aggregation's alias.
+ */
+const DEALS = 'rest_grouped_order_47142';
+
+const DEAL_OBJECT = {
+  name: DEALS,
+  label: 'Deal 47142',
+  fields: {
+    region: { name: 'region', type: 'text' as const },
+    // Declared in an order that is not its codes' own.
+    stage: { name: 'stage', type: 'select' as const, options: ['planned', 'active', 'done'].map((value) => ({ value, label: value })) },
+    amount: { name: 'amount', type: 'number' as const },
+    budget: { name: 'budget', type: 'number' as const },
+    closed_on: { name: 'closed_on', type: 'date' as const },
+    quiet: { name: 'quiet', type: 'text' as const, sortable: false },
+    secret_note: { name: 'secret_note', type: 'text' as const, internal: true },
+  },
+};
+
+/** `sum(amount)`: north 60, south 50, east 7, west nothing (served as 0), no region 20. */
+const DEAL_ROWS = [
+  { id: 'g1', region: 'north', stage: 'planned', amount: 10, budget: 1, closed_on: '2026-01-05', quiet: 'q1' },
+  { id: 'g2', region: 'north', stage: 'done', amount: 50, budget: 1, closed_on: '2026-02-05', quiet: 'q1' },
+  { id: 'g3', region: 'south', stage: 'active', amount: 50, budget: 2, closed_on: '2026-02-06', quiet: 'q2' },
+  { id: 'g4', region: 'east', stage: 'done', amount: 7, budget: 3, closed_on: '2026-03-05', quiet: 'q2' },
+  { id: 'g5', region: 'west', stage: 'planned', amount: null, budget: 4, closed_on: '2026-03-06', quiet: 'q2' },
+  { id: 'g6', region: null, stage: null, amount: 20, budget: 5, closed_on: null, quiet: null },
+];
+
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#47142] a grouped query's orderBy orders its groups, at the public door — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      let engine: ObjectQL;
+      let driver: any;
+      const reads = { n: 0 };
+      let post: (body: Record<string, unknown>, context?: Record<string, unknown>) => Promise<{ status: number; body: any }>;
+
+      const dropTable = () => (cell.id === 'sqlite' ? undefined : driver?.execute(`drop table if exists ${DEALS}`).catch(() => {}));
+      const byRegion = { groupBy: ['region'], aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }, { function: 'count', alias: 'n' }] };
+      const byStage = { groupBy: ['stage'], aggregations: [{ function: 'count', alias: 'n' }] };
+      const column = (res: { status: number; body: any }, name: string) => {
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        return res.body.records.map((r: any) => r[name]);
+      };
+      const refused = async (body: Record<string, unknown>, code: string, context?: Record<string, unknown>) => {
+        const before = reads.n;
+        const res = await post(body, context);
+        expect({ status: res.status, code: res.body?.code }, JSON.stringify([body, res.body])).toEqual({ status: 400, code });
+        expect(reads.n - before, 'no read of the object').toBe(0);
+        return res.body;
+      };
+
+      beforeAll(async () => {
+        driver = new SqlDriver(config as any);
+        await dropTable();
+        engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(DEAL_OBJECT as any);
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        for (const row of DEAL_ROWS) await engine.insert(DEALS, { ...row } as any);
+        // A code the options no longer list, as an old row holds one: under the engine, which would refuse it.
+        await engine.insert(DEALS, { id: 'g7', region: 'south', stage: 'active', amount: 0, budget: 2, closed_on: '2026-02-07', quiet: 'q2' } as any);
+        await driver.execute(`update ${DEALS} set stage = 'archived' where id = 'g7'`);
+        for (const verb of ['find', 'findOne', 'count', 'aggregate'] as const) {
+          const real = driver[verb].bind(driver);
+          driver[verb] = (o: string, ...rest: unknown[]) => { if (o === DEALS) reads.n += 1; return real(o, ...rest); };
+        }
+        const protocol = new ObjectStackProtocolImplementation(engine as any);
+        const rest = new RestServer(createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any);
+        let caller: Record<string, unknown> = {};
+        (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', ...caller });
+        rest.registerRoutes();
+        const route = rest.getRoutes().find((r: any) => r.method === 'POST' && r.path === '/api/v1/data/:object/query');
+        post = async (body, context = {}) => {
+          const res = makeRes();
+          caller = context;
+          await route!.handler({ params: { object: DEALS }, body: JSON.parse(JSON.stringify(body)), query: {}, headers: {} } as any, res);
+          return { status: res._status ?? 200, body: res._json };
+        };
+      });
+
+      afterAll(async () => {
+        await dropTable();
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      it('by a grouped field, ascending and descending, the group with no value last in both', async () => {
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'region', order: 'asc' }] }), 'region')).toEqual(['east', 'north', 'south', 'west', null]);
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'region', order: 'desc' }] }), 'region')).toEqual(['west', 'south', 'north', 'east', null]);
+      });
+
+      it('by an aggregation alias, a sum over nothing as the 0 it is served as; equal groups follow the next key', async () => {
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'total', order: 'desc' }] }), 'total')).toEqual([60, 50, 20, 7, 0]);
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'total', order: 'asc' }] }), 'region')).toEqual(['west', 'east', null, 'south', 'north']);
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'n', order: 'desc' }, { field: 'region', order: 'desc' }] }), 'region'))
+          .toEqual(['south', 'north', 'west', 'east', null]);
+      });
+
+      it('`limit` keeps the first groups of that order, and `total` counts every group', async () => {
+        for (const [field, order, region] of [['region', 'asc', 'east'], ['region', 'desc', 'west'], ['total', 'desc', 'north'], ['total', 'asc', 'west']] as const) {
+          const res = await post({ ...byRegion, orderBy: [{ field, order }], limit: 1 });
+          expect(column(res, 'region'), `${field} ${order}`).toEqual([region]);
+          expect({ total: res.body.total, hasMore: res.body.hasMore }).toEqual({ total: 5, hasMore: true });
+        }
+        const whole = await post({ ...byRegion, orderBy: [{ field: 'region', order: 'asc' }], limit: 5 });
+        expect({ total: whole.body.total, hasMore: whole.body.hasMore }).toEqual({ total: 5, hasMore: false });
+        expect(Object.keys(whole.body.records[0]).sort()).toEqual(['n', 'region', 'total']);
+      });
+
+      it('a select groups in the order its options are declared, as a list of records sorts, a code no option lists and then no value last', async () => {
+        for (const [order, stages] of [['asc', ['planned', 'active', 'done', 'archived', null]], ['desc', ['done', 'active', 'planned', 'archived', null]]] as const) {
+          expect(column(await post({ ...byStage, orderBy: [{ field: 'stage', order }] }), 'stage')).toEqual(stages);
+          const list = column(await post({ orderBy: [{ field: 'stage', order }] }), 'stage');
+          expect([...new Set(list)], 'the list of records').toEqual(stages);
+          expect(column(await post({ groupBy: [{ field: 'stage', alias: 's' }], aggregations: byStage.aggregations, orderBy: [{ field: 's', order }], limit: 1 }), 's')).toEqual([stages[0]]);
+        }
+      });
+
+      it('by a date bucket the database computes, and by the one row of an aggregate with no groupBy', async () => {
+        const months = { groupBy: [{ field: 'closed_on', dateGranularity: 'month', alias: 'month' }], aggregations: byStage.aggregations };
+        expect(column(await post({ ...months, orderBy: [{ field: 'month', order: 'desc' }] }), 'month')).toEqual(['2026-03', '2026-02', '2026-01', null]);
+        expect(column(await post({ aggregations: byStage.aggregations, orderBy: [{ field: 'n', order: 'desc' }] }), 'n')).toEqual([7]);
+      });
+
+      it('a name that is no column of the row answers 400 INVALID_SORT naming the columns, before any read', async () => {
+        const body = await refused({ ...byRegion, orderBy: [{ field: 'budget', order: 'desc' }] }, 'INVALID_SORT');
+        expect(body.error).toContain("'budget'");
+        expect(body.error).toContain('region, total, n');
+        await refused({ ...byRegion, orderBy: [{ field: 'nope', order: 'asc' }] }, 'INVALID_SORT');
+        await refused({ groupBy: [{ field: 'region', alias: 'r' }], orderBy: [{ field: 'region', order: 'asc' }] }, 'INVALID_SORT');
+      });
+
+      it('a field the object does not offer for sorting, or withholds, is refused grouped as it is in a list', async () => {
+        await refused({ groupBy: ['quiet'], orderBy: [{ field: 'quiet', order: 'asc' }] }, 'INVALID_SORT');
+        await refused({ groupBy: [{ field: 'quiet', alias: 'q' }], orderBy: [{ field: 'q', order: 'asc' }] }, 'INVALID_SORT');
+        for (const orderBy of [undefined, [{ field: 'secret_note', order: 'asc' }]]) {
+          const res = await post({ groupBy: ['secret_note'], orderBy });
+          expect(res.status, JSON.stringify(res.body)).toBe(400);
+        }
+        // An alias spelled like a withheld field reads the field it computes over, not that one.
+        expect(column(await post({ groupBy: ['region'], aggregations: [{ function: 'count', alias: 'secret_note' }], orderBy: [{ field: 'secret_note', order: 'desc' }], limit: 1 }), 'secret_note')).toEqual([2]);
+      });
+
+      it('what no statement orders is refused with its reason, before any read; without orderBy it is answered as before', async () => {
+        const having = { ...byRegion, having: { total: { $gt: 10 } } };
+        expect((await refused({ ...having, orderBy: [{ field: 'total', order: 'desc' }] }, 'INVALID_QUERY')).error).toContain('`having`');
+        expect(column(await post(having), 'total').sort()).toEqual([20, 50, 60]);
+        // A bucket in the caller's own zone: the database's on PostgreSQL, the application's elsewhere.
+        const months = { groupBy: [{ field: 'closed_on', dateGranularity: 'month' }], aggregations: byStage.aggregations };
+        const sorted = { ...months, orderBy: [{ field: 'closed_on', order: 'desc' }] };
+        const zone = { timezone: 'Asia/Shanghai' };
+        if (cell.id === 'pg') expect(column(await post(sorted, zone), 'closed_on')).toEqual(['2026-03', '2026-02', '2026-01', null]);
+        else expect((await refused(sorted, 'INVALID_QUERY', zone)).error).toContain('timezone');
+        expect(column(await post(months, zone), 'n').sort()).toEqual([1, 1, 2, 3]);
+      });
+
+      it('the read limits hold for the ordered groups: a default page cuts them, a row budget refuses more than it allows', async () => {
+        const sorted = { ...byRegion, orderBy: [{ field: 'region', order: 'desc' }] };
+        try {
+          process.env.OS_DATA_MAX_PAGE_SIZE = '2';
+          const page = await post(sorted);
+          expect(column(page, 'region')).toEqual(['west', 'south']);
+          expect({ total: page.body.total, hasMore: page.body.hasMore }).toEqual({ total: 5, hasMore: true });
+          await refused({ ...sorted, limit: 3 }, 'MAX_RECORDS_EXCEEDED');
+          delete process.env.OS_DATA_MAX_PAGE_SIZE;
+          process.env.OS_DATA_QUERY_ROW_BUDGET = '4';
+          const over = await post(sorted);
+          const unordered = await post(byRegion);
+          expect({ status: over.status, code: over.body.code }).toEqual({ status: unordered.status, code: unordered.body.code });
+          expect(over.body.code).toBe('QUERY_ROW_BUDGET_EXCEEDED');
+          process.env.OS_DATA_QUERY_ROW_BUDGET = '5';
+          expect(column(await post(sorted), 'region')).toHaveLength(5);
+        } finally {
+          delete process.env.OS_DATA_MAX_PAGE_SIZE;
+          delete process.env.OS_DATA_QUERY_ROW_BUDGET;
+        }
+      });
+
+      it('CONTROL — no orderBy: the driver is handed no order, and the answer is the groups as the driver gives them', async () => {
+        const direct = await engine.aggregate(DEALS, byRegion as EngineAggregateOptions);
+        const res = await post({ ...byRegion, limit: 2 });
+        expect(res.body).toEqual({ object: DEALS, records: direct.slice(0, 2), total: 5, hasMore: true });
+        expect((await post({ ...byRegion, orderBy: [] })).body.records).toEqual(direct);
+      });
+    },
+  );
+}
