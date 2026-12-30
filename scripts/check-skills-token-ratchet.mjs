@@ -3862,7 +3862,16 @@ export const CEILINGS = new Map([
   // the file was read whole and no sentence restates another. 19210 -> 19935 bytes (+725
   // net), the measured remainder, +181, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19935 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4984],
+  // 4984 -> 5004 (#47044, the server order of `os pull` / `os push`): the same section said
+  // "else `use-runtime`'s", which is no longer the order: after `--url` / `OS_RUNTIME_URL`
+  // comes the server the project keeps from its first sync, then `use-runtime`'s, then the one
+  // of `os login`. Without it an agent passes `--url` on every run or expects the machine's
+  // server where the project's own is taken. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
+  // replaced clause itself; nothing else in the file restates it. 19935 -> 20014 bytes (+79
+  // net), the measured remainder, +20, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20014 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5004],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
