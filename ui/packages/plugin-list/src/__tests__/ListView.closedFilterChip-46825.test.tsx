@@ -337,7 +337,7 @@ describe('a name the definition lacks that a filter rightly holds (objectstack#4
     const dataSource = source();
     dataSource.getObjectSchema = vi.fn(served) as never;
     mount({ view: { filter: [rule('budget')] }, perms: MEMBER, dataSource });
-    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    // Drawn once the definition is settled, not before.
     expect(await chipText()).toMatch(/budget/);
   });
 
@@ -380,7 +380,7 @@ describe('a name the definition lacks that a filter rightly holds (objectstack#4
 
   it('a reader who is served the whole definition reads the unknown name, as an author who mistyped it must', async () => {
     mount({ rows: [{ ...BUDGET, id: 'own' }], view: { filter: [rule('stage')], userFilters: { element: 'dropdown', fields: [{ field: 'stagee' }] } }, perms: AUTHOR, designed: ['deal'], dataSource: source(undefined, SERVED) });
-    expect(await screen.findByTestId('filter-chip-open-budget')).toHaveTextContent(/budget.*7777/);
+    await waitFor(() => expect(screen.getByTestId('filter-chip-open-budget')).toHaveTextContent(/budget.*7777/));
     expect(await chipText()).toMatch(/stage/);
     expect(screen.queryByText(NEUTRAL)).toBeNull();
   });
