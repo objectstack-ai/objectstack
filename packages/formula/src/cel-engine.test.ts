@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { buildEnv, celEngine, rewriteTemporalEquality, collectCelRootIdentifiers, timestampReturningFunctions } from './cel-engine';
+import { buildEnv, celEngine, parseCelToAst, rewriteTemporalEquality, collectCelRootIdentifiers, firstTypeMismatch, timestampReturningFunctions } from './cel-engine';
 import { CEL_STDLIB_FUNCTIONS } from './validate';
 import { buildWorkCalendar } from './work-calendar';
 import type { Expression } from '@objectstack/spec';
@@ -1112,105 +1112,163 @@ describe('celEngine: a formula that needs two rewrites keeps its brackets (#4695
   );
 });
 
-// #46951, for a time: two kinds of formula were accepted only because the old
-// printer dropped their brackets. They keep the text they ran as, whole.
-describe('celEngine: a formula accepted only without its brackets keeps its text (#46951)', () => {
-  const record = { a: 3, t: 100, p: 50, r: 20, at: new Date('2026-06-20T08:00:00Z') };
-  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record };
+// #46989: a formula had an answer only because the old printer dropped its brackets.
+// It is read as its author wrote it: refused where it has no answer, and answering its
+// own value where the engine's wrappers alone took it past the depth limit.
+describe('celEngine: a rewritten formula with no answer as written is refused (#46989)', () => {
+  const record = {
+    a: 3, t: 100, p: 50, r: 20, d: '2026-06-20', due: '2026-06-20', none: null, rows: [{ n: 1 }],
+    at: new Date('2026-06-20T08:00:00Z'),
+  };
+  const ctx = {
+    now: new Date('2026-06-20T10:00:00Z'), record, previous: { due: new Date('2026-06-20T00:00:00Z') },
+  };
   const evaluate = (source: string) => celEngine.evaluate(cel(source), ctx);
   const when = (formula: string): string => `record.a > 1 ? ${formula} : null`;
+  /** The kind and the first line: the lines below it draw the text that was read. */
+  const refusal = (r: ReturnType<typeof celEngine.compile>) => {
+    if (r.ok) throw new Error('accepted');
+    return { kind: r.error.kind, says: r.error.message.split('\n')[0] };
+  };
+  const WRAPS = [
+    ['a condition', when('@')],
+    ['a condition with null first', 'record.a < 1 ? null : @'],
+    ['a date condition', 'record.d == today() ? @ : null'],
+    ['a date condition the driver bound', 'record.due == previous.due ? @ : null'],
+    ['has() over an indexed receiver', 'has(record.rows[0].n) ? @ : null'],
+    ['has() and no null branch', 'has(record.rows[0].n) ? @ : record.none'],
+  ] as const;
+  const NO_ANSWER = [
+    '-(record.p > record.r)',
+    '-(record.p == record.r)',
+    'now() - (duration("1h") - now())',
+    'record.t - (record.p - record.r) > 60 || -(record.p > record.r)',
+  ] as const;
+
+  it.each(NO_ANSWER.flatMap((formula) => WRAPS.map(([label, wrap]) => [formula, label, wrap] as const)))(
+    '%s under %s: the words it gets alone', (formula, _label, wrap) => {
+      const source = wrap.replace('@', () => formula);
+      const published = refusal(celEngine.compile(formula));
+      expect(published.kind).toBe('type');
+      expect(refusal(celEngine.compile(source))).toEqual(published);
+      expect(refusal(evaluate(source))).toEqual(refusal(evaluate(formula)));
+    },
+  );
+
+  describe('nested to the depth limit', () => {
+    const nest = (open: string, leaf: string, levels: number): string =>
+      open.repeat(levels) + leaf + ')'.repeat(levels);
+    const nested = (levels: number): string => nest('record.t - (', 'record.p - 1', levels);
+    const TOO_DEEP = { kind: 'bounds', message: expect.stringMatching(/^Exceeded maxDepth \(32\)\n/) };
+
+    it.each(WRAPS)('%s: the value it has alone, to the last level its author has', (_label, wrap) => {
+      for (const [levels, value] of [[28, 49], [29, 51]] as const) {
+        expect(evaluate(nested(levels))).toEqual({ ok: true, value });
+        const source = wrap.replace('@', () => nested(levels));
+        expect(celEngine.compile(source).ok).toBe(true);
+        expect(evaluate(source)).toEqual({ ok: true, value });
+      }
+    });
+
+    it.each([
+      // Every author's level gains a wrapper of the engine's.
+      ['30 conditions, one inside another', `${'record.a > 1 ? '.repeat(30)}record.p${' : null'.repeat(30)}`, 50],
+      ['the same with null first', `${'record.a < 1 ? null : '.repeat(30)}record.p`, 50],
+      // These passed publish and faulted on every row.
+      ['a date against today()', nest('true == (', 'record.d == today()', 30), true],
+      ['two date bindings', nest('true == (', 'record.due == previous.due', 30), true],
+      ['a number the row holds as text', nest('1 - (', 'record.txt - 5', 30), 2],
+    ])('%s: fits as written, so it answers', (_label, source, value) => {
+      expect(celEngine.compile(source).ok).toBe(true);
+      const answer = celEngine.evaluate(cel(source), { ...ctx, record: { ...record, txt: '7' } });
+      expect(answer).toEqual({ ok: true, value });
+    });
+
+    it('a formula its author nested past the limit is refused as it was, position included', () => {
+      const past = nested(31);
+      const alone = celEngine.compile(past);
+      expect(alone).toMatchObject({ ok: false, error: { ...TOO_DEEP, pos: { start: 'record.t - ('.length * 31 + 'record'.length } } });
+      expect(evaluate(past)).toEqual(alone);
+      for (const [label, wrap] of WRAPS) {
+        const source = wrap.replace('@', () => past);
+        const refused = celEngine.compile(source);
+        // The author's own text is the one pointed at, so nothing was rewritten.
+        expect(refused, label).toMatchObject({ ok: false, error: { ...TOO_DEEP, pos: { start: expect.any(Number) } } });
+        expect(evaluate(source), label).toEqual(refused);
+      }
+    });
+
+    it.each([
+      ['beside null', 'record.a > 1 ? @ : null', 'record.p'],
+      ['a lowered has()', '@', 'has(record.rows[0].n)'],
+      ['a date', '@', 'record.d == today()'],
+      ['a compared whole number', '@', '1 + 4.0 == 5'],
+    ])('%s: a rewrite that would print fewer brackets gives an over-deep text no way in', (_label, wrap, leaf) => {
+      const source = wrap.replace('@', nest('(', leaf, 40));
+      expect(celEngine.compile(source)).toMatchObject({ ok: false, error: TOO_DEEP });
+      expect(evaluate(source)).toMatchObject({ ok: false, error: TOO_DEEP });
+    });
+
+    it('the text the engine writes is refused when an author writes it, before and after its twin ran', () => {
+      const twin = when(nested(29));
+      const written = when(`dyn(${nested(29)})`);
+      const refused = evaluate(written);
+      expect(refused).toMatchObject({ ok: false, error: TOO_DEEP });
+      expect(evaluate(twin)).toEqual({ ok: true, value: 51 });
+      expect(evaluate(written)).toEqual(refused);
+      expect(celEngine.compile(written)).toEqual(refused);
+      const deepDate = nest('true == (', 'date(record.d) == today()', 30);
+      expect(evaluate(nest('true == (', 'record.d == today()', 30))).toEqual({ ok: true, value: true });
+      expect(evaluate(deepDate)).toMatchObject({ ok: false, error: TOO_DEEP });
+    });
+
+    it('the other bounds get no room: one node too many with the wrapper is still refused', () => {
+      const long = Array.from({ length: 127 }, () => 'record.p').join(' + ');
+      expect(refusal(celEngine.compile(when(long)))).toEqual({ kind: 'bounds', says: 'Exceeded maxAstNodes (256)' });
+    });
+
+    it('the other readers of a formula follow: the parse for a filter, and the root names', () => {
+      expect(parseCelToAst(when(nested(29)))).not.toBeNull();
+      expect(collectCelRootIdentifiers(when(nested(29)))).toEqual({ ok: true, roots: ['record'] });
+      expect(parseCelToAst(when(nested(31)))).toBeNull();
+      expect(collectCelRootIdentifiers(when(nested(31))).ok).toBe(false);
+    });
+
+    it('the typed checks read a deep formula only where its author stays in the limit', () => {
+      const fields = { s: 'string' } as const;
+      const fault = 'record.s > 5';
+      const alone = firstTypeMismatch(nest('true == (', fault, 5), fields);
+      expect(alone).not.toBeNull();
+      expect(firstTypeMismatch(nest('true == (', fault, 30), fields)).toEqual(alone);
+      expect(firstTypeMismatch(nest('true == (', fault, 31), fields)).toBeNull();
+    });
+  });
 
   it.each([
-    ['-(record.p > record.r)', '-record.p > record.r', false],
-    ['-(record.p == record.r)', '-record.p == record.r', false],
-    ['now() - (duration("1h") - now())', 'now() - duration("1h") - now()', expect.anything()],
-    // Its first part has an answer, true; the whole formula has none, and the whole keeps its text.
-    [
-      'record.t - (record.p - record.r) > 60 || -(record.p > record.r)',
-      'record.t - record.p - record.r > 60 || -record.p > record.r',
-      false,
-    ],
-  ])('no answer as written: %s runs as %s', (written, ran, value) => {
-    expect(celEngine.compile(written).ok, 'refused without a condition').toBe(false);
-    expect(celEngine.compile(when(written)).ok).toBe(true);
-    const r = evaluate(when(written));
-    expect(r).toEqual({ ok: true, value });
-    expect(r).toEqual(evaluate(when(ran)));
+    ['record.t - (record.p - record.r)', 70],
+    ['-(record.p - record.r)', -30],
+    ['-(record.p > record.r ? record.p : record.r)', -50],
+    ['record.r > 1 == (record.p > record.r)', true],
+    ['(2.5 - 1) % (1e-10 + 5)', 1.5],
+  ])('%s keeps its value under every condition, and nothing is logged', (formula, value) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const [label, wrap] of WRAPS) {
+        const source = wrap.replace('@', () => formula);
+        expect(celEngine.compile(source).ok, label).toBe(true);
+        expect(evaluate(source), label).toEqual({ ok: true, value });
+      }
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it('nested to the depth limit: accepted at the levels it was, one more refused', () => {
-    const nested = (levels: number): string => '1 - ('.repeat(levels) + '1 - 1' + ')'.repeat(levels);
-    expect(evaluate(when(nested(29))), 'as written').toEqual({ ok: true, value: 1 });
-    expect(celEngine.compile(when(nested(30))).ok).toBe(true);
-    expect(evaluate(when(nested(30))), 'without its brackets').toEqual({ ok: true, value: 1 - 31 });
-    expect(celEngine.compile(when(nested(31))).ok).toBe(false);
-  });
-
-  it('a fault only a row raises keeps the text as written', () => {
+  it('a fault only a row raises is still no refusal at publish', () => {
     const written = 'now() - (duration("1h") - record.at)';
-    expect(celEngine.compile(written).ok).toBe(true);
-    const plain = evaluate(written);
-    const conditional = evaluate(when(written));
-    expect(plain).toMatchObject({ ok: false, error: { kind: 'runtime' } });
-    expect(conditional).toMatchObject({ ok: false, error: { kind: 'runtime' } });
-    expect(evaluate(when('now() - duration("1h") - record.at')).ok, 'the text it ran as before').toBe(true);
-  });
-});
-
-// #46951: a formula that runs as another text than the author's is never silent.
-describe('celEngine: a formula that keeps its text says so once (#46951)', () => {
-  const SECRET = 'value-of-the-record';
-  const record = { a: 3, t: 100, p: 41234, r: 20, s: SECRET, d: '2031-07-19', rows: [{ n: 1 }] };
-  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record, previous: { d: new Date('2031-07-19T00:00:00Z') } };
-  const evaluate = (source: string, over: Record<string, unknown> = {}) =>
-    celEngine.evaluate(cel(source), { ...ctx, record: { ...record, ...over } });
-  let warn: MockInstance<typeof console.warn>;
-  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
-  afterEach(() => { warn.mockRestore(); });
-  const warnings = (): string[] => warn.mock.calls.map((args) => args.join(' '));
-
-  // Each formula is used by this test alone: a formula is named once per process.
-  it.each([
-    ['no answer as written', 'record.a > 1 ? -(record.p > record.t) : null', 'record.a > 1 ? dyn(-record.p > record.t) : null'],
-    ['nested to the depth limit', `record.a > 2 ? ${'1 - ('.repeat(30)}1 - 1${')'.repeat(30)} : null`, '1 - 1 - 1 - 1'],
-    ['two rewrites', 'record.d == today() ? -(record.t > record.p) : null', 'record.d == today() ? dyn(-record.t > record.p) : null'],
-    ['has() over an indexed receiver first', 'has(record.rows[0].n) ? -(record.t > record.r) : null', '.?n.hasValue() ? dyn(-record.t > record.r) : null'],
-  ])('%s: one warning, published and evaluated on many rows', (_label, source, ran) => {
-    expect(celEngine.compile(source).ok).toBe(true);
-    for (let row = 0; row < 5; row++) expect(evaluate(source, { r: row }).ok).toBe(true);
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0]).toContain(JSON.stringify(source));
-    expect(warnings()[0]).toContain(ran);
-  });
-
-  it('a rewrite that depends on the row warns once and writes no value of the record', () => {
-    const source = 'record.d == previous.d && record.s != "" && -(record.p > record.t) == false';
-    // The second row's date is not one, so the rewrite does not run for it.
-    for (const d of ['2031-07-19', 'x', '2031-07-19']) evaluate(source, { d });
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0]).toContain('date(record.d) == previous.d');
-    for (const value of [SECRET, '2031', '41234']) expect(warnings()[0]).not.toContain(value);
-  });
-
-  it.each([
-    'record.a > 1 ? record.t - (record.p - record.r) : null',
-    'record.a > 1 ? record.t - (record.p + record.r) : null',
-    'record.t - (record.p - record.r)',
-    // Refused with its brackets and without them: nothing is kept.
-    'record.a > 1 ? -("x") : null',
-  ])('%s: no warning', (source) => {
-    celEngine.compile(source);
-    evaluate(source);
-    expect(warnings()).toEqual([]);
-  });
-
-  it('forgets the oldest formula past its bound, and still names each new one', () => {
-    const nth = (n: number): string => `record.a > ${n} ? -(record.p > record.a) : null`;
-    for (let n = 1000; n < 1501; n++) celEngine.compile(nth(n));
-    expect(warnings()).toHaveLength(501);
-    celEngine.compile(nth(1500));
-    expect(warnings()).toHaveLength(501);
-    celEngine.compile(nth(1000));
-    expect(warnings()).toHaveLength(502);
+    for (const source of [written, when(written)]) {
+      expect(celEngine.compile(source).ok).toBe(true);
+      expect(evaluate(source)).toMatchObject({ ok: false, error: { kind: 'runtime' } });
+    }
   });
 });

@@ -33,6 +33,9 @@
  *                   spec's shared `isValueDomainMember` — the WRITTEN value
  *                   only (#14168, maintainer ruling 2026-09-02 option A)
  *    - format       email / url / phone   (lightweight RFC-aware regex)
+ *  - color          a hex colour string, `#rgb` / `#rgba` / `#rrggbb` /
+ *                   `#rrggbbaa` in either case, stored as written; a value that
+ *                   is no string is `invalid_type`
  *  - number types   an array, boolean or object is `invalid_number`, never
  *                   coerced (#20309); a number must be finite, and a string
  *                   must be one the spec's numeric grammar reads
@@ -85,7 +88,9 @@
  *                   string, and each element must appear in `options`.
  *  - value shape    references, media and structured JSON parse against the
  *                   spec's `valueSchemaFor` (ADR-0104 D1), under the
- *                   deployment's posture (see the arm).
+ *                   deployment's posture (see the arm). A `vector`'s list also
+ *                   has exactly the field's declared `dimensions` entries,
+ *                   whatever the posture; without `dimensions` any length.
  *
  * System-injected fields (`id`, `created_at`, `created_by`,
  * `updated_at`, `updated_by`, and provenance-flagged `system`/`readonly`
@@ -177,6 +182,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 // text as the Console's client-side url rule), so the two cannot drift.
 const URL_RE = URL_FIELD_STORED_VALUE_RE;
 const PHONE_RE = /^[+()\-\s\d.]{5,}$/;
+// CSS hex notation: the rule the Setup settings door judges its `color` values
+// by (`DECLARED_VALUE_FORMATS` in `@objectstack/service-settings`), whose tests
+// hold the two doors to one table of colours. ⛔ Change both or neither.
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 export interface FieldValidationError {
   field: string;
@@ -334,6 +343,8 @@ interface FieldDef {
    * field's `required` against its visibility (ADR-0113 D1 as amended)?
    */
   visibleWhen?: unknown;
+  /** How many numbers a `vector` value holds. Absent: any count. */
+  dimensions?: number;
   /** The parts a filled-in `address` value must carry. See `missingRequiredParts`. */
   requiredParts?: readonly string[];
   multiple?: boolean;
@@ -820,8 +831,9 @@ export function normalizeMultiValueFields(
  *
  * ⛔ It does NOT reach the author-declared constraints on top of the type:
  * option membership (`invalid_option`), `maxLength` / `minLength`,
- * `valueDomain`, `min` / `max` / `scale` / `precision`, or the email / url /
- * phone formats (the spec's stored shape for those types is a plain string).
+ * `valueDomain`, `min` / `max` / `scale` / `precision`, a vector's
+ * `dimensions`, or the email / url / phone / color formats (the spec's stored
+ * shape for those types is a plain string).
  * Option membership is the load-bearing exclusion: `sys_activity.type` is a
  * readonly `select` whose declared options are the BUILT-IN set of an open
  * vocabulary, and the maintainer ruling recorded at commit 88b9d749a binds that
@@ -1611,6 +1623,16 @@ function validateOne(
     return null;
   }
 
+  // ── color ──────────────────────────────────────────────────────
+  // Outside the string arm on purpose: `color` takes no `maxLength` /
+  // `minLength` (the spec keeps it out of `BOUNDED_STRING_FIELD_TYPES`). No
+  // value but a string has a colour reading, so a number is refused as itself
+  // and never judged as its text.
+  if (t === 'color') {
+    if (typeof value !== 'string') return fail('invalid_type', undefined, 'invalid_color');
+    return shapeOnly || HEX_COLOR_RE.test(value) ? null : fail('invalid_format', undefined, 'invalid_color');
+  }
+
   // ── number types (NUMERIC_VALUE_TYPES ∖ COMPUTED_VALUE_TYPES) ────
   // The door is the SPEC'S numeric class minus the spec's server-computed
   // class, both read as constants for the reason the string branch above reads
@@ -2103,6 +2125,14 @@ function validateOne(
       undefined,
       { parts: missingParts.map((part) => addressPartName(part, ctx)).join(', ') },
     );
+    // A list that has not the declared number of entries is no vector of this
+    // field. `dimensions` is the author's constraint on top of the shape, as
+    // `requiredParts` is, so it refuses under every posture, in the same order.
+    const wrongLength = !shapeOnly && t === 'vector' && Array.isArray(value)
+      && Number.isInteger(def.dimensions) && value.length !== def.dimensions;
+    const refuseLength = () => fail(
+      'invalid_shape', { dimensions: def.dimensions, actual: (value as unknown[]).length }, 'invalid_vector_length',
+    );
     const parsed = shapeSchemaFor(def).safeParse(value);
     if (!parsed.success) {
       const detail = valueShapeDetail(def, parsed.error);
@@ -2111,6 +2141,7 @@ function validateOne(
         return fail('invalid_type', { type: t, detail }, 'invalid_value_shape');
       }
       if (missingParts.length > 0) return refuseMissingParts();
+      if (wrongLength) return refuseLength();
       // [#4769] The write is about to be ADMITTED: this deployment will hold a
       // value that the same contract, once enforced, rejects. Report it before
       // the log line, and unconditionally — `warnOnce` dedupes by field, and a
@@ -2135,6 +2166,7 @@ function validateOne(
           ' --apply` to migrate this deployment and enforce)',
       );
     }
+    if (wrongLength) return refuseLength();
     return missingParts.length > 0 ? refuseMissingParts() : null;
   }
 

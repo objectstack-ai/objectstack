@@ -91,7 +91,9 @@ jobs:
       # needs to stay inside its time limit (#46042). `PKG^...` is what `test`
       # schedules, the package's dependencies without the package; a sliced
       # package is added itself, because the CLI's tests need its own build. The
-      # next step replays all of it from the local Turbo cache.
+      # next step replays all of it from the local Turbo cache, and builds there
+      # what a whole package's tests need of their own: metadata,
+      # platform-objects and scenarios.
       # ⛔ An empty FILTERS must stop here: `turbo run build` with no filter
       # builds the whole workspace.
       - name: Build this shard's packages on Node 22

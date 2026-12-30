@@ -186,7 +186,9 @@ export const FieldZoo = ObjectSchema.create({
     f_progress: { type: 'progress', label: 'Progress', min: 0, max: 100, group: 'enhanced' },
 
     // ── AI / ML ──────────────────────────────────────────────────────────
-    f_vector: { type: 'vector', label: 'Embedding Vector', dimensions: 1536, group: 'ai_ml' },
+    // A write holds exactly `dimensions` numbers. Four keep the specimen readable;
+    // a real embedding field declares its model's size, 1536 for example.
+    f_vector: { type: 'vector', label: 'Embedding Vector', dimensions: 4, group: 'ai_ml' },
   },
 
   // ADR-0085 §5: the form, detail and drawer layout is derived from these

@@ -225,6 +225,11 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     invalid_email: '{{label}} must be a valid email address',
     invalid_url: '{{label}} must be a valid URL (scheme://...)',
     invalid_phone: '{{label}} must be a valid phone number',
+    // A `color` field takes hex notation alone; one sentence for a value that is
+    // no hex colour (`invalid_format`) and for one that is no string (`invalid_type`).
+    invalid_color: '{{label}} must be a hex color such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)',
+    // `invalid_shape`: a `vector` value whose length is not the field's `dimensions`.
+    invalid_vector_length: '{{label}} must be a list of {{dimensions}} numbers (got {{actual}})',
     invalid_number: '{{label}} must be a number',
     // `invalid_number`'s second sentence (#27236): a `currency` field written
     // as an object, the retired `{ value, currency }` shape (ADR-0104 D1). The
@@ -327,6 +332,8 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     invalid_email: '{{label}}必须是有效的电子邮件地址',
     invalid_url: '{{label}}必须是有效的 URL(scheme://...)',
     invalid_phone: '{{label}}必须是有效的电话号码',
+    invalid_color: '{{label}}必须是十六进制颜色,如 #ff0000(#rgb、#rgba、#rrggbb 或 #rrggbbaa)',
+    invalid_vector_length: '{{label}}必须是 {{dimensions}} 个数字组成的列表(当前 {{actual}} 个)',
     invalid_number: '{{label}}必须是数字',
     invalid_number_currency_object: '{{label}}是货币金额:请直接写数字(ADR-0104),如 10,不要写成 { value, currency } 这样的对象。币种在字段的 currencyConfig 中声明:fixed 模式取 defaultCurrency,dynamic 模式(默认)取组织默认币种',
     invalid_boolean: '{{label}}必须是 true 或 false',
@@ -407,6 +414,8 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     invalid_email: '{{label}}は有効なメールアドレスを入力してください',
     invalid_url: '{{label}}は有効な URL(scheme://...)を入力してください',
     invalid_phone: '{{label}}は有効な電話番号を入力してください',
+    invalid_color: '{{label}}は #ff0000 のような 16 進数カラー(#rgb、#rgba、#rrggbb、#rrggbbaa)で入力してください',
+    invalid_vector_length: '{{label}}は {{dimensions}} 個の数値のリストで入力してください(現在 {{actual}} 個)',
     invalid_number: '{{label}}は数値で入力してください',
     invalid_number_currency_object: '{{label}}は通貨金額です。{ value, currency } のようなオブジェクトではなく、数値のみ(ADR-0104、例: 10)で入力してください。通貨はフィールドの currencyConfig で宣言します。fixed モードでは defaultCurrency、dynamic モード(既定)では組織の既定通貨です',
     invalid_boolean: '{{label}}は true または false で入力してください',
@@ -487,6 +496,8 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     invalid_email: '{{label}} debe ser una dirección de correo electrónico válida',
     invalid_url: '{{label}} debe ser una URL válida (scheme://...)',
     invalid_phone: '{{label}} debe ser un número de teléfono válido',
+    invalid_color: '{{label}} debe ser un color hexadecimal como #ff0000 (#rgb, #rgba, #rrggbb o #rrggbbaa)',
+    invalid_vector_length: '{{label}} debe ser una lista de {{dimensions}} números (actual: {{actual}})',
     invalid_number: '{{label}} debe ser un número',
     invalid_number_currency_object: '{{label}} es un importe de moneda: escríbalo como un número sin más (ADR-0104), por ejemplo 10, no como un objeto del tipo { value, currency }. El campo declara su moneda en currencyConfig: el defaultCurrency del modo fixed o, en el modo dynamic (el predeterminado), la moneda predeterminada del inquilino',
     invalid_boolean: '{{label}} debe ser true o false',

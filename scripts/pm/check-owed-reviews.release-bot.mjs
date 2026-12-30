@@ -7,6 +7,9 @@
  * drops a skipped pull from its owed list, names the skip on its report, and pins this file in its self-test
  * battery `RELEASE_BOT_BATTERY`. Pure: no read, no entrypoint, nothing runs on import.
  *
+ * The predicate reads attribution alone. Who PUSHED the head is the guard's second reading, `releaseBotPushReading`:
+ * `check-owed-reviews.mjs` imports it from the guard itself, because the guard's self-test pins the seven names below.
+ *
  * ## ONE predicate, two readers (#41909)
  *
  * The predicate is DEFINED in `check-governed-queue-guard.mjs`, whose narrowed leg holds the same pull to the human

@@ -317,6 +317,17 @@ for (const { label, config } of CELLS) {
         expect(Object.keys(drillScopes)).toEqual(expect.arrayContaining(['opening', 'closing']));
       });
 
+      it('one record in a mistyped year does not take the other buckets away (#47076)', async () => {
+        await engine.insert(ENTRY, [{ id: 'typo', item: 'bolt', day: '3026-03-04', moment: '3026-03-04T10:00:00.000Z', qty: 1, kind: 'buy' }]);
+        try {
+          const { rows } = await ask({ measures: ['closing'], dimensions: ['posted'], dateGranularity: 'year' });
+          const closing = new Map(rows.map((r: any) => [String(r.posted), Number(r.closing)]));
+          expect([closing.get('2026'), closing.get('3026')]).toEqual([161, 162]);
+        } finally {
+          await engine.delete(ENTRY, { where: { id: 'typo' } });
+        }
+      });
+
       it('the undated line has no range', async () => {
         const { rows, balanceDrillRanges } = await ask({ measures: ['closing'], ...monthly });
         const undated = rows.findIndex((r: any) => r.posted == null);

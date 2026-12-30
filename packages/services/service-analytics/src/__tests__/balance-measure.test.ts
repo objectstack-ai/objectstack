@@ -162,6 +162,28 @@ for (const { label, config } of CELLS) {
         });
       });
 
+      it('a period whose first day is after its last is refused, not answered with balances (#47076)', async () => {
+        for (const measures of [['opening', 'moved', 'closing'], ['closing']]) {
+          await expect(ask({ measures, timeDimensions: [{ dimension: 'posted', dateRange: ['2026-03-31', '2026-03-01'] }] })).rejects.toMatchObject({
+            code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED',
+            status: 400,
+            message: expect.stringContaining('starts on 2026-03-31 and ends on 2026-03-01'),
+          });
+        }
+      });
+
+      // The days are never the wrong way round for the person who wrote these.
+      it.each([
+        ['date macros that name no day at all today', ['{tomorrow}', '{today}']],
+        ['a year past the far day a drill bound is spelled beside', ['3000-02-01', '3000-02-28']],
+        ['a year before the first', ['1850-02-01', '1850-02-28']],
+      ])('a period that holds nothing is answered: %s (#47076)', async (_name, dateRange) => {
+        const { rows } = await ask({ measures: ['opening', 'moved', 'closing'], timeDimensions: [{ dimension: 'posted', dateRange }] });
+        const [opening, moved, closing] = numbers(rows[0], ['opening', 'moved', 'closing']);
+        expect(moved || 0).toBe(0);
+        expect(opening || 0).toBe(closing || 0);
+      });
+
       it('a group with earlier records only is a line, and an own filter holds', async () => {
         const { rows, fields } = await ask({
           measures: ['opening', 'moved', 'closing', 'used_before', 'used_by_end', 'growth'],

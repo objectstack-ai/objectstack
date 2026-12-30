@@ -60,6 +60,13 @@ describe('a formula over a currency field declares the currency result', () => {
       .toEqual({ returnType: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } });
   });
 
+  it('nested to the last level its author has, beside `null` as alone (#46989)', () => {
+    const deep = `${'record.tax - ('.repeat(29)}record.tax - record.amount${')'.repeat(29)}`;
+    const money = { returnType: 'currency', currencyConfig: USD };
+    expect(inferFormulaReturn(deep, FIELDS)).toEqual(money);
+    expect(inferFormulaReturn(`record.amount > 1 ? ${deep} : null`, FIELDS)).toEqual(money);
+  });
+
   it('a dynamic source declares no currencyConfig — absent IS dynamic, as on a currency field', () => {
     expect(inferFormulaReturn('record.budget * 2', FIELDS)).toEqual({ returnType: 'currency' });
     // An explicit `dynamic` config reads the same as none.
