@@ -36,9 +36,12 @@ import { MobileAppPage } from './MobileAppPage';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check below loads every built-in page, which reaches the
-// metadata admin's dynamic `@objectstack/lint` import: pay that load at
+// metadata admin's dynamic imports of these packages: pay those loads at
 // collection, never inside a test's clocked window.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '../../services/builtinComponents';
 
 function serving(features: Record<string, unknown> | undefined) {

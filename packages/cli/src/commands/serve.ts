@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
+import { formatBaseUrlFix, formatDifferingBaseUrlNotice } from '../utils/public-address-notice.js';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
 import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
@@ -61,7 +62,6 @@ import {
   stackSuppliesAuthPlugin,
   stackDeclaresOrganizationRecordPage,
   isDevelopmentBoot,
-  normalizePublicOrigin,
   type CapabilitySpec,
 } from '@objectstack/core';
 // The posture vocabulary, read from the package that DEFINES it (#5359) — the
@@ -8074,41 +8074,7 @@ export function formatUnusableAuthBaseUrlDiagnostic(
     + emptyNote
     + '    Sign-in and sign-up will answer 403 INVALID_ORIGIN for this deployment\'s own\n'
     + '    origin, while /api/v1/health and /api/v1/ready keep answering 200.\n'
-    + '    Fix: set OS_BASE_URL to this deployment\'s public origin (e.g.\n'
-    + '    https://app.example.com)'
-    + (source === 'OS_AUTH_URL' || source === 'BETTER_AUTH_URL'
-      ? ` and remove ${source}, an older name for the\n`
-        + '    same setting that is read first.'
-      : ', or remove the variable entirely to fall back to\n'
-        + '    http://localhost:<port>.');
-}
-
-/**
- * The boot-time notice that `OS_BASE_URL` names one address and an older name
- * of the same setting names another, or `null` when they agree.
- *
- * The older name keeps winning ({@link AUTH_BASE_URL_ENV_NAMES}), because the
- * other order would move the links and the OAuth issuer of a running
- * deployment. An operator who set the recommended variable would otherwise see
- * it ignored without a word, so the notice says which address is in use and
- * which variable to remove. Compared as normalised origins: two spellings of
- * one address are no disagreement. A value that is no address is not judged
- * here; {@link formatUnusableAuthBaseUrlDiagnostic} covers the one in use.
- */
-export function formatDifferingBaseUrlNotice(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): string | null {
-  const older = (['OS_AUTH_URL', 'BETTER_AUTH_URL'] as const).find((name) => env[name] !== undefined);
-  if (!older) return null;
-  const used = normalizePublicOrigin(env[older]);
-  const ignored = normalizePublicOrigin(env.OS_BASE_URL);
-  if (!used || !ignored || used === ignored) return null;
-
-  return '\n'
-    + `  ⚠ OS_BASE_URL (${ignored}) is ignored: ${older} is set to another address.\n`
-    + `    ${older} is an older name for the same setting and is read first, so sign-in,\n`
-    + `    invitation, approval and e-mail links are built under ${used}.\n`
-    + `    Fix: put the right address in OS_BASE_URL and remove ${older}.`;
+    + formatBaseUrlFix(source);
 }
 
 /** The variable `serve` reads the deployment's registered app schemes from (#29972). */

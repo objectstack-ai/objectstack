@@ -61,7 +61,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   resolveAuthBaseUrl,
   formatUnusableAuthBaseUrlDiagnostic,
-  formatDifferingBaseUrlNotice,
   AUTH_BASE_URL_ENV_NAMES,
 } from './serve.js';
 
@@ -269,25 +268,12 @@ describe('formatUnusableAuthBaseUrlDiagnostic — the failure is loud', () => {
     expect(text).not.toContain('NOT the same as an unset one');
   });
 
-  it.each(['OS_AUTH_URL', 'BETTER_AUTH_URL'] as const)(
-    '%s: prescribes OS_BASE_URL and removing the older name, which is read first',
-    (name) => {
-      process.env[name] = '';
-
-      const text = formatUnusableAuthBaseUrlDiagnostic(resolveAuthBaseUrl(3000)) ?? '';
-      expect(text).toContain('Fix: set OS_BASE_URL');
-      expect(text).toContain('https://app.example.com');
-      expect(text).toContain(`remove ${name}`);
-    },
-  );
-
-  it('OS_BASE_URL: prescribes a real origin, or removing the variable', () => {
-    process.env.OS_BASE_URL = '';
+  it('prescribes the two ways out: set a real origin, or remove the variable', () => {
+    process.env.OS_AUTH_URL = '';
 
     const text = formatUnusableAuthBaseUrlDiagnostic(resolveAuthBaseUrl(3000)) ?? '';
-    expect(text).toContain('Fix: set OS_BASE_URL');
+    expect(text).toContain('https://app.example.com');
     expect(text).toContain('remove the variable');
-    expect(text).not.toContain('OS_AUTH_URL');
   });
 
   it('carries no raw control bytes — chalk colouring happens at the call site', () => {
@@ -325,33 +311,6 @@ describe('the allow-list is never silently short of the base origin', () => {
     const gotDiagnostic = text !== null;
     expect(gotOrigin || gotDiagnostic).toBe(true);
     expect(gotOrigin && gotDiagnostic).toBe(false);
-  });
-});
-
-describe('formatDifferingBaseUrlNotice — OS_BASE_URL beside an older name', () => {
-  const BASE = 'https://base.example.com';
-
-  it.each(['OS_AUTH_URL', 'BETTER_AUTH_URL'] as const)('%s names another address: says which one is used and what to remove', (name) => {
-    const text = formatDifferingBaseUrlNotice({ [name]: 'https://auth.example.com/', OS_BASE_URL: BASE }) ?? '';
-    expect(text).toContain(`OS_BASE_URL (${BASE}) is ignored`);
-    expect(text).toContain('built under https://auth.example.com.');
-    expect(text).toContain(`remove ${name}`);
-  });
-
-  it('names the address the chain resolves to, so the notice cannot say otherwise', () => {
-    process.env.OS_AUTH_URL = 'https://auth.example.com';
-    process.env.OS_BASE_URL = BASE;
-    expect(formatDifferingBaseUrlNotice()).toContain(`built under ${resolveAuthBaseUrl(3000).value}.`);
-  });
-
-  it.each([
-    ['only OS_BASE_URL', { OS_BASE_URL: BASE }],
-    ['only OS_AUTH_URL', { OS_AUTH_URL: BASE }],
-    ['none', {}],
-    ['one address in two spellings', { OS_AUTH_URL: 'HTTPS://Base.Example.com:443/', OS_BASE_URL: BASE }],
-    ['an unusable older name, reported by the other diagnostic', { OS_AUTH_URL: '', OS_BASE_URL: BASE }],
-  ])('%s: silent', (_label, env) => {
-    expect(formatDifferingBaseUrlNotice(env)).toBeNull();
   });
 });
 
