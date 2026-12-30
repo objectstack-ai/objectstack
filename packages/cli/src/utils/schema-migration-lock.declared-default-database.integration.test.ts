@@ -21,16 +21,20 @@
  * with a login of this file's own; the login's password is random, given in
  * `OS_DATASOURCE_HOME47139_PASSWORD`, and may be in no output. Without the URL
  * the cell is a NAMED skip, and a FAILURE under `OS_EXPECT_LIVE_DIALECT_MATRIX=1`.
+ *
+ * It is not about the migration lock. The file name starts with
+ * `schema-migration-lock` because that is how ci.yml's "Run the CLI live cells"
+ * step, which gives a test its server, selects the files beside this one.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -39,8 +43,23 @@ import { SqlDriver } from '@objectstack/driver-sql';
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../../bin/run-dev.js');
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const EXPECT_LIVE_DIALECTS = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
-const LIVE_DATABASE = 'os_lv_declared_default_database_47139';
-const LOGIN = 'os_lv_login_47139';
+/**
+ * This file's live database, `os_lv_<slug>_<12 hex of sha256(path)>`: the
+ * derivation of `packages/drivers/driver-sql/src/live-dialect-matrix.testkit.ts`,
+ * a copy because that testkit is not on driver-sql's public surface.
+ */
+function liveDatabase(): string {
+  const testPath = expect.getState().testPath;
+  if (!testPath) throw new Error('live-dialect isolation: vitest reported no testPath, so this cell has no database of its own.');
+  let root = dirname(testPath);
+  while (!existsSync(join(root, 'pnpm-workspace.yaml')) && dirname(root) !== root) root = dirname(root);
+  const key = testPath.slice(root.length + 1).replace(/\\/g, '/');
+  const slug = basename(key).replace(/\.test\.tsx?$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 34);
+  return `os_lv_${slug}_${createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
+}
+const LIVE_DATABASE = liveDatabase();
+/** The login is a server-wide name, so it is the file's own in the same way. */
+const LOGIN = LIVE_DATABASE;
 const PASSWORD = `pw${randomBytes(12).toString('hex')}`;
 const SPAWN_TIMEOUT_MS = 240_000;
 const CASE_TIMEOUT_MS = 600_000;

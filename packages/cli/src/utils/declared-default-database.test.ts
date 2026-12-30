@@ -3,7 +3,7 @@
 /**
  * [#47139] The one reading of the declared default datasource by the commands
  * that name a database. The commands themselves, on a real PostgreSQL:
- * `declared-default-database.integration.test.ts`.
+ * `schema-migration-lock.declared-default-database.integration.test.ts`.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
