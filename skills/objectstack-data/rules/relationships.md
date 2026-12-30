@@ -256,7 +256,7 @@ The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `relatedLists[].columns`) since 19.1; `os migrate meta --from 19.0`
 moves them to the parent (stored rows: `--stored --apply`).
 
-**A line item modeled for `'grid'`:**
+**A line item for a `'grid'`:**
 
 ```ts
 // PARENT `invoice`
@@ -276,8 +276,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 - **Computed column** — a `currency`/`number` field with an `expression`
   renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula`) so the parent `summary` can roll it up; the
-  engine computes it on write with the platform's rights; a client-sent value
-  never stands. It reads only its own row: a related record's
+  engine computes it on write with the platform's rights, whoever saves; a
+  client-sent value never stands. It reads only its own row: a related record's
   value (`record.product.unit_price`) stays a `formula` or a snapshot a flow on
   the related object writes; left stored, it goes stale (warning
   `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
