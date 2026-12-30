@@ -96,8 +96,11 @@ describe('nothing on the boot / reconcile path invokes this command (#11733)', (
     // database and asserts the run wrote nothing it was not asked to. A test,
     // never a boot path; any other reader still has to say why.
     const FAMILY_PIN = 'utils/schema-migrate.one-shot-family.integration.test.ts';
+    // [#47191] And the live test that holds the plan's list and this command's
+    // targets equal on a declared default datasource. A test as well.
+    const DECLARED_DEFAULT_PIN = 'utils/schema-migration-lock.declared-datasource-commands.integration.test.ts';
     expect(importers.filter((p) => !isTestFile(p))).toEqual([]);
-    expect(importers.every((p) => p.startsWith('commands/migrate/multi-value-columns.') || p === FAMILY_PIN)).toBe(true);
+    expect(importers.filter((p) => !p.startsWith('commands/migrate/multi-value-columns.') && p !== FAMILY_PIN && p !== DECLARED_DEFAULT_PIN)).toEqual([]);
   });
 
   it('the command never routes the remedy through the reconciler', () => {

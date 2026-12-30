@@ -1327,10 +1327,6 @@ The [data migrations](#data-migrations) that read and rewrite records, such as
 `Database:` line and in `database` under `--json`. They print the local file as well only
 where a rule keeps some object in it.
 
-Three of them run SQL of their own, and run it on the database that holds the table, in every
-datasource the plan reads: `os migrate multi-value-columns`, `os migrate duplicates` and the
-column step of `os migrate files-to-references`.
-
 The commands over the platform's own tables connect to the declared default too, however
 it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
 other [data migrations](#data-migrations), such as `os migrate comment-participants` and

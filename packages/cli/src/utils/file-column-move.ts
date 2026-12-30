@@ -125,7 +125,7 @@ function countOf(rows: Array<Record<string, unknown>>): number {
  * nothing.
  */
 export async function runFileColumnMove(args: {
-  scan: MediaColumnMoveScan;
+  scan: Pick<MediaColumnMoveScan, 'plans' | 'refusals'>;
   /** [#47191] The seam of the database `plan`'s column is in: a deployment can keep its objects in more than one. */
   execOf: (plan: MediaColumnMovePlan) => RawExec;
   rows: RowNormalizer;

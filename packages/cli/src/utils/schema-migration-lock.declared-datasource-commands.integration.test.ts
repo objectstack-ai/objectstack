@@ -381,7 +381,8 @@ if (!PG_URL) {
       live.pathname = `/${LIVE_DATABASE}`;
       const home = { client: 'pg', connection: live.toString() } as const;
       const database = `${live.hostname}:${live.port || 5432}/${LIVE_DATABASE}`;
-      await onDatabase(home, (k) => k.raw('DROP TABLE IF EXISTS fx47191_thing'));
+      // The move below is recorded for good, so each case starts on an empty database.
+      await onDatabase(home, (k) => k.raw(`DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION "${LOGIN}"`));
       const declare = (tags?: Record<string, unknown>): void =>
         writeArtifact({ driver: 'postgres', config: config(live) }, { objects: [THING47191(tags)] });
       declare();
@@ -399,7 +400,7 @@ if (!PG_URL) {
 
       // The field became multi-value over a text column: what the plan sends to the command is what the command finds.
       declare({ type: 'multiselect', options: [{ label: 'A', value: 'a' }] });
-      const planned = async (): Promise<string[]> => (await runJson(MigratePlan, [])).drift
+      const planned = async (): Promise<string[]> => (await runJson(MigratePlan, [])).changes
         .filter((e: any) => e.op.type === 'manual_column_type_change').map((e: any) => `${e.op.table}.${e.op.column}`);
       expect(await planned()).toEqual(['fx47191_thing.tags']);
       const dry = await runJson(MigrateMultiValueColumns, []);
@@ -421,7 +422,7 @@ if (!PG_URL) {
       const moved = await runJson(MigrateFilesToReferences, ['--apply', '--yes']);
       expect(moved.columnMove).toMatchObject({ recordable: true });
       expect(moved.columnsMovedAt).toEqual(expect.any(String));
-      expect([before, await columnType('cover')]).toEqual(['json', 'text']);
+      expect([before, await columnType('cover')]).toEqual(['json', 'character varying']);
     }, CASE_TIMEOUT_MS);
   });
 }

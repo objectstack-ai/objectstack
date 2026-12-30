@@ -171,7 +171,7 @@ describe('#15989 — refusals stop the step, and an empty plan earns nothing', (
 
   it('⛔ an EMPTY plan is not a completed move — `[].every(…)` is true and must not be believed', async () => {
     const s = seam();
-    const result = await runFileColumnMove({ scan: scanOf([]), exec: s.exec, rows: s.rows, apply: true });
+    const result = await runFileColumnMove({ scan: scanOf([]), execOf: () => s.exec, rows: s.rows, apply: true });
     expect(result.outcomes).toEqual([]);
     expect(result.recordable, 'a certificate over nothing').toBe(false);
     expect(describeFileColumnMoveRefusal(result)).toBeNull();
