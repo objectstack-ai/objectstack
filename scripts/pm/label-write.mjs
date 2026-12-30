@@ -310,8 +310,8 @@
  *             body and the committed changesets at the head (`readChangesetTexts`'
  *             rule: a changeset the head does not hold, deleted or renamed away, answers 404 and declares nothing),
  *             Tier S included. On Tier H the paths decide and ⛔ no changeset is read. Tier S (「Tier S 不交人」)
- *             and an ungoverned pull that declare no narrowing, and a fork (a proposal, adopted by the owning
- *             seat), are refused. A reading that did not answer is exit 3.
+ *             and an ungoverned pull that declare no narrowing, and a fork (its own route:
+ *             `references/external-contributions.md`), are refused. A reading that did not answer is exit 3.
  *   records   the ACCEPT on the pull's own thread, by check-half-states' H43 hand-off reading
  *             (`h43HandoffReading`): the NEWEST `## 席位核对` must read ACCEPT and be newer than the head's committer
  *             date (H69's comparison). The PASS the queue guard's way, with its own readers, ⛔ never re-spelled:
@@ -2103,6 +2103,9 @@ export function handoffOwesDeclarations(reading) {
   return Boolean(v && typeof v === 'object' && v.fork?.isFork !== true && !(v.governed === true && v.tier === GOVERNED_TIER_H));
 }
 
+/** Where a fork pull's own route to the maintainer is written. */
+const HANDOFF_FORK_RULE_PATH = '.claude/skills/pm-dispatch/references/external-contributions.md';
+
 /**
  * Does the tier reading let the hand-off proceed? Pure. `{ ok, unread, why, route?, matched?, narrowing? }` —
  * `matched` the tool's own post-split slice on a pass, which the patrol rows are asked on. Three populations land
@@ -2117,7 +2120,7 @@ export function handoffTierVerdict(reading, declarations = null) {
   const v = reading?.json;
   const tool = `\`${HANDOFF_TIER_TOOL} --pr\``;
   if (!v || typeof v !== 'object') return { ok: false, unread: true, why: `${tool} gave no reading (${reading?.detail || 'no answer'}) — NOT MEASURED, so nothing is handed to anyone` };
-  if (v.fork?.isFork === true) return { ok: false, unread: false, why: `${tool} reads a FORK pull request (head ${v.fork.headRepo ?? '?'}): a proposal, never a delivery — no seat hands it to an approver; the owning seat adopts the diff onto an internal branch and hands THAT off` };
+  if (v.fork?.isFork === true) return { ok: false, unread: false, why: `${tool} reads a FORK pull request (head ${v.fork.headRepo ?? '?'}): this stroke hands off internal pulls only — where the fork may land itself, the seat asks for the maintainer's review on it; otherwise the owning seat adopts the diff onto an internal branch and hands THAT off (${HANDOFF_FORK_RULE_PATH})` };
   const matched = Array.isArray(v.matched) ? v.matched : [];
   if (v.governed === true && v.tier === GOVERNED_TIER_H) return { ok: true, unread: false, route: 'tier', json: v, matched, narrowing: false, why: `${tool} reads Tier H (${matched.map((s) => `\`${s.glob}\`×${s.files?.length ?? 0}`).join(', ')})` };
   if (!Array.isArray(declarations)) return { ok: false, unread: true, why: 'the narrowing declarations of the body and the committed changesets were not read, so whether the narrowed leg hands this pull to the maintainer is unknown — NOT MEASURED' };
