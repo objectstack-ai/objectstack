@@ -984,7 +984,7 @@ function celTypeName(t: FieldCelType): string {
 type TemporalTyping = 'timestamp' | 'date-text' | 'text';
 
 /** CEL types produced by date subtraction / temporal fns — arith on these nulls. */
-const DATE_CEL_TYPES = new Set(['google.protobuf.Timestamp', 'google.protobuf.Duration']);
+export const DATE_CEL_TYPES = new Set(['google.protobuf.Timestamp', 'google.protobuf.Duration']);
 /** Numeric CEL types — the RHS that turns date arithmetic into a runtime fault. */
 const NUMERIC_CEL_TYPES = new Set(['int', 'uint', 'double']);
 /** Arithmetic operators (excludes ordering `< > <= >=`, which dates tolerate). */
@@ -1052,7 +1052,7 @@ function registerHeterogeneousEqualities(env: Environment, extra: readonly strin
  * (e.g. `string`, `int`, `google.protobuf.Timestamp`); the operator token is
  * punctuation, so the two never overlap.
  */
-const UNSOUND_OVERLOAD_RE = /no such overload:\s*([\w.]+)\s*(<=|>=|<|>|\+|-|\*|\/|%)\s*([\w.]+)/;
+export const UNSOUND_OVERLOAD_RE = /no such overload:\s*([\w.]+)\s*(<=|>=|<|>|\+|-|\*|\/|%)\s*([\w.]+)/;
 
 /** #3306 — an {@link UNSOUND_OVERLOAD_RE} fault that is date/duration ARITHMETIC against a number. */
 function isDateArith(m: RegExpExecArray): boolean {
@@ -1357,8 +1357,12 @@ export const COMPREHENSION_MACRO_NAMES: ReadonlySet<string> = new Set(['all', 'e
  *
  * Memoized on its inputs ({@link TYPED_ENV_CACHE}): the env is a pure function
  * of them and every caller only parses and checks against it.
+ *
+ * Package-internal, as the other names `temporal-operands.ts` takes from here
+ * ({@link DATE_CEL_TYPES}, {@link UNSOUND_OVERLOAD_RE}, {@link offendingField},
+ * {@link offendingRecordRead}): none is re-exported from the entry.
  */
-function buildTypedEnv(
+export function buildTypedEnv(
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened',
   temporal: TemporalTyping = 'timestamp',
@@ -1513,7 +1517,7 @@ function createTypedEnv(
  * `input.`); in `'flattened'` scope for a bare `<field>` not preceded by a dot.
  * Returns `null` if none is found.
  */
-function offendingField(
+export function offendingField(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   celType: FieldCelType,
@@ -1584,7 +1588,7 @@ export const RECORD_ROOT_DATE_TEXT_READ_RE = /(?<![\w$.])(?:record|previous)\s*[
  * (`record.due_date`) — as {@link typedFieldRef} names it for a call — never as
  * the bare name its quoted key would otherwise match.
  */
-function offendingRecordRead(
+export function offendingRecordRead(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   celType: FieldCelType,

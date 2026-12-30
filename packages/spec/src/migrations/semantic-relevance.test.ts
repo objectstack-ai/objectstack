@@ -211,6 +211,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:datetime-arithmetic-without-overload-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],
   '19:tool-record-binding-judged-at-publish': ['tools'],
   '19:tool-record-binding-param-consumed-not-a-source': ['tools'],
