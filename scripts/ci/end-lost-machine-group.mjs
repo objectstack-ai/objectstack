@@ -106,7 +106,7 @@ const JOB_KEY = /^ {4}([\w-]+):(.*)$/;
 const unquoted = (text) => text.trim().replace(/^(['"])(.*)\1$/, '$2');
 
 /**
- * A workflow's jobs as `id → { name, needs, matrix, minutes, steps }`, read by indentation:
+ * A workflow's jobs as `id → { name, needs, minutes, steps }`, read by indentation:
  * this runs without an install, so without a YAML parser. `minutes` is the job's
  * `timeout-minutes`, `steps` is `[{ name, minutes }]`; null where the file has no number.
  * Pure.
@@ -119,13 +119,12 @@ function jobsOf(text) {
   for (const line of text.slice(text.search(/^jobs:/m)).split('\n').slice(1)) {
     if (/^\s*(?:#|$)/.test(line)) continue;
     const id = JOB_ID.exec(line)?.[1];
-    if (id) { job = { name: id, needs: [], matrix: false, minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
+    if (id) { job = { name: id, needs: [], minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
     const at = JOB_KEY.exec(line);
     if (at) key = at[1];
     const rest = (at ? at[2] : line).replace(/\s#.*$/, '');
     if (key === 'name' && at) job.name = unquoted(rest);
     if (key === 'needs') job.needs.push(...(rest.match(/[\w][\w-]*/g) ?? []));
-    if (key === 'strategy') job.matrix = true;
     if (key === 'timeout-minutes' && at) job.minutes = Number(rest) || null;
     if (key !== 'steps') continue;
     if (/^ {6}- /.test(rest)) job.steps.push(step = { name: null, minutes: null });
@@ -137,12 +136,12 @@ function jobsOf(text) {
 }
 
 /**
- * The pattern of the names GitHub gives a job: every `${{ }}` may read anything, and a
- * matrix adds its values. Without a matrix nothing is added: a shard of a count that
- * only a queued pull request knows must not pass for its summary, which has a far
- * shorter limit. Pure.
+ * The pattern of the names GitHub gives a job: every `${{ }}` may read anything. The
+ * values a matrix adds to a name without one are not read, so such a job is not judged:
+ * a shard of a count that only the queued pull request knows would pass for its summary,
+ * which has a far shorter limit. Pure.
  */
-const namePattern = ({ name, matrix }) => new RegExp(`^${name.split(/\$\{\{.*?\}\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}${matrix ? '(?: \\([^)]*\\))?' : ''}$`);
+const namePattern = (name) => new RegExp(`^${name.split(/\$\{\{.*?\}\}/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`);
 
 /**
  * The jobs that feed a required check, through any number of `needs:`: workflow file
@@ -165,7 +164,7 @@ export function feeders(texts, required = REQUIRED_CONTEXTS) {
     rows.forEach((r) => walk(r.job));
     // A required job may choose its name in an expression, which would read as "any name".
     rows.forEach((r) => found.set(r.job, { ...found.get(r.job), name: r.context }));
-    out.set(file, [...found.values()].map((job) => ({ pattern: namePattern(job), minutes: job.minutes, steps: job.steps })));
+    out.set(file, [...found.values()].map(({ name, minutes, steps }) => ({ pattern: namePattern(name), minutes, steps })));
   }
   return out;
 }
