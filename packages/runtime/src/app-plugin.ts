@@ -1142,9 +1142,13 @@ export class AppPlugin implements Plugin {
      *     object to — platform objects included — through the same
      *     `connectDeclared` `start()` calls (ADR-0062 D2 (d): "a datasource a
      *     mapping rule routes at least one registered object to is
-     *     auto-connected at boot", fail-fast on a `declared-auto` failure). The
-     *     connect also syncs those objects' schemas onto the datasource, and the
-     *     engine plugin's own sync that follows finds them there.
+     *     auto-connected at boot", fail-fast on a `declared-auto` failure).
+     *
+     * [#47189] The connect creates no table (`syncObjects: false`). The engine
+     * plugin's own sync follows at once, reaches the same objects through the
+     * same routing, and runs under the schema-migration lock: tables created
+     * here were created outside it, so two servers starting together on one
+     * fresh database collided.
      *
      * Before this, the rules were installed in `start()`, after the engine
      * plugin's schema sync and after the auth plugin's Default Organization
@@ -1193,6 +1197,7 @@ export class AppPlugin implements Plugin {
                       objects?: Array<{ name?: string; datasource?: string }>;
                       mappedObjects?: Record<string, string[]>;
                       installed?: readonly any[];
+                      syncObjects?: boolean;
                   }) => Promise<Array<{ name: string; status: string }>>;
               }
             | undefined;
@@ -1217,6 +1222,7 @@ export class AppPlugin implements Plugin {
                 objects: Array.isArray(declaredObjects) ? declaredObjects : [],
                 mappedObjects,
                 installed: this.installedDatasources(ctx, ql, routedTo),
+                syncObjects: false,
             });
             // A connection opened here, before any `start()`, serves its name
             // for every package this boot composes that declares it too.

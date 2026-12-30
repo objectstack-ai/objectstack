@@ -111,9 +111,9 @@ import { storedHookRow, type StoredHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import { canHaveChanged } from './stored-change.js';
 import { sharesWithinRecordCompany } from './position-company-holders.js';
-import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
+import type { RuleSelection, SharingRuleReconcilePassResult, UserPassOptions } from './sharing-rule-service.js';
 import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { membershipRolesOf } from './team-graph.js';
 
@@ -236,7 +236,7 @@ export interface QueueLookThrough {
 /** The slice of `SharingRuleService` this module drives. */
 export interface RecipientMembershipRuleService {
   listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
-  reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult>;
+  reconcileRuleForUser(rule: SharingRuleRow, userId: string, options?: UserPassOptions): Promise<SharingRuleReconcilePassResult>;
 }
 
 /**
@@ -326,13 +326,17 @@ export function bindRecipientMembershipRecompute(
     readonly orgs: ReadonlySet<string | null> | null;
     /** Only where the holding is held moved ({@link RecipientMembershipSource.placeColumns}). */
     readonly placeOnly: boolean;
+    /** The rules the write was judged by, by id and organization. */
+    readonly judged: Map<string, SharingRuleRow>;
+    /** Is it judged again after its commit? */
+    readonly repeated: boolean;
   }
 
   /** Reconcile the rules naming the written recipients for `users`; `committed`: the repeat after the write's commit. */
   const reconcileHolders = async (
     source: RecipientMembershipSource,
     event: string,
-    { recipients, orgs, placeOnly }: MovedHolding,
+    { recipients, orgs, placeOnly, judged, repeated }: MovedHolding,
     users: Iterable<string>,
     committed: boolean,
   ): Promise<void> => {
@@ -359,12 +363,17 @@ export function bindRecipientMembershipRecompute(
       ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
       ...queueRules.filter((rule) => queueNames === null || queueNames.has(String(rule.recipient_id))),
     ].filter((rule) => ruleReadsRowsOf(source, rule, orgs) && (!placeOnly || sharesWithinRecordCompany(rule)));
-    for (const rule of affected) {
+    const keyOf = (rule: SharingRuleRow) => JSON.stringify([rule.id, String(rule.organization_id)]);
+    if (!committed) for (const rule of affected) judged.set(keyOf(rule), rule);
+    // One the write was judged by may name somebody else by now, and give this user its rows still.
+    const named = new Set(affected.map(keyOf));
+    const changed = committed ? [...judged].filter(([key]) => !named.has(key)).map(([, rule]) => rule) : [];
+    for (const rule of [...affected, ...changed]) {
       for (const userId of users) {
         // One rule failing for one user must not stop the rest: the next pair
         // may be the withdrawal this write exists to deliver.
         try {
-          const pass = await service.reconcileRuleForUser(rule, userId);
+          const pass = await service.reconcileRuleForUser(rule, userId, { repeated: !committed && repeated, changedSince: changed.includes(rule) });
           if (pass.grantsCreated > 0 || pass.grantsUpdated > 0 || pass.grantsRevoked > 0) {
             logger?.info?.('[sharing-rule] recipient membership changed — re-evaluated the rule for the user', {
               rule: rule.name ?? rule.id,
@@ -422,7 +431,9 @@ export function bindRecipientMembershipRecompute(
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const moved: MovedHolding = { recipients, orgs, placeOnly };
+      const moved: MovedHolding = {
+        recipients, orgs, placeOnly, judged: new Map(), repeated: event !== 'afterInsert' && awaitsCommit(engine),
+      };
       if (event !== 'afterInsert') {
         const key = `membership:${source.object}:${placeOnly ? 'place:' : ''}${JSON.stringify([[...recipients].sort(), orgs && [...orgs].sort()])}`;
         await repeatAfterCommit(engine, hookCtx, key, users, async (everyUser) => {

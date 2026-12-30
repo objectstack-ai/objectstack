@@ -6,8 +6,9 @@
  *
  * Three texts of every file meet: the folder at the last sync, that folder
  * with the environment's change written into it, and the folder as it is now.
- * They are merged as git merges, so a place both sides changed is left with
- * git's conflict marks in the file, and everything else is taken. The first of
+ * They are merged as git merges. Where git finds a conflict though no value
+ * was changed on both sides, they are merged by value (`merge-values.ts`); a
+ * value both sides changed is left with git's conflict marks in the file. The first of
  * the three is written the way the folder is now, so that a file which only
  * looks different, after a formatter or with other line ends, differs nowhere.
  */
@@ -18,6 +19,7 @@ import { join } from 'node:path';
 import { documentKeyOfItem, documentsOf, sameDocument, sameMeaning, sameValue, type StoredItems } from './documents.js';
 import { differencesOf } from './differences.js';
 import { handlerOf, scriptOf, storedForm } from './logic.js';
+import { mergeValues } from './merge-values.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
@@ -158,7 +160,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const theirs = await writeTargets(reader, id, base, { docs: changed, gone, ...(manifestChanged ? { manifest: manifestNow } : {}) }, input.scratch);
   for (const { key, reason, file, line } of theirs.unwritten) leave(key, reason, { file, ...(line === undefined ? {} : { line }) });
 
-  const { files, conflicts } = mergeFolders(input, { folder, base, theirs, source, mine, changed, gone: [...gone], left, notes });
+  const { files, conflicts } = await mergeFolders(input, { folder, base, theirs, source, mine, changed, gone: [...gone], left, notes, ...(manifestChanged ? { manifest: { was: manifestWas, now: manifestNow } } : {}) });
   // A part that is not in the files keeps the record of its last sync, so that it is seen as changed again.
   const items: StoredItems = new Map([...(input.state?.items ?? [])].filter(([, item]) => left.has(documentKeyOfItem(item))));
   for (const [key, item] of served.items) if (!left.has(documentKeyOfItem(item))) items.set(key, item);
@@ -292,12 +294,26 @@ interface MergeInput {
   gone: readonly string[];
   left: ReadonlySet<string>;
   notes: string[];
+  /** The synced manifest at the last sync and now, when the environment changed it. */
+  manifest?: { was: Record<string, unknown>; now: Record<string, unknown> };
 }
 
 /** The folder as it is, with what the environment changed merged into it. */
-function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, source, mine, changed, gone, left, notes }: MergeInput): { files: FolderFiles; conflicts: string[] } {
+async function mergeFolders({ reader, id, scratch }: PullInput, { folder, base, theirs, source, mine, changed, gone, left, notes, manifest }: MergeInput): Promise<{ files: FolderFiles; conflicts: string[] }> {
   if (folder === base) return { files: theirs.files, conflicts: [] };
   const conflicts: string[] = [];
+  /** One file with the values of both sides, in the text it has here, or nothing when both changed one value. */
+  const byValue = async (file: string, here: FolderFiles): Promise<string | undefined> => {
+    const key = [...source.docs].find(([, doc]) => doc.file === file)?.[0];
+    const doc = key === undefined ? undefined : mine.docs.get(key);
+    const [was, ours, now] = file === PACKAGE_INDEX_FILE
+      ? [manifest?.was, syncedManifest(mine.manifest.value), manifest?.now]
+      : [source.docs.get(key!)?.value, doc?.file === file ? doc.value : undefined, changed.get(key!)?.value];
+    const value = was && ours && now ? mergeValues(was, ours, now) : null;
+    if (!value) return undefined;
+    const written = await writeTargets(reader, id, here, { docs: new Map(doc ? [[key!, { ...doc, value }]] : []), gone: new Set(), ...(doc ? {} : { manifest: value }) }, scratch);
+    return written.unwritten.length === 0 ? written.files.get(file) : undefined;
+  };
   const merge = (file: string, ours: string, from: string, to: string): string => {
     const { text, conflict } = mergeText(scratch, ours, from, to);
     if (conflict) conflicts.push(file);
@@ -313,6 +329,8 @@ function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, so
     const { folder: dir, ending } = rowOf(doc.type);
     return `${dir}/${doc.name}${ending}`;
   };
+  // Before any mark is written, since a file with marks cannot be read.
+  const unmarked = new Map(files);
   for (const doc of both) {
     const here = mine.docs.get(documentKey(doc))!;
     if (!sameDocument(here.value, doc.value)) files.set(here.file, merge(here.file, folder.get(here.file)!, '', theirs.files.get(theirFileOf(doc))!));
@@ -324,7 +342,10 @@ function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, so
     if (from === undefined || from === to) continue;
     const ours = files.get(file);
     if (ours !== undefined) {
-      files.set(file, merge(file, ours, from, to));
+      const { text, conflict } = mergeText(scratch, ours, from, to);
+      const together = conflict ? await byValue(file, unmarked) : text;
+      files.set(file, together ?? text);
+      if (together === undefined) conflicts.push(file);
       continue;
     }
     const doc = [...source.docs.values()].find((d) => d.file === file);

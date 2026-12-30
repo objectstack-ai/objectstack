@@ -1637,6 +1637,8 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
                     ? async (label: string) => { await handleRenameView(String(activeView.id), label); return true; }
                     : undefined,
             save: !isEnvironmentList && listDraftParts.length > 0 ? saveToThisView : undefined,
+            // objectstack#42846 — the reason the save menu beside the list gives.
+            saveRefusal: !isEnvironmentList && listDraftParts.length > 0 ? sharedViewStaging.reason : null,
             reset: !isEnvironmentList && listDraftParts.length > 0 ? handleResetView : undefined,
             // objectstack#36194 — the footer's calculation is a draft part on
             // every list that holds a draft: it applies at once, writes

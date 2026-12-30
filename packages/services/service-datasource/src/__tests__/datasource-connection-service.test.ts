@@ -32,6 +32,9 @@ import {
 } from '../default-datasource-driver-factory.js';
 import { MissingDriverPackageError } from '../missing-driver-package-error.js';
 
+// Paid at module load, not inside a clocked case (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/driver-sql';
+
 /** One `markDatasourceUnavailable` call, as the engine would receive it. */
 type UnavailableCall = { name: string; kind: 'blocked' | 'failed'; publicDetail?: string };
 
@@ -1428,5 +1431,24 @@ describe('[#27727] reconnect requires `previous`, the record the live pool was b
 
     expect(engine.drivers.get('tree')).toBe(live);
     expect(engine.defs[engine.defs.length - 1]).toMatchObject({ name: 'tree', driver: 'spike_tree', schemaMode: 'external' });
+  });
+});
+
+describe('[#47189] connectDeclared({ syncObjects })', () => {
+  const home: ConnectableDatasource = { name: 'home', driver: 'postgres', schemaMode: 'managed', origin: 'code', active: true };
+  const input = { datasources: [home], objects: [{ name: 'bound', datasource: 'home' }], mappedObjects: { home: ['mapped'] } };
+
+  it('false connects and registers the datasource, and leaves every table to the caller', async () => {
+    const { service, engine } = svc();
+    const [result] = await service.connectDeclared({ ...input, syncObjects: false });
+    expect(result.status).toBe('connected');
+    expect(engine!.drivers.has('home')).toBe(true);
+    expect(engine!.synced).toEqual([]);
+  });
+
+  it('left out, it syncs the bound and the mapped objects as before', async () => {
+    const { service, engine } = svc();
+    await service.connectDeclared(input);
+    expect(engine!.synced).toEqual(['bound', 'mapped']);
   });
 });

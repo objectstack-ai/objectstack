@@ -431,8 +431,9 @@ if (!PG_URL) {
 
     it.each([
       ['host and port', (live: URL) => ({ host: live.hostname, port: Number(live.port || 5432), database: LIVE_DATABASE, username: LOGIN })],
-      // A declared url may hold no password: it comes from the variable, as for the host and port.
-      ['url', (live: URL) => ({ url: `postgresql://${LOGIN}@${live.hostname}:${live.port || 5432}/${LIVE_DATABASE}` })],
+      // [#47300] As the file's own login too: its password is the one in the environment, and the
+      // environment's password wins over one in the URL, as it does for the case above.
+      ['url', (live: URL) => ({ url: `postgres://${LOGIN}@${live.host}/${LIVE_DATABASE}` })],
     ])('[#47191] the remedies of the upgrade plan work on the server: default declared by %s', async (_by, config) => {
       const live = new URL(PG_URL);
       live.pathname = `/${LIVE_DATABASE}`;

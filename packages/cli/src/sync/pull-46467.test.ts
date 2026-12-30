@@ -84,8 +84,8 @@ describe('a pull with no change of its own side', () => {
     const result = await pull({ state, items });
     expect(result.unpulled).toEqual([]);
     expect(result.files.get('objects/leave_request.object.ts')).toBe(FILES['objects/leave_request.object.ts']!
-      .replace(/    name: .*\n(    \/\/ Half.*\n    days: .*\n)/, "$1    name: Field.text({ label: 'Title', required: true }),\n    reason: { type: 'text', label: 'Reason' },\n")
-      .replace("Field.lookup('leave_type', { label: 'Type' })", "{ type: 'text', label: 'Type' }"));
+      .replace(/    name: .*\n(    \/\/ Half.*\n    days: .*\n)/, "$1    name: Field.text({ label: 'Title', required: true }),\n    reason: Field.text({ label: 'Reason' }),\n")
+      .replace("Field.lookup('leave_type', { label: 'Type' })", "Field.text({ label: 'Type' })"));
   });
 
   it('sees a field that only moved', async () => {
@@ -115,14 +115,14 @@ describe('a pull with no change of its own side', () => {
     ]);
     expect(result.files.has('objects/leave_type.object.ts')).toBe(false);
     expect(result.files.get('objects/index.ts')).toBe("export { LeaveRequest } from './leave_request.object.js';\nexport { LeaveHoliday } from './leave_holiday.object.js';\n");
-    expect(result.files.get('objects/leave_holiday.object.ts')).toBe(`import { ObjectSchema } from '@objectstack/spec/data';
+    expect(result.files.get('objects/leave_holiday.object.ts')).toBe(`import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 export const LeaveHoliday = ObjectSchema.create({
   name: 'leave_holiday',
   label: 'Holiday',
   sharingModel: 'private',
   fields: {
-    name: { type: 'text', label: 'Name' },
+    name: Field.text({ label: 'Name' }),
   },
 });
 `);
@@ -175,6 +175,32 @@ describe('a pull into files that changed too', () => {
     // Resolved to the files' side: the server's change is known, so the next pull brings nothing.
     const again = await pull({ folder, state: result.state, items });
     expect(again.files).toEqual(folder);
+  });
+
+  it('takes a field changed here and a field added below it there: neighbours are not one place (#47285)', async () => {
+    const request = 'objects/leave_request.object.ts';
+    const last = '    }),\n  },\n});\n';
+    const files = folderWith({ [request]: swap(last, "    }),\n    // Shown to the manager.\n    note: Field.textarea({ label: 'Note' }),\n  },\n});\n") });
+    const state = synced(files);
+    const folder = new Map(files).set(request, swap("label: 'Note'", "label: 'Reason'")(files.get(request)!));
+    const items = saved(state.items, 'object/leave_request', (b) => { b.fields.days.label = 'Days off'; b.fields.stand_in = { type: 'text', label: 'Stand-in' }; });
+    const result = await pull({ folder, state, items });
+    expect(result.conflicts).toEqual([]);
+    expect(lines(folder, result.files)).toEqual({ [request]: { out: ["days: Field.number({ label: 'Days', scale: 1 }),"], in: ["days: Field.number({ label: 'Days off', scale: 1 }),", "stand_in: Field.text({ label: 'Stand-in' }),"] } });
+    expect(await clean(result.files)).toEqual([]);
+    // The files' own change is still to be sent, and is the only one.
+    expect(result.unpushed).toEqual([{ what: "object 'leave_request'", differences: ['`fields.note.label`: "Note", now "Reason"'] }]);
+  });
+
+  it('puts two changes of the manifest together, and marks one key changed twice', async () => {
+    const state = synced();
+    const folder = folderWith({ 'index.ts': swap("name: 'Leave'", "name: 'Time off'") });
+    const apart = await pull({ folder, state, items: state.items, manifest: { description: 'Who is away' } });
+    expect(apart.conflicts).toEqual([]);
+    expect(apart.files.get('index.ts')).toContain("version: '1.0.0', // raised by hand");
+    expect(readPackageSource(reader, ID, apart.files).manifest.value).toMatchObject({ name: 'Time off', description: 'Who is away' });
+    const twice = await pull({ folder, state, items: state.items, manifest: { name: 'Absence' } });
+    expect(twice.conflicts).toEqual([{ file: 'index.ts', here: ['`name`: "Leave", now "Time off"'], there: ['`name`: "Leave", now "Absence"'] }]);
   });
 
   it('marks one object made on both sides', async () => {

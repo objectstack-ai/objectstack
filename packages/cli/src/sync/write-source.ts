@@ -17,6 +17,7 @@ import {
   keyText, planAuthoredSourceWrite, spellValue, type Segment, type StatedChange,
 } from '../utils/authored-source-codemod.js';
 import { isOrderedMap, sameDocument, sameValue } from './documents.js';
+import { fieldCall, withFieldCalls } from './field-calls.js';
 import { describeDocument, documentKey, readPackageSource, stackOf, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { EXPORTS_OF_LINE, PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { syncedManifest } from './state.js';
@@ -114,6 +115,12 @@ export async function writeTargets(reader: SourceReader, id: string, before: Fol
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
+  }
+  for (const [key, doc] of targets.docs) {
+    const file = source.docs.get(key)?.file;
+    if (doc.type !== 'object' || file === undefined || !isRecord(doc.value.fields) || unwritten.some((un) => un.key === key)) continue;
+    const [was, is] = [placed.get(file)!, files.get(file)!];
+    if (is !== was) files.set(file, withLineEndsOf(is, withFieldCalls(reader, was, is, doc.value.fields)));
   }
   return { files, placed, unwritten };
 }
@@ -259,7 +266,7 @@ function withDocument(reader: SourceReader, files: FolderFiles, doc: Document): 
   const barrel = (files.get(`${folder}/${PACKAGE_INDEX_FILE}`) ?? '').split('\n').filter((line) => !line.includes(`./${doc.name}${ending.replace(/\.ts$/, '')}.js`)).join('\n');
   let name = exportNameOf(doc);
   for (let n = 2; new RegExp(`\\b${name}\\b`).test(barrel); n++) name = `${exportNameOf(doc)}${n}`;
-  return { files: withBarrelLine(reader, new Map(files).set(file, documentText(doc, name)), folder, name, `${doc.name}${ending}`) };
+  return { files: withBarrelLine(reader, new Map(files).set(file, documentText(reader, doc, name)), folder, name, `${doc.name}${ending}`) };
 }
 
 /** The folder with a file exported by its barrel and the barrel handed to `defineStack`; whatever is there already stays as it is. */
@@ -297,21 +304,29 @@ const words = (name: string): string => name.split(/[_-]/).filter(Boolean).map((
 const exportNameOf = (doc: Document): string => rowOf(doc.type).exportName(words(doc.name));
 
 /** The file of a document nobody has written yet, in the form `os generate` writes. */
-function documentText(doc: Document, exportName: string): string {
-  const body = laidOut(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value);
-  return `${importOf(doc.type)}\n\n${statementOf(doc.type, exportName, body)}\n`;
+function documentText(reader: SourceReader, doc: Document, exportName: string): string {
+  let calls = 0;
+  const call = (field: unknown): string | undefined => {
+    const text = doc.type === 'object' ? fieldCall(reader, field, '    ') : undefined;
+    if (text) calls++;
+    return text;
+  };
+  const body = laidOut(doc.type === 'translation' ? { [doc.name]: doc.value } : doc.value, call);
+  const from = calls > 0 ? importOf(doc.type).replace(' }', ', Field }') : importOf(doc.type);
+  return `${from}\n\n${statementOf(doc.type, exportName, body)}\n`;
 }
 
 /**
  * An object literal with a line for each key, each field, each list view and
  * each menu entry, so that a later change of one of them is one line's change.
+ * `fieldText` spells a field, where it can.
  */
-function laidOut(value: Record<string, unknown>): string {
+function laidOut(value: Record<string, unknown>, fieldText: (field: unknown) => string | undefined): string {
   const line = (key: string, v: unknown): string => {
     const name = `  ${keyText(key, "'")}: `;
     if (Array.isArray(v) && v.length > 0 && v.every(isRecord)) return `${name}[\n${v.map((el) => `    ${spellValue(el, '    ')},\n`).join('')}  ],\n`;
     if (!isOrderedMap([key]) || !isRecord(v) || Object.keys(v).length === 0) return `${name}${spellValue(v, '  ')},\n`;
-    return `${name}{\n${Object.entries(v).map(([k, el]) => `    ${keyText(k, "'")}: ${spellValue(el, '    ')},\n`).join('')}  },\n`;
+    return `${name}{\n${Object.entries(v).map(([k, el]) => `    ${keyText(k, "'")}: ${(key === 'fields' && fieldText(el)) || spellValue(el, '    ')},\n`).join('')}  },\n`;
   };
   return `{\n${Object.entries(value).map(([key, v]) => line(key, v)).join('')}}`;
 }

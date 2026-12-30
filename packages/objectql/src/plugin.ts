@@ -80,7 +80,7 @@ import {
   ACTION_ACTIVATION_TABLE,
   type ActionActivationStoreEngine,
 } from './action-activation.js';
-import type { IMetadataService } from '@objectstack/spec/contracts';
+import type { IDataDriver, IMetadataService } from '@objectstack/spec/contracts';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { WORK_CALENDAR_SERVICE } from '@objectstack/spec/contracts';
 import {
@@ -2979,8 +2979,11 @@ export class ObjectQLPlugin implements Plugin {
    * `os migrate apply` takes, so a server boot, an `OS_MIGRATE_AND_EXIT=1` job
    * and a migrator exclude one another on one database.
    *
-   * Taken on the DEFAULT datasource's driver, the database the boot's tables
-   * live in; Postgres and MySQL only, so every other driver answers `null`
+   * Taken on the DEFAULT datasource's driver and, [#47189], on every other
+   * driver the engine routes a registered object to: a `datasourceMapping` rule
+   * puts the boot's tables in a declared datasource, and the default driver is
+   * then a local file. A federated object is no DDL target and counts for
+   * nothing. Postgres and MySQL only, so every other driver answers `null`
    * without a statement. Taken even when nothing turns out to be pending: the
    * sync reads what is missing and then creates it, and only a read made under
    * the lock is still true when the write lands. Uncontended it is one
@@ -2988,7 +2991,7 @@ export class ObjectQLPlugin implements Plugin {
    *
    * `null`, no statement, for a boot that performs no DDL here:
    *  - `skipSchemaSync` — the DDL is managed out of band;
-   *  - a default driver holding its DDL back (`schemaDdlDeferred`, armed by
+   *  - a driver holding its DDL back (`schemaDdlDeferred`, armed by
    *    `os migrate plan` / `apply`) — that command takes the lock itself, before
    *    it reads what the boot held back, so taking it here as well would only
    *    make one migrator wait twice.
@@ -3002,9 +3005,17 @@ export class ObjectQLPlugin implements Plugin {
     if (this.skipSchemaSync || !this.ql) return null;
     const name = this.ql.getDefaultDriverName();
     const driver = name ? this.ql.getDriverByName(name) : undefined;
-    if (!driver || (driver as { schemaDdlDeferred?: unknown }).schemaDdlDeferred === true) return null;
+    const holdsBack = (d: unknown): boolean => (d as { schemaDdlDeferred?: unknown }).schemaDdlDeferred === true;
+    if (!driver || holdsBack(driver)) return null;
+    const others = new Set<IDataDriver>();
+    for (const obj of this.readRegisteredObjects('acquireBootSchemaMigrationLock', 'storage')) {
+      if (isFederatedObject(obj)) continue;
+      const routed = this.ql.getDriverForObject(obj.name);
+      if (routed && routed !== driver && !holdsBack(routed)) others.add(routed);
+    }
     return acquireSchemaMigrationLock(driver, {
       database: "the default datasource's database",
+      also: [...others].map((d) => ({ driver: d, database: `the database of datasource '${d.name}'` })),
       warn: (line) => ctx.logger.warn(line),
       waitMs: Math.trunc(this.startupTimeout / 2),
     });
