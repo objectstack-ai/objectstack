@@ -9,6 +9,7 @@ import { registerMapNode } from './map-node.js';
 import { registerSubflowNode } from './subflow-node.js';
 import { registerNotifyNode } from './notify-node.js';
 import type { MessagingServiceSurface } from './notify-node.js';
+import { storesItemRows } from '../item-records.testkit.js';
 
 function createTestLogger() {
     return {
@@ -494,6 +495,7 @@ describe('notify click-through defaults to the trigger record', () => {
     // The runs a delete starts inherit its trigger word. A called flow is about
     // the deleted record too; a `map` item is a stored record of its own.
     it('drops the link in a flow the delete run calls, and keeps it for each record it maps over', async () => {
+        storesItemRows(engine);
         registerMapNode(engine, createCtx(messaging.service));
         registerSubflowNode(engine, createCtx(messaging.service));
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Heads up' }));

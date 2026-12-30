@@ -29,6 +29,7 @@ import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RecordRun, type RootRun } from './root-run.js';
+import { storesItemRows } from './item-records.testkit.js';
 
 function recordingLogger(): any {
   const lines: Array<{ level: string; msg: string }> = [];
@@ -101,6 +102,7 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
 
   function makeEngine(onStore = store): AutomationEngine {
     const engine: AutomationEngine = new AutomationEngine(logger, onStore);
+    storesItemRows(engine);
     engine.registerNodeExecutor({
       type: 'open_pause',
       descriptor: defineActionDescriptor({
@@ -346,14 +348,14 @@ describe('ADR-0162 item 7 — every run of a tree is handed its root run', () =>
       });
     });
 
-    it('a map item that is not a record carries the parent\'s record, so the parent\'s record run', async () => {
+    it('a map item that is not a record is its own record run, on no record', async () => {
       const engine = makeEngine();
       const batch = await engine.execute('batch', {
         object: 'crm_project', record: { id: 'p1' }, params: { items: [{ name: 'not a record' }] },
       } as never);
       const [item] = parkedOf(engine, 'leaf');
       expect(item!.runId).not.toBe(batch.runId);
-      expect(recordOfLast(item!.runId)).toEqual({ runId: batch.runId, object: 'crm_project', recordId: 'p1' });
+      expect(recordOfLast(item!.runId)).toEqual({ runId: item!.runId, object: null, recordId: null });
     });
 
     it('a subflow under a map item that is a record inherits the item run', async () => {

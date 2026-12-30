@@ -16,6 +16,7 @@ import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { rearmSuspendedWaitTimers } from './builtin/wait-node.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
+import { storesItemRows } from './item-records.testkit.js';
 
 type Judge = NonNullable<NodeExecutor['judgeResume']>;
 
@@ -62,6 +63,7 @@ describe('the judges of a resume', () => {
   /** `registers`: whether the plugin that contributes the judging type has started; `other`: the one of a type that judges nothing. */
   function boot(registers = true, other = true): AutomationEngine {
     const booted = new AutomationEngine(logger(), store);
+    storesItemRows(booted);
     const pauses = (type: string, judgeResume?: Judge): NodeExecutor => ({
       type,
       descriptor: defineActionDescriptor({ type, version: '1.0.0', name: type, supportsPause: true, resumeAuthority: 'any' }),
@@ -206,16 +208,16 @@ describe('the judges of a resume', () => {
   });
 
   it.each([
-    ['batch_records', 'is a record of its own stays with the item', []],
-    ['batch_values', 'is no record is passed on the record of the batch', ['crm_order/r1']],
-  ] as const)('%s: a step passed by an item that %s', async (name, _what, passed) => {
+    ['batch_records', 'is a record of its own'],
+    ['batch_values', 'is no record, and has none of the batch'],
+  ])('%s: a step passed by an item that %s stays with the item', async (name) => {
     const run = await start(name, { [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [name === 'batch_records' ? { id: 'i1' } : 'a value'] } });
     await engine.resume(parked('signs_only')!);
     asked.length = 0;
 
     expect((await engine.resume(run)).success).toBe(true);
 
-    expect(asked.map((a) => a.passed)).toEqual(passed.length ? [passed] : []);
+    expect(asked).toEqual([]);
     expect(ran).toEqual(['after']);
   });
 

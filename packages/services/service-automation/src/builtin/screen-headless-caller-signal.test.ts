@@ -41,6 +41,7 @@ import { installBuiltinNodes } from './index.js';
 import { registerScreenNodes } from './screen-nodes.js';
 import { InMemorySuspendedRunStore } from '../suspended-run-store.js';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { storesItemRows } from '../item-records.testkit.js';
 
 function silentLogger() {
     return { info() {}, warn() {}, error() {}, debug() {}, child() { return silentLogger(); } } as any;
@@ -329,6 +330,7 @@ describe('a subflow / map child does not inherit the parent\'s callerParamKeys (
     });
 
     it('map: the parent caller\'s list does not answer a per-item child\'s screen', async () => {
+        storesItemRows(engine, () => ({ notes: 'row' }));
         engine.registerFlow('parent_map', {
             name: 'parent_map', label: 'Parent', type: 'autolaunched', status: 'active', version: 1,
             variables: [{ name: 'items', type: 'list', isInput: true }],
@@ -336,7 +338,7 @@ describe('a subflow / map child does not inherit the parent\'s callerParamKeys (
                 { id: 'start', type: 'start', label: 'Start' },
                 {
                     id: 'each', type: 'map', label: 'For each',
-                    config: { flowName: 'child_notes', collection: { dialect: 'cel', source: 'items' }, iteratorVariable: 'item', input: { notes: 'row' } },
+                    config: { flowName: 'child_notes', collection: { dialect: 'cel', source: 'items' }, iteratorVariable: 'item', itemObject: 'note', input: { notes: 'row' } },
                 },
                 { id: 'end', type: 'end', label: 'End' },
             ],
@@ -345,11 +347,11 @@ describe('a subflow / map child does not inherit the parent\'s callerParamKeys (
                 { id: 'e2', source: 'each', target: 'end', type: 'default' },
             ],
         } as any);
-        // The item is a record, so the child's `record` is the item — whose
+        // The item is a record, so the child's `record` is its row — whose
         // `notes` column equals the mapped input.
         const res = await engine.execute('parent_map', {
             [STARTED_BY_KEY]: { kind: 'system' },
-            params: { items: [{ id: 'row_1', notes: 'row' }], notes: 'row' },
+            params: { items: [{ id: 'row_1' }], notes: 'row' },
             callerParamKeys: ['items', 'notes'],
         } as any);
         expect(res.status).toBe('paused');

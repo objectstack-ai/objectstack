@@ -7,34 +7,36 @@
  * ## The rule
  *
  * A flow works on a row a person sent only if that person may read it. An item
- * with a record id becomes its flow's record, so before the item starts the
- * row is read once for each supplier of the run's values
- * (`run-value-suppliers.ts`), in that supplier's own scope and by the grants
- * they hold at that moment, whatever the flow's `runAs`. Every one of them must
- * be delivered every row; the item's flow then gets the row as the first of
- * them reads it.
+ * is a record where the step names the object of its items (`itemObject`) and
+ * the item carries an id; every other item is data, and its flow starts with no
+ * record and no object, its caller's included. Two questions about a record,
+ * kept apart:
  *
- *  - The object is the one the step names (`itemObject`), else the object of
- *    the action or trigger that started the run. A name a request sent for it
- *    does not count, nor does one an item carries. Where neither names one,
- *    the item is data and no record.
- *  - A run whose every supplier is nobody, on a positive mark, takes its items
- *    as they are.
- *  - A supplier that is not known, an account that is closed and grants that
- *    cannot be read deliver nothing.
+ *  - WHO MAY: before the item starts the row is read once for each supplier of
+ *    the run's values (`run-value-suppliers.ts`), in that supplier's own scope
+ *    and by the grants they hold at that moment, whatever the flow's `runAs`.
+ *    Every one of them must be delivered it. A supplier that is not known, an
+ *    account that is closed and grants that cannot be read deliver nothing. A
+ *    run whose every supplier is nobody, on a positive mark, asks nobody.
+ *  - WHAT THE RECORD IS: the stored row, in the scope the item's flow runs in.
+ *    A `runAs: 'system'` flow gets it as its own `get_record` would; so does
+ *    the item of a run nobody supplied values to. Any other flow gets it as
+ *    the first supplier reads it.
  *
  * ## What the step answers
  *
- * A failed step that carries `RECORD_NOT_FOUND`. It names no id and no number
- * of rows, and says the same for a row that is hidden and one that is absent.
- * A read that itself fails is a failed step without that code.
+ * One row not delivered is a failed step that carries `RECORD_NOT_FOUND`. It
+ * names the object, no id and no number of rows, and says the same for a row
+ * that is hidden and one that is absent. A read that itself fails is a failed
+ * step without that code.
  */
 
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
+import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
-import { OBJECT_NAMED_BY_REQUEST_KEY, type ValueSupplier } from '@objectstack/core';
+import { type ValueSupplier } from '@objectstack/core';
 import type { EngineCollaborators } from './engine-collaborators.js';
-import type { FlowUserGrants } from './engine-extension-contracts.js';
+import type { FlowItemRecordReader, FlowUserGrants } from './engine-extension-contracts.js';
 import { resolveRunDataContext, type RunDataContext, type SeededRunContext } from './runtime-identity.js';
 import { runValueSuppliers } from './run-value-suppliers.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
@@ -42,7 +44,8 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 /** The rows one read asks for at most. */
 const READ_CHUNK = 500;
 
-const NOT_READABLE = 'an item names a record that a person who supplied values to this run cannot read, or that does not exist.';
+const notReadable = (object: string) =>
+    `an item names a record of '${object}' that a person who supplied values to this run cannot read, or that does not exist.`;
 const NOT_KNOWN =
     'this run does not say who supplied its values, so no record its items name can be read for them. '
     + 'Start the flow again.';
@@ -50,6 +53,16 @@ const NOT_READ = 'the records its items name could not be read. Run the step aga
 
 /** Why a step's items start no flow. */
 export interface MapItemRefusal { success: false; error: string; innerRefusal?: FlowInnerRefusal }
+
+/** What the read asks of the step. */
+export interface MapItemRecordsStep {
+    /** The step's name in an error. */
+    label: string;
+    /** The object the step names for its items (`itemObject`); without one they are data (`map-data-items.ts`). */
+    object: string | undefined;
+    /** The flow each item starts. */
+    flowName: string;
+}
 
 /** The rows of a step's items, for one entry of the step. */
 export interface MapItemRecords {
@@ -60,71 +73,70 @@ export interface MapItemRecords {
 /** The members of the engine's collaborators this module reads. */
 export type MapItemRecordsHost = Pick<EngineCollaborators, 'userGrantsResolver' | 'itemRecordReader' | 'logger'>;
 
-/** The object of the items that are records: what the step names, else the run's own; never a request's word for it. */
-export function mapItemObject(itemObject: string | undefined, context: AutomationContext | undefined): string | undefined {
-    if (itemObject) return itemObject;
-    return (context as Record<string, unknown> | undefined)?.[OBJECT_NAMED_BY_REQUEST_KEY] === true ? undefined : context?.object;
-}
-
-/** Whether nobody supplied the run's values, on a positive mark: its items are what the flow says they are. */
-export function runTakesItemsAsTheyAre(context: AutomationContext | undefined): boolean {
-    return runValueSuppliers(context).every((supplier) => supplier.kind === 'system');
-}
-
-/**
- * The reader of the rows of `step`'s items, or `undefined` for a run whose
- * values nobody supplied ({@link runTakesItemsAsTheyAre}).
- */
+/** The reader of the rows of `step`'s items; `itemRunAs` is whom the item's flow runs as. */
 export function mapItemRecords(
     host: MapItemRecordsHost,
-    step: string,
-    object: string,
+    step: MapItemRecordsStep & { object: string },
+    itemRunAs: FlowParsed['runAs'] | undefined,
     context: AutomationContext | undefined,
-): MapItemRecords | undefined {
-    if (runTakesItemsAsTheyAre(context)) return undefined;
+): MapItemRecords {
+    const { label, object } = step;
     const suppliers = runValueSuppliers(context).filter((supplier) => supplier.kind !== 'system');
+    const asSystem = itemRunAs === 'system' || suppliers.length === 0;
     const refuse = (message: string) => ({
-        refused: { success: false as const, error: `${step}: ${message}`, innerRefusal: { code: 'RECORD_NOT_FOUND' as const, message } },
+        refused: { success: false as const, error: `${label}: ${message}`, innerRefusal: { code: 'RECORD_NOT_FOUND' as const, message } },
     });
-    const notRead = { refused: { success: false as const, error: `${step}: ${NOT_READ}` } };
     /** Whom the rows are read for, resolved once for the entry: `null` for a supplier who reads nothing. */
     let readers: Promise<Array<RunDataContext | null>> | undefined;
 
     return {
         async load(ids) {
             const wanted = [...new Set(ids)];
-            const rows = new Map<string, Record<string, unknown>>();
+            let rows = new Map<string, Record<string, unknown>>();
             if (wanted.length === 0) return { rows };
             if (suppliers.some((supplier) => supplier.kind === 'unknown')) return refuse(NOT_KNOWN);
             const reader = host.itemRecordReader;
-            if (!reader) return notRead;
             try {
+                if (!reader) throw new Error('no reader of the records is wired');
                 readers ??= Promise.all(suppliers.map((supplier) => scopeOf(host, supplier)));
-                const scopes = await readers;
+                const scopes = [...await readers];
+                // Last, so that its rows are the ones handed on.
+                if (asSystem) scopes.push(resolveRunDataContext({ ...context, runAs: 'system' } as SeededRunContext)!);
                 for (const [index, scope] of scopes.entries()) {
-                    if (scope === null) return refuse(NOT_READABLE);
-                    const delivered = new Map<string, Record<string, unknown>>();
-                    for (let at = 0; at < wanted.length; at += READ_CHUNK) {
-                        for (const row of await reader.read(object, wanted.slice(at, at + READ_CHUNK), scope)) {
-                            delivered.set(String(row.id), row);
-                        }
-                    }
-                    if (wanted.some((id) => !delivered.has(id))) return refuse(NOT_READABLE);
-                    if (index === 0) for (const id of wanted) rows.set(id, delivered.get(id)!);
+                    const delivered = scope === null ? new Map() : await readRows(reader, object, wanted, scope);
+                    if (wanted.some((id) => !delivered.has(id))) return refuse(notReadable(object));
+                    if (index === 0 || asSystem) rows = delivered;
                 }
                 return { rows };
             } catch (err) {
-                // An object the supplier may not read at all delivers no row.
-                if (isPermissionRefusal(err)) return refuse(NOT_READABLE);
                 host.logger.warn(
-                    `[automation] ${step}: the records its items name could not be read, so no item was started. `
+                    `[automation] ${label}: the records its items name could not be read, so no item was started. `
                         + `The failure is in this record's meta.`,
                     describeThrownForLog(err),
                 );
-                return notRead;
+                return { refused: { success: false as const, error: `${label}: ${NOT_READ}` } };
             }
         },
     };
+}
+
+/** The rows of `ids` that `scope` is delivered. An object it may not read at all delivers none. */
+async function readRows(
+    reader: FlowItemRecordReader,
+    object: string,
+    ids: readonly string[],
+    scope: RunDataContext,
+): Promise<Map<string, Record<string, unknown>>> {
+    const delivered = new Map<string, Record<string, unknown>>();
+    try {
+        for (let at = 0; at < ids.length; at += READ_CHUNK) {
+            for (const row of await reader.read(object, ids.slice(at, at + READ_CHUNK), scope)) delivered.set(String(row.id), row);
+        }
+    } catch (err) {
+        if (isPermissionRefusal(err)) return new Map();
+        throw err;
+    }
+    return delivered;
 }
 
 function isPermissionRefusal(err: unknown): boolean {

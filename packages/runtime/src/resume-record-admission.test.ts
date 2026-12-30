@@ -122,6 +122,7 @@ describe('the record ids a resume supplies', () => {
         for (const signal of [{ variables: { id: 'x' } }, { output: { id: 'x' } }]) {
             expect(valueSuppliersOn(withSuppliedRecordAdmission(signal, door)), 'says whose values they are').toEqual([valueSupplierOf(CALLER)]);
             expect(withSuppliedRecordAdmission(signal, door)[RESUME_SUPPLIED_ADMISSION]).toBeTypeOf('function');
+            expect(valueSuppliersOn(withSuppliedRecordAdmission(signal, { ...door, executionContext: undefined })), 'and that nobody is named').toEqual([{ kind: 'unknown' }]);
         }
     });
 });

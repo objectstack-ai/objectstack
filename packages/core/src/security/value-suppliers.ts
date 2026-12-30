@@ -45,13 +45,6 @@ export type ValueSupplier =
 /** The key a server-side trigger states its run's starter under, on the context it hands the engine. */
 export const STARTED_BY_KEY = '$startedBy';
 
-/**
- * The key that says a run's `object` is a name the start REQUEST sent, not the
- * object of the action or trigger that started it. Set by the doors that take
- * such a name; a step that needs the run's own object does not take this one.
- */
-export const OBJECT_NAMED_BY_REQUEST_KEY = '$objectNamedByRequest';
-
 const SUPPLIED_BY: unique symbol = Symbol.for('objectstack.core.valueSuppliedBy');
 
 /** The facts of an execution context, a write's envelope or a run context that say who is behind it. */

@@ -302,7 +302,6 @@ export {
 
 // Who supplied the values a flow run works on, and how a door says it.
 export {
-  OBJECT_NAMED_BY_REQUEST_KEY,
   STARTED_BY_KEY,
   mergeValueSuppliers,
   readValueSuppliers,

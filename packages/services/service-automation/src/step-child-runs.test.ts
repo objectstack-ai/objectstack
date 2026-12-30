@@ -27,6 +27,7 @@ import type { ExecutionStepLog } from '@objectstack/spec/automation';
 import type { RunRecord, StepLogEntry } from './engine.js';
 import { withLoaderSetFromPull } from './loader-set.test-support.js';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { storesItemRows } from './item-records.testkit.js';
 
 function createTestLogger(): any {
     const l: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -37,6 +38,7 @@ function createTestLogger(): any {
 function rig(store?: ConstructorParameters<typeof AutomationEngine>[1]) {
     const engine = withLoaderSetFromPull(new AutomationEngine(createTestLogger(), store));
     engine.setFlowActivationStore(new InMemoryFlowActivationStore());
+    storesItemRows(engine);
     const ctx = { logger: createTestLogger(), getService: () => undefined } as any;
     for (const register of [registerSubflowNode, registerMapNode, registerWaitNode, registerLogicNodes]) {
         (register as (e: AutomationEngine, c: unknown) => void)(engine, ctx);

@@ -147,7 +147,7 @@ const FLOWS = [
     [edge('start', 'mid'), edge('mid', 'second'), ...decided('second', 'end')]),
   // A root above the two sibling children: the middle run ends over a child the plugin may not have read.
   flow('root_of_two_subs', [{ id: 'mid', type: 'subflow', label: 'Middle', config: { flowName: 'parent_two_subs' } }], [edge('start', 'mid'), edge('mid', 'end')]),
-  // A map whose two items are not records: each item's step is a step of the parent's record.
+  // A map whose two items are not records. An earlier version started each on the parent's record (`earlierItems`).
   flow('first_then_two_items', [step('first', 'approver'), { id: 'each', type: 'map', label: 'Each', config: { flowName: 'child_boom_then_step', collection: [1, 2] } }],
     [edge('start', 'first'), edge('first', 'each', 'approve'), edge('first', 'end', 'reject'), edge('each', 'end')]),
   // ── The fixtures of the rework on contract review 7266979193 ──
@@ -256,6 +256,12 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
   const start = async (name: string, object: string, id: string) => {
     await seed(object, id);
     return automation.execute(name, { object, record: await read(object, id), userId: 'owner' } as any) as Promise<any>;
+  };
+  /** Start the items of a map that are no records on the record of the batch, as versions did that handed it on. */
+  const earlierItems = (object: string, id: string) => {
+    const execute = automation.execute.bind(automation);
+    (automation as any).execute = async (name: string, context: any) =>
+      execute(name, context?.$parentMapNode && !context.record ? { ...context, object, record: await read(object, id) } : context);
   };
   const decide = async (id: string, decision: 'approve' | 'reject', who: string) =>
     svc.decide(String((await requestsOn(id)).find((r) => r.status === 'pending').id), { decision, actorId: who, ...(decision === 'reject' ? { comment: 'no' } : {}) } as any, asPerson(who));
@@ -931,7 +937,8 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
         expect([await statusOf(child.flow_run_id), await statusOf(middle), await statusOf(child.record_run_id)]).toEqual(['cancelled', 'cancelled', 'cancelled']);
       });
 
-      it('[S1, N8] the same under a map whose items are not records: the batch above the item run is cancelled with it, and no later item opens', async () => {
+      it('[S1, N8] the same under a map whose item an earlier version started on the batch\'s record: the batch above the item run is cancelled with it, and no later item opens', async () => {
+        earlierItems('crm_invoice', 'i_n8');
         await start('first_then_two_items', 'crm_invoice', 'i_n8');
         await decide('i_n8', 'approve', 'approver');
         await settle(withoutResume(() => decide('i_n8', 'approve', 'approver2')));

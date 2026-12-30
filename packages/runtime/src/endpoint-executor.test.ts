@@ -16,7 +16,6 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { OBJECT_NAMED_BY_REQUEST_KEY } from '@objectstack/core';
 // [#37864] Paid at collection: the executor's reach loads `@objectstack/metadata` (check:test-source-alias).
 import '@objectstack/metadata';
 import { ApiEndpointSchema, ApiErrorSchema, BaseResponseSchema, DispatcherErrorCode, envelopeViolations, SERVICE_SELF_INFO_KEY } from '@objectstack/spec/api';
@@ -428,8 +427,6 @@ describe('flow delegates to IAutomationService.execute with the trigger route’
             // and its alias are not among them.
             callerParamKeys: ['reason'],
             object: 'showcase_inquiry',
-            // The request named it, not an action or a trigger.
-            [OBJECT_NAMED_BY_REQUEST_KEY]: true,
             // [#43807, ruling A] An endpoint run carries the webhook's event,
             // not the trigger route's 'manual': no person is behind it.
             event: 'api',

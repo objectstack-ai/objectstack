@@ -80,14 +80,31 @@ const SETTLE = flow('mir_settle', [
   { id: 'write', type: 'update_record', label: 'Write', config: { objectName: CLAIM, filter: { id: cel('record.id') }, fields: { name: 'settled' } } },
 ], { type: 'autolaunched', runAs: 'system', variables: [] });
 
+/** Reads nothing but its input. */
+const NOTE = flow('mir_note', [
+  { id: 'write', type: 'create_record', label: 'Write', config: { objectName: BATCH, fields: { name: cel('vars.note') } } },
+], { type: 'autolaunched', variables: [{ name: 'note', type: 'text', isInput: true }] });
+
 const FLOWS = [
-  REVIEW, SETTLE,
+  REVIEW, SETTLE, NOTE, { ...NOTE, name: 'mir_note_as_system', runAs: 'system' },
+  { ...REVIEW, name: 'mir_ask', nodes: [START, REVIEW.nodes[2], END], edges: [{ id: 'a', source: 'start', target: 'ask' }, ...REVIEW.edges.slice(3)] },
   flow('mir_start', [each('items')]),
   flow('mir_undeclared', [each('items', { itemObject: undefined })]),
+  flow('mir_notes', [each('items', { flowName: 'mir_note', itemObject: undefined, input: { note: cel('item.note') } })]),
+  ...['mir_note_as_system', 'mir_ask'].map((called) =>
+    flow(`${called}_each`, [each('items', { flowName: called, itemObject: undefined, input: called === 'mir_ask' ? { who: cel('item.who') } : { note: cel('item.note') } })])),
+  // What a schedule starts: the flow finds the list itself.
+  flow('mir_nightly', [
+    { id: 'find', type: 'get_record', label: 'Find', config: { objectName: BATCH, filter: { id: cel('vars.batch') }, outputVariable: 'found' } },
+    each('found.lines'),
+  ], { type: 'autolaunched', runAs: 'system', variables: [{ name: 'batch', type: 'text', isInput: true }] }),
   flow('mir_settle_each', [each('items', { flowName: 'mir_settle', input: {} })], { runAs: 'system' }),
   flow('mir_wait', [
     { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'go' } }, each('items'),
   ]),
+  flow('mir_told', [
+    { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'go' } }, each('vars.hold.items'),
+  ], { variables: [] }),
   // Both people decide, and what each sends is kept for the step after.
   flow('mir_decide', [
     approval('lead', [{ type: 'user', value: ANN }, { type: 'user', value: BEN }], {
@@ -126,11 +143,13 @@ beforeAll(async () => {
     manifest: { id: 'com.dogfood.mir', namespace: 'mir', version: '0.0.0', type: 'app', name: 'Claims' },
     requires: ['automation', 'triggers'],
     objects: [
-      object(CLAIM, { amount: Field.number({ label: 'Amount' }) }),
+      object(CLAIM, { amount: Field.number({ label: 'Amount' }), pin: Field.password({ label: 'Pin' }) }),
       object(BATCH, { lines: Field.json({ label: 'Lines' }) }),
     ],
     flows: FLOWS,
-    actions: [{ name: 'mir_decide_action', label: 'Decide', objectName: BATCH, type: 'flow', target: 'mir_decide', locations: ['record_page'] }],
+    actions: [{ name: 'mir_decide_action', label: 'Decide', objectName: BATCH, type: 'flow', target: 'mir_decide', locations: ['record_page'] },
+      ...['mir_notes', 'mir_note_as_system_each', 'mir_ask_each'].map((target) =>
+        ({ name: `${target}_action`, label: target, objectName: BATCH, type: 'flow', target, locations: ['record_page'] }))],
   } as never) as never, {
     automation: true,
     security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, everyone], fallbackPermissionSet: everyone.name }),
@@ -175,12 +194,53 @@ describe('the items of a map step that name records', () => {
   it('are data where only the request or the item names their object', async () => {
     const own = await claim('ann');
     for (const body of [
+      { params: { items: [item(own)] } },
       { objectName: CLAIM, params: { items: [item(own)] } },
       { params: { items: [item(own, { object_name: CLAIM })] } },
     ]) {
       expect((await stack.apiAs(token.ann!, 'POST', '/automation/mir_undeclared/trigger', body)).status).toBe(400);
     }
     expect(await requestsOn(own)).toEqual([]);
+  });
+
+  describe('are data where the step names no object and they are rows of another one', () => {
+    const act = async (target: string) => {
+      const [batch, other] = [await create('ann', BATCH), await claim('ben')];
+      const items = [item(other, { note: `n-${other}` }), item('ext-1', { note: `x-${other}` })];
+      const res = await stack.apiAs(token.ann!, 'POST', `/actions/${BATCH}/${target}_action/${batch}`, { params: { items } });
+      const notes: any[] = await ql.find(BATCH, { where: { name: { $in: items.map((i: any) => i.note) } }, ...SYSTEM });
+      return { status: res.status, text: await res.text(), notes: notes.length, requests: [...await requestsOn(batch), ...await requestsOn(other)] };
+    };
+
+    it('and run a flow that reads its input', async () => {
+      const done = await act('mir_notes');
+      expect(done, done.text).toMatchObject({ status: 200, notes: 2 });
+    });
+
+    it('and stop the step where they carry an id and that flow runs as the system', async () => {
+      const done = await act('mir_note_as_system_each');
+      expect(done).toMatchObject({ status: 400, notes: 0 });
+      expect(done.text).toContain('itemObject');
+    });
+
+    it('and give an approval nothing to open on, the record of the run included', async () => {
+      const done = await act('mir_ask_each');
+      expect(done).toMatchObject({ status: 400, requests: [] });
+      expect(done.text).toContain('no target object');
+    });
+  });
+
+  it('are judged and shown by the stored values in a run a schedule starts', async () => {
+    const [large, small] = [await create('ben', CLAIM, { amount: 5000, pin: 'pin-4711' }), await claim('ben', 10)];
+    const batch = await create('ann', BATCH, { lines: [item(small, { amount: 9999 }), item(large, { amount: 1 })] });
+    const automation: any = await stack.kernel.getServiceAsync('automation');
+    const run = await automation.execute('mir_nightly', { startedBySystem: true, params: { batch } });
+    expect(run.status, run.error).toBe('paused');
+    expect(await requestsOn(small)).toEqual([]);
+    const [request] = await requestsOn(large);
+    expect(JSON.parse(String(request.payload_json)).amount).toBe(5000);
+    expect((await ql.findOne(CLAIM, { where: { id: large }, ...SYSTEM })).pin, 'a value is stored').toBeTruthy();
+    expect(JSON.stringify([request, await automation.getRun(run.runId)]), 'no credential in it').not.toContain('pin-4711');
   });
 
   it('are read as the starter in flows that run as the system', async () => {
@@ -210,6 +270,16 @@ describe('the items of a map step that name records', () => {
         if (closed) await ql.update('sys_user', { id: userId.ann, banned: false }, SYSTEM);
       }
       expect(await requestsOn(id)).toHaveLength(closed ? 0 : 1);
+    }
+  });
+
+  it('sent with a resume are read for the caller of its door, and for nobody where none is named', async () => {
+    const automation: any = await stack.kernel.getServiceAsync('automation');
+    const byDoor = (run: string, signal: unknown) => stack.apiAs(token.ann!, 'POST', `/automation/mir_told/runs/${run}/resume`, signal);
+    for (const [mine, resume, opened] of [[true, byDoor, 1], [false, byDoor, 0], [true, (run: string, signal: unknown) => automation.resume(run, signal), 0]] as const) {
+      const id = await claim(mine ? 'ann' : 'ben');
+      await resume(await runOf(await start('ann', 'mir_told', {})), { output: { items: [item(id)] } });
+      expect(await requestsOn(id)).toHaveLength(opened);
     }
   });
 
