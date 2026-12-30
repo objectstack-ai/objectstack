@@ -24,9 +24,11 @@ Now the statement that groups also skips:
 
 **BREAKING** for a grouped query with a non-zero `offset` that was answered with the first page and is now refused:
 
-- `400 INVALID_QUERY`, where the database cannot skip groups in its own statement: beside a `having`, beside a date bucket, time zone or measure filter the database does not compute, on an object whose driver does not sort groups in its statement, and where an aggregation alias is `__os_total_groups`. Leave `offset` out, or leave out the part the message names.
+- `400 INVALID_QUERY`, where the database cannot skip groups in its own statement: beside a `having`, beside a date bucket, time zone or measure filter the database does not compute, on an object whose driver does not sort groups in its statement, on a server without window functions (MySQL before 8.0, MariaDB before 10.2), and where an aggregation alias is `__os_total_groups`. Leave `offset` out, or leave out the part the message names.
 - `400 QUERY_ROW_BUDGET_EXCEEDED`, only where `OS_DATA_QUERY_ROW_BUDGET` is set and `offset` plus the page is over it, as for a list of records. Ask for a smaller window.
 
-SQLite and PostgreSQL were measured with this change; MySQL: measured in the merge queue.
+**On a server without window functions**, a grouped query with an `orderBy` is refused with the same `400 INVALID_QUERY` and its reason. It failed there before, with a server error. The driver asks a MySQL-family server for a window function when it connects.
 
-`@objectstack/objectql` and `@objectstack/driver-sql`: the in-process order-and-cut request takes `offset`. Absent, nothing changes.
+A grouped query with a `limit` or an `orderBy` answers its columns under the names the query gives them. Two names that differ only by case came back renamed on SQLite when the query had an `orderBy`.
+
+`@objectstack/objectql` and `@objectstack/driver-sql`: the in-process order-and-cut request takes `offset`. Absent, nothing changes. `SqlDriver` gains the read-only `serverWindowFunctions`.

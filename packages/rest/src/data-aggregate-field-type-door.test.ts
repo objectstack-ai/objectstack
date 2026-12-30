@@ -597,9 +597,10 @@ for (const cell of CELLS) {
         for (const body of [
           { groupBy: ['region', { field: 'region', alias: 'again' }], aggregations: [count('n')] },
           // Names a database may read as one: by case, and past its longest name.
-          // (MySQL itself refuses the whole of this one: it reads the alias in the GROUP BY.)
-          ...(cell.id === 'mysql' ? [] : [{ groupBy: ['region'], aggregations: [count('Region')] }]),
-          { groupBy: ['region', { field: 'stage', alias: 'Region' }], aggregations: [count('n'), sum('N')] },
+          { groupBy: ['region'], aggregations: [count('Region')] },
+          { groupBy: ['region'], aggregations: [count('n'), sum('N')] },
+          // MySQL refuses the whole of this one: its GROUP BY reads the alias too.
+          ...(cell.id === 'mysql' ? [] : [{ groupBy: ['region', { field: 'stage', alias: 'Region' }], aggregations: [count('n')] }]),
           { groupBy: [{ field: 'region', alias: `${long}a` }, { field: 'stage', alias: `${long}b` }], aggregations: [count('n')] },
           { groupBy: ['region'], aggregations: [count(long)] },
         ]) {
