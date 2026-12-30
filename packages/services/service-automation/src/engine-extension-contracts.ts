@@ -125,12 +125,15 @@ export interface FlowTrigger {
      * PURPOSE before ever reaching {@link start} — the scheduled-work policy is
      * off — so a trigger that keeps arming state outside this process can
      * disarm what an earlier kernel left armed, whether or not this one bound
-     * it. {@link stop} cannot: it tears down only this process's own binding.
+     * it. {@link stop} says something else: the flow is withdrawn, disabled or
+     * no longer asks for this trigger. The engine calls it for a flow it
+     * released too, although this process never started that one.
      *
-     * The schedule trigger is the one that needs it: its `sys_job` row still
-     * `active` is how the next kernel tells "the kernel stopped ticking" from
-     * "the flow was refused", and a refusal that left the row armed would read
-     * as a silence and record every due time of it as `missed`.
+     * The schedule trigger is the one that needs it: its `sys_job` row is how
+     * the next kernel tells "the kernel stopped ticking" from "the flow was
+     * refused", and a refusal that left no mark there would read as a silence
+     * and record every due time of it as `missed`. The row may be shared with a
+     * server that runs the flow, so the mark does not switch the job off.
      */
     release?(flowName: string): void;
     /**
