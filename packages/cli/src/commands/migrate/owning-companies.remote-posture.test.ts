@@ -46,6 +46,7 @@ afterAll(() => {
   if (savedHome === undefined) delete process.env.OS_HOME;
   else process.env.OS_HOME = savedHome;
 });
+const POSTURE = { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' };
 const COMPANY_SOURCES = ['sys_organization', 'sys_user', 'sys_business_unit'];
 
 beforeAll(async () => {
@@ -112,15 +113,14 @@ function stackWith(schemaSync: 'skipped' | 'deferred', { refusal, objects = [...
 
 describe('the dry run and --apply boot with one posture', () => {
   it('rewritingBoot asks to skip the schema sync in both modes, and only the dry run is read-only', () => {
-    const posture = { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' };
-    expect(reading.rewritingBoot(true)).toEqual(posture);
-    expect(reading.rewritingBoot(false)).toEqual({ ...posture, readOnlyProbe: true });
+    expect(reading.rewritingBoot(true)).toEqual(POSTURE);
+    expect(reading.rewritingBoot(false)).toEqual({ ...POSTURE, readOnlyProbe: true });
   });
 
   it.each(MODES)('%s of owning-companies boots with it', async (_mode, argv) => {
     await run(['--json', ...argv]);
     expect(boot).toHaveBeenCalledTimes(1);
-    expect(boot.mock.calls[0]![0]).toMatchObject(reading.rewritingBoot(argv.includes('--apply')));
+    expect(boot.mock.calls[0]![0]).toMatchObject(argv.includes('--apply') ? POSTURE : { ...POSTURE, readOnlyProbe: true });
   }, CASE_TIMEOUT_MS);
 });
 
