@@ -806,7 +806,7 @@ describe('[#47083] a title that is itself unique inside a company', () => {
     const hidden = await both(() => world({ hidden: ['a2'], rows: { cr_account: [acme('a2', 'c2')] } }), [{ account: 'Acme' }]);
     expect(hidden.done.results).toEqual(refused(PLAIN('Acme', 'Account')));
     const twice = await both(() => world({ rows: { cr_account: [acme('a1', 'c1'), acme('a3', 'c1')] } }), [{ account: 'Acme' }]);
-    expect(twice.done.results[0]).toMatchObject({ ok: false, code: 'reference_ambiguous' });
+    expect(twice.done.results[0]).toMatchObject({ ok: false, code: 'reference_ambiguous' }); // adr0112-ok: D6 field-level code, not the error catalog
   });
 
   it('a display field that is such a number is read the same way', async () => {
