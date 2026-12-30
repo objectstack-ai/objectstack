@@ -221,19 +221,19 @@ if (!MSSQL_FEDERATION_CELL.available) {
         await createTables(type, ['1', '2']);
         for (const id of OTHER_DIGITS) {
           const where = { id };
-          // A read answers the driver's own code; a write leaves with the server's.
+          // [#46821] Refused before the statement, by the type of the key.
           for (const [door, call] of [
             ['find', () => titles(NUMBERS, where)],
             ['lookup', () => titles(CHILDREN, { parent: id })],
+            ['updateMany', () => driver.updateMany(NUMBERS, { where } as never, { title: 'x' }, BYPASS)],
           ] as const) {
-            await expect(call(), `${door} ${id}`).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+            await expect(call(), `${door} ${id}`).rejects.toMatchObject(refusedFilter);
           }
           for (const [door, call] of [
-            ['updateMany', () => driver.updateMany(NUMBERS, { where } as never, { title: 'x' }, BYPASS)],
             ['update', () => driver.update(NUMBERS, id, { title: 'x' }, BYPASS)],
             ['delete', () => driver.delete(NUMBERS, id, BYPASS)],
           ] as const) {
-            await expect(call(), `${door} ${id}`).rejects.toMatchObject({ code: 'EREQUEST', number: type === 'money' ? 235 : 8114 });
+            await expect(call(), `${door} ${id}`).rejects.toMatchObject(refusedWrite);
           }
           // [#46598] A value that is stored is one the caller sent.
           await expect(driver.create(NUMBERS, { id, title: 'x' }, BYPASS), `create ${id}`).rejects.toMatchObject(refusedWrite);
@@ -365,7 +365,7 @@ describe('the SQL Server rule for a fraction, with no server', () => {
     });
   }
 
-  it('refuses non-plain numeric text over a key that rounds, and leaves it to the server over a whole one', async () => {
+  it('refuses non-plain numeric text over a key that rounds, and over a whole one what the server does not read', async () => {
     for (const [type, digits, rounds] of [
       ['decimal', 0, true], ['numeric', 2, true], ['money', 4, true], ['smallmoney', 4, true], ['float', null, true], ['real', null, true],
       ['bigint', 0, false], ['int', 0, false], ['bit', 0, false],
@@ -373,7 +373,8 @@ describe('the SQL Server rule for a fraction, with no server', () => {
       const { keys, filter } = column(type, digits);
       for (const id of LOOSE) {
         const label = `${type} ${JSON.stringify(id)}`;
-        if (rounds) {
+        // [#46821] A blank after the sign is all of it that a whole key reads.
+        if (rounds || id !== '- 1') {
           await expect(keys(id), label).rejects.toMatchObject(refusedWrite);
           await expect(filter(id), label).rejects.toMatchObject(refusedFilter);
         } else {
@@ -394,13 +395,12 @@ describe('the SQL Server rule for a fraction, with no server', () => {
     }
   });
 
-  it('leaves digits outside ASCII to the server, which reads them as no number', async () => {
+  it('refuses digits outside ASCII, which the server reads as no number', async () => {
     const { raw, keys, filter } = column('decimal', 0);
     for (const id of OTHER_DIGITS) {
-      await expect(keys(id), id).resolves.toBeUndefined();
-      await expect(filter(id), id).resolves.toBeUndefined();
+      await expect(keys(id), id).rejects.toMatchObject(refusedWrite);
+      await expect(filter(id), id).rejects.toMatchObject(refusedFilter);
     }
-    // [#46598] One, to learn that the key is no uuid.
     expect(raw).toHaveBeenCalledTimes(1);
   });
 

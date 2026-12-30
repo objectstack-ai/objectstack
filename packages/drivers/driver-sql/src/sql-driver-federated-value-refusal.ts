@@ -102,26 +102,27 @@ function spelled(names: Iterable<string>, name: string): string | undefined {
  * What each server stores was measured: SQL Server 2022, Oracle Database 23ai.
  * A value that is stored is never named, so a text that is stored under one
  * setting of a session and refused under another (`1,5`, `2024-13-01`) is not
- * named either; the error it raises stays the fault it was.
+ * named either; the error it raises stays the fault it was. What is exported a
+ * comparison reads the same way (`sql-driver-federated-number-key.ts`).
  *
  * No two runs of the same characters touch in a pattern below: a written text
  * can be long.
  */
 
 /** An integer or a `bit` of SQL Server: only spaces are skipped, after a sign too, and a text with no digit is 0. */
-const MSSQL_WHOLE_TEXT = /^ *(?:[+-] *)?(?:\d+ *)?$/;
+export const MSSQL_WHOLE_TEXT = /^ *(?:[+-] *)?(?:\d+ *)?$/;
 /** A `decimal`: the same spaces, a digit, no exponent. */
-const MSSQL_DECIMAL_TEXT = /^ *(?:[+-] *)?(?:\d+(?:\.\d*)?|\.\d+) *$/;
+export const MSSQL_DECIMAL_TEXT = /^ *(?:[+-] *)?(?:\d+(?:\.\d*)?|\.\d+) *$/;
 /** A `float` or a `real`: any blank before it, `d` for `e`, and it is read up to a NUL. Nothing at all is 0. */
-const MSSQL_FLOAT_TEXT = /^(?:[\s\x85\u180e]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[de][+-]?\d+)?)? *(?:\0|$)/i;
+export const MSSQL_FLOAT_TEXT = /^(?:[\s\x85\u180e]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[de][+-]?\d+)?)? *(?:\0|$)/i;
 /** What a `money` never holds: it reads currency signs, thousands separators, a backslash and any blank. */
-const NO_MONEY = /[^\d\s\x85\u180e.,+\-\\\p{Sc}]/u;
+export const NO_MONEY = /[^\d\s\x85\u180e.,+\-\\\p{Sc}]/u;
 const MSSQL_GUID_TEXT = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\})/i;
 /** The first number that is no day of a `datetime`, which stores a number as the days since 1900. */
 const PAST_DATETIME = 2_958_464;
 
 /** The smallest and the largest value of SQL Server's integers. */
-const MSSQL_WHOLE: Readonly<Record<string, readonly [smallest: number, largest: number]>> = {
+export const MSSQL_WHOLE: Readonly<Record<string, readonly [smallest: number, largest: number]>> = {
   tinyint: [0, 255],
   smallint: [-(2 ** 15), 2 ** 15 - 1],
   int: [-(2 ** 31), 2 ** 31 - 1],
@@ -130,7 +131,7 @@ const MSSQL_WHOLE: Readonly<Record<string, readonly [smallest: number, largest: 
 };
 
 /** Whether a `bit` stores `text`: a whole number, or `true` or `false`, whose comparison skips some characters outside ASCII. */
-const isBit = (text: string): boolean => MSSQL_WHOLE_TEXT.test(text) || /^ *(?:true|false) *$/i.test(text.replace(/[^\x01-\x7e]/g, ''));
+export const isBit = (text: string): boolean => MSSQL_WHOLE_TEXT.test(text) || /^ *(?:true|false) *$/i.test(text.replace(/[^\x01-\x7e]/g, ''));
 
 function mssqlMisfit(value: unknown, { name, digits, precision, bytes }: FederatedColumnType): FederatedMisfit | undefined {
   const text = typeof value === 'string' ? value : undefined;
@@ -195,7 +196,7 @@ const isNumber = (value: unknown): value is number | bigint => typeof value === 
  * hold `value`, a number or a text that spells one, once it is rounded to them.
  * Without a `precision` it holds what is below ten to the power of `unlimited`.
  */
-function pastPrecision(value: unknown, precision: number | undefined, scale: number, unlimited?: number): boolean {
+export function pastPrecision(value: unknown, precision: number | undefined, scale: number, unlimited?: number): boolean {
   const places = Number.isFinite(scale) ? scale : 0;
   const whole = precision === undefined ? unlimited : precision - places;
   if (whole === undefined) return false;
