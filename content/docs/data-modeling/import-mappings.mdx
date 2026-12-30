@@ -841,9 +841,10 @@ identifying fields found nothing. The first line that applies says which company
 - **A dry run** gives the same answer, except where an earlier row of the file creates or renames the
   record. A dry run writes nothing, so it finds records by the names they have before the import, as
   for any other name. If the title of a new record is also the number of a stored record in the
-  company of the row, the dry run finds the stored one and reports no problem. If only another
-  company has that number, the dry run fails the row with `reference_not_found`. In both cases the
-  import itself links the record of the earlier row.
+  company of the row, the dry run finds the stored one and reports no problem with the cell; where
+  the lookup is part of a unique key, it compares that key with the stored one in it too. If only
+  another company has that number, the dry run fails the row with `reference_not_found`. In each of
+  these cases the import itself links the record of the earlier row.
 - **A hook** that chooses the company of a new record runs later and is not known here.
 
 #### A match key that holds such a cell

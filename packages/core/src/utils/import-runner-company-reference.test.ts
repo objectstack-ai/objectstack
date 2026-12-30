@@ -370,8 +370,12 @@ describe('[#47053] what is read before a row\'s turn answers no row once the imp
 
   // Each of these files has no cell that needs a number, so this is what an import without such numbers answers.
   it('a second record of that title: ambiguous once it is written, the stored one while it waits for its batch or in a dry run', async () => {
+    // A title that two records may have: were it unique, as elsewhere here, the second record could not be written, and the dry run says so.
+    const { cr_payment } = DECLARATIONS;
+    const items: typeof DECLARATIONS = { ...DECLARATIONS, cr_payment: { ...cr_payment, fields: { ...cr_payment!.fields, no: TEXT } } };
+    const getMetaItem: ImportProtocolLike['getMetaItem'] = async ({ name }) => ({ type: 'object', name, item: { name, ...items[name] } });
     for (const { batched, dryRun } of EVERY) for (const mode of [{}, upsert(['doc'])]) {
-      expect(await answers(() => filled([{ id: 's1', no: 'T' }], {}, batched), [{ no: 'T', doc: 'D1' }, { no: 'r2', doc: 'D2', before: 'T' }], { dryRun, ...mode }), JSON.stringify({ batched, dryRun, mode }))
+      expect(await answers(() => filled([{ id: 's1', no: 'T' }], { more: { getMetaItem } }, batched), [{ no: 'T', doc: 'D1' }, { no: 'r2', doc: 'D2', before: 'T' }], { dryRun, ...mode }), JSON.stringify({ batched, dryRun, mode }))
         .toEqual(['created', batched || dryRun ? 's1' : 'reference_ambiguous']);
     }
   });
