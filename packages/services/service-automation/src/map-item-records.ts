@@ -8,9 +8,10 @@
  *
  * A flow works on a row a person sent only if that person may read it. An item
  * is a record where the step names the object of its items (`itemObject`) and
- * the item carries an id; every other item is data, and its flow starts with no
- * record and no object, its caller's included. Two questions about a record,
- * kept apart:
+ * the item carries an `id`; every other item is data, and its flow starts with no
+ * record and no object, its caller's included. An `id` is text or a number, read
+ * as its text; any other value under that key fails the step. Two questions
+ * about a record, kept apart:
  *
  *  - WHO MAY: before the item starts the row is read once for each supplier of
  *    the run's values (`run-value-suppliers.ts`), in that supplier's own scope
@@ -45,8 +46,11 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 /** The rows one read asks for at most. */
 const READ_CHUNK = 500;
 
-const notReadable = (object: string) =>
-    `an item names a record of '${object}' that a person who supplied values to this run cannot read, or that does not exist.`;
+const notReadable = (object: string, who: string) =>
+    `an item names a record of '${object}' that ${who} cannot read, or that does not exist.`;
+const notAnId = (object: string) =>
+    `an item carries an \`id\` that is neither text nor a number, so it names no record of '${object}'. `
+    + 'Give the item the id of its row. An item that names no stored row carries no `id`.';
 const NOT_KNOWN =
     'this run does not say who supplied its values, so no record its items name can be read for them. '
     + 'Start the flow again.';
@@ -65,10 +69,20 @@ export interface MapItemRecordsStep {
     flowName: string;
 }
 
+/** The id of the row an item's `id` names, or `undefined` where it can name none. */
+export function rowIdOf(id: unknown): string | undefined {
+    if (typeof id === 'string') return id || undefined;
+    return typeof id === 'bigint' || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : undefined;
+}
+
 /** The rows of a step's items, for one entry of the step. */
 export interface MapItemRecords {
-    /** Load the rows of `ids`: every supplier of the run's values is delivered each of them, or the step is refused. */
-    load(ids: readonly string[]): Promise<{ rows: ReadonlyMap<string, Record<string, unknown>> } | { refused: MapItemRefusal }>;
+    /**
+     * Load the rows of `ids`, the value under `id` of every item that has the
+     * key: every supplier of the run's values is delivered each of them, or the
+     * step is refused. The rows come by {@link rowIdOf}.
+     */
+    load(ids: readonly unknown[]): Promise<{ rows: ReadonlyMap<string, Record<string, unknown>> } | { refused: MapItemRefusal }>;
 }
 
 /** The members of the engine's collaborators this module reads. */
@@ -92,7 +106,9 @@ export function mapItemRecords(
 
     return {
         async load(ids) {
-            const wanted = [...new Set(ids)];
+            const named = ids.map(rowIdOf);
+            const wanted = [...new Set(named.filter((id) => id !== undefined))];
+            if (named.includes(undefined)) return { refused: { success: false as const, error: `${label}: ${notAnId(object)}` } };
             let rows = new Map<string, Record<string, unknown>>();
             if (wanted.length === 0) return { rows };
             if (suppliers.some((supplier) => supplier.kind === 'unknown')) return refuse(NOT_KNOWN);
@@ -105,7 +121,7 @@ export function mapItemRecords(
                 if (asSystem) scopes.push(resolveRunDataContext({ ...context, runAs: 'system' } as SeededRunContext)!);
                 for (const [index, scope] of scopes.entries()) {
                     const delivered = scope === null ? new Map() : await readRows(reader, object, wanted, scope);
-                    if (wanted.some((id) => !delivered.has(id))) return refuse(notReadable(object));
+                    if (wanted.some((id) => !delivered.has(id))) return refuse(notReadable(object, suppliers.length > 0 ? 'a person who supplied values to this run' : 'this run'));
                     if (index === 0 || asSystem) rows = delivered;
                 }
                 return { rows };

@@ -6,7 +6,9 @@
  *
  * One list is refused. An item's `id` reaches its flow through `input`, so where
  * somebody supplied values to the run and that flow, or a flow it calls, runs as
- * the system, a list with an `id` in it fails the step before an item starts.
+ * the system, a list with an `id` in it, whatever its value, fails the step
+ * before an item starts: rows need `itemObject`, and an item that names no
+ * stored row carries no `id`.
  * Nothing is asked of the store. A called flow that is not found counts as one
  * that runs as the system. A run nobody supplied values to goes on.
  */
@@ -19,7 +21,7 @@ import { subflowTargets } from './subflow-guards.js';
 
 const NEEDS_AN_OBJECT =
     'an item carries an `id`, the step names no object for it, and the flow it starts, or a flow that one calls, runs as the system. '
-    + 'Declare `itemObject` with the object of the rows, or hand the rows on without the key `id`.';
+    + 'Declare `itemObject` with the object of the rows. An item that names no stored row carries no `id`.';
 
 /** The engine's members this module reads. */
 export type MapDataItemsHost = Pick<ChildFlowStartAdmissionHost, 'resolveFlowCallOfRun' | 'flows'>;

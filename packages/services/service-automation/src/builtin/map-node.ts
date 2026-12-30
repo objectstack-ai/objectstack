@@ -12,15 +12,15 @@ import { foldWriteReports, type WriteReports } from '../run-refused-writes.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
+import { rowIdOf } from '../map-item-records.js';
 import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
 const MAX_MAP_ITEMS = 10_000;
 
-/** The id of the record `item` names; `undefined` for an item that is just data. */
-function recordIdOf(item: unknown): string | undefined {
-  const id = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
-  return typeof id === 'string' ? id : undefined;
+/** The `id` each of `items` carries, whatever it is; an item with no such key is just data. */
+function idsOf(items: readonly unknown[]): unknown[] {
+  return items.flatMap((item) => (item !== null && typeof item === 'object' && 'id' in item ? [item.id] : []));
 }
 
 /**
@@ -309,9 +309,9 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       while (state.started < collection.length) {
         const idx = state.started;
         const item = collection[idx];
-        const recordId = recordIdOf(item);
+        const [recordId] = idsOf([item]).map(rowIdOf);
         if (idx >= loadedTo) {
-          const read = await records.load(collection.slice(idx, idx + ahead).map(recordIdOf).filter((id) => id !== undefined));
+          const read = await records.load(idsOf(collection.slice(idx, idx + ahead)));
           if ('refused' in read) {
             // The items that ran before it keep their totals and reports, as before a failing item.
             variables.delete(stateKey);

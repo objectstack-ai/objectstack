@@ -263,9 +263,11 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // organization. The launch door hands the request's; every other trigger
     // takes the resolver's here, so the wall judges the run as it judges the
     // same user's request.
-    await this.seedRunGrants(flow.name, runContext, 'triggering');
-    // Who supplied the values it begins with (./run-value-suppliers.ts).
+    //
+    // Who supplied the values it begins with (./run-value-suppliers.ts), read
+    // first: the seeding drops the principal kind the start named.
     stampValueSuppliers(runContext);
+    await this.seedRunGrants(flow.name, runContext, 'triggering');
 
     // The organization's default currency, for a text slot's
     // `{{ amount | currency }}` hole with no argument — seeded once here, for

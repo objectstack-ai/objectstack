@@ -145,6 +145,24 @@ describe('an item that names a record', () => {
     expect((await start('batch', ['bens'])).error).toBe((await start('batch', ['none'])).error);
   });
 
+  it('may be named by a number, which is read as its text', async () => {
+    rows.set('7', { row: { id: '7', amount: 7 }, readers: ['ann'] });
+    expect((await start('batch', [{ id: 7 }, { id: 7n }, '7'])).success).toBe(true);
+    expect(reads.map((r) => r.ids)).toEqual([['7']]);
+    expect(given.map((g) => g.record)).toEqual(Array(3).fill({ id: '7', amount: 7 }));
+    rows.get('7')!.readers = ['ben'];
+    expect((await start('batch', [{ id: 7 }])).error).toContain(refusal);
+  });
+
+  it.each([['no value', null], ['an empty text', ''], ['an object', { id: 'anns' }], ['no finite number', NaN], ['a truth value', true]])(
+    'stops the step before any item starts where its id is %s, in every run', async (_what, id) => {
+      for (const context of [undefined, { startedBySystem: true }]) {
+        const result = await start('batch', ['anns', { id }], context);
+        expect(result.error).toContain('neither text nor a number');
+      }
+      expect([given, reads]).toEqual([[], []]);
+    });
+
   it('is loaded with the whole list, in one read for each supplier', async () => {
     await start('batch', ['shared', 'anns', 'shared']);
     expect(reads).toEqual([{ object: 'task', ids: ['shared', 'anns'], as: 'ann' }]);
@@ -262,9 +280,16 @@ describe('an item that is data and carries an id, whose flow runs as the system'
     expect([given, reads]).toEqual([[], []]);
   });
 
-  it('goes on under another key, and in a run nobody supplied values to', async () => {
+  it.each([['a number', 7], ['no value', null], ['an empty text', ''], ['an object', { of: 'anns' }]])(
+    'fails the step whatever the id is: %s', async (_what, id) => {
+      maps('as_system');
+      expect((await start('unnamed', [{ id }])).error).toContain('Declare `itemObject`');
+      expect(given).toEqual([]);
+    });
+
+  it('goes on where no item carries an id, and in a run nobody supplied values to', async () => {
     maps('as_system');
-    expect((await start('unnamed', [{ ref: 'anns' }])).success).toBe(true);
+    expect((await start('unnamed', [{ name: 'n' }])).success).toBe(true);
     expect((await start('unnamed', ['anns'], { startedBySystem: true })).success).toBe(true);
     expect(given).toHaveLength(2);
   });
@@ -336,11 +361,12 @@ describe('whose scope the rows are read in', () => {
     expect(result.success, result.error).toBe(true);
     expect(given).toEqual([{ record: { id: 'bens', amount: 30 }, object: 'task', params: {} }]);
     expect(reads).toEqual([{ object: 'task', ids: ['bens'], as: 'system' }]);
-    expect((await start('batch', ['none'], context)).error).toContain(refusal);
+    expect((await start('batch', ['none'], context)).error).toContain("a record of 'task' that this run cannot read, or that does not exist");
   });
 
-  it('a start that says neither who nor nobody starts no item', async () => {
-    expect((await start('batch', ['anns'], {})).error).toContain('does not say who supplied its values');
+  it.each([['says neither who nor nobody', {}], ['is elevated and names a kind of principal, and nobody', { isSystem: true, principalKind: 'agent' }]])(
+    'a start that %s starts no item', async (_what, context) => {
+    expect((await start('batch', ['anns'], context)).error).toContain('does not say who supplied its values');
     expect(given).toEqual([]);
   });
 

@@ -12,9 +12,9 @@ export const entry: SemanticMigration = {
   replacement:
     'Declare `itemObject` on each `map` node whose item flow works on a record: one that reads `record`, `previous` or a '
     + 'field by its bare name, holds an `approval`, or updates the record it was handed. Hand every other value of an item on '
-    + 'through `input`, and read it in the item flow as `vars.NAME`. Where the items are data for a flow that runs as the '
-    + 'system, or that calls one that does, hand them on without the key `id`, or declare `itemObject`. Start a batch over rows its '
-    + 'user may not read on a schedule',
+    + 'through `input`, and read it in the item flow as `vars.NAME`. Declare `itemObject` too where the items are rows '
+    + 'for a flow that runs as the system, or that calls one that does; an item that names no stored row carries no `id`. Start '
+    + 'a batch over rows its user may not read on a schedule',
   reason:
     'A flow works on a row a person sent only if that person may read it. With `itemObject`, the record of an item\'s flow is '
     + 'the stored row the item\'s `id` names, and everybody who supplied values to the run must be able to read it, or the '
