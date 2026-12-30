@@ -1627,7 +1627,7 @@ const ko = {
     attachments: "첨부파일",
     uploadAttachment: "업로드",
     loadingAttachments: "첨부파일 불러오는 중…",
-    noAttachments: "아직 첨부파일이 없습니다. 파일을 업로드해 시작하세요.",
+    noAttachments: "아직 첨부파일이 없습니다",
     downloadAttachment: "다운로드",
     deleteAttachment: "첨부파일 삭제",
     deleteAttachmentConfirm: "첨부파일 \"{{name}}\"을(를) 삭제하시겠습니까?",

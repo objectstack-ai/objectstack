@@ -1713,7 +1713,7 @@ const ja = {
     attachments: "添付ファイル",
     uploadAttachment: "アップロード",
     loadingAttachments: "添付ファイルを読み込み中…",
-    noAttachments: "添付ファイルはまだありません。ファイルをアップロードして始めましょう。",
+    noAttachments: "添付ファイルはまだありません",
     downloadAttachment: "ダウンロード",
     deleteAttachment: "添付ファイルを削除",
     deleteAttachmentConfirm: "添付ファイル「{{name}}」を削除してもよろしいですか？",

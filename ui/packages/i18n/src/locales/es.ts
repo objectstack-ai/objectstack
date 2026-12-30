@@ -1663,7 +1663,7 @@ const es = {
     attachments: "Adjuntos",
     uploadAttachment: "Subir",
     loadingAttachments: "Cargando adjuntos…",
-    noAttachments: "Aún no hay adjuntos. Suba un archivo para empezar.",
+    noAttachments: "Aún no hay adjuntos",
     downloadAttachment: "Descargar",
     deleteAttachment: "Eliminar adjunto",
     deleteAttachmentConfirm: "¿Está seguro de que desea eliminar el adjunto \"{{name}}\"?",
