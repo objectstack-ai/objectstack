@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 /**
  * [#9371] `plugin-shutdown-stops-dispatchers.test.ts` asserts a property of the

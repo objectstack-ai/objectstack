@@ -70,9 +70,9 @@
 //   3. `disableConsoleIntercept: false` at package root is refused loudly —
 //      it re-arms the mechanism while reading as a considered choice.
 //
-//   4. Under `packages/` only: the config must take the shared time limits of
-//      `vitest.preset.mts`, or set both limits itself. That rule, its reasons
-//      and its self-test cases live in `scripts/vitest-shared-limits.mjs`.
+//   4. Under `packages/` only: the config must take the shared time limits
+//      (`withSharedTestLimits`), or set both limits itself. That rule, its
+//      reasons and its self-test cases live in `scripts/vitest-shared-limits.mjs`.
 //
 // Deliberately OUT of scope: configs below the package root, e.g.
 // `examples/app-showcase/test/fixtures/late-console-teardown/

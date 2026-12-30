@@ -10,7 +10,7 @@
 import path from 'node:path';
 
 import { defineConfig } from 'vitest/config';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 export default withSharedTestLimits(defineConfig({
   test: {

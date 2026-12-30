@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

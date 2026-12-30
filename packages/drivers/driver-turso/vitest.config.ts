@@ -3,7 +3,7 @@
 import path from 'path';
 import { defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // This package re-exported the shared preset until #27306. It now carries one
 // key of its own, `test.env`, so the preset's one setting is restated below (a

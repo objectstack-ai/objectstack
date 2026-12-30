@@ -2,7 +2,7 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 /**
  * [#10772] This package had no vitest config until

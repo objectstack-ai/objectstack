@@ -2,7 +2,7 @@
 // Fixture of ../../shared-test-limits.test.ts: a root block that chose a low test
 // limit, a project that extends it, and a project that inherits nothing.
 import { defineConfig } from 'vitest/config';
-import { withSharedTestLimits } from '../../../../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../../src/shared-test-limits.js';
 
 export default withSharedTestLimits(defineConfig({
   test: {

@@ -4,7 +4,7 @@
 // to fall outside of, so vitest's own `printNoTestFound()` covers it.
 import path from 'path';
 import { defineConfig } from 'vitest/config';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../vitest-filter-preflight/src/shared-test-limits.js';
 
 const packages = path.resolve(__dirname, '../..');
 

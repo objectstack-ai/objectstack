@@ -34,7 +34,7 @@
 // undeletable. The subpath rules below are the load-bearing half.
 import { defineConfig } from 'vitest/config';
 import path from 'path';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 export default withSharedTestLimits(defineConfig({
   test: {

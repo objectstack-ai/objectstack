@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 /**
  * [#12157] `plugin.ts` registers the ADR-0126 §4 activation ledger's object,

@@ -2,7 +2,7 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // The shared preset's one setting, plus this package's own.
 // `check-console-intercept-disarm.mjs` reads this file's source, so the

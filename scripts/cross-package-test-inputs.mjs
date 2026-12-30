@@ -1542,8 +1542,6 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // carries is cheaper than rewording prose to dodge the scanner.
       'scripts/check-console-intercept-disarm.mjs',
       'scripts/cross-package-test-inputs.mjs',
-      // test/shared-test-limits.test.ts runs real vitest children on it (#47099).
-      'vitest.preset.mts',
     ],
     heldBy: {
       // Both are built by joining a LOOP VARIABLE (each swept package's own

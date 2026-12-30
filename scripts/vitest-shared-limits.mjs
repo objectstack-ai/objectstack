@@ -3,14 +3,15 @@
 // The shared-time-limits rule of `check-console-intercept-disarm.mjs` (#47099).
 //
 // vitest gives a test 5 s and a hook 10 s when a package names no limit, and that
-// stopped tests that were only slow on a busy runner. `vitest.preset.mts` holds the
+// stopped tests that were only slow on a busy runner. `withSharedTestLimits`
+// (`packages/qa/vitest-filter-preflight/src/shared-test-limits.ts`) holds the
 // limits every package under `packages/` runs under instead, and the report-only
 // `[slow-wait]` line that keeps a slower test visible. A new package that writes a
 // plain `defineConfig({ … })` would run on vitest's defaults again with nothing to
 // say so, so its package-root config must take one of three forms:
 //
-//   1. the bare re-export of the preset;
-//   2. `export default withSharedTestLimits(…)`, imported from the preset;
+//   1. the bare re-export of `vitest.preset.mts`, whose default export is wrapped;
+//   2. `export default withSharedTestLimits(…)`, imported from that one file;
 //   3. a `testTimeout` AND a `hookTimeout` of its own (in every project's `test`
 //      block when it declares inline `projects`, which inherit nothing).
 //
@@ -26,15 +27,16 @@ import { dirname, join, resolve } from 'node:path';
 import { maskComments, maskCommentsAndLiterals } from './js-comment-mask.mjs';
 
 const PRESET = 'vitest.preset.mts';
+const HOME = 'packages/qa/vitest-filter-preflight/src/shared-test-limits';
 const WRAPPER = 'withSharedTestLimits';
 const EXPORTS_WRAPPED_RE = new RegExp(`\\bexport\\s+default\\s+${WRAPPER}\\s*\\(`);
 const WRAPPER_IMPORT_RE = new RegExp(`\\bimport\\s*\\{[^}]*\\b${WRAPPER}\\b[^}]*\\}\\s*from\\s*(['"])([^'"]+)\\1`);
 
 const setsBothLimits = (masked) => /\btestTimeout\s*:/.test(masked) && /\bhookTimeout\s*:/.test(masked);
 
-/** `./x.mjs` is the spelling a type-checked config needs for the `.mts` file. */
-const isPreset = (root, configPath, specifier) =>
-  resolve(dirname(configPath), specifier.replace(/\.mjs$/, '.mts')) === join(root, PRESET);
+/** Does this import, written in `configPath`, name the one file? `.js` is how TypeScript spells it. */
+const isHome = (root, configPath, specifier) =>
+  resolve(dirname(configPath), specifier.replace(/\.[jt]s$/, '')) === join(root, HOME);
 
 /**
  * The finding for one package-root config, or null. `projectBlocks` is the gate's
@@ -48,18 +50,17 @@ export function sharedLimitsFinding({ root, configPath, label, source, presetSou
   if (!label.startsWith('packages/')) return null;
   const masked = maskCommentsAndLiterals(presetSource ?? source);
   if (EXPORTS_WRAPPED_RE.test(masked)) {
-    if (presetSource) return null;
-    const from = WRAPPER_IMPORT_RE.exec(maskComments(source));
-    if (from && isPreset(root, configPath, from[2])) return null;
+    const from = WRAPPER_IMPORT_RE.exec(maskComments(presetSource ?? source));
+    if (from && isHome(root, presetSource ? join(root, PRESET) : configPath, from[2])) return null;
   }
   if (presetSource) {
-    return `${label}: re-exports ${PRESET}, whose default export is not \`${WRAPPER}(…)\` — the package runs on vitest's own 5 s / 10 s limits.`;
+    return `${label}: re-exports ${PRESET}, whose default export is not the shared \`${WRAPPER}(…)\` — the package runs on vitest's own 5 s / 10 s limits.`;
   }
   if (projectBlocks ? projectBlocks.length > 0 && projectBlocks.every(setsBothLimits) : setsBothLimits(masked)) return null;
   return (
     `${label}: takes neither the shared time limits nor a \`testTimeout\` and a \`hookTimeout\` of its own, so ` +
     `vitest's 5 s / 10 s defaults stop a test that is only slow on a busy runner. Wrap the config:\n` +
-    `    import { ${WRAPPER} } from '<path to the repo root>/vitest.preset.mjs';\n` +
+    `    import { ${WRAPPER} } from '<path to the repo root>/${HOME}.js';\n` +
     `    export default ${WRAPPER}(defineConfig({ … }));\n` +
     `  A limit the config sets itself still wins. If the config needs nothing of its own, re-export the preset instead:\n` +
     `    export { default } from '<path to the repo root>/${PRESET}';`
@@ -68,8 +69,8 @@ export function sharedLimitsFinding({ root, configPath, label, source, presetSou
 
 // ── cases for the gate's --self-test ────────────────────────────────────────
 
-const IMPORT = `import { ${WRAPPER} } from '../../vitest.preset.mjs';\n`;
-const WRAPPED_PRESET = `export function ${WRAPPER}(c) { return c; }\nexport default ${WRAPPER}({ test: { disableConsoleIntercept: true } });\n`;
+const IMPORT = `import { ${WRAPPER} } from '../../${HOME}.js';\n`;
+const WRAPPED_PRESET = `import { ${WRAPPER} } from './${HOME}.js';\nexport default ${WRAPPER}({ test: { disableConsoleIntercept: true } });\n`;
 const BARE_PRESET = `export default { test: { disableConsoleIntercept: true } };\n`;
 const REEXPORT = `export { default } from '../../vitest.preset.mts';\n`;
 const project = (body) => `{ test: { disableConsoleIntercept: true, ${body} } }`;
@@ -78,7 +79,7 @@ const project = (body) => `{ test: { disableConsoleIntercept: true, ${body} } }`
 export const SHARED_LIMIT_CASES = [
   { name: 'a plain config with no limit is red', config: `export default { test: { disableConsoleIntercept: true } };\n`, red: true },
   { name: 'the wrapped config is green', config: `${IMPORT}export default ${WRAPPER}({ test: {} });\n`, red: false },
-  { name: 'the .mts spelling of the import is green too', config: `${IMPORT.replace('.mjs', '.mts')}export default ${WRAPPER}({ test: {} });\n`, red: false },
+  { name: 'the .ts spelling of the import is green too', config: `${IMPORT.replace('.js', '.ts')}export default ${WRAPPER}({ test: {} });\n`, red: false },
   { name: 'a re-export of the wrapped preset is green', config: REEXPORT, red: false },
   { name: 'a re-export of a preset that lost the wrapper is red', config: REEXPORT, preset: BARE_PRESET, red: true },
   { name: 'both limits of its own is green', config: `export default { test: { testTimeout: 1, hookTimeout: 1 } };\n`, red: false },

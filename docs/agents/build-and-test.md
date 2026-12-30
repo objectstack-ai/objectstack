@@ -62,8 +62,9 @@ where the receiving CLI tolerates a leading `--`.
 ## The shared vitest time limits
 
 A test and a hook in a package under `packages/` run under 60 s, not under vitest's own 5 s and 10 s. The two
-numbers live in `vitest.preset.mts` (`SHARED_TEST_LIMITS`), and a package-root config takes them by re-exporting the
-preset or by `export default withSharedTestLimits(defineConfig({ … }))`. A limit that a package, a project, a suite,
+numbers live in one place, `SHARED_TEST_LIMITS` in `packages/qa/vitest-filter-preflight/src/shared-test-limits.ts`, and
+a package-root config takes them by `export default withSharedTestLimits(defineConfig({ … }))` or by re-exporting
+`vitest.preset.mts`. A limit that a package, a project, a suite,
 a case or a hook sets for itself wins, also a lower one. `scripts/check-console-intercept-disarm.mjs` is red for a
 config that takes neither the shared limits nor both limits of its own.
 

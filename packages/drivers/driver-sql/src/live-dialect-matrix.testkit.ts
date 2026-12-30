@@ -590,7 +590,7 @@ export function declareDialectCell<C extends DialectCell | FederationDialectCell
   // nowhere else, and a new live file would arrive without it.
   //
   // Stated here and not left to the package's default. That default is the shared
-  // one of `vitest.preset.mts` (#47099) and is chosen for no driver bound: it may
+  // one of `withSharedTestLimits` (#47099) and is chosen for no driver bound: it may
   // move below the FLOOR above without anyone looking at this package. It also has
   // no cell-level discrimination. A SQLite cell that gets slow no longer fails at
   // 5 s; it prints a `[slow-wait]` line instead.

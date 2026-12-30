@@ -44,7 +44,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /**
  * The runner defaults THIS FILE runs under, set here so that "the budget of a live
  * cell" and "the runner's default" stay two different numbers. The package takes
- * its real defaults from `vitest.preset.mts` (#47099), and those equal
+ * its real defaults from `withSharedTestLimits` (#47099), and those equal
  * `LIVE_CELL_TIMEOUT_MS` today: under them every pin below that tells a live cell
  * from the rest would hold with the live budget deleted.
  */

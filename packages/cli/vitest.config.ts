@@ -653,7 +653,7 @@ import { integrationTestFiles, unitTestFiles } from './vitest-tiers.js';
 import { fileWeight, planSlices } from './vitest-slices.js';
 import { readTierMode } from '../../scripts/nightly-tiers.mjs';
 import { memoryBackedTmpEnv } from '../../scripts/vitest-memory-tmp.mjs';
-import { withSharedTestLimits } from '../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // The two tiers, DERIVED from what the files DO — never written down — over
 // the population `OS_TEST_TIERS` selects. `vitest-tiers.ts` holds the

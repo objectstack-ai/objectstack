@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../scripts/vitest-memory-tmp.mjs';
-import { withSharedTestLimits } from '../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

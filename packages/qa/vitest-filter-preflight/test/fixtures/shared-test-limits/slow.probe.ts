@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 import { beforeAll, expect, it } from 'vitest';
 import { getHooks } from 'vitest/suite';
-import { SHARED_TEST_LIMITS } from '../../../../../../vitest.preset.mjs';
+import { SHARED_TEST_LIMITS } from '../../../src/shared-test-limits.js';
 
 beforeAll(() => {});
 

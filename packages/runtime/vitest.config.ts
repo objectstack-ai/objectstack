@@ -43,7 +43,7 @@ import {
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../qa/vitest-filter-preflight/src/index.js';
-import { withSharedTestLimits } from '../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // #16466 -- two vitest projects, two turbo tasks. `repo` owns the tests that read
 // outside this package (the list is vitest.repo-tests.json, which

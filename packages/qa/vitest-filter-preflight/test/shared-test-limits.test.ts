@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The shared time limits and the `[slow-wait]` report of `vitest.preset.mts`
- * (#47099), read off real vitest runs.
+ * `withSharedTestLimits` (#47099): the shared time limits and the `[slow-wait]`
+ * report, read off real vitest runs.
  *
  * `scripts/check-console-intercept-disarm.mjs` holds that every package config
  * under `packages/` takes them. This file holds that taking them does something:
@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SHARED_TEST_LIMITS, withSharedTestLimits } from '../../../../vitest.preset.mjs';
+import { SHARED_TEST_LIMITS, withSharedTestLimits } from '../src/shared-test-limits.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'shared-test-limits');
 const VITEST_ENTRY = resolve(dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');

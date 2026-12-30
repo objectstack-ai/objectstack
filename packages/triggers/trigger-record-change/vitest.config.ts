@@ -2,7 +2,7 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'path';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 /**
  * `check:test-source-alias` (#7668/#7778/#7849) — a unit test must be a

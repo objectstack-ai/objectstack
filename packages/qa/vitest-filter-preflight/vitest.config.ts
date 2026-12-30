@@ -8,7 +8,7 @@
 // `pnpm-workspace.yaml` rather than from a list, so this package is exempt by
 // measurement rather than by being written down.
 import { defineConfig } from 'vitest/config';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from './src/shared-test-limits.js';
 
 export default withSharedTestLimits(defineConfig({
   test: {

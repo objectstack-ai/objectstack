@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 import path from 'path';
 
 import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 export default withSharedTestLimits(defineConfig({
   // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the

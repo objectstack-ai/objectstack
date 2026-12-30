@@ -87,7 +87,7 @@ import {
   runFilterPreflight,
   runProjectCliOverridePreflight,
 } from '../vitest-filter-preflight/src/index.js';
-import { withSharedTestLimits } from '../../../vitest.preset.mjs';
+import { withSharedTestLimits } from '../vitest-filter-preflight/src/shared-test-limits.js';
 
 // Files proven eligible for the worker-shared plain showcase stack.
 const SHARED_SHOWCASE = [
@@ -207,7 +207,7 @@ const PER_FILE_CWD = './test/per-file-cwd.setup.ts';
 // in EACH project below: inline projects inherit nothing from the root block. A
 // limit that a case or a hook sets for itself wins over this one. The report-only
 // `[slow-wait]` line for a step that passes the old limits comes from
-// `vitest.preset.mts`, which adds its reporter to each project.
+// `withSharedTestLimits`, which adds its reporter to each project.
 const TIME_LIMITS = { testTimeout: 60_000, hookTimeout: 60_000 };
 
 export default withSharedTestLimits(defineConfig({
