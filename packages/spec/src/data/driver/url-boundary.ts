@@ -261,7 +261,7 @@ export function urlQueryPairs(value: string): string[] {
  * `tls.createSecureContext` (`lib/tls_secure_context.js`); these three are the
  * secret ones, the rest is public.
  */
-const SSL_SECRET_MEMBERS: readonly string[] = ['key', 'passphrase', 'pfx'];
+export const SSL_SECRET_MEMBERS: readonly string[] = ['key', 'passphrase', 'pfx'];
 
 /**
  * The {@link SSL_SECRET_MEMBERS} the raw value of an `ssl` query parameter

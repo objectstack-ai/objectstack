@@ -189,7 +189,7 @@ export function planCredentialMigration(record: StoredDatasource): CredentialMig
   // properties`, measured on mongodb@7.5.0), and the DSN branch injects a
   // bound secret only through a URL that already names a user (commit 90a12fb18). Refused
   // with the per-row remedy, exactly like the URL spellings below.
-  const passthroughKeys = refusedPassthroughSecretPaths(record.driver)
+  const passthroughKeys = refusedPassthroughSecretPaths(record.driver, config ?? {})
     .filter((path) => {
       let node: unknown = config;
       for (const segment of path) {

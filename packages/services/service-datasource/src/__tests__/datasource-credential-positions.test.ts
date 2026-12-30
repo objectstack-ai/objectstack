@@ -160,6 +160,84 @@ describe('mongodb `options`: a secret with no slot is accepted, withheld and kep
   });
 });
 
+describe('mongodb `options`: an option name in another letter case is the same option', () => {
+  const url = 'mongodb://app@db.internal:27017/app';
+
+  it('the client reads it, so the login position is refused under any spelling and named as written', async () => {
+    expect((await mongoResolved(url, { AUTH: { username: 'app', password: SECRET } })).credentials.password).toBe(SECRET);
+    for (const name of ['Auth', 'AUTH']) {
+      const options = { [name]: { username: 'app', password: SECRET } };
+      await expectRefused('mongodb', { url, options });
+      const res = await mountDoor().call('POST', '', create('mongodb', { url, options }));
+      expect(JSON.stringify(res.body)).toContain(`options.${name}.password`);
+    }
+  });
+
+  it('a stored row is served without it, names it as written, and an untouched save keeps it', async () => {
+    await expectWithheldAndKept(
+      stored('mongodb', { url, options: { AUTH: { username: 'app', password: SECRET }, PROXYPASSWORD: SECRET, replicaSet: 'rs0' } }),
+      { url, options: { AUTH: { username: 'app' }, replicaSet: 'rs0' } },
+      ['options.AUTH.password', 'options.PROXYPASSWORD'],
+    );
+    // One option in two spellings: both withheld, both kept.
+    await expectWithheldAndKept(
+      stored('mongodb', { url, options: { proxyPassword: SECRET, PROXYPASSWORD: `${SECRET}-2` } }),
+      { url, options: {} }, ['options.PROXYPASSWORD', 'options.proxyPassword'],
+    );
+  });
+
+  it('a value entered under another spelling stands alone and is the one the client reads', async () => {
+    const { call, records } = mountDoor([stored('mongodb', { url, options: { PROXYPASSWORD: SECRET, proxyHost: 'p', proxyUsername: 'u' } })]);
+    const options = { proxyHost: 'p', proxyUsername: 'u', proxyPassword: 'entered-again' };
+    expect((await call('PATCH', '/orders', { config: { url, options } })).status).toBe(200);
+    expect(records[0]!.config).toEqual({ url, options });
+    expect((await mongoResolved(url, options)).proxyPassword).toBe('entered-again');
+  });
+
+  it('two spellings side by side: the client takes the last one', async () => {
+    const proxy = { proxyHost: 'p', proxyUsername: 'u' };
+    expect((await mongoResolved(url, { ...proxy, proxyPassword: 'a', PROXYPASSWORD: 'b' })).proxyPassword).toBe('b');
+    expect((await mongoResolved(url, { ...proxy, PROXYPASSWORD: 'b', proxyPassword: 'a' })).proxyPassword).toBe('a');
+  });
+
+  it('the migration refuses the row and names the position as written', async () => {
+    const { call, records } = mountDoor([stored('mongodb', { url, options: { AUTH: { username: 'app', password: SECRET } } })]);
+    const { result } = (await call('POST', '/orders/migrate-credential')).body.data;
+    expect(result).toMatchObject({ name: 'orders', status: 'refused' });
+    expect(JSON.stringify(result)).toContain('config.options.AUTH.password');
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(records[0]!.config).toEqual({ url, options: { AUTH: { username: 'app', password: SECRET } } });
+  });
+});
+
+describe('a stored object in the config-level `ssl` key', () => {
+  it.each(['mysql', 'postgres', 'mssql'])('%s: read without its secret members; an edit of anything but `config` keeps it', async (driver) => {
+    const beside = { host: 'db.internal', database: 'app' };
+    const ssl = { ca: 'ca', cert: 'cert', rejectUnauthorized: false };
+    const row = stored(driver, { ...beside, ssl: { ...ssl, key: SECRET, passphrase: SECRET, pfx: SECRET } });
+    const { call, records } = mountDoor([row]);
+    const read = await call('GET', '/orders');
+    expect(read.body.data.datasource.config).toEqual({ ...beside, ssl });
+    expect(read.body.data.datasource.redactedConfigKeys).toEqual(['ssl.key', 'ssl.passphrase', 'ssl.pfx']);
+    expect(JSON.stringify(read.body)).not.toContain(SECRET);
+    expect((await call('PATCH', '/orders', { label: 'Orders' })).status).toBe(200);
+    expect(records[0]).toMatchObject({ label: 'Orders', config: row.config });
+    // The write door is as it was: the key is a switch, and an object there is
+    // refused when `config` is sent, with nothing stored.
+    const save = await call('PATCH', '/orders', { label: 'Again', config: read.body.data.datasource.config });
+    expect(save.status).toBe(400);
+    expect(JSON.stringify(save.body)).toContain('config.ssl');
+    expect(records[0]).toMatchObject({ label: 'Orders', config: row.config });
+  });
+
+  it('CONTROL: the switch is stored and served as written', async () => {
+    for (const ssl of [true, false]) {
+      const config = { host: 'db.internal', database: 'app', ssl };
+      await expectWithheldAndKept(stored('postgres', config), config, []);
+    }
+  });
+});
+
 describe('an address no client can read because its login holds a reserved character as it is', () => {
   it.each([
     ['postgres', 'url', 'postgresql'],
@@ -177,6 +255,14 @@ describe('an address no client can read because its login holds a reserved chara
         { ...beside, [key]: `${scheme}://app@db.internal:1234/app` }, [key],
       );
     }
+  });
+
+  it('the edit the refusal asks for, the served address and the password in the secret field, replaces the stored address', async () => {
+    const { call, records, secrets } = mountDoor([stored('mysql', { url: `mysql://app:p/${SECRET}@db.internal/app` })]);
+    const served = (await call('GET', '/orders')).body.data.datasource.config;
+    expect((await call('PATCH', '/orders', { config: served, secret: { value: 'entered-again' } })).status).toBe(200);
+    expect(records[0]!.config).toEqual({ url: 'mysql://app@db.internal/app' });
+    expect(secrets.get(records[0]!.external!.credentialsRef!)).toBe('entered-again');
   });
 
   it('the migration refuses the row and sends the admin to the secret field', async () => {

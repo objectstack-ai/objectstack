@@ -1056,3 +1056,82 @@ describe('every driver hides every credential name, also the ones its own contra
     }
   });
 });
+
+describe('mongodb `options`: an option name is read in any letter case, a name below it as written', () => {
+  const paths = (options: unknown) => {
+    const { config, redactedPaths } = redactDatasourceConfig('mongodb', { options });
+    return { served: config.options, redactedPaths };
+  };
+
+  it.each([
+    [{ PROXYPASSWORD: 'fixture-secret' }, {}, ['PROXYPASSWORD']],
+    [{ TlsCertificateKeyFilePassword: 'fixture-secret' }, {}, ['TlsCertificateKeyFilePassword']],
+    [{ KEY: 'fixture-secret' }, {}, ['KEY']],
+    [{ PassPhrase: 'fixture-secret' }, {}, ['PassPhrase']],
+    [{ PFX: 'fixture-secret' }, {}, ['PFX']],
+    [{ Auth: { username: 'svc', password: 'fixture-secret' } }, { Auth: { username: 'svc' } }, ['Auth', 'password']],
+    [
+      { authmechanismproperties: { AWS_SESSION_TOKEN: 'fixture-secret' } }, { authmechanismproperties: {} },
+      ['authmechanismproperties', 'AWS_SESSION_TOKEN'],
+    ],
+    [
+      { AUTOENCRYPTION: { kmsProviders: { 'local:x': { key: 'fixture-secret' } } } },
+      { AUTOENCRYPTION: { kmsProviders: { 'local:x': {} } } },
+      ['AUTOENCRYPTION', 'kmsProviders', 'local:x', 'key'],
+    ],
+  ])('%j is hidden and named as the author spelled it', (options, served, path) => {
+    expect(paths(options)).toEqual({ served, redactedPaths: [['options', ...path]] });
+    expect(redactDatasourceConfig('mongodb', { options }).redactedKeys).toEqual([['options', ...path].join('.')]);
+  });
+
+  it('one option in two spellings is hidden under both', () => {
+    expect(paths({ proxyPassword: 'fixture-secret', PROXYPASSWORD: 'fixture-secret', proxyHost: 'p' })).toEqual({
+      served: { proxyHost: 'p' },
+      redactedPaths: [['options', 'PROXYPASSWORD'], ['options', 'proxyPassword']],
+    });
+  });
+
+  it.each([
+    [{ authMechanismProperties: { aws_session_token: 'fixture' } }],
+    [{ autoEncryption: { KmsProviders: { local: { key: 'fixture' } } } }],
+    [{ autoEncryption: { kmsProviders: { LOCAL: { key: 'fixture' }, local: { KEY: 'fixture' } } } }],
+    [{ autoEncryption: { proxyOptions: { ProxyPassword: 'fixture' } } }],
+  ])('CONTROL: a name below the option in another case is no name of the client, and %j is served as stored', (options) => {
+    expect(paths(options)).toEqual({ served: options, redactedPaths: [] });
+  });
+
+  it('CONTROL: the option names of mongodb say nothing about another driver', () => {
+    const config = { options: { PROXYPASSWORD: 'fixture', key: 'fixture' } };
+    expect(redactDatasourceConfig('com.vendor.custom', config)).toEqual({ config, redactedKeys: [], redactedPaths: [] });
+  });
+
+  it('the refused position is found in a config under the spelling it has there', () => {
+    const at = (options: unknown) => refusedPassthroughSecretPaths('mongodb', { options });
+    expect(at({ AUTH: { password: 'x' } })).toEqual([['options', 'AUTH', 'password']]);
+    expect(at({ auth: { password: 'x' }, Auth: { password: 'y' } }))
+      .toEqual([['options', 'auth', 'password'], ['options', 'Auth', 'password']]);
+    expect(at({ replicaSet: 'rs0' })).toEqual([]);
+    expect(refusedPassthroughSecretPaths('mongodb', {})).toEqual([]);
+    expect(refusedPassthroughSecretPaths('postgres', { options: { auth: { password: 'x' } } })).toEqual([]);
+  });
+});
+
+describe('a stored object in the config-level `ssl` key', () => {
+  const PUBLIC = { ca: 'fixture-ca', cert: 'fixture-cert', rejectUnauthorized: false, servername: 'db' };
+
+  it.each(['mysql', 'postgres', 'postgresql', 'mssql'])('%s: its secret members are hidden, the rest is served', (driver) => {
+    const ssl = { ...PUBLIC, key: 'fixture-key', passphrase: 'fixture-passphrase', pfx: 'fixture-bundle' };
+    expect(redactDatasourceConfig(driver, { host: 'db', ssl })).toEqual({
+      config: { host: 'db', ssl: PUBLIC },
+      redactedKeys: ['ssl.key', 'ssl.passphrase', 'ssl.pfx'],
+      redactedPaths: [['ssl', 'key'], ['ssl', 'passphrase'], ['ssl', 'pfx']],
+    });
+  });
+
+  it.each(['mysql', 'postgres', 'mssql'])('CONTROL %s: the switch, and an object with no secret member, are served as stored', (driver) => {
+    for (const ssl of [true, false, PUBLIC, {}]) {
+      expect(redactDatasourceConfig(driver, { host: 'db', ssl }))
+        .toEqual({ config: { host: 'db', ssl }, redactedKeys: [], redactedPaths: [] });
+    }
+  });
+});

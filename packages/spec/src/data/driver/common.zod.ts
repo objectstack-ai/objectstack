@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+import { mongoOptionSpellings } from './mongo-option-name';
 import {
   decodeQueryPart,
   sslParamSecretMembers,
@@ -612,7 +613,9 @@ export const PASSTHROUGH_NESTED_CREDENTIAL_REFUSED = (path: string): string =>
  *
  *  1. The MEASURED paths ({@link MONGO_OPTIONS_CREDENTIAL_PATHS}) — positions
  *     the client resolves into a login credential the binder substitutes
- *     (commit 24206416a's original walk, message unchanged).
+ *     (commit 24206416a's original walk, message unchanged). The option name is
+ *     matched as the client matches it, in any letter case
+ *     ({@link mongoOptionSpellings}).
  *  2. The nested NAME judgment — a non-empty string under a key spelled like
  *     a credential ({@link CREDENTIAL_KEY_SPELLINGS}), at ANY object depth of
  *     the passthrough. Before this walk, `options.auth.password` was refused
@@ -630,15 +633,20 @@ export const PASSTHROUGH_NESTED_CREDENTIAL_REFUSED = (path: string): string =>
 export function credentialFreeMongoOptions<S extends z.ZodType>(schema: S, key: string) {
   return schema.superRefine((value, ctx) => {
     const reported = new Set<string>();
-    for (const path of MONGO_OPTIONS_CREDENTIAL_PATHS) {
-      const leaf = valueAtPath(value, path);
-      if (typeof leaf === 'string' && leaf.length > 0) {
-        reported.add(path.join('.'));
-        ctx.addIssue({
-          code: 'custom',
-          path: [...path],
-          message: PASSTHROUGH_INLINE_CREDENTIAL_REFUSED([key, ...path].join('.')),
-        });
+    for (const [option, ...inside] of MONGO_OPTIONS_CREDENTIAL_PATHS) {
+      // The client reads the option name in any letter case; the refusal names
+      // the author's own spelling.
+      for (const spelling of mongoOptionSpellings(value, option!)) {
+        const path = [spelling, ...inside];
+        const leaf = valueAtPath(value, path);
+        if (typeof leaf === 'string' && leaf.length > 0) {
+          reported.add(path.join('.'));
+          ctx.addIssue({
+            code: 'custom',
+            path,
+            message: PASSTHROUGH_INLINE_CREDENTIAL_REFUSED([key, ...path].join('.')),
+          });
+        }
       }
     }
     const walk = (node: unknown, prefix: readonly string[]): void => {

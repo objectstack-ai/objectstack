@@ -28,6 +28,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DatasourceSchema } from '../datasource.zod';
 import {
+  PASSTHROUGH_INLINE_CREDENTIAL_REFUSED,
   CREDENTIAL_URL_QUERY_PARAMS,
   urlCredentialQueryParams,
   urlUserinfoPassword,
@@ -1501,5 +1502,28 @@ describe('mongodb `options` — a secret with no binder slot stays writable', ()
   ])('%j', (options) => {
     const result = MongoConfigSchema.safeParse({ url: 'mongodb://svc@mongo.example.com:27017/events', options });
     expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  });
+});
+
+describe('mongodb `options.auth.password` — the option name is judged in any letter case, as the client reads it', () => {
+  const issuesOf = (options: unknown) =>
+    MongoConfigSchema.safeParse({ url: 'mongodb://svc@mongo.example.com:27017/events', options }).error?.issues ?? [];
+  const refusal = (at: string) => PASSTHROUGH_INLINE_CREDENTIAL_REFUSED(at);
+
+  it.each(['auth', 'Auth', 'AUTH'])('`%s` is refused at the author\'s spelling, with the refusal of the position', (name) => {
+    expect(issuesOf({ [name]: { username: 'svc', password: 'fixture-secret' } })
+      .map((issue) => [issue.path, issue.message]))
+      .toEqual([[['options', name, 'password'], refusal(`options.${name}.password`)]]);
+  });
+
+  it('one option in two spellings is refused at each', () => {
+    expect(issuesOf({ auth: { password: 'fixture-secret' }, AUTH: { password: 'fixture-secret' } }).map((issue) => issue.path))
+      .toEqual([['options', 'auth', 'password'], ['options', 'AUTH', 'password']]);
+  });
+
+  it('CONTROL: a username alone, and an option with no slot in another case, stay writable', () => {
+    expect(issuesOf({ AUTH: { username: 'svc' } })).toEqual([]);
+    expect(issuesOf({ PROXYPASSWORD: 'fixture-secret', AutoEncryption: { kmsProviders: { local: { key: 'fixture-secret' } } } }))
+      .toEqual([]);
   });
 });

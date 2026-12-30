@@ -193,7 +193,10 @@ Two things live **outside** `config`, because they are not driver-specific:
   (`POST` / `PATCH /api/v1/datasources`) stores the block, and its connection
   test probes with it, but `key` is refused there: that door seals only the
   `secret` it is sent, so a client private key would sit in the stored row in
-  cleartext. Declare such a datasource in code.
+  cleartext. A datasource made in Setup therefore has no field for a client
+  private key: declare such a datasource in code. `config.ssl` is the on/off
+  switch only; where an older row holds an object there, its `key`, `passphrase`
+  and `pfx` are not served.
 
   A MySQL `url` can carry TLS options in its `ssl` parameter, as a JSON object.
   A private key (`key`) in it is refused: leave the parameter out and move its
@@ -206,7 +209,8 @@ Two things live **outside** `config`, because they are not driver-specific:
   user name or password (`/`, `?`, `#`, `@`, `:`) must be percent-encoded;
   written as it is, no database client can read the address, and it is refused
   with every driver. A row stored with such an address is served without
-  everything from the first `:` of its user part to the last `@`.
+  everything from the first `:` of its user part to the last `@`; to repair it,
+  keep the address as it is shown and enter the password in the secret field.
 - **`schemaMode`** — the ownership mode, declared next to `driver`.
 
 A plugin-contributed driver (`com.vendor.snowflake`) has no contract in this
@@ -273,7 +277,14 @@ auth mechanism nothing reads it at all. Either way, a stored value is
 accepted, held in `sys_metadata` as plain text, and redacted on read exactly
 like the rest of this table.
 
-The same holds for the query string of `config.url`. `proxyPassword`,
+The MongoDB client reads the name of an option, the one directly under
+`options`, in any letter case, so this table and the refusal of
+`options.auth.password` match it in any letter case too. The names below it are
+read as written here. Where one option stands twice in two letter cases, the
+client takes the last one; both are withheld on read. An edit that writes a
+stored option in another letter case replaces the stored one.
+
+The same storage and read rule holds for the query string of `config.url`. `proxyPassword`,
 `tlsCertificateKeyFilePassword`, `key`, `passphrase` and `pfx`, and
 `password2` / `password3` in a `mysql` URL (the second and third authentication
 factors), are accepted there, stored as plain text and stripped on read

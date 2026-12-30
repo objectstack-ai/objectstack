@@ -114,7 +114,8 @@ import {
   MONGO_OPTIONS_CREDENTIAL_PATHS,
 } from './driver/common.zod';
 import { getDriverConfigSchema, resolveDriverId } from './driver/config-registry.zod';
-import { unreadableLoginSpan, urlUserinfoSpan } from './driver/url-boundary';
+import { mongoOptionSpellings } from './driver/mongo-option-name';
+import { SSL_SECRET_MEMBERS, unreadableLoginSpan, urlUserinfoSpan } from './driver/url-boundary';
 
 // The canonical spellings and former aliases MOVED to `driver/common.zod.ts`
 // with the nested-position fix: the write door's passthrough walk
@@ -238,6 +239,10 @@ const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
  *
  * A step that ends in `*` matches every key that starts with what precedes it
  * ({@link concretePaths}): `aws:*` is every named `aws` provider, `*` every key.
+ * The step after `options` is an option name of the client and matches in any
+ * letter case, every step below it as written, which is how the client reads
+ * them (measured, `driver/mongo-option-name.ts`). An option written twice in two
+ * letter cases is hidden under both.
  *
  * Keyed by CANONICAL driver id and looked up through {@link resolveDriverId},
  * so a stored legacy `driver: 'mongo'` row is scrubbed identically to
@@ -261,6 +266,16 @@ const PASSTHROUGH_SECRET_PATHS: Readonly<Record<string, readonly (readonly strin
 };
 
 /**
+ * The secret members of an OBJECT in the config-level `ssl` key, for the drivers
+ * whose client takes its TLS options there. The key is declared a boolean, so
+ * only a row stored before that can hold one, and the driver factory hands it to
+ * the client as it stands (`resolveSslOption` in `service-datasource`). The rest
+ * of the object (`ca`, `cert`, `rejectUnauthorized`) is public and is served.
+ */
+const SSL_OBJECT_SECRET_PATHS: readonly (readonly string[])[] = SSL_SECRET_MEMBERS.map((member) => ['ssl', member]);
+const SSL_OBJECT_DRIVERS: readonly string[] = ['postgres', 'mysql', 'mssql'];
+
+/**
  * The nested config paths this module hides for `driver` — the passthrough
  * sibling of {@link redactableConfigKeys}. A step that ends in `*` matches every
  * key that starts with what precedes it; the paths a given config actually had
@@ -281,11 +296,17 @@ export function passthroughSecretPaths(driver: unknown): readonly (readonly stri
  * a stored row carrying one of these holds a LIVE login credential the binder
  * substitutes but cannot mechanically extract (dropping the nested leaf would
  * leave an `auth` block the client throws on).
+ *
+ * With `config`, the same positions as that config spells them: the client reads
+ * the option name in any letter case, so `Auth.password` is one of them.
  */
-export function refusedPassthroughSecretPaths(driver: unknown): readonly (readonly string[])[] {
-  return resolveDriverId(driver) === 'mongodb'
-    ? MONGO_OPTIONS_CREDENTIAL_PATHS.map((path) => ['options', ...path])
-    : [];
+export function refusedPassthroughSecretPaths(
+  driver: unknown,
+  config?: Record<string, unknown>,
+): readonly (readonly string[])[] {
+  if (resolveDriverId(driver) !== 'mongodb') return [];
+  const paths = MONGO_OPTIONS_CREDENTIAL_PATHS.map((path) => ['options', ...path]);
+  return config === undefined ? paths : paths.flatMap((path) => passthroughPathsIn(config, path));
 }
 
 /** Unwrap `.optional()` / `.default()` / `.nullable()` down to the base node. */
@@ -553,7 +574,7 @@ export interface RedactedDatasourceConfig {
  * Remove every stored credential from a driver `config` for serving on a read
  * path — at EVERY object depth, not only the top level.
  *
- * Four removal sources, applied in order:
+ * Five removal sources, applied in order:
  *
  *  1. The credential-name judgment ({@link redactableConfigKeys}) at every
  *     object depth. It was top-level-only until the nested-position finding:
@@ -578,6 +599,8 @@ export interface RedactedDatasourceConfig {
  *     whose leaf IS credential-spelled (`options.auth.password`) is already
  *     covered by source 1 and stays listed only because the table doubles as
  *     the write-path inverse's contract.
+ *  5. The secret members of an object a stored row holds in the config-level
+ *     `ssl` key ({@link SSL_OBJECT_SECRET_PATHS}).
  *
  * Boundary shared by every walker on this surface (the write door's
  * `valueAtPath`, `withoutPath` here): **arrays are off the walk.** An array in
@@ -633,12 +656,13 @@ export function redactDatasourceConfig(
 
   let scrubbed = scrub(config, []);
 
-  // Sources 3 and 4: positional removals. Reported as their exact paths; a
+  // Sources 3, 4 and 5: positional removals. Reported as their exact paths; a
   // path source 1 already emptied is a no-op here (`dropped: false`), so
   // nothing is reported twice.
   const positional = [
     ...refusedCredentialPaths(driver).filter((path) => path.length > 1),
-    ...passthroughSecretPaths(driver).flatMap((path) => concretePaths(scrubbed, path)),
+    ...passthroughSecretPaths(driver).flatMap((path) => passthroughPathsIn(scrubbed, path)),
+    ...(SSL_OBJECT_DRIVERS.includes(resolveDriverId(driver) ?? '') ? SSL_OBJECT_SECRET_PATHS : []),
   ];
   for (const path of positional) {
     const [next, dropped] = withoutPath(scrubbed, path);
@@ -654,6 +678,18 @@ export function redactDatasourceConfig(
     redactedKeys: removed.map((path) => path.join('.')),
     redactedPaths: removed,
   };
+}
+
+/**
+ * A path of {@link PASSTHROUGH_SECRET_PATHS} (`options`, an option name, the
+ * names below it) as the paths `config` really has: the option name under every
+ * spelling the client reads it by, the names below it as written.
+ */
+function passthroughPathsIn(config: Record<string, unknown>, path: readonly string[]): (readonly string[])[] {
+  const [slot, option, ...inside] = path as [string, string, ...string[]];
+  const options = config[slot];
+  return mongoOptionSpellings(options, option).flatMap((spelling) =>
+    concretePaths((options as Record<string, unknown>)[spelling], inside).map((tail) => [slot, spelling, ...tail]));
 }
 
 /**

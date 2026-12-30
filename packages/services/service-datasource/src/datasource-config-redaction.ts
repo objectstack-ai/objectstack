@@ -31,7 +31,8 @@
  * #8154's, deliberately not built here.
  */
 
-import { redactDatasourceConfig } from '@objectstack/spec/data';
+import { redactDatasourceConfig, refusedCredentialKeys } from '@objectstack/spec/data';
+import { getMetadataTypeCarryForwardRetirement } from '@objectstack/spec/kernel';
 
 export {
   refusedCredentialKeys,
@@ -71,6 +72,15 @@ export {
  * consumes the redactor's exact `redactedPaths` segments, so a stored key
  * with a literal dot cannot be mis-split.)
  *
+ * Not every withheld value goes back. The kernel save asks the type which stored
+ * positions the sent body retires (`getMetadataTypeCarryForwardRetirement`), and
+ * so does this, so the pool built from the answer holds what the row will: a
+ * mongodb option the patch writes in another letter case is the same option to
+ * the client, so the patch's spelling stands alone; and with a credentials
+ * reference bound (`external`), an address no client can read stays out. The
+ * inline slot the reference replaces is still put back here: the drivers prefer
+ * the bound secret over it, and the save drops it from the row and names it.
+ *
  * What this does NOT do is let a patch set a refused key: `assertValidConfig`
  * still runs on the merged record, so a caller that types `password` into the
  * config gets #8078's refusal exactly as it would without this function.
@@ -79,14 +89,20 @@ export function restoreRedactedConfig(
   driver: unknown,
   patch: Record<string, unknown> | undefined,
   stored: Record<string, unknown> | undefined,
+  external?: unknown,
 ): Record<string, unknown> | undefined {
   if (!patch || typeof patch !== 'object') return patch;
   if (!stored || typeof stored !== 'object') return patch;
 
   const served = redactDatasourceConfig(driver, stored);
+  const retired = new Set(
+    getMetadataTypeCarryForwardRetirement('datasource')?.({ driver, config: patch, external }, { driver, config: stored }) ?? [],
+  );
+  const inlineSlot = new Set(refusedCredentialKeys(driver));
   const out: Record<string, unknown> = { ...patch };
 
   for (const path of served.redactedPaths) {
+    if (retired.has(`config.${path.join('.')}`) && !inlineSlot.has(path.join('.'))) continue;
     const storedLeaf = valueAt(stored, path);
     if (storedLeaf === undefined) continue;
     const parentPath = path.slice(0, -1);
