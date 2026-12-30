@@ -1316,15 +1316,22 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
+        helpText: "钩子写入记录或仅用于显示的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的句子，条目指定时则按请求者的语言翻译，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
-        helpText: "代码请求此键时钩子写入的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
+        helpText: "代码请求此键时钩子得到的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
       },
       "texts.params": {
         label: "参数",
         helpText: "句子可填入的名称（例如 lead）：代码请求 ctx.text(key, { lead })，{{ lead }} 占位符即显示该值。不填：句子为纯文本"
+      },
+      "texts.locale": {
+        label: "语言",
+        helpText: "句子使用谁的语言。留空：组织的语言，用于写入记录的句子。请求者：仅用于只显示、从不存储的句子",
+        options: {
+          caller: "请求者"
+        }
       },
       handler: {
         label: "处理程序",
@@ -3211,15 +3218,22 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "操作写入记录的句子，以其正文通过 ctx.text 请求的 snake_case 键为键（例如 email_subject）。正文得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 script 操作的 JavaScript（L2）正文；表达式正文声明会被拒绝"
+        helpText: "操作写入记录或仅用于显示的句子，以其正文通过 ctx.text 请求的 snake_case 键为键（例如 email_subject）。正文得到按组织语言翻译的句子，条目指定时则按请求者的语言翻译，无翻译时回退为声明的句子。适用于 script 操作的 JavaScript（L2）正文；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
-        helpText: "正文请求此键时操作写入的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
+        helpText: "正文请求此键时操作得到的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
       },
       "texts.params": {
         label: "参数",
         helpText: "句子可填入的名称（例如 subject）：正文请求 ctx.text(key, { subject })，{{ subject }} 占位符即显示该值。不填：句子为纯文本"
+      },
+      "texts.locale": {
+        label: "语言",
+        helpText: "句子使用谁的语言。留空：组织的语言，用于写入记录的句子。请求者：仅用于只显示、从不存储的句子",
+        options: {
+          caller: "请求者"
+        }
       },
       params: {
         label: "参数",

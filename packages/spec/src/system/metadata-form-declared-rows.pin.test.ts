@@ -292,7 +292,7 @@ describe('action.refusals and action.texts are key-only records beside the scrip
   it('CONTROLS: the probe reads the hook form rows it mirrors, and reports a known absence', () => {
     const [hookRow] = rowFor('hook', 'texts');
     expect(hookRow?.widget, 'lit control: the hook form row this one copies').toBe('key-only-record');
-    expect(entryFaces(hookRow)).toEqual(['message:textarea!', 'params:tags']);
+    expect(entryFaces(hookRow)).toEqual(['message:textarea!', 'params:tags', 'locale:select']);
     const [hookRefusals] = rowFor('hook', 'refusals');
     expect(entryFaces(hookRefusals)).toEqual([...REFUSAL_FACES]);
     expect(rowFor('action', 'noSuchKeyAtAll'), 'dark control: a key the action form does not offer').toHaveLength(0);
@@ -306,7 +306,7 @@ describe('action.refusals and action.texts are key-only records beside the scrip
     expect(row.type).toBe('record');
     expect(row.widget).toBe('key-only-record');
     expect(row.helpText).toContain('ctx.text');
-    expect(entryFaces(row)).toEqual(['message:textarea!', 'params:tags']);
+    expect(entryFaces(row)).toEqual(['message:textarea!', 'params:tags', 'locale:select']);
     expect((row.fields ?? []).map((f) => f.field)).toEqual(Object.keys((ActionTextSchema as any).shape));
   });
 

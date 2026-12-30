@@ -26,7 +26,7 @@
  *    write's rule (ruling 6929082704 letter A). The hook decides what a
  *    rejection means for its own write.
  *
- * [#47157] An entry marked `language: 'caller'` is a sentence the hook only
+ * [#47157] An entry marked `locale: 'caller'` is a sentence the hook only
  * SHOWS, to the person who asked: it is answered in the caller's language, the
  * one a declared refusal is worded in (`session.locale`, an action's
  * `executionContext.locale`), and in the organization's where the run has no
@@ -76,7 +76,7 @@ import { SandboxError } from './quickjs-runner.js';
 interface DeclaredText {
   message: string;
   params?: string[];
-  language?: string;
+  locale?: string;
 }
 
 /** What `ctx.text(key, params?)` is answered with. */
@@ -171,7 +171,7 @@ function pickTranslatedText(
 /**
  * Build `ctx.text(key, params?)` for one invocation of a declaration that
  * holds `texts`, in `organizationId`'s language, or in `callerLocale` for an
- * entry marked `language: 'caller'` — each face resolves its own two; a call
+ * entry marked `locale: 'caller'` — each face resolves its own two; a call
  * with no organization asks the settings service with no scope (its own reach),
  * as the flow record write does.
  */
@@ -191,7 +191,7 @@ function buildDeclaredTextSurface(
     }
     // A read made first that failed is told here, to the author who asked.
     const organizationLanguage = () => readFirst ?? readLanguage();
-    const locale = await (entry.language === 'caller'
+    const locale = await (entry.locale === 'caller'
       ? readCallerTextLocale(callerLocale, organizationLanguage)
       : organizationLanguage());
     const translated = locale ? pickTranslatedText(owner, key, locale, opts.i18n, opts.logger) : undefined;

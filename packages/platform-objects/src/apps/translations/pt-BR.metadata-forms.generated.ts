@@ -1316,15 +1316,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que o hook escreve nos registros, indexadas pela chave snake_case que o código dele pede com ctx.text (por exemplo follow_up_subject). O hook recebe a mensagem declarada no idioma da organização, traduzida, com a mensagem declarada como alternativa. Para um corpo JavaScript (L2) ou um handler; recusado em um corpo de expressão"
+        helpText: "Frases que o hook escreve nos registros ou mostra, indexadas pela chave snake_case que o código dele pede com ctx.text (por exemplo follow_up_subject). O hook recebe a frase traduzida para o idioma da organização, ou para o de quem fez a solicitação quando a entrada indica isso, com a mensagem declarada como alternativa. Para um corpo JavaScript (L2) ou um handler; recusado em um corpo de expressão"
       },
       "texts.message": {
         label: "Mensagem",
-        helpText: "A frase que o hook escreve quando o código dele pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
+        helpText: "A frase que o hook recebe quando o código dele pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
       },
       "texts.params": {
         label: "Parâmetros",
         helpText: "Nomes que a frase pode preencher (por exemplo lead): o código pede ctx.text(key, { lead }) e um marcador {{ lead }} mostra o valor. Ausente: a frase é texto simples"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "No idioma de quem está a frase. Vazio: no da organização, para uma frase escrita em um registro. Quem fez a solicitação: somente para uma frase que é mostrada e nunca armazenada",
+        options: {
+          caller: "Quem fez a solicitação"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que a ação escreve nos registros, indexadas pela chave snake_case que o corpo dela pede com ctx.text (por exemplo email_subject). O corpo recebe a mensagem declarada no idioma da organização, traduzida, com a mensagem declarada como alternativa. Para o corpo JavaScript (L2) de uma ação script; recusado em um corpo de expressão"
+        helpText: "Frases que a ação escreve nos registros ou mostra, indexadas pela chave snake_case que o corpo dela pede com ctx.text (por exemplo email_subject). O corpo recebe a frase traduzida para o idioma da organização, ou para o de quem fez a solicitação quando a entrada indica isso, com a mensagem declarada como alternativa. Para o corpo JavaScript (L2) de uma ação script; recusado em um corpo de expressão"
       },
       "texts.message": {
         label: "Mensagem",
-        helpText: "A frase que a ação escreve quando o corpo dela pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
+        helpText: "A frase que a ação recebe quando o corpo dela pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
       },
       "texts.params": {
         label: "Parâmetros",
         helpText: "Nomes que a frase pode preencher (por exemplo subject): o corpo pede ctx.text(key, { subject }) e um marcador {{ subject }} mostra o valor. Ausente: a frase é texto simples"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "No idioma de quem está a frase. Vazio: no da organização, para uma frase escrita em um registro. Quem fez a solicitação: somente para uma frase que é mostrada e nunca armazenada",
+        options: {
+          caller: "Quem fez a solicitação"
+        }
       },
       params: {
         label: "Parâmetros",

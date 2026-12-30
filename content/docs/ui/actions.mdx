@@ -233,6 +233,26 @@ copy — `objects.<object>._actions.<action>.texts.<key>.message`, or
 `globalActions.<action>.texts.<key>.message` for an action with no
 `objectName`; `os i18n extract` scaffolds the keys.
 
+A sentence the action only **shows**, such as a line of its answer that
+`outcomeMessages` puts into the toast, belongs in the language of the person who
+pressed the button. Mark its entry `locale: 'caller'`:
+
+```typescript
+texts: {
+  overdue: {
+    message: '{{ amount }} {{ currency }} overdue.',
+    params: ['amount', 'currency'],
+    locale: 'caller',
+  },
+},
+outcomeMessages: { late: 'Late in paying:\n{{ result.late }}' },
+```
+
+It is then in the language the action's `refusals` and `outcomeMessages` are in.
+Never write such a text into a record. Who has no language of their own, and what
+keeps a shown sentence, is the same as for a hook: see
+[A sentence that is only shown](/docs/automation/hooks#a-sentence-that-is-only-shown--locale-caller).
+
 A key the action does not declare is refused: at save when the body asks for
 it literally, otherwise when it runs, as a fault naming the action and the
 key. A string the body builds itself is written as it is. The `unit` formatter

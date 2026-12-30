@@ -1316,15 +1316,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Textes",
-        helpText: "Les phrases que le hook écrit dans les enregistrements, indexées par la clé snake_case que son code demande avec ctx.text (par ex. follow_up_subject). Le hook reçoit le message déclaré dans la langue de l’organisation, traduit, avec le message déclaré comme repli. Pour un corps JavaScript (L2) ou un gestionnaire ; refusé sur un corps expression"
+        helpText: "Les phrases que le hook écrit dans les enregistrements ou affiche, indexées par la clé snake_case que son code demande avec ctx.text (par ex. follow_up_subject). Le hook reçoit la phrase traduite dans la langue de l’organisation, ou dans celle de l’auteur de la demande si l’entrée le précise, avec le message déclaré comme repli. Pour un corps JavaScript (L2) ou un gestionnaire ; refusé sur un corps expression"
       },
       "texts.message": {
         label: "Message",
-        helpText: "La phrase que le hook écrit lorsque son code demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
+        helpText: "La phrase que le hook reçoit lorsque son code demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
       },
       "texts.params": {
         label: "Paramètres",
         helpText: "Les noms que la phrase peut remplir (par ex. lead) : le code demande ctx.text(key, { lead }), et un espace réservé {{ lead }} en affiche la valeur. Absent : la phrase est du texte brut"
+      },
+      "texts.locale": {
+        label: "Langue",
+        helpText: "Dans la langue de qui est la phrase. Vide : celle de l’organisation, pour une phrase écrite dans un enregistrement. L’auteur de la demande : seulement pour une phrase affichée et jamais enregistrée",
+        options: {
+          caller: "L’auteur de la demande"
+        }
       },
       handler: {
         label: "Gestionnaire",
@@ -3211,15 +3218,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Textes",
-        helpText: "Les phrases que l’action écrit dans les enregistrements, indexées par la clé snake_case que son corps demande avec ctx.text (par ex. email_subject). Le corps reçoit le message déclaré dans la langue de l’organisation, traduit, avec le message déclaré comme repli. Pour le corps JavaScript (L2) d’une action script ; refusé sur un corps expression"
+        helpText: "Les phrases que l’action écrit dans les enregistrements ou affiche, indexées par la clé snake_case que son corps demande avec ctx.text (par ex. email_subject). Le corps reçoit la phrase traduite dans la langue de l’organisation, ou dans celle de l’auteur de la demande si l’entrée le précise, avec le message déclaré comme repli. Pour le corps JavaScript (L2) d’une action script ; refusé sur un corps expression"
       },
       "texts.message": {
         label: "Message",
-        helpText: "La phrase que l’action écrit lorsque son corps demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
+        helpText: "La phrase que l’action reçoit lorsque son corps demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
       },
       "texts.params": {
         label: "Paramètres",
         helpText: "Les noms que la phrase peut remplir (par ex. subject) : le corps demande ctx.text(key, { subject }), et un espace réservé {{ subject }} en affiche la valeur. Absent : la phrase est du texte brut"
+      },
+      "texts.locale": {
+        label: "Langue",
+        helpText: "Dans la langue de qui est la phrase. Vide : celle de l’organisation, pour une phrase écrite dans un enregistrement. L’auteur de la demande : seulement pour une phrase affichée et jamais enregistrée",
+        options: {
+          caller: "L’auteur de la demande"
+        }
       },
       params: {
         label: "Paramètres",

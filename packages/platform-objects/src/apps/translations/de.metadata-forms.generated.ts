@@ -1316,15 +1316,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texte",
-        helpText: "Sätze, die der Hook in Datensätze schreibt, nach dem snake_case-Schlüssel, den sein Code mit ctx.text anfragt (z. B. follow_up_subject). Der Hook erhält die deklarierte Meldung in der Sprache der Organisation, übersetzt, mit der deklarierten Meldung als Rückfall. Für einen JavaScript-Rumpf (L2) oder einen Handler; bei einem Ausdrucksrumpf abgelehnt"
+        helpText: "Sätze, die der Hook in Datensätze schreibt oder anzeigt, nach dem snake_case-Schlüssel, den sein Code mit ctx.text anfragt (z. B. follow_up_subject). Der Hook erhält den Satz übersetzt in die Sprache der Organisation, oder in die der anfragenden Person, wenn der Eintrag es so angibt, mit der deklarierten Meldung als Rückfall. Für einen JavaScript-Rumpf (L2) oder einen Handler; bei einem Ausdrucksrumpf abgelehnt"
       },
       "texts.message": {
         label: "Meldung",
-        helpText: "Der Satz, den der Hook schreibt, wenn sein Code diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
+        helpText: "Der Satz, den der Hook erhält, wenn sein Code diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
       },
       "texts.params": {
         label: "Parameter",
         helpText: "Namen, die der Satz füllen darf (z. B. lead): Der Code fragt ctx.text(key, { lead }) an, und ein Platzhalter {{ lead }} zeigt den Wert. Fehlt er: Der Satz ist einfacher Text"
+      },
+      "texts.locale": {
+        label: "Sprache",
+        helpText: "In wessen Sprache der Satz steht. Leer: in der der Organisation, für einen Satz, der in einen Datensatz geschrieben wird. Die anfragende Person: nur für einen Satz, der angezeigt und nie gespeichert wird",
+        options: {
+          caller: "Die anfragende Person"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texte",
-        helpText: "Sätze, die die Aktion in Datensätze schreibt, nach dem snake_case-Schlüssel, den ihr Rumpf mit ctx.text anfragt (z. B. email_subject). Der Rumpf erhält die deklarierte Meldung in der Sprache der Organisation, übersetzt, mit der deklarierten Meldung als Rückfall. Für den JavaScript-Rumpf (L2) einer script-Aktion; bei einem Ausdrucksrumpf abgelehnt"
+        helpText: "Sätze, die die Aktion in Datensätze schreibt oder anzeigt, nach dem snake_case-Schlüssel, den ihr Rumpf mit ctx.text anfragt (z. B. email_subject). Der Rumpf erhält den Satz übersetzt in die Sprache der Organisation, oder in die der anfragenden Person, wenn der Eintrag es so angibt, mit der deklarierten Meldung als Rückfall. Für den JavaScript-Rumpf (L2) einer script-Aktion; bei einem Ausdrucksrumpf abgelehnt"
       },
       "texts.message": {
         label: "Meldung",
-        helpText: "Der Satz, den die Aktion schreibt, wenn ihr Rumpf diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
+        helpText: "Der Satz, den die Aktion erhält, wenn ihr Rumpf diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
       },
       "texts.params": {
         label: "Parameter",
         helpText: "Namen, die der Satz füllen darf (z. B. subject): Der Rumpf fragt ctx.text(key, { subject }) an, und ein Platzhalter {{ subject }} zeigt den Wert. Fehlt er: Der Satz ist einfacher Text"
+      },
+      "texts.locale": {
+        label: "Sprache",
+        helpText: "In wessen Sprache der Satz steht. Leer: in der der Organisation, für einen Satz, der in einen Datensatz geschrieben wird. Die anfragende Person: nur für einen Satz, der angezeigt und nie gespeichert wird",
+        options: {
+          caller: "Die anfragende Person"
+        }
       },
       params: {
         label: "Parameter",

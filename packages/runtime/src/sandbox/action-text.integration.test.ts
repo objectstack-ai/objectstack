@@ -411,7 +411,7 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     ['the caller\'s language', 'en-US', 'Email: '],
     ['the organization\'s, on a run with no caller\'s language', undefined, '邮件：'],
   ])('a text marked for the caller answers there too, one caller more than the pool holds: %s', async (_language, locale, prefix) => {
-    const marked = { email_subject: { ...TEXTS.email_subject, language: 'caller' } };
+    const marked = { email_subject: { ...TEXTS.email_subject, locale: 'caller' } };
     const run = action(TX_BODY.replace('SUBJECT', 'input.subject'), undefined, marked, locale);
     const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
     await Promise.all(callers.map((caller) => run(caller)));

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#47157] A declared text marked `language: 'caller'` is a sentence that is
+ * [#47157] A declared text marked `locale: 'caller'` is a sentence that is
  * only shown, to the person who asked, and is answered in that person's
  * language, the one a declared refusal is worded in. An entry without the mark
  * stays in the organization's language, whoever asks (#34374).
@@ -27,7 +27,7 @@ const bundle = (message: string) => ({
   objects: { [OBJECT]: { _actions: { [NAME]: { texts: sentence(message) } } } },
 });
 const TEXTS = {
-  shown: { message: '{{ amount }} overdue.', params: ['amount'], language: 'caller' },
+  shown: { message: '{{ amount }} overdue.', params: ['amount'], locale: 'caller' },
   stored: { message: '{{ amount }} overdue.', params: ['amount'] },
 };
 const ZH = '逾期 60.00。';

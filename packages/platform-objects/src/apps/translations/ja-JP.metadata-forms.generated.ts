@@ -1316,15 +1316,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "テキスト",
-        helpText: "フックがレコードに書き込む文。コードが ctx.text で要求する snake_case のキー（例: follow_up_subject）をキーとします。フックには宣言したメッセージが組織の言語に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。JavaScript（L2）本体またはハンドラーで使用可能。expression 本体では拒否されます"
+        helpText: "フックがレコードに書き込む、または表示する文。コードが ctx.text で要求する snake_case のキー（例: follow_up_subject）をキーとします。フックには文が組織の言語（エントリで指定した場合は要求した人の言語）に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。JavaScript（L2）本体またはハンドラーで使用可能。expression 本体では拒否されます"
       },
       "texts.message": {
         label: "メッセージ",
-        helpText: "コードがこのキーを要求したときにフックが書き込む文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
+        helpText: "コードがこのキーを要求したときにフックが受け取る文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
       },
       "texts.params": {
         label: "パラメーター",
         helpText: "文に埋め込める名前（例: lead）。コードが ctx.text(key, { lead }) を要求すると、{{ lead }} プレースホルダーにその値が表示されます。未指定: 文はプレーンテキストです"
+      },
+      "texts.locale": {
+        label: "言語",
+        helpText: "誰の言語の文にするか。空の場合: 組織の言語。レコードに書き込む文に使います。要求した人: 表示するだけで保存しない文にのみ使います",
+        options: {
+          caller: "要求した人"
+        }
       },
       handler: {
         label: "ハンドラー",
@@ -3211,15 +3218,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "テキスト",
-        helpText: "アクションがレコードに書き込む文。本文が ctx.text で要求する snake_case のキー（例: email_subject）をキーとします。本文には宣言したメッセージが組織の言語に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。script アクションの JavaScript（L2）本文で使用可能。expression 本文では拒否されます"
+        helpText: "アクションがレコードに書き込む、または表示する文。本文が ctx.text で要求する snake_case のキー（例: email_subject）をキーとします。本文には文が組織の言語（エントリで指定した場合は要求した人の言語）に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。script アクションの JavaScript（L2）本文で使用可能。expression 本文では拒否されます"
       },
       "texts.message": {
         label: "メッセージ",
-        helpText: "本文がこのキーを要求したときにアクションが書き込む文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
+        helpText: "本文がこのキーを要求したときにアクションが受け取る文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
       },
       "texts.params": {
         label: "パラメーター",
         helpText: "文に埋め込める名前（例: subject）。本文が ctx.text(key, { subject }) を要求すると、{{ subject }} プレースホルダーにその値が表示されます。未指定: 文はプレーンテキストです"
+      },
+      "texts.locale": {
+        label: "言語",
+        helpText: "誰の言語の文にするか。空の場合: 組織の言語。レコードに書き込む文に使います。要求した人: 表示するだけで保存しない文にのみ使います",
+        options: {
+          caller: "要求した人"
+        }
       },
       params: {
         label: "パラメーター",
