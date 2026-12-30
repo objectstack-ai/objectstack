@@ -80,10 +80,12 @@
 // ## Exit codes
 //
 //   0  the look was taken, or the removal landed, or nothing was written: a fence
-//      refused it, or the judged group is gone or could not be read again
+//      refused it, or the judged group is gone or could not be read again (not a 2:
+//      the look had decided, and the next look decides anew)
 //   1  the self-test failed, or a write failed: the audit comment (the removal is
 //      then not sent), or the removal, sent and not confirmed
-//   2  NOT MEASURED: a reading the decision needs could not be taken; nothing was written
+//   2  NOT MEASURED: the look could not take a reading it needs, or the removal file is
+//      not one this script wrote; nothing was written
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
@@ -91,7 +93,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { governedPathsIn, pullPathsFrom, repoIdForSlug } from '../pm/check-governed-merges.mjs';
-import { DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
+import { DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
 import { MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 
@@ -488,12 +490,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a log read costs a bounded amount': 10,
   'first error: recorded lines': 6,
   'the look: scope, requests, readings not taken': 16,
+  'the check-runs reader: a recorded answer': 6,
   'the audit comment text': 5,
   'the removal': 16,
-  'the workflow file': 11,
+  'the workflow file': 12,
   'replays of recorded runs': 12,
 });
-const SELF_TEST_BATTERY_FLOOR = 17;
+const SELF_TEST_BATTERY_FLOOR = 18;
 
 let selfTestReachedVerdict = false;
 
@@ -502,6 +505,10 @@ const REPLAYS_FILE = new URL('../fixtures/eject-own-failure/replays.json', impor
 const REPO = 'objectstack-ai/objectstack';
 /** What the workflow must leave the removal. It took 10 s in the relay's run 43767458575, and it reads the queue back for up to `DEQUEUE_WINDOW_MS`. */
 const REMOVAL_MINUTES = 3;
+/** `makeApi`'s three attempts at the judged branch, 20 s each, and their two waits. */
+const BRANCH_READ_MS = 63_000;
+/** Then `dequeueAction`: the pull request, the queue, the comment, the removal. */
+const REMOVAL_REQUESTS = 4;
 const sha = (n) => String(n).padStart(40, '0');
 
 /** A straight queue of `prs`, front first; `jobs` is pull → what its J concluded (else success), `errors` pull → its first error. */
@@ -790,6 +797,29 @@ async function selfTest() {
   }
 
   {
+    const B = 'the check-runs reader: a recorded answer';
+    // Trimmed rows of two recorded answers: the group b035dd43 of #45228, and, last, a group read while it ran.
+    const recorded = [
+      { id: 160082746574, name: 'Test Core', status: 'completed', conclusion: 'success', details_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/51778444808/job/160082746574', app: { id: 15368, slug: 'github-actions' } },
+      { id: 160076062041, name: 'Test UI (${{ matrix.shard }}/16)', status: 'completed', conclusion: 'skipped', details_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/51778444808/job/160076062041', app: { id: 15368, slug: 'github-actions' } },
+      { id: 160073002400, name: 'Dogfood Regression Gate (5/6)', status: 'completed', conclusion: 'cancelled', details_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/51778444808/job/160073002400', app: { id: 15368, slug: 'github-actions' } },
+      { id: 160073002365, name: 'Dogfood Regression Gate (3/6)', status: 'completed', conclusion: 'failure', details_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/51778444808/job/160073002365', app: { id: 15368, slug: 'github-actions' } },
+      { id: 163350503606, name: 'Test Core (4/14)', status: 'in_progress', conclusion: null, details_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/52774988163/job/163350503606', app: { id: 15368, slug: 'github-actions' } },
+    ];
+    const paths = [];
+    const read = (rows) => readChecks(async (method, path) => { paths.push(`${method} ${path}`); return { status: 200, body: { total_count: rows.length, check_runs: rows } }; }, REPO, sha(1));
+    const jobs = await read(recorded);
+    t(B, 'it asks for the latest attempt of each job of that commit, in one page', paths.length === 1 && paths[0] === `GET repos/${REPO}/commits/${sha(1)}/check-runs?filter=latest&per_page=${PER_PAGE}&page=1`);
+    t(B, 'every job is there under its own name, with the conclusion GitHub gave it', recorded.every((r) => jobs.get(r.name)?.conclusion === r.conclusion) && jobs.size === recorded.length);
+    t(B, 'the failed job carries the id its log is read by and the address a person opens', jobs.get('Dogfood Regression Gate (3/6)').id === 160073002365 && jobs.get('Dogfood Regression Gate (3/6)').url.endsWith('/actions/runs/51778444808/job/160073002365'));
+    t(B, 'a job still running has no conclusion, so it reads as neither passed nor failed', jobs.get('Test Core (4/14)').conclusion === null);
+    const twice = await read([...recorded, { ...recorded[0], id: 1, conclusion: 'failure' }]);
+    t(B, 'a name two jobs share answers nothing', twice.get('Test Core').conclusion === 'ambiguous' && twice.get('Test Core').id === undefined);
+    const foreign = await read([...recorded, { ...recorded[3], id: 2, app: { id: 1, slug: 'another-app' } }]);
+    t(B, 'a row of another app is not a job, even under a job\'s name', foreign.size === recorded.length && foreign.get(recorded[3].name).conclusion === 'failure');
+  }
+
+  {
     const B = 'the audit comment text';
     const url = `https://github.com/${REPO}/actions/runs/43767458575/job/123456789012`;
     const text = (over = {}) => reasonText({ group: { head: sha(2) }, job: 'Dogfood (3/6)', error: 'test a.test.ts > one', own: { url }, ahead: { pr: 1, url }, mate: { pr: 3, url }, ...over });
@@ -872,13 +902,15 @@ async function selfTest() {
     t(B, 'it starts on completed merge-group runs only', /types: \[completed\]/.test(text) && text.includes("branches: ['gh-readonly-queue/**']") && text.includes("if: github.event.workflow_run.event == 'merge_group'"));
     t(B, 'it checks out the default branch only', !/^\s+ref:/m.test(text) && text.includes('persist-credentials: false'));
     t(B, 'one look at a time, never stopped half way', /group: merge-queue-eject$/m.test(text) && text.includes('cancel-in-progress: false'));
-    // The job's limit must never fall between the comment and the removal: every step before them has its own limit.
+    // The job's limit should not fall between the comment and the removal. So every step before them has its own limit,
+    // and every request up to the removal too; 30 s stay for the runner, which sets the job up on the same clock.
     const minutes = (part) => Number(/^\s+timeout-minutes: (\d+)$/m.exec(part)?.[1] ?? NaN);
     const [head, ...steps] = text.split(/^ {6}- /m);
     const before = steps.filter((s) => !s.includes('eject-own-failure.mjs remove'));
     const spent = before.reduce((sum, s) => sum + minutes(s), 0);
     t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
     t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}, six times its read-back`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES && REMOVAL_MINUTES * 60_000 >= 6 * DEQUEUE_WINDOW_MS);
+    t(B, 'and each request up to the removal ends inside that, all of them hanging', REMOVAL_MINUTES * 60_000 - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     t(B, 'the comment names the file that wrote it', WORKFLOW_FILE.pathname.endsWith(`/${ACTOR}`));
   }

@@ -457,8 +457,8 @@
  *     progress, on the same step with the same start, for at least
  *     `STOPPED_STEP_FLOOR_MS`, in the group whose head is the entry's
  *     `headCommit`. The floor alone cannot tell a stopped step from a slow one:
- *     that proof is the script's, from the step's usual times, and `reason`
- *     carries it.
+ *     that proof is the script's, from the step's usual times or its time
+ *     limit, and `reason` carries it.
  *
  * Beside the cause, the pull is open, its head is `expected_head_sha` (a push
  * after the seat's reading may have fixed what it read), it is not the

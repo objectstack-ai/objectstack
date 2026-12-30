@@ -246,8 +246,12 @@ concurrency:
 #     budgets, and are now cut and tried again. In 20 sampled green runs that is
 #     2 of 621 steps (704 s and 861 s), against losses of 5 to 30 minutes each.
 # Healthy transfers run at tens of MiB/s. Three cut attempts with their waits
-# take about 430 s, inside every checkout and job budget; those stay the outer
-# wall.
+# take about 430 s, inside every checkout and job budget but one: ci.yml's
+# `queue-verdict` has 5 minutes, so a third cut meets that wall first. The
+# budgets stay the outer wall.
+# Only actions/checkout and fetch-history.sh try again. A `git fetch` outside them
+# has no retry: under the floor it fails after about two minutes, and its own
+# step says whether that is a red.
 # ci.yml, governed-surface-guard.yml, fleet-write.yml, docs-drift-check.yml,
 # pr-automation.yml and validate-deps.yml set the same two values;
 # scripts/ci/fetch-history.selftest.sh compares them. ⛔ release.yml does not: it
@@ -5015,8 +5019,8 @@ jobs:
       # ledger, reconciled in both directions so the ledger can only shrink.
       # Reads package.json files only; no build, sub-second. The other half of
       # this gate — re-running tsc against each ledger number — needs the built
-      # dist/*.d.ts and therefore lives after the build step, near the bottom of
-      # this job ("Re-measure the type-check DEBT / TEST_DEBT ledger").
+      # dist/*.d.ts and therefore lives after a build, in the `typecheck-debt`
+      # lane ("Re-measure the type-check DEBT / TEST_DEBT ledger").
       - name: Check every package is type-check covered or ledgered
         id: check-every-package-is-type-check-covered-or
         continue-on-error: true
@@ -5874,18 +5878,18 @@ jobs:
   # contract, and is the thing the merge queue actually requires — read it
   # before moving a step between lanes.
   #
-  # The ledger re-measure, alone in its own lane because it was ~4 min of the
-  # old critical path. ⚠️ It is NOT duplicated work with the `turbo run
-  # typecheck` in the lane above, which is what it looks like from the step
-  # names: the DEBT ledger's entries are by definition the packages that have
-  # NO `typecheck` script (measured on this tree — 0 of 13 DEBT entries
-  # resolve to a package declaring one), so the turbo task never compiles a
-  # single one of them, and the TEST_DEBT entries are measured against a
-  # GENERATED project that includes the test files each package's own
-  # tsconfig excludes — a different program from the one its `typecheck`
-  # script runs. Two disjoint bodies of tsc work; there is nothing to dedupe,
-  # only something to run in parallel. The ledger's shrink-only verdict
-  # semantics are untouched: same script, same flags, same command.
+  # The ledger re-measure, in its own lane so that no other lane waits for it.
+  # ⚠️ It is NOT duplicated work with the `turbo run typecheck` in the lane
+  # above, which is what it looks like from the step names: the DEBT ledger's
+  # entries are by definition the packages that have NO `typecheck` script (the
+  # coverage check in `typecheck-source-gates` refuses an entry whose package
+  # declares one), so the turbo task never compiles a single one of them, and
+  # the TEST_DEBT entries are measured against a GENERATED project that includes
+  # the test files each package's own tsconfig excludes — a different program from
+  # the one its `typecheck` script runs. Two disjoint bodies of tsc work; there
+  # is nothing to dedupe, only something to run in parallel. The ledger's
+  # shrink-only verdict semantics are untouched: same script, same flags, same
+  # command.
   typecheck-debt:
     name: Type Check · debt ledger
     needs: [schedule-gate]
@@ -5960,7 +5964,7 @@ jobs:
         run: node scripts/ci/assert-turbo-remote-cache.mjs --site 'Type Check · debt ledger' --log .turbo/remote-cache/typecheck-debt.json
 
       # The MEASURED half of the coverage gate (#5278). The cheap structural
-      # check near the top of this job asserts that a package without a
+      # check, in the `typecheck-source-gates` lane, asserts that a package without a
       # `typecheck` script carries a DEBT/TEST_DEBT entry with a positive number
       # written down — and, until now, nothing more: `errors: 28` and
       # `errors: 1` were equally acceptable to it, because the ledger was never

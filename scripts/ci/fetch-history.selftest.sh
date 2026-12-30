@@ -276,6 +276,11 @@ for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-autom
   check "$name's env: sets GIT_HTTP_LOW_SPEED_TIME to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_TIME: '"'"'$script_time'"'"'" <<< "$block"'
 done
 
+echo "-- #45643: release.yml pushes, and a cut push has no retry, so no job of it gets the bound from the workflow or its own env:"
+release_wf="$wf_dir/release.yml"
+check "release.yml is there" '[ -s "$release_wf" ]'
+check "release.yml sets neither value at the workflow or at a job" '! grep -qE "^ {2,6}GIT_HTTP_LOW_SPEED_(LIMIT|TIME):" "$release_wf"'
+
 echo "-- #34994: lint-eslint reads no history, so it checks out at depth 1"
 eslint_job=$(awk '/^  lint-eslint:$/ { on = 1; next } on && /^  [a-z0-9_-]+:$/ { on = 0 } on' "$lint_wf")
 check "lint.yml has the lint-eslint job" '[ -n "$eslint_job" ] && grep -q "uses: actions/checkout@" <<< "$eslint_job"'
