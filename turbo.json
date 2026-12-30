@@ -631,7 +631,8 @@
         "$TURBO_ROOT$/packages/**/package.json",
         "$TURBO_ROOT$/scripts/js-comment-mask.mjs",
         "$TURBO_ROOT$/scripts/check-console-intercept-disarm.mjs",
-        "$TURBO_ROOT$/scripts/cross-package-test-inputs.mjs"
+        "$TURBO_ROOT$/scripts/cross-package-test-inputs.mjs",
+        "$TURBO_ROOT$/vitest.preset.mts"
       ]
     },
     "@objectstack/dogfood#test": {

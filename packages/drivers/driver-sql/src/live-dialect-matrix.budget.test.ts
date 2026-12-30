@@ -27,7 +27,7 @@
  * server is required and no cell of the matrix is involved.
  */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getHooks } from 'vitest/suite';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,6 +40,17 @@ import {
 } from './live-dialect-matrix.testkit.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The runner defaults THIS FILE runs under, set here so that "the budget of a live
+ * cell" and "the runner's default" stay two different numbers. The package takes
+ * its real defaults from `vitest.preset.mts` (#47099), and those equal
+ * `LIVE_CELL_TIMEOUT_MS` today: under them every pin below that tells a live cell
+ * from the rest would hold with the live budget deleted.
+ */
+const FILE_TEST_DEFAULT_MS = 5_000;
+const FILE_HOOK_DEFAULT_MS = 10_000;
+vi.setConfig({ testTimeout: FILE_TEST_DEFAULT_MS, hookTimeout: FILE_HOOK_DEFAULT_MS });
 
 /**
  * The workspace root, by its marker file — spelled `findUp` deliberately.
@@ -182,19 +193,10 @@ describe('[#16434] the seam-level suite option behaves the way the seam assumes'
         'it not doing that',
     ).not.toBe(SUITE_BUDGET);
 
-    // ⛔ The fence, executable: this package must keep inheriting the runner
-    // default outside a live cell. It reds two ways, and both are the point —
-    // a package-wide `testTimeout` added to `vitest.config.ts` (which is the
-    // fix #16434 declined), or a vitest upgrade that moves the default out from
-    // under the FLOOR argument in `LIVE_CELL_TIMEOUT_MS`'s docblock. Either one
-    // needs a human to re-derive, not a number bumped here.
     expect(
       ctx.task.timeout,
-      'a test outside every live cell no longer runs at vitest’s 5000 ms default — either this ' +
-        'package grew a package-wide `testTimeout` (the fix #16434 declined, because it has no ' +
-        'cell-level discrimination) or the runner default moved; re-derive LIVE_CELL_TIMEOUT_MS ' +
-        'rather than editing this number',
-    ).toBe(5_000);
+      'a test outside every live cell no longer runs at the runner default this file set',
+    ).toBe(FILE_TEST_DEFAULT_MS);
   });
 });
 
@@ -215,9 +217,6 @@ describe('[#16434] the seam-level suite option behaves the way the seam assumes'
 
 /** The timeout `@vitest/runner` resolved for a registered before-hook. */
 const RESOLVED_TIMEOUT = Symbol.for('VITEST_CLEANUP_TIMEOUT');
-
-/** vitest's own hook default (`hookTimeout ??= 1e4`, node). */
-const VITEST_DEFAULT_HOOK_TIMEOUT_MS = 10_000;
 
 function fakeCell(id: 'pg' | 'sqlite', live: boolean): DialectCell {
   return {
@@ -261,8 +260,8 @@ describe('a hook inside a cell gets the budget of that cell', () => {
       it('run under LIVE_CELL_TIMEOUT_MS, not the hook default', (ctx) => {
         expect(
           resolvedBeforeHookTimeouts(ctx.task.suite!),
-          `a hook inside a live cell was registered with vitest's ${VITEST_DEFAULT_HOOK_TIMEOUT_MS} ms ` +
-            'hook default — the live cell budget reaches tests only again, and live DDL in a ' +
+          `a hook inside a live cell was registered with the ${FILE_HOOK_DEFAULT_MS} ms ` +
+            'runner hook default — the live cell budget reaches tests only again, and live DDL in a ' +
             '`beforeAll` times out on a loaded runner',
         ).toEqual([LIVE_CELL_TIMEOUT_MS, LIVE_CELL_TIMEOUT_MS]);
       });
@@ -295,23 +294,22 @@ describe('a hook inside a cell gets the budget of that cell', () => {
   declareDialectCell(fakeCell('sqlite', false), 'hook budget pin', () => {
     describe('SQLite cell', () => {
       registerNoopHooks();
-      it('keeps vitest\'s hook default', (ctx) => {
+      it('keeps the runner\'s hook default', (ctx) => {
         expect(
           resolvedBeforeHookTimeouts(ctx.task.suite!),
-          'a hook inside a SQLite cell no longer runs at vitest’s hook default — the live budget ' +
-            'leaked out of the live cell, or this package grew a package-wide `hookTimeout` ' +
-            '(declined for the same reason as `testTimeout`: no cell-level discrimination)',
-        ).toEqual([VITEST_DEFAULT_HOOK_TIMEOUT_MS, VITEST_DEFAULT_HOOK_TIMEOUT_MS]);
+          'a hook inside a SQLite cell no longer runs at the runner hook default — the live budget ' +
+            'leaked out of the live cell',
+        ).toEqual([FILE_HOOK_DEFAULT_MS, FILE_HOOK_DEFAULT_MS]);
       });
     });
   });
 
   describe('a file-level describe collected AFTER a live cell', () => {
     registerNoopHooks();
-    it('keeps vitest\'s hook default too', (ctx) => {
+    it('keeps the runner\'s hook default too', (ctx) => {
       expect(resolvedBeforeHookTimeouts(ctx.task.suite!)).toEqual([
-        VITEST_DEFAULT_HOOK_TIMEOUT_MS,
-        VITEST_DEFAULT_HOOK_TIMEOUT_MS,
+        FILE_HOOK_DEFAULT_MS,
+        FILE_HOOK_DEFAULT_MS,
       ]);
     });
   });

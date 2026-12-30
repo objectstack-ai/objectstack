@@ -70,6 +70,10 @@
 //   3. `disableConsoleIntercept: false` at package root is refused loudly —
 //      it re-arms the mechanism while reading as a considered choice.
 //
+//   4. Under `packages/` only: the config must take the shared time limits of
+//      `vitest.preset.mts`, or set both limits itself. That rule, its reasons
+//      and its self-test cases live in `scripts/vitest-shared-limits.mjs`.
+//
 // Deliberately OUT of scope: configs below the package root, e.g.
 // `examples/app-showcase/test/fixtures/late-console-teardown/
 // vitest.unguarded.config.ts` — that fixture sets `false` ON PURPOSE (it is
@@ -98,6 +102,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { maskComments, maskCommentsAndLiterals } from './js-comment-mask.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
+import { SHARED_LIMIT_CASES, sharedLimitsFinding } from './vitest-shared-limits.mjs';
 import { readWorkspaceGlobs } from './workspace-enumerator.mjs';
 
 // Why this gate reads `maskCommentsAndLiterals` — the tree's one
@@ -379,9 +384,10 @@ function watchHintDriftFindings(root) {
   return findings;
 }
 
-/** @returns {{findings: string[], vitestPackages: number}} */
+/** @returns {{findings: string[], limitFindings: string[], vitestPackages: number}} */
 export function scan(root) {
   const findings = [];
+  const limitFindings = [];
   let vitestPackages = 0;
   for (const dir of workspacePackageDirs(root)) {
     let manifest;
@@ -401,6 +407,8 @@ export function scan(root) {
     if (configName) {
       const finding = judgeConfig(root, join(dir, configName), `${rel(root, dir)}/${configName}`);
       if (finding) findings.push(finding);
+      const limitFinding = judgeLimits(root, join(dir, configName), `${rel(root, dir)}/${configName}`);
+      if (limitFinding) limitFindings.push(limitFinding);
       continue;
     }
     const redirected = rootRedirectedConfigs(dir, vitestScripts);
@@ -418,9 +426,26 @@ export function scan(root) {
         `${rel(root, config)}, which the gate judges in its place)`;
       const finding = judgeConfig(root, config, label);
       if (finding) findings.push(finding);
+      const limitFinding = judgeLimits(root, config, label);
+      if (limitFinding) limitFindings.push(limitFinding);
     }
   }
-  return { findings, vitestPackages };
+  return { findings, limitFindings, vitestPackages };
+}
+
+/** Rule 4 for one config; the verdict itself is `scripts/vitest-shared-limits.mjs`'s. */
+function judgeLimits(root, configPath, label) {
+  const source = readFileSync(configPath, 'utf8');
+  const preset = presetReexport(root, dirname(configPath), source);
+  const masked = maskCommentsAndLiterals(source);
+  return sharedLimitsFinding({
+    root,
+    configPath,
+    label,
+    source,
+    presetSource: preset ? readFileSync(join(root, preset), 'utf8') : null,
+    projectBlocks: PROJECTS_RE.test(masked) ? projectTestBlocks(masked) : null,
+  });
 }
 
 /**
@@ -480,7 +505,7 @@ function main() {
     console.error(`check-console-intercept-disarm: MEASUREMENT FAILED — ${error.message}`);
     process.exit(2);
   }
-  const { findings, vitestPackages, driftFindings } = result;
+  const { findings, limitFindings, vitestPackages, driftFindings } = result;
   if (vitestPackages === 0) {
     console.error(
       'check-console-intercept-disarm: MEASUREMENT FAILED — the scan found ZERO ' +
@@ -495,16 +520,23 @@ function main() {
         `vitest late-console teardown race (#10374):\n\n${findings.join('\n\n')}\n`,
     );
   }
+  if (limitFindings.length > 0) {
+    console.error(
+      `check-console-intercept-disarm: ${limitFindings.length} package(s) under packages/ without the ` +
+        `shared vitest time limits (#47099):\n\n${limitFindings.join('\n\n')}\n`,
+    );
+  }
   if (driftFindings.length > 0) {
     console.error(
       `check-console-intercept-disarm: the declared watch population has drifted from ` +
         `pnpm-workspace.yaml:\n\n${driftFindings.join('\n\n')}\n`,
     );
   }
-  if (findings.length > 0 || driftFindings.length > 0) process.exit(1);
+  if (findings.length > 0 || limitFindings.length > 0 || driftFindings.length > 0) process.exit(1);
   console.log(
     `OK: ${vitestPackages} vitest-running package(s), every one disarms console ` +
-      `interception at the package root.`,
+      `interception at the package root, and every one under packages/ takes the shared time ` +
+      `limits or sets both itself.`,
   );
 }
 
@@ -565,12 +597,12 @@ const SELF_TEST_VERDICT = 'check-console-intercept-disarm self-test reached its 
 // NAMES, not a number. The floor requires the OPENED set to equal the DECLARED
 // set with each battery at or above its own count.
 //
-// This file declares ONE battery, opened at the top of the self-test body. Its
-// blocks are headed by unmarked prose comments, so it carries fewer than the two
-// named section banners the sectioning criterion needs, and ⛔ a comment is NOT
-// promoted to a section head — that is a judgement per comment this transplant
-// does not make. The hoisted single battery is the shape PR #14896, PR #15003
-// and PR #15217 landed for exactly this case.
+// This file declares two batteries: the rule-4 cases, and everything else, opened
+// at the top of the self-test body. The latter's blocks are headed by unmarked
+// prose comments, so it carries fewer than the two named section banners the
+// sectioning criterion needs, and ⛔ a comment is NOT promoted to a section head —
+// that is a judgement per comment this transplant does not make. The hoisted
+// battery is the shape PR #14896, PR #15003 and PR #15217 landed for this case.
 //
 // ⛔ A pinned TOTAL is not the repair: a battery dropping from 9 cases to 3
 // keeps a total "right" the moment a sibling grows.
@@ -580,11 +612,12 @@ const SELF_TEST_VERDICT = 'check-console-intercept-disarm self-test reached its 
 // to find what stopped registering.
 const SELF_TEST_BATTERIES = Object.freeze({
   'check-console-intercept-disarm self-test': 21,
+  'shared time limits': 15,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 1;
+const SELF_TEST_BATTERY_FLOOR = 2;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -921,6 +954,29 @@ check(() => {
     }
 });
 
+  // Rule 4, the shared time limits: each case is one package with one config.
+  battery('shared time limits');
+  for (const { name, dir, config, preset, red } of SHARED_LIMIT_CASES) {
+    const caseDir = mkdtempSync(join(tmpdir(), 'ci-limits-'));
+    try {
+      buildWorkspace(
+        caseDir,
+        { [dir]: { 'package.json': TEST_MANIFEST, 'vitest.config.ts': config } },
+        { 'vitest.preset.mts': preset },
+        `packages:\n  - packages/*\n  - examples/*\n`,
+      );
+      const { limitFindings } = scan(caseDir);
+      check(() => {
+        if (limitFindings.length !== (red ? 1 : 0) || (red && !limitFindings[0].startsWith(dir))) {
+          failures += 1;
+          console.error(`self-test FAIL: ${name}: wanted ${red ? 'red' : 'green'}, got ${JSON.stringify(limitFindings)}`);
+        }
+      });
+    } finally {
+      rmSync(caseDir, { recursive: true, force: true });
+    }
+  }
+
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ────
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -969,7 +1025,7 @@ check(() => {
   }
 
   if (failures > 0) process.exit(1);
-  console.log(`self-test OK: ${cases.length} cases + real-tree population floor + watch-hint declaration.`);
+  console.log(`self-test OK: ${cases.length} + ${SHARED_LIMIT_CASES.length} cases + real-tree population floor + watch-hint declaration.`);
 
   return SELF_TEST_VERDICT;
 }
