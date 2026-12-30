@@ -1017,9 +1017,11 @@ export const OrderBanner: Hook = {
 };
 ```
 
-- **A caller with a language but no translation in it** gets the declared
-  `message`, as a refusal does. The organization's language is not tried, so one
-  answer stays in one language.
+- **A caller with a language but no translation in it** gets what a refusal gives
+  them: the translation in the app's `i18n.fallbackLocale` when it has one, else
+  the declared `message`. A caller who can read the language the app is written in
+  gets the declared `message` at once. The Localization setting is not asked, so
+  one answer stays in one language.
 - **A run with no caller's language** gets the organization's: a job, a system
   write, a run a record change, a schedule or a webhook started, an anonymous
   request, and an AI client connected over stdio.

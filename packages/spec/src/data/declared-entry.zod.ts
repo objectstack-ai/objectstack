@@ -365,8 +365,9 @@ const TEXT_WORDS: Record<DeclaredTextSubject, TextWords> = {
  * person who asked: an action's answer, a value an `afterFind` hook puts on a
  * page. It is picked in the caller's language, the one a refusal is worded in,
  * and in the organization's where nobody asked (a job, a run a record change
- * started). A caller's locale with no translation gets the declared message, as
- * every sentence around the text does, so one answer stays in one language.
+ * started). A caller's locale with no translation gets what every sentence
+ * around the text falls to (`readItemTranslation`: the app's fallback locale,
+ * then the declared message), so one answer stays in one language.
  *
  * ⛔ Not for a stored sentence: whoever reads the record later would get the
  * language of the person who happened to write it. `ctx.text` answers a plain
@@ -392,7 +393,8 @@ export function declaredTextEntrySchema(subject: DeclaredTextSubject) {
         + 'written into a record needs. \'caller\': the locale of the person who asked, the one a refusal is worded in; '
         + 'only for a sentence that is shown and never stored, such as an action\'s answer or a value an afterFind hook '
         + 'adds. When the run has no caller\'s locale (a job, a system write, a run a record change started) the '
-        + 'organization\'s is used; when the caller\'s locale has no translation, the declared message is',
+        + 'organization\'s is used; when the caller\'s locale has no translation, what a refusal falls to is: the app\'s fallback locale, then '
+        + 'the declared message',
       ),
     },
   ).superRefine((entry, ctx) => {

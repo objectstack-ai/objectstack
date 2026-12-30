@@ -38,10 +38,16 @@ const ASK_SHOWN = "const said = { shown: await ctx.text('shown', { amount: '60.0
 
 interface Said { shown: string; stored?: string }
 
-function services(organization: string | (() => never)) {
+/** `fallback`: the app's `i18n.fallbackLocale`. */
+function services(organization: string | (() => never), fallback?: string) {
   const reads: unknown[] = [];
   const i18n = createMemoryI18n();
   i18n.setDefaultLocale('en-US');
+  if (fallback) {
+    i18n.setFallbackLocale?.(fallback);
+    // The app declares its `i18n`: only such an app's texts are read past the reader's own language.
+    i18n.setPackageSourceLocale?.('probe', 'en-US');
+  }
   i18n.loadTranslations('zh-CN', bundle('逾期 {{ amount }}。'));
   i18n.loadTranslations('ja-JP', bundle('延滞 {{ amount }}。'));
   const settings = {
@@ -56,11 +62,11 @@ function services(organization: string | (() => never)) {
     if (name === 'settings') return settings;
     throw new Error(`service '${name}' not registered`);
   };
-  return { reads, options: { ql: undefined, appId: 'probe', i18n: hookRefusalI18nReader({ getService: getService as never }), getService } };
+  return { reads, options: { ql: undefined, appId: 'probe', i18n: hookRefusalI18nReader({ getService: getService as never }, 'probe'), getService } };
 }
 
 /** Ask on one face, as a caller of `org_a` in `locale` (absent: a run nobody asked for). */
-type Ask = (organization: string | (() => never), locale: string | undefined, onlyShown?: boolean) => Promise<{ said: Said; reads: unknown[] }>;
+type Ask = (organization: string | (() => never), locale: string | undefined, onlyShown?: boolean, fallback?: string) => Promise<{ said: Said; reads: unknown[] }>;
 
 // Zone and currency named, as a signed-in request names them, so `reads` counts the language alone.
 const executionContext = (locale: string | undefined) => ({
@@ -74,8 +80,8 @@ const hookContext = (locale: string | undefined) => ({
 const hook = { name: NAME, object: OBJECT, events: ['afterFind'], texts: TEXTS };
 
 const FACES: Record<string, Ask> = {
-  'an afterFind hook body': async (organization, locale, onlyShown) => {
-    const { reads, options } = services(organization);
+  'an afterFind hook body': async (organization, locale, onlyShown, fallback) => {
+    const { reads, options } = services(organization, fallback);
     const ctx = hookContext(locale);
     const run = hookBodyRunnerFactory(new QuickJSScriptRunner(), options as never)({
       ...hook, body: { language: 'js', source: `${onlyShown ? ASK_SHOWN : ASK} ctx.result.said = said;`, capabilities: [] },
@@ -83,16 +89,16 @@ const FACES: Record<string, Ask> = {
     await run(ctx);
     return { said: ctx.result.said as Said, reads };
   },
-  'an in-process handler': async (organization, locale, onlyShown) => {
-    const { reads, options } = services(organization);
+  'an in-process handler': async (organization, locale, onlyShown, fallback) => {
+    const { reads, options } = services(organization, fallback);
     const ctx = hookContext(locale);
     await withInProcessHookTitle(async (c) => {
       c.result.said = { shown: await c.text('shown', PARAMS), ...(onlyShown ? {} : { stored: await c.text('stored', PARAMS) }) };
     }, undefined, hook as never, options)(ctx);
     return { said: ctx.result.said as Said, reads };
   },
-  'an action body': async (organization, locale, onlyShown) => {
-    const { reads, options } = services(organization);
+  'an action body': async (organization, locale, onlyShown, fallback) => {
+    const { reads, options } = services(organization, fallback);
     const run = actionBodyRunnerFactory(new QuickJSScriptRunner(), options as never)({
       name: NAME, type: 'script', objectName: OBJECT, object: OBJECT, texts: TEXTS,
       body: { language: 'js', source: `${onlyShown ? ASK_SHOWN : ASK} return said;`, capabilities: [] },
@@ -114,6 +120,12 @@ describe.each(Object.entries(FACES))('#47157 — a text marked for the caller, %
 
   it('is the declared sentence when the caller\'s language has no translation, as a refusal is', async () => {
     expect((await ask('zh-CN', 'fr-FR')).said).toEqual({ shown: DECLARED, stored: ZH });
+  });
+
+  it('a caller whose language has no translation gets the app\'s fallback language before the declared message, as a refusal does', async () => {
+    expect((await ask('zh-CN', 'fr-FR', false, 'ja-JP')).said).toEqual({ shown: JA, stored: ZH });
+    // CONTROL: a caller whose language has one is not touched by the fallback.
+    expect((await ask('ja-JP', 'zh-CN', false, 'ja-JP')).said).toEqual({ shown: ZH, stored: JA });
   });
 
   it('reads no Localization setting when the caller\'s language is known, so one that cannot be read does not matter', async () => {

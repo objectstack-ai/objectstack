@@ -20,6 +20,6 @@ texts: {
 }
 ```
 
-The text is then in the language the person's refusals are in. When that language has no translation, the declared `message` is shown. A run with no caller's language (a job, a system write, a run a record change started) gets the organization's. An entry without the key answers as before, whoever asks.
+The text is then in the language the person's refusals are in. When that language has no translation, the person gets what a refusal gives them: the app's fallback language, else the declared `message`. A run with no caller's language (a job, a system write, a run a record change started) gets the organization's. An entry without the key answers as before, whoever asks.
 
 Use it only for a sentence that is shown and never stored, such as a part of an action's answer or a value an `afterFind` hook adds. `locale` takes `'caller'` and nothing else; another value, and the keys `language`, `lang`, `for` and `audience`, are refused with the spelling to write.
