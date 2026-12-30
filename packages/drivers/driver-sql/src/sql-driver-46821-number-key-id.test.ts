@@ -167,7 +167,6 @@ function declareServer(label: string, server: Server): void {
         expect(await driver.findOne(object, { where: { id: 2 } } as never, BYPASS)).toMatchObject({ title: 't2' });
         expect(await driver.update(object, '2', { title: 't2' }, BYPASS)).toMatchObject({ title: 't2' });
         expect(await driver.delete(object, '7', BYPASS)).toBe(false);
-        // A pattern compares no key, and a missing id is no value.
         expect(await driver.find(object, { where: { id: null } } as never, BYPASS)).toEqual([]);
       });
     });
@@ -444,7 +443,7 @@ if (MSSQL_FEDERATION_CELL.available) {
 function over(client: 'mssql' | 'oracledb' | 'pg' | 'mysql2', columns: Record<string, { type: string; digits?: number; precision?: number }>) {
   const db = knex({ client });
   const raw = vi.fn(async () => (client === 'pg'
-    ? { rows: Object.entries(columns).map(([name, { type }]) => ({ column_name: name, name, type_name: type, type, modifier: -1, type_modifier: -1 })) }
+    ? { rows: Object.entries(columns).map(([name, { type }]) => ({ name, type, modifier: -1 })) }
     : Object.entries(columns).map(([column_name, { type, digits, precision }]) => ({ column_name, type_name: type, digits: digits ?? null, total_digits: precision ?? null }))));
   (db.client as { raw: unknown }).raw = raw;
   const host = {
