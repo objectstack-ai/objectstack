@@ -95,7 +95,7 @@
  * (reads only) — the tool declares `relayOnly` and carries `relayMissProbe`
  * for `fleet-write/dispatch.mjs`'s no-run conformance. The comments are judged by post-stamped's
  * `judgeBody` (the signature, `{{NOW}}`), and the signature's session must be
- * the relay envelope's. A run that is accepted is answered by its run alone —
+ * the relay envelope's. A dispatch that was accepted, or whose answer was lost, is answered by its run alone —
  * no run, no completion: UNCONFIRMED, ⛔ never re-sent. `duplicate_of` is not a
  * relay field, so the fold comment names the target instead.
  *
@@ -113,7 +113,8 @@
  *   3  PREREQUISITE NOT MET — no token, a read that did not answer, a route that is not the relay
  *   4  the run succeeded and the board disagrees, or the relay's own read-back measured a body not stored
  *   5  the relay refused the dispatch or the run failed
- *   6  UNCONFIRMED — accepted, and no run or no completion; go READ both cards, ⛔ never re-run blind
+ *   6  UNCONFIRMED — the dispatch was accepted, or its answer was lost, and no run appeared or none completed;
+ *      or the run succeeded and the read-back did not answer. Go READ both cards, ⛔ never re-run blind
  */
 
 import { spawnSync } from 'node:child_process';

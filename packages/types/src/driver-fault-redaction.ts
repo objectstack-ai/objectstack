@@ -86,7 +86,7 @@
  * a driver produced carried a value, so the next entry needed the same accident
  * that found the first. `sql-driver-diagnostic-value-probe.test.ts` is that
  * instrument. It plants a canary value, raises each candidate family against
- * the live MySQL 8.0 / PostgreSQL 16 services the `Temporal Conformance (live
+ * the live MySQL and PostgreSQL services the `Temporal Conformance (live
  * PG + MySQL)` job stands up, and asserts of EVERY family — value-bearing or
  * not — whether the canary reaches `error.message`. A family that starts
  * inlining a value it did not inline before is a named red, not a silent leak.

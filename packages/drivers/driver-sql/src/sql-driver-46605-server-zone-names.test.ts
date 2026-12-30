@@ -12,17 +12,18 @@
  *  - **a stand-in server**, every run: the statements a real `SqlDriver` sends,
  *    answered at knex's own client seam by a server that has only the names
  *    given to it and refuses any other. This is the half that is red without
- *    the fix on every machine, because the live PostgreSQL of CI has both names.
+ *    the fix on every machine: it needs no server.
  *  - **live postgres**, where `OS_TEST_POSTGRES_URL` is provisioned: every zone
  *    the runtime resolves, which is every zone the localization setting takes
  *    (it admits any name `Intl` resolves, its option list included), buckets as
- *    the in-memory path does. On `postgres:17` this is red without the fix too.
+ *    the in-memory path does. On a server without the old names, `postgres:17`
+ *    for one, this is red without the fix too, and one case holds CI's server to it.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bucketDateKey } from '@objectstack/core';
 import { SqlDriver } from '../src/index.js';
-import { PG_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
+import { EXPECT_LIVE_DIALECTS, PG_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const TABLE = 'os46605_zone_names';
 const resolved = (zone: string): string => new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
@@ -86,6 +87,14 @@ describe('[#46605] the zone name a PostgreSQL server knows', () => {
       const { driver, sent } = standIn(['Asia/Shanghai', old]);
       await driver.aggregate(TABLE, byDay(chosen));
       expect(zoneSent(sent)).toBe(old);
+    }
+  });
+
+  it.each(RENAMED)('%s: a server that has the old name %s too is sent the one the runtime resolves', async (picked, old) => {
+    for (const chosen of [picked, old]) {
+      const { driver, sent } = standIn(['Asia/Shanghai', picked, old]);
+      await driver.aggregate(TABLE, byDay(chosen));
+      expect(zoneSent(sent)).toBe(resolved(chosen));
     }
   });
 
@@ -157,6 +166,14 @@ declareDialectCell(PG_CELL, 'every zone of the localization setting', (cell) => 
       })) as Record<string, unknown>[];
       return rows.map((r): [string, number] => [String(r.at), Number(r.n)]).sort();
     };
+
+    // CI's own server alone: a developer's may have both names, and the cases below hold there too.
+    it.runIf(EXPECT_LIVE_DIALECTS)('the server of CI does not list `Asia/Calcutta`, so the cases below can be red', async () => {
+      const { rows } = (await driver.execute(
+        `select name from pg_catalog.pg_timezone_names where name in ('Asia/Calcutta', 'Asia/Kolkata')`,
+      )) as { rows: unknown };
+      expect(rows).toEqual([{ name: 'Asia/Kolkata' }]);
+    });
 
     it.each(RENAMED.flat())('%s, by day, week and month', async (zone) => {
       for (const g of ['day', 'week', 'month'] as const) expect(await buckets(g, zone), g).toEqual(bucketsInMemory(g, zone));

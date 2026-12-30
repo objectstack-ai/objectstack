@@ -27,7 +27,7 @@
  *
  * The infrastructure to fix that was already here and already wired into CI: the
  * `Temporal Conformance (live PG + MySQL)` job runs this whole package against
- * Postgres 16 and MySQL 8.0 with `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL`
+ * a live Postgres and MySQL with `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL`
  * set, and `live-dialect-matrix.testkit.ts` is the shared cell list every other
  * matrix consumer iterates. Layer 1 simply never joined — the LIKE family was
  * 0 of the 8 files reading those URLs. No new CI job is needed here either.
