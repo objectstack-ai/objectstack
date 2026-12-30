@@ -541,4 +541,21 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     expect(screen.queryByText('Won')).toBeNull();
     expect(src.selections).toHaveLength(1);
   });
+
+  it('a period the server refuses, its first day after its last, shows the server\'s sentence instead of numbers (objectstack#47076)', async () => {
+    const { src } = renderPeriod({ dateRange: DECLARED });
+    await waitFor(() => expect(screen.getByText('Won')).toBeInTheDocument());
+    const sentence = 'The date range is the wrong way round: it starts on 2026-12-31 and ends on 2026-12-01.';
+    const answer = src.queryDataset.getMockImplementation()!;
+    src.queryDataset.mockImplementation(async (dataset: string, selection: any) => {
+      if (Array.isArray(selection?.timeDimensions?.[0]?.dateRange)) {
+        throw Object.assign(new Error(sentence), { code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED', status: 400 });
+      }
+      return answer(dataset, selection);
+    });
+    setEnd('From', '2026-12-31');
+    setEnd('To', '2026-12-01');
+    await waitFor(() => expect(screen.getByText(sentence)).toBeInTheDocument());
+    expect(screen.queryByText('Won')).toBeNull();
+  });
 });
