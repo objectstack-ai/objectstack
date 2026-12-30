@@ -330,6 +330,12 @@ export function AiPendingActionsInbox({
     () => (openId ? items.find(r => r.id === openId) ?? null : null),
     [openId, items],
   );
+  // The panel lies over the outcome line, so it closes once its row has left
+  // the list (decided here or by somebody else). A read in flight and a failed
+  // one keep the rows, and the panel with them.
+  React.useEffect(() => {
+    if (openId && !selected) setOpenId(null);
+  }, [openId, selected]);
   const selectedLapsed = selected ? isLapsedPendingAction(selected) : false;
   const selectedOutcome = selected ? outcomeSentenceOf(selected) : undefined;
 

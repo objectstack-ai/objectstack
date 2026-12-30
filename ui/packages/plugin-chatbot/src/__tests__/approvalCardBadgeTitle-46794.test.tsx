@@ -678,6 +678,102 @@ describe('what an approved action says it did', () => {
     }
   });
 
+  describe('a decision made in the details panel of the inbox', () => {
+    /** An inbox whose list follows its one row, as the server's does; opened on that row's panel. */
+    async function openPanel(
+      tab: '待处理' | '全部',
+      { status = 'executed', result = WITH_SENTENCE as unknown, pollInterval = 0 } = {},
+    ) {
+      const row: Record<string, unknown> = {
+        id: 'pa_1', object_name: 'sys_organization', action_name: 'rename_organization', tool_name: RENAME,
+        tool_input: '{}', proposed_at: new Date().toISOString(), status: 'pending',
+      };
+      const list = (url: string) => {
+        const asked = new URL(url, 'http://localhost').searchParams.get('status');
+        const items = !asked || asked === row.status ? [{ ...row }] : [];
+        return reply(200, { items, total: items.length });
+      };
+      const server = { row, list: async (url: string): Promise<Response> => list(url) };
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method !== 'POST') return server.list(url);
+        if (url.endsWith('/reject')) {
+          Object.assign(row, { status: 'rejected', decided_by: 'u2' });
+          return reply(200, { status: 'rejected', id: 'pa_1' });
+        }
+        Object.assign(row, { status, decided_by: 'u2', result: JSON.stringify(result) });
+        return reply(200, { status, result });
+      }));
+      renderZh(<AiPendingActionsInbox pollInterval={pollInterval} />);
+      await screen.findByTestId('ai-inbox-card-view-pa_1');
+      if (tab === '全部') fireEvent.mouseDown(screen.getByRole('tab', { name: tab }), { button: 0 });
+      await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
+      fireEvent.click(await screen.findByTestId('ai-inbox-card-view-pa_1'));
+      const panel = await screen.findByRole('dialog');
+      return { server, list, press: (name: string) => fireEvent.click(within(panel).getByRole('button', { name })) };
+    }
+    /** No panel over the page, and the line in reach: `findByRole` skips what a dialog hides. */
+    async function saysOnThePage(line: string) {
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getByRole('alert')).toHaveTextContent(line);
+    }
+
+    it('on the Pending tab: the panel closes with its row, and the line is in reach', async () => {
+      const { press } = await openPanel('待处理');
+      press('通过并执行');
+      await saysOnThePage(`对 pa_1… 的通过操作：${SENTENCE}`);
+      // It is closed, not only hidden: the row on another tab does not open it again.
+      fireEvent.mouseDown(screen.getByRole('tab', { name: '全部' }), { button: 0 });
+      await screen.findByTestId('ai-inbox-card-view-pa_1');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('on the All tab: the row stays, and the panel says the sentence itself', async () => {
+      const { press } = await openPanel('全部');
+      press('通过并执行');
+      const panel = screen.getByRole('dialog');
+      expect(await within(panel).findByTestId('ai-inbox-outcome')).toHaveTextContent(SENTENCE);
+      expect(within(panel).getByText('已执行')).toBeInTheDocument();
+      expect(within(panel).queryByRole('button', { name: '通过并执行' })).not.toBeInTheDocument();
+    });
+
+    it('an action that is held leaves the Pending tab the same way', async () => {
+      const { press } = await openPanel('待处理', { status: 'held' });
+      press('通过并执行');
+      await saysOnThePage('对 pa_1… 的通过操作：审批中');
+    });
+
+    it('a rejection closes the reason dialog and the panel', async () => {
+      const { press } = await openPanel('待处理');
+      press('拒绝');
+      fireEvent.click(await screen.findByTestId('ai-inbox-reject-confirm'));
+      await saysOnThePage('对 pa_1… 的拒绝操作：已拒绝');
+    });
+
+    it('a row that somebody else decided takes its panel with it', async () => {
+      const { server } = await openPanel('待处理', { pollInterval: 20 });
+      server.row.status = 'rejected';
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getByText('暂无待处理操作')).toBeInTheDocument();
+    });
+
+    it('stays open while the list is read again, and when that read fails', async () => {
+      const { server, list } = await openPanel('待处理', { pollInterval: 20 });
+      const open = () => expect(within(screen.getByRole('dialog')).getByRole('button', { name: '通过并执行' })).toBeEnabled();
+      let answer: (response: Response) => void = () => {};
+      const next = () => new Promise<Response>((resolve) => { answer = resolve; });
+      const reads = vi.fn(next);
+      server.list = reads;
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
+      open();
+      await act(async () => answer(reply(502, {})));
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+      open();
+      await act(async () => answer(list('/api/v1/ai/pending-actions?status=pending')));
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(3));
+      open();
+    });
+  });
+
   it('tells the assistant what it was told before, with the key in the raw result', async () => {
     stubServer({ decision: () => reply(200, { status: 'executed', result: WITH_SENTENCE }) });
     const told = vi.fn();

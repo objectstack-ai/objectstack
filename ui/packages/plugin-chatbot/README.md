@@ -479,7 +479,9 @@ differ; the step line adds it only where two of its steps have one label.
 After an approved action has run, the card and the AI Approvals inbox say what
 the action itself says it did: the `successMessage` of its result, plain text
 the server wrote in the language of the person who approved. Without one they
-keep their own words ("Approved — action executed.").
+keep their own words: "Approved — action executed." on the card, "Executed" in
+the inbox. The inbox's details panel closes when its action leaves the open tab,
+so that line is not behind it.
 
 In every mode, an answer whose data tools returned a `source` block ends with
 one collapsed "How this was computed" block: per tool, the object, the filter,
