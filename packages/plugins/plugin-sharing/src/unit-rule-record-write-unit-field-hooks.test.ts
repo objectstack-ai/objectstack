@@ -204,6 +204,9 @@ for (const database of DATABASES) {
         await t.evaluate();
         await t.evaluate(t.one, 'srule_both');
         expect(await rows(), 'the whole pass').toEqual([[RULE, 'business_unit', EAST]]);
+        expect(t.one.log.filter(({ message }) => message.includes("'both'")).map(({ message }) => message)).toEqual([
+          expect.stringMatching(/has a reach \('business_unit'\) on a recipient of type 'position', which takes none, so it shares with nobody .*Remove the reach/),
+        ]);
       });
     });
   });
