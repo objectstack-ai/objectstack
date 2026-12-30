@@ -1760,7 +1760,8 @@ export class DeleteAndAggregateFacet {
         // A caller that opted in (`declinable`) is declined instead, nothing
         // read, and serves the groups its own way.
         if (orderCut !== undefined) {
-            const refused = aggregateOrderCutRefusal(object, {
+            const refused = aggregateOrderCutRefusal(object, orderCut, {
+                columns: aggregatedRowColumns(query.groupBy, query.aggregations),
                 driver: drv,
                 nativeAggregate,
                 hasHaving: ast.having != null && typeof ast.having === 'object' && Object.keys(ast.having).length > 0,

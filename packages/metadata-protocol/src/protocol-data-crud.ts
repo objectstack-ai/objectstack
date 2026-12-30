@@ -66,7 +66,7 @@ import {
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { assertGroupedOffsetOrdered, groupedOrderSources, isGroupedRead, readOrderedGroups } from './protocol-grouped-order.js';
+import { groupedOrderSources, isGroupedRead, readOrderedGroups } from './protocol-grouped-order.js';
 import { assertExpandConditionFieldsExist, resolveQueryFields } from './protocol-query-validation.js';
 
 /**
@@ -678,7 +678,6 @@ export class ProtocolDataCrudFacet {
             throw latestPerQueryRefusal(request.object, 'one row per group is a list read; it does not combine with groupBy or aggregations.');
         }
         if (hasGroupBy || hasAggregations) {
-            assertGroupedOffsetOrdered(request.object, options, slotParam('offset'));
             const groupOffset = typeof options.offset === 'number' ? options.offset : 0;
             // The window is counted in groups: `offset` plus the groups returned.
             const groupRead = {
@@ -719,8 +718,19 @@ export class ProtocolDataCrudFacet {
             // refuses, `400` with the reason; the groups are never answered
             // unsorted. A probe limit bounds the read and is judged on the
             // count of every group, as the unordered read is below.
-            if (Array.isArray(options.orderBy)) {
-                const ordered = await readOrderedGroups(host.engine, request.object, aggregateQuery, options.orderBy, groupPlan.limit, groupOffset);
+            // [#47173] A page that names no order takes the group keys' order,
+            // so page one agrees with the pages an `offset` reads. A `limit`
+            // alone asked for no order: it is never refused for want of one,
+            // and is read unordered below where the engine declines.
+            const ordersOrSkips = Array.isArray(options.orderBy) || groupOffset > 0;
+            const cuts = hasGroupBy && typeof options.limit === 'number' && options.limit > 0;
+            const ordered = ordersOrSkips || cuts
+                ? await readOrderedGroups(
+                    host.engine, request.object, aggregateQuery,
+                    Array.isArray(options.orderBy) ? options.orderBy : [], groupPlan.limit, groupOffset, !ordersOrSkips,
+                )
+                : undefined;
+            if (ordered !== undefined) {
                 assertQueryReadRows(groupRead, groupPlan, ordered.totalGroups - groupOffset, console);
                 return {
                     object: request.object,

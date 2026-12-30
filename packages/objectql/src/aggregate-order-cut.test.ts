@@ -137,7 +137,7 @@ describe('[aggregate order and cut] engine.aggregate — served as the driver\'s
       limit: 2,
       offset: 2,
     });
-    // A driver that dropped the offset answers the first page: its rows are not this page.
+    // A count that leaves no room for the offset before the rows cannot be this page's.
     const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut({ ...TOP_TWO(), offset: 3 })));
     expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
   });
@@ -286,6 +286,13 @@ describe('[aggregate order and cut] engine.aggregate — refused on every driver
     });
   }
 
+  it('an offset that names no order is refused in words that ask to drop the offset, not to change an order it does not have', async () => {
+    const { engine, rec } = await makeEngine('com.objectstack.driver.memory');
+    const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut({ orderBy: [], limit: 2, offset: 2 })));
+    expect({ code: err?.code, status: err?.status, param: (err as any)?.param }).toEqual({ code: 'INVALID_QUERY', status: 400, param: 'offset' });
+    expect(rec.calls).toEqual([]);
+  });
+
   it('the Turso driver\'s local face and the WASM SQLite driver are served', async () => {
     for (const [name, mode] of [['com.objectstack.driver.turso', 'local'], ['com.objectstack.driver.sqlite-wasm', undefined]] as const) {
       const { engine, rec } = await makeEngine(name);
@@ -324,6 +331,17 @@ describe('[aggregate order and cut] a declinable request is DECLINED where it ca
       timezone: 'Asia/Shanghai',
     }, withCut(zoned))).toEqual([]);
     expect(zoned.declined?.reason).toMatch(/computed in the application/);
+    expect(rec.calls).toEqual([]);
+  });
+
+  it('an aggregated column named like the group count declines too: the caller built nothing wrong', async () => {
+    const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
+    const request: AggregateOrderCutRequest = { orderBy: [], limit: 2, declinable: true };
+    const query = { groupBy: ['customer'], aggregations: [{ function: 'count' as const, alias: AGGREGATE_TOTAL_GROUPS_COLUMN }] };
+    expect(await engine.aggregate(ORDER, { ...query }, withCut(request))).toEqual([]);
+    expect(request.declined?.reason).toContain(AGGREGATE_TOTAL_GROUPS_COLUMN);
+    const err = await refusalOf(engine.aggregate(ORDER, { ...query }, withCut({ orderBy: [], limit: 2 })));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_QUERY', status: 400 });
     expect(rec.calls).toEqual([]);
   });
 

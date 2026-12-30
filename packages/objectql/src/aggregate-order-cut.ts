@@ -242,7 +242,7 @@ type CodedError = Error & {
 };
 
 /** A refusal of the request, `INVALID_QUERY` or `INVALID_SORT` / 400, nothing read. */
-function refusal(code: 'INVALID_QUERY' | 'INVALID_SORT', object: string, detail: string): CodedError {
+function refusal(code: 'INVALID_QUERY' | 'INVALID_SORT', object: string, detail: string, param = 'orderBy'): CodedError {
   const err = new Error(
     `aggregate('${object}') ordered or cut by group: ${detail} The query was NOT run and nothing was read.`,
   ) as CodedError;
@@ -252,7 +252,7 @@ function refusal(code: 'INVALID_QUERY' | 'INVALID_SORT', object: string, detail:
   // consumer holding the THROWN error reads; `status` stays for the HTTP doors.
   err.httpStatus = 400;
   err.object = object;
-  err.param = 'orderBy';
+  err.param = param;
   return err;
 }
 
@@ -281,14 +281,6 @@ export function assertAggregateOrderCutShape(
   const offset: unknown = request.offset;
   if (offset !== undefined && !(typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0)) {
     throw refusal('INVALID_QUERY', object, `\`offset\` must be a whole number of groups to skip, 0 or more; received ${JSON.stringify(offset)}.`);
-  }
-  if (columns.includes(AGGREGATE_TOTAL_GROUPS_COLUMN)) {
-    throw refusal(
-      'INVALID_QUERY',
-      object,
-      `the aggregated row already projects a column named '${AGGREGATE_TOTAL_GROUPS_COLUMN}', the name the group count `
-      + 'is answered under. Rename that alias.',
-    );
   }
   const known = columns.length > 0 ? columns.join(', ') : '(none — the query projects no column)';
   const seen = new Set<string>();
@@ -331,11 +323,16 @@ export function assertAggregateOrderCutShape(
  * before the driver is asked. ⛔ No answer here means "compute it some other
  * way" inside the engine: every reason is a refusal, which a
  * {@link AggregateOrderCutRequest.declinable} request turns into a decline
- * ({@link declineAggregateOrderCut}) for its caller to serve.
+ * ({@link declineAggregateOrderCut}) for its caller to serve. A refusal names
+ * what the `request` asked for, so its remedy is one the caller can take: a
+ * request that skips groups and names no order is told to drop the skip.
  */
 export function aggregateOrderCutRefusal(
   object: string,
+  request: AggregateOrderCutRequest,
   facts: {
+    /** The aggregated row's columns ({@link aggregatedRowColumns} of the query). */
+    readonly columns: readonly string[];
     readonly driver: { readonly name?: unknown; readonly aggregate?: unknown } | undefined;
     /** The aggregate is answered by the driver's own statement (no in-memory tier). */
     readonly nativeAggregate: boolean;
@@ -343,33 +340,37 @@ export function aggregateOrderCutRefusal(
     readonly hasRelationGroup: boolean;
   },
 ): Error | undefined {
+  const skips = request.offset !== undefined && request.offset > 0;
+  const skipsOnly = skips && request.orderBy.length === 0;
+  const asked = skipsOnly ? 'an offset' : skips ? 'an order, a limit and an offset' : 'an order and a limit';
+  const refuse = (detail: string): Error => refusal('INVALID_QUERY', object, detail, skipsOnly ? 'offset' : 'orderBy');
   if (!driverCompilesAggregateOrderCut(facts.driver)) {
-    return refusal(
-      'INVALID_QUERY',
-      object,
+    return refuse(
       `this read's driver '${driverNameOf(facts.driver)}' does not order and cut groups in its own statement, and `
-      + 'the groups are never ordered or cut in the application instead. Ask without an order and a limit, or query '
+      + `the groups are never ordered or cut in the application instead. Ask without ${asked}, or query `
       + 'an object stored in a SQL database.',
     );
   }
   if (facts.hasHaving) {
-    return refusal(
-      'INVALID_QUERY',
-      object,
+    return refuse(
       '`having` is applied after the driver answers, so a cut in the statement would cut before it. Ask without '
-      + '`having`, or without an order and a limit.',
+      + `\`having\`, or without ${asked}.`,
     );
   }
   if (facts.hasRelationGroup) {
-    return refusal('INVALID_QUERY', object, 'grouping through a relation is not ordered or cut. Ask without an order and a limit.');
+    return refuse(`grouping through a relation is not ordered or cut. Ask without ${asked}.`);
   }
   if (!facts.nativeAggregate) {
-    return refusal(
-      'INVALID_QUERY',
-      object,
+    return refuse(
       'this aggregate is computed in the application, not by the driver (a date bucket the driver does not '
       + 'compile, a reference timezone it does not bucket, or a measure filter it does not evaluate), and its groups '
-      + 'are never ordered or cut there. Ask without the order and the limit, or without that part of the aggregate.',
+      + `are never ordered or cut there. Ask without ${asked}, or without that part of the aggregate.`,
+    );
+  }
+  if (facts.columns.includes(AGGREGATE_TOTAL_GROUPS_COLUMN)) {
+    return refuse(
+      `the aggregated row already projects a column named '${AGGREGATE_TOTAL_GROUPS_COLUMN}', the name the group count `
+      + 'is answered under. Rename that alias.',
     );
   }
   return undefined;
