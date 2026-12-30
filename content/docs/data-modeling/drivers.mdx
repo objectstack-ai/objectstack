@@ -288,12 +288,12 @@ The MongoDB client reads the name of an option, the one directly under
 `options`, in any letter case, so this table and the refusal of
 `options.auth.password` match it in any letter case too. The names below it are
 read as written here. Where one option stands twice in two letter cases, the
-client takes the last one; both are withheld on read. An edit that writes a
-stored option in another letter case replaces the stored one.
+client takes the last one. Both are withheld on read and both values kept; a
+save puts them back in a fixed order, so write one spelling. An edit that writes
+a stored option in another letter case replaces the stored one.
 
 A named provider is the provider, a `:` and a name of letters, digits and `_`
-(`aws:one`). The client refuses to start on any other name, and a value stored
-under one is served as written.
+(`aws:one`); the client accepts no other name.
 
 The same storage and read rule holds for the query string of `config.url`. `proxyPassword`,
 `tlsCertificateKeyFilePassword`, `key`, `passphrase` and `pfx`, and
@@ -303,8 +303,9 @@ factors), are accepted there, stored as plain text and stripped on read
 parameters are judged by their value: `authMechanismProperties` is stripped,
 whole, when it holds `AWS_SESSION_TOKEN`, and an `ssl` whose JSON object holds a
 `passphrase` or a `pfx` (or a `key`, in a row stored before that was refused) is
-served without those members. An `ssl` value that is no JSON object but names one
-of them is stripped whole. A save that returns the URL as it was served keeps
+served without those members. Where an `ssl` value that is no JSON object names
+one of them, an array is served as `{}`, which keeps TLS on, and any other value
+is stripped whole. A save that returns the URL as it was served keeps
 what was stripped. When you edit the URL, write it again: an edit keeps what the
 URL shows, `ca` and `rejectUnauthorized` included, and drops the stripped
 parameter or member itself.

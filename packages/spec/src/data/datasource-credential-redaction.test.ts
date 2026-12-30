@@ -941,10 +941,14 @@ describe('mysql `?ssl=`: the secret members of its TLS options are hidden, the r
   });
 
   it.each([
-    '{"key":"fixture-key"', '{"key":"fixture-key",}', '[{"key":"fixture-key"}]',
+    '{"key":"fixture-key"', '{"key":"fixture-key",}',
     encodeURIComponent(JSON.stringify('{"key":"fixture-key"}')),
   ])('%s is no object of TLS options but names key material: the whole parameter is hidden', (value) => {
     expectServed(address(value), NO_PAIR);
+  });
+
+  it('an array is TLS without options to the client: one that names key material is served as `{}`', () => {
+    for (const value of forms([{ key: 'fixture-key', ca: 'fixture-ca' }])) expectServed(address(value), address(encoded({})));
   });
 
   it.each([
@@ -1012,7 +1016,7 @@ describe('mongodb `options`: every secret the client reads there is hidden, and 
   });
 });
 
-describe('mongodb `autoEncryption`: a key that is no provider name, and an array, are served as stored', () => {
+describe('mongodb `autoEncryption`: the table expands over provider names and objects only', () => {
   it.each([
     // Refused by the client's own parser: a name is letters, digits and `_`.
     [{ kmsProviders: { 'aws:a.b': { secretAccessKey: 'fixture' } } }],

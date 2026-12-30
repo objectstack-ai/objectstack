@@ -64,7 +64,8 @@ describe('datasource retirement of a stored address no client can read, on the s
     // The last `@` need not be the one before the host.
     'mysql://app:p/w@db/app?x=a@b', 'mysql://app:p/w@x@db/app',
     // Reads as well as an address with no login.
-    'postgres://h1:5432,h2:5432/app?x=a@b', 'mysql://[::1]:99999/db@x', 'mysql://db:99999/app@x', 'mysql://db:port/app?x=a@b',
+    'postgres://h1:5432,h2:5432/app?x=a@b', 'postgres://h1:5432,h2:5432/app@b', 'mongodb://h1:27017,h2:port/app@b',
+    'mysql://[::1]:99999/db@x', 'mysql://db:99999/app@x', 'mysql://db:port/app?x=a@b',
     // What follows the `@` is no host.
     'mysql://app:p/w@b&y=1',
   ])('%s is not: its host is not certain', (url) => {

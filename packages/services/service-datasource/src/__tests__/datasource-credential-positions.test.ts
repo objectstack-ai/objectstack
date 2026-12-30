@@ -72,7 +72,10 @@ describe('mysql `?ssl=` with key material', () => {
   });
 
   it('an address served with no TLS option left still opens TLS', async () => {
-    expect((await mysqlResolved({ config: { url: `${MYSQL}?${ssl({})}` } })).ssl).toMatchObject({ rejectUnauthorized: true });
+    // An array opens TLS too, and none of its members is an option; it is served as `{}`.
+    for (const options of [{}, [{ passphrase: SECRET, rejectUnauthorized: false }]]) {
+      expect((await mysqlResolved({ config: { url: `${MYSQL}?${ssl(options)}` } })).ssl).toMatchObject({ rejectUnauthorized: true });
+    }
     expect((await mysqlResolved({ config: { url: MYSQL } })).ssl).toBe(false);
   });
 

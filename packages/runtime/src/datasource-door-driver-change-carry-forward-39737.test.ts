@@ -389,19 +389,24 @@ describe('an edit of a mysql address whose `ssl` parameter holds a withheld memb
     `mysql://app@${host}/ledger?ssl=${encodeURIComponent(JSON.stringify(options))}${rest}`;
   const PUBLIC = { ca: 'CA', rejectUnauthorized: true };
 
-  it.each(['passphrase', 'key'])('`%s`: the host and the query edited, the row and the pool keep the rest of the TLS options', async (member) => {
-    const url = at({ [member]: 'stored', ...PUBLIC });
+  it.each([
+    ['`passphrase`', { passphrase: 'stored', ...PUBLIC }, PUBLIC],
+    ['`key`', { key: 'stored', ...PUBLIC }, PUBLIC],
+    // The client opens TLS for an array and reads no option from it.
+    ['an array', [{ passphrase: 'stored', ...PUBLIC }], {}],
+  ])('%s: the host and the query edited, the row and the pool keep TLS and the rest of its options', async (_case, options, rest) => {
+    const url = at(options);
     const b = await boot({ ...LEGACY, driver: 'mysql', config: { url } });
     const served = await b.door.getDatasource('ledger');
-    expect(served?.config).toEqual({ url: at(PUBLIC) });
+    expect(served?.config).toEqual({ url: at(rest) });
 
     // Untouched, the stored address is kept byte for byte.
     await b.door.updateDatasource('ledger', { label: 'Ledger 2', config: served!.config });
     expect(atRestConfigs(b)).toEqual({ row: { url }, slot: { url }, pool: { url } });
 
-    await b.door.updateDatasource('ledger', { config: { url: at(PUBLIC, 'db2.internal', '&charset=utf8mb4') } });
+    await b.door.updateDatasource('ledger', { config: { url: at(rest, 'db2.internal', '&charset=utf8mb4') } });
     const { row, slot, pool } = atRestConfigs(b);
-    expect(row).toEqual({ url: at(PUBLIC, 'db2.internal', '&charset=utf8mb4') });
+    expect(row).toEqual({ url: at(rest, 'db2.internal', '&charset=utf8mb4') });
     expect(slot).toEqual(row);
     expect(pool).toEqual(row);
   });

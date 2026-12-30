@@ -274,12 +274,17 @@ export function urlQueryPairs(value: string): string[] {
  */
 export const SSL_SECRET_MEMBERS: readonly string[] = ['key', 'passphrase', 'pfx'];
 
-/** The text of an `ssl` query parameter as the client reads it, and the TLS options object it holds, if it holds one. */
-function sslParam(rawValue: string): { text: string; options?: Record<string, unknown> } {
+/**
+ * The text of an `ssl` query parameter as the client reads it, and the TLS
+ * options object it holds, if it holds one. An array is an object to the client
+ * and opens TLS, but none of its members is an option: `options` is `{}`.
+ */
+function sslParam(rawValue: string): { text: string; options?: Record<string, unknown>; isArray?: true } {
   const text = decodeQueryPart(withoutAsciiTabOrNewline(rawValue));
   try {
     const parsed: unknown = JSON.parse(text);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { text, options: parsed as Record<string, unknown> };
+    if (Array.isArray(parsed)) return { text, options: {}, isArray: true };
+    if (parsed && typeof parsed === 'object') return { text, options: parsed as Record<string, unknown> };
   } catch {
     // No JSON: a profile name, or nothing the client reads.
   }
@@ -293,8 +298,8 @@ function sslParam(rawValue: string): { text: string; options?: Record<string, un
  * options; it is judged by the member names it spells (`"key":`).
  */
 export function sslParamSecretMembers(rawValue: string): string[] {
-  const { text, options } = sslParam(rawValue);
-  const named = options
+  const { text, options, isArray } = sslParam(rawValue);
+  const named = options && !isArray
     ? Object.entries(options).filter(([, member]) => Boolean(member)).map(([name]) => name.toLowerCase())
     : [...text.matchAll(/"([^"\\]*)\\*"\s*:/g)].map((match) => match[1]!.toLowerCase());
   return SSL_SECRET_MEMBERS.filter((member) => named.includes(member));
@@ -304,8 +309,9 @@ export function sslParamSecretMembers(rawValue: string): string[] {
  * An `ssl` pair that holds a secret member, as the read serves it: the same
  * parameter with the rest of its TLS options, percent-encoded, so an edit of
  * another part of the address keeps `ca`, `cert` and `rejectUnauthorized`. An
- * object with nothing left is served as `{}`, for which the client still opens
- * TLS. `undefined`, the pair left out whole, when the value is no JSON object.
+ * object with nothing left, and an array, is served as `{}`, for which the
+ * client still opens TLS. `undefined`, the pair left out whole, when the value
+ * is neither: the client refuses such a value.
  */
 export function sslPairWithoutSecrets(rawPair: string): string | undefined {
   const splitIdx = rawPair.indexOf('=');

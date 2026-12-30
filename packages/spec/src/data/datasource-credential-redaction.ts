@@ -245,8 +245,7 @@ const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
  *
  * A step that ends in `*` stands for the provider names that start with what
  * precedes it ({@link concretePaths}): `aws:*` is every named `aws` provider,
- * `*` every provider. A key the client takes for no provider name is served as
- * stored: nothing reads it, and the client refuses to start on it.
+ * `*` every provider, by the names the client accepts.
  * The step after `options` is an option name of the client and matches in any
  * letter case, every step below it as written, which is how the client reads
  * them (measured, `driver/mongo-option-name.ts`). An option written twice in two
@@ -714,7 +713,7 @@ function passthroughPathsIn(config: Record<string, unknown>, path: readonly stri
 function concretePaths(container: unknown, path: readonly string[]): (readonly string[])[] {
   if (path.length === 0) return [[]];
   const [head, ...rest] = path as [string, ...string[]];
-  if (!container || typeof container !== 'object' || Array.isArray(container)) return [];
+  if (!container || typeof container !== 'object') return [];
   const node = container as Record<string, unknown>;
   const keys = head.endsWith('*') ? Object.keys(node).filter((key) => KMS_PROVIDER_NAME_RE.test(key) && key.startsWith(head.slice(0, -1))) : [head];
   return keys.flatMap((key) => concretePaths(node[key], rest).map((tail) => [key, ...tail]));
