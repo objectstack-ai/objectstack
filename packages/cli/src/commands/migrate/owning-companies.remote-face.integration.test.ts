@@ -68,6 +68,9 @@ import '@objectstack/service-automation';
 import '@objectstack/service-datasource';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
+import '@objectstack/platform-objects/system';
+import '@objectstack/driver-sql';
 
 const SQLD = process.env.OS_TEST_SQLD_BIN;
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
