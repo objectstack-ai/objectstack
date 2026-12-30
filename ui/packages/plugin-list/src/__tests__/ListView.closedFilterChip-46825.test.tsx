@@ -30,6 +30,7 @@ import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import '@object-ui/components';
 import { ListView } from '../ListView';
+import { isMissingFromServedDefinition } from '../servedDefinition';
 import { ClosedUserFilters, UserFilters } from '../UserFilters';
 import { ListConditionsBlock } from '../conditions/ListConditionsBlock';
 
@@ -339,6 +340,12 @@ describe('a name the definition lacks that a filter rightly holds (objectstack#4
     mount({ view: { filter: [rule('budget')] }, perms: MEMBER, dataSource });
     await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
     expect(await chipText()).toMatch(/budget/);
+  });
+
+  it('the definition still in hand is the one of the object shown before', () => {
+    const perms = { isLoaded: true, hasCapabilities: () => false };
+    expect(isMissingFromServedDefinition(perms, 'deal', SERVED.deal, 'budget')).toBe(true);
+    expect(isMissingFromServedDefinition(perms, 'account', SERVED.deal, 'budget')).toBe(false);
   });
 
   it('a key of the rows the host handed in', async () => {
