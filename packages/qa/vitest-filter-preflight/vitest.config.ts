@@ -8,8 +8,9 @@
 // `pnpm-workspace.yaml` rather than from a list, so this package is exempt by
 // measurement rather than by being written down.
 import { defineConfig } from 'vitest/config';
+import { withSharedTestLimits } from './src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -19,4 +20,4 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
   },
-});
+}));

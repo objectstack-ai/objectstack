@@ -6,11 +6,11 @@
 //
 //   node scripts/ci/main-push-red.mjs --self-test
 //
-// WHY. Since #43502 the merge queue runs one package of `Test Core` and nothing
-// of `Test UI`, so for the rest a push run on `main` is the first run that tests
-// a merge. A push run blocks nothing and notifies
-// nobody, so without this reader the queue change would leave a broken `main`
-// unwatched. The two changes belong together.
+// WHY. Since #43502 the merge queue does not run `Test UI`, so for that suite a
+// push run on `main` is the first run that tests a merge. `Test Core` runs in the
+// queue on what the group affects, and a break its selection does not see lands
+// too. A push run blocks nothing and notifies nobody, so without this reader the
+// queue's skip would leave a broken `main` unwatched.
 //
 // THE RULE, judged on the run as the API answers it NOW, never on the event's
 // copy (a person may have re-run it in between):
@@ -196,10 +196,10 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '',
     `_Swept ${readAt}._`,
     '',
-    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue runs only the `@objectstack/runtime` tests of these two suites (#43502), so for the rest the push run is the first one that tests a merge.',
+    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue runs `Test Core` for what a merge affects and does not run `Test UI` (#43502), so for `Test UI` the push run is the first one that tests a merge.',
     '',
     '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
-    '- Fix or revert within 2 hours. That is the limit the one-week trial of #43502 is judged by.',
+    '- Fix or revert within 2 hours.',
     '- ⛔ Never skip, narrow or delete the failing test to make the push run green.',
     '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
     '- A red after the card is closed files a new card.',

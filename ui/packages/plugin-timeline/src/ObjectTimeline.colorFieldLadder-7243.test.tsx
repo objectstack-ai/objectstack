@@ -207,8 +207,8 @@ describe('objectui#7243 — timeline colorField ladder (control: green before an
  * and is green after. Kept separate so the block above can be read as the pure
  * before/after control it is.
  */
-describe('objectui#7243 — the lift widens the hex spelling by one form', () => {
-  it('rung 2: an 8-digit #rrggbbaa literal now passes through too', async () => {
-    expect(await colorsFor('accent', [{ ...ROW, accent: '#aabbccdd' }])).toEqual(['#aabbccdd']);
+describe('objectui#7243 — the lift widens the hex spelling by the two forms with transparency', () => {
+  it.each(['#abcd', '#aabbccdd'])('rung 2: a %s literal now passes through too', async (accent) => {
+    expect(await colorsFor('accent', [{ ...ROW, accent }])).toEqual([accent]);
   });
 });

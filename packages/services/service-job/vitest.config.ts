@@ -10,8 +10,9 @@
 import path from 'node:path';
 
 import { defineConfig } from 'vitest/config';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // The shared preset's setting (`vitest.preset.mts`): a late console.* must
     // not redden a green suite. Enforced by scripts/check-console-intercept-disarm.mjs.
@@ -24,4 +25,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec\/ui$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/ui/index.ts') },
     ],
   },
-});
+}));

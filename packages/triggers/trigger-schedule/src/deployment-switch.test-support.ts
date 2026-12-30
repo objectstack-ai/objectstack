@@ -5,12 +5,10 @@
  *
  * ## Why a helper and not a `setupFiles` entry
  *
- * Arming the switch globally would make every suite in this package run in a
- * NON-default deployment while reading as if it ran in the default one — and
- * the default is precisely the state the ruling made interesting (nothing arms,
- * with a distinct reason). Each suite that needs the switch on says so, in one
- * line, at the top of the file. A reader who opens any of these files can see
- * which deployment the assertions below are about.
+ * The switch is an environment read, and some suites here are about a
+ * deployment that switched scheduled work off. Each suite says which it needs,
+ * in one line, at the top of the file, so a reader who opens any of them can
+ * see which deployment the assertions below are about.
  *
  * ⛔ Not exported from `index.ts`. This file is outside the tsup entry
  * (`src/index.ts`), so it is compiled by the test program and shipped by
@@ -85,7 +83,7 @@ export function withScheduledWorkOff(posture?: 'single' | 'isolated'): void {
   beforeEach(() => {
     priorSwitch = process.env[SCHEDULED_WORK_ENV];
     priorPosture = process.env[POSTURE_ENV];
-    delete process.env[SCHEDULED_WORK_ENV];
+    process.env[SCHEDULED_WORK_ENV] = 'false';
     setOrUnset(POSTURE_ENV, posture);
   });
   afterEach(() => {

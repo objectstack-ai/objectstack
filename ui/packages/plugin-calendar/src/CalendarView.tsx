@@ -65,9 +65,9 @@ const FAMILY_EVENT_COLORS: Readonly<Record<string, string>> = {
 }
 
 // Colour literals painted as direct values via inline style: hex (#abc,
-// #aabbcc, #aabbccdd) and the rgb() / hsl() functions (with their `a` forms),
+// #abcd, #aabbcc, #aabbccdd) and the rgb() / hsl() functions (with their `a` forms),
 // the literals `colorField`'s ladder hands on (objectstack#36882, S5).
-const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const HEX_COLOR_RE = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const COLOR_FUNCTION_RE = /^(rgb|hsl)a?\(.*\)$/i
 
 /**

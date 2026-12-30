@@ -14,6 +14,11 @@
  * also when it stopped at the commit of the transaction that made the write; the
  * runs that confirm a pass skip no record, and the pass is finished after them,
  * never over a newer write's mark; and keeping the place never fails a pass.
+ *
+ * The plugin reads small pages here, because the passes write their grants one by
+ * one and that is nearly all the time. A pass over more than one page of the
+ * product's own size is in `declared-rule-backfill.test.ts` on a booted stack, and
+ * one that stops and goes on is in `unit-rule-pass.test.ts`.
  */
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,9 +36,29 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { recomputeRuleRecipients } from './queue-hooks.js';
-import { DECLARED_RULE_RECONCILE_PAGE as PAGE, DeclaredRuleReconcileStopped } from './declared-rule-reconcile.js';
+import { RULE_RECOMPUTE_ROW_CAP } from './bulk-recompute.js';
+import { DeclaredRuleReconcileStopped } from './declared-rule-reconcile.js';
 import { RulePassProgress, SHARING_RULE_PASS_OBJECT, inPassOrder } from './rule-pass-progress.js';
 import { storingPersonRows } from './unit-row-storage.testkit.js';
+
+// The long cases boot several kernels and write every grant one by one, and the
+// Node 22 lane takes about seven times as long for them as a quiet machine.
+vi.setConfig({ testTimeout: 240_000 });
+
+/** Records per page. More than the 200 a unit rule's pass settles in one transaction, so a page still takes several. */
+const PAGE = vi.hoisted(() => 250);
+// The real service, built by the real plugin, with its own option for the page size.
+vi.mock('./sharing-rule-service.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./sharing-rule-service.js')>();
+  return {
+    ...real,
+    SharingRuleService: class extends real.SharingRuleService {
+      constructor(options: ConstructorParameters<typeof real.SharingRuleService>[0]) {
+        super({ ...options, keysetPageSize: PAGE });
+      }
+    },
+  };
+});
 
 const TASK = 'qa_place_task';
 const DECLARED = 'qa_place_assignee';
@@ -45,6 +70,8 @@ const SYSTEM_CTX = { isSystem: true } as const;
 const sys = (extra: Record<string, unknown> = {}) => ({ ...extra, context: SYSTEM_CTX }) as never;
 /** Two pages and a bit, so a pass has a place to stop at between them. */
 const RECORDS = 2 * PAGE + 20;
+/** Tasks no rule shares. With them a write of every task is over the cap, so the grants go as a set and a re-grant is queued. */
+const UNSHARED = RULE_RECOMPUTE_ROW_CAP;
 const taskId = (i: number) => `tsk_${String(i).padStart(5, '0')}`;
 
 const dirs: string[] = [];
@@ -75,7 +102,7 @@ interface BootOptions {
 
 /** The id a page of tasks starts after; `undefined` for any other read. */
 function pageStart(object: string, query: string): string | null | undefined {
-  if (object !== TASK || query.includes('"$in"') || !query.includes('"limit":1000')) return undefined;
+  if (object !== TASK || query.includes('"$in"') || !query.includes(`"limit":${PAGE}`)) return undefined;
   const starts = [...query.matchAll(/"\$gt":"(tsk_\d+)"/g)].map((m) => m[1]!).sort();
   return starts.at(-1) ?? null;
 }
@@ -156,7 +183,7 @@ const storedRule = {
   access_level: 'read', active: true,
 };
 
-/** One organization, its people, `RECORDS` tasks no hook ever saw and, with `stored`, one stored rule over them. */
+/** One organization, its people, `RECORDS` tasks no hook ever saw, `UNSHARED` more with no assignee and, with `stored`, one stored rule over them. */
 async function seed(options: { stored?: boolean } = {}): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'os-rule-place-'));
   dirs.push(dir);
@@ -170,9 +197,10 @@ async function seed(options: { stored?: boolean } = {}): Promise<string> {
     if (options.stored) await ql.insert('sys_sharing_rule', storedRule, sys());
   });
   await during(file, { sharing: false }, async ({ driver }) => {
-    for (let from = 0; from < RECORDS; from += 100) {
-      await driver.bulkCreate(TASK, Array.from({ length: Math.min(100, RECORDS - from) }, (_, i) => ({
-        id: taskId(from + i), title: 't', owner_id: 'usr_owner', assignee_id: ASSIGNEE, organization_id: ORG,
+    const total = RECORDS + UNSHARED;
+    for (let from = 0; from < total; from += 100) {
+      await driver.bulkCreate(TASK, Array.from({ length: Math.min(100, total - from) }, (_, i) => ({
+        id: taskId(from + i), title: 't', owner_id: 'usr_owner', assignee_id: from + i < RECORDS ? ASSIGNEE : null, organization_id: ORG,
       })) as never);
     }
   });
@@ -233,7 +261,7 @@ describe('a stored rule\'s pass at boot goes on from where it stopped', () => {
       expect(taskPages[0]).toBeNull();
       expect(await place(ql, STORED)).toMatchObject({ settled_through: null });
     });
-  }, 120_000);
+  });
 
   it('does not use a place reached for the rule as it was before', async () => {
     const file = await seed({ stored: true });
@@ -248,7 +276,7 @@ describe('a stored rule\'s pass at boot goes on from where it stopped', () => {
       expect(grants).toHaveLength(RECORDS);
       expect(await granted(ql, STORED)).toHaveProperty('size', RECORDS);
     });
-  }, 120_000);
+  });
 
   it('switching the rule off drops the place, so switching it on again starts at the first record', async () => {
     const file = await seed({ stored: true });
@@ -258,7 +286,7 @@ describe('a stored rule\'s pass at boot goes on from where it stopped', () => {
       expect(await place(ql, STORED)).toMatchObject({ settled_through: null, version: null });
       expect((await place(ql, STORED)).owed).toBeFalsy();
     });
-  }, 120_000);
+  });
 });
 
 describe('a rule an app declares', () => {
@@ -280,7 +308,7 @@ describe('a rule an app declares', () => {
       expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [], current: [DECLARED] });
       expect(taskPages).toEqual([]);
     });
-  }, 120_000);
+  });
 
   it('goes on from the place its grant half reached, and records its version at the end', async () => {
     const file = await seed();
@@ -295,7 +323,7 @@ describe('a rule an app declares', () => {
       expect(taskPages.slice(taskPages.indexOf(null))).toEqual([null, taskId(PAGE - 1), taskId(2 * PAGE - 1), taskId(RECORDS - 1)]);
       expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 
   it('a bulk write after the place starts the pass at the first record', async () => {
     const file = await seed();
@@ -311,7 +339,7 @@ describe('a rule an app declares', () => {
       expect(taskPages[0]).toBeNull();
       expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 
   it('keeps no place for a condition that names a day', async () => {
     const file = await seed();
@@ -325,7 +353,7 @@ describe('a rule an app declares', () => {
       expect(taskPages[0]).toBeNull();
       expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 });
 
 describe('a rule shared with a business unit', () => {
@@ -355,7 +383,7 @@ describe('a rule shared with a business unit', () => {
       expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS);
       expect(await heldBy(ql, READER)).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 
   it('reaches a person who joined while one pass of the rule ran and another was already queued', async () => {
     const file = await seed();
@@ -394,7 +422,7 @@ describe('a rule shared with a business unit', () => {
       expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS);
       expect(await heldBy(ql, READER)).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 
   it('reaches a person whose membership began while nothing ran, on the records before the place too', async () => {
     const file = await seed();
@@ -426,7 +454,7 @@ describe('a rule shared with a business unit', () => {
       await vi.waitFor(async () => expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS), { timeout: 30_000, interval: 100 });
       expect(await heldBy(ql, READER)).toBe(RECORDS);
     });
-  }, 120_000);
+  });
 });
 
 /** The table on a real engine over in-memory SQLite. */
@@ -490,7 +518,7 @@ describe('a change made inside a transaction', () => {
       expect(await heldBy(ql, ASSIGNEE)).toBe(left === 0 ? 0 : RECORDS);
       expect(await owed(ql)).toBe(false);
     });
-  }, 120_000);
+  });
 
   it('the repeat after the commit clears the mark, unless a newer write set it while the repeat ran', async () => {
     const file = await seed();
@@ -530,7 +558,7 @@ describe('a change made inside a transaction', () => {
       expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS);
       expect(await owed(ql)).toBe(false);
     });
-  }, 120_000);
+  });
 
   it('a rollback takes the mark with it', async () => {
     const file = await seed();
@@ -543,7 +571,7 @@ describe('a change made inside a transaction', () => {
       expect(await heldBy(ql, READER)).toBe(RECORDS);
       expect(await owed(ql)).toBe(false);
     });
-  }, 120_000);
+  });
 });
 
 describe('a pass that confirms the grants it wrote', () => {
@@ -584,7 +612,7 @@ describe('a pass that confirms the grants it wrote', () => {
       expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
       expect((await place(ql, DECLARED)).owed).toBeFalsy();
     });
-  }, 120_000);
+  });
 
   it('a pass the shutdown ends reads nothing again, reports nothing, and keeps its place', async () => {
     const file = await seed({ stored: true });
@@ -605,7 +633,7 @@ describe('a pass that confirms the grants it wrote', () => {
       expect(await place(ql, STORED)).toMatchObject({ settled_through: taskId(PAGE - 1) });
       expect((await place(ql, STORED)).owed).toBeTruthy();
     });
-  }, 120_000);
+  });
 
   it('a pass of one organization that is ended or cannot confirm its grants leaves the rule owed a whole one', async () => {
     const file = await seed();
@@ -623,7 +651,7 @@ describe('a pass that confirms the grants it wrote', () => {
       await expect(reconcile()).rejects.toThrow('unreadable');
       expect((await place(ql, DECLARED)).owed).toBeTruthy();
     });
-  }, 120_000);
+  });
 
   it('a switched-off declared rule is released, unless a newer write called for a pass while the switch was read', async () => {
     const file = await seed();
@@ -642,7 +670,7 @@ describe('a pass that confirms the grants it wrote', () => {
       await rules!.reconcileDeclaredRuleActivation(DECLARED);
       expect((await place(ql, DECLARED)).owed).toBeTruthy();
     });
-  }, 120_000);
+  });
 
   it('a declared rule switched on inside a transaction stays owed until the repeat after its commit has run', async () => {
     const file = await seed();
@@ -658,7 +686,7 @@ describe('a pass that confirms the grants it wrote', () => {
       await ql.transaction(async () => { await rules!.reconcileDeclaredRuleActivation(DECLARED); });
       expect((await place(ql, DECLARED)).owed).toBeFalsy();
     });
-  }, 120_000);
+  });
 });
 
 it('a queue change records the owed pass each time, also when a pass of the rule is queued already', async () => {
