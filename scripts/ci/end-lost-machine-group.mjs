@@ -462,7 +462,7 @@ async function selfTest() {
     t(B, 'a stopped step comes back with what the removal needs', found.code === 0 && same({ ...found.removal, reason: '' }, { repo: REPO, pull: 2, headSha: sha(77), branch: `${QUEUE_REFS}/main/pr-2-${sha(1)}`, groupHead: sha(2), stopped: { job: 2, step: 'Check docs', startedAt: iso(NOW - 11 * MIN) }, reason: '' }));
     t(B, 'every request is a read', found.calls.every((c) => c.startsWith('GET ')));
     const nobody = async (state) => { const r = await takeLook(state); return r.code === 0 && r.removal === null; };
-    t(B, 'a job that feeds no required check removes nobody', await nobody({ running: [runningJob({ name: 'Some new advisory lane' })] }));
+    t(B, 'a job that feeds no required check removes nobody', await nobody({ running: [runningJob({ name: 'Some new advisory lane', step: 'Checkout repository', age: 28 * MIN })] }));
     t(B, 'a run on a branch that is no longer in the queue removes nobody', await nobody({ refs: [{ ref: `refs/heads/${QUEUE_REFS}/main/pr-2-${sha(1)}`, object: { sha: sha(8) } }] }));
     t(B, 'an entry with two live groups waits', await nobody({ refs: [2, 9].map((n) => ({ ref: `refs/heads/${QUEUE_REFS}/main/pr-2-${sha(n * 10)}`, object: { sha: sha(n) } })) }));
     t(B, 'the Version Packages pull request, by branch and by title', await nobody({ pull: { head: { sha: sha(77), ref: `${VERSION_PACKAGES_HEAD_PREFIX}main` } } }) && await nobody({ pull: { title: 'chore: version packages' } }));
