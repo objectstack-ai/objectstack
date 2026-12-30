@@ -822,6 +822,9 @@ jobs:
             echo "Every byte came out of \`scripts/measure-test-shard-timings.mjs\`; nothing here was"
             echo "hand-edited, and no bound, timeout or matrix entry was touched."
             echo
+            echo "Clause-②: no"
+            echo "Metadata-protocol: none"
+            echo
             cat "$RUNNER_TEMP/refresh/diff.md"
             echo
             echo "## Source"

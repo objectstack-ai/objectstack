@@ -7,15 +7,13 @@
 
 import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
-import { join } from 'node:path';
-import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { itemKey, type StoredItem } from '../sync/documents.js';
 import { writePushedMaps } from '../sync/logic.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
-import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { hasScript } from '../sync/scripts.js';
 import type { SyncServer } from '../sync/server.js';
-import { syncedManifest, writeSyncState } from '../sync/state.js';
+import { syncedManifest } from '../sync/state.js';
 
 export default class Push extends Command {
   static override description =
@@ -48,7 +46,10 @@ export default class Push extends Command {
     printHeader('Push');
     try {
       const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
       const done = await this.push(session, { yes: flags.yes, replace: flags.replace, allow: new Set(flags['allow-data-loss'] ?? []) });
+      const line = settleProjectServer(session);
+      if (line) printInfo(line);
       if (!done) this.exit(1);
     } catch (error) {
       if (isExitSignal(error)) throw error;
@@ -66,14 +67,15 @@ export default class Push extends Command {
   private async push(session: SyncSession, flags: { yes: boolean; replace: boolean; allow: ReadonlySet<string> }): Promise<boolean> {
     const { id, server, folder, stored: source, made, state, reader } = session;
     if (!folder || !source) throw new SyncStop(`There is no folder packages/${id} to push.`);
-    this.judgeScripts(session);
+    judgeLogicTypes(session);
+    for (const remark of made?.remarks ?? []) printWarning(remark);
     printStep(`Comparing packages/${id} with ${server.url}`);
     const held = await server.package(id);
     const served = held && await readServed(session, held);
 
     const plan = planPush({ id, source, state, served, replace: flags.replace });
     if (plan.lines.length === 0) {
-      writeSyncState(session.stateFile, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
+      recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
@@ -88,6 +90,7 @@ export default class Push extends Command {
     for (const line of plan.lines) console.log(`    ${line}`);
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
+    await this.sayFlowsWillNotRun(server, plan.save.filter(({ type }) => type === 'flow'));
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -97,7 +100,7 @@ export default class Push extends Command {
 
     const outcome = await sendPush(plan, {
       id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
-      record: (next) => writeSyncState(session.stateFile, next),
+      record: (next) => recordSync(session, next),
     });
     if (outcome.unknown) {
       printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);
@@ -142,14 +145,12 @@ export default class Push extends Command {
     printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
   }
 
-  /** The types of the functions in `logic/`, which bundling leaves unread, and what is said about their size. */
-  private judgeScripts({ id, projectRoot, made }: SyncSession): void {
-    if (!made || made.scripts.size === 0) return;
-    const here = (file: string): string => `packages/${id}/${file}`;
-    const { refusals, note } = checkHandlerTypes(join(projectRoot, 'objectstack.config.ts'),
-      [...made.scripts.values()].map(({ bundled }) => ({ ...bundled, file: here(bundled.file), files: bundled.files.map(here) })));
-    if (refusals.length > 0) throw new SyncStop('The functions in `logic/` do not fit their types:', [...refusals.map(({ message }) => message), ...(note ? [note] : [])]);
-    for (const remark of made.remarks) printWarning(remark);
+  /** A server whose config does not ask for automation stores a flow, and nothing starts it. */
+  private async sayFlowsWillNotRun(server: SyncServer, flows: ReadonlyArray<Pick<StoredItem, 'name'>>): Promise<void> {
+    if (flows.length === 0 || await server.runsFlows()) return;
+    printWarning(`${server.url} runs no flows. These are saved there, and will not run:`);
+    for (const { name } of flows) console.log(`    flow '${name}'`);
+    printInfo("The config of that server turns flows on, with `requires: ['automation', 'triggers']`.");
   }
 
   private refusals(id: string, refusals: readonly Refusal[]): void {

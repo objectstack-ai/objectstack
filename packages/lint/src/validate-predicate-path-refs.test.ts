@@ -776,7 +776,11 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 128 today, an ADDITION of ONE: #46774 offered the report form's
     // `hideSubtotals` row, shown for `data.type == 'summary'`. It reaches the
     // literal-comparison census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(128);
+    // It is 130 today, an ADDITION of TWO: #47174 declares the sharing rule
+    // form, whose recipient rows `expandAs` and `withinRecordCompany` are each
+    // shown for the recipient type that takes them. They reach the
+    // literal-comparison census below.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(130);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -927,7 +931,8 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 103 today: the view form's `data.object`, `data.items` and
     // `kanban.summary.field` rows carry one, one and four (#45707).
     // It is 104 today: the report form's `hideSubtotals` row (#46774).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(104);
+    // It is 106 today: the sharing rule form's two recipient rows (#47174).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(106);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

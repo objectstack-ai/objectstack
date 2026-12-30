@@ -204,6 +204,8 @@ const ko = {
       importFailed: "가져오기에 실패했습니다",
       importInterrupted: '가져오기가 완료되기 전에 중단되었습니다. {{total}}개 행 중 최소 {{processed}}개를 처리했습니다. 이미 저장된 행은 그대로 남으며, 그 이후의 행은 가져오지 못했을 수 있습니다.',
       importInterruptedUndo: '이 가져오기는 되돌릴 수 있습니다. 이 대화 상자를 다시 열고 "기록"에서 "가져오기 되돌리기"를 선택하세요.',
+      importUnknown: '가져오기 결과를 알 수 없음',
+      importUnknownHint: '가져오기가 백그라운드에서 시작되었지만 결과를 읽을 수 없습니다. 일부 또는 모든 행을 이미 가져왔을 수 있습니다. 이 파일을 다시 가져오기 전에 레코드를 확인하세요.',
       imported: "{{count}}개 가져옴",
       skippedCount: "{{count}}개 건너뜀",
       moreErrors: "…{{count}}개 오류 더",

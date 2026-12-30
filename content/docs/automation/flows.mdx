@@ -2503,12 +2503,48 @@ the map waits for that item's decision, then moves to the next.
     collection: { dialect: 'cel', source: 'items' }, // the list (e.g. the release's tasks)
     iteratorVariable: 'task',
     flowName: 'one_task_signoff',    // the per-item subflow (it may pause)
-    itemObject: 'showcase_task',     // when an item is a record, it becomes the child's `$record`
+    itemObject: 'showcase_task',     // an item's `id` names a row of this object: the child's `record`
     input: { taskId: { dialect: 'cel', source: 'task.id' } }, // evaluated per item, `task` bound
     outputVariable: 'signoffResults',// each item's subflow output, collected in order
   },
 }
 ```
+
+**An item that is a record.** Declare `itemObject`, and an item with an `id` is a
+record: the map loads that row of the object, and the stored row is the child's
+record. A flow works on a row a person sent only if that person may read it, so
+everybody who supplied values to the run must be able to read the row: who
+started the run, whose write started it, and who sent a decision's outputs, a
+screen's answers or a resume's values. This holds under `runAs: 'system'` too.
+One row that is not delivered fails the step. The first entry of the step loads
+the whole list, so it fails before any item starts; after a pause, each item is
+loaded again at its turn. An `id` is text or a whole number, which is read as its
+text, and the child gets it as text; any other value under that key fails the
+step.
+
+- A child that runs as the system gets the row as its own `get_record` would,
+  with the fields the starter does not see. Any other child gets it as the one
+  who started the run sees it.
+- Another key of an item reaches the child through `input`, and the child reads
+  it as `vars.<name>`. Name approvers from the record or in the step.
+- A button that starts reviews of rows its user cannot read stops working: start
+  that flow on a schedule, which no person supplies values to. In a scheduled
+  flow, choose the rows with a `get_record` step of the flow itself.
+
+**An item that is data.** Without `itemObject` every item is data, and so is an
+item with no `id`. The child starts with no record, not even the one of the run
+that maps it: an expression on `record` fails the child, and an `approval` in it
+has no target object. Hand the child what it needs through `input`. When the
+child runs as the system, or calls a flow that does, and a person supplied values
+to the run, items with an `id` fail the step: declare `itemObject`. An item that
+names no stored row carries no `id`.
+
+For one child per value of a list, all on the record of the run that maps it (one
+approval for each name, on one document), declare `itemObject` with the object of
+that record and give each item its id:
+`names.map(n, {'id': record.id, 'name': n})`. Hand the name on through `input`.
+`objectstack validate` reports a child that reads `record` where the `map`
+declares no `itemObject`. It does not report one that only holds an `approval`.
 
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the

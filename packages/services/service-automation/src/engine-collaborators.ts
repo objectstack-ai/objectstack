@@ -37,6 +37,7 @@ import type {
     FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
+    FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
 import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
@@ -58,6 +59,8 @@ export class EngineCollaborators {
     /** Bridge to a host data read that expands declared lookup relations on the
      *  run record (#3475), if wired. See {@link FlowRecordExpander}. */
     recordExpander: FlowRecordExpander | null = null;
+    /** Bridge to a host data read of the rows a `map` step's items name, if wired. See {@link FlowItemRecordReader}. */
+    itemRecordReader: FlowItemRecordReader | null = null;
     /** Bridge to the host's localization read so a run carries its organization's
      *  default currency, if wired. See {@link FlowTenantCurrencyResolver}. */
     tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;

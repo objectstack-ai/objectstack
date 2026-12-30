@@ -77,6 +77,6 @@ describe('readServed', () => {
 
   it('stops on a read-only package, and on one that holds more than the synced types', async () => {
     expect(await stop({ writable: false })).toContain('read-only');
-    expect(await stop({ export: { flows: [{}, {}], leftOut: [{ type: 'hook', count: 1 }, { type: 'syncable' }] } })).toContain('2 flows, 1 hook');
+    expect(await stop({ export: { jobs: [{}, {}], leftOut: [{ type: 'hook', count: 1 }, { type: 'syncable' }] } })).toContain('2 jobs, 1 hook');
   });
 });

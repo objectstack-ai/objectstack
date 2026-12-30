@@ -3424,7 +3424,8 @@ export function registerAuthzMiddleware(
         opCtx.object,
         opCtx.operation,
         opCtx.context,
-        predicateMasterGateRowIds && !delegatorSets ? { masterGateCoversThisWrite: true } : undefined,
+        // [#46586] A person's own read keeps the records a step waits on them for.
+        delegatorSets ? undefined : predicateMasterGateRowIds ? { masterGateCoversThisWrite: true } : { pendingApproverReads: true },
       );
       const rlsFilter = andComposeLayers(layered.layer0, layered.layer1);
       // [#35802] Where the caller's scope sits in `extra`: a predicate write

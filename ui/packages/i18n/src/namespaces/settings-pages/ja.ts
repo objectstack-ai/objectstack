@@ -111,7 +111,7 @@ const ja = {
     redirectUriCopy: "コピー",
     redirectUriCopied: "コピーしました",
     redirectUriHint: "続行する前に、この URI をそのままベンダーの OAuth クライアントに登録してください。",
-    redirectUriMissing: "このデプロイには固定の公開アドレスがないため、リダイレクト URI がなく、接続は拒否されます。サーバーで OS_BASE_URL（または OS_AUTH_URL）を設定してください。",
+    redirectUriMissing: "このデプロイには固定の公開アドレスがないため、リダイレクト URI がなく、接続は拒否されます。サーバーで OS_BASE_URL を設定してください。",
     clientKeepHint: "再接続ではこのクライアントと保存済みのシークレットを引き続き使います。ここで入力する必要はありません。",
     clientKeep: "保存済みのクライアントを使う",
     clientReplace: "保存済みのクライアントを置き換える",

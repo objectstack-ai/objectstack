@@ -1,10 +1,5 @@
 # Field Types Reference
 
-- [Two spellings: `Field.*` factory or object literal](#two-spellings-field-factory-or-object-literal)
-- [Text & Content](#text--content) · [Numbers](#numbers) · [Date & Time](#date--time) · [Logic](#logic) · [Selection](#selection)
-- [Relational](#relational) · [Media](#media) · [Embedded](#embedded-json-sub-objects) · [Calculated](#calculated) · [Enhanced Types](#enhanced-types)
-- [Common Field Configurations](#common-field-configurations)
-
 ## Two spellings: `Field.*` factory or object literal
 
 The tables give the **object-literal** spelling. Real apps mostly
@@ -102,8 +97,7 @@ of `reference` the target can hold. A pick fills an empty target or an earlier
 pick's fill; `overwrite: true` always replaces. Client-side only; in a grid a
 declared target leaves the same-named `autofill` copy. Either copy moves a
 `currency` amount only between fields in the same currency (`fixed` or
-per-record); else the target is left as it was and the form says why. Nothing
-is converted.
+per-record); else the target is left as it was and the form says why.
 
 ## Media
 
@@ -171,9 +165,15 @@ a run with neither.
 home-currency amount in `field` (a `'dynamic'` `currency`) at the `rateDate`
 (`date`/`datetime`) rate, and that rate in `rateField` (`number`), both
 `readonly: true`. Cross-currency totals sum `field`. The rates are the
-platform's `sys_exchange_rate`, which an administrator keeps in Setup: never
+platform's `sys_exchange_rate`, kept in Setup: never
 an app rate object or a conversion hook. A foreign amount with no rate on or
 before `rateDate` is refused (`ERR_EXCHANGE_RATE_MISSING`).
+
+`field` follows the amount's field permission; no key opts out (security.md → Field
+visibility). A caller not served the amount whole (a mask counts) gets no `field`, and a
+filter, total, save or import naming it is refused (`403`): leave it out. An amount with
+`maskingRule` and no `requiredPermissions` serves `field` to nobody. `rateField`, code and
+date keep their own.
 
 `rateFrom: 'reverses.amount'` (optional) makes a reversal take the rate
 its original stored, so the two cancel after a rate correction: a single-value
@@ -189,7 +189,7 @@ way, declares `currencyMode: 'dynamic'`, no `defaultCurrency` (ADR-0144:
 metadata never names the home currency, so never `'fixed'`). Such a
 chain ends at a `currency` field: `defineStack` (`os validate`, the build)
 refuses a cycle (a summary over itself included), `'dynamic'` on any other
-roll-up, and any `currencyConfig` on a `count`.
+roll-up, and any `currencyConfig` on a `count`. A roll-up keeps its own field permission.
 
 ```ts
 // on project; expense.amount_home is a homeAmount.field
@@ -250,6 +250,8 @@ unit, which sums and rolls up) and the factor used in `factorUsedField` (`readon
 package unit has none); with none the write is refused (`ERR_UNIT_FACTOR_MISSING`), never
 converted by 1. A unit change on a record that holds an app factor carries the new factor,
 or `null` for the ratio. Earlier records: `os migrate recompute-base-quantities --object <name>` (`--apply` writes).
+`field` follows the quantity's field permission as a home amount does; the factors and
+unit codes keep their own.
 
 ### Lookup (One-to-Many)
 
@@ -348,4 +350,4 @@ Tell-tale: `/meta` reports a field optional (no `required`, no `storage.notNull`
 but a write that omits it fails with a **raw driver error**, not a clean
 validation 400: a stale `NOT NULL` column. Preview with
 `os migrate plan`, reconcile with `os migrate apply`, or ratify the column
-with `storage: { notNull: true }`. CLI: **objectstack-platform**.
+with `storage: { notNull: true }`.

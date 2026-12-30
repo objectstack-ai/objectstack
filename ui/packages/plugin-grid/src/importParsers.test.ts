@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import ExcelJS from 'exceljs';
 import {
   parseDelimited, parseCSV, parseExcelArrayBuffer, parseClipboardTable,
-  inferColumnType, isTypeCompatible, ImportParseError, parseSpreadsheetFile,
+  inferColumnType, isTypeCompatible, ImportParseError, parseSpreadsheetFile, parseSpreadsheetFileGrid, parseClipboardGrid,
   suggestColumnMappings, scoreToConfidence, type MappableField, decodeSpreadsheetText,
 } from './importParsers';
 import {
@@ -148,7 +148,7 @@ describe('parseExcelArrayBuffer', () => {
     ws.addRow(['Bob', 42.5, new Date(Date.UTC(2024, 0, 1))]);
     const buf = await wb.xlsx.writeBuffer();
 
-    const grid = await parseExcelArrayBuffer(buf as ArrayBuffer);
+    const { rows: grid } = await parseExcelArrayBuffer(buf as ArrayBuffer);
     expect(grid[0]).toEqual(['name', 'amount', 'when']);
     expect(grid[1]).toEqual(['Alice', '100', '2024-03-14']);
     expect(grid[2]).toEqual(['Bob', '42.5', '2024-01-01']);
@@ -302,5 +302,31 @@ describe('the delimited-text reader is one copy, in @object-ui/fields (objectsta
   it('the wizard reads with the very functions the file preview reads with', () => {
     expect(parseDelimited).toBe(fieldsParseDelimited);
     expect(decodeSpreadsheetText).toBe(fieldsDecodeSpreadsheetText);
+  });
+});
+
+describe('the row numbers of a grid (objectstack#47114)', () => {
+  it('counts the header, the blank rows and a cell with line breaks as one row', async () => {
+    const file = new File(['a,b\n1,"x\ny"\n\n,\n2,z\n'], 'data.csv');
+    expect(await parseSpreadsheetFileGrid(file)).toEqual({
+      rows: [['a', 'b'], ['1', 'x\ny'], ['2', 'z']], rowNumbers: [1, 2, 5],
+    });
+  });
+
+  it('are those of the worksheet, a header below the first row included', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Sheet1');
+    ws.getRow(2).values = ['a', 'b'];
+    ws.getRow(3).values = ['1', '2'];
+    ws.getRow(6).values = ['3', '4'];
+    const grid = await parseExcelArrayBuffer(await wb.xlsx.writeBuffer() as ArrayBuffer);
+    expect(grid).toEqual({ rows: [['a', 'b'], ['1', '2'], ['3', '4']], rowNumbers: [2, 3, 6] });
+  });
+
+  it('count from the top of what was pasted', () => {
+    expect(parseClipboardGrid(null, 'a\tb\n\t\n1\t2')?.rowNumbers).toEqual([1, 3]);
+    const html = '<table><tr><td>a</td></tr><tr><td></td></tr><tr><td>1</td></tr></table>';
+    expect(parseClipboardGrid(html, null)?.rowNumbers).toEqual([1, 3]);
   });
 });

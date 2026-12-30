@@ -57,9 +57,25 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * is the parent-derived scope with that disjunct:
  * `(<the parent-derived scope>) OR id IN <the vouched ids>`, whatever the
  * caller's grants. It replaces that one layer and no other, so the tenant wall
- * and the object's own row-level security still bound the record, and where no
- * set grants the object the scope above still confines the read to the vouched
- * ids. The master itself is never opened: nothing here scopes a read of it.
+ * still bounds the record, and where no set grants the object the scope above
+ * still confines the read to the vouched ids. The master itself is never opened:
+ * nothing here scopes a read of it.
+ *
+ * ## [#46586 · ruling 8183297368] The row rules of the sets the caller holds
+ *
+ * No row rule takes the vouched record away: not one of another set, not one
+ * beside the grant, not the object's `defaultRowScope`, which stands in where
+ * no held set has a rule. `computeLayeredRlsFilter` joins the vouched ids to the
+ * row rules' own OR (Layer 1) for a composer that asks
+ * (`RlsFilterOptions.pendingApproverReads`): the middleware's find,
+ * `getReadFilter` and `security/explain`, each for a person's own read. A rule
+ * that could not be judged for this person answers the deny sentinel, and is no
+ * exception: this record's answer does not depend on it. The tenant wall
+ * (Layer 0) stays ANDed, every other row stays under the rules, and so do the
+ * fields. The record opens inside the reader's own organization, on every
+ * object: under a posture with a wall the ids join only where Layer 0 holds.
+ * The platform's own rules on accounts and sign-ins stay as they are
+ * (`platform-row-rules.ts`).
  *
  * ⛔ READ only. A write asks the read door too, and each of these questions is
  * asked under `askedByAWrite` (`@objectstack/core`), where every read of this
@@ -87,8 +103,9 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * object. {@link pendingApproverUngrantedRead} is that question, and what every
  * door asks for a read no set grants. The scope is
  * `<master field> IN <the vouched master ids>`, ANDed like the one above, so
- * the parent-derived scope still applies: the master's own row rules, the
- * tenant wall and the detail's own row-level security bound the details too.
+ * the parent-derived scope still applies: the tenant wall and the detail's own
+ * row-level security bound the details too. A row rule on the master does not
+ * (#46586): it does not bound the master for this caller.
  *
  * Every condition above is this one's: it is the same question, asked of the
  * master. And one of its own, ONE level: a detail read this way opens nothing

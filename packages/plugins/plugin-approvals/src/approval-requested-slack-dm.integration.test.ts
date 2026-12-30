@@ -283,8 +283,11 @@ describe('the approval e-mail and the Slack DM link the request under one origin
     const got = await links(t);
     expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
     expect(got.dm).toBe(got.mail);
-    // Nothing was missing: the plugin does not warn of a relative link.
-    expect(t.warnings.filter((w) => w.includes('public base URL') || w.includes('publicBaseUrl'))).toEqual([]);
+    // Nothing was missing, so no warning of a relative link. The one warning
+    // says the option is deprecated and names what to set instead.
+    expect(t.warnings.filter((w) => w.includes('public base URL') || w.includes('publicBaseUrl'))).toEqual([
+      expect.stringMatching(/publicBaseUrl option is deprecated.*Set OS_BASE_URL/),
+    ]);
   });
 
   it('publicBaseUrl beside a different address in the environment: both carry the option\'s origin', async () => {

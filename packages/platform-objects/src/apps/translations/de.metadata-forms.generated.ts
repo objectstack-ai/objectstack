@@ -1316,15 +1316,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texte",
-        helpText: "Sätze, die der Hook in Datensätze schreibt, nach dem snake_case-Schlüssel, den sein Code mit ctx.text anfragt (z. B. follow_up_subject). Der Hook erhält die deklarierte Meldung in der Sprache der Organisation, übersetzt, mit der deklarierten Meldung als Rückfall. Für einen JavaScript-Rumpf (L2) oder einen Handler; bei einem Ausdrucksrumpf abgelehnt"
+        helpText: "Sätze, die der Hook in Datensätze schreibt oder anzeigt, nach dem snake_case-Schlüssel, den sein Code mit ctx.text anfragt (z. B. follow_up_subject). Der Hook erhält den Satz übersetzt in die Sprache der Organisation, oder in die der anfragenden Person, wenn der Eintrag es so angibt, mit der deklarierten Meldung als Rückfall. Für einen JavaScript-Rumpf (L2) oder einen Handler; bei einem Ausdrucksrumpf abgelehnt"
       },
       "texts.message": {
         label: "Meldung",
-        helpText: "Der Satz, den der Hook schreibt, wenn sein Code diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
+        helpText: "Der Satz, den der Hook erhält, wenn sein Code diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
       },
       "texts.params": {
         label: "Parameter",
         helpText: "Namen, die der Satz füllen darf (z. B. lead): Der Code fragt ctx.text(key, { lead }) an, und ein Platzhalter {{ lead }} zeigt den Wert. Fehlt er: Der Satz ist einfacher Text"
+      },
+      "texts.locale": {
+        label: "Sprache",
+        helpText: "In wessen Sprache der Satz steht. Leer: in der der Organisation, für einen Satz, der in einen Datensatz geschrieben wird. Die anfragende Person: nur für einen Satz, der angezeigt und nie gespeichert wird",
+        options: {
+          caller: "Die anfragende Person"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texte",
-        helpText: "Sätze, die die Aktion in Datensätze schreibt, nach dem snake_case-Schlüssel, den ihr Rumpf mit ctx.text anfragt (z. B. email_subject). Der Rumpf erhält die deklarierte Meldung in der Sprache der Organisation, übersetzt, mit der deklarierten Meldung als Rückfall. Für den JavaScript-Rumpf (L2) einer script-Aktion; bei einem Ausdrucksrumpf abgelehnt"
+        helpText: "Sätze, die die Aktion in Datensätze schreibt oder anzeigt, nach dem snake_case-Schlüssel, den ihr Rumpf mit ctx.text anfragt (z. B. email_subject). Der Rumpf erhält den Satz übersetzt in die Sprache der Organisation, oder in die der anfragenden Person, wenn der Eintrag es so angibt, mit der deklarierten Meldung als Rückfall. Für den JavaScript-Rumpf (L2) einer script-Aktion; bei einem Ausdrucksrumpf abgelehnt"
       },
       "texts.message": {
         label: "Meldung",
-        helpText: "Der Satz, den die Aktion schreibt, wenn ihr Rumpf diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
+        helpText: "Der Satz, den die Aktion erhält, wenn ihr Rumpf diesen Schlüssel anfragt. Einfacher Text, außer der Eintrag deklariert params: dann füllt ein Platzhalter {{ name }} einen deklarierten Parameter"
       },
       "texts.params": {
         label: "Parameter",
         helpText: "Namen, die der Satz füllen darf (z. B. subject): Der Rumpf fragt ctx.text(key, { subject }) an, und ein Platzhalter {{ subject }} zeigt den Wert. Fehlt er: Der Satz ist einfacher Text"
+      },
+      "texts.locale": {
+        label: "Sprache",
+        helpText: "In wessen Sprache der Satz steht. Leer: in der der Organisation, für einen Satz, der in einen Datensatz geschrieben wird. Die anfragende Person: nur für einen Satz, der angezeigt und nie gespeichert wird",
+        options: {
+          caller: "Die anfragende Person"
+        }
       },
       params: {
         label: "Parameter",
@@ -4631,21 +4645,92 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   sharing_rule: {
     label: "Freigaberegel",
     description: "Eine Regel, die ein Paket zur Freigabe von Datensätzen deklariert; Organisationen erstellen ihre eigenen in Setup",
-    fields: {
-      name: {
-        label: "Name"
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie die Regel heißt und ob sie Zugriff gewährt."
       },
+      records: {
+        label: "Zu teilende Datensätze",
+        description: "Die Regel teilt die Datensätze eines Objekts, die eine Bedingung erfüllen."
+      },
+      access: {
+        label: "Wer Zugriff erhält",
+        description: "Mit wem die passenden Datensätze geteilt werden und was diese Personen tun dürfen."
+      }
+    },
+    fields: {
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen, zum Beispiel Große Abschlüsse an die Buchhaltung."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutige Kennung in snake_case."
+      },
+      description: {
+        label: "Beschreibung",
+        helpText: "Warum es die Regel gibt, für die Administratoren, die sie betreuen."
+      },
+      active: {
+        label: "Aktiv",
+        helpText: "Ausschalten, um den von dieser Regel gewährten Zugriff zu entziehen und die Regel zu behalten."
       },
       object: {
-        label: "Objekt"
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze diese Regel teilt."
+      },
+      type: {
+        label: "Regeltyp",
+        helpText: "Wie die Regel ihre Datensätze auswählt. Eine Regel wählt sie immer nach einer Bedingung aus.",
+        options: {
+          criteria: "Nach Bedingung"
+        }
+      },
+      condition: {
+        label: "Bedingung",
+        helpText: "Nur Datensätze, die diese Bedingung erfüllen, werden geteilt."
       },
       sharedWith: {
-        label: "Geteilt mit"
+        label: "Geteilt mit",
+        helpText: "Geben Sie einen Empfänger für die ganze Regel an oder ein Feld, das den Empfänger in jedem Datensatz nennt."
+      },
+      "sharedWith.type": {
+        label: "Empfängertyp",
+        helpText: "Bei einem Team, einer Position, einem Geschäftsbereich oder einer Warteschlange wird mit jeder Person darin geteilt.",
+        options: {
+          user: "Benutzer",
+          team: "Team",
+          position: "Position",
+          business_unit: "Geschäftsbereich",
+          unit_and_subordinates: "Geschäftsbereich und untergeordnete",
+          queue: "Warteschlange",
+          field: "Feld im Datensatz"
+        }
+      },
+      "sharedWith.value": {
+        label: "Empfänger",
+        helpText: "ID oder Code des Benutzers, des Teams, der Position oder des Geschäftsbereichs oder der Name der Warteschlange. Bei einem Feld im Datensatz der Name dieses Felds in snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Reichweite des Geschäftsbereichs",
+        helpText: "Wählen Sie dies, wenn das Feld einen Geschäftsbereich enthält: Jeder Datensatz wird mit den Mitgliedern dieses Bereichs geteilt oder zusätzlich mit allen Bereichen darunter. Leer lassen, wenn das Feld Benutzer enthält.",
+        options: {
+          business_unit: "Nur dieser Bereich",
+          unit_and_subordinates: "Dieser Bereich und die Bereiche darunter"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Nur innerhalb des Unternehmens des Datensatzes",
+        helpText: "Teilt jeden Datensatz nur mit den Inhabern der Position, die im Unternehmen des Datensatzes oder darüber eingesetzt sind. Datensätze ohne Unternehmen gehen an die Inhaber an der Spitze der Gruppe. Ändert nichts, solange es weniger als zwei Unternehmen gibt."
       },
       accessLevel: {
-        label: "Zugriffsebene"
+        label: "Zugriffsebene",
+        helpText: "Was die Empfänger mit den geteilten Datensätzen tun dürfen.",
+        options: {
+          read: "Lesen",
+          edit: "Lesen und Bearbeiten"
+        }
       }
     }
   },

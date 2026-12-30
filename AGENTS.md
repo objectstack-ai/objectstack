@@ -256,8 +256,8 @@ dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand
     `scripts/pm/git-history.mjs`, `scripts/git-env.mjs`, `scripts/invoked-as.mjs`, `scripts/import-prerequisite.mjs`,
     `scripts/cli-build-prerequisite.mjs` and the register, `GOVERNED_SURFACES` in `scripts/pm/check-governed-merges.mjs`,
     each row carrying its tier; adding a surface is an edit *there*, never here (`pnpm check:pm-governed-prose` pins the
-    list). A fork PR (head repo ≠ base repo) is a proposal, never a delivery, whatever its paths: no AI seat readies,
-    queues, arms auto-merge on or approves it; the owning seat adopts the diff onto an internal branch and lands that.
+    list). A fork PR (head repo ≠ base repo) lands on the maintainer's approval of its current head: before it no AI seat
+    queues or arms it, and none ever approves it; on a governed, script or dependency path the seat adopts the diff.
 
     **Authoring stays open to every seat** — drafting, pushing, opening and revising the PR. What is reserved is the
     **landing**: on such a PR ⛔ never merge, ⛔ never queue, ⛔ never arm auto-merge, ⛔ never flip it out of draft

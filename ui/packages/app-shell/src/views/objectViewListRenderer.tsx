@@ -10,7 +10,7 @@
 
 import type { ColumnSummary } from '@objectstack/spec/ui';
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
-import { DENSITY_MODE_TO_ROW_HEIGHT, columnIdentity, normalizeListViewSchema, servedPackageId, type FilterTokenScope } from '@object-ui/core';
+import { DENSITY_MODE_TO_ROW_HEIGHT, columnIdentity, normalizeListViewSchema, parseRelatedColumn, servedPackageId, type FilterTokenScope } from '@object-ui/core';
 import { layKanbanDraft, listDraftPreference, nextKanbanDraft, type useListDraft } from './listDraftStore.js';
 import { columnSummaryOf, columnsWithSummaries, declaredColumnFields } from './columnSummaryWrite.js';
 import type { useObjectListLayout } from './listLayoutStore.js';
@@ -48,6 +48,7 @@ import {
 import { useViewTabsFit } from './objectViewChrome.js';
 import { ListRecordCountContext } from './objectViewTitleSwitcher.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { ServerReadScope } from '@object-ui/permissions';
 import { useExportGrantLink } from './setup/exportGrantLink.js';
 import { RowCommentDots, type RowCommentDotHandoff } from './objectViewRowCommentDot.js';
 import type { useObjectViewIdentity } from './objectViewIdentity.js';
@@ -92,6 +93,19 @@ function addRecordBesideOwnCreate(
 ): ListViewSchema['addRecord'] {
     if (!phone || addRecord?.enabled !== true || addRecord.position === 'bottom') return addRecord;
     return addRecord.position === 'both' ? { ...addRecord, position: 'bottom' } : undefined;
+}
+
+const NO_OBJECTS: readonly string[] = [];
+
+/**
+ * The objects whose definitions a designed list's field lists are made of: its
+ * own, and the ones its lookups point at (a related record's field is a column
+ * to add and a condition too).
+ */
+function designedObjects(objectDef: { name: string; fields?: unknown }): string[] {
+    const fields = objectDef.fields as Parameters<typeof parseRelatedColumn>[1];
+    return [objectDef.name, ...Object.keys(objectDef.fields ?? {})
+        .flatMap((name) => parseRelatedColumn(`${name}.id`, fields)?.target ?? [])];
 }
 
 export function useObjectViewListRenderer({
@@ -145,6 +159,7 @@ export function useObjectViewListRenderer({
     fieldEditing,
     stagedFields,
     designModeRefusal,
+    byDefinition,
 }: {
     objectName: string | undefined;
     t: ReturnType<typeof useObjectTranslation>['t'];
@@ -263,6 +278,8 @@ export function useObjectViewListRenderer({
     stagedFields?: StagedFields;
     /** objectstack#46419 — why no record is written from the list, while the app is in Design mode; else `null`. */
     designModeRefusal: string | null;
+    /** objectstack#46825 — a shared view is being designed (`designsSharedView`): the list's field lists follow the definition. */
+    byDefinition: boolean;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -1205,6 +1222,9 @@ export function useObjectViewListRenderer({
             : fullSchema;
 
         const drawList = (dots: RowCommentDotHandoff) => (
+            // objectstack#46825 — always mounted, naming no object outside
+            // the design of a shared view: entering the mode keeps the list.
+            <ServerReadScope objects={byDefinition ? designedObjects(objectDef) : NO_OBJECTS}>
             <ListView
                 key={identityKey}
                 schema={shownSchema}
@@ -1371,6 +1391,7 @@ export function useObjectViewListRenderer({
                 fieldEditing={fieldEditing}
                 dataSource={ds}
             />
+            </ServerReadScope>
         );
         // objectstack#39082 — a record with an open comment thread shows a dot
         // after its name in the grid (`./objectViewRowCommentDot.tsx`): one
@@ -1391,7 +1412,7 @@ export function useObjectViewListRenderer({
                 {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, byDefinition, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

@@ -310,8 +310,8 @@
  *             body and the committed changesets at the head (`readChangesetTexts`'
  *             rule: a changeset the head does not hold, deleted or renamed away, answers 404 and declares nothing),
  *             Tier S included. On Tier H the paths decide and ⛔ no changeset is read. Tier S (「Tier S 不交人」)
- *             and an ungoverned pull that declare no narrowing, and a fork (a proposal, adopted by the owning
- *             seat), are refused. A reading that did not answer is exit 3.
+ *             and an ungoverned pull that declare no narrowing, and a fork (its own route:
+ *             `references/external-contributions.md`), are refused. A reading that did not answer is exit 3.
  *   records   the ACCEPT on the pull's own thread, by check-half-states' H43 hand-off reading
  *             (`h43HandoffReading`): the NEWEST `## 席位核对` must read ACCEPT and be newer than the head's committer
  *             date (H69's comparison). The PASS the queue guard's way, with its own readers, ⛔ never re-spelled:
@@ -417,9 +417,10 @@
  *      the write to a seat that has one by filing a card in the target lane.
  *      ⛔ Never MCP `issue_write` — lock 1 denies it, and it was the whole-set
  *      replace this tool exists to avoid in the first place.
- *   6  UNCONFIRMED — the dispatch was accepted and its run did not appear, or
- *      did not complete, within the ceiling. The run URL is printed. Go READ
- *      the card; ⛔ never re-run blind: a second dispatch is a second write.
+ *   6  UNCONFIRMED — the dispatch was accepted, or its answer was lost, and its
+ *      run did not appear, or did not complete, within the ceiling. The run URL
+ *      is printed when there is one. Go READ the card; ⛔ never re-run blind: a
+ *      second dispatch is a second write.
  *
  *   7  `--handoff --dry-run` only: a `now` row reads ✗ on a pull the gate admits — the hand-off is OWED. Nothing
  *      was written. A refusal stays 2 whatever the rows read (a due draft: `now H43 ✗`, the draft clause).
@@ -608,6 +609,7 @@ import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
 // The open ask (header): the hold, its phrase roster and its ruling-record reading, CALLED from their one file.
 import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } from './check-pr-ruling-ref.mjs';
 import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
+import { SEAT_RECORD_MARKER } from './seat-record.mjs';
 import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
 export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, authorizedApprovalVerdict, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm, standingEnqueueFromTimeline } from './check-governed-queue-guard.mjs';
@@ -1819,8 +1821,9 @@ export async function runLabelWrite(options, deps = {}) {
     if (sent.ok) {
       relay = sent;
     } else if (sent.state === 'no-run' || sent.state === 'timeout') {
-      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted and may still run, so a direct
-      // write here would be the same stroke booked against the seat's personal account — and possibly a second one.
+      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted, or its answer was lost, and it may
+      // still run, so a direct write here would be the same stroke booked against the seat's personal account — and
+      // possibly a second one.
       record(unconfirmedText(sent, 'label-write'));
       return result(EXIT_UNCONFIRMED, { stoppedAt: 3, labels, assignees, transport: route.transport, relay: sent });
     } else {
@@ -2103,6 +2106,9 @@ export function handoffOwesDeclarations(reading) {
   return Boolean(v && typeof v === 'object' && v.fork?.isFork !== true && !(v.governed === true && v.tier === GOVERNED_TIER_H));
 }
 
+/** Where a fork pull's own route to the maintainer is written. */
+const HANDOFF_FORK_RULE_PATH = '.claude/skills/pm-dispatch/references/external-contributions.md';
+
 /**
  * Does the tier reading let the hand-off proceed? Pure. `{ ok, unread, why, route?, matched?, narrowing? }` —
  * `matched` the tool's own post-split slice on a pass, which the patrol rows are asked on. Three populations land
@@ -2117,7 +2123,7 @@ export function handoffTierVerdict(reading, declarations = null) {
   const v = reading?.json;
   const tool = `\`${HANDOFF_TIER_TOOL} --pr\``;
   if (!v || typeof v !== 'object') return { ok: false, unread: true, why: `${tool} gave no reading (${reading?.detail || 'no answer'}) — NOT MEASURED, so nothing is handed to anyone` };
-  if (v.fork?.isFork === true) return { ok: false, unread: false, why: `${tool} reads a FORK pull request (head ${v.fork.headRepo ?? '?'}): a proposal, never a delivery — no seat hands it to an approver; the owning seat adopts the diff onto an internal branch and hands THAT off` };
+  if (v.fork?.isFork === true) return { ok: false, unread: false, why: `${tool} reads a FORK pull request (head ${v.fork.headRepo ?? '?'}): this stroke hands off internal pulls only — where the fork may land itself, the seat asks for the maintainer's review on it; otherwise the owning seat adopts the diff onto an internal branch and hands THAT off (${HANDOFF_FORK_RULE_PATH})` };
   const matched = Array.isArray(v.matched) ? v.matched : [];
   if (v.governed === true && v.tier === GOVERNED_TIER_H) return { ok: true, unread: false, route: 'tier', json: v, matched, narrowing: false, why: `${tool} reads Tier H (${matched.map((s) => `\`${s.glob}\`×${s.files?.length ?? 0}`).join(', ')})` };
   if (!Array.isArray(declarations)) return { ok: false, unread: true, why: 'the narrowing declarations of the body and the committed changesets were not read, so whether the narrowed leg hands this pull to the maintainer is unknown — NOT MEASURED' };
@@ -2332,7 +2338,12 @@ async function handoffGate(c) {
   };
 
   const sha12 = headSha.slice(0, 12);
-  if (!handoffPr.record) return stop(refuse(`no \`## 席位核对\` record is on the thread: the seat's review comes before the hand-off (〈路径分叉〉 ①)`));
+  if (!handoffPr.record) {
+    // None by an author the binding admits. One by another account is on the thread to see, so the sentence says that it is not read.
+    const ignored = latestMarkedComment(rows, SEAT_RECORD_MARKER);
+    if (ignored === null) return stop(refuse(`no \`## 席位核对\` record is on the thread: the seat's review comes before the hand-off (〈路径分叉〉 ①)`));
+    return stop(refuse(`no \`## 席位核对\` record by an author the queue guard trusts is on the thread: the newest one (${ignored.createdAt ?? 'undated'}) is by \`${rows[ignored.index]?.user?.login ?? 'an unnamed account'}\` and is not read. The seat's own review, posted through the relay, comes before the hand-off (〈路径分叉〉 ①)`));
+  }
   if (!handoffPr.accepted) return stop(refuse(`the newest \`## 席位核对\` record (${handoffPr.record.createdAt ?? 'undated'}) does not read ACCEPT: only an accepted pull is handed to a human`));
   if (handoffPr.record.stamp === null || handoffPr.record.stamp <= headMs) {
     return stop(refuse(`the newest \`## 席位核对\` ACCEPT (${handoffPr.record.createdAt ?? 'undated'}) is not newer than the head \`${sha12}\` (committed ${commit.json.commit.committer.date}): the seat read a diff the approver will not be shown — re-make the record for this head`));
@@ -3551,7 +3562,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 81 → 82 with the tier tool answering the narrowed leg itself, on exit 3 beside `governed: false`.
   // Raised 82 → 97 with the test side: a draft refused, each suite short of `success` refused by name, the newest run
   // of a name deciding, an unread page exit 3, the records still judged first, and the pass.
-  [HANDOFF_BATTERY]: 97,
+  // Raised 97 → 131: the floor had lagged under 130 cases; the record by an untrusted author added, now exact.
+  [HANDOFF_BATTERY]: 131,
   [LAND_APPROVAL_BATTERY]: 24,
   [OPEN_ASK_BATTERY]: 14,
   [PREFLIGHT_BATTERY]: 11,
@@ -4952,6 +4964,8 @@ export async function selfTest() {
     t('REFUSED on a PASS whose Served-tier does not stand at its face (`rules` owes CONTRACT_REVIEW_TIER): exit 2, zero sends', [...zero(wrongTier), wrongTier.text.includes('the `rules` face owes `Served-tier: CONTRACT_REVIEW_TIER`')], [EXIT_USAGE, 0, 0, true]);
     const untrusted = await hand(board({ comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), { ...row(502, '2026-11-08T14:10:00Z', PASS()), user: { login: 'someone' } }] }));
     t('REFUSED on a PASS by an author the queue guard does not trust: exit 2, zero sends', zero(untrusted), [EXIT_USAGE, 0, 0]);
+    const foreignRecord = await hand(board({ comments: [{ ...row(501, '2026-11-08T14:00:00Z', RECORD()), user: { login: 'someone' } }, row(502, '2026-11-08T14:10:00Z', PASS())] }));
+    t('⭐ REFUSED when the only seat record is by an author the queue guard does not trust, and the refusal says so and names the account — never that no record is on the thread: exit 2, zero sends', [...zero(foreignRecord), foreignRecord.text.includes('is by `someone` and is not read'), foreignRecord.text.includes('no `## 席位核对` record is on the thread')], [EXIT_USAGE, 0, 0, true, false], foreignRecord.text.slice(-600));
     const rework = await hand(board({ comments: [row(501, '2026-11-08T14:00:00Z', RECORD('REWORK')), row(502, '2026-11-08T14:10:00Z', PASS())] }));
     t('REFUSED when the newest seat record reads REWORK: exit 2, zero sends', [...zero(rework), rework.text.includes('does not read ACCEPT')], [EXIT_USAGE, 0, 0, true]);
     const stale = await hand(board({ commitDates: { [HEAD]: '2026-11-08T14:05:00Z' } }));

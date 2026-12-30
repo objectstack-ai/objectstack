@@ -1316,15 +1316,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "テキスト",
-        helpText: "フックがレコードに書き込む文。コードが ctx.text で要求する snake_case のキー（例: follow_up_subject）をキーとします。フックには宣言したメッセージが組織の言語に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。JavaScript（L2）本体またはハンドラーで使用可能。expression 本体では拒否されます"
+        helpText: "フックがレコードに書き込む、または表示する文。コードが ctx.text で要求する snake_case のキー（例: follow_up_subject）をキーとします。フックには文が組織の言語（エントリで指定した場合は要求した人の言語）に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。JavaScript（L2）本体またはハンドラーで使用可能。expression 本体では拒否されます"
       },
       "texts.message": {
         label: "メッセージ",
-        helpText: "コードがこのキーを要求したときにフックが書き込む文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
+        helpText: "コードがこのキーを要求したときにフックが受け取る文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
       },
       "texts.params": {
         label: "パラメーター",
         helpText: "文に埋め込める名前（例: lead）。コードが ctx.text(key, { lead }) を要求すると、{{ lead }} プレースホルダーにその値が表示されます。未指定: 文はプレーンテキストです"
+      },
+      "texts.locale": {
+        label: "言語",
+        helpText: "誰の言語の文にするか。空の場合: 組織の言語。レコードに書き込む文に使います。要求した人: 表示するだけで保存しない文にのみ使います",
+        options: {
+          caller: "要求した人"
+        }
       },
       handler: {
         label: "ハンドラー",
@@ -3211,15 +3218,22 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "テキスト",
-        helpText: "アクションがレコードに書き込む文。本文が ctx.text で要求する snake_case のキー（例: email_subject）をキーとします。本文には宣言したメッセージが組織の言語に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。script アクションの JavaScript（L2）本文で使用可能。expression 本文では拒否されます"
+        helpText: "アクションがレコードに書き込む、または表示する文。本文が ctx.text で要求する snake_case のキー（例: email_subject）をキーとします。本文には文が組織の言語（エントリで指定した場合は要求した人の言語）に翻訳されて返り、翻訳がない場合は宣言したメッセージが返ります。script アクションの JavaScript（L2）本文で使用可能。expression 本文では拒否されます"
       },
       "texts.message": {
         label: "メッセージ",
-        helpText: "本文がこのキーを要求したときにアクションが書き込む文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
+        helpText: "本文がこのキーを要求したときにアクションが受け取る文。プレーンテキスト。ただしエントリが params を宣言している場合、{{ name }} プレースホルダーに宣言済みのパラメーターが入ります"
       },
       "texts.params": {
         label: "パラメーター",
         helpText: "文に埋め込める名前（例: subject）。本文が ctx.text(key, { subject }) を要求すると、{{ subject }} プレースホルダーにその値が表示されます。未指定: 文はプレーンテキストです"
+      },
+      "texts.locale": {
+        label: "言語",
+        helpText: "誰の言語の文にするか。空の場合: 組織の言語。レコードに書き込む文に使います。要求した人: 表示するだけで保存しない文にのみ使います",
+        options: {
+          caller: "要求した人"
+        }
       },
       params: {
         label: "パラメーター",
@@ -4631,21 +4645,92 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   sharing_rule: {
     label: "共有ルール",
     description: "パッケージが宣言するレコード共有ルール。組織は自身のルールを設定で作成します",
-    fields: {
-      name: {
-        label: "名前"
+    sections: {
+      basics: {
+        label: "基本情報",
+        description: "ルールの名前と、アクセスを与えるかどうかを設定します。"
       },
+      records: {
+        label: "共有するレコード",
+        description: "1 つのオブジェクトのレコードのうち、条件に一致するものを共有します。"
+      },
+      access: {
+        label: "アクセスできる人",
+        description: "一致したレコードを誰と共有し、その人たちに何を許可するかを設定します。"
+      }
+    },
+    fields: {
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "利用者に表示する名前です。例：大型商談を経理と共有。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子です。"
+      },
+      description: {
+        label: "説明",
+        helpText: "このルールが必要な理由です。管理する人に向けて書きます。"
+      },
+      active: {
+        label: "有効",
+        helpText: "オフにすると、このルールが与えたアクセスを取り消します。ルール自体は残ります。"
       },
       object: {
-        label: "オブジェクト"
+        label: "オブジェクト",
+        helpText: "どのオブジェクトのレコードを共有するかを選びます。"
+      },
+      type: {
+        label: "ルールの種類",
+        helpText: "ルールがレコードを選ぶ方法です。ルールは常に条件で選びます。",
+        options: {
+          criteria: "条件で選ぶ"
+        }
+      },
+      condition: {
+        label: "条件",
+        helpText: "この条件に一致するレコードだけを共有します。"
       },
       sharedWith: {
-        label: "共有先"
+        label: "共有先",
+        helpText: "ルール全体で 1 つの受信者を指定するか、レコードごとに受信者を示すフィールドを指定します。"
+      },
+      "sharedWith.type": {
+        label: "受信者タイプ",
+        helpText: "チーム、ポジション、ビジネスユニット、キューを選ぶと、そこに属する全員と共有します。",
+        options: {
+          user: "ユーザー",
+          team: "チーム",
+          position: "ポジション",
+          business_unit: "ビジネスユニット",
+          unit_and_subordinates: "ビジネスユニットと下位階層",
+          queue: "キュー",
+          field: "レコード上のフィールド"
+        }
+      },
+      "sharedWith.value": {
+        label: "受信者",
+        helpText: "ユーザー、チーム、ポジション、ビジネスユニットの ID またはコード、あるいはキューの名前です。レコード上のフィールドの場合は、そのフィールドの名前を snake_case で入力します。"
+      },
+      "sharedWith.expandAs": {
+        label: "ビジネスユニットの範囲",
+        helpText: "フィールドにビジネスユニットが入っている場合に選びます。各レコードをそのユニットのメンバーと、または下位のすべてのユニットも含めて共有します。フィールドにユーザーが入っている場合は空欄にします。",
+        options: {
+          business_unit: "そのユニットのみ",
+          unit_and_subordinates: "そのユニットと下位のユニット"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "レコードの会社の中だけ",
+        helpText: "各レコードを、そのレコードの会社またはその上位に就いているポジションの保持者だけと共有します。会社のないレコードは、グループの最上位の保持者と共有します。会社が 2 社未満の間は何も変わりません。"
       },
       accessLevel: {
-        label: "アクセスレベル"
+        label: "アクセスレベル",
+        helpText: "受信者が共有されたレコードに対してできることです。",
+        options: {
+          read: "閲覧",
+          edit: "閲覧と編集"
+        }
       }
     }
   },

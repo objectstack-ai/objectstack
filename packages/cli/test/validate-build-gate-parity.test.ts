@@ -363,7 +363,8 @@ const BUILD_ONLY_GATES: Readonly<Record<string, string>> = {
  * the build). Of the rows it still holds, `findFieldPatchTargetRefusals`
  * (#28565) and `findRedeclaredOwnerFieldRefusals` (#30610) are gaps whose
  * cards did not name the build; `judgeRestrictionProfile` has no target for
- * the build to judge against.
+ * the build to judge against, and `judgeSyncablePackages` judges what the build
+ * leaves out of its artifact.
  */
 const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
   findFieldPatchTargetRefusals:
@@ -382,6 +383,11 @@ const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
     'restriction profile (`RestrictionProfileSchema`). `os build` names no target — its artifact is the same ' +
     'whichever environment it is deployed to — so there is no profile for it to judge against, and refusing at ' +
     'build would refuse a stack another environment accepts.',
+  judgeSyncablePackages:
+    '[ADR-0171 D1, D3] The packages in `packages/` that declare `syncable: true`, checked as `os push` checks them. ' +
+    'Such a package is stored in an environment by `os push` and is no part of the stack: no config imports it, ' +
+    'and `os build` puts nothing of it into the artifact. So a build has none of it to judge, and refusing there ' +
+    'would hold back an artifact for files that are not in it.',
 };
 
 /**
@@ -616,8 +622,13 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   'Reports a property of the installed platform, derived from no part of the stack — judges no input': [
     'readSpecReleaseChanges',
   ],
+  // [#47133] Asked for one thing: whether the project has a config at all. A
+  // project that is only syncable packages has none, and `validate.ts` ends
+  // there. `loadConfig` above reads the file, and says when it is missing.
+  'Finds the path of the config — reads no stack and refuses nothing': ['findConfigPath'],
   'Not ours — a Node builtin, a global, an oclif base or a third-party namespace': [
     'dirname',
+    'resolve',
     'String',
     'Set',
     'path',

@@ -69,6 +69,8 @@ import { renderOperationMessage, type ValidationMessageTranslator } from '@objec
 import {
   admitsOrganizationRecord,
   carryAdmittedSession,
+  suppliedBy,
+  type ValueSupplier,
   omitInternalFieldsFromWriteResponse,
   readAccountRow,
 } from '@objectstack/core';
@@ -326,7 +328,9 @@ import {
   approvalNotice,
 } from './approval-service/notice.js';
 import { teamOrganizationOf, uid } from './approval-service/ids.js';
-import { DECISION_OUTPUT_VALUE_NOUN, isBlankDecisionOutput } from './approval-service/decision-outputs.js';
+import {
+  DECISION_OUTPUT_VALUE_NOUN, DECISION_OUTPUTS_BY_KEY, isBlankDecisionOutput, outputSuppliersOf, outputSuppliersWith,
+} from './approval-service/decision-outputs.js';
 import {
   PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY,
   pendingSlateOf,
@@ -4947,7 +4951,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     input: { decision: 'approve' | 'reject'; actorId: string; comment?: string; attachments?: string[]; outputs?: Record<string, unknown> },
     context: ExecutionContext,
-  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown>; restore?: ApprovalRestoreOutcome }> {
+  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown>; outputsBy?: ValueSupplier[]; restore?: ApprovalRestoreOutcome }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
     // [ADR-0090 D10] A decision whose delegation link names no person, or
     // that names no acting user beside its delegation, cannot be bounded as
@@ -5228,7 +5232,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             node_config_json: JSON.stringify({
               ...config,
               ...(waitsOnNobody ? { [NO_APPROVER_NOTE_SNAPSHOT_KEY]: waitsOnNobody } : {}),
-              ...(acceptedOutputs ? { __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs } } : {}),
+              ...(acceptedOutputs ? {
+                __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs },
+                [DECISION_OUTPUTS_BY_KEY]: outputSuppliersWith(config, context),
+              } : {}),
             }),
           } : {}),
         });
@@ -5264,6 +5271,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       acceptedOutputs || from.__decisionOutputs
         ? { ...(from.__decisionOutputs ?? {}), ...(acceptedOutputs ?? {}) }
         : undefined;
+    // Whoever sent them: an earlier vote's voter, and this decider where this
+    // decision carries some. A decider who only decides sends none.
+    const outputsBy = (from: any): ValueSupplier[] =>
+      acceptedOutputs ? outputSuppliersWith(from, context) : outputSuppliersOf(from);
     // [ADR-0165 D6] A person's decision ends the run's agent chain, by the
     // test the engine asks of the segment it resumes: this decision's writes
     // on the record carry none, and the request keeps that it ended, so a
@@ -5285,7 +5296,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         ...(outputs || endsChain || held ? {
           node_config_json: JSON.stringify({
             ...snapshot,
-            ...(outputs ? { __decisionOutputs: outputs } : {}),
+            ...(outputs ? { __decisionOutputs: outputs, [DECISION_OUTPUTS_BY_KEY]: outputsBy(snapshot) } : {}),
             ...(endsChain ? { [AGENT_CHAIN_ENDED_KEY]: true } : {}),
             ...(held ? { [OUTCOME_HELD_KEY]: true } : {}),
           }),
@@ -5304,7 +5315,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       row = landed;
     }
-    const mergedOutputs = outputsOf(row === raw ? config : parseJson(row.node_config_json, config));
+    const decidedOn: any = row === raw ? config : parseJson(row.node_config_json, config);
+    const mergedOutputs = outputsOf(decidedOn);
     await this.syncApproverIndex(requestId, [], org, now);
     // [#40977] The decision ended the step: no other approver can act on it now.
     await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, [], [actorId, slot]);
@@ -5322,7 +5334,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }, agentChain)
       : undefined;
     const fresh = await this.readBackRequest(requestId, context);
-    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, ...(restore ? { restore } : {}) };
+    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, outputsBy: outputsBy(decidedOn), ...(restore ? { restore } : {}) };
   }
 
   /**
@@ -5606,7 +5618,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           result.runId, requestId, `the ${result.decision} decision`,
           // The session that admitted the decider goes with their decision,
           // for the hooks of the resumed run's writes (`@objectstack/core`).
-          carryAdmittedSession(context, {
+          // Who sent the outputs goes with them (`value-suppliers.ts`, `@objectstack/core`).
+          suppliedBy(carryAdmittedSession(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5618,7 +5631,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             ...(impersonatedBy ? { impersonatedBy } : {}),
             ...(delegation ?? {}),
             ...(deciderCredential ? { deciderCredential } : {}),
-          }),
+          }), result.outputsBy ?? []),
           result.decision,
         );
       } catch (err) {
@@ -8244,7 +8257,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       outcome = await this.runs.resumeRecordedOutcome(
         runId, requestId, signal.what,
-        {
+        // The outputs a replay carries are the request's own, and so is who sent them.
+        suppliedBy({
           branchLabel: signal.branchLabel, output: signal.output,
           // The journalled decider (ruling A): the replayed nodes after the
           // decision run as the person who decided, not as the run's trigger.
@@ -8264,7 +8278,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // [ADR-0165 D6] And a send-back's journalled credential, beside no decider.
           ...(signal.resumedBy === undefined && deciderCredentialOfJournal(signal.chainEndedBy)
             ? { chainEndedBy: signal.chainEndedBy } : {}),
-        },
+        }, outputSuppliersOf(parseJson(raw.node_config_json, {}))),
         signal.decision, signal.decision === 'resubmit' ? { nodes: [expected.nodeId], stored: false } : undefined, true,
       );
     } catch (err) {

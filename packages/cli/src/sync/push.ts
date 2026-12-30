@@ -12,7 +12,7 @@
  * and a refusal takes the drafts back.
  */
 
-import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameDocument, sameItem, sameValue, type StoredItem, type StoredItems } from './documents.js';
+import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning, sameValue, type StoredItem, type StoredItems } from './documents.js';
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { scriptNote } from './scripts.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
@@ -79,10 +79,10 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
   for (const key of new Set([...source.docs.keys(), ...now.docs.keys(), ...(was?.keys() ?? [])])) {
     const here = source.docs.get(key);
     const there = now.docs.get(key);
-    if (sameDocument(here?.value, there?.value) && (here === undefined) === (there === undefined)) continue;
+    if (sameMeaning(here, there)) continue;
     const before = was?.get(key);
     // With no sync recorded nobody can tell which side is newer, an item that only the files hold included.
-    const moved = was ? !sameDocument(before?.value, there?.value) || (before === undefined) !== (there === undefined) : served !== null;
+    const moved = was ? !sameMeaning(before, there) : served !== null;
     if (moved && !replace) notPulled.push(nameOf(key));
     else if (here) send.add(key);
     else if (there) drop.add(key);

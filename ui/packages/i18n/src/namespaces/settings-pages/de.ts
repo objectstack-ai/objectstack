@@ -111,7 +111,7 @@ const de = {
     redirectUriCopy: "Kopieren",
     redirectUriCopied: "Kopiert",
     redirectUriHint: "Registrieren Sie genau diesen URI beim OAuth-Client des Anbieters, bevor Sie fortfahren.",
-    redirectUriMissing: "Diese Bereitstellung hat keine feste öffentliche Adresse, daher keinen Weiterleitungs-URI, und ein Verbinden wird abgelehnt. Setzen Sie OS_BASE_URL (oder OS_AUTH_URL) auf dem Server.",
+    redirectUriMissing: "Diese Bereitstellung hat keine feste öffentliche Adresse, daher keinen Weiterleitungs-URI, und ein Verbinden wird abgelehnt. Setzen Sie OS_BASE_URL auf dem Server.",
     clientKeepHint: "Beim erneuten Verbinden bleiben dieser Client und sein gespeichertes Secret erhalten; hier wird nichts eingegeben.",
     clientKeep: "Gespeicherten Client behalten",
     clientReplace: "Gespeicherten Client ersetzen",

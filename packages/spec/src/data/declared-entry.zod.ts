@@ -11,8 +11,9 @@
  *    in the CALLER's locale when the code is thrown;
  *  - a **text** entry — `HookSchema.texts` (#34374, ruling 6913660232
  *    parameter 7) and `ActionSchema.texts` (#34374 PR2), keyed by snake_case
- *    key: `{ message, params? }`, read in the ORGANIZATION's language when the
- *    code asks for it (`ctx.text`).
+ *    key: `{ message, params?, locale? }`, read in the ORGANIZATION's
+ *    language when the code asks for it (`ctx.text`), or in the CALLER's when
+ *    the entry says `locale: 'caller'` (#47157).
  *
  * Both are built from the same core so they cannot drift: `message` (a
  * trimmed, non-empty sentence), `params` (identifiers, each declared once),
@@ -279,11 +280,28 @@ export function declaredRefusalEntrySchema(subject: DeclaredRefusalSubject) {
  */
 export type DeclaredTextSubject = 'hook' | 'action';
 
+/** What `language`, `lang`, `for` or `audience` on a text entry is answered with (#47157). */
+const TEXT_LANGUAGE_KEY =
+  "Whose language a text is in is said by `locale`: write `locale: 'caller'` for a sentence that is only shown, to the "
+  + "person who asked, and leave it out for one that is written into a record, which is in the organization's language.";
+
+/**
+ * The refusal for a `locale` that is not `'caller'` (#47157), by what was
+ * written: each spelling an author reaches for gets the one to write instead.
+ */
+function textLocaleRefused(w: TextWords, written: unknown): string {
+  if (written === 'organization') {
+    return "`locale: 'organization'` is not written: leave `locale` out, and the text is in the organization's language.";
+  }
+  if (written === true) return "`locale: true` is not a value: write `locale: 'caller'` for a sentence that is only shown.";
+  return `\`locale\` is 'caller' or absent. ${w.localeGuidance}`;
+}
+
 /** What a text entry's text says about its subject — each a whole sentence, so a row reads as it publishes. */
 interface TextWords {
   /** The entry's `surface`. */
   surface: string;
-  /** The `locale` guidance: where the language comes from and where the translation lives. */
+  /** What a locale tag as the entry's `locale` is told: where the translation lives. */
   localeGuidance: string;
   /** `message`'s describe text. */
   messageDescribe: string;
@@ -299,11 +317,11 @@ const TEXT_WORDS: Record<DeclaredTextSubject, TextWords> = {
   hook: {
     surface: 'this hook text',
     localeGuidance:
-      'A hook text has no language of its own — the runtime picks the organization\'s language. Write the sentence '
-      + 'in the source locale in `message` and translate it through `hooks.HOOK.texts.KEY.message`.',
+      'A text has no fixed language: write the sentence in the source locale in `message` and translate it through '
+      + '`hooks.HOOK.texts.KEY.message`.',
     messageDescribe:
-      'The sentence the hook writes into a record — in the source locale, translated whole through '
-      + 'hooks.<hook>.texts.<key>.message in the organization\'s language when the hook asks for it (ctx.text). '
+      'The sentence the hook writes into a record, or only shows when locale is \'caller\' — in the source locale, '
+      + 'translated whole through hooks.<hook>.texts.<key>.message when the hook asks for it (ctx.text). '
       + 'With no params every {{ }} hole is refused; with params a hole is a path over one of them with an optional '
       + 'known formatter',
     paramPatternMessage: 'A text param is an identifier (e.g. lead) — the root a {{ }} hole names',
@@ -317,13 +335,13 @@ const TEXT_WORDS: Record<DeclaredTextSubject, TextWords> = {
   action: {
     surface: 'this action text',
     localeGuidance:
-      'An action text has no language of its own — the runtime picks the organization\'s language. Write the sentence '
-      + 'in the source locale in `message` and translate it through `objects.OBJ._actions.ACT.texts.KEY.message` '
-      + '(`globalActions.ACT.texts.KEY.message` for an object-less action).',
+      'A text has no fixed language: write the sentence in the source locale in `message` and translate it through '
+      + '`objects.OBJ._actions.ACT.texts.KEY.message` (`globalActions.ACT.texts.KEY.message` for an object-less action).',
     messageDescribe:
-      'The sentence the action\'s body writes into a record — in the source locale, translated whole through '
+      'The sentence the action\'s body writes into a record, or only shows when locale is \'caller\' — in the source '
+      + 'locale, translated whole through '
       + 'objects.<object>._actions.<action>.texts.<key>.message (globalActions.<action>.texts.<key>.message for an '
-      + 'object-less action) in the organization\'s language when the body asks for it (ctx.text). With no params '
+      + 'object-less action) when the body asks for it (ctx.text). With no params '
       + 'every {{ }} hole is refused; with params a hole is a path over one of them with an optional known formatter',
     paramPatternMessage: 'A text param is an identifier (e.g. subject) — the root a {{ }} hole names',
     paramsDescribe:
@@ -340,8 +358,20 @@ const TEXT_WORDS: Record<DeclaredTextSubject, TextWords> = {
  * One declared text (#34374, ruling 6913660232 parameter 7): a sentence the
  * declaration writes into a record for people to read, picked in the
  * ORGANIZATION's language when its code asks for it (`ctx.text(key, params)`).
- * `{ message, params? }` — a refusal entry's core with no `status` or
- * `reasons`: a text is written, never answered.
+ * `{ message, params?, locale? }` — a refusal entry's core with no `status`
+ * or `reasons`.
+ *
+ * [#47157] `locale: 'caller'` marks a sentence that is only shown, to the
+ * person who asked: an action's answer, a value an `afterFind` hook puts on a
+ * page. It is picked in the caller's language, the one a refusal is worded in,
+ * and in the organization's where nobody asked (a job, a run a record change
+ * started). A caller's locale with no translation gets what every sentence
+ * around the text falls to (`readItemTranslation`: the app's fallback locale,
+ * then the declared message), so one answer stays in one language.
+ *
+ * ⛔ Not for a stored sentence: whoever reads the record later would get the
+ * language of the person who happened to write it. `ctx.text` answers a plain
+ * string, so nothing can check that; the describe text says it.
  */
 export function declaredTextEntrySchema(subject: DeclaredTextSubject) {
   const w = TEXT_WORDS[subject];
@@ -353,11 +383,19 @@ export function declaredTextEntrySchema(subject: DeclaredTextSubject) {
         text: 'message', template: 'message', value: 'message', description: 'message',
         placeholders: 'params', parameters: 'params', variables: 'params',
       },
-      guidance: { locale: w.localeGuidance },
+      guidance: { language: TEXT_LANGUAGE_KEY, lang: TEXT_LANGUAGE_KEY, for: TEXT_LANGUAGE_KEY, audience: TEXT_LANGUAGE_KEY },
     },
     {
       message: z.string().trim().min(1).describe(w.messageDescribe),
       params: paramsSchema(w.paramPatternMessage, w.paramsDescribe),
+      locale: z.literal('caller', { error: (issue) => textLocaleRefused(w, issue.input) }).optional().describe(
+        'Whose locale ctx.text answers this text in. Absent: the organization\'s, whoever asks, which a sentence '
+        + 'written into a record needs. \'caller\': the locale of the person who asked, the one a refusal is worded in; '
+        + 'only for a sentence that is shown and never stored, such as an action\'s answer or a value an afterFind hook '
+        + 'adds. When the run has no caller\'s locale (a job, a system write, a run a record change started) the '
+        + 'organization\'s is used; when the caller\'s locale has no translation, what a refusal falls to is: the app\'s fallback locale, then '
+        + 'the declared message',
+      ),
     },
   ).superRefine((entry, ctx) => {
     refuseEntrySentences(w.rule, entry, [], ctx);

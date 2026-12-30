@@ -22,6 +22,7 @@ import { registerApprovalNode } from './approval-node.js';
 import { recordHeldByLockingApproval } from './lifecycle-hooks.js';
 import { ApprovalsTranslations } from './translations/index.js';
 import { approvalMessages as messages } from './translations/messages.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const asUser = (userId: string) => ({ isSystem: false, userId, positions: [], permissions: [] }) as any;
 
@@ -128,6 +129,7 @@ function boot() {
     engine: data as any, logger, clock: { now: () => new Date((now += 1000)) }, i18nServiceSource: () => i18n,
   });
   const automation = new AutomationEngine(quiet as any);
+  readsBatchItems(automation);
   installBuiltinNodes(automation, { logger: quiet, getService() { throw new Error('none'); } } as any);
   registerApprovalNode(automation, service, quiet as any);
   automation.registerNodeExecutor({

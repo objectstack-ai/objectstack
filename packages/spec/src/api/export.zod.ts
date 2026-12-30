@@ -477,7 +477,9 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + 'only if the app fills that blank with a value the write accepts. A committed row does not carry '
     + 'it: the import does not copy a write answer\'s `warnings` onto the row. In an async job\'s `results`, an '
     + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample. '
-    + 'With a mapping that declares `children`, the first row of a document that has lines in the file also carries the import\'s own `judged_on_import`: '
+    + 'The import adds its own `judged_on_import` for what only the import itself can settle: once per unique key, on the first row it is true of, '
+    + 'that duplicates were looked for among the records the caller can read, or could not be looked for. '
+    + 'With a mapping that declares `children`, the first row of a document that has lines in the file also carries it: '
     + 'what reads the stored document was not checked, so the write may still refuse it.',
   ),
   droppedFields: z.array(DroppedFieldsEventSchema).optional().describe(

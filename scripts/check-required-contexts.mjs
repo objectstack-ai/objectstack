@@ -233,7 +233,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(10) a `carries` string that embeds a step count': 3,
   'missing input is a failure, never a pass (#4690)': 6,
   'the `on:` key under both YAML schemas': 3,
-  'instruction surfaces (#9491): the stale-name scan': 41,
+  'instruction surfaces (#9491): the stale-name scan': 49,
   'the dispatch-gates declaration (#9979)': 6,
   'the wiring: this gate must actually run on every PR': 28,
   'the live mode stays OFF the required path': 3,
@@ -621,6 +621,15 @@ export const REQUIRED_CONTEXTS = [
  * in that population was already enrolled, and `references/true-green.md`
  * names no registered context at all, so it stays out — a surface enters this
  * set by naming one, never by sitting next to one that does.
+ *
+ * 2026-12-30: `landing-operations.md` joins, holding the merge-queue text that
+ * left AGENTS.md. The query then named nine further files, and the test for each
+ * was: does an agent FOLLOW it, and does it name a check by its exact name? Seven
+ * do, and joined scan-only the same day. Two stay out, as records rather than
+ * instructions: `docs/audits/gate-census-2026-09.md`, a dated census that holds a
+ * retired name, and `docs/qa/platform-checklist/FOLLOW-UPS.md`, an append-only
+ * decision register whose entries describe the run they were written for. A
+ * rename must not retro-edit either.
  */
 export const INSTRUCTION_SURFACES = [
   {
@@ -630,6 +639,12 @@ export const INSTRUCTION_SURFACES = [
     // points at the readings-ci.md row below for the names ⇒ scan-only. The row
     // stays for the standing ban on writing a retired name fresh here.
     file: 'AGENTS.md',
+    mustName: [],
+  },
+  {
+    // Names `Test Core` and `Test UI`, the two suites a draft skips, and sends
+    // its reader to readings-ci.md for the required set ⇒ scan-only.
+    file: '.claude/skills/pm-dispatch/references/landing-operations.md',
     mustName: [],
   },
   {
@@ -676,6 +691,16 @@ export const INSTRUCTION_SURFACES = [
     file: '.claude/skills/spec-property-retirement/SKILL.md',
     mustName: [],
   },
+  // Each names one or two contexts it acts on (which suites a draft skips, which job runs a check) and none states the
+  // set ⇒ scan-only.
+  { file: '.claude/skills/pm-dispatch/SKILL.md', mustName: [] },
+  { file: '.claude/skills/pm-dispatch/references/contract-review.md', mustName: [] },
+  { file: '.claude/skills/pm-dispatch/references/readings-queue.md', mustName: [] },
+  { file: '.claude/agents/os-dev.md', mustName: [] },
+  { file: 'docs/agents/build-and-test.md', mustName: [] },
+  { file: 'docs/qa/platform-checklist/RUNNER.md', mustName: [] },
+  // Names six contexts, by which run carries them and what the queue borrows, never as the required set ⇒ scan-only.
+  { file: 'docs/agents/multi-agent-discipline.md', mustName: [] },
   // Release/maintenance checklists that name individual contexts ⇒ scan-only.
   { file: 'docs/releases-maintenance.md', mustName: [] },
 ];
@@ -685,8 +710,8 @@ export const INSTRUCTION_SURFACES = [
  * (#9979, applying #9964's pattern).
  *
  * That tool derives a card's gate list from the path literals in each gate's
- * own source, and "looks like a path" there means "carries a separator". Five
- * of the six surfaces have one; `AGENTS.md` does not, because a repo-root FILE
+ * own source, and "looks like a path" there means "carries a separator". Every
+ * other surface has one; `AGENTS.md` does not, because a repo-root FILE
  * has no separator to be found by — so an AGENTS.md card derived this gate not
  * at all, while that surface names required contexts. Writing a retired name there
  * is how this gate goes red on it, and it was reachable only by judgment.
@@ -2422,6 +2447,31 @@ async function selfTest() {
     staleInAgents.problems.some((p) => p.includes('AGENTS.md') && p.includes("'ESLint'") && p.includes('budgeted: 0')),
     'a retired name in a zero-budget surface ⇒ red (budgets tolerate only the sites recorded at rename time)',
   );
+  // The merge-queue text left AGENTS.md for this file, and the ban moved with it.
+  const LANDING_SURFACE = '.claude/skills/pm-dispatch/references/landing-operations.md';
+  const staleInLanding = judgeSurfaces({
+    files: surfaceMap({ [LANDING_SURFACE]: `${surfaceSources[LANDING_SURFACE]}\n- 入队前亲核 ESLint job 是否已绿。\n` }),
+  });
+  assert(
+    staleInLanding.problems.some((p) => p.includes(LANDING_SURFACE) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
+    'a retired name written into landing-operations.md ⇒ red (the merge-queue text is scanned where it lives now)',
+  );
+  // The seven followed files that joined together: each named here by path, so a dropped row is red on its own case.
+  for (const file of [
+    '.claude/skills/pm-dispatch/SKILL.md',
+    '.claude/skills/pm-dispatch/references/contract-review.md',
+    '.claude/skills/pm-dispatch/references/readings-queue.md',
+    '.claude/agents/os-dev.md',
+    'docs/agents/build-and-test.md',
+    'docs/qa/platform-checklist/RUNNER.md',
+    'docs/agents/multi-agent-discipline.md',
+  ]) {
+    const stale = judgeSurfaces({ files: surfaceMap({ [file]: `${surfaceSources[file]}\nConfirm the ESLint job is green.\n` }) });
+    assert(
+      stale.problems.some((p) => p.includes(file) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
+      `a retired name written into ${file} ⇒ red`,
+    );
+  }
 
   // The SHIPPED state of the #9325 rename, both halves of the housekeeping
   // the notices drove (#9505). The grace is closed: a checklist that reverts

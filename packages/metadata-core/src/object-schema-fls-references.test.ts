@@ -385,6 +385,13 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect(served.actions).toBe(actions);
         });
 
+        // [#47157] `locale: 'caller'` says whose language the sentence is in, whatever a field is called.
+        it('keeps an action whose text is in the caller\'s language beside a denied field named `caller`', () => {
+            const actions = [script('caller_text', 'return {};', { texts: { overdue: { message: 'Overdue.', locale: 'caller' } } })];
+            const served = mask({ name: 'thing', fields: { ...fieldsWith(), caller: { type: 'text' } }, actions });
+            expect(served.actions).toBe(actions);
+        });
+
         it('…while the same action is withheld for a position it is served, and for a key or shape nothing declares', () => {
             const source = 'return {};';
             const refusals = { ON_HOLD: { message: '{{secret_score}}', params: ['secret_score'] } };

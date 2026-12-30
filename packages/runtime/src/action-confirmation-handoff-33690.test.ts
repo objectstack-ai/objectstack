@@ -43,7 +43,7 @@ import { actionConfirmationElicitSubject, actionConfirmationRefusal } from './ac
 import { dispatchAction, dispatchActionResume } from './action-dispatch.js';
 
 /** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function), [Symbol.for('objectstack.core.valueSuppliedBy')]: expect.any(Array) };
 
 const OBJECT = 'crm_lead';
 
