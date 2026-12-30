@@ -25,6 +25,8 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack, describeTelemetryDatabase } from '../../utils/schema-migrate.js';
+import { reportedDatabase } from '../../utils/declared-default-database.js';
+import { ceremonyDriftOf, ceremonyDriverOf, refuseObjectsKeptElsewhere } from '../../utils/organization-ownership-database.js';
 import type { SchemaMigrationComposition } from '../../utils/schema-migration-plugins.js';
 import { TELEMETRY_DATASOURCE } from '../../utils/telemetry-datasource.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -43,6 +45,7 @@ import {
 } from '../../utils/organization-ownership-plan.js';
 import {
   HostFateSupplementRefusal,
+  ORGANIZATION_OWNERSHIP_INVENTORY,
   readHostFateSupplement,
   type InventoryEntry,
 } from '../../utils/organization-ownership-inventory.js';
@@ -64,17 +67,8 @@ import {
 } from '../../utils/organization-ownership-apply.js';
 import { declaredPortsOf, settledCloneWarnings } from '../../utils/organization-ownership-declared-ports.js';
 
-/**
- * [#47247] The ceremony reads and writes on the primary's own handle, and drops
- * columns by the drift of the drivers its boot planned. A declared datasource
- * connected beside that handle would add its objects to that drift and nothing
- * to what the ceremony reads, so no boot here connects one.
- */
-const PRIMARY_HANDLE_ONLY = { composeDeclaredDatasources: false } as const;
-
 /** The boot every face of this command shares: schema DDL held back, on the database the flags name. */
 const bootOf = (flags: { 'database-url'?: string; json?: boolean; dev?: boolean }) => ({
-  ...PRIMARY_HANDLE_ONLY,
   jsonOutput: Boolean(flags.json),
   ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
   deferSchemaDdl: true,
@@ -113,7 +107,7 @@ function storedInstantOf(driver: unknown): NonNullable<ApplyExecutor['instant']>
 }
 
 /**
- * The databases beside the primary this boot provisioned — the `telemetry`
+ * The databases beside the ceremony's own this boot provisioned — the `telemetry`
  * sibling an `OS_TELEMETRY_DB` deployment keeps its lifecycle-classed objects
  * in, exactly as the serving boot does —
  * each with its raw-SQL seam, and the booted engine's routing of an object to
@@ -564,7 +558,6 @@ export default class OrganizationOwnershipCeremony extends Command {
     let stack;
     try {
       stack = await bootSchemaStack({
-        ...PRIMARY_HANDLE_ONLY,
         jsonOutput: json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         deferSchemaDdl: true,
@@ -581,8 +574,10 @@ export default class OrganizationOwnershipCeremony extends Command {
 
     let plan: OrganizationOwnershipPlan;
     try {
-      const exec = resolvePlannedDriverExec(stack.driver);
-      if (!stack.driver || !exec) {
+      // [#47290] The database the objects are in: the primary, or the default datasource the project declares.
+      const target = ceremonyDriverOf(stack);
+      const exec = resolvePlannedDriverExec(target);
+      if (!target || !exec) {
         await refuse(
           { reason: 'driver-unsupported', detail: 'no SQL driver with a raw-SQL seam is active' },
           'No SQL driver with a raw-SQL seam is active, so no table can be enumerated. The ceremony supports SQLite, PostgreSQL and MySQL.',
@@ -591,9 +586,10 @@ export default class OrganizationOwnershipCeremony extends Command {
       }
       // The dialect, once, before the first statement: an unresolved one is
       // refused here, naming the driver, and never read as SQLite.
-      const dialect = ceremonyDialectOf(stack.driver);
+      const dialect = ceremonyDialectOf(target);
+      const keptElsewhere = refuseObjectsKeptElsewhere(stack, (inventory ?? ORGANIZATION_OWNERSHIP_INVENTORY).map((e) => e.object));
       const { normalizeRows } = await import('@objectstack/metadata-protocol');
-      const client = (stack.driver.config as { client?: unknown } | undefined)?.client;
+      const client = (target.config as { client?: unknown } | undefined)?.client;
       const { siblings, homeOf } = await ceremonySiblings(stack);
       const reader: PlanReader = {
         dialect,
@@ -603,11 +599,12 @@ export default class OrganizationOwnershipCeremony extends Command {
       plan = await buildOrganizationOwnershipPlan({
         reader,
         posture,
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         siblings: siblings.map((d) => ({ name: d.name, database: d.database, reader: d.executor })),
         homeOf,
         ...(inventory ? { inventory } : {}),
       });
+      if (keptElsewhere !== null) plan.warnings.push(keptElsewhere);
       // What `--apply` finishes or only reports, said here first.
       plan.warnings.push(...(await settledCloneWarnings({
         plan,
@@ -748,7 +745,7 @@ export default class OrganizationOwnershipCeremony extends Command {
       return;
     }
     if (!flags['backup-taken']) {
-      const target = flags['database-url'] ?? process.env.OS_DATABASE_URL ?? 'the project database';
+      const target = flags['database-url'] ?? process.env.OS_DATABASE_URL ?? `the project database (${reviewedPlan.database})`;
       const yes = !json && (await confirm(
         `${chalk.yellow('Backup')}: this run rewrites ownership, deletes mirror rows and drops columns in ${target}. ` +
           'Has a backup of it been taken? [y/N] ',
@@ -796,8 +793,10 @@ export default class OrganizationOwnershipCeremony extends Command {
 
     let report: OrganizationOwnershipApplyReport | undefined;
     try {
-      const exec = resolvePlannedDriverExec(stack.driver);
-      if (!stack.driver || !exec) {
+      // [#47290] The database the objects are in: the primary, or the default datasource the project declares.
+      const target = ceremonyDriverOf(stack);
+      const exec = resolvePlannedDriverExec(target);
+      if (!target || !exec) {
         await refuse(
           { reason: 'driver-unsupported', detail: 'no SQL driver with a raw-SQL seam is active' },
           'No SQL driver with a raw-SQL seam is active. The ceremony supports SQLite, PostgreSQL and MySQL.',
@@ -806,7 +805,8 @@ export default class OrganizationOwnershipCeremony extends Command {
       }
       // The dialect, once, before the first statement: an unresolved one is
       // refused here, naming the driver, and never read as SQLite.
-      const dialect = ceremonyDialectOf(stack.driver);
+      const dialect = ceremonyDialectOf(target);
+      const keptElsewhere = refuseObjectsKeptElsewhere(stack, (inventory ?? ORGANIZATION_OWNERSHIP_INVENTORY).map((e) => e.object));
       const { isWritablePackage, normalizeRows } = await import('@objectstack/metadata-protocol');
       // [#23816] A boot that skipped schema sync measured no table absent, so
       // the ledger's presence is read from the catalog instead.
@@ -836,7 +836,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         registry: engine.registry as never,
         metadata: kernel.getService('metadata') as never,
       });
-      const client = (stack.driver.config as { client?: unknown } | undefined)?.client;
+      const client = (target.config as { client?: unknown } | undefined)?.client;
       const executor: ApplyExecutor = {
         dialect,
         ...(typeof client === 'string' ? { client } : {}),
@@ -844,7 +844,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         execute: async (sql, params) => {
           await exec(sql, params ? [...params] : []);
         },
-        instant: storedInstantOf(stack.driver),
+        instant: storedInstantOf(target),
       };
       const ledger: CeremonyLedgerPort = {
         read: async () => {
@@ -864,7 +864,9 @@ export default class OrganizationOwnershipCeremony extends Command {
       };
       const liveStack = stack;
       const { siblings, homeOf } = await ceremonySiblings(stack);
+      if (!json) printInfo(`Database: ${chalk.white(reportedDatabase(stack).database)}`);
       if (!json) for (const sibling of siblings) printInfo(describeTelemetryDatabase(sibling.database));
+      if (!json && keptElsewhere !== null) printWarning(keptElsewhere);
       if (!json) printInstalledPackages(stack.composition, 'Its tables, permission sets, positions and sharing rules are unknown to this run. Run this command again once it loads.');
       report = await applyOrganizationOwnership({
         executor,
@@ -876,7 +878,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         ...(flags['template-choice']?.length ? { templateChoices: flags['template-choice'] } : {}),
         ...(flags['metadata-choice']?.length ? { metadataChoices: flags['metadata-choice'] } : {}),
         posture,
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         catalog,
         ...declaredPortsOf(kernel),
         declarationsIncomplete: undeclaredReasonOf(stack.composition),
@@ -891,7 +893,7 @@ export default class OrganizationOwnershipCeremony extends Command {
             const { normalizeRows } = await import('@objectstack/metadata-protocol');
             const driverFor = (database: string | undefined): unknown =>
               database === undefined
-                ? liveStack.driver
+                ? target
                 : database === TELEMETRY_DATASOURCE && liveStack.telemetryDatabase
                   ? liveStack.drivers[1]
                   : undefined;
@@ -1036,7 +1038,7 @@ export default class OrganizationOwnershipCeremony extends Command {
             );
             return dropColumnsThroughDrift(
               {
-                drift: liveStack,
+                drift: ceremonyDriftOf(liveStack),
                 isDeclared: (table) => declared.has(rotationBaseOf(table) ?? table),
                 indexName: (table, indexColumns, unique) => buildIndexName(table, [...indexColumns], unique),
                 generatedDependents: async (table, column) =>
