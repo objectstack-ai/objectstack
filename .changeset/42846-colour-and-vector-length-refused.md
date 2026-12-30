@@ -1,6 +1,7 @@
 ---
 '@objectstack/objectql': patch
 '@objectstack/spec': patch
+'@objectstack/runtime': patch
 '@object-ui/app-shell': patch
 ---
 
@@ -22,5 +23,7 @@ Metadata-protocol: none
 Fix: send the hex form of the color, and a vector of the declared length. An integration that sends color names maps them to hex first.
 
 `@objectstack/spec`: the two sentences, in English, Chinese, Japanese and Spanish. A deployment can override them as `validation.field.invalid_color` and `validation.field.invalid_vector_length`.
+
+`@objectstack/runtime`: the table of field-level codes lists the two the record validator now writes. Nothing it does changes.
 
 `@object-ui/app-shell`: the example request in Studio's API tab shows a hex color, and leaves out a vector too long to write out instead of showing 3 numbers.
