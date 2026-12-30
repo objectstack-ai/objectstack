@@ -290,10 +290,10 @@ describe('[#47247] scopeDeclaredConnects: which declared datasources a one-shot 
     await expect(connects('every', ['archive']).run()).rejects.toThrow(/^datasource 'archive': connect failed$/);
   });
 
-  it('with no declared default, no datasource is a default that has to be up', async () => {
+  it('with no declared default, each is one beside it, and one that is down does not keep the next from connecting', async () => {
     const { run, asked, warned } = connects('platform', ['ledger'], null);
-    expect(await run()).toEqual([]);
-    expect(asked).toEqual(['ledger']);
+    expect((await run()).map((r) => r.name)).toEqual(['home']);
+    expect(asked).toEqual(['ledger', 'home']);
     expect(warned).toHaveLength(1);
   });
 });
