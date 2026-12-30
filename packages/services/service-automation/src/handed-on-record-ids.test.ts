@@ -236,6 +236,14 @@ describe('the id of a record in what a step hands on', () => {
     expect(given).toEqual([]);
     flow('outer_nothing', ['order'], [call({ rows: cel('order.none') }, 'take_many')]);
     expect((await run('outer_nothing', { order: { none: null } })).error ?? '').not.toContain('more places');
+    flow('take_many', ['rows'], [
+      { id: 'first', type: 'assignment', config: { assignments: { cur: cel('rows') } } },
+      { id: 'up', type: 'loop', label: 'up', config: { collection: cel('[1, 2]'), iteratorVariable: 'i', body: { nodes: [{ id: 'one', type: 'assignment', label: 'one', config: { assignments: { cur: cel('cur.parent') } } }], edges: [] } } },
+      update(cel('cur.ref')),
+    ], SYSTEM);
+    const further = await run('outer', { order: { rows: { parent: { parent: { ref: 'bens' } } } } });
+    expect(further.error).toContain('set no variable to a member of itself in a loop');
+    expect(given).toEqual([]);
     taking(0);
     const result = await run('outer', { order: { rows: [{ id: 'anns' }] } });
     expect(result.success, result.error).toBe(true);

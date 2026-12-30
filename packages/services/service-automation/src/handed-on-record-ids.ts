@@ -49,7 +49,7 @@ const notAnId = (object: string, input: string) =>
     + 'Hand on the id of the row.';
 const tooManyPlaces = (flowName: string, input: string) =>
     `the flow '${flowName}' reads the ids of records in its input '${input}' at more places than can be checked. `
-    + 'Give each loop in it, and in the flows it calls, an item variable of its own.';
+    + 'In it, and in the flows it calls, give each loop an item variable of its own, and set no variable to a member of itself in a loop.';
 const NEEDS_AN_OBJECT =
     'an item\'s own `id` is handed on, the step names no object for it, and the flow it starts, or a flow that one calls, runs as the system. '
     + 'Declare `itemObject` with the object of the rows. An item that names no stored row carries no `id`.';

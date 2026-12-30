@@ -43,7 +43,9 @@
  * a `map` binds stands for each item of the list it walks.
  * It keeps its last item after the loop, so it may stand for an item of every
  * list bound to it, also of one that is a member of such an item; each binding
- * counts once on the way to a place. Anything computed is not followed: the
+ * counts once on the way to a place. One that runs again on what it bound itself
+ * (`cur = cur.parent` in a loop) goes further in each time, which is told as
+ * {@link FlowRecordRead.unfollowed}. Anything computed is not followed: the
  * definition does not say which object such a value addresses.
  *
  * ## What it costs
@@ -55,7 +57,7 @@
  * {@link FlowRecordRead.unfollowed}.
  */
 
-import { collectFlowGraphs, type FlowParsed } from '@objectstack/spec/automation';
+import { collectFlowGraphs, type FlowGraph, type FlowParsed } from '@objectstack/spec/automation';
 
 /** How deep the reads of called flows are followed. */
 export const MAX_CALL_DEPTH = 8;
@@ -204,6 +206,7 @@ interface Binding {
   to: string;
   name: string;
   rest: FlowValuePath;
+  step: FlowStep;
 }
 
 /** What the names of one flow hold: its inputs, and the names its steps bind. */
@@ -220,13 +223,14 @@ class FlowNames {
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
       if (variable?.isInput === true && typeof variable.name === 'string') this.inputs.add(variable.name);
     }
-    const steps: Array<{ to: string; slot: unknown; tail: FlowValuePath }> = [];
-    for (const { type, config } of nodes) {
+    const steps: Array<{ to: string; slot: unknown; tail: FlowValuePath; step: FlowStep }> = [];
+    for (const step of nodes) {
+      const { type, config } = step;
       if (type === 'assignment') {
         for (const [to, slot] of Object.entries(recordOf(config.assignments) ?? {})) {
           if (placeOfSlot(slot) === undefined) continue;
           this.assigned.add(to);
-          steps.push({ to, slot, tail: [] });
+          steps.push({ to, slot, tail: [], step });
         }
       }
       if (type !== 'loop' && type !== 'map') continue;
@@ -235,10 +239,10 @@ class FlowNames {
       if (index !== undefined) this.rebound.add(index);
       if (item === undefined) continue;
       this.rebound.add(item);
-      steps.push({ to: item, slot: config.collection, tail: [null] });
+      steps.push({ to: item, slot: config.collection, tail: [null], step });
     }
-    this.place(steps.flatMap(({ to, slot, tail }) =>
-      this.namesIn(placeOfSlot(slot)).map(({ name, rest }): Binding => ({ to, name, rest: [...rest, ...tail] }))));
+    this.place(steps.flatMap(({ to, slot, tail, step }) =>
+      this.namesIn(placeOfSlot(slot)).map(({ name, rest }): Binding => ({ to, name, rest: [...rest, ...tail], step }))));
   }
 
   /** Finds the places each bound name stands for, the bindings of an input first. */
@@ -263,7 +267,10 @@ class FlowNames {
     for (const binding of bindings) if (this.inputs.has(binding.name)) bind(binding, { input: binding.name, path: [], inside: false }, []);
     for (let at = 0; at < found.length; at += 1) {
       const { name, origin, by } = found[at]!;
-      for (const binding of over.get(name) ?? []) if (!by.includes(binding)) bind(binding, origin, by);
+      for (const binding of over.get(name) ?? []) {
+        if (!by.includes(binding)) bind(binding, origin, by);
+        else if (runAgain(by.slice(by.indexOf(binding)))) bind(binding, { ...origin, unfollowed: true }, by);
+      }
     }
   }
 
@@ -301,10 +308,71 @@ class FlowNames {
 const samePlace = (a: { input: string; path: FlowValuePath }, b: { input: string; path: FlowValuePath }): boolean =>
   a.input === b.input && JSON.stringify(a.path) === JSON.stringify(b.path);
 
-/** One step of a flow. */
+/** What runs the steps in it again: a `loop`, by the name it binds, or a way back in a graph. */
+interface Again {
+  item?: string;
+  loop?: Record<string, unknown>;
+}
+
+/** One step of a flow, and what runs it again, the outermost first. */
 interface FlowStep {
   type: string;
   config: Record<string, unknown>;
+  within: readonly Again[];
+}
+
+/**
+ * Whether `bindings`, each of which binds what the next one starts from and the
+ * last what the first does, can run again on what they bound. Not where a `loop`
+ * between them and what runs them again binds one of their names anew.
+ */
+function runAgain(bindings: readonly Binding[]): boolean {
+  const names = new Set(bindings.map(({ to }) => to));
+  const own = new Set(bindings.map(({ step }) => step.config));
+  const anew = ({ item, loop }: Again): boolean => item !== undefined && names.has(item) && !own.has(loop!);
+  return bindings[0]!.step.within.some((again) => bindings.every(({ step: { within } }) => {
+    const at = within.indexOf(again);
+    return at >= 0 && !within.slice(at).some(anew);
+  }));
+}
+
+/** The nodes of a graph on a way back in it, for each edge that leads back. */
+function waysBack({ edges }: FlowGraph): Array<{ again: Again; ids: ReadonlySet<unknown> }> {
+  const reached = (from: unknown, start: 'source' | 'target', end: 'source' | 'target'): Set<unknown> => {
+    const ids = new Set([from]);
+    for (const id of ids) for (const edge of edges) if (edge[start] === id) ids.add(edge[end]);
+    return ids;
+  };
+  return edges.filter(({ type }) => type === 'back').map((edge) => {
+    const before = reached(edge.source, 'target', 'source');
+    return { again: {}, ids: new Set([...reached(edge.target, 'source', 'target')].filter((id) => before.has(id))) };
+  });
+}
+
+/** Every step of `flow` that has a config, in every region of it. */
+function stepsOf(flow: FlowParsed): FlowStep[] {
+  const graphs = collectFlowGraphs(flow);
+  /** What runs a node again, by the node. */
+  const within = new Map<unknown, readonly Again[]>();
+  return graphs.flatMap((graph) => {
+    const back = waysBack(graph);
+    // The region's place in the flow passes the node that holds it.
+    let at: unknown = flow;
+    let outer: readonly Again[] = [];
+    for (const part of graph.path) {
+      at = (at as Record<string | number, unknown> | undefined)?.[part];
+      const node = recordOf(at);
+      if (node === undefined || !within.has(node)) continue;
+      const config = recordOf(node.config);
+      outer = node.type === 'loop' && config ? [...within.get(node)!, { item: literalText(config, 'iteratorVariable'), loop: config }] : within.get(node)!;
+    }
+    return graph.nodes.flatMap((node): FlowStep[] => {
+      const own = [...outer, ...back.filter(({ ids }) => ids.has(node.id)).map(({ again }) => again)];
+      within.set(node, own);
+      const config = recordOf(node.config);
+      return config ? [{ type: String(node.type), config, within: own }] : [];
+    });
+  });
 }
 
 /** One flow, read once: what it reads itself, and what it hands to the flows it calls, in the order of its steps. */
@@ -407,10 +475,7 @@ function readOnce(key: string, definition: unknown): FlowOnce {
   const steps: FlowOnce['steps'] = [];
   const bySystem = recordOf(flow)?.runAs === 'system';
   if (!flow || typeof flow !== 'object') return { steps };
-  const nodes = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.flatMap((node): FlowStep[] => {
-    const config = recordOf(node.config);
-    return config ? [{ type: String(node.type), config }] : [];
-  }));
+  const nodes = stepsOf(flow);
   const names = new FlowNames(flow, nodes);
   if (names.inputs.size === 0) return { steps };
   const addSlot = (slot: unknown, object: string, tail: FlowValuePath = [], insideTail = false): void => {
