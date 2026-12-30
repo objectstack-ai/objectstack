@@ -163,10 +163,10 @@
  * the `test` job's own filter term runs) withdraws both: a cancelled leg passes
  * only when every planned shard attested, a skipped one only on an empty plan.
  *
- * A merge queue build is held to the same since #43502: it runs the tests of one
- * package, and this verdict is what lands the group. A shard that was cancelled,
- * or never started although the plan did not say `[]`, tested nothing there. A
- * group whose affected set does not hold the package plans `[]` and is green.
+ * A merge queue build is held to the same since #43502: this verdict is what
+ * lands the group. A shard that was cancelled, or never started although the plan
+ * did not say `[]`, tested nothing there. A group that affects no package plans
+ * `[]` and is green.
  * `false`, or no flag, is every other event, and nothing changes there.
  *
  * ## Why a declared negative is still a veto
@@ -1931,7 +1931,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#31519 a borrowed push: the gate skip and the seed-only credential guard': 8,
   '#31517 merge-queue fail-fast: one shard red, the rest cancelled by the strategy': 8,
   '#43281 a pull request that owes its tests: no cancelled or unexplained skip passes': 14,
-  '#43502 a merge queue build: one package’s shards, counted, and an empty plan is green': 7,
+  '#43502 a merge queue build: its planned shards, counted, and an empty plan is green': 9,
   '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 17,
   'the static guard holds the emit --total to the matrix size': 14,
 });
@@ -2699,19 +2699,22 @@ async function selfTest() {
     '#43281: the red names the unattested shard and its recorded cause',
   );
 
-  // ── #43502: a merge queue build, which runs one package's shards ─────────
-  // The package is cut in 2, so its plan is two shards ([1, 2] here, whatever
-  // slots the partitioner gives them), or `[]` when the group does not reach it.
-  battery('#43502 a merge queue build: one package’s shards, counted, and an empty plan is green');
+  // ── #43502: a merge queue build, which runs the group's affected set ─────
+  // Its plan is the slots that hold work ([1, 2] here), or `[]` when the group
+  // affects no package. The matrix is fail-fast there, so a red shard's siblings
+  // are cancelled: with some attested, or before any was.
+  battery('#43502 a merge queue build: its planned shards, counted, and an empty plan is green');
   const queueLeg = (result, ids, options = {}) => owedLeg(result, ids, { shards: [1, 2], ...options });
   const timedOutTwo = new Map([['test-2-of-8', { kind: 'timeout', detail: 'The job has exceeded the maximum execution time of 60m0s' }]]);
-  const bothSlices = [attest('test', 1, 8), attest('test', 2, 8)];
-  assert(queueLeg('success', bothSlices).ok, '#43502: the group reaches the package and both its shards passed ⇒ green');
-  assert(queueLeg('skipped', [], { shards: [] }).ok, '#43502: the group does not reach the package (`[]` from a plan job that succeeded) ⇒ green, no shard');
+  const bothShards = [attest('test', 1, 8), attest('test', 2, 8)];
+  assert(queueLeg('success', bothShards).ok, '#43502: every planned shard passed ⇒ green');
+  assert(queueLeg('skipped', [], { shards: [] }).ok, '#43502: the group affects no package (`[]` from a plan job that succeeded) ⇒ green, no shard');
   for (const [label, result, ids, options, needle] of [
-    ['a red shard', 'failure', [bothSlices[0]], {}, 'test-2-of-8'],
-    ['a shard killed by its own timeout', 'cancelled', [bothSlices[0]], { cancelCauses: timedOutTwo }, 'test-2-of-8: killed by its own job timeout'],
-    ['a shard that was due and published nothing', 'success', [bothSlices[1]], {}, 'test-1-of-8'],
+    ['a red shard', 'failure', [bothShards[0]], {}, 'test-2-of-8'],
+    ['a red shard whose fail-fast cancelled every sibling before one attested', 'failure', [], {}, 'declared negative'],
+    ['a run cancelled whole, before any shard attested', 'cancelled', [], {}, 'unattested (test-1-of-8, test-2-of-8)'],
+    ['a shard killed by its own timeout', 'cancelled', [bothShards[0]], { cancelCauses: timedOutTwo }, 'test-2-of-8: killed by its own job timeout'],
+    ['a shard that was due and published nothing', 'success', [bothShards[1]], {}, 'test-1-of-8'],
     ['shards that never started although the plan job died', 'skipped', [], { shards: FULL8, planResult: 'failure' }, 'refusing to report a pass over zero runs'],
     ['shards that never started although the plan named them', 'skipped', [], {}, 'refusing to report a pass over zero runs'],
   ]) {

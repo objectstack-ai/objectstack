@@ -186,6 +186,7 @@
     "postureStampsOrganization": "src/security/tenancy-posture.ts#postureStampsOrganization (function)",
     "postureUsesUnionScope": "src/security/tenancy-posture.ts#postureUsesUnionScope (function)",
     "recordUnitFields": "src/security/record-unit-field.ts#recordUnitFields (function)",
-    "resolveObjectPermissionVerb": "src/security/object-permission-verbs.ts#resolveObjectPermissionVerb (function)"
+    "resolveObjectPermissionVerb": "src/security/object-permission-verbs.ts#resolveObjectPermissionVerb (function)",
+    "sharingRuleForm": "src/security/sharing.metadata-form.ts#sharingRuleForm (const)"
   }
 }

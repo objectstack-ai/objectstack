@@ -1316,15 +1316,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texts",
-        helpText: "Sentences the hook writes into records, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the declared message in the organization's language, translated, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body"
+        helpText: "Sentences the hook writes into records or shows, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the sentence translated into the organization's language, or the caller's when the entry says so, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body"
       },
       "texts.message": {
         label: "Message",
-        helpText: "The sentence the hook writes when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
+        helpText: "The sentence the hook gets when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
       },
       "texts.params": {
         label: "Params",
         helpText: "Names the sentence may fill (e.g. lead): the code asks for ctx.text(key, { lead }), and a {{ lead }} hole renders it. Absent: the sentence is plain text"
+      },
+      "texts.locale": {
+        label: "Locale",
+        helpText: "Whose language the sentence is in. Empty: the organization's, for a sentence written into a record. The person who asked: only for a sentence that is shown and never stored",
+        options: {
+          caller: "The person who asked"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texts",
-        helpText: "Sentences the action writes into records, keyed by the snake_case key its body asks for with ctx.text (e.g. email_subject). The body gets the declared message in the organization's language, translated, with the declared message as the fallback. For a script action's JavaScript (L2) body; refused on an expression body"
+        helpText: "Sentences the action writes into records or shows, keyed by the snake_case key its body asks for with ctx.text (e.g. email_subject). The body gets the sentence translated into the organization's language, or the caller's when the entry says so, with the declared message as the fallback. For a script action's JavaScript (L2) body; refused on an expression body"
       },
       "texts.message": {
         label: "Message",
-        helpText: "The sentence the action writes when its body asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
+        helpText: "The sentence the action gets when its body asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
       },
       "texts.params": {
         label: "Params",
         helpText: "Names the sentence may fill (e.g. subject): the body asks for ctx.text(key, { subject }), and a {{ subject }} hole renders it. Absent: the sentence is plain text"
+      },
+      "texts.locale": {
+        label: "Locale",
+        helpText: "Whose language the sentence is in. Empty: the organization's, for a sentence written into a record. The person who asked: only for a sentence that is shown and never stored",
+        options: {
+          caller: "The person who asked"
+        }
       },
       params: {
         label: "Params",
@@ -4631,21 +4645,92 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   sharing_rule: {
     label: "Sharing Rule",
     description: "A rule a package declares to share records; organizations author their own in Setup",
-    fields: {
-      name: {
-        label: "Name"
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What the rule is called, and whether it grants access."
       },
+      records: {
+        label: "Records to share",
+        description: "The rule shares the records of one object that match a condition."
+      },
+      access: {
+        label: "Who gets access",
+        description: "Who the matching records are shared with, and what those people may do."
+      }
+    },
+    fields: {
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see, for example Large deals to finance."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case."
+      },
+      description: {
+        label: "Description",
+        helpText: "Why the rule exists, for the administrators who look after it."
+      },
+      active: {
+        label: "Active",
+        helpText: "Turn off to withdraw the access this rule granted and keep the rule."
       },
       object: {
-        label: "Object"
+        label: "Object",
+        helpText: "The object whose records this rule shares."
+      },
+      type: {
+        label: "Rule type",
+        helpText: "How the rule picks its records. A rule always picks them by a condition.",
+        options: {
+          criteria: "By condition"
+        }
+      },
+      condition: {
+        label: "Condition",
+        helpText: "Only records that meet this condition are shared."
       },
       sharedWith: {
-        label: "Shared With"
+        label: "Shared With",
+        helpText: "Name one recipient for the whole rule, or a field that names the recipient on each record."
+      },
+      "sharedWith.type": {
+        label: "Recipient type",
+        helpText: "Choosing a team, position, business unit or queue shares with everyone in it.",
+        options: {
+          user: "User",
+          team: "Team",
+          position: "Position",
+          business_unit: "Business unit",
+          unit_and_subordinates: "Business unit and subordinates",
+          queue: "Queue",
+          field: "Field on the record"
+        }
+      },
+      "sharedWith.value": {
+        label: "Recipient",
+        helpText: "ID or code of the user, team, position or business unit, or the name of the queue. For a field on the record, the name of that field in snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Business unit reach",
+        helpText: "Choose this when the field holds a business unit: each record is shared with the members of that unit, or also with every unit below it. Leave it blank when the field holds users.",
+        options: {
+          business_unit: "That unit only",
+          unit_and_subordinates: "That unit and the units below it"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Only within the record's company",
+        helpText: "Share each record only with the holders of the position who are posted in the record's company or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies."
       },
       accessLevel: {
-        label: "Access Level"
+        label: "Access Level",
+        helpText: "What the recipients may do with the shared records.",
+        options: {
+          read: "Read",
+          edit: "Read and edit"
+        }
       }
     }
   },

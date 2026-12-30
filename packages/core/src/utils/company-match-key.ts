@@ -106,6 +106,22 @@ export async function companiesOfRows(
   return companies;
 }
 
+/**
+ * The same, for a caller that can do without: `undefined` for a row whose company
+ * cannot be told. Rows that are refused together are asked alone, so only the one
+ * at fault has no answer.
+ */
+export async function companiesAsFarAsKnown(
+  opts: Pick<RunImportOptions, 'p' | 'objectName' | 'environmentId'>, records: Row[], context: any,
+): Promise<Array<string | null | undefined>> {
+  if (records.length === 0) return [];
+  const together = await companiesOfRows(opts, records, context).catch(() => undefined);
+  if (together || records.length === 1) return together ?? [undefined];
+  const alone: Array<string | null | undefined> = [];
+  for (const record of records) alone.push(await companiesOfRows(opts, [record], context).then(([own]) => own, () => undefined));
+  return alone;
+}
+
 /** `keySets` with the company as a part of each key that is unique inside one, to compare the rows of a file by. Index-aligned. */
 export const withCompany = (keySets: readonly string[][], isCompanyKey: MatchTarget['isCompanyKey']): string[][] =>
   keySets.map((set) => (isCompanyKey(set) ? [...set, ROW_COMPANY] : set));

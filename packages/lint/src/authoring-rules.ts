@@ -170,6 +170,7 @@ import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
 import { validateHookInsertResults } from './validate-hook-insert-results.js';
+import { validateAfterFindRelationCap } from './validate-after-find-relation-cap.js';
 import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
@@ -4107,6 +4108,29 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the engine itself warns ' +
       'on every insert whose hooks left no record.',
     run: (stack, ctx) => validateHookInsertResults(stack, ctx),
+  },
+  // An `afterFind` hook with no `condition` on an object a single-valued relation
+  // points at (`hook-after-find-relation-cap`): a filter through that relation
+  // reads the related ids for the hook, and is refused past 1,000 of them.
+  // Advisory: the hook runs, and the object may never have that many records.
+  //
+  // Across the runtime publish gate for `hook` writes, as the hook compile check
+  // above: the rule reads the hook's own declaration and the `objects` every
+  // per-write snapshot carries, and parses no body. An object the snapshot does
+  // not carry has no relation in it, so a snapshot narrowed to the package's
+  // closure can only make the rule quieter. No `object` write is asked: a hook
+  // rides one only as the subject of the reference-integrity suite
+  // (`SUBJECT_ONLY_CONTEXT_KEYS`), so the first relation added to a hooked object
+  // is reported by the build and by the next write of the hook.
+  {
+    name: 'validateAfterFindRelationCap',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-after-find-relation-cap.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['hook'],
+    run: (stack) => validateAfterFindRelationCap(stack),
   },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is

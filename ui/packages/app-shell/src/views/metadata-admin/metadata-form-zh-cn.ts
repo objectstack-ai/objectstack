@@ -664,6 +664,24 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       requiredPermissions: { label: '所需权限' },
     },
   },
+  sharing_rule: {
+    label: '共享规则',
+    fields: {
+      label: { label: '显示名称' },
+      name: { label: '名称' },
+      description: { label: '描述' },
+      active: { label: '启用' },
+      object: { label: '对象' },
+      type: { label: '规则类型' },
+      condition: { label: '条件' },
+      sharedWith: { label: '共享给' },
+      'sharedWith.type': { label: '接收方类型' },
+      'sharedWith.value': { label: '接收方' },
+      'sharedWith.expandAs': { label: '业务单元范围' },
+      'sharedWith.withinRecordCompany': { label: '只给记录所属公司的人' },
+      accessLevel: { label: '访问级别' },
+    },
+  },
   position: {
     label: '岗位',
     fields: {

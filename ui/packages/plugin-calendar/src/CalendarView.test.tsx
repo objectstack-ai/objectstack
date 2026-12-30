@@ -17,9 +17,12 @@ describe('resolveEventColor', () => {
     expect(resolveEventColor('')).toEqual({ className: expected });
   });
 
-  it('passes through hex colors via inline style', () => {
-    expect(resolveEventColor('#ff0000')).toEqual({ className: 'text-white', inlineColor: '#ff0000' });
-    expect(resolveEventColor('#abc')).toEqual({ className: 'text-white', inlineColor: '#abc' });
+  it.each(['#abc', '#1234', '#ff0000', '#11223344', '#AbCd'])('passes the hex color %s through via inline style', (raw) => {
+    expect(resolveEventColor(raw)).toEqual({ className: 'text-white', inlineColor: raw });
+  });
+
+  it.each(['#12', '#12345', '#1234567', '#112233445', '#12g4'])('%s is no color: the default event color', (raw) => {
+    expect(resolveEventColor(raw)).toEqual({ className: 'bg-blue-100 text-blue-900 border border-blue-200' });
   });
 
   it('passes through Tailwind utility strings unchanged', () => {

@@ -30,6 +30,12 @@ function optionRows(): Array<{ type: string; path: string; field: any }> {
 
 const LOCALES = Object.keys(MetadataFormsTranslations).filter((locale) => locale !== 'en');
 
+/** Choices a locale spells as English does: the German words are the same ones Setup's recipient picker uses. */
+const SAME_WORD: ReadonlySet<string> = new Set([
+  'de:sharing_rule.sharedWith.type.team',
+  'de:sharing_rule.sharedWith.type.position',
+]);
+
 describe('served metadata forms name select choices in the reader\'s language', () => {
   it('the object form\'s sharing model reads 私有 — 仅所有者 in zh-CN', () => {
     const form = resolveMetadataFormLabels(METADATA_FORM_REGISTRY.object as any, 'object', MetadataFormsTranslations, { locale: 'zh-CN' });
@@ -53,7 +59,7 @@ describe('served metadata forms name select choices in the reader\'s language', 
         const entry = (MetadataFormsTranslations[locale]?.metadataForms as any)?.[type]?.fields?.[path];
         for (const option of field.options) {
           const text = entry?.options?.[option.value];
-          if (typeof text !== 'string' || text.length === 0 || text === option.label) untranslated.push(`${type}.${path}.${option.value}`);
+          if (typeof text !== 'string' || text.length === 0 || (text === option.label && !SAME_WORD.has(`${locale}:${type}.${path}.${option.value}`))) untranslated.push(`${type}.${path}.${option.value}`);
         }
       }
       expect(untranslated).toEqual([]);

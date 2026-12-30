@@ -35,6 +35,7 @@ import { FieldType } from '@objectstack/spec/data';
 import { validateActionParams } from '@objectstack/spec/ui';
 
 import { enforceActionParams, summarizeActionParams, summarizeFlowInputParams } from './action-execution.js';
+import { dispatchAction } from './action-dispatch.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 
 // ── 1. The walk ──────────────────────────────────────────────────────────
@@ -87,6 +88,30 @@ describe('[#46717] the listed type is the type the value contract accepts, for e
             expect(summarizeFlowInputParams({ variables: [input], nodes: [screen] })).toEqual([row]);
             expect(summarizeFlowInputParams({ variables: [{ ...input, type }] })).toEqual([row]);
         }
+    });
+
+    it('`ai.paramHints` is what the row says of a param: its words for the label and help, its enum for the options', () => {
+        const params = [
+            { name: 'level', type: 'select', label: 'Level', helpText: 'For the reader of the form', options: [{ value: 'a' }, { value: 'b' }] },
+            { name: 'lines', type: 'json', label: 'Lines' },
+            { name: 'note', type: 'text', label: 'Note' },
+        ];
+        const paramHints = { level: { description: 'How urgent it is', enum: ['a'] }, lines: { description: 'Rows of { product, quantity }' } };
+        expect(summarizeActionParams({ params, ai: { exposed: true, paramHints } }, undefined)).toEqual([
+            { name: 'level', type: 'string', required: false, description: 'How urgent it is', enum: ['a'] },
+            { name: 'lines', type: 'object', required: false, description: 'Rows of { product, quantity } — JSON list or object: send the value itself, not its text' },
+            { name: 'note', type: 'string', required: false, description: 'Note' },
+        ]);
+    });
+
+    it('a hint\'s enum of numbers says nothing on the row, so the options stay; one that holds text takes their place', () => {
+        const options = [{ value: 'a' }, { value: 'b' }];
+        const enumUnder = (hint: unknown) => summarizeActionParams(
+            { params: [{ name: 'level', type: 'select', options }], ai: { exposed: true, paramHints: { level: { enum: hint } } } }, undefined,
+        )[0].enum;
+        expect(enumUnder([1, 2])).toEqual(['a', 'b']);
+        expect(enumUnder([])).toEqual(['a', 'b']);
+        expect(enumUnder([1, 'a'])).toEqual(['a']);
     });
 
     it('a type that is no field type, or no type at all, stays a string', () => {
@@ -167,6 +192,7 @@ const SHARED = action('shared', {
 });
 const SHARED_REQUIRED = action('shared_required', { params: [{ field: 'reason', objectOverride: 'crm_team' }] });
 const FLOW_ACTION = action('start_flow', { type: 'flow', target: 'order_flow' });
+const RECORD_FLOW_ACTION = action('start_record_flow', { type: 'flow', target: 'record_flow' });
 
 const FLOW = {
     name: 'order_flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }],
@@ -174,6 +200,16 @@ const FLOW = {
         { name: 'rows', type: 'list', isInput: true },
         { name: 'payload', type: 'json', isInput: true },
         { name: 'title', type: 'text', isInput: true },
+    ],
+};
+/** Inputs the author declares a record id (`objectName`), under every data type one is written with. */
+const RECORD_INPUTS = { whole: 'record', thing: 'object', plain: 'text', linked: 'lookup', many: 'list', counted: 'number' };
+const RECORD_FLOW = {
+    name: 'record_flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }],
+    variables: [
+        ...Object.entries(RECORD_INPUTS).map(([name, type]) => ({ name, type, isInput: true, objectName: 'crm_team' })),
+        // The control: a whole record, declared the id of none.
+        { name: 'loose', type: 'record', isInput: true },
     ],
 };
 
@@ -190,7 +226,7 @@ const OBJECTS: Record<string, any> = {
             score: { name: 'score', type: 'number', label: 'Order score' },
             reason: { name: 'reason', type: 'text', required: true, label: 'Order reason' },
         },
-        actions: [DECLARED, BOUND, OVERRIDDEN, SHARED, SHARED_REQUIRED, FLOW_ACTION],
+        actions: [DECLARED, BOUND, OVERRIDDEN, SHARED, SHARED_REQUIRED, FLOW_ACTION, RECORD_FLOW_ACTION],
     },
     crm_team: {
         name: 'crm_team', label: 'Team',
@@ -227,12 +263,14 @@ function boot() {
         listObjects: async () => Object.values(OBJECTS),
         getObject: async (name: string) => OBJECTS[name],
     };
-    const automation = { execute: vi.fn(), getFlow: async (name: string) => (name === FLOW.name ? FLOW : null) };
+    const executeFlow = vi.fn(async (_flow: string, _context: any) => ({ success: true, output: {} }));
+    const automation = { execute: executeFlow, getFlow: async (name: string) => [FLOW, RECORD_FLOW].find((flow) => flow.name === name) ?? null };
     const services: Record<string, unknown> = { objectql: ql, data: ql, metadata, automation };
     const resolve = (name: string) => services[name] ?? null;
-    const dispatcher: any = new HttpDispatcher({
+    const kernel: any = {
         getService: resolve, getServiceAsync: async (name: string) => resolve(name), context: { getService: resolve },
-    } as any);
+    };
+    const dispatcher: any = new HttpDispatcher(kernel);
     /** The session of a member with no system permission. */
     const context: any = {
         request: {}, environmentId: 'platform',
@@ -254,12 +292,16 @@ function boot() {
     };
     const rest = async (name: string, params: Record<string, unknown>) =>
         (await dispatcher.handleActions(`/${OBJECT}/${name}/${ID}`, 'POST', { params }, context)).response;
-    return { executeAction, tool, rest };
+    /** A host's own door (`dispatchAction`), under the posture of the caller it serves. */
+    const host = (posture: 'rest' | 'ai', params: Record<string, unknown>, over: { confirm?: true } = {}) => dispatchAction(kernel, {
+        executionContext: context.executionContext, environmentId: 'platform', objectName: OBJECT, actionName: 'declared', recordId: ID, params, posture, ...over,
+    });
+    return { executeAction, executeFlow, tool, rest, host };
 }
 
-describe('[#46717] list_actions, read by a member over MCP', () => {
+describe('[#46717] the full rows of list_actions, read by a member over MCP', () => {
     const listed = async () => {
-        const { isError, text } = await boot().tool('list_actions', {});
+        const { isError, text } = await boot().tool('list_actions', { objectName: OBJECT });
         expect(isError).toBe(false);
         const rows = JSON.parse(text).actions as any[];
         return { text, params: (name: string) => rows.find((r) => r.name === name)?.params };
@@ -322,6 +364,44 @@ describe('[#46717] list_actions, read by a member over MCP', () => {
         ]);
     });
 
+    it('a flow input that declares an `objectName` is listed as the record id it takes, whatever its type says', async () => {
+        const { params, text } = await listed();
+        expect(params('start_record_flow')).toEqual([
+            ...['whole', 'thing', 'plain', 'linked', 'many'].map((name) => ({ name, type: 'string', required: false, description: 'Record id' })),
+            { name: 'counted', type: 'number', required: false, description: 'Record id' },
+            { name: 'loose', type: 'object', required: false },
+        ]);
+        expect(text).not.toContain('crm_team');
+    });
+
+    it.each(Object.keys(RECORD_INPUTS))('and the run takes that id, and refuses a record or a list there: %s', async (name) => {
+        const run = (value: unknown) => {
+            const door = boot();
+            return door.tool('run_action', { actionName: 'start_record_flow', objectName: OBJECT, recordId: ID, params: { [name]: value } })
+                .then((answer) => ({ ...answer, started: door.executeFlow.mock.calls.length }));
+        };
+        const id = await run('team_1');
+        expect(id, id.text).toMatchObject({ isError: false, started: 1 });
+        for (const value of [{ id: 'team_1' }, ['team_1']]) {
+            const refused = await run(value);
+            expect(refused).toMatchObject({ isError: true, started: 0 });
+            expect(JSON.parse(refused.text).error).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+        }
+        // The control: undeclared, the same values reach the flow.
+        const loose = boot();
+        const answer = await loose.tool('run_action', { actionName: 'start_record_flow', objectName: OBJECT, recordId: ID, params: { loose: { id: 'team_1' } } });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(loose.executeFlow.mock.calls[0][1].params).toMatchObject({ loose: { id: 'team_1' } });
+    });
+
+    it('a screen field that collects such an input gives its label, and the input still takes the id', () => {
+        const input = { name: 'p', type: 'record', isInput: true, objectName: 'crm_team' };
+        const screen = { id: 's', type: 'screen', config: { fields: [{ name: 'p', type: 'lookup', label: 'Team', reference: 'crm_team', required: true }] } };
+        expect(summarizeFlowInputParams({ variables: [input], nodes: [screen] })).toEqual([
+            { name: 'p', type: 'string', required: true, description: 'Team — Record id' },
+        ]);
+    });
+
     it('never names the object a reference points at', async () => {
         expect((await listed()).text).not.toContain(HIDDEN_OBJECT);
     });
@@ -329,8 +409,8 @@ describe('[#46717] list_actions, read by a member over MCP', () => {
 
 describe('[#46717] an `objectOverride` param whose name both objects have: the run takes what is listed, and only that', () => {
     const rowOf = async (actionName: string, param: string) => {
-        const { actions } = JSON.parse((await boot().tool('list_actions', {})).text);
-        return actions.find((a: any) => a.name === actionName).params.find((p: any) => p.name === param);
+        const { actions } = JSON.parse((await boot().tool('list_actions', { actionName })).text);
+        return actions[0].params.find((p: any) => p.name === param);
     };
     /** The verdict of both doors, which must be one. */
     const runs = async (actionName: string, params: Record<string, unknown>) => {
@@ -416,7 +496,74 @@ describe('[#46717] a list or an object sent as JSON text is refused with what to
         expect(viaMcp.executeAction.mock.calls[0][2].params).toMatchObject(params);
     });
 
-    it('CONTROL — text a `json` param accepts today still runs: the listing asks for the value, nothing refuses', async () => {
+});
+
+describe('[#46717] a `json` param refuses the text of a list or an object from an agent, and nobody else', () => {
+    const LINES = [{ product: 'p_1', quantity: 2 }];
+    const run = (door: ReturnType<typeof boot>, payload: unknown) =>
+        door.tool('run_action', { actionName: 'declared', objectName: OBJECT, recordId: ID, params: { payload } });
+
+    it.each([
+        ['a list', JSON.stringify(LINES), 'expected array, received string. Send the list itself, not its JSON text'],
+        ['an object', '{"city":"Lyon"}', 'expected object, received string. Send the object itself, not its JSON text'],
+    ])('%s as text over MCP: 400 VALIDATION_ERROR, and no body', async (_what, payload, detail) => {
+        const door = boot();
+        const answer = await run(door, payload);
+        expect(answer.isError).toBe(true);
+        expect(JSON.parse(answer.text).error).toMatchObject({
+            code: 'VALIDATION_ERROR', status: 400,
+            message: expect.stringContaining(`Action param "payload" (json): Invalid input: ${detail}`),
+        });
+        expect(door.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('a host door that runs an action for an agent refuses it too, and the same door for a person does not', async () => {
+        const payload = JSON.stringify(LINES);
+        const agent = boot();
+        const refused = await agent.host('ai', { payload });
+        expect(refused.status).toBe(400);
+        expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Send the list itself') });
+        // The call an approval runs: one that was waiting with a list as text when the rule arrived.
+        expect((await agent.host('ai', { payload }, { confirm: true })).body.error).toMatchObject({ code: 'VALIDATION_ERROR' });
+        expect(agent.executeAction).not.toHaveBeenCalled();
+
+        const person = boot();
+        expect((await person.host('rest', { payload })).status).toBe(200);
+        expect((person.executeAction.mock.calls[0] as any[])[2].params).toMatchObject({ payload });
+    });
+
+    it('`OS_ALLOW_LAX_ACTION_PARAMS=1` turns it into a warning, as it does every other refusal of a param', async () => {
+        const payload = JSON.stringify(LINES);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.stubEnv('OS_ALLOW_LAX_ACTION_PARAMS', '1');
+        try {
+            const door = boot();
+            expect((await run(door, payload)).isError).toBe(false);
+            expect(door.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
+            expect(warn.mock.calls.flat().join(' ')).toContain('Send the list itself');
+        } finally {
+            vi.unstubAllEnvs();
+            warn.mockRestore();
+        }
+    });
+
+    it('CONTROL — every other value reaches the body over MCP as it was sent', async () => {
+        for (const payload of [LINES, { city: 'Lyon' }, 'hello', '12', 'true', '[draft] order', 12]) {
+            const door = boot();
+            expect((await run(door, payload)).isError, JSON.stringify(payload)).toBe(false);
+            expect(door.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
+        }
+    });
+
+    it('CONTROL — an input of a flow whose action declares no params is no declared param: it reaches the flow as sent', async () => {
+        const door = boot();
+        const payload = JSON.stringify(LINES);
+        const answer = await door.tool('run_action', { actionName: 'start_flow', objectName: OBJECT, recordId: ID, params: { payload } });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(door.executeFlow.mock.calls[0][1].params).toMatchObject({ payload });
+    });
+
+    it('CONTROL — at REST the text reaches the body as text, as before', async () => {
         const { rest, executeAction } = boot();
         const payload = JSON.stringify(LINES);
         expect((await rest('declared', { payload })).status).toBe(200);

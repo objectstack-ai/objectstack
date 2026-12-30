@@ -31,3 +31,37 @@ describe('[#45463] findData: the zone of a grouped query', () => {
         expect(aggregate.mock.calls[0][1].timezone).toBe(timezone);
     });
 });
+
+describe('[#47142] findData: a grouped query with orderBy', () => {
+    const door = (aggregate: (object: string, query: any, options?: any) => Promise<unknown[]>) => new ObjectStackProtocolImplementation({
+        registry: { getObject: (n: string) => (n === 'deal' ? DEAL : undefined) },
+        aggregate,
+    } as any);
+    const query = { groupBy: ['closed_at'], aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field: 'n', order: 'desc' }], limit: 1 };
+    const ORDER_CUT = Symbol.for('objectstack.objectql.aggregateOrderCut');
+
+    it('hands the engine the order and the limit, and answers its count of every group', async () => {
+        const aggregate = vi.fn(async (_object: string, _query: any, options?: any) => {
+            options[ORDER_CUT].outcome = { kind: 'served', totalGroups: 3 };
+            return [{ closed_at: null, n: 2 }];
+        });
+        expect(await door(aggregate).findData({ object: 'deal', query } as never))
+            .toEqual({ object: 'deal', records: [{ closed_at: null, n: 2 }], total: 3, hasMore: true });
+        const [, handed, options] = aggregate.mock.calls[0]!;
+        expect(options[ORDER_CUT]).toMatchObject({ orderBy: [{ field: 'n', order: 'desc' }], limit: 1, declaredOptionOrder: true });
+        expect(handed).not.toHaveProperty('orderBy');
+    });
+
+    it('rows the engine did not order are a fault, never an answer', async () => {
+        const err: any = await door(async () => [{ closed_at: null, n: 2 }]).findData({ object: 'deal', query } as never).then(() => null, (e) => e);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
+    });
+
+    it('CONTROL — no orderBy: the engine is handed no read option', async () => {
+        const aggregate = vi.fn(async () => [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }]);
+        const { orderBy: _orderBy, ...unsorted } = query;
+        expect(await door(aggregate).findData({ object: 'deal', query: unsorted } as never))
+            .toEqual({ object: 'deal', records: [{ closed_at: null, n: 2 }], total: 2, hasMore: true });
+        expect(aggregate.mock.calls[0]).toHaveLength(2);
+    });
+});

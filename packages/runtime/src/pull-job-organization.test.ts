@@ -188,7 +188,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
 
     it.each(BOOTABLE_WALLED)('%s, switch off: judges nothing and boots', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const { armed, refusal } = await boot([PULL_JOB]);
         expect(refusal).toBeUndefined();
         expect(armed).toEqual([]);

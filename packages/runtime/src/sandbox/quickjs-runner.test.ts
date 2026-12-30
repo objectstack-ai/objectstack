@@ -452,7 +452,8 @@ describe('safeJsonStringify — an object is dropped only when it is its own anc
     // Every path through 8 fully linked objects is over 10,000 of them.
     expect(safeJsonStringify({ host: hosts[0] }).length).toBeLessThan(2_000);
 
-    const timers = Array.from({ length: 50 }, () => setTimeout(() => {}, 60_000));
+    // A duration nothing else here uses: vitest's own 60,000 ms test timer would stand in the same list.
+    const timers = Array.from({ length: 50 }, () => setTimeout(() => {}, 59_993));
     try {
       const starts = safeJsonStringify({ timer: timers[25] }).split('"_idleStart"').length - 1;
       expect(starts).toBeGreaterThan(0);

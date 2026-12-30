@@ -197,7 +197,10 @@ jobs:
       # Unlike the action, this paginates `pulls/{n}/files` (github.sh:23 caps at
       # `per_page=100` and says so in its own NOTE), so a PR over 100 files is
       # now sized on all of them and may land a larger, correct label.
+      # A fork's `pull_request` run gets a read-only token, so this write can only answer HTTP 403. The step stands
+      # down there and the notice says so. ⛔ A run with more rights over a fork's code is not the way out.
       - name: Add size label (additive POST, then a targeted DELETE)
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -212,6 +215,10 @@ jobs:
           XL_LABEL: 'size/xl'
           FILES_TO_IGNORE: 'pnpm-lock.yaml package-lock.json yarn.lock'
         run: node scripts/pr-labels.mjs --size
+
+      - name: Say why nothing was written (fork)
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::This pull request comes from a fork, whose run has a read-only token. No size label was added."
 
   auto-label:
     name: Auto Label
@@ -255,12 +262,19 @@ jobs:
       # non-zero exit naming the offending line. The self-test parses the real
       # checked-in config, so a pattern that drifts outside the subset fails
       # there rather than silently mislabelling PRs.
+      # A fork's `pull_request` run gets a read-only token, so this write can only answer HTTP 403. The step stands
+      # down there and the notice says so. ⛔ A run with more rights over a fork's code is not the way out.
       - name: Label based on changed files (additive POST)
+        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           LABELER_CONFIG: .github/labeler.yml
         run: node scripts/pr-labels.mjs --paths
+
+      - name: Say why nothing was written (fork)
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::This pull request comes from a fork, whose run has a read-only token. No path label was added."
 
   changeset-check:
     name: Check Changeset

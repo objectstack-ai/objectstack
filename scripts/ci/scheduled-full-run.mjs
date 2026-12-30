@@ -63,7 +63,7 @@
 // makes two groups compare equal or unequal for a reason nobody wrote down.
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -1080,7 +1080,7 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 //
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
 // SPEEDS; a queue build adds the dogfood shards since #30461 and, since
-// #43502, runs one package of Test Core and no Test UI);
+// #43502, runs no Test UI);
 // `dogfood-verify` runs only on `main`'s push, 4-hourly schedule and dispatch
 // runs, and the two live-database jobs there and on a queue entry whose paths
 // name them. "Tested before a release" is
@@ -1568,15 +1568,16 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
 // record that it borrowed: the release gate (HALF 3) reads that job and
 // re-reads the head commit's queue run.
 //
-// ⛔ TEST CORE AND TEST UI ARE NEVER BORROWED (#43502). The queue runs one
-// package of the first and nothing of the second, so its green says nothing about
-// the rest, and a push that borrowed them would leave a merge nobody tested. A
+// ⛔ TEST CORE AND TEST UI ARE NEVER BORROWED (#43502). The queue does not run
+// the second, so a push that borrowed it would leave a merge nobody tested. It
+// runs the first on the group's affected set, and whether a push may borrow that
+// was left as it was by the ruling that put it back (comment 8211532472): no. A
 // covered push runs both: their plan, shards and aggregate are in
 // `MAIN_ONLY_JOBS`, and `borrowedVerdictWiring` reds when one of them reads the
 // probe. It holds the other half too: the jobs in `QUEUE_SKIPPED_JOBS` name the
 // queue (and a draft) in their `if:`, each, because a plan that skips alone
-// leaves its matrix on the full roster; and the jobs in `QUEUE_ONE_PACKAGE_JOBS`
-// run there, each handing the selection the same one package. This replaced
+// leaves its matrix on the full roster; and the jobs in `QUEUE_TEST_CORE_JOBS`
+// run there, each handing its selection the event and no cut. This replaced
 // #31519 Q2 = B, which borrowed Test UI from a whole-suite queue run.
 
 // The two ci.yml job ids and the record job's display name, which the release
@@ -1684,18 +1685,18 @@ export function borrowedRecordOf(jobs) {
 // battery; no job in `MAIN_ONLY_JOBS` reads the probe or its record at all;
 // every job in `QUEUE_SKIPPED_JOBS` opens its `if:` with the two terms that keep
 // it out of the queue and off a draft pull request; and every job in
-// `QUEUE_ONE_PACKAGE_JOBS` stays off a draft only, and hands its selection step
-// the queue's one package.
+// `QUEUE_TEST_CORE_JOBS` stays off a draft only, and hands its selection step
+// exactly `TEST_CORE_SELECTION_ENV`.
 // Each opens with the two pr-event terms check-expected-skips derives a
 // PR / queue skip from (it reads no push term and no needs output); the
 // last term is the one that decides, so the behaviour is the push term's.
 const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
-// The jobs a push never borrows, because the queue does not run all of what they carry:
-// the main-only jobs, those the queue runs by path, and Test Core's and Test UI's plan, shards and
-// aggregate (#43502). The aggregates do report on the queue, over one package or
-// a skip; that green is no verdict on the suite, so a push may not borrow it.
+// The jobs a push never borrows: the main-only jobs, those the queue runs by path,
+// and Test Core's and Test UI's plan, shards and aggregate (#43502). `Test UI`
+// reports on the queue over a skip, which is no verdict on the suite; `Test Core`
+// is here because no ruling lets a push borrow it.
 export const MAIN_ONLY_JOBS = Object.freeze([
   'temporal-conformance-drivers',
   'temporal-conformance-packages',
@@ -1714,15 +1715,21 @@ export const MAIN_ONLY_JOBS = Object.freeze([
 // request, and the prefix that does both.
 export const QUEUE_SKIPPED_JOBS = Object.freeze(['test-ui-plan', 'test-ui']);
 export const QUEUE_SKIPPED_IF_PREFIX = "${{ !cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && ";
-// The two jobs that run ONE package in the queue (the ruling on #43502, comment
-// 7994413674), the prefix that keeps them off a draft, the package, and the line
-// that hands it to select-shard-packages.sh. ⛔ By NAME: which shard holds it is
-// the partitioner's answer and moves. Both jobs carry the line, or the plan and
-// the shards decide two different sets.
-export const QUEUE_ONE_PACKAGE_JOBS = Object.freeze(['test-plan', 'test']);
+// The two jobs that run Test Core in the queue as on a pull request (the ruling
+// on #43502, comment 8211532472), the prefix that keeps them off a draft, and
+// every `OS_SHARD_*` input of their selection step but the plan's digest. The list
+// is closed: a line more is a cut nobody ruled, and two jobs with different lines
+// decide two different sets.
+export const QUEUE_TEST_CORE_JOBS = Object.freeze(['test-plan', 'test']);
 export const DRAFT_SKIPPED_IF_PREFIX = '${{ !cancelled() && !github.event.pull_request.draft && ';
-export const QUEUE_TEST_CORE_PACKAGE = '@objectstack/runtime';
-export const QUEUE_ONE_PACKAGE_ENV = `OS_SHARD_ONLY: \${{ github.event_name == 'merge_group' && '${QUEUE_TEST_CORE_PACKAGE}' || '' }}`;
+export const TEST_CORE_SELECTION_ENV = Object.freeze([
+  'OS_SHARD_EVENT_NAME: ${{ github.event_name }}',
+  'OS_SHARD_PR_BASE_REF: ${{ github.event.pull_request.base.ref }}',
+  'OS_SHARD_PR_PINNED_BASE_SHA: ${{ github.event.pull_request.base.sha }}',
+  'OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}',
+  'OS_SHARD_PUSH_BEFORE_SHA: ${{ needs.filter.outputs.push_base }}',
+  "OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}",
+]);
 export function borrowedVerdictWiring(ciYamlText) {
   const findings = [];
   const where = '.github/workflows/ci.yml';
@@ -1756,7 +1763,7 @@ export function borrowedVerdictWiring(ciYamlText) {
   for (const id of MAIN_ONLY_JOBS) {
     if (!blocks.has(id)) findings.push(`${where} has no main-only job \`${id}\``);
     else if (code(blocks.get(id)).some((line) => line.includes(QUEUE_VERDICT_JOB) || line.includes(BORROWED_VERDICT_JOB))) {
-      findings.push(`${where} main-only job \`${id}\` reads the queue verdict; the queue's green is no verdict on what it carries, so a push must run it`);
+      findings.push(`${where} main-only job \`${id}\` reads the queue verdict; a push never borrows what it carries, so it must run it`);
     }
   }
   for (const id of QUEUE_SKIPPED_JOBS) {
@@ -1764,15 +1771,15 @@ export function borrowedVerdictWiring(ciYamlText) {
       findings.push(`${where} job \`${id}\`'s if: does not open with '${QUEUE_SKIPPED_IF_PREFIX.trim()}', so the merge queue or a draft runs it (a plan that skips alone leaves its matrix on every shard)`);
     }
   }
-  for (const id of QUEUE_ONE_PACKAGE_JOBS) {
+  for (const id of QUEUE_TEST_CORE_JOBS) {
     if (!blocks.has(id)) continue;
     const own = jobIf(blocks.get(id));
     if (!own.startsWith(DRAFT_SKIPPED_IF_PREFIX) || own.includes('merge_group')) {
-      findings.push(`${where} job \`${id}\`'s if: is '${own}': it must open with '${DRAFT_SKIPPED_IF_PREFIX.trim()}' and not name merge_group, or a draft runs it, or the merge queue stops testing ${QUEUE_TEST_CORE_PACKAGE}`);
+      findings.push(`${where} job \`${id}\`'s if: is '${own}': it must open with '${DRAFT_SKIPPED_IF_PREFIX.trim()}' and not name merge_group, or a draft runs it, or the merge queue stops running Test Core`);
     }
-    const handed = code(blocks.get(id)).filter((line) => line.includes('OS_SHARD_ONLY'));
-    if (handed.length !== 1 || handed[0].trim() !== QUEUE_ONE_PACKAGE_ENV) {
-      findings.push(`${where} job \`${id}\` does not hand its selection exactly '${QUEUE_ONE_PACKAGE_ENV}', so the merge queue runs another set than ${QUEUE_TEST_CORE_PACKAGE}'s tests`);
+    const handed = code(blocks.get(id)).map((line) => line.trim()).filter((line) => /^OS_SHARD_(?!PLAN_DIGEST:)\w+:/.test(line));
+    if (handed.join('\n') !== TEST_CORE_SELECTION_ENV.join('\n')) {
+      findings.push(`${where} job \`${id}\` hands its selection ${JSON.stringify(handed)}, not exactly TEST_CORE_SELECTION_ENV: the merge queue runs every package its group affects, with no cut, and the plan and the shards read the same lines`);
     }
   }
   return findings;
@@ -4259,31 +4266,25 @@ async function selfTest() {
   });
   await check(() => {
     // ... and each Test Core job, put onto a draft, taken out of the queue, or
-    // handing its selection no package, another one, or one on every event.
-    const line = `          ${QUEUE_ONE_PACKAGE_ENV}\n`;
-    for (const id of QUEUE_ONE_PACKAGE_JOBS) {
+    // handing its selection a cut, no group base, or the pull request's
+    // narrowing on every event.
+    const [name] = TEST_CORE_SELECTION_ENV;
+    const base = TEST_CORE_SELECTION_ENV.find((line) => line.startsWith('OS_SHARD_MERGE_GROUP_BASE_SHA:'));
+    const narrow = TEST_CORE_SELECTION_ENV.find((line) => line.startsWith('OS_SHARD_NARROW:'));
+    const selection = (id) => `job \`${id}\` hands its selection`;
+    for (const id of QUEUE_TEST_CORE_JOBS) {
       for (const [from, to, want] of [
         [' && !github.event.pull_request.draft', '', `job \`${id}\`'s if:`],
         ['!cancelled() && ', "!cancelled() && github.event_name != 'merge_group' && ", `job \`${id}\`'s if:`],
         ["needs.filter.outputs.core != 'false'", "github.event_name != 'merge_group' && needs.filter.outputs.core != 'false'", `job \`${id}\`'s if:`],
-        [line, '', `job \`${id}\` does not hand its selection`],
-        [line, line.replace(QUEUE_TEST_CORE_PACKAGE, '@objectstack/spec'), `job \`${id}\` does not hand its selection`],
-        [line, `          OS_SHARD_ONLY: '${QUEUE_TEST_CORE_PACKAGE}'\n`, `job \`${id}\` does not hand its selection`],
+        [name, `${name}\n          OS_SHARD_ONLY: \${{ github.event_name == 'merge_group' && '@objectstack/runtime' || '' }}`, selection(id)],
+        [`          ${base}\n`, '', selection(id)],
+        [narrow, "OS_SHARD_NARROW: 'true'", selection(id)],
       ]) {
         const findings = borrowedVerdictWiring(inJob(id, from, to));
         if (findings.length !== 1 || !findings[0].includes(want)) throw new Error(`wiring: ${id} with ${JSON.stringify(from)} as ${JSON.stringify(to)} gave ${JSON.stringify(findings)}`);
       }
     }
-  });
-  await check(() => {
-    // The name is a workspace package's: a rename would leave the queue cutting
-    // every set down to nothing, and `Test Core` green over it.
-    const packages = fileURLToPath(new URL('../../packages', import.meta.url));
-    const names = readdirSync(packages)
-      .map((dir) => join(packages, dir, 'package.json'))
-      .filter((file) => existsSync(file))
-      .map((file) => JSON.parse(readFileSync(file, 'utf8')).name);
-    if (!names.includes(QUEUE_TEST_CORE_PACKAGE)) throw new Error(`wiring: no packages/*/package.json is named ${QUEUE_TEST_CORE_PACKAGE}, so the merge queue tests nothing of Test Core`);
   });
   await check(() => {
     const cut = ciYml.replace(`    if: ${QUEUE_VERDICT_IF}\n`, "    if: github.event_name != 'pull_request'\n");

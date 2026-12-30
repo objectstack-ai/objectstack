@@ -516,6 +516,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
     ],
     why: 'the doors hand it the parsed union, and `os lint` the lowered copy of its folded stack. `scaffold-validate.ts` hands it one scaffold\'s own stack, which has no `packages[]`.',
   },
+  'utils/declared-default-database.ts :: bundle': {
+    reads: 'resolved',
+    evidence: [{ code: 'bundle = resolveArtifactCollections(applyArtifactForwardConversions(unwrapped).definition);' }],
+    why: '`readDeclaredDefaultOfArtifact` binds `bundle` once, to the artifact converted and then folded over its package bodies: the conversion `loadArtifactBundle` applies and the fold `AppPlugin` reads its rules and datasources through. Pinned on package bodies in `declared-default-database.test.ts`.',
+  },
   'utils/bundle-seed-files.ts :: stack.data': {
     reads: 'top-level',
     why: 'the top level\'s own datasets; the same walk reads `manifest.data` and each `packages[i].manifest` body\'s `data` too, by position, because `placeSeedFiles` writes the bytes into those very dataset objects (#25779). Pinned on a package body in `bundle-seed-files.test.ts`.',

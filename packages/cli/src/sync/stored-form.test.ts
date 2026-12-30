@@ -72,4 +72,14 @@ describe('an action as an environment keeps it', () => {
   it('comes back whole when no file has it yet', () => {
     expect(inWordsOf('action', kept(), undefined)).toEqual(kept());
   });
+
+  it('leaves out the plugins that the environment lists on an HTML page, unless the file lists them', () => {
+    const page = { name: 'week', label: 'Week', type: 'home', kind: 'html', source: '<flex />' };
+    const listed = { ...page, requires: ['ui'] };
+    expect(readAs('page', listed)).toEqual(readAs('page', page));
+    expect(inWordsOf('page', listed, page)).toEqual(page);
+    expect(inWordsOf('page', listed, undefined)).toEqual(page);
+    expect(inWordsOf('page', { ...listed, label: 'This week' }, page)).toEqual({ ...page, label: 'This week' });
+    expect(inWordsOf('page', { ...listed, source: '<list-view />', requires: ['plugin-list'] }, listed)).toEqual({ ...page, source: '<list-view />', requires: ['plugin-list'] });
+  });
 });

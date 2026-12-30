@@ -515,6 +515,7 @@
     "data/HookRefusal:params",
     "data/HookRefusal:reasons",
     "data/HookRefusal:status",
+    "data/HookText:locale",
     "data/HookText:message",
     "data/HookText:params",
     "data/ImportChildMapping:absentLines",
