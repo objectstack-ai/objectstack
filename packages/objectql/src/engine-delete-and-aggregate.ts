@@ -100,7 +100,7 @@ import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-joi
 import {
     aggregateOrderCutDirective, aggregateOrderCutRefusal, aggregateOrderCutRequestOf, assertAggregateOrderCutShape,
     declineAggregateOrderCut,
-    takeAggregateGroupCount, withAggregateOrderCutDirective,
+    readAggregateOrderCut, withAggregateOrderCutDirective,
 } from './aggregate-order-cut.js';
 import { groupKeyOptionCodes } from './option-order.js';
 import {
@@ -1775,8 +1775,9 @@ export class DeleteAndAggregateFacet {
                 aggregatedRowColumns(ast.groupBy, []),
                 orderCut.declaredOptionOrder === true ? groupKeyOptionCodes(ast.groupBy, this._registry.getObject(object)) : undefined,
             );
-            const cut = await drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, directive)), aggregateOptions);
-            return takeAggregateGroupCount(object, drv, cut, orderCut);
+            return readAggregateOrderCut(object, drv, orderCut, directive, (cut) => (
+                drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions)
+            ));
         }
         // [relation group join] Served only as the driver's own statement:
         // the rows path below cannot join. Each planned related read is

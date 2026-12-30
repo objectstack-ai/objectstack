@@ -126,6 +126,46 @@ describe('[aggregate order and cut] engine.aggregate — served as the driver\'s
     expect(directive).not.toHaveProperty('limit');
   });
 
+  it('an offset rides the directive behind the total order; rows that leave no room for it are a fault', async () => {
+    rec.answer([{ customer: 'c7', area: 'west', revenue: 70, n: 1, [AGGREGATE_TOTAL_GROUPS_COLUMN]: 3 }]);
+    const request: AggregateOrderCutRequest = { ...TOP_TWO(), offset: 2 };
+    expect(await engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut(request))).toHaveLength(1);
+    expect(request.outcome).toEqual({ kind: 'served', totalGroups: 3 });
+    expect(rec.calls).toHaveLength(1);
+    expect(rec.calls[0].ast[AGGREGATE_ORDER_CUT_DIRECTIVE]).toMatchObject({
+      orderBy: [{ column: 'revenue', order: 'desc' }, { column: 'customer', order: 'asc' }, { column: 'area', order: 'asc' }],
+      limit: 2,
+      offset: 2,
+    });
+    // A driver that dropped the offset answers the first page: its rows are not this page.
+    const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut({ ...TOP_TWO(), offset: 3 })));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
+  });
+
+  it('a page past the last group answers no rows, and the count of the statement\'s first group', async () => {
+    const asked: any[] = [];
+    rec.driver.aggregate = async (_o: string, ast: any) => {
+      asked.push(ast[AGGREGATE_ORDER_CUT_DIRECTIVE]);
+      return ast[AGGREGATE_ORDER_CUT_DIRECTIVE].offset === undefined
+        ? [{ customer: 'c9', area: 'west', revenue: 90, n: 3, [AGGREGATE_TOTAL_GROUPS_COLUMN]: 7 }]
+        : [];
+    };
+    const request: AggregateOrderCutRequest = { ...TOP_TWO(), offset: 9 };
+    expect(await engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut(request))).toEqual([]);
+    expect(request.outcome).toEqual({ kind: 'served', totalGroups: 7 });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toMatchObject({ limit: 1 });
+    expect(asked[1]).not.toHaveProperty('offset');
+  });
+
+  it('an offset that is no whole number of groups is INVALID_QUERY, and the driver is never asked', async () => {
+    for (const offset of [-1, 1.5, '2' as never]) {
+      const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut({ ...TOP_TWO(), offset })));
+      expect({ code: err?.code, status: err?.status }, String(offset)).toEqual({ code: 'INVALID_QUERY', status: 400 });
+    }
+    expect(rec.calls).toEqual([]);
+  });
+
   it('an order key that names no column of the aggregated row is INVALID_SORT, naming the columns, and the driver is never asked', async () => {
     for (const field of ['amount', 'region', 'nope']) {
       const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut({ orderBy: [{ field, order: 'desc' }] })));

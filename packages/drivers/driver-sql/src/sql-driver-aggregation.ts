@@ -597,6 +597,7 @@ export class AggregationFacet {
           outer.orderByRaw(`case when ${ref} is null then 1 else 0 end, ${ref} ${key.order}`);
         }
       }
+      if (orderCut.offset !== undefined) outer.offset(orderCut.offset);
       if (orderCut.limit !== undefined) outer.limit(orderCut.limit);
       presentedOutput.set(orderCut.totalGroupsColumn, 'number');
       statement = outer;
@@ -671,6 +672,8 @@ export interface AggregateOrderCutDirective {
   }>;
   /** The most groups to answer; absent = every group. */
   readonly limit?: number;
+  /** How many groups of that order to skip before `limit` counts; absent = none. */
+  readonly offset?: number;
   /** The column every row answers the pre-cut group count under. */
   readonly totalGroupsColumn: string;
 }
@@ -696,6 +699,7 @@ export function aggregateOrderCutOf(query: DriverQuery): AggregateOrderCutDirect
       && (k.rank === undefined || (Array.isArray(k.rank) && k.rank.length >= 1
         && k.rank.every((v: unknown) => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))))))
     && (d.limit === undefined || (typeof d.limit === 'number' && Number.isInteger(d.limit) && d.limit >= 1))
+    && (d.offset === undefined || (typeof d.offset === 'number' && Number.isSafeInteger(d.offset) && d.offset >= 0))
     && typeof d.totalGroupsColumn === 'string' && d.totalGroupsColumn !== '';
   if (!ok) throw aggregateOrderCutFault('malformed');
   return d as AggregateOrderCutDirective;

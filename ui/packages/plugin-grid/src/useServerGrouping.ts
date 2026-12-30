@@ -85,8 +85,8 @@
  * The header query names no `limit`, so on a deployment with a default page
  * size the platform cuts the group rows to that page and answers `hasMore`,
  * which `DataSource.queryGroupHeaders` hands on as the answer's `hasMore`
- * (`ListViewGroupHeaderAnswer`). A grouped read cannot be paged past the cut
- * (the door slices the groups and reads no `offset`), and the header query
+ * (`ListViewGroupHeaderAnswer`). This query cannot be paged past the cut
+ * (it names no `orderBy`, without which the door refuses an `offset`), and it
  * carries no `limit` to ask for more, so the grid cannot re-read the rest:
  * {@link ServerGroupHeaders.partial} says the group set is not every group
  * the view has. The groups that ARE listed keep their exact counts; what the

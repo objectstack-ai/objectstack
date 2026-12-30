@@ -45,6 +45,15 @@
  * A driver that answered rows without it did not serve the cut, and its rows
  * are refused as a server fault, never served as an answer.
  *
+ * ## Skipping groups
+ *
+ * `offset` skips that many groups of the full order before `limit` counts, in
+ * the same statement. The order is total (the trailing group keys above), so
+ * two pages of one request neither repeat nor drop a group. A page past the
+ * last group has no row to carry the count, so the engine then asks the driver
+ * for the first group alone and takes the count from it: zero rows, and the
+ * true number of groups.
+ *
  * ## Refused, or declined to a caller that asked — never approximated
  *
  * Prime Directive 5 (ruling record 6888468549): only a driver that compiles the
@@ -147,6 +156,8 @@ export interface AggregateOrderCutRequest {
   readonly orderBy: readonly AggregateOrderKey[];
   /** The most groups to answer; absent = every group, still ordered and counted. */
   readonly limit?: number;
+  /** How many groups of the order to skip before `limit` counts; absent = none. */
+  readonly offset?: number;
   /**
    * Decline rather than refuse where the cut cannot be served
    * ({@link aggregateOrderCutRefusal}): nothing is read, the read answers
@@ -184,6 +195,7 @@ export interface DriverAggregateOrderCut {
     readonly rank?: ReadonlyArray<string | number>;
   }>;
   readonly limit?: number;
+  readonly offset?: number;
   /** The column to answer the pre-cut group count under, on every row. */
   readonly totalGroupsColumn: string;
 }
@@ -265,6 +277,10 @@ export function assertAggregateOrderCutShape(
   const limit: unknown = request.limit;
   if (limit !== undefined && !(typeof limit === 'number' && Number.isInteger(limit) && limit >= 1)) {
     throw refusal('INVALID_QUERY', object, `\`limit\` must be a whole number of groups, 1 or more; received ${JSON.stringify(limit)}.`);
+  }
+  const offset: unknown = request.offset;
+  if (offset !== undefined && !(typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0)) {
+    throw refusal('INVALID_QUERY', object, `\`offset\` must be a whole number of groups to skip, 0 or more; received ${JSON.stringify(offset)}.`);
   }
   if (columns.includes(AGGREGATE_TOTAL_GROUPS_COLUMN)) {
     throw refusal(
@@ -401,6 +417,7 @@ export function aggregateOrderCutDirective(
       ...groupColumns.filter((c) => !named.has(c)).map((column) => ({ column, order: 'asc' as const })),
     ],
     ...(request.limit !== undefined ? { limit: request.limit } : {}),
+    ...(request.offset !== undefined && request.offset > 0 ? { offset: request.offset } : {}),
     totalGroupsColumn: AGGREGATE_TOTAL_GROUPS_COLUMN,
   };
 }
@@ -412,21 +429,23 @@ export function withAggregateOrderCutDirective<T extends object>(ast: T, directi
 
 /**
  * Take the group count off the driver's rows and write the outcome. Every row
- * must carry the same count; zero rows is zero groups. A row without it means
- * the driver did not serve the cut: a server fault, never an answer.
+ * must carry the same count, one that leaves room for the `directive`'s offset
+ * before the rows; zero rows is zero groups. A row without it means the driver
+ * did not serve the cut: a server fault, never an answer.
  */
 export function takeAggregateGroupCount(
   object: string,
   driver: { readonly name?: unknown } | undefined,
   rows: unknown,
   request: AggregateOrderCutRequest,
+  directive: DriverAggregateOrderCut,
 ): Record<string, unknown>[] {
   const list = Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
   let totalGroups = 0;
   const out = list.map((row, i) => {
     const raw = row?.[AGGREGATE_TOTAL_GROUPS_COLUMN];
     const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
-    if (!Number.isInteger(n) || n < list.length || (i > 0 && n !== totalGroups)) {
+    if (!Number.isInteger(n) || n < (directive.offset ?? 0) + list.length || (i > 0 && n !== totalGroups)) {
       const err = new Error(
         `aggregate('${object}'): the driver '${driverNameOf(driver)}' answered an ordered and cut aggregate without `
         + 'the group count of its own statement, so its rows are not the answer and none is returned.',
@@ -442,4 +461,27 @@ export function takeAggregateGroupCount(
   });
   request.outcome = { kind: 'served', totalGroups };
   return out;
+}
+
+/**
+ * Read the cut through `ask`, the driver's own statement for a directive, and
+ * write the outcome. A page past the last group has no row to carry the group
+ * count, so the first group alone is then asked for it: the answer is no rows
+ * and the true count.
+ */
+export async function readAggregateOrderCut(
+  object: string,
+  driver: { readonly name?: unknown } | undefined,
+  request: AggregateOrderCutRequest,
+  directive: DriverAggregateOrderCut,
+  ask: (directive: DriverAggregateOrderCut) => Promise<unknown>,
+): Promise<Record<string, unknown>[]> {
+  const rows = await ask(directive);
+  const { offset, ...whole } = directive;
+  if (offset !== undefined && Array.isArray(rows) && rows.length === 0) {
+    const first: DriverAggregateOrderCut = { ...whole, limit: 1 };
+    takeAggregateGroupCount(object, driver, await ask(first), request, first);
+    return [];
+  }
+  return takeAggregateGroupCount(object, driver, rows, request, directive);
 }

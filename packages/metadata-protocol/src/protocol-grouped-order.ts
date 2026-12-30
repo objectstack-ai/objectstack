@@ -12,6 +12,11 @@
  * serves (`INVALID_QUERY` / 400: a `having`, an aggregate computed in the
  * application, a driver that does not compile it). Nothing is sorted here
  * (Prime Directive 5, ruling record 6888468549).
+ *
+ * [#47173] `offset` skips groups of that order before `limit` counts, in the
+ * same statement. Without `orderBy` the groups come in no fixed order, so a
+ * page of them is no page: a non-zero `offset` is refused
+ * ({@link assertGroupedOffsetOrdered}).
  */
 
 import type { BaseEngineOptions, EngineAggregateOptions } from '@objectstack/spec/data';
@@ -71,9 +76,32 @@ export function groupedOrderSources(
 }
 
 /**
- * Read the groups in the order asked for, at most `limit` of them (`0` and
- * absent are every group, as the unordered read answers them), with the count
- * of every group before the cut. A read the engine answered without that count
+ * Refuse a grouped read that skips groups without ordering them, before
+ * anything is read: `INVALID_QUERY` / 400. `offset: 0` skips nothing.
+ * `param` is the spelling the caller sent.
+ */
+export function assertGroupedOffsetOrdered(
+    object: string,
+    options: { orderBy?: unknown; offset?: unknown },
+    param: string,
+): void {
+    if (Array.isArray(options.orderBy) || typeof options.offset !== 'number' || options.offset === 0) return;
+    const err: any = new Error(
+        `'query.${param}' skips groups on object '${object}', but the query has no 'orderBy', and groups without an `
+        + 'order come in no fixed one, so a later page could repeat or miss groups. The query was NOT run. Add '
+        + `'orderBy' over a grouped field or an aggregation alias, or leave '${param}' out.`,
+    );
+    err.status = 400;
+    err.code = 'INVALID_QUERY';
+    err.param = param;
+    err.object = object;
+    throw err;
+}
+
+/**
+ * Read the groups in the order asked for: past the first `offset` of them, at
+ * most `limit` (`0` and absent are every group, as the unordered read answers
+ * them), with the count of every group before the cut. A read the engine answered without that count
  * was not ordered, and its rows are not an answer.
  */
 export async function readOrderedGroups(
@@ -82,10 +110,12 @@ export async function readOrderedGroups(
     query: EngineAggregateOptions,
     orderBy: readonly SortKey[],
     limit: number | undefined,
+    offset: number,
 ): Promise<{ records: any[]; totalGroups: number }> {
     const request: {
         orderBy: readonly SortKey[];
         limit?: number;
+        offset?: number;
         declaredOptionOrder: true;
         outcome?: { kind?: unknown; totalGroups?: unknown };
     } = {
@@ -93,6 +123,7 @@ export async function readOrderedGroups(
         // and in a list read; the engine takes each column once.
         orderBy: orderBy.filter((key, i) => orderBy.findIndex((k) => k.field === key.field) === i),
         ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
+        ...(offset > 0 ? { offset } : {}),
         // `QuerySchema.orderBy` orders a single-choice field by its declared options.
         declaredOptionOrder: true,
     };
