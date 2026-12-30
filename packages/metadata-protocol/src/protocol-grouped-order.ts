@@ -99,10 +99,11 @@ export function assertGroupedOffsetOrdered(
 }
 
 /**
- * Read the groups in the order asked for: past the first `offset` of them, at
- * most `limit` (`0` and absent are every group, as the unordered read answers
- * them), with the count of every group before the cut. A read the engine answered without that count
+ * Read the groups in the order asked for, at most `limit` of them (`0` and
+ * absent are every group, as the unordered read answers them), with the count
+ * of every group before the cut. A read the engine answered without that count
  * was not ordered, and its rows are not an answer.
+ * `offset` groups are skipped first.
  */
 export async function readOrderedGroups(
     engine: Pick<ProtocolHost['engine'], 'aggregate'>,
