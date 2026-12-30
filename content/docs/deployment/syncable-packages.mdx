@@ -149,9 +149,14 @@ writes these for you.
 
 A script that somebody writes or edits in Studio comes back with `os pull` like
 any other change, line by line. The plan that `os push` prints names each script
-that is new or changed, what it may use, and whether it runs as the system, which
-every action's script does. Read those lines before you answer yes: whoever pushes
-a script decides what runs on that server.
+or formula that is new or changed, what a script may use, and whether it runs as the
+system, which every action's script does. When a hook with `runAs: 'system'` moves to
+another object or event, the plan names the old place and the new one. Read those
+lines before you answer yes: whoever pushes a script decides what runs on that server.
+
+A server can be set to run none of these scripts, with
+[`OS_DISABLE_AUTHORED_HOOKS` or `OS_DISABLE_AUTHORED_ACTIONS`](/docs/deployment/environment-variables).
+`os push` then lists the items whose script will not run, and stores them all the same.
 
 ### Functions in `logic/`
 
@@ -215,11 +220,27 @@ That is also how the app gets its access rights. Create a second package in Stud
 for example `com.acme.leave-access`, make the permission set there, and give it the
 rights on the objects of `com.acme.leave`. The first package stays synced.
 
+## Check the files
+
+```bash
+os validate
+```
+
+[`os validate`](/docs/deployment/cli#os-validate) checks every syncable package of the
+project as `os push` does before it looks at a server, and names what is wrong by file
+and line. It needs no server and no key, so it also runs in CI. What only the server
+can tell, such as a change that would lose data, is said by the push.
+
 ## Push the files to a server
 
 ```bash
-os push com.acme.leave --url http://localhost:3000 --token osk_…
+os login --url http://localhost:3000
+os push --url http://localhost:3000
 ```
+
+Sign in once. The project keeps the server of its first push or pull, so from then on
+it is `os push` and `os pull`. With more than one syncable package in the project, name
+one: `os push com.acme.leave`.
 
 The first push creates the package on the server. Every push shows what it will
 do, saves the changed items as drafts and publishes them together: either all of
@@ -249,12 +270,13 @@ A change of the manifest in `index.ts` is sent first and by itself. It stays whe
 the items are refused after it.
 
 To move the package to another server, push it there: `os push com.acme.leave
---url https://acme.example.com`.
+--url https://acme.example.com`. The project still keeps its own server: the next
+`os push` without `--url` goes there.
 
 ## Pull what was changed in Studio
 
 ```bash
-os pull com.acme.leave --url http://localhost:3000 --token osk_…
+os pull
 ```
 
 Only what changed is written, in place: a renamed label changes one line, and the
@@ -308,14 +330,34 @@ Name it by its id. When it holds only the types in [the table](#the-files), the
 command writes the folder and marks the package as `syncable: true` on the
 server. Anything else it holds is named, and nothing is written.
 
-### Whose key
+### Which server, and whose key
 
-You make a key on the server itself: open the **Account** app, then **Developer**,
-**API Keys** and **Create Key**. Pass it with `--token` or in `OS_RUNTIME_TOKEN`, or
-let [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
-remember it.
+Both commands go to the first of these that is there:
 
-Both commands need an API key of a person who may change metadata
+1. the server that `--url` or `OS_RUNTIME_URL` names;
+2. the server the project keeps;
+3. the one that [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
+   remembers on this machine, for every project;
+4. the one you signed in to with [`os login`](/docs/deployment/cli#os-login);
+5. `http://localhost:3000`.
+
+A project keeps the server of its first sync, and `--url` for one run does not change
+that. A project that was synced with an earlier version keeps none yet: it takes the
+server of its next run without `--url`. When the project's server comes before another
+one that `use-runtime` remembers, the command says so. The address is in
+`.objectstack/sync/server.json`: delete that file to let the next run without `--url` set another. Keep
+`.objectstack/` out of git, or everybody who clones the project goes to your server.
+
+The key is the one you pass with `--token` or in `OS_RUNTIME_TOKEN`, else the one that
+`use-runtime` remembers, else your sign-in with `os login`. Neither of the last two is
+sent to any server but its own. A key you pass is sent to the server of the list above,
+so name the server with it. `os login` holds one sign-in: `--force` replaces that of
+another server.
+
+For CI, or to work with several servers, make a key on the server itself: open the
+**Account** app, then **Developer**, **API Keys** and **Create Key**.
+
+Both commands need the key or the sign-in of a person who may change metadata
 (`manage_metadata`), and who may see everything in the package. With any other key
 they stop before they write anything: the server serves such a person a menu
 without the entries they may not open, and a pull would take those out of your

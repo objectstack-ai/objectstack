@@ -8,8 +8,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { Args, Flags } from '@oclif/core';
-import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../utils/runtime-target.js';
+import { isSameControlPlane } from '../utils/active-environment.js';
+import { DEFAULT_RUNTIME_INSTALL_URL } from '../utils/runtime-target.js';
 import { askYesNo, canAskOnTerminal } from '../utils/terminal-confirm.js';
+import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { makeScripts, type MadeScripts } from './logic.js';
 import {
   checkPackageSource, configImportOfPackage, readFolder, readPackageSource, storedSource, type FolderFiles, type PackageSource,
@@ -17,7 +19,8 @@ import {
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
 import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
 import { SYNCED_TYPES_IN_WORDS } from './synced-types.js';
-import { readSyncState, syncStateFile, type SyncState } from './state.js';
+import { readSyncState, syncStateFile, writeSyncState, type SyncState } from './state.js';
+import { keepProjectServer, projectServer, syncTarget, wasSynced } from './target.js';
 
 /** A stop with its reason, and the lines that go under it. */
 export class SyncStop extends Error {
@@ -33,50 +36,69 @@ export const syncArgs = {
 export const syncFlags = {
   url: Flags.string({
     char: 'u',
-    description: `Server URL (default: the runtime \`os environments use-runtime\` remembered, else ${DEFAULT_RUNTIME_INSTALL_URL})`,
+    description: `Server URL (default: the server this project keeps, which is the one of its first sync, else the one \`os environments use-runtime\` remembered, else the one \`os login\` signed in to, else ${DEFAULT_RUNTIME_INSTALL_URL})`,
     env: 'OS_RUNTIME_URL',
   }),
   token: Flags.string({
     char: 't',
-    description: 'Authentication token issued by that server (an API key). Defaults to the key `os environments use-runtime` remembered, when the URL is that runtime',
+    description: 'Authentication token issued by that server (an API key). Defaults to the key `os environments use-runtime` remembered or the session of `os login`, when it is of that server',
     env: 'OS_RUNTIME_TOKEN',
   }),
   yes: Flags.boolean({ char: 'y', description: 'Do not ask before writing to a server that is not on this machine', default: false }),
 };
 
-export interface SyncSession {
+/** A package of the project as its files are, checked. */
+export interface LocalPackage {
   id: string;
   projectRoot: string;
   packageDir: string;
   reader: SourceReader;
-  server: SyncServer;
   folder: FolderFiles | null;
   /** The folder's documents, checked; null when there is no folder. */
   source: PackageSource | null;
   /** The same documents as an environment stores them: each `handler` with the script made of it. */
   stored: PackageSource | null;
   made: MadeScripts | null;
+}
+
+export interface SyncSession extends LocalPackage {
+  server: SyncServer;
   stateFile: string;
   state: SyncState | null;
   scratch: string;
+  /** Whether this run may name the project's server: its first sync does, and later only a run that was told no server. */
+  mayKeep: boolean;
+  /** Set when the run has recorded a sync. */
+  recorded: boolean;
+  /** What to say before the run, when it does not go where `use-runtime` points. */
+  passedOver?: string;
 }
 
-export async function openSyncSession(projectRoot: string, input: { id?: string; url?: string; token?: string }): Promise<SyncSession> {
-  const id = input.id ?? onlySyncablePackage(projectRoot);
+/** Record what the package was at this sync. */
+export function recordSync(session: SyncSession, state: SyncState): void {
+  writeSyncState(session.stateFile, state);
+  session.recorded = true;
+}
+
+/** What stops both commands in the files of a package, by file and line. Files are relative to the project. */
+export class PackageStop extends SyncStop {
+  constructor(message: string, readonly findings: readonly Finding[], note?: string) {
+    super(message, [...findings.map(({ file, line, message: said }) => `${file}${line === undefined ? '' : `:${line}`}  ${said}`), ...(note ? [note] : [])]);
+  }
+}
+
+/** The package's files, read and checked. Needs no server; throws {@link PackageStop} with everything found. */
+export async function readLocalPackage(projectRoot: string, id: string): Promise<LocalPackage> {
   const { MANIFEST_ID_PATTERN, isCustomizationPackage } = await import('@objectstack/spec/kernel');
   if (!MANIFEST_ID_PATTERN.test(id) || id.includes('/') || id.includes('\\')) throw new SyncStop(`'${id}' is not a package id. An id looks like 'com.acme.leave'.`);
   if (isCustomizationPackage(id)) {
     throw new SyncStop(`'${id}' holds the changes made to an installed package, so it is not synced on its own.`);
   }
-  const target = await runtimeInstallTarget({ url: input.url, token: input.token, useStoredToken: true });
-  if (!/^https?:\/\//.test(target.url) || !URL.canParse(target.url)) throw new SyncStop(`'${target.url}' is not a server address. It starts with http:// or https://.`);
-  if (!target.token) {
-    throw new SyncStop(`No key for ${target.url}.`, ['Create an API key on that server, then pass it with --token or in OS_RUNTIME_TOKEN, or remember it with `os environments use-runtime`.']);
-  }
   const reader = await sourceReader();
   const packageDir = join(projectRoot, 'packages', id);
+  const fromProject = (file: string): string => relative(projectRoot, file).split('\\').join('/');
   const imported = configImportOfPackage(reader, projectRoot, packageDir);
-  if (imported) throw new SyncStop('The project loads this package as code.', findingLines([imported], '', projectRoot));
+  if (imported) throw new PackageStop('The project loads this package as code.', [{ ...imported, file: fromProject(imported.file) }]);
 
   const folder = readFolder(packageDir);
   const source = folder && readPackageSource(reader, id, folder);
@@ -85,16 +107,81 @@ export async function openSyncSession(projectRoot: string, input: { id?: string;
   if (stored) {
     const findings = await checkPackageSource(stored);
     if (findings.length > 0) {
-      throw new SyncStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`, findingLines(findings, packageDir, projectRoot));
+      throw new PackageStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`,
+        findings.map((finding) => ({ ...finding, file: fromProject(join(packageDir, finding.file)) })));
     }
   }
+  return { id, projectRoot, packageDir, reader, folder, source, stored, made };
+}
+
+/** The types of the functions in `logic/`, which bundling leaves unread. A push asks this, a pull does not. */
+export function judgeLogicTypes({ id, projectRoot, made }: LocalPackage): void {
+  if (!made || made.scripts.size === 0) return;
+  const here = (file: string): string => `packages/${id}/${file}`;
+  const { refusals, note } = checkHandlerTypes(join(projectRoot, 'objectstack.config.ts'),
+    [...made.scripts.values()].map(({ bundled }) => ({ ...bundled, file: here(bundled.file), files: bundled.files.map(here) })));
+  if (refusals.length === 0) return;
+  // `FILE:LINE: ` is how a refusal of the type check begins.
+  throw new PackageStop('The functions in `logic/` do not fit their types:', refusals.map(({ message }) => {
+    const [, file, line, said] = /^([^:]+):(\d+): ([^]*)$/.exec(message) ?? [];
+    return file === undefined ? { file: here('logic'), message } : { file, line: Number(line), message: said! };
+  }), note);
+}
+
+/**
+ * What `os validate` asks of a project: the files of every syncable package,
+ * checked as a push checks them before it looks at a server. Resolves the ids
+ * it read, and what stops a push, empty when nothing does. A stop on the files
+ * themselves carries what is wrong by file and line.
+ */
+export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids: string[]; stops: Array<{ id: string; stop: SyncStop; findings?: PackageStop['findings'] }> }> {
+  const ids = syncablePackages(projectRoot).sort();
+  const stops: Awaited<ReturnType<typeof judgeSyncablePackages>>['stops'] = [];
+  for (const id of ids) {
+    try {
+      judgeLogicTypes(await readLocalPackage(projectRoot, id));
+    } catch (error) {
+      if (!(error instanceof SyncStop)) throw error;
+      stops.push({ id, stop: error, ...(error instanceof PackageStop ? { findings: error.findings } : {}) });
+    }
+  }
+  return { ids, stops };
+}
+
+export async function openSyncSession(projectRoot: string, input: { id?: string; url?: string; token?: string }): Promise<SyncSession> {
+  const id = input.id ?? onlySyncablePackage(projectRoot);
+  // The files first: what is wrong with them is said without a key.
+  const local = await readLocalPackage(projectRoot, id);
+
+  const target = await syncTarget(projectRoot, input);
+  if (!/^https?:\/\//.test(target.url) || !URL.canParse(target.url)) throw new SyncStop(`'${target.url}' is not a server address. It starts with http:// or https://.`);
+  if (!target.token) {
+    throw new SyncStop(`No key for ${target.url}.`, [
+      `Sign in with \`os login --url ${target.url} --force\`, or pass an API key of that server with --token or in OS_RUNTIME_TOKEN.`,
+      ...(input.url || projectServer(projectRoot) !== target.url ? []
+        : [`It is the server this project keeps${target.passedOver ? `, and it comes before ${target.passedOver}, which \`os environments use-runtime\` remembers` : ''}. To use another one, name it with --url.`]),
+    ]);
+  }
   const stateFile = syncStateFile(projectRoot, target.url, id);
+  const passedOver = target.passedOver && `This project goes to ${target.url}, not to ${target.passedOver}, which \`os environments use-runtime\` remembers. To use that one, name it with --url.`;
   return {
-    id, projectRoot, packageDir, reader, folder, source, stored, made, stateFile,
+    ...local, stateFile,
     server: new SyncServer(target.url, target.token),
     state: readSyncState(stateFile),
     scratch: join(projectRoot, '.objectstack', 'sync', `.work-${process.pid}`),
+    mayKeep: !input.url?.trim() || !wasSynced(projectRoot),
+    recorded: false,
+    ...(passedOver ? { passedOver } : {}),
   };
+}
+
+/** After a run: the project keeps its first server, and a run on another one says so. Resolves the line to print, if any. */
+export function settleProjectServer({ projectRoot, server, mayKeep, recorded }: SyncSession): string | undefined {
+  // Nothing was synced, for example because somebody answered no.
+  if (!recorded || (!mayKeep && projectServer(projectRoot) === undefined)) return undefined;
+  const { url, isNew } = keepProjectServer(projectRoot, server.url);
+  if (isNew) return `From now on \`os push\` and \`os pull\` of this project go to ${url}, unless --url names another server.`;
+  return isSameControlPlane(url, server.url) ? undefined : `Without --url, this project still goes to ${url}.`;
 }
 
 /** What the server holds of the package, or a stop when it is not one that can be synced, or not all of it can be seen. */
@@ -125,7 +212,7 @@ export function findingLines(findings: readonly Finding[], dir: string, projectR
 }
 
 /** The ids of the project's syncable packages. */
-function syncablePackages(projectRoot: string): string[] {
+export function syncablePackages(projectRoot: string): string[] {
   const dir = join(projectRoot, 'packages');
   return (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
     const index = join(dir, name, PACKAGE_INDEX_FILE);

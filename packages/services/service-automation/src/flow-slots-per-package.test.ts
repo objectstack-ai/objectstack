@@ -273,6 +273,24 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect(ran).toEqual(['p2']);
     });
 
+    it.each([
+        ['is started where that flow runs as the user', 'system', 'user'],
+        ['stops the step where that flow runs as the system', 'user', 'system'],
+    ])('an item of a `map` step, whose flow in another package calls its own flow of a name both ship, %s', async (_what, first, second) => {
+        const helper = (tag: string, runAs: string) => ({ ...leaf('helper', tag), runAs });
+        const batch = caller('batch', 'outer');
+        batch.nodes[1] = { id: 'call', type: 'map', label: 'Call', config: { flowName: 'outer', collection: { dialect: 'cel', source: "[{'id': 'a'}]" } } } as never;
+        install(P1, [P2]);
+        ship(P1, batch);
+        ship(P1, helper('p1', first));
+        ship(P2, caller('outer', 'helper'));
+        ship(P2, helper('p2', second));
+        const result = await engine.execute('batch', { userId: 'ann' } as never);
+        if (second === 'user') expect(result.success, result.error).toBe(true);
+        else expect(result.error).toContain('Declare `itemObject`');
+        expect(ran).toEqual(second === 'user' ? ['p2'] : []);
+    });
+
     it('the second holder moves the incumbent\'s records to its qualified key, and its removal moves them back', async () => {
         engine.setFlowNameResolver(undefined);
         ship(P1, leaf('f', 'p1'));

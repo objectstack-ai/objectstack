@@ -51,6 +51,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objects
 import { bindRecordDeleteCancelHook } from './lifecycle-hooks.js';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ isSystem: false, userId, positions: [], permissions: [] }) as any;
@@ -186,6 +187,7 @@ function wireReplica(
 ) {
   const service = new ApprovalService({ engine: fake as any, logger: serviceLogger, clock });
   const automation = new AutomationEngine(silentLogger(), store);
+  readsBatchItems(automation);
   installBuiltinNodes(automation, { logger: silentLogger(), getService() { throw new Error('none'); } } as any);
   registerApprovalNode(automation, service, silentLogger());
   automation.registerNodeExecutor({

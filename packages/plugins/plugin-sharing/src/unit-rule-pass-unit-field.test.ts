@@ -5,7 +5,7 @@
  * and the upkeep between writes, over one real database.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bootRecordUnits, EAST, openWith, pause, REACHES_THE_LOCK_MS, SOUTH, WAITS, watched, type RecordUnitDatabase } from './__tests__/record-unit.testkit.js';
 import { DEAL, IN_ORG, ORG, ORG_B, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions } from './__tests__/unit-rule-pass.testkit.js';
@@ -20,9 +20,14 @@ for (const database of DATABASES) {
   describe.skipIf(!database.url)(`[ADR-0172] the pass of a rule that takes its unit from the record · ${database.id}`, { timeout: 60_000 }, () => {
     let t: RecordUnitDatabase;
     const boot = async (options: UnitDatabaseOptions = {}) => { t = await bootRecordUnits(database, options); };
-    afterEach(async () => { await t?.close(); });
+    afterEach(async () => { vi.restoreAllMocks(); await t?.close(); });
 
     const warned = (words: string) => t.one.log.filter(({ message }) => message.includes(words));
+    const upkeepOf = async () => {
+      t.one.ql.registerObject(SysSharingRuleBackfill as never);
+      await t.one.ql.syncObjectSchema(SysSharingRuleBackfill.name);
+      return new UnitRowUpkeep({ engine: t.one.ql as never, rules: t.one.rules, passes: new RulePassProgress(t.one.ql as never) });
+    };
     const grantRow = (record: string, extra: Record<string, unknown> = {}) => t.create('sys_record_share', {
       id: `shr_${record}_${extra.recipient_id ?? EAST}`, grant_key: `${record}_${extra.recipient_id ?? EAST}`, object_name: DEAL, record_id: record,
       recipient_type: 'business_unit', recipient_id: EAST, access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG, ...extra,
@@ -90,9 +95,7 @@ for (const database of DATABASES) {
       await t.unitFieldRule();
       await t.deals(2, 'open', { unit: EAST });
       await t.evaluate();
-      t.one.ql.registerObject(SysSharingRuleBackfill as never);
-      await t.one.ql.syncObjectSchema(SysSharingRuleBackfill.name);
-      const upkeep = new UnitRowUpkeep({ engine: t.one.ql as never, rules: t.one.rules, passes: new RulePassProgress(t.one.ql as never) });
+      const upkeep = await upkeepOf();
       await upkeep.run();
       expect(await t.shared()).toHaveLength(2);
       t.one.ql.registerObject({
@@ -107,12 +110,26 @@ for (const database of DATABASES) {
       expect(warned(`the sharing rule 'open_deals' shares nothing`)).toHaveLength(1);
     });
 
+    it('a start that cannot read what it owes leaves it to the first look, which settles a record saved through an earlier release', async () => {
+      await boot({ declared: [declaredRule(FROM_RECORD)] });
+      await t.deals(1, 'open', { unit: EAST });
+      await t.evaluate(t.one, DECLARED);
+      // That release takes the rule for a plain `field` rule: it stores no row for a unit, and nothing that says so.
+      await t.deals(1, 'open', { prefix: 'e', unit: SOUTH });
+      const upkeep = await upkeepOf();
+      expect(await upkeep.run()).toMatchObject({ passed: [], failed: [] });
+      expect(await t.shared(DECLARED)).toEqual([`d00000 ${EAST}`]);
+
+      const read = vi.spyOn(t.one.rules, 'listEveryRule').mockRejectedValueOnce(new Error('the database is away'));
+      await upkeep.beforeBootPasses();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(await t.owed(DECLARED)).toBe(false);
+      expect(await upkeep.run()).toMatchObject({ passed: [DECLARED], failed: [] });
+      expect(await t.shared(DECLARED)).toEqual([`d00000 ${EAST}`, `e00000 ${SOUTH}`]);
+      expect(await upkeep.run()).toMatchObject({ passed: [], failed: [] });
+    });
+
     describe('a pass known to come after every save that read the rule as it was before', () => {
-      const upkeepOf = async () => {
-        t.one.ql.registerObject(SysSharingRuleBackfill as never);
-        await t.one.ql.syncObjectSchema(SysSharingRuleBackfill.name);
-        return new UnitRowUpkeep({ engine: t.one.ql as never, rules: t.one.rules, passes: new RulePassProgress(t.one.ql as never) });
-      };
       const pass = async () => (await t.read('sys_sharing_rule_pass', { rule: RULE }))[0];
       /** As a server of the earlier release changes a rule: with no lock of the object, and the version cleared. */
       const changedThere = async (data: Record<string, unknown>) => {
@@ -151,6 +168,31 @@ for (const database of DATABASES) {
         await t.evaluate();
         expect(await pass()).toMatchObject({ version: expect.stringMatching(/^[0-9a-f]{64}$/) });
         expect((await t.rowsOf()).map((row) => row.recipient_type)).toEqual(['unit_and_subordinates']);
+      });
+
+      it('one whose rule has changed since it was called for leaves no version, and the next look runs the rule as it is now', async () => {
+        await boot();
+        await t.unitFieldRule({ criteria_json: '{"stage":"won"}' });
+        await t.deals(1, 'open', { unit: EAST });
+        // The pass has read the rule, and asks which version its row carries.
+        const find = t.one.driver.find.bind(t.one.driver);
+        let changed = false;
+        vi.spyOn(t.one.driver, 'find').mockImplementation(async (object, ...rest) => {
+          if (object === 'sys_sharing_rule_pass' && !changed) {
+            changed = true;
+            await changedThere({ criteria_json: '{"stage":"open"}' });
+          }
+          return find(object, ...rest);
+        });
+        await t.evaluate();
+        expect(changed).toBe(true);
+        const { owed, version } = (await pass())!;
+        expect([Boolean(owed), version]).toEqual([false, null]);
+        const upkeep = await upkeepOf();
+        expect(await upkeep.run()).toMatchObject({ passed: [RULE], failed: [] });
+        expect(await t.shared()).toEqual([`d00000 ${EAST}`]);
+        expect((await pass())!.version).toBe(t.one.rules.unitPassVersion((await t.one.rules.listEveryRule({}, SYSTEM))[0]!));
+        expect(await upkeep.run()).toMatchObject({ passed: [] });
       });
 
       it.runIf(database.id !== 'sqlite')('one that cannot have that order runs and leaves no version, by the look too, which holds up no save for long; the look after the save removes what it stored', async () => {

@@ -66,6 +66,7 @@ import type {
     FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
+    FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { RefusalI18nService, FlowTextSlotTranslation } from './engine-signals.js';
@@ -169,6 +170,15 @@ export class FlowEvaluation {
     /** `AutomationEngine#setRecordExpander`; the method's docblock there is its contract. */
     setRecordExpander(expander: FlowRecordExpander | null): void {
         this.collaborators.recordExpander = expander;
+    }
+
+    /**
+     * `AutomationEngine#setItemRecordReader`. Wire the host's read of the rows
+     * a `map` step's items name ({@link FlowItemRecordReader}). `null` detaches
+     * it: such a step then starts no item a person's values name.
+     */
+    setItemRecordReader(reader: FlowItemRecordReader | null): void {
+        this.collaborators.itemRecordReader = reader;
     }
 
     /** `AutomationEngine#setI18nServiceSource`; the method's docblock there is its contract. */

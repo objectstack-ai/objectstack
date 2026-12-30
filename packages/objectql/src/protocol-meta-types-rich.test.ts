@@ -2,6 +2,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectQL } from './engine.js';
 import { SchemaRegistry } from './registry.js';
 import { resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
 
@@ -216,5 +217,36 @@ describe('ObjectStackProtocolImplementation - getMetaTypes rich response', () =>
                 expect(prev.domain.localeCompare(curr.domain)).toBeLessThanOrEqual(0);
             }
         }
+    });
+});
+
+/**
+ * [ADR-0171, #47058] `runsAuthoredBodies` answers from the engine's installed
+ * runners. `OS_DISABLE_AUTHORED_HOOKS=1` and `OS_DISABLE_AUTHORED_ACTIONS=1`
+ * keep AppPlugin from installing them (pinned in runtime's `app-plugin.test.ts`).
+ */
+describe('getMetaTypes says whether an authored body runs', () => {
+    const answers = async (engine: any): Promise<unknown[]> => {
+        const { entries }: any = await new ObjectStackProtocolImplementation(engine).getMetaTypes();
+        return entries.filter((e: any) => 'runsAuthoredBodies' in e).map((e: any) => [e.type, e.runsAuthoredBodies]);
+    };
+    const engineWith = (): ObjectQL => {
+        const engine = new ObjectQL();
+        for (const type of ['hook', 'action', 'view']) engine.registry.registerItem(type, { name: 'one' }, 'name');
+        return engine;
+    };
+
+    it('no without a runner, and yes from the moment one is installed, each type by its own', async () => {
+        const engine = engineWith();
+        expect(await answers(engine)).toEqual([['hook', false], ['action', false]]);
+        engine.setDefaultBodyRunner(() => undefined);
+        expect(await answers(engine)).toEqual([['hook', true], ['action', false]]);
+        engine.setDefaultActionRunner(() => undefined);
+        expect(await answers(engine)).toEqual([['hook', true], ['action', true]]);
+    });
+
+    it('says nothing on a host whose engine has no such accessor', async () => {
+        const { registry } = engineWith();
+        expect(await answers({ registry })).toEqual([]);
     });
 });

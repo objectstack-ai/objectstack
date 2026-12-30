@@ -417,6 +417,7 @@ const ACTION_BODY = [
   'body-delete-options-invalid-refused',
   'body-memory-limit-covers-what-it-keeps',
   'body-regexp-pattern-refused',
+  'body-unrunnable-reads-refused',
   'body-unrunnable-writes-refused',
   'body-update-each-write-refused',
   'body-update-fields-as-options-refused',
@@ -469,6 +470,7 @@ const FIELD = [
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
   'roll-up-over-unreturned-column-refused',
+  'converted-value-follows-source-field-permission',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'day-offset-field-refused',
 ];
@@ -570,6 +572,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'body-delete-options-invalid-refused',
       'body-memory-limit-covers-what-it-keeps',
       'body-regexp-pattern-refused',
+      'body-unrunnable-reads-refused',
       'body-unrunnable-writes-refused',
       'body-update-each-write-refused',
       'body-update-fields-as-options-refused',

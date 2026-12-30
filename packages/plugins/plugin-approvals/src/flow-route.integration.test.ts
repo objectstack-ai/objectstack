@@ -56,6 +56,7 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
@@ -1103,6 +1104,7 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     automation.setSuspendedRunStore(store);
     svc.attachAutomation(automation as any);
     registerApprovalNode(automation as any, svc, silent);
+    readsBatchItems(automation);
     // `delay` finishes after 40 ms: it decides which branch of a fan-out settles first.
     automation.registerNodeExecutor({
       type: 'delay',
@@ -1201,7 +1203,7 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
   };
   const call = (id: string, type: 'subflow' | 'map' = 'subflow', child = PARKING_CHILD.name) => ({
     id, type, label: `Call ${id}`,
-    config: { flowName: child, ...(type === 'map' ? { collection: [1] } : {}) },
+    config: { flowName: child, ...(type === 'map' ? { collection: { dialect: 'cel', source: '[{"id": record.id}]' }, itemObject: 'crm_contract' } : {}) },
   });
   const assign = (id: string) => ({ id, type: 'assignment', label: id, config: { assignments: { [`ran_${id}`]: 'yes' } } });
 

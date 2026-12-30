@@ -46,6 +46,8 @@ export type MetaTypesListingEntry = Flatten<
         list?: MetadataListViewParsed;
         /** The minimal create seed, when the spec declares one. */
         createSeed?: {} | null;
+        /** Whether the engine runs the `body` of an authored item of the type; on `hook` and `action` only. */
+        runsAuthoredBodies?: boolean;
         /**
          * Declarative plus plugin-registered type actions (`Action[]`); absent
          * when there are none. The registry entry's own parsed `actions` stay

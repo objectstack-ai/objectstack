@@ -1167,12 +1167,13 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *    a pick creates a row of this list naming it (`linkField`). The catalog
  *    is the child's one other REQUIRED single-valued `lookup` (a line's
  *    product): the field every row must name, so a pick is a whole row. The
- *    lookup's own `lookupFilters` limit the picker as they limit the form's;
+ *    lookup's own `lookupFilters` limit the picker as they limit the form's.
+ *    New stays the button and this picker sits in the ⋮ (`addEntry`);
  *  - `master_detail` with no catalog (none, or more than one required
  *    lookup): `undefined`, and 「+ 添加」 creates a new row directly.
  *
- * A required lookup is a catalog only when both halves of "a pick is a whole
- * row" hold (objectstack#36659 — a contract's required primary contact was
+ * A required lookup is a catalog only when each part of "a pick is a whole
+ * row" holds (objectstack#36659 — a contract's required primary contact was
  * read as its catalog, so the account's 合同 tab listed every account's
  * contacts and a pick would have created a contract from a contact):
  *
@@ -1180,6 +1181,11 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *    `lookupFilters` entry reading `$record`. A lookup scoped by the row (the
  *    contact `dependsOn` the contract's account) is a party of that row, and
  *    the picker, which lists the catalog for the list, cannot apply the scope;
+ *  - the row needs the pick: the insert has no default for the lookup
+ *    (objectstack#45272). An invoice whose billing cycle defaults is whole
+ *    without one, so it is written on its form. A defaulted lookup still
+ *    counts as one of the child's required lookups: beside a product, a
+ *    defaulted currency leaves two, and no catalog;
  *  - the pick leaves nothing for a person to write: every OTHER required
  *    field of the child has a default the insert applies (`defaultValue`, or
  *    a select option marked `default`), is `readonly`, or is computed.
@@ -1218,7 +1224,7 @@ export function derivedAddOf(
     && typeof def.reference === 'string' && def.reference !== '');
   if (catalogs.length !== 1) return undefined;
   const [catalogField, catalogDef] = catalogs[0];
-  if (scopedByRow(catalogDef)) return undefined;
+  if (scopedByRow(catalogDef) || insertDefaults(catalogDef)) return undefined;
   const leftToWrite = entries.some(([name, def]) =>
     name !== referenceField
     && name !== catalogField
@@ -3154,12 +3160,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * only create (a `master_detail` child with no catalog, since
    * objectstack#36704) it reads 「新建」 / New, the create form's own name.
    *
-   * objectstack#45922 — where the relationship is a plain lookup and the page
-   * authored no `add` (`relinksChildren`), the picker re-parents rows that
-   * already exist, which is the less used way to add one. There New is the
-   * button, and the picker, named 「关联已有」 / Link existing, sits with Import
-   * in the ⋮ beside it (`RelatedTabMenu`). With no New to offer, Link existing
-   * is the button itself.
+   * objectstack#45922, objectstack#45272 — where the page authored no `add`,
+   * the picker is the platform's inference (`derivedAddOf`), never the main
+   * way in: New is the button, and the picker sits with Import in the ⋮ beside
+   * it (`RelatedTabMenu`). It is 「关联已有」 / Link existing where it re-parents
+   * rows that already exist (a plain lookup, `relinksChildren`), and 「添加」 /
+   * Add where a pick creates a row from the catalog. With no New to offer, the
+   * picker is the button itself. An authored `add` is the button, as before.
    */
   const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable && addWritable;
   const relinksChildren = !!derivedAdd && !derivedAdd.linkField;
@@ -3168,7 +3175,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ? t('detail.linkExisting', { defaultValue: 'Link existing' })
       : t('detail.add', { defaultValue: 'Add' }));
   const openPicker = () => { setAddError(null); setPickerOpen(true); };
-  const linkInMenu = relinksChildren && pickerOffered && !!onNew;
+  const pickerInMenu = !!derivedAdd && pickerOffered && !!onNew;
   const pickerEntry: RelatedHeadEntry = {
     key: 'picker',
     label: pickerLabel,
@@ -3180,7 +3187,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const importEntry: RelatedHeadEntry | null = onImport
     ? { key: 'import', label: t('common.import'), icon: Upload, disabled: importDisabled, onSelect: () => onImport(), marks: { 'data-testid': 'related-list-import' } }
     : null;
-  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered && !linkInMenu
+  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered && !pickerInMenu
     ? { label: pickerLabel, disabled: addBusy, onClick: openPicker }
     : onNew
       ? {
@@ -5067,8 +5074,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#35892 — the record page's related tab is the child object's
   // full list (it was objectstack#35601's bare table). Row one: the child
   // list's tile and name on the left; the child object's toolbar actions and
-  // the one add button (`addEntry`), with its ⋮ where the child is linked by a
-  // plain lookup (objectstack#45922), on the right. Row two: the list
+  // the one add button (`addEntry`), with its ⋮ where the platform derived a
+  // picker (objectstack#45922, objectstack#45272), on the right. Row two: the list
   // page's own condition row (the host's `RelatedListConditionsSlotContext`):
   // 「排序」 and 「筛选」, no view switch, view settings or search, and 「放弃」
   // at its end while the reader changed anything. The tab title keeps the
@@ -5106,7 +5113,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {onToolbarAction && permittedToolbarActions.map((a) => (
               <RelatedToolbarButton key={a.name} action={a} onToolbarAction={onToolbarAction} />
             ))}
-            {onImport && !relinksChildren && (
+            {onImport && !derivedAdd && (
               <RelatedImportButton variant="outline" className="sm:h-8" disabled={importDisabled} onImport={onImport} />
             )}
             {addEntry && (
@@ -5122,10 +5129,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 {addEntry.label}
               </Button>
             )}
-            {relinksChildren && (
+            {derivedAdd && (
               <RelatedTabMenu
                 title={title}
-                entries={[...(linkInMenu ? [pickerEntry] : []), ...(importEntry ? [importEntry] : [])]}
+                entries={[...(pickerInMenu ? [pickerEntry] : []), ...(importEntry ? [importEntry] : [])]}
               />
             )}
             </>)}
