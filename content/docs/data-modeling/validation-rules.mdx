@@ -443,7 +443,7 @@ columns is a child object with a `master_detail` field — see
 
 ### `color`
 
-**Default constraints:** Stores the color value as a string. No per-type config properties.
+**Default constraints:** Must be a hex color string: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`. No per-type config properties.
 
 ### `rating`
 
@@ -572,7 +572,7 @@ section above). See the
 | `address` | — | Structured object (street, city, …), `requiredParts` |
 | `code` | — | Plain text, `language` for highlighting |
 | `json` | — | Must be valid JSON |
-| `color` | — | Stored as a string |
+| `color` | — | Hex color: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` |
 | `rating` | — | 0 to `max` (default 5) |
 | `slider` | — | `min` to `max` in `step` increments |
 | `signature` | — | Base64 image, typically immutable |

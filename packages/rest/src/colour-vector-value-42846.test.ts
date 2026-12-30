@@ -129,7 +129,7 @@ describe('[#42846] a colour and a vector length at the write doors', () => {
     expect(JSON.stringify(res._json)).toContain(embedding(1).message);
     const imported = await importCsv('id,brand\ni1,#fff\ni2,red');
     expect(imported._json).toMatchObject({ total: 2, ok: 1, errors: 1 });
-    expect(imported._json.results.find((r: any) => r.row === 2)).toMatchObject({ ok: false, field: 'brand', message: BRAND.message });
+    expect(imported._json.results.find((r: any) => r.row === 2)).toMatchObject({ ok: false, field: 'brand', error: BRAND.message });
     expect([await stored('b2'), await stored('b3'), await stored('i2')]).toEqual([null, null, null]);
   });
 });

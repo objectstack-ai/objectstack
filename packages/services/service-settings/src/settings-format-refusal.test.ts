@@ -36,6 +36,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IHttpServer, IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spec/contracts';
 import { FieldErrorSchema } from '@objectstack/spec/api';
 import { SettingsManifestSchema, type SettingsManifest } from '@objectstack/spec/system';
+import { validateRecord } from '@objectstack/objectql';
 import { SettingsService } from './settings-service.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { brandingSettingsManifest } from './manifests/branding.manifest.js';
@@ -266,6 +267,23 @@ describe('save door — a format miss is refused with one FieldError, and nothin
     // Surrounding whitespace is trimmed by both live readers before use, so it
     // is not a format miss; inner whitespace still is (the per-type cases above).
     expect((await put(http, 'company', { primary_contact_email: ' ops@example.com ' })).status).toBe(200);
+  });
+
+  it('a colour is judged as a `color` field of a record is, whose validator spells the rule a second time (#42846)', async () => {
+    const { http } = makeStack();
+    const schema = { fields: { c: { type: 'color' } } };
+    const takenByARecord = (c: string) => {
+      try { validateRecord(schema, { c }, 'insert'); return true; } catch { return false; }
+    };
+    const verdicts: Array<[string, boolean, boolean]> = [];
+    for (const colour of [
+      '#abc', '#ABCD', '#aabbcc', '#AABBCCDD',
+      'red', 'aabbcc', '#', '#ab', '#abcde', '#aabbccd', '#aabbccdde', '#ggg', '#ab c', 'rgb(1,2,3)',
+    ]) {
+      verdicts.push([colour, (await put(http, 'branding', { accent_color: colour })).status === 200, takenByARecord(colour)]);
+    }
+    expect(verdicts.filter(([, settings, record]) => settings !== record)).toEqual([]);
+    expect(verdicts.filter(([, settings]) => settings).map(([colour]) => colour)).toEqual(['#abc', '#ABCD', '#aabbcc', '#AABBCCDD']);
   });
 
   it('an empty or blank value is not a format miss', async () => {

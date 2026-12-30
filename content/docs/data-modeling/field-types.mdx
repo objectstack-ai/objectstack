@@ -1064,6 +1064,12 @@ Color picker. Stores the color value as a string. No per-type config properties.
 { name: 'brand_color', label: 'Brand Color', type: 'color' }
 ```
 
+The value is a hex color: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, in either case, stored as it
+was written. Every server write (create, update, import, seed, hook, flow) refuses anything else
+with `invalid_format`: a color name (`red` is `#ff0000`), a hex value without its `#`, spaces
+around the value. Only a value being written is judged. A record that already holds another value
+keeps it and still takes edits to its other fields.
+
 ### `rating`
 Star rating input.
 
@@ -1136,6 +1142,11 @@ An earlier nested `vectorConfig` object was removed — the field builder no lon
 // or with the factory:
 // embedding: Field.vector(1536, { label: 'Embedding' })
 ```
+
+The value is a list of exactly `dimensions` numbers. A write of another length is refused with
+`invalid_shape`, and the message says how many numbers the field takes and how many came. Only a
+value being written is judged: after a change of `dimensions`, a stored vector stays as it is
+until it is written again.
 
 **In the Console:** a vector is read-only. The form shows a preview of its first three values to
 four decimals plus the dimensionality (`[0.1234, -0.5678, 0.9012...] (768D)`); a grid cell shows
