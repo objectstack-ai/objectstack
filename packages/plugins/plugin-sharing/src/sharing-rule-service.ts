@@ -2598,7 +2598,8 @@ export class SharingRuleService implements ISharingRuleService {
       const now = run.first ? rule : await this.ruleNow(rule);
       run.as = standsFor([now]);
       if (run.first) return this.evaluateWholeRule(rule, run, onFailedLedgerRead, kept);
-      return await this.startOverForUnit([now], within) ?? this.evaluateWholeRule(now, run, 'refuse');
+      // The grants stand by now, so a run that the database refuses because of another transaction is made again.
+      return await this.startOverForUnit([now], within) ?? againOnLockConflict(this.engine, () => this.evaluateWholeRule(now, run, 'refuse'));
     }, (error) => error instanceof DeclaredRuleReconcileStopped);
     return pass!;
   }
