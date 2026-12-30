@@ -221,7 +221,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const whole = cellsOf === source ? own : await references.open(source, source, { ahead: true });
     await references.settle([whole]);
     own.company = whole.company;
-    return references.close(own);
+    return references.close(own, { ahead: true });
   };
   const contextFor = (ctx: any, kept: Record<string, string[]>) => (Object.keys(kept).length > 0 ? { ...ctx, keptOptionValues: kept } : ctx);
 

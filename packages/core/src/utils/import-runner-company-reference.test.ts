@@ -334,6 +334,82 @@ describe('[#47053] a wider name wins in the row\'s own turn, over a number the v
   });
 });
 
+describe('[#47053] what is read before a row\'s turn answers no row once the import has written', () => {
+  /** The key of these files is `doc`, a lookup of its own that is no part of what is asked here. */
+  const DOCS = ['1', '2', '3', '4'].map((n): Row => ({ id: `d${n}`, title: `D${n}`, [CO]: 'c1' }));
+  const kept = (cr_payment: Row[], more: World = {}, batched = false) => {
+    const w = world({ ...more, rows: { cr_payment: cr_payment.map((r) => ({ [CO]: 'c1', ...r })), cr_doc: DOCS.map((r) => ({ ...r })), ...more.rows } });
+    w.updateData.mockImplementation(async ({ id, data }: any) => Object.assign(w.stored.cr_payment!.find((r) => r.id === id)!, data));
+    if (batched) w.p.createManyData = async ({ object, records }) => ({ records: await Promise.all(records.map((data) => w.createData({ object, data }))) });
+    return w;
+  };
+  /** Per row its code, or what its `before` holds: what main's import answers for the same file. */
+  const answers = async (w: ReturnType<typeof world>, rows: Row[], more: Partial<RunImportOptions> = {}, field = 'before') => {
+    const asked: Row[] = [];
+    if (more.dryRun) w.p.validateData = async ({ data }: any) => { asked.push(...[data].flat()); return { results: [data].flat().map(() => ({ valid: true, errors: [], warnings: [] })) } as any; };
+    const done = await run(w, rows.map((r, n) => ({ ...r, memo: n })), { metaMap: new Map(metaMap).set('memo', { name: 'memo', type: 'number' }), ...more });
+    const wrote = more.dryRun ? asked : [...w.createData.mock.calls, ...w.updateData.mock.calls].map(([a]) => a.data);
+    return done.results.map((r, n) => (r.ok ? wrote.find((d) => d.memo === n)?.[field] ?? r.action : r.code));
+  };
+  const EVERY = [true, false].flatMap((batched) => [true, false].map((dryRun) => ({ batched, dryRun })));
+
+  it('a second record of that title: ambiguous once it is written, the stored one while it waits for its batch or in a dry run', async () => {
+    for (const { batched, dryRun } of EVERY) for (const mode of [{}, upsert(['doc'])]) {
+      const w = kept([{ id: 's1', no: 'T' }], {}, batched);
+      expect(await answers(w, [{ no: 'T', doc: 'D1' }, { no: 'r2', doc: 'D2', before: 'T' }], { dryRun, ...mode }), JSON.stringify({ batched, dryRun, mode }))
+        .toEqual(['created', batched || dryRun ? 's1' : 'reference_ambiguous']);
+    }
+  });
+
+  it('a title that one update takes from a stored record and the next gives to another: the one that has it in the row\'s turn', async () => {
+    for (const { batched, dryRun } of EVERY) {
+      const w = kept([{ id: 's1', no: 'T', doc: 'd1' }, { id: 's2', no: 'U', doc: 'd2' }], {}, batched);
+      expect(await answers(w, [{ doc: 'D1', no: 'X' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun }))
+        .toEqual(['updated', 'updated', dryRun ? 's1' : 's2']);
+    }
+  });
+
+  it('a title that no record has any more is not found, and neither is a number', async () => {
+    for (const { batched, dryRun } of EVERY) for (const [was, is] of [[{ no: 'T' }, { no: 'X' }], [{ no: 'S', ref: 'T' }, { ref: 'X' }]] as Row[][]) {
+      const w = kept([{ id: 's1', doc: 'd1', ...was }], {}, batched);
+      expect(await answers(w, [{ doc: 'D1', ...is }, { doc: 'D2', no: 'r2', before: 'T' }], { dryRun, ...upsert(['doc']) }), JSON.stringify({ batched, dryRun, was }))
+        .toEqual(['updated', dryRun ? 's1' : 'reference_not_found']);
+    }
+  });
+
+  it('a record that is held back is not written for a title that a written one has', async () => {
+    const w = kept([{ id: 's1', no: 'S', doc: 'd1' }], {}, true);
+    expect(await answers(w, [{ doc: 'D1', no: 'T' }, { doc: 'D2', no: 'T' }, { doc: 'D3', no: 'r3', before: 'T' }], upsert(['doc']))).toEqual(['updated', 'created', 's1']);
+  });
+
+  it('a hook renames records of another object: the row links what has the name now, and is of its company', async () => {
+    const w = kept([], { sources: [['doc', 'cr_doc']] });
+    w.stored.cr_doc = [{ id: 'dx', title: 'Deal', [CO]: 'c1' }, { id: 'dy', title: 'Old', [CO]: 'c2' }];
+    const create = w.createData.getMockImplementation()!;
+    w.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') [w.stored.cr_doc![0]!.title, w.stored.cr_doc![1]!.title] = ['Old', 'Deal']; return create(a); });
+    const row = { order: 'X-1', doc: 'Deal' };
+    expect(await answers(w, [{ no: 'N-0', ...row }, { no: 'N-1' }, { no: 'N-2', order: 'X-1' }, { no: 'N-3', doc: 'Old', order: 'X-1' }], {}, 'order')).toEqual(['o1', 'created', 'o1', 'o1']);
+    expect(w.createData.mock.calls.at(-1)![0].data.doc).toBe('dx');
+  });
+
+  it('a name that a write inside the row itself gave is found by the next row', async () => {
+    const w = kept([], { person: 'c3' }, true);
+    const create = w.createData.getMockImplementation()!;
+    w.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') w.stored.cr_order!.push(order('h', 'c2', 'other', { title: 'X-1' })); return create(a); });
+    expect(await answers(w, [{ no: 'N-1' }, { order: 'X-1', before: 'nobody' }, { order: 'X-1' }], {}, 'order')).toEqual(['created', 'reference_not_found', 'h']);
+  });
+
+  it('what a name answered a row in its turn is kept for the later ones, two records too', async () => {
+    const w = kept([], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('u1', 'c1', 'a', { title: 'V' }), order('u2', 'c1', 'b', { title: 'V' }), order('k', 'c1', 'c', { account: 'V' })] } });
+    expect(await answers(w, [{ order: 'X-1' }, { order: 'V' }, { shown: 'V' }], {}, 'order')).toEqual(['o1', 'reference_ambiguous', 'reference_ambiguous']);
+  });
+
+  it('a key that names a record by its number is read before any write, the other cells of the row are not', async () => {
+    const w = kept([{ id: 's1', no: 'T', order: 'o9' }], { rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o9', 'c1', 'X-9')] } });
+    expect(await answers(w, [{ order: 'title o9', no: 'X' }, { order: 'X-1', no: 'r2', before: 'T' }], upsert(['order']))).toEqual(['updated', 'reference_not_found']);
+  });
+});
+
 describe('[#47053] what is not certain is refused, and nothing is written', () => {
   const nothing = async (w: ReturnType<typeof world>, row: Row, error: string, more: Partial<RunImportOptions> = {}) => {
     for (const dryRun of [true, false]) expect((await run(w, [row], { ...more, dryRun })).results).toEqual(refused(error));
@@ -573,6 +649,18 @@ describe('[#47053] a document and its lines', () => {
     expect(done.results[1]!.id).toBe('k2');
     expect(w.updateData.mock.calls.map(([a]) => [a.data.before, a.data.order])).toEqual([[first, 'o2']]);
     expect(w.createData.mock.calls.filter(([a]) => a.object === 'cr_line').map(([a]) => a.data.paid)).toEqual([first]);
+  });
+
+  it('a document whose key is such a number is read before any is written, its other cells and its lines in its own turn', async () => {
+    lineMeta.set('paid', { name: 'paid', type: 'lookup', label: 'Paid', reference: 'cr_payment' });
+    const file = async (more: Row, line: Row) => {
+      const w = world({ rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o9', 'c1', 'X-9')], cr_payment: [{ id: 's1', no: 'T', order: 'o9', [CO]: 'c1' }] } });
+      w.updateData.mockImplementation(async ({ id, data }: any) => Object.assign(w.stored.cr_payment!.find((r) => r.id === id)!, data));
+      return (await documents(w, [{ order: 'title o9', no: 'X' }, { order: 'X-1', no: 'r2', ...more }], [{}, line], {}, ['order'], false)).results.map((r) => r.code ?? r.action);
+    };
+    expect(await file({ before: 'T' }, {})).toEqual(['updated', 'reference_not_found']);
+    expect(await file({}, { paid: 'T' })).toEqual(['updated', 'reference_not_found']);
+    expect(await file({ before: 'X' }, { paid: 'X' })).toEqual(['updated', 'created']);
   });
 
   it('a document that is refused has no company, so a number in its lines is not looked up in the person\'s', async () => {

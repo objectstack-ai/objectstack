@@ -1607,7 +1607,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       const found = await readAhead(asked.map(({ i }) => i));
       for (const { i, own } of asked) {
         own.company = found.get(i)?.company;
-        try { keep(i, own.company ? await references.close(own) : own.read); } catch { /* the row's own pass reports the throw */ }
+        try { keep(i, own.company ? await references.close(own, { ahead: true }) : own.read); } catch { /* the row's own pass reports the throw */ }
       }
     };
     for (let i = 0; i < rows.length; i++) {

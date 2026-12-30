@@ -6,8 +6,12 @@
  *
  * Such a number names one record per company, so it is looked for in the company
  * of the ROW, after every wider name missed (`resolveRef` in `import-runner.ts`).
- * They miss in the row's own turn: a record that an earlier row wrote is found by
- * its wider name, whatever the number said before ({@link NumberLookup}).
+ * They miss in the row's own turn, where they are asked as in an import without
+ * such numbers. Rows are read before their turn as well, to ask for the companies
+ * of many at once, but no row is given what that found once the import has
+ * written: an earlier row may have given the name to another record, or taken it
+ * away ({@link NumberLookup}).
+ *
  * Which company that is, the first line that applies:
  *
  *  1. **A row that updates a stored record**: the company that record is in. An
@@ -299,7 +303,7 @@ export interface OpenRow {
   /** The cells whose number has holders. Without one the first reading is the row. */
   readonly waiting: ReadonlyMap<string, ReadonlyArray<readonly Holder[]>>;
   /** {@link RowCompany.met} */
-  readonly met: ReadonlyMap<string, Asked>;
+  readonly met: RowCompany['met'];
   company?: RowCompany;
 }
 
@@ -339,21 +343,22 @@ export class CompanyReferences {
   }
 
   /** Did two first readings of one row find the same records? Then what the earlier one said of the row still holds. */
-  areAlike(...readings: readonly [OpenRow, OpenRow]): boolean {
-    const [one, other] = readings.map(({ read, waiting }) =>
-      JSON.stringify([[...this.metaMap].map(([f, { reference }]) => (reference === undefined ? null : read.data[f] ?? null)), [...waiting]]));
-    return one === other;
+  areAlike(one: OpenRow, other: OpenRow): boolean {
+    const said = ({ read, waiting }: OpenRow) =>
+      JSON.stringify([[...this.metaMap].map(([f, { reference }]) => (reference === undefined ? null : read.data[f] ?? null)), [...waiting]]);
+    return said(one) === said(other);
   }
 
-  /** The second reading, in the row's company. */
-  async close(row: OpenRow, cells: Readonly<Row> = row.cells): Promise<CoercedRow> {
+  /** The second reading, in the row's company. `ahead`: before its turn, only to compare its key. */
+  async close(row: OpenRow, { ahead = false } = {}): Promise<CoercedRow> {
     if (row.waiting.size === 0) return row.read;
-    return this.readIn(row.company ?? rowCompany(undefined, true), cells, row.source, row.met);
+    const { company, unsure } = row.company ?? rowCompany(undefined, true);
+    return this.readIn({ ...rowCompany(company, true, unsure, ahead), met: row.met }, row.cells, row.source);
   }
 
   /** `cells` read in a company that is settled. A number that found no record for certain says that each company may have it. */
-  async readIn(company: RowCompany, cells: Readonly<Row>, source: Readonly<Row> = cells, met: OpenRow['met'] = new Map()): Promise<CoercedRow> {
-    const settled: RowCompany = { ...rowCompany(company.company, true, company.unsure), met: new Map(met) };
+  async readIn(company: RowCompany, cells: Readonly<Row>, source: Readonly<Row> = cells): Promise<CoercedRow> {
+    const settled: RowCompany = { ...company, settled: true, cells: new Map(), refused: new Map(), met: new Map(company.met), scoped: new Set() };
     const read = await coerceRow(cells, this.metaMap, this.contextOf(settled), source);
     for (const error of read.errors) {
       const value = error.code === 'reference_not_found' ? settled.refused.get(error.field) : undefined; // adr0112-ok: D6 field-level code, not the error catalog
