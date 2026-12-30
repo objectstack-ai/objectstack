@@ -78,6 +78,11 @@
  * `dependsOn` entry filters by (its `param`), never a row column. `{{scope}}` is
  * the same composition as above.
  *
+ * `import_reference_per_company` is `reference_not_found`'s sentence for a value
+ * the target keeps `unique: 'company'`: records the caller reads hold it, and none
+ * of them is certain to be the one of the row's company. `{{value}}` is the cell;
+ * nothing says which company, because that is no answer for the caller.
+ *
  * `import_duplicate_match_key` is the importer's ROW refusal for rows of one
  * file that share a match key (`DUPLICATE_MATCH_KEY`, `core/import-runner.ts`):
  * not a cell's failure, but a sentence in the same row report, so it is read in
@@ -275,6 +280,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_unit_ambiguous: '{{label}}: "{{value}}" names more than one unit ({{codes}}): write the code of the one you mean',
     import_reference_not_found: '{{label}}: no record matches "{{value}}"',
     import_reference_out_of_scope: '{{label}}: no record matches "{{value}}" ({{scope}})',
+    import_reference_per_company: '{{label}}: each company can have its own "{{value}}", and the company of this row does not settle which one is meant. Name the right company in the row, or use the record id',
     import_reference_scope_unqueryable: '{{label}}: "{{value}}" could not be looked up within {{scope}}: the target field this lookup\'s dependsOn filters by cannot be filtered on, so point that dependsOn entry at a stored field',
     import_duplicate_match_key: 'Rows {{rows}} of this import have the same match key ({{label}}), so none of them was written: keep one row per key and import again',
     import_match_key_already_written: 'An earlier row of this import already writes the record with this match key ({{label}}), so this row was not written: keep one row per key and import again',
@@ -357,6 +363,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_unit_ambiguous: '{{label}}:“{{value}}”对应多个单位({{codes}}),请直接填写所需单位的代码',
     import_reference_not_found: '{{label}}:未找到与“{{value}}”匹配的记录',
     import_reference_out_of_scope: '{{label}}:在 {{scope}} 下未找到与“{{value}}”匹配的记录',
+    import_reference_per_company: '{{label}}:每家公司都可以有自己的“{{value}}”,按本行所属的公司无法确定指的是哪一条。请在本行写明正确的公司,或改用记录 ID',
     import_reference_scope_unqueryable: '{{label}}:无法在 {{scope}} 范围内查找“{{value}}”:该查找字段的 dependsOn 所筛选的目标字段无法用于筛选,请把这条 dependsOn 改为指向一个存储字段',
     import_duplicate_match_key: '本次导入的第 {{rows}} 行匹配键({{label}})相同,因此均未写入:每个匹配键只保留一行后重新导入',
     import_match_key_already_written: '本次导入中更早的一行已写入匹配键({{label}})相同的记录,因此本行未写入:每个匹配键只保留一行后重新导入',
@@ -436,6 +443,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_unit_ambiguous: '{{label}}:「{{value}}」は複数の単位({{codes}})を指します。該当する単位のコードを入力してください',
     import_reference_not_found: '{{label}}:「{{value}}」に一致するレコードが見つかりません',
     import_reference_out_of_scope: '{{label}}:{{scope}} の範囲に「{{value}}」に一致するレコードが見つかりません',
+    import_reference_per_company: '{{label}}:「{{value}}」は会社ごとに存在できるため、この行の会社からはどのレコードか確定できません。この行に正しい会社を指定するか、レコード ID を使用してください',
     import_reference_scope_unqueryable: '{{label}}:{{scope}} の範囲で「{{value}}」を検索できません。この参照項目の dependsOn が絞り込みに使う参照先の項目では絞り込めないため、その dependsOn を保存される項目に向けてください',
     import_duplicate_match_key: 'このインポートの {{rows}} 行目は一致キー({{label}})が同じため、いずれも書き込まれませんでした。キーごとに 1 行だけ残して、もう一度インポートしてください',
     import_match_key_already_written: 'このインポートの前の行が、一致キー({{label}})が同じレコードをすでに書き込むため、この行は書き込まれませんでした。キーごとに 1 行だけ残して、もう一度インポートしてください',
@@ -515,6 +523,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_unit_ambiguous: '{{label}}: «{{value}}» corresponde a más de una unidad ({{codes}}); escriba el código de la que corresponda',
     import_reference_not_found: '{{label}}: ningún registro coincide con «{{value}}»',
     import_reference_out_of_scope: '{{label}}: ningún registro coincide con «{{value}}» ({{scope}})',
+    import_reference_per_company: '{{label}}: cada empresa puede tener su propio «{{value}}», y la empresa de esta fila no determina a cuál se refiere. Indique la empresa correcta en la fila o use el id del registro',
     import_reference_scope_unqueryable: '{{label}}: no se pudo buscar «{{value}}» dentro de {{scope}}: el campo de destino por el que filtra el dependsOn de esta búsqueda no se puede usar como filtro, así que apunte esa entrada de dependsOn a un campo almacenado',
     import_duplicate_match_key: 'Las filas {{rows}} de esta importación tienen la misma clave de coincidencia ({{label}}), así que no se escribió ninguna: deje una sola fila por clave e importe de nuevo',
     import_match_key_already_written: 'Una fila anterior de esta importación ya escribe el registro con esta clave de coincidencia ({{label}}), así que esta fila no se escribió: deje una sola fila por clave e importe de nuevo',
