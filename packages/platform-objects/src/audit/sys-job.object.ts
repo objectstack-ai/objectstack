@@ -151,6 +151,15 @@ export const SysJob = ObjectSchema.create({
       description: 'Whether the scheduler is currently running this job',
       group: 'State',
     }),
+    // Several servers may share this row. One that runs no scheduled work leaves
+    // `active` alone and writes this: the next start then does not take the time
+    // since for runs that a stopped server missed.
+    held_off_since: Field.datetime({
+      label: 'Held Off Since',
+      required: false,
+      description: 'When a server with scheduled work switched off left this job out. Empty once a server schedules or runs it.',
+      group: 'State',
+    }),
 
     last_run_at: Field.datetime({ label: 'Last Run At', required: false, group: 'State' }),
     // [#7072] `degraded` mirrors `sys_job_run.status` (#5548's ruling: one

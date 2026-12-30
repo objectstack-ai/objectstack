@@ -3854,6 +3854,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Ativa",
         help: "Indica se o agendador está executando esta tarefa no momento"
       },
+      held_off_since: {
+        label: "Em espera desde",
+        help: "Quando um servidor com o trabalho agendado desativado deixou esta tarefa de fora. Fica vazio quando um servidor a agenda ou executa."
+      },
       last_run_at: {
         label: "Última execução em"
       },

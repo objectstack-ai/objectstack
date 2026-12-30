@@ -3854,6 +3854,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Active",
         help: "Whether the scheduler is currently running this job"
       },
+      held_off_since: {
+        label: "Held Off Since",
+        help: "When a server with scheduled work switched off left this job out. Empty once a server schedules or runs it."
+      },
       last_run_at: {
         label: "Last Run At"
       },

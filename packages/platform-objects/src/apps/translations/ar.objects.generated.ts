@@ -3854,6 +3854,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "نشط",
         help: "ما إذا كان المُجدوِل يشغّل هذه المهمة حاليًا"
       },
+      held_off_since: {
+        label: "معلّقة منذ",
+        help: "متى استبعد خادمٌ عُطّل عليه العمل المجدول هذه المهمة. يُفرَّغ الحقل عندما يجدولها خادم أو يشغّلها."
+      },
       last_run_at: {
         label: "آخر تشغيل"
       },

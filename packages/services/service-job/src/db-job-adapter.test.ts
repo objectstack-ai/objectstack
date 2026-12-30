@@ -505,6 +505,40 @@ describe('DbJobAdapter — readArming (#25235)', () => {
     await rebuilt.destroy();
   });
 
+  it('standDown() leaves the job active for the other servers, and its time is no silence until one takes it up', async () => {
+    const engine = makeFakeEngine();
+    const NAME = 'flow-schedule:nightly';
+    const DAILY = { type: 'cron', expression: '0 8 * * *' } as const;
+    const row = async () => (await engine.find('sys_job', { where: { name: NAME } }))[0];
+    const on = new DbJobAdapter({ engine });
+    const off = new DbJobAdapter({ engine });
+
+    await off.standDown(NAME);
+    expect(await row(), 'a job nobody scheduled gets no row').toBeUndefined();
+
+    await on.schedule(NAME, DAILY, async () => {});
+    await off.standDown(NAME);
+    const since = (await row()).held_off_since;
+    expect(since).toBeTruthy();
+    expect((await row()).active).toBe(true);
+    expect((await off.readArming(NAME))?.active).toBe(false);
+    await off.standDown(NAME);
+    expect((await row()).held_off_since, 'the first one is kept').toBe(since);
+
+    // Either way of taking it up again: a run, or scheduling it, unchanged and on the same server too.
+    await on.trigger(NAME);
+    expect((await row()).held_off_since).toBeNull();
+    expect((await off.readArming(NAME))?.active).toBe(true);
+    await off.standDown(NAME);
+    await on.schedule(NAME, DAILY, async () => {});
+    expect((await row()).held_off_since).toBeNull();
+
+    await on.standDown(NAME);
+    expect(await on.listJobs(), 'and this server no longer has it').toEqual([]);
+    await on.destroy();
+    await off.destroy();
+  });
+
   it('a read that fails rejects — it never answers "inactive"', async () => {
     const engine = makeFakeEngine();
     const adapter = new DbJobAdapter({ engine });

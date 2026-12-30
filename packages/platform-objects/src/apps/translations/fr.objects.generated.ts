@@ -3854,6 +3854,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Active",
         help: "Indique si le planificateur exécute actuellement cette tâche"
       },
+      held_off_since: {
+        label: "En attente depuis",
+        help: "Moment où un serveur dont les tâches planifiées sont désactivées a laissé cette tâche de côté. Vide dès qu'un serveur la planifie ou l'exécute."
+      },
       last_run_at: {
         label: "Dernière exécution le"
       },

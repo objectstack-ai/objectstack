@@ -3854,6 +3854,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "启用",
         help: "调度器当前是否运行该任务"
       },
+      held_off_since: {
+        label: "暂停运行自",
+        help: "关闭了定时作业的服务器从何时起不运行该任务。有服务器重新安排或运行它后清空。"
+      },
       last_run_at: {
         label: "最近运行时间"
       },

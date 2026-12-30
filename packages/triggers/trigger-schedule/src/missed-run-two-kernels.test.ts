@@ -31,7 +31,7 @@ const JOB = `flow-schedule:${FLOW}`;
 const DAILY_8AM: JobSchedule = { type: 'cron', expression: '0 8 * * *' };
 
 /** The `sys_job` table: it outlives every kernel. */
-type JobTable = Map<string, { active: boolean; schedule: JobSchedule; lastAliveAt: string }>;
+type JobTable = Map<string, { active: boolean; heldOff?: boolean; schedule: JobSchedule; lastAliveAt: string }>;
 
 /** One kernel's job service over the shared table, fired by hand. */
 function kernelJobService(table: JobTable, clock: { now: Date }) {
@@ -46,9 +46,14 @@ function kernelJobService(table: JobTable, clock: { now: Date }) {
             const row = table.get(name);
             if (row) row.active = false;
         },
+        async standDown(name) {
+            jobs.delete(name);
+            const row = table.get(name);
+            if (row) row.heldOff = true;
+        },
         async readArming(name): Promise<JobArmingReading | null> {
             const row = table.get(name);
-            return row ? { ...row } : null;
+            return row ? { ...row, active: row.active && !row.heldOff } : null;
         },
     };
     return {
@@ -57,7 +62,7 @@ function kernelJobService(table: JobTable, clock: { now: Date }) {
         async tick(name: string, at: string) {
             clock.now = new Date(at);
             await jobs.get(name)!({ jobId: name });
-            table.get(name)!.lastAliveAt = clock.now.toISOString();
+            Object.assign(table.get(name)!, { lastAliveAt: clock.now.toISOString(), heldOff: false });
         },
         /** Eviction: the timers die with the kernel, the table is untouched. */
         evict() {
@@ -238,10 +243,10 @@ describe('[#25235] a scheduled run whose due time passed while no kernel was tic
         a.jobs.evict(); // stopped with the job armed
 
         // The middle kernel never binds the flow: its policy refuses it. The
-        // refusal disarms the job the first kernel left armed, by name.
+        // refusal marks the job the first kernel left armed, by name.
         d.clock.now = new Date('2026-10-21T12:00:00.000Z');
         const off = await d.boot({ scheduledWork: 'off' });
-        expect(d.table.get(JOB)?.active, 'the refusal disarmed the earlier job').toBe(false);
+        expect(d.table.get(JOB), 'marked, and still active for a server that runs it').toMatchObject({ active: true, heldOff: true });
         off.jobs.evict();
 
         d.clock.now = new Date('2026-10-24T09:30:00.000Z');
@@ -249,6 +254,30 @@ describe('[#25235] a scheduled run whose due time passed while no kernel was tic
 
         expect((await c.engine.listRuns(FLOW)).filter((r) => r.status === 'missed')).toEqual([]);
         expect(d.ran).toHaveLength(1);
+    });
+
+    it('a kernel with scheduled work off beside one that runs the flow hides no due time the other misses later', async () => {
+        const d = deployment();
+
+        const a = await d.boot();
+        await a.jobs.tick(JOB, '2026-10-21T08:00:00.000Z');
+        d.clock.now = new Date('2026-10-21T12:00:00.000Z');
+        await d.boot({ scheduledWork: 'off' });
+        expect(d.table.get(JOB)?.active).toBe(true);
+
+        await a.jobs.tick(JOB, '2026-10-22T08:00:00.000Z');
+        a.jobs.evict();
+        d.clock.now = new Date('2026-10-23T09:30:00.000Z');
+        const b = await d.boot();
+
+        expect((await b.engine.listRuns(FLOW, { status: 'missed' })).map((r) => r.startedAt)).toEqual(['2026-10-23T08:00:00.000Z']);
+    });
+
+    it('a job service that cannot stand a job down is asked to cancel it', () => {
+        const cancelled: string[] = [];
+        const service: JobServiceSurface = { schedule: async () => {}, cancel: async (name) => { cancelled.push(name); } };
+        new ScheduleTrigger(() => service, { info() {}, warn() {}, error() {}, debug() {} } as never).release(FLOW);
+        expect(cancelled).toEqual([JOB]);
     });
 
     it('a long silence records only the newest due times the run history keeps per flow, and says what it dropped', async () => {

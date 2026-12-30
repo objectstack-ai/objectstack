@@ -3854,6 +3854,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Aktiv",
         help: "Ob der Scheduler diesen Job derzeit ausführt"
       },
+      held_off_since: {
+        label: "Ausgesetzt seit",
+        help: "Wann ein Server mit abgeschalteter geplanter Arbeit diesen Job ausgelassen hat. Leer, sobald ein Server ihn plant oder ausführt."
+      },
       last_run_at: {
         label: "Letzte Ausführung am"
       },

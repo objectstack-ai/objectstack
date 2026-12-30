@@ -40,10 +40,11 @@ function inFlight(ctx: PluginContext): { service: ISeedSettlementService; count:
  * loaded or failed. It never rejects, and it stays unresolved when the kernel
  * stops first, by a shutdown or a failed boot, so nothing is armed on it.
  *
- * It normally ends on `app:seeded`, after the handlers that finish the seeded
- * rows (who owns them, which members they bind). A handler that throws or never
- * returns ends that hook early, so the tally is read as well: work on a clock
- * must not depend on what else listens.
+ * It normally ends on `app:seeded`, after the handlers registered before the
+ * first caller asked. One registered later (who binds the seeded members, on
+ * `os serve`) may still be at work. A handler that throws or never returns ends
+ * that hook early, so the tally is read as well: work on a clock must not depend
+ * on what else listens.
  *
  * ⛔ Never await it in a boot hook: a seed deferred to `kernel:bootstrapped`
  * starts only once every `kernel:ready` handler has returned.

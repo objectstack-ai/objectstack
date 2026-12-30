@@ -3854,6 +3854,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "啟用",
         help: "排程器目前是否執行該任務"
       },
+      held_off_since: {
+        label: "暫停執行自",
+        help: "關閉了排程工作的伺服器從何時起不執行此工作。有伺服器重新安排或執行它後即清空。"
+      },
       last_run_at: {
         label: "最近執行時間"
       },
