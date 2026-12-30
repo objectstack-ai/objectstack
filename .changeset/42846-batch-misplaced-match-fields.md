@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': patch
+'@objectstack/rest': patch
 ---
 
 fix(metadata-protocol)!: a batch refuses a `matchFields` written where nothing reads it
@@ -14,3 +15,5 @@ Metadata-protocol: none
 **FROM → TO.** `{ "operation": "upsert", "records": [ … ], "options": { "matchFields": ["erp_ref"] } }` → `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [ … ] }`. Fix: move the key beside `operation` and `records`. If you sent it there on purpose for no effect, delete it.
 
 A `matchFields` on the request itself is judged as before, a batch without the key is unchanged, and any other key the request does not declare is still dropped.
+
+`@objectstack/rest`: tests only, the refusal over the real route. Nothing it ships changes.
