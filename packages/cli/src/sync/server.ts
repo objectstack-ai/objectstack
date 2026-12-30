@@ -90,6 +90,13 @@ export class SyncServer {
     return new Set((Array.isArray(entries) ? entries : []).filter(isRecord).filter((entry) => entry.runsAuthoredBodies === false).map((entry) => String(entry.type)));
   }
 
+  /** Whether the server runs flows at all. An older server that does not say is taken to. */
+  async runsFlows(): Promise<boolean> {
+    const { capabilities } = await this.request('GET', '/discovery');
+    const automation = isRecord(capabilities) ? capabilities.automation : undefined;
+    return !(isRecord(automation) && automation.enabled === false);
+  }
+
   /** The package as the server records it, or null when it holds none of that id. */
   async package(id: string): Promise<{ manifest: Record<string, unknown>; writable: boolean } | null> {
     try {

@@ -187,12 +187,14 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   const own = new Set(docs.filter((d) => d.type === 'object').map((d) => d.name));
   const held = new Set(docs.map(documentKey));
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
+  const scriptSteps = docs.some((d) => d.type === 'flow') ? await scriptStepsOf() : () => [];
   for (const doc of docs) {
     const refuse = (path: Array<string | number>, message: string): void => void out.push({ doc, path, message });
     if (doc.type === 'object' && (doc.value.extend !== undefined || doc.value.extends !== undefined)) {
       refuse([doc.value.extend !== undefined ? 'extend' : 'extends'], "It extends another package's object, which cannot be synced.");
     } else if (doc.type === 'view') viewRefusals(doc, own, refuse);
     else if (doc.type === 'app') menuRefusals(doc.value, [], held, refuse);
+    else if (doc.type === 'flow') for (const [path, step] of scriptSteps(doc.value)) refuse(path, `The step '${step}' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in \`src/\`.`);
     for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
       for (const [path, name] of namesAt(doc.value, at.split('.'))) {
         if (type === 'platform') {
@@ -206,7 +208,11 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   const { defineStack } = await import('@objectstack/spec');
   const ordered = SYNCED_TYPES.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
   try {
-    defineStack(stackOf(manifest, ordered.map((o) => o.doc)) as unknown as ObjectStackDefinitionInput);
+    defineStack({
+      ...stackOf(manifest, ordered.map((o) => o.doc)),
+      // What starts a flow is a service of the server, which its own config turns on.
+      ...(ordered.some((o) => o.doc.type === 'flow') ? { requires: ['automation', 'triggers'] } : {}),
+    } as unknown as ObjectStackDefinitionInput);
   } catch (error) {
     const issues = (error as { issues?: unknown }).issues;
     for (const issue of Array.isArray(issues) && issues.length > 0 ? issues as unknown[] : [(error as Error).message]) {
@@ -260,8 +266,27 @@ function namesAt(value: unknown, [step, ...rest]: readonly string[], path: Array
   return isRecord(value) ? namesAt(value[step], rest, [...path, step]) : [];
 }
 
+/** Finds the `script` steps of a flow, those inside a loop or another container included: where each is, and what it is called. */
+async function scriptStepsOf(): Promise<(flow: Record<string, unknown>) => Array<[path: Array<string | number>, step: string]>> {
+  const { FLOW_REGION_SLOTS_BY_TYPE } = await import('@objectstack/spec/automation');
+  const inGraph = (graph: unknown, path: Array<string | number>): Array<[Array<string | number>, string]> => {
+    if (!isRecord(graph) || !Array.isArray(graph.nodes)) return [];
+    return graph.nodes.flatMap((node, i): Array<[Array<string | number>, string]> => {
+      if (!isRecord(node)) return [];
+      const at = [...path, 'nodes', i];
+      if (node.type === 'script') return [[[...at, 'type'], String(node.id)]];
+      const config = isRecord(node.config) ? node.config : {};
+      return (FLOW_REGION_SLOTS_BY_TYPE.get(String(node.type)) ?? []).flatMap(({ key }) => {
+        const held = config[key];
+        return Array.isArray(held) ? held.flatMap((graph, n) => inGraph(graph, [...at, 'config', key, n])) : inGraph(held, [...at, 'config', key]);
+      });
+    });
+  };
+  return (flow) => inGraph(flow, []);
+}
+
 /** The synced types a menu entry opens, with the key that names the item. */
-const MENU_OPENS = { object: 'objectName', dashboard: 'dashboardName', report: 'reportName' } as const;
+const MENU_OPENS = { object: 'objectName', dashboard: 'dashboardName', report: 'reportName', page: 'pageName' } as const;
 
 function menuRefusals(node: unknown, path: Array<string | number>, held: ReadonlySet<string>, refuse: (path: Array<string | number>, message: string) => void): void {
   if (Array.isArray(node)) node.forEach((el, i) => menuRefusals(el, [...path, i], held, refuse));
@@ -270,6 +295,8 @@ function menuRefusals(node: unknown, path: Array<string | number>, held: Readonl
     const name = node[key];
     if (node.type !== type || typeof name !== 'string' || held.has(documentKey({ type, name }))) continue;
     if (type === 'object' && node.requiresObject !== undefined) continue;
+    // As `defineStack` does: in a package without pages the entry opens another package's.
+    if (type === 'page' && ![...held].some((key) => key.startsWith('page/'))) continue;
     refuse(path, type === 'object'
       ? `The menu entry opens '${name}' of another package: add \`requiresObject: '${name}'\`, so it is left out where that object is absent.`
       : `The menu entry opens the ${type} '${name}', which is not in this package.`);
