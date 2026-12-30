@@ -32,9 +32,12 @@ export interface PackageToFill {
  * The syncable package a run writes into: the one `--package` names, or the
  * only one of a project that has no config. Undefined for any other run.
  * Throws {@link SyncStop} when the named one cannot take the type, or its own
- * files do not pass the check; one that was not named is left alone then.
+ * files do not pass the check. One that was not named is left alone then, and
+ * `passedOver` hears why, unless it just cannot hold the type.
  */
-export async function packageToFill(projectRoot: string, type: string, asked: { package?: string; dir?: string }): Promise<PackageToFill | undefined> {
+export async function packageToFill(
+  projectRoot: string, type: string, asked: { package?: string; dir?: string }, passedOver: (id: string, stop: SyncStop) => void,
+): Promise<PackageToFill | undefined> {
   const ids = syncablePackages(projectRoot);
   if (asked.package !== undefined) {
     if (asked.dir !== undefined) throw new SyncStop('--package and --dir each name a place: pass one of them', ['In a syncable package, each type has its own folder.']);
@@ -43,12 +46,13 @@ export async function packageToFill(projectRoot: string, type: string, asked: { 
     }
     return openPackage(projectRoot, asked.package, type);
   }
-  if (asked.dir !== undefined || ids.length !== 1 || findConfigPath(projectRoot)) return undefined;
+  if (asked.dir !== undefined || ids.length !== 1 || findConfigPath(projectRoot) || !SYNCED_TYPES.some((row) => row.type === type)) return undefined;
   try {
     return await openPackage(projectRoot, ids[0]!, type);
   } catch (error) {
-    if (error instanceof SyncStop) return undefined;
-    throw error;
+    if (!(error instanceof SyncStop)) throw error;
+    passedOver(ids[0]!, error);
+    return undefined;
   }
 }
 
@@ -87,7 +91,7 @@ export async function fillPackage({ local, row }: PackageToFill, file: { name: s
   if (before.has(path)) {
     throw new SyncStop(`packages/${local.id}/${path} exists already`, row.type === 'view' ? ['It holds every list view of that object: add one to its `listViews`.'] : []);
   }
-  const after = withBarrelLine(local.reader, new Map(before).set(path, inPackageForm(row, file.text)), row.folder, file.exportName, file.name);
+  const after = withBarrelLine(local.reader, new Map(before).set(path, file.text), row.folder, file.exportName, file.name);
   const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
   const at = (rel: string): string => join(local.packageDir, rel);
   for (const [rel, text] of changed) {
@@ -109,7 +113,7 @@ export async function fillPackage({ local, row }: PackageToFill, file: { name: s
 }
 
 /** A scaffold that hands its literal to a `define…` helper, as the typed constant that a package's file is. */
-function inPackageForm({ type, written }: PackageToFill['row'], text: string): string {
+export function inPackageForm({ row: { type, written } }: PackageToFill, text: string): string {
   const [line, name, helper] = ('as' in written && /^export const (\w+) = (define\w+)\(\{$/m.exec(text)) || [];
   if (!('as' in written) || line === undefined) return text;
   return text.replace(`import { ${helper} } from '${written.from}';`, importOf(type))

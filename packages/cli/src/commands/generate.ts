@@ -63,7 +63,7 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { printHeader, printSuccess, printError, printInfo, printStep, printWarning, createTimer, isReportedError, CLI_ALIAS } from '../utils/format.js';
 import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
-import { fillPackage, packageFileName, packageToFill, syncablePackageAt, type PackageToFill } from '../sync/generate-into.js';
+import { fillPackage, inPackageForm, packageFileName, packageToFill, syncablePackageAt, type PackageToFill } from '../sync/generate-into.js';
 import { SyncStop } from '../sync/session.js';
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
@@ -2097,7 +2097,11 @@ async function runMetadataGeneration(
     //
     // A syncable package is no part of that config (ADR-0171 D3): a run that
     // writes into one reads the package's own `index.ts` in its place.
-    const fill = await orRefuse(packageToFill(process.cwd(), type, flags));
+    const fill = await orRefuse(packageToFill(process.cwd(), type, flags, (id, stop) => {
+      printWarning(`packages/${id} does not pass the check of \`os push\`, so this ${type} does not go into it`);
+      for (const line of [stop.message, ...stop.details]) console.log(chalk.dim(`    ${line}`));
+      console.log('');
+    }));
     const project = fill?.project ?? await readProjectNamespace();
     let namespace: string | undefined;
     if (generator.namesObject) {
@@ -2223,7 +2227,8 @@ async function runMetadataGeneration(
     // where the name has finished being derived is what lets one refusal cover
     // every emission site of every generator (14 across 7 when it landed)
     // instead of one patch per site.
-    const content = generator.generate(name, namespace, bindings);
+    const scaffold = generator.generate(name, namespace, bindings);
+    const content = fill ? inPackageForm(fill, scaffold) : scaffold;
     const { binding, line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
     // `os g form NAME --notify` (ruling D on #40329): the flow that tells
     // someone about each new submission, planned here with the form so every

@@ -129,9 +129,9 @@ os generate action close_ticket --object ticket --package com.acme.leave
 [`os generate`](/docs/deployment/cli#os-generate-alias-os-g) writes objects, list views,
 actions, datasets, dashboards and the app into the package: under its namespace, bound to
 its objects, in the file and folder of the table above, with the export line and the entry
-in `index.ts`. The file is kept only when `os push` would take the package with it;
-otherwise the folder is put back as it was, and the reason is printed. A project that is
-this one package, with no `objectstack.config.ts`, needs no `--package`.
+in `index.ts`. The file is kept only when the package passes [the check](#check-the-files)
+with it; otherwise the folder is put back as it was, and the reason is printed. A project
+that is this one package, with no `objectstack.config.ts`, needs no `--package`.
 
 ### Scripts
 

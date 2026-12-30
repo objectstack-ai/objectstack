@@ -129,8 +129,20 @@ describe('a syncable package takes', () => {
     expect(existsSync(join(project, 'src/skills/extra.skill.ts'))).toBe(true);
   });
 
-  it('no file of a preview', async () => {
+  it('no file, and says why, when the package it would go into does not pass', async () => {
+    put(ID, folderWith({ 'objects/leave_type.object.ts': swap("name: 'leave_type'", "name: 'type'") }));
+    const { exit, said } = await generate('object', 'extra');
+    expect(exit).toBe(0);
+    expect(said).toContain(`packages/${ID} does not pass the check of \`os push\`, so this object does not go into it`);
+    expect(said).toContain('objects/leave_type.object.ts');
+    expect(existsSync(join(project, 'src/objects/extra.object.ts'))).toBe(true);
+  });
+
+  it('no file of a preview, which shows the file as it would be', async () => {
     const before = tree();
+    const { said } = await generate('dataset', 'extra', '--object', 'request', '--package', ID, '--dry-run');
+    expect(said).toContain(': UI.Dataset = {');
+    expect(said).not.toContain('defineDataset');
     expect((await generate('object', 'extra', '--dry-run')).said).toContain("name: 'leave_extra'");
     expect(tree()).toEqual(before);
   });
@@ -148,6 +160,8 @@ describe('nothing is written when', () => {
   });
 
   it('the item is there already', async () => {
+    // Without the flag too, when the project is that one package.
+    expect(await refused('object', 'request')).toContain('objects/leave_request.object.ts exists already');
     expect(await refused('object', 'request', '--package', ID)).toContain('objects/leave_request.object.ts exists already');
     expect(await refused('view', 'request', '--package', ID)).toContain("already has a views container for 'leave_request'");
   });

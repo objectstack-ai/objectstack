@@ -3,6 +3,7 @@
 /** [ADR-0171 D5] What an environment writes its own way comes back in the words of the file. */
 
 import { describe, expect, it } from 'vitest';
+import { sameMeaning } from './documents.js';
 import { readAs, inWordsOf } from './stored-form.js';
 
 const action = {
@@ -58,6 +59,16 @@ describe('an action as an environment keeps it', () => {
     expect(inWordsOf('view', view('equals'), view('eq'))).toEqual(view('eq'));
     expect(inWordsOf('view', view('equals', 'done'), view('eq'))).toEqual(view('eq', 'done'));
     expect(inWordsOf('view', view('not_equals'), view('eq'))).toEqual(view('not_equals'));
+  });
+
+  it('is a change when the schema refuses the body on one side: both are compared as they stand', () => {
+    const doc = (value: Record<string, unknown>) => ({ type: 'action' as const, value });
+    expect(sameMeaning(doc(action), doc(kept()))).toBe(true);
+    for (const odd of [{ refreshAfter: 'sometimes' }, { notAKey: true }]) {
+      expect(readAs('action', kept(odd))).toEqual(kept(odd));
+      expect(sameMeaning(doc(action), doc(kept(odd)))).toBe(false);
+      expect(sameMeaning(doc(kept(odd)), doc(action))).toBe(false);
+    }
   });
 
   it('comes back whole when no file has it yet', () => {
