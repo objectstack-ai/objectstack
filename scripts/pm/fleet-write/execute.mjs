@@ -212,7 +212,8 @@
  * named is a refusal, the comments unread) and then its comments, every page
  * to a cap, a comment counting only when the relay wrote it and its first
  * line is a signature naming that seat, its account and the dispatching
- * session (`signedByLandingSeat`). A read or fence that fails writes NOTHING,
+ * session (`signedByLandingSeat`). For `stopped-job` alone, which no payload can
+ * name, the job the caller read is read again, last. A read or fence that fails writes NOTHING,
  * exit 5, and so does a pull whose read carries no node id. Then the ONE
  * audit comment, a paced POST, whose 201 with an id is required before
  * anything else is sent; then the mutation on the node id that same pull
@@ -759,6 +760,7 @@ import {
   ENQUEUE_FRONT_REVIEWS_PAGE_SIZE,
   DEQUEUE_QUEUE_READ_QUERY,
   RELAY_COMMENT_AUTHOR,
+  STOPPED_JOB_CAUSE,
   signedByLandingSeat,
   dequeueAuditBody,
   dequeueCauseReading,
@@ -1229,12 +1231,13 @@ async function landingSeatSignedOn(repo, pull, landing, session, api, t) {
 
 /**
  * The dequeue's fences, AUTHORITATIVE (header: "The dequeue"): the pull's own GET, its base's queue with each
- * entry's merge-group rollup and — for `seat-asks` alone — its comments, the last reads before anything is written,
+ * entry's merge-group rollup and — for `seat-asks` alone — its comments, or — for `stopped-job` alone — the job the
+ * caller read (`req.dequeue.stopped`, which no payload carries), the last reads before anything is written,
  * judged against `DEQUEUE_FENCES`. Returns `{ pull, base, ctx }` to proceed, or `{ fail }` — nothing written.
  * Never throws on a status.
  */
-export async function dequeuePreflight(req, payload, api, t) {
-  const { pull: number, expectedHeadSha, cause } = req.dequeue;
+export async function dequeuePreflight(req, payload, api, t, now) {
+  const { pull: number, expectedHeadSha, cause, stopped = null } = req.dequeue;
   const p = await rest(api, `/repos/${payload.repo}/pulls/${number}`, {}, t);
   if (p.status !== 200 || !p.json || typeof p.json !== 'object') return { fail: `${p.call} -> HTTP ${p.status}${p.detail ? ` (${p.detail})` : ''}: pull #${number} could not be read, so its fences were not judged — nothing written` };
   const base = typeof p.json.base?.ref === 'string' ? p.json.base.ref : null;
@@ -1252,7 +1255,13 @@ export async function dequeuePreflight(req, payload, api, t) {
       signed = s;
     }
   }
-  const ctx = { number, pull: p.json, expectedHeadSha, queue: q.queue, cause, session: payload.session, landing, signed };
+  let job = null;
+  if (cause === STOPPED_JOB_CAUSE && Number.isInteger(stopped?.job)) {
+    const j = await rest(api, `/repos/${payload.repo}/actions/jobs/${stopped.job}`, {}, t);
+    if (j.status !== 200 || !j.json || typeof j.json !== 'object') return { fail: `${j.call} -> HTTP ${j.status}${j.detail ? ` (${j.detail})` : ''}: the job could not be read again, so the ${cause} cause was not judged — nothing written` };
+    job = j.json;
+  }
+  const ctx = { number, pull: p.json, expectedHeadSha, queue: q.queue, cause, session: payload.session, landing, signed, stopped, job, now: now() };
   const failures = dequeueFenceFailures(ctx);
   if (failures.length) return { fail: `REFUSED at the relay's fence on pull #${number}, nothing written — ${dequeueFenceText(failures)}` };
   return { pull: p.json, base, ctx };
@@ -1268,7 +1277,7 @@ export async function dequeuePreflight(req, payload, api, t) {
 export async function dequeueAction(req, { payload, api, t, sleep, now, windowMs = DEQUEUE_WINDOW_MS, pollMs = DEQUEUE_POLL_MS }) {
   const { pull, reason, cause } = req.dequeue;
   const mutation = 'POST /graphql dequeuePullRequest';
-  const pre = await dequeuePreflight(req, payload, api, t);
+  const pre = await dequeuePreflight(req, payload, api, t, now);
   if (pre.fail) return { ok: false, call: mutation, status: 'not sent', why: pre.fail };
   const nodeId = pre.pull.node_id;
   if (typeof nodeId !== 'string' || nodeId === '') return { ok: false, call: mutation, status: 'not sent', why: `pull #${pull}'s node id did not read on its own GET, so the dequeue could not be addressed — nothing written` };
@@ -2469,8 +2478,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 16 → 27 with seat-asks bound to the landing seat (another seat, the relay's own audit, no trailer, the pure match),
   // the pull read back open and unmerged (merged, closed, a late read, the pure reading) and the node id from the first read;
   // 27 → 28 with the second pull read one interval later, a merge that shows only there refused;
-  // 28 → 29 with a failed second pull read starting the pair over.
-  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 32,
+  // 28 → 29 with a failed second pull read starting the pair over; 32 → 38 with `stopped-job`, which no payload names.
+  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 38,
   "the hierarchy link: sub_issue_add and sub_issue_remove read the parent's and the child's own answers, then the child's parent (add) or the parent's whole list (remove), immediately before ONE write whose body is the child's REST id from its own answer — never its number, never replace_parent; a pull, a transferred or unread card, a child under another parent, one the parent does not list, or a read that is neither answer is zero writes; a child already under this parent is a no-op landed on the list; the answer confirmed only when the parent's list reads the child back (or no longer does) inside the window; a refused write, a list that never settles or never reads whole is FAILED; no annotation, and the rows ride a stroke beside other ops": 20,
   "the advisory rows: advisory_report and advisory_create are ONE POST of their body each, landed on a 2xx carrying an id — a draft's reading state draft — that the row and a notice annotation name; advisory_collaborators_add, advisory_versions and advisory_state read the advisory first and send ONE PATCH — every existing login kept with the missing ones added, an all-present list a no-op, the versions entries alone, or the one state a legal transition reaches, the reopen and the publish among them — or nothing at all on a fence: an unread, other or wrong-state advisory, an illegal move, a list the versions may not replace or a publish whose versions are not set; each lands only when its answer shows the result, a publish only read back as published with the versions it was sent, and a landed publish alone is annotated with its id; ⛔ the marker in a report's or a draft's summary, description and packages and in every advisory answer's summary, description and vulnerabilities reaches no log line, row, step summary or annotation": 46,
   "the mailbox branch delete: the pull's own answer, the open pulls on its head and the ref read immediately before ONE DELETE of the ref under the App token — an open, unlabelled, other-headed or forked pull, an open pull on that head, a ref moved off the pull's head, or a read that does not answer is zero writes with every failing fence named; the DELETE lands only when the ref reads back absent, a ref already gone an idempotent landing and one still there FAILED; and mailbox-open's close stroke — comment, close, delete — leaves no branch, while a head outside claude/mailbox-* sends no DELETE": 7,
@@ -3283,6 +3292,28 @@ export async function selfTest() {
       t('dequeuePullAfter: open and merged false lands; merged, closed or an unread merged flag does not', [dequeuePullAfter({ status: 200, json: { state: 'open', merged: false } }).ok, dequeuePullAfter({ status: 200, json: { state: 'closed', merged: true } }).pending, dequeuePullAfter({ status: 200, json: { state: 'closed', merged: false } }).pending, dequeuePullAfter({ status: 200, json: { state: 'open' } }).pending, dequeuePullAfter({ status: 404, json: {} }).pending], [true, false, false, true, true]);
       t('dequeueReadBack: a truncated list is pending, a base with no queue lists nothing', [dequeueReadBack({ pull: 1, queue: { present: true, complete: false, entries: [] } }).pending, dequeueReadBack({ pull: 1, queue: { present: false, complete: true, entries: [] } }).ok], [true, true]);
       const beside = await run(base([stroke().actions[0], { op: 'comment', issue: 1, body: 'x' }]), happy);
+      // `stopped-job`: no payload names it, so its preflight is called as `scripts/ci/end-lost-machine-group.mjs` calls the action.
+      const GROUP = 'c0'.repeat(20);
+      const AT = Date.parse('2026-12-29T16:57:02Z');
+      const stopped = { job: 71, step: 'Check docs', startedAt: '2026-12-29T16:47:02Z' };
+      const jobAt = (patch = {}, step = {}) => ({ id: 71, status: 'in_progress', head_sha: GROUP, head_branch: `gh-readonly-queue/main/pr-${PULL}-${MOVED}`, steps: [{ name: 'Check docs', status: 'in_progress', started_at: stopped.startedAt, ...step }], ...patch });
+      const judged = async (job, { extra = { stopped }, head = GROUP, now = AT, status = 200 } = {}) => {
+        const answers = { [`/repos/${REPO}/pulls/${PULL}`]: pullAt(), '/graphql': queueOf([{ ...entry(PULL, 1), headCommit: { oid: head, statusCheckRollup: { state: 'PENDING' } } }]), [`/repos/${REPO}/actions/jobs/71`]: { status, json: job } };
+        const seen = [];
+        const fetch = async (url) => { const path = url.replace('https://api.test', ''); seen.push(path); const { status: s, json } = answers[path]; return { status: s, headers: new Headers(), json: async () => json, text: async () => JSON.stringify(json) }; };
+        return { seen, ...await dequeuePreflight({ dequeue: { pull: PULL, expectedHeadSha: HEAD, cause: STOPPED_JOB_CAUSE, reason: 'x', ...extra } }, base([]), 'https://api.test', { token: 't', fetch }, () => now) };
+      };
+      const holds = await judged(jobAt());
+      t('stopped-job: a job of the entry\'s own merge group, in progress on the step the caller read, with the same start, ten minutes old to the second — it holds, the job read last, and the reading quotes it', [holds.fail ?? null, holds.seen.at(-1), dequeueCauseReading(holds.ctx ?? {}).includes('job 71 in_progress on one step since 2026-12-29T16:47:02Z, 600 s')], [null, `/repos/${REPO}/actions/jobs/71`, true]);
+      const stays = async (...args) => /nothing written/.test((await judged(...args)).fail ?? '');
+      t('⛔ stopped-job, refused: one second under the floor; the step finished, or started anew; the job ended', [await stays(jobAt(), { now: AT - 1000 }), await stays(jobAt({}, { status: 'completed' })), await stays(jobAt({}, { started_at: '2026-12-29T16:40:00Z' })), await stays(jobAt({ status: 'completed' }))], [true, true, true, true]);
+      t('⛔ stopped-job, refused: a job of another group — another head, or another pull\'s branch — and an entry whose group head was not read', [await stays(jobAt({ head_sha: MOVED })), await stays(jobAt({ head_branch: `gh-readonly-queue/main/pr-1${PULL}-${MOVED}` })), await stays(jobAt(), { head: null }), await stays(jobAt({ head_sha: null }), { head: null })], [true, true, true, true]);
+      const unnamed = await judged(jobAt(), { extra: {} });
+      t('⛔ stopped-job, refused: a request that names no job, none read for it; and a job that cannot be read', [/no job read/.test(unnamed.fail ?? ''), unnamed.seen.length, await stays({}, { status: 404 })], [true, 2, true]);
+      const said = (cause) => dequeueAuditBody({ session: SESSION, requestId: 'r', number: PULL, cause, reading: 'x', reason: 'x' });
+      t('its audit comment does not ask for a fix first; the comments of the other three causes do, as before', [STOPPED_JOB_CAUSE, 'conflict', 'own-failure', 'seat-asks'].map((cause) => said(cause).includes('Re-queue once the cause is fixed')), [false, true, true, true]);
+      const typed = await run(stroke({ cause: STOPPED_JOB_CAUSE }), happy);
+      t('⛔ a payload that names stopped-job is refused with ZERO requests, exit 2: the cause is its workflow\'s alone', [typed.exit, typed.seen.length], [EXIT_REFUSED, 0]);
       const flake = await run(stroke({ cause: 'flake' }), happy);
       t('⛔ the validator is the executor\'s gate too: beside another action, or a cause outside the three, refused with ZERO requests, exit 2', [[beside.exit, beside.seen.length], [flake.exit, flake.seen.length]], [[EXIT_REFUSED, 0], [EXIT_REFUSED, 0]]);
       const handover = readReal(fileURLToPath(new URL('../check-handover.mjs', import.meta.url)), 'utf8');
