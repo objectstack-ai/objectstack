@@ -424,7 +424,8 @@
  * do this (its own section above), so before this row only the maintainer's
  * hand could. The queue card (item 1) fences it to three CAUSES, named by the
  * action's `cause` and judged by the executor on its own reads immediately
- * before anything is written (`DEQUEUE_FENCES`):
+ * before anything is written (`DEQUEUE_FENCES`). A fourth, `stopped-job`, is no
+ * stroke's to name; it stands after the three:
  *
  *   - `conflict`: the pull's own GET reads `mergeable_state` `dirty` — the
  *     entry conflicts with its base (`unknown` or a null `mergeable` is not
@@ -447,6 +448,17 @@
  *     comments open with no signature. `payload.session` is still the
  *     sender's own word: the fence binds it to the seat the pull names, it
  *     does not prove who typed it.
+ *
+ *   - `stopped-job` (`STOPPED_JOB_CAUSE`): a job of the entry's own merge group
+ *     stands still in one step. Only `scripts/ci/end-lost-machine-group.mjs`
+ *     names it, by calling `dequeueAction` itself: the validator refuses it in a
+ *     payload, and a request without `dequeue.stopped` is refused here. The
+ *     relay reads that job again, last before the comment: it is still in
+ *     progress, on the same step with the same start, for at least
+ *     `STOPPED_STEP_FLOOR_MS`, in the group whose head is the entry's
+ *     `headCommit`. The floor alone cannot tell a stopped step from a slow one:
+ *     that proof is the script's, from the step's usual times, and `reason`
+ *     carries it.
  *
  * Beside the cause, the pull is open, its head is `expected_head_sha` (a push
  * after the seat's reading may have fixed what it read), it is not the
@@ -1655,13 +1667,13 @@ export function mergeQueueOf(json) {
   if (!queue) return { present: false, complete: true, entries: [] };
   const nodes = Array.isArray(queue.entries?.nodes) ? queue.entries.nodes : null;
   const complete = nodes !== null && queue.entries?.pageInfo?.hasNextPage === false;
-  // `rollup` only when the query selected the entry's merge-group commit (`DEQUEUE_QUEUE_READ_QUERY`): null is unread, never a pass.
+  // `rollup` and `head` only when the query selected the entry's merge-group commit (`DEQUEUE_QUEUE_READ_QUERY`): null is unread, never a pass.
   const entries = (nodes ?? []).filter((e) => e && typeof e === 'object').map((e) => ({
     number: e.pullRequest?.number ?? null,
     jump: e.jump === true,
     position: Number.isInteger(e.position) ? e.position : null,
     state: e.state ?? null,
-    ...('headCommit' in e ? { rollup: typeof e.headCommit?.statusCheckRollup?.state === 'string' ? e.headCommit.statusCheckRollup.state : null } : {}),
+    ...('headCommit' in e ? { rollup: typeof e.headCommit?.statusCheckRollup?.state === 'string' ? e.headCommit.statusCheckRollup.state : null, head: e.headCommit?.oid ?? null } : {}),
   }));
   return { present: true, complete, entries };
 }
@@ -1787,7 +1799,7 @@ export function enqueueFrontSizeLift({ verdict = null, headSha = null, comment =
  * id; the queue read is the jump's plus each entry's merge-group commit rollup, the `own-failure` cause's reading.
  */
 export const DEQUEUE_MUTATION = 'mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { mergeQueueEntry { position state pullRequest { number } } } }';
-export const DEQUEUE_QUEUE_READ_QUERY = `query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: ${MERGE_QUEUE_PAGE_SIZE}) { totalCount pageInfo { hasNextPage } nodes { position jump state pullRequest { number } headCommit { statusCheckRollup { state } } } } } } }`;
+export const DEQUEUE_QUEUE_READ_QUERY = `query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: ${MERGE_QUEUE_PAGE_SIZE}) { totalCount pageInfo { hasNextPage } nodes { position jump state pullRequest { number } headCommit { oid statusCheckRollup { state } } } } } } }`;
 /**
  * The relay's own comment author — the only author whose signed comment answers the `seat-asks` cause, since any
  * account may comment on a public pull. `check-handover.mjs`'s `FLEET_BOT_LOGIN`, spelled here so the relay imports
@@ -1796,6 +1808,10 @@ export const DEQUEUE_QUEUE_READ_QUERY = `query($owner: String!, $name: String!, 
 export const RELAY_COMMENT_AUTHOR = 'objectstack-fleet[bot]';
 /** The three causes the queue card fences the dequeue to (header) — `cause`, a closed enum. */
 export const DEQUEUE_CAUSES = Object.freeze(['conflict', 'own-failure', 'seat-asks']);
+/** The cause no payload may name (header): a job of the entry's merge group stands still in one step. */
+export const STOPPED_JOB_CAUSE = 'stopped-job';
+/** The least time that step has been running. The script's own rule asks for more. */
+export const STOPPED_STEP_FLOOR_MS = 10 * 60_000;
 /** The `own-failure` readings: the entry's own state, or its merge-group commit's rollup. */
 export const DEQUEUE_FAILED_ENTRY_STATES = Object.freeze(['UNMERGEABLE']);
 export const DEQUEUE_FAILED_ROLLUPS = Object.freeze(['FAILURE', 'ERROR']);
@@ -1818,6 +1834,9 @@ function seatOf(sig) {
 export function signedByLandingSeat(signature, landing, session) {
   return Boolean(signature && landing) && signature.session === session && signature.lane === landing.lane && signature.seat === landing.seat && signature.account === landing.account;
 }
+
+/** The step `stopped-job` is about, on the relay's own read of the job: still in progress, with the start the caller read. */
+const stoppedStepOf = (c) => (c.job?.steps ?? []).find((s) => s?.status === 'in_progress' && s.name === c.stopped?.step && s.started_at === c.stopped?.startedAt) ?? null;
 
 /** What each cause reads and whether it holds — the `cause` fence's two halves, keyed by cause. Pure. */
 const DEQUEUE_CAUSE_JUDGES = Object.freeze({
@@ -1846,14 +1865,31 @@ const DEQUEUE_CAUSE_JUDGES = Object.freeze({
     },
     holds: (c) => Boolean(c.landing) && c.signed === true,
   }),
+  [STOPPED_JOB_CAUSE]: Object.freeze({
+    wants: `an entry whose own merge group has a job in progress, on the step the caller read and with the same start, for at least ${STOPPED_STEP_FLOOR_MS / 60_000} minutes`,
+    reads: (c) => {
+      if (!c.job) return 'no job read';
+      const step = stoppedStepOf(c);
+      const on = step ? `on one step since ${step.started_at}, ${Math.floor((c.now - Date.parse(step.started_at)) / 1000)} s` : 'no longer on that step';
+      return `job ${c.job.id} ${c.job.status ?? null} ${on}, on ${shortHead(c.job.head_sha)} of ${c.job.head_branch ?? null}, the entry's merge group at ${shortHead(entryOf(c)?.head)}`;
+    },
+    holds: (c) => {
+      const step = stoppedStepOf(c);
+      return Boolean(step) && c.job.status === 'in_progress'
+        && typeof c.job.head_sha === 'string' && c.job.head_sha === entryOf(c)?.head
+        && String(c.job.head_branch).startsWith(`gh-readonly-queue/${c.pull?.base?.ref}/pr-${c.number}-`)
+        && c.now - Date.parse(step.started_at) >= STOPPED_STEP_FLOOR_MS;
+    },
+  }),
 });
 
 /**
  * The fences on the PULL, its QUEUE and the CAUSE (header). Each takes one context
- * `{ number, pull, expectedHeadSha, queue, cause, session, landing, signed }`: `pull` the pull's own GET, `queue`
+ * `{ number, pull, expectedHeadSha, queue, cause, session, landing, signed, stopped, job, now }`: `pull` the pull's own GET, `queue`
  * `mergeQueueOf`'s reading of `DEQUEUE_QUEUE_READ_QUERY`, `landing` the seat the pull body's signed trailer names
  * (a `readSignatureLine` reading, or null), `signed` whether that seat signed a fleet comment on it under the
- * dispatching session (null: not read — read only for `seat-asks`, and only when `landing` is read). Alone in its stroke and the grant are the validator's.
+ * dispatching session (null: not read — read only for `seat-asks`, and only when `landing` is read), `stopped` the `{ job, step, startedAt }` the caller of
+ * `stopped-job` read and `job` the relay's own read of that job at `now`. Alone in its stroke and the grant are the validator's.
  */
 export const DEQUEUE_FENCES = Object.freeze([
   Object.freeze({ fence: 'open', wants: 'an open pull', reads: (c) => `state ${c.pull?.state ?? null}`, holds: (c) => c.pull?.state === 'open' }),
@@ -1912,7 +1948,7 @@ export function dequeueAuditBody({ session, requestId, number, cause, reading, r
     `- Relay read: ${reading}.`,
     `- Seat's reason: ${String(reason ?? '').trim()}`,
     '',
-    'The relay sends `dequeuePullRequest` after this comment and confirms the removal by reading the queue back; the run row of this request carries the outcome. Re-queue once the cause is fixed (`landing-operations.md`, the landing seat\'s queue duty).',
+    'The relay sends `dequeuePullRequest` after this comment and confirms the removal by reading the queue back; the run row of this request carries the outcome. ' + (cause === STOPPED_JOB_CAUSE ? 'Nothing queues it again by itself: the reason says when to.' : 'Re-queue once the cause is fixed (`landing-operations.md`, the landing seat\'s queue duty).'),
   ].join('\n');
 }
 
@@ -3930,7 +3966,7 @@ export const FIELDS = Object.freeze({
  * by the `workflow_dispatch`, `run_rerun_failed` and `version_pr_runs_approve`
  * rows alone, and minted only for a stroke carrying one of them
  * (`STROKE_SCOPED_PERMISSIONS`).
- * `repository-advisories: write` is spent by the six advisory rows that
+ * `repository-advisories: write` is spent by the eight advisory rows that
  * write alone, and minted only for a stroke carrying one of them, the same
  * way; `advisory_read` and `advisory_list` spend that grant at `read` (each
  * row's `grant`), so a read's stroke is minted the lower level and never write.

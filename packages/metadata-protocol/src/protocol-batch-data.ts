@@ -57,7 +57,8 @@ import { StoredRows } from './stored-rows.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 import {
-    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, type MatchFieldsUpsertPlan,
+    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, refuseMisplacedAtomic, refuseMisplacedMatchFields,
+    type MatchFieldsUpsertPlan,
 } from './protocol-batch-upsert-match.js';
 
 /**
@@ -196,6 +197,15 @@ export async function batchData(
     // hard-coded the strip context to `undefined`, treating every batch
     // create as non-system).
     const batchSchema = this.engine.registry?.getObject(object);
+
+    // [#42846] A `matchFields` inside `options` or on a row is read by nothing:
+    // refused, naming its place. Only the object's registration is judged
+    // before it here (at the REST door also sign-in, API access, the request
+    // schema and the batch size); the read check, the planning and every row
+    // come after it.
+    refuseMisplacedMatchFields(batchReq);
+    // [#47144] And an `atomic` anywhere but in `options`, in the same place.
+    refuseMisplacedAtomic(batchReq, batchSchema);
 
     // [#41614] A request-level `matchFields` is judged before any row runs (a
     // refusal here writes nothing), then planned once: the rows that share a

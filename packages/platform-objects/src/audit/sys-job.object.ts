@@ -38,7 +38,7 @@ export const SysJob = ObjectSchema.create({
   description: 'Catalogue of registered background jobs',
   displayNameField: 'name',
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-  highlightFields: ['name', 'schedule_type', 'active', 'last_run_at', 'last_status'],
+  highlightFields: ['name', 'schedule_type', 'active', 'held_off_since', 'last_run_at', 'last_status'],
 
   // [#45722] "Run Again" on a job whose last run failed: the button of
   // `sys_job_run`, through the same door, which is given the job's name.
@@ -148,7 +148,16 @@ export const SysJob = ObjectSchema.create({
       label: 'Active',
       required: true,
       defaultValue: true,
-      description: 'Whether the scheduler is currently running this job',
+      description: 'Whether this job is switched on. While Held Off Since is filled, it waits for a server that runs scheduled work.',
+      group: 'State',
+    }),
+    // Several servers may share this row. One that runs no scheduled work leaves
+    // `active` alone and writes this: the next start then does not take the time
+    // since for runs that a stopped server missed.
+    held_off_since: Field.datetime({
+      label: 'Held Off Since',
+      required: false,
+      description: 'When a server with scheduled work switched off left this job out. Empty once a server schedules or runs it.',
       group: 'State',
     }),
 

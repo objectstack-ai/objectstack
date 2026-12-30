@@ -14,7 +14,7 @@
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
 import type { Connector, ConnectorOrigin, ConnectorState } from '@objectstack/spec/integration';
-import type { SeededRunContext } from './runtime-identity.js';
+import type { RunDataContext, SeededRunContext } from './runtime-identity.js';
 
 // ─── Trigger Interface (Plugin Extension Point) ─────────────────────
 
@@ -125,12 +125,15 @@ export interface FlowTrigger {
      * PURPOSE before ever reaching {@link start} — the scheduled-work policy is
      * off — so a trigger that keeps arming state outside this process can
      * disarm what an earlier kernel left armed, whether or not this one bound
-     * it. {@link stop} cannot: it tears down only this process's own binding.
+     * it. {@link stop} says something else: the flow is withdrawn, disabled or
+     * no longer asks for this trigger. The engine calls it for a flow it
+     * released too, although this process never started that one.
      *
-     * The schedule trigger is the one that needs it: its `sys_job` row still
-     * `active` is how the next kernel tells "the kernel stopped ticking" from
-     * "the flow was refused", and a refusal that left the row armed would read
-     * as a silence and record every due time of it as `missed`.
+     * The schedule trigger is the one that needs it: its `sys_job` row is how
+     * the next kernel tells "the kernel stopped ticking" from "the flow was
+     * refused", and a refusal that left no mark there would read as a silence
+     * and record every due time of it as `missed`. The row may be shared with a
+     * server that runs the flow, so the mark does not switch the job off.
      */
     release?(flowName: string): void;
     /**
@@ -500,3 +503,16 @@ export type FlowRecordExpander = (
   expandFields: readonly string[],
   runContext: AutomationContext,
 ) => Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined;
+
+/**
+ * Reads the rows a `map` step's items name, in the scope of one supplier of the
+ * run's values (`map-item-records.ts`). Injected by the host: the automation
+ * plugin bridges it to the data engine the CRUD nodes use. When unwired, a
+ * step whose items are records a person named starts none of them.
+ */
+export interface FlowItemRecordReader {
+  /** The rows of `ids` that `scope` is delivered, in any order; a hidden or absent one is left out. */
+  read(object: string, ids: readonly string[], scope: RunDataContext): Promise<ReadonlyArray<Record<string, unknown>>>;
+  /** Whether the account `userId` exists and no ban holds. */
+  accountIsOpen(userId: string): Promise<boolean>;
+}

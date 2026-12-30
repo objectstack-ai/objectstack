@@ -1772,7 +1772,7 @@ const ar = {
     attachments: "المرفقات",
     uploadAttachment: "رفع",
     loadingAttachments: "جارٍ تحميل المرفقات…",
-    noAttachments: "لا توجد مرفقات بعد. ارفع ملفًا للبدء.",
+    noAttachments: "لا توجد مرفقات بعد",
     downloadAttachment: "تنزيل",
     deleteAttachment: "حذف المرفق",
     deleteAttachmentConfirm: "هل أنت متأكد أنك تريد حذف المرفق \"{{name}}\"؟",

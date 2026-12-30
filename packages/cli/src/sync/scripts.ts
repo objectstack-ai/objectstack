@@ -4,6 +4,8 @@
  * [ADR-0171 D2] The scripts an item carries: a hook's or an action's own, and
  * those of the actions an object holds. Whoever pushes them makes code run on
  * the server, so the plan says which are new or changed and what each may do.
+ * It says the same of a `react` page's code, which runs in the browser of each
+ * person who opens the page, and of a flow that runs as the system.
  */
 
 import { sameValue, type StoredItem } from './documents.js';
@@ -39,6 +41,11 @@ function scriptsOf({ type, body }: Pick<StoredItem, 'type' | 'body'>): Map<strin
  * named too when it runs on another object or at another event than before.
  */
 export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: StoredItem | undefined): string {
+  if (item.type === 'flow') return item.body.runAs === 'system' ? ' (it runs as the system)' : '';
+  if (item.type === 'page') {
+    const [code, was] = [item.body, stored?.body].map((page) => (page?.kind === 'react' ? page.source : undefined));
+    return code === undefined || code === was ? '' : ` (its code ${was === undefined ? 'is new' : 'changes'}, runs in the browser of everyone who opens the page)`;
+  }
   const before = stored ? scriptsOf(stored) : new Map<string, Script>();
   const notes = [...scriptsOf(item)].flatMap(([called, { body, asSystem, at }]) => {
     const was = before.get(called);
@@ -49,3 +56,6 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
   });
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }
+
+/** Whether an item carries a script or a formula. An object's are those of its actions. */
+export const hasScript = (item: Pick<StoredItem, 'type' | 'body'>): boolean => scriptsOf(item).size > 0;

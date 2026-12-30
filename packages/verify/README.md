@@ -419,8 +419,9 @@ await stack.stop();
   For a local stack to arm time-triggered flows on their own cadence (rather
   than list them as disabled by deployment policy), set
   `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true` in its environment:
-  package-authored scheduled work is off by default in every posture (see
-  Deployment › Environment variables in the docs).
+  a deployment runs package-authored scheduled work by default, but this
+  harness sets it to `false` when it is unset, for the rest of the process, so no
+  job runs beside a check (see Deployment › Environment variables in the docs).
 - A refusal from `flows.*` / `actions.run` is the route's ADR-0112 envelope
   (`VerifyRefusal`: `code`, `status`, `details`; `isVerifyRefusal(e)`); a
   refusal from `hooks.run` / `hooks.updateWhere` / `validate` / `rows` /

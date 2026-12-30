@@ -119,7 +119,7 @@ included, MySQL, PostgreSQL and SQL Server the
 remote column's own type is read. When it is an integer, a key written with a fraction or an
 exponent (`"1.0"`, `"1e3"`) is refused with a `400` and nothing is read or
 written, because the database could round it to a neighbouring row. So is one past 64 bits,
-except on SQL Server, which answers its own error. The same goes for a
+and on SQL Server one past the range of the column. The same goes for a
 lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
 refused the same way over any number column, decimals included, because MySQL reads it as
 the number it starts with, or as 0. SQL Server reads an empty key as 0 too, so over any
@@ -133,8 +133,20 @@ whole number past 2^53 included, so send `"1e+21"` as its digits. On SQL Server
 one too small for the type is refused as well. Over a SQL Server `real` key, one with more than six digits is taken only as the record answers it. Over a SQL Server
 `decimal`, `numeric`, `money`, `float` or `real` key, a text of digits and signs that is not a
 plain number is refused too. Over a SQL Server `bit` key `"true"` and `"false"` name 1 and 0,
-and every whole number but 0 names 1. Any other text that is no number answers the database's own
-error. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""` are ordinary keys.
+and every whole number but 0 names 1. When the remote key is text, `"1.0"`, `"7e22"`, `"1abc"` and `""` are ordinary keys.
+
+**A key that is no number is refused before the statement.** Over a number key of a PostgreSQL,
+MySQL, SQL Server or Oracle table, a record id, or a filter value on `id` or on a lookup, that
+is not a number (`"abc"`) answers a `400`: the rest of the filter and the rows of the table do
+not matter, and an update or a delete by such a filter changes nothing. What the server itself
+reads as a number is taken, but for the keys named above: `" 12 "` everywhere, `"0x1F"` on a
+PostgreSQL version that reads it, `"1,5"` on Oracle under a session whose decimal sign is the
+comma. A few keys can still answer the database's own error, a `500`: on Oracle a number from
+`"1e126"` up and one written with the other decimal sign, a number with a no-break space beside
+it on PostgreSQL and Oracle, one longer than 4,000 characters on SQL Server and Oracle, and a key
+that is no number in a filter the platform adds, such as a permission rule. Where the driver cannot read
+the remote catalog, it refuses nothing, and the database answers. When you change a key column
+to text in the remote database, the refusal ends within ten seconds without a reconnect.
 
 **A MySQL or MariaDB `BINARY(16)` column is a UUID.** MySQL has no UUID type, so many tables
 keep one as its 16 bytes. The driver reads which columns are `BINARY(16)` from the catalog.
@@ -202,9 +214,9 @@ comma for its point, such as `1,5`: send it with a point. To a field declared as
 `datetime`, send an ISO 8601 date. A field declared as text over a date column passes its text on
 as it is written, and there Oracle can refuse an ISO 8601 date too.
 
-A value that is only compared is another matter. Over a UUID column it is refused as above, but a
-word in a filter on a number column ends in the database's own error, a `500`, on PostgreSQL, SQL
-Server and Oracle.
+A value that is only compared is another matter. Over a UUID column, and over a number key, it is
+refused as above, but a word in a filter on a number column that is no key ends in the database's
+own error, a `500`, on PostgreSQL, SQL Server and Oracle.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads

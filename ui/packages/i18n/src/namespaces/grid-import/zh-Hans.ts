@@ -87,6 +87,8 @@ const zh = {
       importFailed: '导入失败',
       importInterrupted: '导入在完成前中断，至少已处理 {{processed}}/{{total}} 行。已写入的行会保留，之后的行可能未导入。',
       importInterruptedUndo: '可以撤销此次导入：重新打开此对话框，选择“历史”，再选择“撤销导入”。',
+      importUnknown: '导入结果未知',
+      importUnknownHint: '导入已在后台开始，但无法读取结果。部分或全部行可能已经导入。请先检查记录，再决定是否重新导入此文件。',
       imported: '已导入 {{count}} 条',
       skippedCount: '已跳过 {{count}} 条',
       moreErrors: '…还有 {{count}} 个错误',
@@ -145,6 +147,7 @@ const zh = {
       errorRowPrefix: '第 {{row}} 行：',
       // 服务端结构化导入错误的友好文案
       referenceNotFound: '找不到匹配 "{{value}}" 的记录',
+      referencePerCompany: '每家公司都可以有自己的 "{{value}}"，按本行所属的公司无法确定指的是哪一条。请在本行写明正确的公司，或改用记录 ID',
       referenceAmbiguous: '"{{value}}" 匹配到多条记录，请使用唯一值或记录 ID',
       referenceOutOfScope: '找到了 "{{value}}"，但它不在{{scope}} 下',
       scopeEntry: '{{label}} "{{value}}"',

@@ -84,6 +84,7 @@ import {
   isPendingActionLapsedConflict,
   PENDING_ACTION_SESSION_REQUIRED_REASON,
 } from './pendingActionLapse';
+import { outcomeSentenceOf } from './approvalOutcome';
 import { useActionName } from './chat/actionTitles';
 
 export interface AiPendingActionsInboxProps {
@@ -329,7 +330,12 @@ export function AiPendingActionsInbox({
     () => (openId ? items.find(r => r.id === openId) ?? null : null),
     [openId, items],
   );
+  // The panel lies over the outcome line, so it closes once its row has left
+  // the list (decided here or by somebody else). A read in flight and a failed
+  // one keep the rows, and the panel with them.
+  if (openId && !selected) setOpenId(null);
   const selectedLapsed = selected ? isLapsedPendingAction(selected) : false;
+  const selectedOutcome = selected ? outcomeSentenceOf(selected) : undefined;
 
   const handleApprove = React.useCallback(async (id: string) => {
     setBusyId(id);
@@ -351,7 +357,9 @@ export function AiPendingActionsInbox({
         id,
         kind: 'approve',
         ok,
-        message: ok ? t('aiApprovals.statusExecuted') : t('aiApprovals.outcomeExecuteFailed'),
+        message: ok
+          ? (outcomeSentenceOf(out) ?? t('aiApprovals.statusExecuted'))
+          : t('aiApprovals.outcomeExecuteFailed'),
       });
     } catch (err) {
       if (isLapsedConflict(err)) {
@@ -434,7 +442,8 @@ export function AiPendingActionsInbox({
           ) : (
             <XCircle className="h-4 w-4" />
           )}
-          <AlertDescription>
+          {/* An action's own sentence may hold a word longer than a phone's line. */}
+          <AlertDescription className="[overflow-wrap:anywhere]">
             {/*
               One key with `{{id}}` and `{{message}}` holes, not an English
               sentence assembled from fragments around a `<code>` element: word
@@ -727,6 +736,11 @@ export function AiPendingActionsInbox({
               {selected.result ? (
                 <div>
                   <Label className="text-xs">{t('aiApprovals.fieldResult')}</Label>
+                  {selectedOutcome ? (
+                    <div className="mt-1.5 text-sm [overflow-wrap:anywhere]" data-testid="ai-inbox-outcome">
+                      {selectedOutcome}
+                    </div>
+                  ) : null}
                   <div className="mt-1.5"><JsonBlock value={safeParseJson(selected.result)} /></div>
                 </div>
               ) : null}

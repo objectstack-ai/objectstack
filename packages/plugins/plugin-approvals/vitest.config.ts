@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // [#8570] `record-lock-batch-row-status.integration.test.ts` drives the
     // REAL lock hook through the REAL bulk-write loops, so it imports
@@ -82,4 +83,4 @@ export default defineConfig({
     // real `SchemaRegistry` (ADR-0150 D3, #31684).
     env: { OS_REGISTRY_LOG: 'warn' },
   },
-});
+}));

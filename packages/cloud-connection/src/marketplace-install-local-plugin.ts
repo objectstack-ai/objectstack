@@ -298,6 +298,7 @@ import {
     type GlobalUniqueFinding,
     // [#22258] The in-process session-read rule — both session reads below.
     inProcessSessionReadInput,
+    type ScheduledWorkPolicySource,
 } from '@objectstack/types';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import {
@@ -485,8 +486,12 @@ import {
 } from './marketplace-install-local-pair-check.js';
 import {
     checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody,
-    replacedTranslationTextsAnswer, replacedTranslationTextsSentence, requestObjectExtensionsOf, withTranslationsNamedAsStudioDoes,
+    requestObjectExtensionsOf,
 } from './marketplace-install-local-organization-check.js';
+import {
+    heldTranslationsOf, removeTakenOverTranslations, replacedTranslationTexts, replacedTranslationTextsAnswer, replacedTranslationTextsSentence,
+    stayingTranslationsSentence, takenOverTranslationsSentence, withEarlierItemsTakenOver, withTranslationsNamedAsStudioDoes,
+} from './marketplace-install-local-translations.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -2258,6 +2263,11 @@ export interface MarketplaceInstallLocalPluginConfig {
      *  `<cwd>/.objectstack/installed-packages` (`resolveInstalledPackagesDir`).
      *  An explicit directory adopts nothing from the working directory. */
     storageDir?: string;
+    /** THIS kernel's scheduled-work policy (a value or a resolver), for the
+     *  jobs of the packages installed here: hand it the one the kernel's
+     *  `AppPlugin` and triggers get. When unset, the deployment's
+     *  `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` decides, and unset runs them. */
+    scheduledWorkPolicy?: ScheduledWorkPolicySource;
 }
 
 // Desired-state entry shape — owned by the LocalManifestSource ledger
@@ -2303,6 +2313,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private readonly ledger: LocalManifestSource;
     private readonly storageDir: string;
     private readonly credentials: ConnectionCredentialStore;
+    private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
     /**
      * Manifest ids already present in the engine registry at `kernel:ready`,
      * BEFORE this plugin rehydrates its own ledger. These are genuine
@@ -2370,6 +2381,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             (message) => this.copyRecordLogger?.warn?.(`[MarketplaceInstallLocal] ${message}`),
         );
         this.credentials = new ConnectionCredentialStore();
+        this.scheduledWorkPolicy = config.scheduledWorkPolicy;
     }
 
     init = async (ctx: PluginContext): Promise<void> => {
@@ -7196,11 +7208,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * rehydrated at boot: the pair's rows and its `sys_packages` record are its
      * persistence, as on the environment that authored it. An item the pair
      * already holds that the body does not carry is left as it is — the install
-     * writes the package's items, it deletes none. An item it carries is saved
+     * writes the package's items, and deletes one kind alone: [#46793] the
+     * translation item an earlier install named after the package, once its
+     * language is written under the names Studio gives a rename
+     * (`marketplace-install-local-translations.ts`). An item it carries is saved
      * whole over the pair's row of that name, so each access adjustment it
      * replaces with another value is logged once every item is written, and
      * listed in the answer (`replacedAdjustments`), and so is each field it
-     * removes or retypes (`replacedFields`). Seed `data` is not loaded
+     * removes or retypes (`replacedFields`) and each translated text it takes
+     * away (`replacedTexts`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -7324,6 +7340,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const replacedFields = replacedExtensionFields(
             plan.items, heldExtensionFieldsOf(ql?.registry as HeldExtensionFieldsRegistry | undefined, manifestId));
 
+        // 3d. [#46793] The file's translations under the names Studio gives a
+        //     rename, the item an earlier install named after the package taken
+        //     over, and the texts held here that both take away.
+        const named = withTranslationsNamedAsStudioDoes(plan.items);
+        let heldTranslations: readonly unknown[];
+        try {
+            heldTranslations = await heldTranslationsOf(protocol as ObjectStackProtocolImplementation, manifestId, plan.items);
+        } catch (err: any) {
+            const resolved = resolveThrownHttpError(err, 500);
+            ctx.logger?.error?.(`[MarketplaceInstallLocal] reading the translations ${manifestId} holds for its install failed: ${err?.message ?? err}`);
+            return refuse(resolved.status, resolved.code, `Package '${manifestId}' cannot be installed: the translations it holds here could not `
+                + `be read (${clientFacingFailureText(err, 'the reason is in the server log')}). Nothing was installed or written.`);
+        }
+        const { items, takenOver } = withEarlierItemsTakenOver(plan.items, named, heldTranslations);
+        const replacedTexts = replacedTranslationTexts(items, heldTranslations);
+
         let created: boolean;
         try {
             const ensured = await ensure.call(protocol, { basePackageId: baseId });
@@ -7375,7 +7407,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         };
         const check = await checkPairItems({
-            protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
+            protocol: facade, packageId: manifestId, items, actor: userId, refusalText: pairDoorRefusalText,
         });
         if (check.outcome !== 'clean') {
             // Nothing was written, so whatever the created pair holds is somebody else's.
@@ -7390,7 +7422,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     + `before anything was written: ${check.refused.map(({ refusal }) => `${refusal.type} '${refusal.name}' (${refusal.path}) `
                         + `${refusal.code}`).join(', ')}.`);
                 return c.json(pairCheckRefusalBody({
-                    packageId: manifestId, items: plan.items, refused: check.refused, pair,
+                    packageId: manifestId, items, refused: check.refused, pair,
                     versionGapOf: (item) => (isVersionGapItem(versionGap, item) ? versionGap : undefined),
                 }), check.refused[0].status as any);
             }
@@ -7398,7 +7430,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed at ${check.item.type} `
                 + `'${check.item.name}' (${resolved.status} ${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
             return c.json(pairCheckFailureBody({
-                packageId: manifestId, items: plan.items, item: check.item, code: resolved.code, pair,
+                packageId: manifestId, items, item: check.item, code: resolved.code, pair,
             }), resolved.status as any);
         }
 
@@ -7406,10 +7438,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
         const written: Array<{ type: string; name: string }> = [];
-        const planned = plannedObjectsOf(plan.items);
-        for (const [at, entry] of plan.items.entries()) {
+        const emptied = new Map<string, string | undefined>();
+        const planned = plannedObjectsOf(items);
+        for (const [at, entry] of items.entries()) {
             try {
-                await saves.save({
+                const saved = await saves.save({
                     type: entry.type,
                     name: entry.name,
                     item: entry.item,
@@ -7420,8 +7453,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
+                if (entry.type === 'translation' && takenOver.has(entry.name)) emptied.set(entry.name, saved.version);
             } catch (err: any) {
-                const notWritten = plan.items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
+                const notWritten = items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
                 // Logged here, at `error`, with the save's own words: the
                 // install the operator asked for did not land. The answer says
                 // the same, but its text withholds a reason the save door did
@@ -7444,6 +7478,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 }
             }
         }
+        // [#46793] Last, because a removal cannot be put back: the emptied items
+        // an earlier install left. One that stays holds no text.
+        const stay = await removeTakenOverTranslations(facade, manifestId, emptied, userId);
+        if (stay.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: ${stayingTranslationsSentence(stay)}`);
+        const gone = [...emptied.keys()].filter((name) => !stay.some((one) => one.name === name));
+        const kept = written.filter(({ type, name }) => type !== 'translation' || !gone.includes(name));
+        const goneSentence = gone.length > 0 ? ` ${takenOverTranslationsSentence(gone)}` : '';
+        const staySentence = stay.length > 0 ? ` ${stayingTranslationsSentence(stay)}` : '';
         if (replacedAdjustments.length > 0) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
                 + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
@@ -7452,12 +7494,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
                 + replacedExtensionFieldsSentence(manifestId, replacedFields));
         }
+        if (replacedTexts.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + replacedTranslationTextsSentence(manifestId, replacedTexts));
+        }
 
         ctx.logger?.info?.(
             `[MarketplaceInstallLocal] installed ${manifestId} into the writable pair of '${baseId}'`
-            + `${created ? ', created by its ensure door,' : ''}: ${written.length} item(s) written through the save door`
+            + `${created ? ', created by its ensure door,' : ''}: ${kept.length} item(s) written through the save door`
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`
-            + `${declared.added.length > 0 ? ` The pair now declares ${declared.added.join(', ')}, as the file does.` : ''}`,
+            + `${declared.added.length > 0 ? ` The pair now declares ${declared.added.join(', ')}, as the file does.` : ''}${goneSentence}`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
@@ -7473,8 +7519,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 customizationPair: { basePackageId: baseId, packageId: manifestId, created, writable: true },
                 // [#46731] The dependencies the pair took over from the file. Omitted when none was new.
                 ...(declared.added.length > 0 ? { addedDependencies: [...declared.added] } : {}),
-                writtenCount: written.length,
-                written,
+                writtenCount: kept.length,
+                written: kept,
                 // [ADR-0168 D2] The access adjustments this install replaced
                 // with another value (step 3c). Omitted when none was, so that
                 // answer's key set is unchanged.
@@ -7483,6 +7529,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     : {}),
                 // The fields it removed or retyped (step 3c), omitted the same way.
                 ...replacedExtensionFieldsAnswer(manifestId, replacedFields),
+                // [#46793] The translated texts it took away, omitted the same way.
+                ...replacedTranslationTextsAnswer(manifestId, replacedTexts),
                 // [#28640 ruling ③A] Omitted when the export withheld none.
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 // [#30326] Omitted when the handshake checked the package's range.
@@ -7496,7 +7544,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     }
                     : {}),
                 note: `The package's items are items of the writable pair '${manifestId}' of '${baseId}': served now, and `
-                    + 'editable here. Refresh the console to see them.',
+                    + `editable here. Refresh the console to see them.${goneSentence}${staySentence}`,
             },
         }, 200);
     };
@@ -9151,7 +9199,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             );
             return;
         }
-        await schedule(ctx, manifest, { appId: manifestId, ql, source: 'MarketplaceInstallLocal' });
+        await schedule(ctx, manifest, {
+            appId: manifestId,
+            ql,
+            source: 'MarketplaceInstallLocal',
+            ...(this.scheduledWorkPolicy ? { scheduledWorkPolicy: this.scheduledWorkPolicy } : {}),
+        });
     };
 
     /**

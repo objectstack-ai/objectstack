@@ -117,6 +117,7 @@ import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js'
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
+import { assertDateRangesInOrder } from './date-range-order.js';
 import { balanceDrillBounds, drillWindowBounds } from './drill-window.js';
 import {
   DatasetExecutor,
@@ -3309,6 +3310,9 @@ export class AnalyticsService implements IAnalyticsService {
    * Any other error propagates untouched.
    */
   async query(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<AnalyticsResult> {
+    // [#47076] The order of an explicit window, on the caller's own text and
+    // at the public doors alone (`date-range-order.ts`).
+    assertDateRangesInOrder(queryInput?.timeDimensions);
     // The deployment's read limits (`OS_DATA_*`, `@objectstack/types`'
     // `query-read-limits.ts`) judge the caller's own window here, at the
     // public door, and never inside `queryIn`: the dataset executor's
@@ -3968,6 +3972,8 @@ export class AnalyticsService implements IAnalyticsService {
     context?: ExecutionContext,
     options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
+    // [#47076] As in {@link query}.
+    assertDateRangesInOrder(selection?.timeDimensions);
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
     // {@link query} for why not per sub-query).
@@ -5012,6 +5018,8 @@ export class AnalyticsService implements IAnalyticsService {
    * Generate SQL for a query without executing it (dry-run).
    */
   async generateSql(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+    // [#47076] As in {@link query}.
+    assertDateRangesInOrder(queryInput?.timeDimensions);
     return this.generateSqlIn(queryInput, context).catch((e: unknown) => this.discloseWithheldField(e, context));
   }
 

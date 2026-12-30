@@ -26,7 +26,7 @@ With discount 7:
 
 **More formulas pass.** `os validate` and the save and publish doors accept `1 + record.rate == 3.5` and `record.a > 1 ? 1 + record.rate : 0.5`, which they refused. A formula that begins with a decimal step and then needs a whole number is refused at publish, as before: `daysFromNow(1.5 - 1)`, `(1.5 + 1) * 2 == 5`.
 
-**No formula loses its answer.** A few shapes answer only because the result counts as a whole number: `daysFromNow(1 + record.x)`, `[1 + record.x, 2]`, `'text'.substring(1 + record.x)`, `(10 - record.x) % record.a`. The engine reads such a formula a second time, the old way, on the records where the first reading fails. That takes about 11 microseconds for each record, where it took less than 1. Two whole numbers are divided as before (`7 / 2` is 3), and `daysFromNow(record.x)` still needs `int(…)`. When both readings fail, the error is that of the first one, so its words can differ from before.
+**No formula loses its answer.** A few shapes answer only because the result counts as a whole number: `daysFromNow(1 + record.x)`, `[1 + record.x, 2]`, `'text'.substring(1 + record.x)`. The engine reads such a formula a second time, the old way, on the records where the first reading fails. That takes about 11 microseconds for each record, where it took less than 1. Two whole numbers are divided as before (`7 / 2` is 3), and `daysFromNow(record.x)` still needs `int(…)`. When both readings fail, the error is that of the first one, so its words can differ from before.
 
 One limit: where a comparison is true now and the part behind it fails on a record, that record keeps the answer it had. `100 - record.discount == 93 ? record.bonus + 1 : 0` answers 0 while `bonus` is empty.
 

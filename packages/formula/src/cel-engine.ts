@@ -13,7 +13,7 @@
  *    third-party plugins can't ship runaway predicates.
  */
 
-import { Environment, EvaluationError, ParseError, TypeError as CelTypeError, serialize } from '@marcbachmann/cel-js';
+import { Environment, EvaluationError, ParseError, TypeError as CelTypeError } from '@marcbachmann/cel-js';
 import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
@@ -22,9 +22,6 @@ import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdL
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
 import type { CelRootsRefusalCode, ExpressionRefusal } from './expression-refusal';
-
-// A host global wherever this ships; the package compiles without DOM or node types (see `field-predicate.ts`).
-declare const console: { warn(message?: unknown, ...optionalParams: unknown[]): void };
 
 /**
  * Default execution bounds. Picked conservatively — every metadata-authored
@@ -55,6 +52,33 @@ export const CEL_ENV_OPTIONS = {
   unlistedVariablesAreDyn: true,
   enableOptionalTypes: true,
   limits: DEFAULT_LIMITS,
+} as const;
+
+/** Whose text cel-js is handed: the author's own, or one a rewrite of this file made of it. */
+type TextOrigin = 'authored' | 'rewritten';
+
+const originOf = (text: string, authored: string): TextOrigin => (text === authored ? 'authored' : 'rewritten');
+
+/**
+ * The bounds a text is judged by (#46989). The author's text gets
+ * {@link DEFAULT_LIMITS}. A rewritten one gets the depth the rewrites can add to it
+ * and nothing else, so no formula is refused for a wrapper its author did not write.
+ *
+ * ⚠️ That is no way past the author's bound, on one condition: nothing rewrites the
+ * author's text before it has parsed as `authored`. {@link rewriteTree} hands back
+ * the text it was given when that fails, and the rewrites for one row run only once
+ * the text has run. So a text that differs from the author's was made from one that
+ * fits. ⛔ Never call the author's text `rewritten`.
+ *
+ * How much the rewrites add: each level of the author's text holds one expression,
+ * and `dyn(…)` goes around a level's expression at most twice, once beside `null`
+ * ({@link rewriteNullableTernary}) and once as a typed operand
+ * ({@link withComparisonsByValue}). `date(…)` and `double(…)` go around a field read
+ * alone, once. {@link printCel} writes no bracket the author did not need.
+ */
+const LIMITS_OF = {
+  authored: DEFAULT_LIMITS,
+  rewritten: { ...DEFAULT_LIMITS, maxDepth: 3 * DEFAULT_LIMITS.maxDepth + 1 },
 } as const;
 
 /**
@@ -91,8 +115,10 @@ export function buildEnv(
  * only {@link leftOperandReading} and {@link compileEnv} ask for another than
  * the default.
  */
-function buildEnvReading(read: () => StdLibBinding, mixed?: MixedNumberReading): Environment {
-  const env = new Environment(CEL_ENV_OPTIONS);
+function buildEnvReading(
+  read: () => StdLibBinding, mixed?: MixedNumberReading, origin: TextOrigin = 'authored',
+): Environment {
+  const env = new Environment({ ...CEL_ENV_OPTIONS, limits: LIMITS_OF[origin] });
   return registerNumericCoercions(registerBoundStdLib(env, read), mixed);
 }
 
@@ -125,8 +151,14 @@ interface EvaluationReading {
   readonly programs: Map<string, ReturnType<Environment['parse']>>;
 }
 
-function newReading(mixed?: MixedNumberReading): EvaluationReading {
-  return { env: buildEnvReading(() => activeBinding, mixed), programs: new Map() };
+/** One reading of formulas: an environment for each {@link TextOrigin}, built on first use. */
+type Reading = (origin: TextOrigin) => EvaluationReading;
+
+function newReading(mixed?: MixedNumberReading): Reading {
+  const built: Partial<Record<TextOrigin, EvaluationReading>> = {};
+  return (origin) => (built[origin] ??= {
+    env: buildEnvReading(() => activeBinding, mixed, origin), programs: new Map(),
+  });
 }
 
 /**
@@ -141,7 +173,7 @@ function newReading(mixed?: MixedNumberReading): EvaluationReading {
  * values. What did vary per evaluation, the stdlib's `now`, timezone,
  * permission binding and option labels, is read from {@link activeBinding}.
  */
-let evaluationReading: EvaluationReading | undefined;
+const evaluationReading = newReading();
 
 /**
  * The second reading (#46986): a whole number with a decimal is typed by its left
@@ -152,14 +184,10 @@ let evaluationReading: EvaluationReading | undefined;
  * The first reading types that result by its value, so `(100 - record.n) * 2`
  * and `100 - record.n == 93` answer. But a few shapes answer only because
  * `1 + record.x` counts as a whole number: a day offset, a text or list
- * position, a list or a condition with a whole number beside it, a remainder by
- * a second field. They keep their answer here (pinned in
- * `numeric-coercions.test.ts`).
+ * position, a list or a condition with a whole number beside it. They keep their
+ * answer here (pinned in `numeric-coercions.test.ts`).
  */
-let secondReading: EvaluationReading | undefined;
-function leftOperandReading(): EvaluationReading {
-  return (secondReading ??= newReading('by-left-operand'));
-}
+const leftOperandReading = newReading('by-left-operand');
 
 /**
  * How the programs of an {@link EvaluationReading} are kept: keyed on the source
@@ -194,7 +222,9 @@ function leftOperandReading(): EvaluationReading {
  * `rewriteNullableTernary`, the overload retry's `rewriteFaultedOperands`), so a
  * rewrite that depends on the row's values is part of the key, never applied
  * from another row. Nothing invalidates an entry: every entry belongs to the
- * one environment, whose registrations never change after it is built. Bounded
+ * one environment, whose registrations never change after it is built. The two
+ * {@link TextOrigin}s of a reading keep programs of their own, so a deep text the
+ * engine wrote never answers for an author's formula of the same bytes. Bounded
  * like `temporalRewriteCache`, oldest entry out first. A source that does
  * not parse is never stored; it is reparsed, and refused, every time.
  */
@@ -336,11 +366,11 @@ export const SCOPE_ROOTS = [
  * bare field references. It reuses the real stdlib so function calls don't fault;
  * only undeclared *variables* do. Built once — `parse`/`check` do not mutate it.
  */
-function buildScopedEnv(knownFields: readonly string[]): Environment {
+function buildScopedEnv(knownFields: readonly string[], origin: TextOrigin = 'authored'): Environment {
   const env = new Environment({
     unlistedVariablesAreDyn: false,
     enableOptionalTypes: true,
-    limits: DEFAULT_LIMITS,
+    limits: LIMITS_OF[origin],
   });
   registerStdLib(env, () => new Date(0));
   // Roots are `dyn`, NOT `map`, for exactly the reason `knownFields` are (below)
@@ -378,7 +408,10 @@ function buildScopedEnv(knownFields: readonly string[]): Environment {
 }
 
 // Roots-only env reused for the common record-scope check (no per-call rebuild).
-let recordScopeEnv: Environment | undefined;
+const recordScopeEnvs: Partial<Record<TextOrigin, Environment>> = {};
+function recordScopeEnv(origin: TextOrigin): Environment {
+  return (recordScopeEnvs[origin] ??= buildScopedEnv([], origin));
+}
 
 /**
  * In a `record`-scoped CEL site — a `Field.formula` or an object validation
@@ -464,7 +497,7 @@ export function firstUndeclaredReference(
   if (typeof source !== 'string' || !source.trim()) return null;
   try {
     const env = knownFields.length === 0
-      ? (recordScopeEnv ??= buildScopedEnv([]))
+      ? recordScopeEnv('authored')
       : buildScopedEnv(knownFields);
     // #25267 — judged in the form the engine checks, so an indexed `has()`
     // receiver is not a first error that masks every reference behind it.
@@ -509,7 +542,8 @@ export function collectCelRootIdentifiers(source: string): CelRootIdentifiersRes
   try {
     // Same nullable-ternary rewrite as compile/evaluate so "what parses" agrees
     // across build, lint, and runtime (#3306).
-    const compiled = buildEnv(() => new Date(0)).parse(rewriteNullableTernary(source));
+    const text = rewriteNullableTernary(source);
+    const compiled = compileEnv(originOf(text, source)).parse(text);
     const roots = new Set<string>();
     const walk = (node: unknown): void => {
       if (Array.isArray(node)) { for (const child of node) walk(child); return; }
@@ -561,10 +595,10 @@ export type CelAstNode = ASTNode;
  * The parity suite pins the equivalence against a freshly-built env, so this
  * memo cannot silently drift away from `compile`.
  */
-let canonicalParseEnv: Environment | undefined;
+const canonicalParseEnvs: Partial<Record<TextOrigin, Environment>> = {};
 
 /**
- * {@link canonicalParseEnv}, built on first use, with the typing `at-compile`.
+ * {@link canonicalParseEnvs}, each built on first use, with the typing `at-compile`.
  *
  * Why the compile check types `double OP int` as a decimal and the evaluation as
  * `dyn` (#46986). The decimal is right, and `daysFromNow(1.5 - 1)` has no answer
@@ -574,9 +608,9 @@ let canonicalParseEnv: Environment | undefined;
  * once the left side counts as a decimal: the row would lose its answer. No
  * verdict of this environment reaches {@link celEngine.evaluate}.
  */
-function compileEnv(): Environment {
+function compileEnv(origin: TextOrigin): Environment {
   const pinned: StdLibBinding = { now: () => new Date(0), timezone: 'UTC', permissionBinding: undefined };
-  return (canonicalParseEnv ??= buildEnvReading(() => pinned, 'at-compile'));
+  return (canonicalParseEnvs[origin] ??= buildEnvReading(() => pinned, 'at-compile', origin));
 }
 
 /**
@@ -752,7 +786,7 @@ export const CEL_BOUNDS_MEASURE_CAP_FACTOR = 64;
 
 /**
  * The canonical env with ONE bound lifted, used only to measure an overrun.
- * Configured identically to {@link canonicalParseEnv} in every other respect —
+ * Configured identically to {@link canonicalParseEnvs} in every other respect —
  * same stdlib, same `unlistedVariablesAreDyn`, same `enableOptionalTypes` — so
  * "the smallest bound this source parses under" is a fact about the source and
  * not about a second, differently-shaped front end.
@@ -857,7 +891,7 @@ export function parseCelToAstWithReason(
   try {
     // A wall-clock-free `now()` — the stdlib is registered for parse-time shape
     // only and is never called on this path.
-    return { ok: true, ast: compileEnv().parse(rewritten).ast };
+    return { ok: true, ast: compileEnv(originOf(rewritten, source)).parse(rewritten).ast };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (classifyCelFault(err) !== 'bounds') return { ok: false, kind: 'parse', message };
@@ -918,12 +952,23 @@ export function parseCelToAstWithReason(
  */
 export function inferCelType(source: string, knownFields: readonly string[] = []): string | null {
   if (typeof source !== 'string' || !source.trim()) return null;
+  // #25267 — typed in the form the engine checks (an indexed `has()` is `bool`).
+  return inferTextType(rewriteIndexedHas(source), source, knownFields);
+}
+
+/**
+ * {@link inferCelType} of the whole text the compile check reads, a value beside
+ * `null` relaxed too. Package-internal: `inferFormulaReturn` asks it.
+ */
+export function inferPublishedType(source: string, knownFields: readonly string[]): string | null {
+  return inferTextType(publishedText(source, publishReach(source)), source, knownFields);
+}
+
+function inferTextType(text: string, authored: string, knownFields: readonly string[]): string | null {
   try {
-    const env = knownFields.length === 0
-      ? (recordScopeEnv ??= buildScopedEnv([]))
-      : buildScopedEnv(knownFields);
-    // #25267 — typed in the form the engine checks (an indexed `has()` is `bool`).
-    const result = env.parse(rewriteIndexedHas(source)).check?.() as
+    const origin = originOf(text, authored);
+    const env = knownFields.length === 0 ? recordScopeEnv(origin) : buildScopedEnv(knownFields, origin);
+    const result = env.parse(text).check?.() as
       | { valid?: boolean; type?: unknown }
       | undefined;
     if (!result || result.valid === false) return null;
@@ -1168,7 +1213,7 @@ function comparesDateTextAgainstUndeclared(
 ): KeptDateTextComparison | null {
   let ast: unknown;
   try {
-    ast = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source)).ast;
+    ast = env.parse(checkedText(source)).ast;
   } catch {
     return {};
   }
@@ -1446,7 +1491,8 @@ function typedEnvBase(
   const env = new Environment({
     unlistedVariablesAreDyn: scope === 'flattened',
     enableOptionalTypes: true,
-    limits: DEFAULT_LIMITS,
+    // Every caller parses a {@link checkedText}, which has judged the author's own.
+    limits: LIMITS_OF.rewritten,
   });
   registerStdLib(env, () => new Date(0));
   registerNullComparisons(env);
@@ -1456,6 +1502,35 @@ function typedEnvBase(
   TYPED_ENV_BASES.set(key, env);
   return env;
 }
+
+/**
+ * The text the typed checks read `source` in: the one the compile check reads.
+ * Their environments ({@link typedEnvBase}) leave a rewritten text its room, so an
+ * author's text past {@link DEFAULT_LIMITS} is refused here. ⚠️ THROWS then, as
+ * parsing it did: each caller answers that as it answers any text that does not parse.
+ */
+export function checkedText(source: string): string {
+  const text = publishedText(source, publishReach(source));
+  if (text === source && !fitsAsWritten(source)) throw new Error('over DEFAULT_LIMITS as written');
+  return text;
+}
+
+/** True when `source` parses at {@link DEFAULT_LIMITS}. Remembered per source, oldest out first. */
+function fitsAsWritten(source: string): boolean {
+  const known = authoredFits.get(source);
+  if (known !== undefined) return known;
+  let fits = true;
+  try {
+    compileEnv('authored').parse(source);
+  } catch {
+    fits = false;
+  }
+  if (authoredFits.size >= AUTHORED_FITS_MAX) authoredFits.delete(authoredFits.keys().next().value as string);
+  authoredFits.set(source, fits);
+  return fits;
+}
+const authoredFits = new Map<string, boolean>();
+const AUTHORED_FITS_MAX = 500;
 
 /** {@link buildTypedEnv}'s uncached body: a fresh env for these inputs. */
 function createTypedEnv(
@@ -1763,7 +1838,7 @@ function typeMismatchIn(
     // A null-guarded numeric branch (`cond ? n : null`) faults cel-js's ternary
     // unifier *before* the check reaches an inner date-arith overload; rewrite it
     // first (same pass the runtime uses) so the real fault surfaces (#3306).
-    const parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
+    const parsed = checkedText(source);
     const result = env.parse(parsed).check?.() as
       | { valid?: boolean; error?: { message?: string; node?: { start?: unknown; end?: unknown } } }
       | undefined;
@@ -2155,7 +2230,7 @@ export function firstDateTextVerdict(
   const rootTypes = scope === 'flattened' ? recordRootTypes : undefined;
   try {
     const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes, options.throughEquality ?? true);
-    const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source)).check?.() as
+    const result = env.parse(checkedText(source)).check?.() as
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;
     if (!result) return null;
@@ -2269,7 +2344,7 @@ export function firstDateTextCall(
   const anyDateOnly = [...dateOnlyFields].some((name) => isDate(name, dateFields) || isDate(name, rootDateFields));
   try {
     const env = buildTypedEnv(dateFields, scope, 'text', rootDateFields);
-    const parsed = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source));
+    const parsed = env.parse(checkedText(source));
     // The whole expression checking clean is the common case: nothing to find,
     // unless a date-only field can reach `timestamp()`, which checks clean.
     const wholeFaulted = (parsed.check?.() as { valid?: boolean } | undefined)?.valid === false;
@@ -2386,6 +2461,69 @@ function isCelNode(v: unknown): v is CelNode {
 }
 
 /**
+ * How far a rewrite of this file walks (#46987):
+ *  - `every` — into every child of a node: what a formula is read as;
+ *  - `listed` — only into what a node's `args` lists directly, as the rewrites
+ *    did before: never the operand of `!` or of unary minus (`args` is that node),
+ *    nor the arguments of a call or a method (a list inside `args`). A date behind a
+ *    relation or in a list row stays unread there too ({@link isFieldRead}, #47119).
+ *
+ * `listed` stays for one promise, that no formula loses what it had. The compile
+ * check reads a formula at `every` only where it refuses it at `listed`
+ * ({@link publishReach}), and {@link celEngine.evaluate} asks `listed` last, for a
+ * row on which the formula read at `every` faults.
+ */
+type Reach = 'every' | 'listed';
+type RewriteCache = Readonly<Record<Reach, Map<string, string>>>;
+
+/** The parts of `node` a walk enters; {@link walkCel} skips what is no node (a member or function name). */
+function childrenOf(node: CelNode, reach: Reach | 'args'): readonly unknown[] {
+  if (reach !== 'every' && !Array.isArray(node.args)) return [];
+  // A call's arguments are a list inside `args`, a map's entries are pairs.
+  return [node.args].flat(reach === 'listed' ? 1 : 2);
+}
+
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+/**
+ * What a {@link walkCel} does at each node: `enter` before the node's children,
+ * `leave` after them. Either may change the node in place, and the children
+ * entered are those `enter` left. `bound` holds the names a macro around the node
+ * binds (`v` in `list.exists(v, …)` and `cel.bind(v, …)`): such a name is no
+ * field, whatever the record holds under it.
+ */
+interface CelVisitor {
+  readonly enter?: (node: CelNode, bound: ReadonlySet<string>) => void;
+  readonly leave?: (node: CelNode, bound: ReadonlySet<string>) => void;
+}
+
+/** The one walk of the rewrites below, over `node` and what is under it. */
+function walkCel(
+  node: unknown, reach: Reach | 'args', visitor: CelVisitor, bound: ReadonlySet<string> = NO_NAMES,
+): void {
+  if (!isCelNode(node)) return;
+  visitor.enter?.(node, bound);
+  const macro = macroBinding(node);
+  const inner = macro ? new Set([...bound, macro.name]) : bound;
+  for (const child of childrenOf(node, reach)) {
+    walkCel(child, reach, visitor, macro?.body.includes(child) ? inner : bound);
+  }
+  visitor.leave?.(node, bound);
+}
+
+/** The name a macro call binds, and the arguments that read it, or null: no other call binds one. */
+function macroBinding(node: CelNode): { name: string; body: readonly unknown[] } | null {
+  if (node.op !== 'rcall') return null;
+  const [macro, receiver, [variable, ...rest]] = node.args as [string, unknown, unknown[]];
+  if (!isCelNode(variable) || variable.op !== 'id') return null;
+  const name = variable.args as string;
+  if (COMPREHENSION_MACRO_NAMES.has(macro)) return { name, body: rest };
+  // `cel.bind(name, value, body)`: the value is read outside the binding.
+  const isBind = macro === 'bind' && isCelNode(receiver) && receiver.op === 'id' && receiver.args === 'cel';
+  return isBind ? { name, body: rest.slice(1) } : null;
+}
+
+/**
  * True when `node` is a global call that returns a Timestamp (`today()`,
  * `addDays(today(), 30)`, `date("2026-06-20")`, …) — see
  * {@link timestampReturningFunctions}.
@@ -2397,21 +2535,16 @@ function isTimestampCall(node: unknown): boolean {
 }
 
 /**
- * If `node` is a field reference — `record.<f>` / `previous.<f>` (member access)
- * or a bare `<f>` (flattened flow scope) — return the field name `<f>`, else null.
+ * True when `node` reads a field, the reading {@link rewriteTemporalCallEquality}
+ * wraps: any {@link scopePath}, so a date behind a relation (`record.acc.due`) or in
+ * a list row (`record.items[0].due`) counts as `record.due` does (#47119). A name in
+ * `bound` ({@link walkCel}) is none. At `listed` only what counted before does:
+ * `record.<f>`, `previous.<f>` and a bare `<f>` (flattened flow scope).
  */
-function fieldRefName(node: unknown): string | null {
-  if (!isCelNode(node)) return null;
-  if (node.op === 'id' && typeof node.args === 'string') return node.args; // bare `<f>`
-  if (node.op === '.' && Array.isArray(node.args) && node.args.length === 2) {
-    const [base, member] = node.args;
-    if (isCelNode(base) && base.op === 'id'
-      && (base.args === 'record' || base.args === 'previous')
-      && typeof member === 'string') {
-      return member;
-    }
-  }
-  return null;
+function isFieldRead(node: unknown, bound: ReadonlySet<string>, reach: Reach): node is CelNode {
+  const path = scopePath(node, bound);
+  if (!path || reach === 'every' || path.length === 1) return path !== null;
+  return path.length === 2 && (node as CelNode).op === '.' && (path[0] === 'record' || path[0] === 'previous');
 }
 
 /** Wrap an AST field-reference node in a `date(...)` call (the stdlib coercion). */
@@ -2420,85 +2553,40 @@ function wrapInDate(node: CelNode): CelNode {
 }
 
 /**
- * The text a rewritten tree is evaluated as: {@link printCel}'s, which keeps the
- * author's tree, wherever the engine accepts it.
+ * `source` with `rewrite` applied to its tree, or `source` itself where `rewrite`
+ * changes nothing or `source` does not parse (compile() and evaluate() report that).
  *
- * TEMPORARY (#46951, until #46989 refuses the two kinds below and removes this
- * function): the one place that still reads cel-js's `serialize`. That
- * printer drops brackets, and two kinds of formula are accepted only because it
- * does: one with no answer as written (`c ? -(a > b) : null` runs as `-a > b`),
- * and one nested to the parser's `maxDepth`. Until then they keep the text they
- * ran as before, whole, and so the answer too, right or wrong, and
- * {@link warnKeptText} says so. `authored` is the formula to name there: the
- * rewrites run one after another, and only the first reads the author's text.
- *
- * Accepted is what `compile` asks at publish, see {@link isAcceptedCel}. A fault
- * that only a row raises is NOT asked: the author's formula is then accepted, and
- * answering a faulting row with another formula's value is the defect this closes.
- * For the same reason {@link rewriteFaultedOperands}, which runs only after such a
- * fault, prints with `printCel`.
+ * The text keeps every bracket of the author ({@link printCel}), so a formula that
+ * has no answer as written is refused in it too, in the words it gets without the
+ * rewrite (#46989). It can be deeper than the author's, and has its own bound for
+ * that: {@link LIMITS_OF}, which also says why `origin` has to be right.
  */
-function printRewrite(ast: unknown, authored: string): string {
-  const printed = printCel(ast);
-  const unbracketed = serialize(ast as Parameters<typeof serialize>[0]);
-  // The same text needs no verdict, and the date-binding rewrite asks per row.
-  if (printed === unbracketed || isAcceptedCel(printed)) return printed;
-  // The null-branch rewrite prints the kept text again, and can drop more brackets.
-  const ran = rewriteNullableTernary(unbracketed, authored);
-  if (!isAcceptedCel(ran)) return printed;
-  warnKeptText(authored, ran);
-  return unbracketed;
-}
-
-/** The formulas {@link warnKeptText} has named, oldest out first. */
-const keptTextWarned = new Set<string>();
-const KEPT_TEXT_WARNED_MAX = 500;
-
-/**
- * One warning per formula, for the process, that it runs as another text.
- *
- * Both texts are the author's metadata and never a row's data: the rewrites wrap
- * nodes of the parsed source, and where one reads the row (the date-binding arm)
- * the value only decides WHETHER to wrap. The object and the field are not known
- * here. Past the bound the oldest formula is forgotten, so it may be named again.
- */
-function warnKeptText(authored: string, ran: string): void {
-  if (keptTextWarned.has(authored)) return;
-  if (keptTextWarned.size >= KEPT_TEXT_WARNED_MAX) {
-    const first = keptTextWarned.values().next().value;
-    if (first !== undefined) keptTextWarned.delete(first);
+function rewriteTree(source: string, origin: TextOrigin, rewrite: (ast: unknown) => boolean): string {
+  let ast: unknown;
+  try {
+    ast = recordScopeEnv(origin).parse(source).ast;
+  } catch {
+    return source;
   }
-  keptTextWarned.add(authored);
-  console.warn(
-    '[formula] A formula has no answer as it is written, or its brackets are nested too deep: ' +
-      `${JSON.stringify(authored)}. It is read as before, without some of its brackets, as: ` +
-      `${JSON.stringify(ran)}. Its answer may not be the one its author meant. ` +
-      'Rewrite the formula so that it has an answer with its brackets.',
-  );
+  if (!rewrite(ast)) return source;
+  return printCel(ast);
 }
 
 /**
- * True when `source`, its null branches relaxed ({@link relaxNullBranches}),
- * parses within the bounds and type-checks.
+ * True when `source`, a text the rewrites are done with, parses within the bounds
+ * and type-checks. {@link celEngine.evaluate} asks it which {@link Reach} to run.
  *
- * Asked of {@link leftOperandReading} alone, so which formulas keep their old text
- * does not depend on the first reading.
- *
- * Relaxed, because the rewrites run one after another and that one runs last: a
- * text another rewrite printed can still have a typed branch beside `null`, which
- * the checker refuses whatever its brackets are.
- *
- * Remembered per text, oldest out first: the date-binding rewrite asks per row.
+ * Asked of {@link leftOperandReading} alone, so the {@link Reach} does not depend
+ * on the first reading. Remembered per text, oldest out first: it is asked per row,
+ * and only once a rewrite changed the author's text, so that one fits
+ * ({@link LIMITS_OF}).
  */
 function isAcceptedCel(source: string): boolean {
   const known = acceptedCel.get(source);
   if (known !== undefined) return known;
   let accepted = false;
   try {
-    const { env } = leftOperandReading();
-    const parsed = env.parse(source);
-    const last = relaxNullBranches(parsed.ast) ? env.parse(printCel(parsed.ast)) : parsed;
-    accepted = last.check?.()?.valid !== false;
+    accepted = leftOperandReading('rewritten').env.parse(source).check?.()?.valid !== false;
   } catch { /* It does not parse: refused. */ }
   if (acceptedCel.size >= ACCEPTED_CEL_MAX) acceptedCel.delete(acceptedCel.keys().next().value as string);
   acceptedCel.set(source, accepted);
@@ -2535,52 +2623,47 @@ const ACCEPTED_CEL_MAX = 500;
  * the source alone. The Date-valued-BINDING arm (#7168) cannot be — see
  * {@link rewriteTemporalEquality}.
  */
-function rewriteTemporalCallEquality(source: string, authored: string): string {
+function rewriteTemporalCallEquality(source: string, reach: Reach): string {
   if (typeof source !== 'string' || !source.trim()) return source;
-  const cached = temporalRewriteCache.get(source);
+  const cached = temporalRewriteCache[reach].get(source);
   if (cached !== undefined) return cached;
   // Cheap gate: a rewrite needs an equality operator AND a Timestamp-returning call.
   const gated = (source.includes('==') || source.includes('!='))
     && [...timestampReturningFunctions()].some((fn) => source.includes(fn));
-  if (!gated) { rememberRewrite(source, source); return source; }
+  if (!gated) { rememberRewrite(reach, source, source); return source; }
 
-  let ast: unknown;
-  try {
-    ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
-  } catch {
-    rememberRewrite(source, source);
-    return source;
-  }
-  let changed = false;
-  const visit = (node: unknown): void => {
-    if (!isCelNode(node)) return;
-    if ((node.op === '==' || node.op === '!=') && Array.isArray(node.args) && node.args.length === 2) {
-      const args = node.args as unknown[];
-      const [left, right] = args;
-      // Wrap the field operand paired with a Timestamp-returning call. Guard `fieldRefName`
-      // so we never wrap a literal, another call, or an arithmetic sub-tree.
-      if (isTimestampCall(left) && isCelNode(right) && fieldRefName(right)) { args[1] = wrapInDate(right); changed = true; }
-      else if (isTimestampCall(right) && isCelNode(left) && fieldRefName(left)) { args[0] = wrapInDate(left); changed = true; }
-    }
-    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
-  };
-  visit(ast);
-  const out = changed ? printRewrite(ast, authored) : source;
-  rememberRewrite(source, out);
+  // `authored` serves a lowered `has()` too: {@link rewriteIndexedHas} adds no level.
+  const out = rewriteTree(source, 'authored', (ast) => {
+    let changed = false;
+    walkCel(ast, reach, {
+      enter: (node, bound) => {
+        if ((node.op !== '==' && node.op !== '!=') || !Array.isArray(node.args) || node.args.length !== 2) return;
+        const args = node.args as unknown[];
+        const [left, right] = args;
+        // Wrap the field operand paired with a Timestamp-returning call. Guard `isFieldRead`
+        // so we never wrap a literal, another call, or an arithmetic sub-tree.
+        if (isTimestampCall(left) && isFieldRead(right, bound, reach)) { args[1] = wrapInDate(right); changed = true; }
+        else if (isTimestampCall(right) && isFieldRead(left, bound, reach)) { args[0] = wrapInDate(left); changed = true; }
+      },
+    });
+    return changed;
+  });
+  rememberRewrite(reach, source, out);
   return out;
 }
 
-/** Bounded memo of source → temporal-equality-rewritten source (#3183). */
-const temporalRewriteCache = new Map<string, string>();
+/** Bounded memo, per {@link Reach}, of source → temporal-equality-rewritten source (#3183). */
+const temporalRewriteCache: RewriteCache = { every: new Map(), listed: new Map() };
 const TEMPORAL_REWRITE_CACHE_MAX = 500;
-function rememberRewrite(source: string, rewritten: string): void {
+function rememberRewrite(reach: Reach, source: string, rewritten: string): void {
+  const cache = temporalRewriteCache[reach];
   // Simple FIFO cap — expression sources are few and long-lived; this only guards
   // against an unbounded set of one-off dynamic strings.
-  if (temporalRewriteCache.size >= TEMPORAL_REWRITE_CACHE_MAX) {
-    const first = temporalRewriteCache.keys().next().value;
-    if (first !== undefined) temporalRewriteCache.delete(first);
+  if (cache.size >= TEMPORAL_REWRITE_CACHE_MAX) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
   }
-  temporalRewriteCache.set(source, rewritten);
+  cache.set(source, rewritten);
 }
 
 /**
@@ -2607,17 +2690,16 @@ function bindingEqualityCandidates(source: string): readonly BindingEqualityCand
   // Cheap gate first: no equality operator, no candidate — and no parse.
   if (source.includes('==') || source.includes('!=')) {
     try {
-      const ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
-      const visit = (node: unknown): void => {
-        if (!isCelNode(node)) return;
-        if ((node.op === '==' || node.op === '!=') && Array.isArray(node.args) && node.args.length === 2) {
-          const a = scopePath(node.args[0]);
-          const b = scopePath(node.args[1]);
+      // `rewritten`: this finds candidates and rewrites nothing.
+      const ast = recordScopeEnv('rewritten').parse(source).ast;
+      walkCel(ast, 'every', {
+        enter: (node, bound) => {
+          if ((node.op !== '==' && node.op !== '!=') || !Array.isArray(node.args) || node.args.length !== 2) return;
+          const a = scopePath(node.args[0], bound);
+          const b = scopePath(node.args[1], bound);
           if (a && b) out.push({ a, b });
-        }
-        if (Array.isArray(node.args)) for (const child of node.args) visit(child);
-      };
-      visit(ast);
+        },
+      });
     } catch {
       // A parse fault is compile()/evaluate()'s to report; no candidates here.
       out.length = 0;
@@ -2679,35 +2761,31 @@ function isDateBindingPair(c: BindingEqualityCandidate, scope: Record<string, un
  * `record.dt == previous.dt` a day-granularity comparison — the same
  * silent-wrong-answer defect pointing the other way.
  *
- * Returns the rewritten source, or null when no operand qualifies.
+ * Returns the source as it is when no operand qualifies.
  */
-function rewriteDateBindingEquality(source: string, scope: Record<string, unknown>, authored: string): string | null {
-  let ast: unknown;
-  try {
-    ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
-  } catch {
-    return null;
-  }
-  let changed = false;
-  const visit = (node: unknown): void => {
-    if (!isCelNode(node)) return;
-    if ((node.op === '==' || node.op === '!=') && Array.isArray(node.args) && node.args.length === 2) {
-      const args = node.args as unknown[];
-      for (const side of [0, 1] as const) {
-        const path = scopePath(args[side]);
-        if (!path) continue;
-        const counterpartPath = scopePath(args[1 - side]);
-        if (!counterpartPath) continue;
-        if (!(resolveScopePath(scope, counterpartPath) instanceof Date)) continue;
-        if (coercionFor(resolveScopePath(scope, path), 'temporal') !== 'date') continue;
-        args[side] = wrapInCall('date', args[side] as CelNode);
-        changed = true;
-      }
-    }
-    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
-  };
-  visit(ast);
-  return changed ? printRewrite(ast, authored) : null;
+function rewriteDateBindingEquality(
+  source: string, origin: TextOrigin, scope: Record<string, unknown>, reach: Reach,
+): string {
+  return rewriteTree(source, origin, (ast) => {
+    let changed = false;
+    walkCel(ast, reach, {
+      enter: (node, bound) => {
+        if ((node.op !== '==' && node.op !== '!=') || !Array.isArray(node.args) || node.args.length !== 2) return;
+        const args = node.args as unknown[];
+        for (const side of [0, 1] as const) {
+          const path = scopePath(args[side], bound);
+          if (!path) continue;
+          const counterpartPath = scopePath(args[1 - side], bound);
+          if (!counterpartPath) continue;
+          if (!(resolveScopePath(scope, counterpartPath) instanceof Date)) continue;
+          if (coercionFor(resolveScopePath(scope, path), 'temporal') !== 'date') continue;
+          args[side] = wrapInCall('date', args[side] as CelNode);
+          changed = true;
+        }
+      },
+    });
+    return changed;
+  });
 }
 
 /**
@@ -2734,14 +2812,14 @@ function rewriteDateBindingEquality(source: string, scope: Record<string, unknow
  * — the overwhelming majority — take the memoized static path and never reparse.
  */
 export function rewriteTemporalEquality(
-  source: string, scope?: Record<string, unknown>, authored = source,
+  source: string, scope?: Record<string, unknown>, reach: Reach = 'every',
 ): string {
-  const out = rewriteTemporalCallEquality(source, authored);
+  const out = rewriteTemporalCallEquality(source, reach);
   if (!scope) return out;
   const candidates = bindingEqualityCandidates(out);
   if (candidates.length === 0) return out;
   if (!candidates.some((c) => isDateBindingPair(c, scope))) return out;
-  return rewriteDateBindingEquality(out, scope, authored) ?? out;
+  return rewriteDateBindingEquality(out, originOf(out, source), scope, reach);
 }
 
 /** True when `node` is the CEL `null` literal (`{ op: 'value', args: null }`). */
@@ -2783,33 +2861,30 @@ function wrapInDyn(node: CelNode): CelNode {
  * Returns the (possibly rewritten) source; only reserializes when a rewrite
  * actually happened. Memoized; a parse fault returns the source unchanged.
  */
-export function rewriteNullableTernary(source: string, authored = source): string {
+export function rewriteNullableTernary(
+  source: string, authored = source, reach: Reach = publishReach(authored),
+): string {
   if (typeof source !== 'string' || !source.trim()) return source;
-  const cached = nullableTernaryCache.get(source);
+  const origin = originOf(source, authored);
+  const cache = nullableTernaryCache[origin][reach];
+  const cached = cache.get(source);
   if (cached !== undefined) return cached;
   // Cheap gate: a rewrite needs a ternary AND a `null` literal branch.
   if (!source.includes('?') || !source.includes('null')) {
-    rememberNullableRewrite(source, source);
+    rememberNullableRewrite(cache, source, source);
     return source;
   }
-  let ast: unknown;
-  try {
-    ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
-  } catch {
-    rememberNullableRewrite(source, source);
-    return source;
-  }
-  const out = relaxNullBranches(ast) ? printRewrite(ast, authored) : source;
-  rememberNullableRewrite(source, out);
+  const out = rewriteTree(source, origin, (ast) => relaxNullBranches(ast, reach));
+  rememberNullableRewrite(cache, source, out);
   return out;
 }
 
 /** The tree step of {@link rewriteNullableTernary}, in place; true when it wrapped a branch. */
-function relaxNullBranches(ast: unknown): boolean {
+function relaxNullBranches(ast: unknown, reach: Reach): boolean {
   let changed = false;
-  const visit = (node: unknown): void => {
-    if (!isCelNode(node)) return;
-    if (node.op === '?:' && Array.isArray(node.args) && node.args.length === 3) {
+  walkCel(ast, reach, {
+    enter: (node) => {
+      if (node.op !== '?:' || !Array.isArray(node.args) || node.args.length !== 3) return;
       const args = node.args as unknown[];
       const left = args[1];
       const right = args[2];
@@ -2820,22 +2895,23 @@ function relaxNullBranches(ast: unknown): boolean {
       } else if (isNullLiteral(left) && !isNullLiteral(right) && isCelNode(right) && !isDynCall(right)) {
         args[2] = wrapInDyn(right); changed = true;
       }
-    }
-    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
-  };
-  visit(ast);
+    },
+  });
   return changed;
 }
 
-/** Bounded memo of source → null-guard-rewritten source (#3306). */
-const nullableTernaryCache = new Map<string, string>();
+/** Bounded memo, per {@link TextOrigin} and {@link Reach}, of source → null-guard-rewritten source (#3306). */
+const nullableTernaryCache: Readonly<Record<TextOrigin, RewriteCache>> = {
+  authored: { every: new Map(), listed: new Map() },
+  rewritten: { every: new Map(), listed: new Map() },
+};
 const NULLABLE_TERNARY_CACHE_MAX = 500;
-function rememberNullableRewrite(source: string, rewritten: string): void {
-  if (nullableTernaryCache.size >= NULLABLE_TERNARY_CACHE_MAX) {
-    const first = nullableTernaryCache.keys().next().value;
-    if (first !== undefined) nullableTernaryCache.delete(first);
+function rememberNullableRewrite(cache: Map<string, string>, source: string, rewritten: string): void {
+  if (cache.size >= NULLABLE_TERNARY_CACHE_MAX) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
   }
-  nullableTernaryCache.set(source, rewritten);
+  cache.set(source, rewritten);
 }
 
 /**
@@ -2875,39 +2951,31 @@ function rememberNullableRewrite(source: string, rewritten: string): void {
  * Returns the (possibly rewritten) source; only reserializes when a rewrite
  * actually happened. Memoized; a parse fault returns the source unchanged.
  */
-export function rewriteIndexedHas(source: string): string {
+export function rewriteIndexedHas(source: string, reach: Reach = publishReach(source)): string {
   if (typeof source !== 'string' || !source.trim()) return source;
-  const cached = indexedHasCache.get(source);
+  const cached = indexedHasCache[reach].get(source);
   if (cached !== undefined) return cached;
   // Cheap gate: a rewrite needs a `has(` call.
   if (!HAS_CALL_RE.test(source)) {
-    rememberIndexedHasRewrite(source, source);
+    rememberIndexedHasRewrite(reach, source, source);
     return source;
   }
-  let ast: unknown;
-  try {
-    ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
-  } catch {
-    rememberIndexedHasRewrite(source, source);
-    return source;
-  }
-  let changed = false;
-  // Children first, so a `has()` nested inside a lowered receiver is lowered too.
-  const lower = (value: unknown): unknown => {
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) value[i] = lower(value[i]);
-      return value;
-    }
-    if (!isCelNode(value)) return value;
-    if (Array.isArray(value.args)) lower(value.args);
-    const selection = indexedHasSelection(value);
-    if (!selection) return value;
-    changed = true;
-    return { op: 'rcall', args: ['hasValue', { op: '.?', args: selection.args }, []] };
-  };
-  const lowered = lower(ast);
-  const out = changed ? printRewrite(lowered, source) : source;
-  rememberIndexedHasRewrite(source, out);
+  const out = rewriteTree(source, 'authored', (ast) => {
+    let changed = false;
+    // Children first, so a `has()` nested inside a lowered receiver is lowered too.
+    // Before #46987 this rewrite missed only the operand of `!` and of unary minus.
+    walkCel(ast, reach === 'every' ? reach : 'args', {
+      leave: (node) => {
+        const selection = indexedHasSelection(node);
+        if (!selection) return;
+        node.op = 'rcall';
+        node.args = ['hasValue', { op: '.?', args: selection.args }, []];
+        changed = true;
+      },
+    });
+    return changed;
+  });
+  rememberIndexedHasRewrite(reach, source, out);
   return out;
 }
 
@@ -2932,15 +3000,16 @@ function indexedHasSelection(node: CelNode): CelNode | null {
   return isCelNode(root) && root.op !== 'id' ? selection : null;
 }
 
-/** Bounded memo of source → indexed-`has()`-lowered source (#25267). */
-const indexedHasCache = new Map<string, string>();
+/** Bounded memo, per {@link Reach}, of source → indexed-`has()`-lowered source (#25267). */
+const indexedHasCache: RewriteCache = { every: new Map(), listed: new Map() };
 const INDEXED_HAS_CACHE_MAX = 500;
-function rememberIndexedHasRewrite(source: string, rewritten: string): void {
-  if (indexedHasCache.size >= INDEXED_HAS_CACHE_MAX) {
-    const first = indexedHasCache.keys().next().value;
-    if (first !== undefined) indexedHasCache.delete(first);
+function rememberIndexedHasRewrite(reach: Reach, source: string, rewritten: string): void {
+  const cache = indexedHasCache[reach];
+  if (cache.size >= INDEXED_HAS_CACHE_MAX) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
   }
-  indexedHasCache.set(source, rewritten);
+  cache.set(source, rewritten);
 }
 
 /** Coerce cel-js's BigInt-flavored return into spec-friendly JS values. */
@@ -3055,16 +3124,16 @@ type OperandKind = 'number' | 'temporal' | 'string' | 'unknown';
  * `['record','n']`, a bare `status` (the flattened flow scope) → `['status']`,
  * and `record.items[0].price` / `record["n"]` → the same walk through a CONSTANT
  * index. Null for everything else — a call, an arithmetic sub-tree, a variable
- * bound by a comprehension — which is what keeps the rewrite below to operands
- * whose runtime value we can actually read before deciding.
+ * bound by a comprehension (`bound`, see {@link walkCel}) — which is what keeps the
+ * rewrite below to operands whose runtime value we can actually read before deciding.
  */
-function scopePath(node: unknown): string[] | null {
+function scopePath(node: unknown, bound: ReadonlySet<string> = NO_NAMES): string[] | null {
   if (!isCelNode(node)) return null;
-  if (node.op === 'id' && typeof node.args === 'string') return [node.args];
+  if (node.op === 'id' && typeof node.args === 'string') return bound.has(node.args) ? null : [node.args];
   if (node.op === '.' && Array.isArray(node.args) && node.args.length === 2) {
     const [base, member] = node.args;
     if (typeof member !== 'string') return null;
-    const head = scopePath(base);
+    const head = scopePath(base, bound);
     return head ? [...head, member] : null;
   }
   if (node.op === '[]' && Array.isArray(node.args) && node.args.length === 2) {
@@ -3072,7 +3141,7 @@ function scopePath(node: unknown): string[] | null {
     if (!isCelNode(index) || index.op !== 'value') return null;
     const key = index.args;
     if (typeof key !== 'string' && typeof key !== 'bigint' && typeof key !== 'number') return null;
-    const head = scopePath(base);
+    const head = scopePath(base, bound);
     return head ? [...head, String(key)] : null;
   }
   return null;
@@ -3108,7 +3177,7 @@ function valueKind(v: unknown): OperandKind {
  * rewrite on this reading alone; {@link rewriteFaultedOperands} may still read
  * its value off the scope ({@link evaluatesToTimestamp}).
  */
-function operandKind(node: unknown, scope: Record<string, unknown>): OperandKind {
+function operandKind(node: unknown, scope: Record<string, unknown>, bound: ReadonlySet<string>): OperandKind {
   if (!isCelNode(node)) return 'unknown';
   if (node.op === 'value') return valueKind(node.args);
   // #38135 — every call the environment declares a Timestamp, `addDays(today(), 30)` included.
@@ -3118,7 +3187,7 @@ function operandKind(node: unknown, scope: Record<string, unknown>): OperandKind
     if (fn === 'double' || fn === 'int' || fn === 'uint') return 'number';
     return 'unknown';
   }
-  const path = scopePath(node);
+  const path = scopePath(node, bound);
   if (!path) return 'unknown';
   const resolved = resolveScopePath(scope, path);
   return resolved === undefined ? 'unknown' : valueKind(resolved);
@@ -3168,8 +3237,14 @@ type SubtreeEvaluator = (node: CelNode) => unknown;
  * faults, or answers anything but a Timestamp (`null` from the `dyn()` ternary's
  * other branch included), stays `unknown`, and the original fault is kept.
  */
-function evaluatesToTimestamp(node: unknown, evaluateSubtree: SubtreeEvaluator | undefined): boolean {
+function evaluatesToTimestamp(
+  node: unknown, evaluateSubtree: SubtreeEvaluator | undefined, bound: ReadonlySet<string>,
+): boolean {
   if (!evaluateSubtree || !isCelNode(node)) return false;
+  // On its own, a macro's variable would be read as the scope's entry of that name.
+  let readsBound = false;
+  walkCel(node, 'every', { enter: (n) => { if (n.op === 'id' && bound.has(n.args as string)) readsBound = true; } });
+  if (readsBound) return false;
   try {
     return evaluateSubtree(node) instanceof Date;
   } catch {
@@ -3220,38 +3295,38 @@ function evaluatesToTimestamp(node: unknown, evaluateSubtree: SubtreeEvaluator |
 function rewriteFaultedOperands(
   source: string,
   scope: Record<string, unknown>,
+  reach: Reach,
   evaluateSubtree?: SubtreeEvaluator,
 ): string | null {
   let ast: unknown;
   try {
-    ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
+    // It ran and faulted on an operand, so it parsed within its own bound.
+    ast = recordScopeEnv('rewritten').parse(source).ast;
   } catch {
     return null;
   }
   let changed = false;
-  const visit = (node: unknown): void => {
-    if (!isCelNode(node)) return;
-    if (Array.isArray(node.args)) for (const child of node.args) visit(child);
-    if (COERCIBLE_OPS.has(node.op) && Array.isArray(node.args) && node.args.length === 2) {
+  walkCel(ast, reach, {
+    leave: (node, bound) => {
+      if (!COERCIBLE_OPS.has(node.op) || !Array.isArray(node.args) || node.args.length !== 2) return;
       const args = node.args as unknown[];
       for (const side of [0, 1] as const) {
         const operand = args[side];
-        const path = scopePath(operand);
+        const path = scopePath(operand, bound);
         if (!path) continue;
         const value = resolveScopePath(scope, path);
-        let counterpart = operandKind(args[1 - side], scope);
+        let counterpart = operandKind(args[1 - side], scope, bound);
         // #39104 — asked only for an ISO text operand, the one a Timestamp coerces.
         if (counterpart === 'unknown' && coercionFor(value, 'temporal') === 'date'
-          && evaluatesToTimestamp(args[1 - side], evaluateSubtree)) counterpart = 'temporal';
+          && evaluatesToTimestamp(args[1 - side], evaluateSubtree, bound)) counterpart = 'temporal';
         if (counterpart !== 'number' && counterpart !== 'temporal') continue;
         const fn = coercionFor(value, counterpart);
         if (!fn) continue;
         args[side] = wrapInCall(fn, operand as CelNode);
         changed = true;
       }
-    }
-  };
-  visit(ast);
+    },
+  });
   return changed ? printCel(ast) : null;
 }
 
@@ -3436,16 +3511,44 @@ export interface CelCompileOutcome {
  * disagree about a verdict.
  */
 export function compileCel(source: string): CelCompileOutcome {
-  let parsed: string | undefined;
+  return compileText(source, publishedText(source, publishReach(source)));
+}
+
+/** What the compile check reads of `source`: the rewrites `evaluate` runs too, but the ones for a date's text. */
+function publishedText(source: string, reach: Reach): string {
+  return rewriteNullableTernary(rewriteIndexedHas(source, reach), source, reach);
+}
+
+/**
+ * The {@link Reach} at which the compile check and the checks beside it read
+ * `source`: `every` only where the text at `listed` is refused. So a formula that
+ * was accepted is judged as before, and one that is accepted only at `every`
+ * (a condition with `null` inside another one, `!has(record.rows[0].q)`) is judged
+ * in the text that is evaluated. Remembered per source, oldest out first.
+ */
+function publishReach(source: string): Reach {
+  const known = publishReaches.get(source);
+  if (known !== undefined) return known;
+  const listed = publishedText(source, 'listed');
+  const reach = listed === publishedText(source, 'every') || compileText(source, listed).result.ok ? 'listed' : 'every';
+  if (publishReaches.size >= PUBLISH_REACHES_MAX) publishReaches.delete(publishReaches.keys().next().value as string);
+  publishReaches.set(source, reach);
+  return reach;
+}
+const publishReaches = new Map<string, Reach>();
+const PUBLISH_REACHES_MAX = 500;
+
+/** The verdict on `parsed`, the text `source` was rewritten to. */
+function compileText(source: string, parsed: string): CelCompileOutcome {
+  const origin = originOf(parsed, source);
   try {
     // The canonical parse env (#24536): parsing and checking neither mutate
     // it nor call the stdlib, so one environment serves every compile.
-    const env = compileEnv();
+    const env = compileEnv(origin);
     // #3306 — accept the null-guard idiom `cond ? <value> : null`, which cel-js's
     // ternary unifier otherwise rejects (`int`/`double`/`string` ≠ `null`). Same
     // rewrite the runtime uses, so build and eval agree on what is valid.
     // #25267 — and `has()` over an indexed receiver, lowered the same way.
-    parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
     const compiled = env.parse(parsed);
     // Surface check errors eagerly. cel-js's `check()` returns a
     // `TypeCheckResult` object (`{ valid, type?, error? }`) — NOT an array —
@@ -3458,7 +3561,7 @@ export function compileCel(source: string): CelCompileOutcome {
     const checkResult = compiled.check?.();
     if (checkResult && checkResult.valid === false) {
       // #46986 — either typing may accept; refused by both, the words are this one's.
-      const second = leftOperandReading().env.parse(parsed);
+      const second = leftOperandReading(origin).env.parse(parsed);
       if (second.check?.()?.valid) return { result: { ok: true, value: second.ast } };
       const fault: unknown = checkResult.error;
       const message = checkResult.error?.message ?? 'expression failed type checking';
@@ -3473,8 +3576,24 @@ export function compileCel(source: string): CelCompileOutcome {
     return { result: { ok: true, value: compiled.ast } };
   } catch (err) {
     const celCode = celFaultCode(err);
-    return { result: classifyError(err, parsed === source), ...(celCode ? { celCode } : {}) };
+    return {
+      result: classifyError(err, parsed === source),
+      ...(celCode ? { celCode } : {}),
+    };
   }
+}
+
+/**
+ * One pass of an evaluation: how far its rewrites walk, and whether it tried a
+ * text that depends on that ({@link rewriteFaultedOperands},
+ * {@link runLeftOperandReading}). If not, a pass over the same text at the other
+ * {@link Reach} ends the same way.
+ */
+interface EvaluationPass {
+  /** The formula as its author wrote it, which says a text's {@link TextOrigin}. */
+  readonly authored: string;
+  readonly reach: Reach;
+  changed: boolean;
 }
 
 /**
@@ -3493,18 +3612,21 @@ export function compileCel(source: string): CelCompileOutcome {
  * operand provably faulted, or the retry still cannot type-check, the original
  * loud error is reported.
  */
-function runWithTextOperands(reading: EvaluationReading, source: string, scope: Record<string, unknown>): unknown {
+function runWithTextOperands(
+  reading: Reading, source: string, scope: Record<string, unknown>, pass: EvaluationPass,
+): unknown {
   try {
-    return runProgram(reading, source, scope);
+    return runProgram(reading(originOf(source, pass.authored)), source, scope);
   } catch (err) {
     if (!isNumericOverloadError(err)) throw err;
     // #39104 — a counterpart the AST cannot name a Timestamp is read off its own
     // value, in this scope and binding (uncached: a sub-tree).
-    const coercedSource = rewriteFaultedOperands(source, scope, (node) =>
-      reading.env.parse(printCel(node))(scope));
+    const coercedSource = rewriteFaultedOperands(source, scope, pass.reach, (node) =>
+      reading('rewritten').env.parse(printCel(node))(scope));
     if (coercedSource === null) throw err;
+    pass.changed = true;
     try {
-      return runProgram(reading, coercedSource, scope);
+      return runProgram(reading('rewritten'), coercedSource, scope);
     } catch {
       // Hydration did not resolve it — surface the original fault, not the
       // retry's, so the message reflects what the author actually wrote.
@@ -3525,13 +3647,18 @@ const ARITHMETIC_RE = /[-+*/%]/;
  * read with {@link withComparisonsByValue} first: then it answers as the first
  * reading does wherever both answer. The formula as it stands is asked last,
  * and answers a row only where the right comparison leads to a real fault: that
- * row keeps the answer it always had.
+ * row keeps the answer it always had. Only at `listed`: a row that had no answer
+ * must not get one from the wrong comparison.
  */
-function runLeftOperandReading(source: string, scope: Record<string, unknown>): { raw: unknown } | null {
+function runLeftOperandReading(
+  source: string, scope: Record<string, unknown>, pass: EvaluationPass,
+): { raw: unknown } | null {
   if (!ARITHMETIC_RE.test(source)) return null;
-  for (const text of new Set([withComparisonsByValue(source), source])) {
+  const byValue = withComparisonsByValue(source);
+  if (byValue !== source) pass.changed = true;
+  for (const text of pass.reach === 'listed' ? new Set([byValue, source]) : [byValue]) {
     try {
-      return { raw: runWithTextOperands(leftOperandReading(), text, scope) };
+      return { raw: runWithTextOperands(leftOperandReading, text, scope, pass) };
     } catch { /* The caller reports the first reading's fault. */ }
   }
   return null;
@@ -3551,7 +3678,7 @@ function withComparisonsByValue(source: string): string {
   if (known !== undefined) return known;
   let out = source;
   try {
-    const program = leftOperandReading().env.parse(source);
+    const program = leftOperandReading('rewritten').env.parse(source);
     // Refused: there are no types to read, and no answer either.
     if (program.check?.()?.valid && wrapTypedInts(program.ast)) out = printCel(program.ast);
   } catch { /* It does not parse. */ }
@@ -3621,7 +3748,6 @@ export const celEngine: DialectEngine = {
       // rebuilding a lookalike user here would give `current_user.can(…)` a
       // receiver that is equal to the bound one and not the same as it.
       const scope = buildScope(ctx);
-      const first = (evaluationReading ??= newReading());
       const outer = activeBinding;
       activeBinding = {
         now,
@@ -3648,18 +3774,38 @@ export const celEngine: DialectEngine = {
         // ternary unifier. #25267 — and lower `has()` over an indexed receiver,
         // which cel-js's macro refuses, to the spec-equivalent `e.?f.hasValue()`.
         // All rewrites are no-ops for sources that don't need them.
-        const evalSource = rewriteNullableTernary(
-          rewriteTemporalEquality(rewriteIndexedHas(source), scope, source), source,
+        const textAt = (reach: Reach): string => rewriteNullableTernary(
+          rewriteTemporalEquality(rewriteIndexedHas(source, reach), scope, reach), source, reach,
         );
-        readSource = evalSource;
+        const answer = (text: string, pass: EvaluationPass): unknown => {
+          try {
+            return runWithTextOperands(evaluationReading, text, scope, pass);
+          } catch (err) {
+            // Past a bound: no reading has room for it, and none may make some.
+            if (classifyCelFault(err) === 'bounds') throw err;
+            const second = runLeftOperandReading(text, scope, pass);
+            // The author's fault is the first reading's, whatever the second one said.
+            if (!second) throw err;
+            return second.raw;
+          }
+        };
+        const evalSource = textAt('every');
+        const pass: EvaluationPass = { authored: source, reach: 'every', changed: false };
+        const answerAsListed = (): unknown => answer(textAt('listed'), { authored: source, reach: 'listed', changed: false });
         let raw: unknown;
-        try {
-          raw = runWithTextOperands(first, evalSource, scope);
-        } catch (err) {
-          const second = runLeftOperandReading(evalSource, scope);
-          // The author's fault is the first reading's, whatever the second one said.
-          if (!second) throw err;
-          raw = second.raw;
+        if (evalSource !== source && !isAcceptedCel(evalSource) && isAcceptedCel(textAt('listed'))) {
+          // Refused with the wrappers around the deeper calls, and accepted without.
+          readSource = textAt('listed');
+          raw = answerAsListed();
+        } else {
+          readSource = evalSource;
+          try {
+            raw = answer(evalSource, pass);
+          } catch (err) {
+            // #46987 — a row that faults now keeps the answer it had ({@link Reach}).
+            if (!pass.changed && textAt('listed') === evalSource) throw err;
+            try { raw = answerAsListed(); } catch { throw err; }
+          }
         }
         return { ok: true, value: coerce(raw) as T };
       } finally {

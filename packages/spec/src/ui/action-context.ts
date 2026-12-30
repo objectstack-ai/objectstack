@@ -46,7 +46,7 @@ export interface ActionBodyContext<P> extends BodyContext, BodyMailContext {
   user: ActionUser;
   /** The caller's ids, as the session carries them. */
   session: ActionSession;
-  /** One of the action's declared `texts`, in the organization's language. */
+  /** One of the action's declared `texts`, in the organization's language, or the caller's for one with `locale: 'caller'`. */
   text: HookTextReader;
 }
 

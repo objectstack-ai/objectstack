@@ -530,6 +530,10 @@ adapter serves. Its card adds the label of the object the action is on
 steps have one label. An approval card's badge reads the same decision as the
 line under it.
 
+After an approved action has run, that line and the AI Approvals inbox say what
+the action itself says it did: the `successMessage` of its result, in the
+language of the person who approved. Without one they keep their own words.
+
 Use `surface="plain"` for full-page chat workspaces where the surrounding app
 already provides navigation chrome. The default `surface="card"` remains a
 better fit for embedded dashboards, side panels, and floating chat windows.

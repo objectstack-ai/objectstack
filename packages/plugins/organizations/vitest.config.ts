@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 import path from 'path';
 
 import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // ## Memory: the workspace `dist/` bundles load WITHOUT their own source maps
 //
@@ -17,7 +18,7 @@ import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspac
 // No single file dominated: every file that boots a stack cost 1.2–1.3 GB per
 // fork, so the lever had to be per-module. Why, and what it changes, is on the
 // plugin itself (`scripts/vitest-workspace-dist-maps.mjs`).
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   plugins: [workspaceDistWithoutSourceMaps()],
   resolve: {
     // Every workspace dependency this package's tests reach AS A VALUE is
@@ -159,4 +160,4 @@ export default defineConfig({
     // `@objectstack/verify`'s `bootStack`.
     env: { OS_REGISTRY_LOG: 'warn' },
   },
-});
+}));

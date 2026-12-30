@@ -95,6 +95,31 @@ describe('stops before it writes', () => {
     expect(doors.writes).toEqual([]);
   });
 
+  it('on a change beside what the server filled in or spelled its own way, and not on that alone', async () => {
+    const close = `import * as UI from '@objectstack/spec/ui';\n\nexport const Close: UI.Action = {\n  name: 'close',\n  label: 'Close',\n  objectName: 'leave_request',\n  locations: ['record_page'],\n  operation: 'update',\n  patch: { status: 'approved' },\n};\n`;
+    const [action, view] = ['action/close', 'view/leave_request.approved'];
+    const folder = (label = 'Close'): FolderFiles => folderWith({
+      'actions/close.action.ts': close.replace("'Close'", `'${label}'`), 'actions/index.ts': "export { Close } from './close.action.js';\n",
+      'index.ts': (t) => t.replace("import * as apps", "import * as actions from './actions/index.js';\nimport * as apps").replace('  apps:', '  actions: exportsOf(actions),\n  apps:'),
+      'views/leave_request.view.ts': swap("operator: 'equals'", "operator: 'eq'"),
+    });
+    await push(folder());
+    const body = (key: string) => doors.items.get(key)!.body;
+    const filter = (value: string) => ({ ...body(view), config: { ...body(view).config, filter: [{ field: 'status', operator: 'equals', value }] } });
+    doors.save(view, filter('approved'));
+    expect(body(action)).toHaveProperty('refreshAfter');
+    expect((await push(folder())).lines).toEqual([]);
+
+    doors.writes.length = 0;
+    doors.save(action, { ...body(action), refreshAfter: !body(action).refreshAfter });
+    doors.save(view, filter('draft'));
+    expect(await stopped(push(folder('Shut')))).toEqual(["action 'close'", "the list views of 'leave_request'"]);
+    // A body that the schema refuses is compared as it stands.
+    doors.items.set(action, { body: { ...body(action), refreshAfter: 'sometimes' }, version: 'p99' });
+    expect(await stopped(push(folder()))).toContain("action 'close'");
+    expect(doors.writes).toEqual([]);
+  });
+
   it('but not on one that is what the files say anyway', async () => {
     doors.save('app/leave_app', { ...doors.items.get('app/leave_app')!.body, label: 'Time off' });
     expect((await push(edited)).lines).toEqual([]);

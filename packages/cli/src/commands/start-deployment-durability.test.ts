@@ -125,6 +125,33 @@ describe('the boot block', () => {
     expect(formatDurabilityBootBlock({ authSecretFile: null })).toContain('generated for this process only');
   });
 
+  // [#47139] The declared default is a server: the data is there, not in the file.
+  it('beside a declared default it names both databases, and advises only what keeps the data', () => {
+    const declared = { datasource: 'home', database: 'db.internal:5432/app', localObjects: false, yields: true, file: '/srv/o.db' };
+    const block = formatDurabilityBootBlock({ dataKeyFile: '/srv/key' }, declared)!;
+    expect(block).not.toContain('Database: a SQLite file');
+    expect(block).not.toContain('they are lost: the data');
+    expect(block).toContain('Local database file: /srv/o.db, which holds the package registry, sys_packages (OS_DATABASE_URL is not set)');
+    expect(block).toContain('The other data is in db.internal:5432/app');
+    expect(block).toContain('set OS_DATABASE_URL and OS_SECRET_KEY');
+    expect(block).toContain('OS_DATABASE_URL has to be the URL of that same database, db.internal:5432/app');
+    expect(block).toContain('every object the default rule');
+    expect(block).toContain('Rows already in the local file are not moved.');
+    // Nothing is handed to the Console when the file is all there is to say.
+    expect(formatDurabilityBootBlock({}, declared)).not.toContain('Console');
+  });
+
+  it("beside a rule for objectPattern: '*' it asks for a default rule before OS_DATABASE_URL", () => {
+    const declared = { datasource: 'home', database: 'db.internal:5432/app', localObjects: false, yields: false, file: '/srv/o.db' };
+    const block = formatDurabilityBootBlock({ dataKeyFile: '/srv/key' }, declared)!;
+    expect(block).toContain('To move them off this disk, set OS_SECRET_KEY, carrying');
+    expect(block).toContain("first replace objectPattern: '*' with default: true in the datasourceMapping rule for\n    \"home\"");
+    expect(block).toContain('do not set OS_DATABASE_URL');
+    expect(block).not.toContain('OS_DATABASE_URL is not set');
+    expect(block).not.toContain('OS_DATABASE_URL has to be');
+    expect(formatDurabilityBootBlock({}, declared)).not.toContain('To move them off this disk');
+  });
+
   it('a boot that keeps nothing on its disk by default prints nothing', () => {
     expect(formatDurabilityBootBlock({})).toBeUndefined();
   });

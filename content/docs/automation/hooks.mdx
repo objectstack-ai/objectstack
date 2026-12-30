@@ -397,6 +397,17 @@ condition: P`has(record.options) && has(record.options.limit) && record.options.
 A guarded condition is `false` on a read that left the member out, so the hook is
 skipped there. To run it on those reads too, write `!has(record.ast.limit) || …`.
 
+**An `afterFind` hook with no `condition` limits filters through its object.** When order
+lines are filtered by the status of their order and an `afterFind` hook of the order would
+run on that read, the engine reads the ids of the matching orders first, and past 1,000 of
+them the filter is refused, `INVALID_FILTER` / 400. A hook that only fills in a value avoids
+this with a `condition` that is `false` where the value is not asked for;
+[Filtering Across Relationships](/docs/protocol/objectql/query-syntax#filtering-across-relationships)
+has the form to copy and the cases in which the ids are read anyway. Give no such condition
+to a hook that hides records or values: it has to run on every read. The other way out is to
+keep the value on an object no field points at. `os validate`, `os lint`, `os build` and the
+publish gate warn about such a hook (`hook-after-find-relation-cap`).
+
 ## Elevation — `runAs`
 
 A hook's `ctx.api` runs with the context of the write that **fired** it. That is usually what you want, and it is the one thing that makes a column both *guarded* and *maintained* impossible to express: author `editable: false` (or `readonly: true`) so nobody hand-writes the column, and the hook that computes it is refused by the very same check. The guard and the legitimate writer are the same door.
@@ -444,6 +455,13 @@ caller's submission is on `ctx.submitted` instead (diagnostics only). On a
 its `defaultValue` or no key, and a create has no `ctx.submitted`. See
 [Static `readonly` fields on the write path](/docs/protocol/objectql/security#static-readonly-fields-on-the-write-path)
 for the five rules and the migration.
+
+A [roll-up](/docs/data-modeling/field-types#summary) total is the engine's: what
+a `beforeUpdate` hook sets on a roll-up field in `ctx.input` is not stored, on
+any update of the record. The total stands, as the computed value of a stored computed field does
+on every write. When a child record changes and the engine stores the parent's
+new total, the hook reads that total in `ctx.input`. A `beforeInsert` hook can
+still set the value a record is created with.
 
 <Callout type="warn" title="`id` / `options` / `ast` / `data` are RESERVED on the flat `ctx.input` face">
 These four names always resolve to the envelope, never to a record field —
@@ -961,7 +979,8 @@ export const leadFollowUp = {
 - **The organization's language.** The Localization setting when somebody set
   it (Setup → Company Settings → Language & Region), else the app's `i18n.defaultLocale`. A hook a
   person's save fires still writes in the organization's language — the record
-  is data everyone reads, not a message to that person.
+  is data everyone reads, not a message to that person. A sentence that is only
+  shown is [marked for the caller](#a-sentence-that-is-only-shown--locale-caller).
 - **Translated first, filled after.** `ctx.text` picks
   `hooks.<hook>.texts.<key>.message` in that language, then fills the `{{ }}`
   holes from the `params` you pass. A text that declares `params` may write
@@ -992,6 +1011,59 @@ export const leadFollowUp = {
 
 Rows a hook wrote before it declared the text keep their text: nothing is
 rewritten.
+
+### A sentence that is only shown — `locale: 'caller'`
+
+Some sentences are never written into a record: a line an `afterFind` hook puts
+on the page, or a part of an action's answer. Those belong in the language of
+the person who asked, as a refusal is. Mark the entry `locale: 'caller'`:
+
+```typescript
+export const OrderBanner: Hook = {
+  name: 'order_banner',
+  object: 'crm_order',
+  events: ['afterFind'],
+  texts: {
+    overdue: { message: '{{ amount }} overdue.', params: ['amount'], locale: 'caller' },
+  },
+  handler: async (ctx) => {
+    const banner = await ctx.text('overdue', { amount: '60.00' });
+    for (const row of Array.isArray(ctx.result) ? ctx.result : [ctx.result]) {
+      if (row) row.banner = banner;
+    }
+  },
+};
+```
+
+- **A caller with a language but no translation in it** gets what a refusal gives
+  them: the translation in the app's `i18n.fallbackLocale` when it has one, else
+  the declared `message`. A caller who can read the language the app is written in
+  gets the declared `message` at once. The Localization setting is not asked, so
+  one answer stays in one language.
+- **A run with no caller's language** gets the organization's: a job, a system
+  write, a run a record change, a schedule or a webhook started, an anonymous
+  request, and an AI client connected over stdio.
+- **A request that sends no `Accept-Language`** takes the Localization setting.
+  When nobody set one, it takes the setting's built-in value, `en-US`, even in an
+  app whose `i18n.defaultLocale` is another language. Refusals follow the same rule.
+- **A run somebody else continues** keeps the language of the person who started
+  it. When a person starts a flow and another approves its step, the hooks of the
+  steps after it refuse, and answer a marked text, in the starter's language.
+- **Shown, never stored.** A marked text written into a record stays in the
+  language of whoever happened to write it, for every later reader. Nothing
+  refuses it: `ctx.text` answers a plain string. Leave the mark out for a
+  sentence the record keeps.
+
+A value an `afterFind` hook adds can be kept without the hook writing it. A
+flow's `record` holds it, so a step that copies the field stores it, and an
+approval request keeps it in its snapshot of the record; both are in the language
+of the person who started the run, or the organization's when nobody did. The
+knowledge index reads rows as the system, so it holds the organization's. A list
+export carries the value in the language of the person who exports. The read audit
+keeps no values.
+
+`locale` takes `'caller'` and nothing else: leave it out for the organization's
+language, and translate through the entry's key rather than naming a language.
 
 ## Recipe — refuse overlapping time ranges
 

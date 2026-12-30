@@ -83,6 +83,15 @@ export interface MetadataHostEngine extends IDataEngine {
    * per-row recompute: the same values, more statements.
    */
   deferSummaryRecompute?: IObjectQLEngine['deferSummaryRecompute'];
+  /**
+   * [ADR-0171] The runners of the hook and action bodies that were written in
+   * the environment, typed off the `objectql` slot contract for the reason
+   * `transaction` is. `GET /meta/types` says from them whether such a body
+   * runs. Optional because a host may be a test double or a metadata-only
+   * store, and degrading means the listing does not say.
+   */
+  getDefaultBodyRunner?: IObjectQLEngine['getDefaultBodyRunner'];
+  getDefaultActionRunner?: IObjectQLEngine['getDefaultActionRunner'];
   // Protocol accesses additional engine members structurally; keep it permissive
   // for this relocation (behavior unchanged — the concrete engine is injected).
   /**

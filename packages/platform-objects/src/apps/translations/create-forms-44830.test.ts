@@ -33,8 +33,8 @@ const LOCALES: Readonly<Record<string, Record<string, any>>> = {
   'zh-Hant': zhHantMetadataForms,
 };
 
-/** The types that got their form, or the help it lacked, under #44830. */
-const TYPES = ['job', 'doc', 'book', 'connector', 'translation', 'position', 'email_template'] as const;
+/** The types that got their form, or the help it lacked, under #44830; `sharing_rule` followed in #47174. */
+const TYPES = ['job', 'doc', 'book', 'connector', 'translation', 'position', 'email_template', 'sharing_rule'] as const;
 
 /** Leaves whose rendering in one locale is spelled as the English is. */
 const SAME_WORD: ReadonlySet<string> = new Set([
@@ -60,6 +60,11 @@ const SAME_WORD: ReadonlySet<string> = new Set([
   'de:email_template.variables.name.label',
   'fr:email_template.variables.type.label',
   'fr:email_template.variables.description.label',
+  'de:sharing_rule.name.label',
+  'de:sharing_rule.sharedWith.type.options.team',
+  'de:sharing_rule.sharedWith.type.options.position',
+  'fr:sharing_rule.description.label',
+  'fr:sharing_rule.condition.label',
 ]);
 
 /** Every string leaf of one type's sections and fields, by path. */

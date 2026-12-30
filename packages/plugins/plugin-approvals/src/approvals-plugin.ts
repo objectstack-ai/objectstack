@@ -58,7 +58,7 @@ import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
 import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSource } from './stored-process-package-backfill.js';
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
-import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
+import { consolePageLink, PUBLIC_BASE_URL_OPTION_DEPRECATED, registerPublicBaseUrlOption } from './public-base-url.js';
 
 /**
  * [#40628] The resolver's answer when no address is configured at all — taken
@@ -78,6 +78,11 @@ export interface ApprovalsPluginOptions {
    */
   escalationScanIntervalMs?: number;
   /**
+   * @deprecated Set `OS_BASE_URL` to the deployment's address instead. A host
+   * that builds several kernels in one process, each on its own address,
+   * passes that address to plugin-auth's `baseUrl`. The option still works,
+   * with a warning at start, and is removed in the next major version.
+   *
    * Absolute origin for the approval e-mail's link to the request, and for
    * the inbox link on ADR-0043's action pages — e.g.
    * `https://app.example.com`.
@@ -89,8 +94,9 @@ export interface ApprovalsPluginOptions {
    * A deployment has one such origin: another registrant naming a different
    * one fails the boot, and says which two settings disagree.
    *
-   * Unset, the links resolve from the deployment's configured address —
-   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`. A value
+   * Unset, the links resolve from the deployment's configured address:
+   * `OS_BASE_URL`, unless one of its older names (`OS_AUTH_URL`,
+   * `BETTER_AUTH_URL`) is set, which is read first. A value
    * that is set but unusable is warned once at start, naming the variable;
    * with none of them set the links are relative and the plugin warns once,
    * at the first approval e-mail that carries a relative link
@@ -352,6 +358,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // has handed out, so what is read now stays the deployment's origin.
     const publicBase = this.registerPublicBaseUrl(ctx).resolve();
     const publicBaseUrl = publicBase.origin ?? '';
+    if (this.options.publicBaseUrl?.trim()) ctx.logger.warn(PUBLIC_BASE_URL_OPTION_DEPRECATED);
     if (this.publicBaseUrlOptionProblem) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
@@ -364,7 +371,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // boot warning there names a problem the deployment does not have.
     if (!publicBase.origin && publicBase.problem !== NOTHING_CONFIGURED) {
       ctx.logger.warn(
-        `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
+        `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL to this deployment's address, and remove OS_AUTH_URL and BETTER_AUTH_URL, older names of the same setting that are read first.`,
       );
     }
 

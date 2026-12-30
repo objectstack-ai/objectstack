@@ -36,6 +36,7 @@ import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import type { DataSource, ListColumn } from '@object-ui/types';
+import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilterFold.js';
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
@@ -134,8 +135,8 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  *   reads `null`: an any-of group beside other conditions), or an element is
  *   not a flat rule naming a field;
  * - a condition names a field `acceptField` refuses (one the object no longer
- *   declares, or the reader cannot read), as its own or as the second field it
- *   compares with. The list state the panel writes is
+ *   declares, where the reader is served the whole definition), as its own or
+ *   as the second field it compares with. The list state the panel writes is
  *   read back through that same gate, which would drop the row, and the view
  *   would then select more records than it declares.
  *
@@ -162,6 +163,16 @@ export function personalViewPanelFilters(
     } as FilterBuilderRowGroup['conditions'][number]);
   }
   return { id: 'root', logic: shown.logic, conditions };
+}
+
+/**
+ * The fields a personal view's own conditions use, each one's own and the one
+ * it compares with: what the list's field gate keeps for the panel when the
+ * reader may not use them (`listFieldGate`, objectstack#46825).
+ */
+export function personalViewFilterFields(config: Record<string, unknown> | undefined): ReadonlySet<string> {
+  const rows = personalViewPanelFilters(config, () => true)?.conditions ?? [];
+  return new Set(rows.flatMap((row) => (isViewFilterFieldReference(row.value) ? [row.field, row.value.$field] : [row.field])));
 }
 
 /** What the list on screen holds beyond its view's own body. */
@@ -275,6 +286,28 @@ function inReaderOrder(columns: unknown[], order: readonly string[] | undefined)
     else behind[was > lastNamed ? named.length : place].push(c);
   });
   return behind.flatMap((unnamed, n) => (n === 0 ? unnamed : [named[n - 1].c, ...unnamed]));
+}
+
+/**
+ * The grouping a save keeps (objectstack#46825): `chosen`, the levels the
+ * reader has, with the view's own levels they were not shown (`isServed`
+ * answers no: a field they may not read) put back as the view stores them,
+ * where {@link inReaderOrder} puts a column. `null`, a grouping the reader
+ * removed, keeps those levels alone; `undefined` is still the view's own.
+ */
+export function withUnservedLevels(
+  stored: ListUrlState['grouping'],
+  chosen: ListUrlState['grouping'] | null,
+  isServed: (field: string) => boolean,
+): ListUrlState['grouping'] | null {
+  const own = stored?.fields ?? [];
+  if (chosen === undefined || own.every((level) => isServed(level.field))) return chosen;
+  const levels = chosen?.fields ?? [];
+  const kept = own.filter((level) => !isServed(level.field) || levels.some((l) => l.field === level.field));
+  const added = levels.filter((level) => !own.some((l) => l.field === level.field));
+  const fields = (inReaderOrder([...kept, ...added], levels.map((level) => level.field)) as typeof own)
+    .map((level) => levels.find((l) => l.field === level.field) ?? level);
+  return { ...(chosen ?? stored!), fields };
 }
 
 /**

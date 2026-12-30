@@ -3851,7 +3851,42 @@ export const CEILINGS = new Map([
   // +99, pinned AT the measurement, by the standing ruling 「A:先削重复,余额按实测提高」
   // (record 6513306068).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19209 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4803],
+  // 4803 -> 4984 (#47044, hooks, actions and `logic/` functions): § Syncable packages said
+  // that hooks stay in `src/`, which is false since `os pull` / `os push` carry hooks and
+  // actions. It now names the two types, their files and typed constants (`Data.Hook`,
+  // `UI.Action`), that a hook's `object` and an action's `objectName` name objects of the
+  // package, and the two forms of a script: text in `body`, or `handler` naming a function
+  // imported from the package's own `logic/`, which a push bundles and a pull never writes.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B). PAID DOWN FIRST: the replaced false clause ("hooks and code stay in `src/`");
+  // the file was read whole and no sentence restates another. 19210 -> 19935 bytes (+725
+  // net), the measured remainder, +181, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19935 / 4)
+  // 4984 -> 5004 (#47044, the server order of `os pull` / `os push`): the same section said
+  // "else `use-runtime`'s", which is no longer the order: after `--url` / `OS_RUNTIME_URL`
+  // comes the server the project keeps from its first sync, then `use-runtime`'s, then the one
+  // of `os login`. Without it an agent passes `--url` on every run or expects the machine's
+  // server where the project's own is taken. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
+  // replaced clause itself; nothing else in the file restates it. 19935 -> 20014 bytes (+79
+  // net), the measured remainder, +20, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20014 / 4)
+  // 5004 -> 5030 (#47044, `os validate` on a syncable package): one clause in the same
+  // section's order of commands. `os validate` now finds what a push would refuse, with no
+  // server and no key, and `os build` leaves such a package out; without it an agent learns
+  // of a refused file only from the push. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). NO DELETION PAYS FOR
+  // IT: the file was read whole and no sentence restates another. 20014 -> 20119 bytes (+105,
+  // all added), the measured +26, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20119 / 4)
+  // 5030 -> 5033 (#47044, the same clause, narrowed): "in the files". `os validate` runs the
+  // check of the files alone; what only the server knows (an unpulled change, a loss of data,
+  // a key without the rights) is still said by the push, and the clause read as every refusal.
+  // Same raise path, the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
+  // the measured +3, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5027],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

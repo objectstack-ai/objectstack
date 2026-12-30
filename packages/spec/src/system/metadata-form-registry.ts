@@ -43,7 +43,7 @@ import {
     reportForm,
 } from '../ui';
 import { positionForm } from '../identity';
-import { permissionForm } from '../security';
+import { permissionForm, sharingRuleForm } from '../security';
 import { agentForm, toolForm, skillForm, aiContextForm, knowledgeSourceForm } from '../ai';
 import { flowForm } from '../automation';
 import { connectorForm } from '../integration/connector.metadata-form';
@@ -95,6 +95,7 @@ export const METADATA_FORM_REGISTRY: Readonly<Record<string, FormView>> = Object
     flow: flowForm,
     job: jobForm,
     permission: permissionForm,
+    sharing_rule: sharingRuleForm,
     email_template: emailTemplateForm,
     doc: docForm,
     book: bookForm,

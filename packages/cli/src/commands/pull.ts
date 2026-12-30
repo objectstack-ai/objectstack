@@ -13,8 +13,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { isExitSignal, printError, printHeader, printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
 import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
-import { SyncStop, confirmed, findingLines, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
-import { writeSyncState } from '../sync/state.js';
+import { SyncStop, confirmed, findingLines, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 
 export default class Pull extends Command {
   static override description =
@@ -41,7 +40,11 @@ export default class Pull extends Command {
     const { args, flags } = await this.parse(Pull);
     printHeader('Pull');
     try {
-      const complete = await this.pull(await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token }), flags);
+      const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
+      const complete = await this.pull(session, flags);
+      const line = settleProjectServer(session);
+      if (line) printInfo(line);
       if (!complete) this.exit(1);
     } catch (error) {
       if (isExitSignal(error)) throw error;
@@ -78,7 +81,7 @@ export default class Pull extends Command {
       await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
     }
     writeFolder(session, result);
-    writeSyncState(session.stateFile, result.state);
+    recordSync(session, result.state);
     if (!flags.replace || !folder) this.report(result);
     return this.close(session, result);
   }
@@ -101,6 +104,7 @@ export default class Pull extends Command {
         const [text] = findingLines([{ file: file ?? '', ...(line === undefined ? {} : { line }), message: reason }], packageDir, projectRoot);
         console.log(`    ${what}: ${file ? text : reason}`);
       }
+      if (unpulled.some(({ file }) => !file)) printInfo(`\`os push\` stops as long as they are there. Change what cannot be synced in Studio, or move the item to another package, then pull again.`);
     }
     if (conflicts.length > 0) {
       printWarning('Changed on both sides. Between the marks each file holds both versions of a place. Put them together so that it says what both sides changed, then delete the marker lines:');

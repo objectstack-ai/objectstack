@@ -23,8 +23,8 @@
  * and reported, for every entry.
  *
  * One thing differs. Where the parent does not store the sum as it was computed (the
- * column rounds it, or a before hook of the parent changes it), each entry wrote the
- * parent again, the same total each time, and ran its hooks. Now that is once.
+ * column rounds it), each entry wrote the parent again, the same total each time, and
+ * ran its hooks. Now that is once.
  *
  * A total that reads more than its own rows is recomputed each time: one that
  * sums a formula, or whose filter goes through a reference. A write of the

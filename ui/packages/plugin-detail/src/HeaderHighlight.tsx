@@ -223,7 +223,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             const caption = fieldLabel(objectName || '', field.name, entryLabel || field.name);
 
             // Field-level editability gate — shares `isComputedDetailField` with
-            // DetailSection so the strip and the body agree on which highlights
+            // `./fieldEditability` so the strip and the body agree on which highlights
             // are editable. Computed types (formula/summary/rollup/auto_number),
             // `readonly` (view OR object metadata), and immutable system/audit
             // fields never edit.

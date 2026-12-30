@@ -82,6 +82,8 @@ describe('validation message catalog — completeness', () => {
       // every locale — from parameters, so the refusing door's range decides them.
       invalid_date_range: ['{{firstYear}}', '{{lastYear}}'],
       invalid_datetime_range: ['{{firstYear}}', '{{lastYear}}'],
+      invalid_color: ['#ff0000', '#rgb', '#rgba', '#rrggbb', '#rrggbbaa'],
+      invalid_vector_length: ['{{dimensions}}', '{{actual}}'],
     };
     for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
       for (const [key, placeholders] of Object.entries(required)) {
@@ -105,6 +107,8 @@ describe('renderValidationMessage — English output is unchanged, the field lab
     ['invalid_email', undefined, 'Amount must be a valid email address'],
     ['invalid_url', undefined, 'Amount must be a valid URL (scheme://...)'],
     ['invalid_phone', undefined, 'Amount must be a valid phone number'],
+    ['invalid_color', undefined, 'Amount must be a hex color such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)'],
+    ['invalid_vector_length', { dimensions: 1536, actual: 4 }, 'Amount must be a list of 1536 numbers (got 4)'],
     ['invalid_number', undefined, 'Amount must be a number'],
     ['invalid_boolean', undefined, 'Amount must be true or false'],
     ['invalid_date', undefined, 'Amount must be a valid date (ISO-8601)'],
@@ -340,6 +344,21 @@ describe('import_reference_out_of_scope — names the value and the scope in eve
     expect(
       renderValidationMessage({ messageKey: 'import_reference_out_of_scope', label: '合同', params }, { locale: 'zh-CN' }),
     ).toBe('合同:在 Account = "Acme" 下未找到与“CTR-0006”匹配的记录');
+  });
+});
+
+/**
+ * #47053 — `import_reference_per_company`: a lookup cell with a number that is
+ * unique inside a company, where no record of the row's company is certain. It
+ * names the value and what to do, and ⛔ takes nothing else: a company or a count
+ * in it would tell the caller of records they may not read.
+ */
+describe('import_reference_per_company — names the value, and nothing about who holds it', () => {
+  it('every locale interpolates {{label}} and {{value}} alone', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
+      const names = [...(catalog.import_reference_per_company ?? '').matchAll(/{{(\w+)}}/g)].map(([, name]) => name);
+      expect(names, locale).toEqual(['label', 'value']);
+    }
   });
 });
 

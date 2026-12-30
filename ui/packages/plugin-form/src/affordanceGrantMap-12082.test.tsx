@@ -670,7 +670,8 @@ const RECORD_PAGE = 'packages/app-shell/src/views/RecordDetailView.tsx';
 // map rows it reads before it hands each one out.
 const RECORD_DISCUSSION = 'packages/app-shell/src/views/useRecordDiscussion.ts';
 const RECORD_DETAILS = 'packages/plugin-detail/src/renderers/record-details.tsx';
-const DETAIL_SECTION = 'packages/plugin-detail/src/DetailSection.tsx';
+// The details body's per-field question: what `DetailSection` draws each row by.
+const DETAIL_FIELD_EDITABILITY = 'packages/plugin-detail/src/fieldEditability.ts';
 const HEADER_HIGHLIGHT = 'packages/plugin-detail/src/HeaderHighlight.tsx';
 const CONSOLE_LIST = 'packages/app-shell/src/views/ObjectView.tsx';
 const LIST_VIEW = 'packages/plugin-list/src/ListView.tsx';
@@ -936,7 +937,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── plugin-detail ──
   'packages/plugin-detail/src/updateAsSeen.ts :: writeAsSeen :: update': helper('updateAsSeen'),
   'packages/plugin-detail/src/InlineEditSaveBar.tsx :: updateVia :: update': {
-    ...mapped(['recordEdit'], RECORD_PAGE, RECORD_DETAILS, DETAIL_SECTION, HEADER_HIGHLIGHT),
+    ...mapped(['recordEdit'], RECORD_PAGE, RECORD_DETAILS, DETAIL_FIELD_EDITABILITY, HEADER_HIGHLIGHT),
     note: 'the page and the record body read the object verdict; the details body and the highlights strip ask each field the row\'s field question (objectui#12103)',
   } as WriteSite,
   // A related list's Add existing (objectui#12082, leg B): a link row of the

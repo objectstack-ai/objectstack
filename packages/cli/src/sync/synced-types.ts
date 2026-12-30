@@ -56,6 +56,13 @@ export const SYNCED_TYPES = [
     names: { object: 'object', 'object.*': 'object' },
   },
   {
+    type: 'flow', folder: 'flows', ending: '.flow.ts', words: 'flows',
+    describe: (name) => `flow '${name}'`,
+    written: { from: '@objectstack/spec/automation', as: 'Automation.Flow' },
+    exportName: endingIn('Flow'),
+    // Not the object of a step, nor the flow of a `subflow` or `map` step: either may be another package's.
+  },
+  {
     type: 'action', folder: 'actions', ending: '.action.ts', words: 'actions',
     describe: (name) => `action '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.Action' },
@@ -92,10 +99,32 @@ export const SYNCED_TYPES = [
     names: { 'widgets.*.dataset': 'dataset', 'globalFilters.*.object': 'platform', 'globalFilters.*.optionsFrom.object': 'platform' },
   },
   {
+    type: 'page', folder: 'pages', ending: '.page.ts', words: 'pages',
+    describe: (name) => `page '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Page' },
+    exportName: endingIn('Page'),
+    // Not the object of a component: a page may show another package's records.
+    names: { object: 'object' },
+  },
+  {
     type: 'app', folder: 'apps', ending: '.app.ts', words: 'apps',
     describe: (name) => `app '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.App' },
     exportName: endingIn('App'),
+  },
+  {
+    type: 'permission', folder: 'permissions', ending: '.permission.ts', words: 'permission sets',
+    describe: (name) => `permission set '${name}'`,
+    written: { from: '@objectstack/spec/security', as: 'Security.PermissionSet' },
+    exportName: endingIn('PermissionSet'),
+    // Its objects are the keys of `objects`: `defineStack` holds them to this package's and the platform's.
+  },
+  {
+    type: 'position', folder: 'positions', ending: '.position.ts', words: 'positions',
+    describe: (name) => `position '${name}'`,
+    written: { from: '@objectstack/spec/identity', as: 'Identity.Position' },
+    exportName: endingIn('Position'),
+    // Not its `permissionSets`: a position may give a set of the platform or of another package.
   },
   {
     type: 'translation', folder: 'translations', ending: '.translation.ts', words: 'translations',

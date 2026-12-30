@@ -44,9 +44,9 @@ import type {
   ImportJobUndoResult,
 } from '@object-ui/types';
 import {
-  parseSpreadsheetFile, delimitedFileDelimiter, parseClipboardTable, inferColumnType, isTypeCompatible,
+  parseSpreadsheetFileGrid, delimitedFileDelimiter, parseClipboardGrid, inferColumnType, isTypeCompatible,
   ImportParseError,
-  type InferredType, type ColumnSuggestion, type MappingConfidence,
+  type InferredType, type ColumnSuggestion, type MappingConfidence, type NumberedGrid,
 } from './importParsers';
 import type { ObjectFieldMap } from './importWithheldColumns';
 import {
@@ -58,6 +58,7 @@ import {
   savedMappingCoverage, savedMappingEntrySources, savedMappingLineColumns, savedMappingLines, savedMappingRequestHeaders,
   type SavedMapping,
 } from './savedMapping';
+import { inSheetRows, sheetRowNumber } from './importSheetRows';
 import { DOCUMENT_REFUSED, JUDGED_ON_IMPORT, documentFieldLabel, documentsOfRows, reasonsByDocument, type FileDocument } from './importDocumentModel';
 import { DocumentImportCounts, DocumentImportNote, RefusedDocuments, type DocumentNames } from './ImportDocumentParts';
 import {
@@ -181,6 +182,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importComplete': 'Import Complete',
   'grid.import.importPartial': 'Import finished with errors',
   'grid.import.importFailed': 'Import failed',
+  // A background job was started, and the wizard could not read how it ended.
+  'grid.import.importUnknown': 'Import result unknown',
+  'grid.import.importUnknownHint': 'The import was started in the background, but its result could not be read. Some or all rows may have been imported. Check the records before you import this file again.',
   // A background job whose worker went away in mid-run (`IMPORT_JOB_INTERRUPTED`),
   // and the way to its Undo, shown only while the History list offers one.
   'grid.import.importInterrupted': 'The import was interrupted before it finished. At least {{processed}} of {{total}} rows were processed. The rows written so far stay; the rows after them may not have been imported.',
@@ -224,6 +228,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // driven off the error `code` so the raw English server text (with its
   // baked-in api-name and internal object name) never reaches the user.
   'grid.import.referenceNotFound': 'No matching record for "{{value}}"',
+  'grid.import.referencePerCompany': 'Each company can have its own "{{value}}", and the company of this row does not settle which one is meant — name the right company in the row, or use the record id',
   'grid.import.referenceAmbiguous': '"{{value}}" matches more than one record — use a unique value or the record id',
   'grid.import.referenceOutOfScope': '"{{value}}" was found, but not under {{scope}}',
   'grid.import.scopeEntry': '{{label}} "{{value}}"',
@@ -559,7 +564,12 @@ export interface ImportResult {
   totalRows: number;
   importedRows: number;
   skippedRows: number;
-  errors: Array<{ row: number; field: string; message: string; code?: string; scope?: CellErrorScope }>;
+  /**
+   * `row` is the 1-based position among the data rows, as the server's row
+   * results count it: the header and blank rows are not counted. The wizard
+   * shows the row's number in the file instead (`importSheetRows.ts`).
+   */
+  errors: Array<{ row: number; field: string; message: string; code?: string } & CellErrorDetail>;
   /** Rows that created a new record (server-side import). */
   createdRows?: number;
   /** Rows that updated an existing record (server-side import). */
@@ -574,6 +584,9 @@ export interface ImportResult {
   resultsTruncated?: boolean;
   /** True when the user cancelled an in-flight async import job. */
   cancelled?: boolean;
+  /** True when a background job was started and the wizard could not read how it
+   *  ended: rows may have been imported, so no count here says anything. */
+  unknown?: boolean;
   /** True when the import ran via the legacy per-row `create` fallback because
    *  the server `/import` route was unavailable — values are written as-is,
    *  with no server-side type coercion or reference resolution. Surfaced on the
@@ -611,13 +624,16 @@ const RESULT_HEADLINE_CLASS = 'text-lg font-semibold text-foreground';
  * - `partial`: at least one row imported and at least one errored.
  * - `success`: otherwise — including every row deliberately skipped.
  * - `cancelled`: the user cancelled the job.
+ * - `unknown`: a job was started and could not be read back (objectstack#47112).
+ *   Never `failed`: its rows may all be stored, and importing again doubles them.
  */
-type ImportOutcome = 'success' | 'partial' | 'failed' | 'cancelled';
+type ImportOutcome = 'success' | 'partial' | 'failed' | 'cancelled' | 'unknown';
 
 function importResultOutcome(
-  result: Pick<ImportResult, 'importedRows' | 'errors' | 'cancelled'>,
+  result: Pick<ImportResult, 'importedRows' | 'errors' | 'cancelled' | 'unknown'>,
   jobStatus?: ImportJobStatus | null,
 ): ImportOutcome {
+  if (result.unknown) return 'unknown';
   if (result.cancelled) return 'cancelled';
   if (jobStatus === 'failed') return 'failed';
   if (result.errors.length === 0) return 'success';
@@ -629,6 +645,7 @@ const RESULT_HEADLINE_KEY: Record<ImportOutcome, string> = {
   partial: 'grid.import.importPartial',
   failed: 'grid.import.importFailed',
   cancelled: 'grid.import.importCancelled',
+  unknown: 'grid.import.importUnknown',
 };
 
 /** Maximum number of rows to show in the preview step */
@@ -690,15 +707,20 @@ function rowErrorFieldLabel(field: string | undefined, fieldLabelByName: Map<str
   return fieldLabelByName.get(field) ?? field;
 }
 
-/** The row's own columns a scoped lookup cell was resolved within (`ValidateDataIssueSchema.scope`). */
-type CellErrorScope = NonNullable<NonNullable<ImportRowResult['errors']>[number]['scope']>;
+/**
+ * What a cell error says beside its code (`ValidateDataIssueSchema`): `scope`,
+ * the row's own columns a scoped lookup was resolved within, and `perCompany`,
+ * a number each company can have where the row's company does not settle whose.
+ */
+type CellErrorDetail = Pick<NonNullable<ImportRowResult['errors']>[number], 'scope' | 'perCompany'>;
 
 /**
- * The `scope` of a failed row's first cell error, the one `field` / `code` /
- * `error` name (`ImportRowResultSchema`): present only on `reference_out_of_scope`.
+ * The detail of a failed row's first cell error, the one `field` / `code` /
+ * `error` name (`ImportRowResultSchema`). A key the server did not send is left out.
  */
-function firstCellScope(r: Pick<ImportRowResult, 'errors'>): CellErrorScope | undefined {
-  return r.errors?.[0]?.scope;
+function firstCellDetail(r: Pick<ImportRowResult, 'errors'>): CellErrorDetail {
+  const { scope, perCompany } = r.errors?.[0] ?? {};
+  return { ...(scope ? { scope } : {}), ...(perCompany ? { perCompany } : {}) };
 }
 
 /**
@@ -714,7 +736,7 @@ function firstCellScope(r: Pick<ImportRowResult, 'errors'>): CellErrorScope | un
  * `<api-name>:` prefix — for codes we don't recognize.
  */
 function formatDryRunError(
-  r: Pick<ImportRowResult, 'field' | 'error' | 'code'> & { scope?: CellErrorScope },
+  r: Pick<ImportRowResult, 'field' | 'error' | 'code'> & CellErrorDetail,
   fieldLabelByName: Map<string, string>,
   value: string | undefined,
   t: (key: string, vars?: Record<string, unknown>) => string,
@@ -725,7 +747,9 @@ function formatDryRunError(
   const shown = (value ?? '').trim() || extractQuotedValue(r.error) || '';
   switch (r.code) {
     case 'reference_not_found':
-      return { fieldLabel, message: t('grid.import.referenceNotFound', { value: shown }) };
+      // [objectstack#47075] Records have the number, but the row does not say
+      // whose is meant: "no matching record" would hide what repairs the file.
+      return { fieldLabel, message: t(r.perCompany ? 'grid.import.referencePerCompany' : 'grid.import.referenceNotFound', { value: shown }) };
     case 'reference_ambiguous':
       return { fieldLabel, message: t('grid.import.referenceAmbiguous', { value: shown }) };
     case 'reference_out_of_scope': {
@@ -1332,7 +1356,7 @@ function jobResultToImportResult(res: ImportJobResultsInfo): ImportResult {
       .filter((r) => !r.ok)
       .map((r) => ({
         row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
-        ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
+        ...firstCellDetail(r),
       })),
     resultsTruncated: res.resultsTruncated,
   };
@@ -1366,6 +1390,11 @@ const IMPORT_JOB_CANCEL_SETTLE_READS = 10;
  *  ends cancelled — the wizard's own Cancel and the poll loop seeing a job
  *  cancelled elsewhere (e.g. from the History list in another tab). */
 function cancelledJobToImportResult(prog: ImportJobProgressInfo): ImportResult {
+  return { ...jobCountsToImportResult(prog), cancelled: true };
+}
+
+/** The wizard's result from a job's counts alone, without its per-row report. */
+function jobCountsToImportResult(prog: ImportJobProgressInfo): ImportResult {
   return {
     totalRows: prog.total,
     importedRows: prog.created + prog.updated,
@@ -1374,8 +1403,12 @@ function cancelledJobToImportResult(prog: ImportJobProgressInfo): ImportResult {
     updatedRows: prog.updated,
     ...documentCounts(prog),
     errors: [],
-    cancelled: true,
   };
+}
+
+/** The wizard's result for a job that was started and could not be read back. */
+function unknownJobImportResult(totalRows: number): ImportResult {
+  return { totalRows, importedRows: 0, skippedRows: 0, errors: [], unknown: true };
 }
 
 /** Whether a progress read is the job's final outcome, given the read before it.
@@ -1644,7 +1677,7 @@ function parseErrorMessage(err: unknown, t: (k: string, v?: Record<string, unkno
 const StepUpload: React.FC<{
   /** `csvFile`: the grid was read from a delimited-text file, not from a
    *  workbook or a paste (see `assembleImportRequest`). */
-  onFileLoaded: (headers: string[], rows: string[][], csvFile: boolean) => void;
+  onFileLoaded: (grid: NumberedGrid, csvFile: boolean) => void;
   /** Fetches the server's import template (objectui#9600). Absent ⇒ the
    *  template is not offered: there is no client-built fallback. */
   downloadTemplate?: () => Promise<Blob>;
@@ -1675,16 +1708,16 @@ const StepUpload: React.FC<{
   };
 
   /** Validate a freshly-parsed grid and hand it to the wizard, or report why not. */
-  const acceptParsed = useCallback((parsed: string[][], csvFile: boolean) => {
-    if (parsed.length < 2) { setError(t('grid.import.fileNeedsHeader')); return false; }
-    onFileLoaded(parsed[0], parsed.slice(1), csvFile);
+  const acceptParsed = useCallback((parsed: NumberedGrid, csvFile: boolean) => {
+    if (parsed.rows.length < 2) { setError(t('grid.import.fileNeedsHeader')); return false; }
+    onFileLoaded(parsed, csvFile);
     return true;
   }, [onFileLoaded, t]);
 
   const processFile = useCallback(async (file: File) => {
     setError(null); setBusy(true);
     try {
-      acceptParsed(await parseSpreadsheetFile(file), delimitedFileDelimiter(file.name) !== null);
+      acceptParsed(await parseSpreadsheetFileGrid(file), delimitedFileDelimiter(file.name) !== null);
     } catch (err) {
       setError(parseErrorMessage(err, t));
     } finally {
@@ -1700,7 +1733,7 @@ const StepUpload: React.FC<{
     if (el && /^(input|textarea)$/i.test(el.tagName)) return;
     const data = e.clipboardData;
     if (!data) return;
-    const parsed = parseClipboardTable(data.getData('text/html') || null, data.getData('text/plain') || null);
+    const parsed = parseClipboardGrid(data.getData('text/html') || null, data.getData('text/plain') || null);
     if (!parsed) return;
     e.preventDefault();
     setError(null);
@@ -2213,7 +2246,9 @@ const StepPreview: React.FC<{
   /** Every row's merged findings (client and server), keyed by 0-based row index. */
   findingsByRow: ReadonlyMap<number, RowFinding[]>;
   describe: DescribeFinding;
-}> = ({ rows, mappedCols, corrections, onCorrect, findingsByRow, describe }) => {
+  /** A 0-based row's number in the file, header counted. */
+  sheetRow: (rowIdx: number) => number;
+}> = ({ rows, mappedCols, corrections, onCorrect, findingsByRow, describe, sheetRow }) => {
   const { t } = useImportTranslation();
   const previewRows = rows.slice(0, PREVIEW_ROW_COUNT);
 
@@ -2280,7 +2315,7 @@ const StepPreview: React.FC<{
                 className={cn(hasError && 'bg-destructive/5', !hasError && wasCorrected && 'bg-emerald-50 dark:bg-emerald-950/20')}
                 data-testid={`import-preview-row-${rIdx}`}
               >
-                <TableCell className="text-xs text-muted-foreground">{rIdx + 1}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{sheetRow(rIdx)}</TableCell>
                 {mappedCols.map((col) => {
                   const value = effectiveValue(rIdx, col.csvIdx);
                   const cellErr = errs[col.csvIdx];
@@ -2301,7 +2336,7 @@ const StepPreview: React.FC<{
                         )}
                         data-testid={`import-preview-cell-${rIdx}-${col.csvIdx}`}
                         aria-invalid={cellErr ? 'true' : 'false'}
-                        aria-label={t('grid.import.cellForRow', { field: col.field.label, row: rIdx + 1 })}
+                        aria-label={t('grid.import.cellForRow', { field: col.field.label, row: sheetRow(rIdx) })}
                       />
                     </TableCell>
                   );
@@ -2327,7 +2362,9 @@ const ImportFindingsList: React.FC<{
   describe: DescribeFinding;
   /** The documents of the file, where its rows are their lines: the rows are listed under them. */
   documents: DocumentImportOfFile | null;
-}> = ({ findingsByRow, requestFindings, describe, documents }) => {
+  /** A 0-based row's number in the file, header counted. */
+  sheetRow: (rowIdx: number) => number;
+}> = ({ findingsByRow, requestFindings, describe, documents, sheetRow }) => {
   const { t } = useImportTranslation();
   if (findingsByRow.size === 0 && requestFindings.length === 0) return null;
   if (documents) {
@@ -2342,7 +2379,7 @@ const ImportFindingsList: React.FC<{
         {requestFindings.map((result, i) => (
           <p key={i} className="text-destructive">{describe({ source: 'server', result }).message}</p>
         ))}
-        <RefusedDocuments documents={documents.found} reasons={reasons} limit={FINDINGS_ROW_LIMIT} names={documents.names} t={t} />
+        <RefusedDocuments documents={documents.found} reasons={reasons} limit={FINDINGS_ROW_LIMIT} names={documents.names} sheetRow={sheetRow} t={t} />
       </div>
     );
   }
@@ -2359,7 +2396,7 @@ const ImportFindingsList: React.FC<{
         ))}
         {shown.map(([rIdx, findings]) => (
           <li key={rIdx} data-testid={`import-findings-row-${rIdx}`}>
-            {t('grid.import.errorRowPrefix', { row: rIdx + 1 })}
+            {t('grid.import.errorRowPrefix', { row: sheetRow(rIdx) })}
             {findings.map((finding, i) => {
               const { fieldLabel, message } = describe(finding);
               return (
@@ -2938,6 +2975,8 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   const [step, setStep] = useState<WizardStep>('upload');
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
+  // Each row's number in the file, for every message that names a row.
+  const [rowNumbers, setRowNumbers] = useState<number[]>([]);
   // The rows came from a CSV file (a delimited-text file), so the request
   // travels as CSV text (assembleImportRequest, objectui#13315).
   const [csvFile, setCsvFile] = useState(false);
@@ -3179,6 +3218,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     }
     return m;
   }, [mapping, fields, lineColumns]);
+  const sheetRow = useCallback((rowIdx: number) => sheetRowNumber(rowNumbers, rowIdx), [rowNumbers]);
   const dryRunCellValue = useCallback((row1Based: number, field?: string): string | undefined => {
     if (!field) return undefined;
     const csvIdx = csvIdxByField.get(field);
@@ -3324,8 +3364,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // re-derived from it for the new headers, never auto-mapped — an auto-map
   // the server will not apply left the preview blank whenever the source
   // headers do not resemble the field names.
-  const handleFileLoaded = useCallback((h: string[], r: string[][], fromCsvFile: boolean) => {
-    setHeaders(h); setRows(r); setCsvFile(fromCsvFile);
+  const handleFileLoaded = useCallback((grid: NumberedGrid, fromCsvFile: boolean) => {
+    const [h, ...r] = grid.rows;
+    setHeaders(h); setRows(r); setRowNumbers(grid.rowNumbers.slice(1)); setCsvFile(fromCsvFile);
     const kept = chosenByHandRef.current ? activeMapping : null;
     if (activeMapping && !kept) { setMappingName(null); setWriteMode(defaultWriteMode); setMatchFields([]); }
     if (!chosenByHandRef.current) preselectDecidedRef.current = false;
@@ -3346,10 +3387,10 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     let cancelled = false;
     void (async () => {
       try {
-        const parsed = await parseSpreadsheetFile(initialFile);
+        const parsed = await parseSpreadsheetFileGrid(initialFile);
         if (cancelled) return;
-        if (parsed.length < 2) return; // needs a header + at least one row
-        handleFileLoaded(parsed[0], parsed.slice(1), delimitedFileDelimiter(initialFile.name) !== null);
+        if (parsed.rows.length < 2) return; // needs a header + at least one row
+        handleFileLoaded(parsed, delimitedFileDelimiter(initialFile.name) !== null);
       } catch {
         // Parse failed — leave the wizard on the upload step so the user can
         // retry / pick a different file; the upload UI shows its own errors.
@@ -3429,7 +3470,11 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   const describeFinding: DescribeFinding = (finding) => {
     if (finding.source === 'server') {
       return formatDryRunError(
-        { ...finding.result, scope: firstCellScope(finding.result) },
+        {
+          ...finding.result,
+          error: finding.result.error && inSheetRows(finding.result.error, sheetRow),
+          ...firstCellDetail(finding.result),
+        },
         rowFieldLabels, dryRunCellValue(finding.result.row, finding.result.field), t,
       );
     }
@@ -3442,9 +3487,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // The blank fields the dry run says the app may fill, each named once.
   const appMayFill = [...new Set((dryRunResult?.results ?? []).flatMap(appMayFillFields))]
     .map((name) => rowFieldLabels.get(name) ?? name);
-  // What only the import itself can check, in the server's own sentence.
-  const judgedOnImport = documentImport
-    && dryRunResult?.results.flatMap((r) => r.warnings ?? []).find((w) => w.code === JUDGED_ON_IMPORT)?.message;
+  // What only the import itself can check, in the server's own sentences, each once.
+  const judgedOnImport = [...new Set((dryRunResult?.results ?? []).flatMap((r) => r.warnings ?? [])
+    .flatMap((w) => (w.code === JUDGED_ON_IMPORT && w.message ? [w.message] : [])))];
   // The rows the import is expected to write: those with no finding at all, and
   // of a document, those of one that has no finding in any row.
   const importableRowCount = rows.length - (documentImport
@@ -3596,12 +3641,20 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       importResult = cancelledJobToImportResult(prog);
     } else {
       if (typeof ds?.getImportJobResults !== 'function') return false;
-      const report = await ds.getImportJobResults(id);
-      importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
+      let report: ImportJobResultsInfo | null = null;
+      let unread = 'Import failed';
+      try { report = await ds.getImportJobResults(id); } catch (err) { if (err instanceof Error) unread = err.message; }
+      if (report) {
+        importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
+      } else {
+        // The job itself was read, so its counts are known: only the reasons of its refused rows are not.
+        importResult = jobCountsToImportResult(prog);
+        if (prog.errors > 0 && prog.status !== 'failed') importResult.errors.push({ row: 0, field: '', message: unread });
+      }
       if (prog.status === 'failed' && prog.code === IMPORT_JOB_INTERRUPTED) {
         // First, and beside any failed row: the rows do not say that the import stopped.
         importResult.errors.unshift({ row: 0, field: '', message: prog.error ?? 'Import failed', code: prog.code });
-      } else if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
+      } else if (prog.status === 'failed' && !(report?.results ?? []).some((r) => !r.ok)) {
         importResult.errors.push({ row: 0, field: '', message: prog.error ?? 'Import failed' });
       }
     }
@@ -3613,9 +3666,19 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     return true;
   }, [dataSource, onComplete]);
 
+  // The outcome of a job that was started and could not be read back. The same
+  // once-per-run rule as publishJobOutcome; onComplete still runs, since the
+  // job may have written rows the reader does not show yet.
+  const publishUnknownOutcome = useCallback((run: number, totalRows: number): void => {
+    if (jobRunRef.current !== run) return;
+    jobRunRef.current += 1;
+    const importResult = unknownJobImportResult(totalRows);
+    setResult(importResult); setImporting(false); onComplete?.(importResult);
+  }, [onComplete]);
+
   // Large-file path: hand the rows to a server-side background job and poll it
   // to completion. Returns `true` when the async path handled the import
-  // (success / failure / cancel) and `false` when the data source can't run
+  // (success / failure / cancel / unknown) and `false` when the data source can't run
   // jobs, signalling the caller to fall back to the synchronous route.
   const runAsyncImport = useCallback(async (request: ImportRequestOptions): Promise<boolean> => {
     const ds = dataSource as Partial<DataSource> | undefined;
@@ -3656,12 +3719,15 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       try {
         prog = await ds.getImportJobProgress(created.jobId);
         consecutivePollErrors = 0;
-      } catch (err) {
+      } catch {
         if (cancelPollRef.current) return true;
         // Tolerate transient poll blips; give up only after several in a row so
         // a network hiccup doesn't abort an import that's still running server-side.
-        if (++consecutivePollErrors >= 5) throw err;
-        continue;
+        // The job exists by now, so giving up is never a failed import, and never
+        // the fall-back to the synchronous route: either would write the rows twice.
+        if (++consecutivePollErrors < 5) continue;
+        publishUnknownOutcome(run, created.total);
+        return true;
       }
       // A Cancel clicked while this read was in flight owns the outcome now.
       if (cancelPollRef.current) return true;
@@ -3676,7 +3742,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       await publishJobOutcome(run, created.jobId, prog);
       return true;
     }
-  }, [dataSource, objectName, publishJobOutcome]);
+  }, [dataSource, objectName, publishJobOutcome, publishUnknownOutcome]);
 
   // Assemble the server import request from the current mapping + options.
   // `dryRun` reuses the exact same payload the real import will send, so the
@@ -3721,7 +3787,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         .filter((r) => !r.ok)
         .map((r) => ({
           row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
-          ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
+          ...firstCellDetail(r),
         })),
       serverResult: res,
     });
@@ -3863,14 +3929,17 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // server committed, with Undo when the job can be undone. When no read
   // settles within the bound, or the data source cannot read jobs, the result
   // says only that the import was cancelled: it shows no count it never read.
+  // When the cancel was refused as well, the job may still be running, and the
+  // result is unknown.
   const handleCancelImport = useCallback(async () => {
     cancelPollRef.current = true;
     const run = jobRunRef.current;
     const isStale = () => jobRunRef.current !== run;
     const id = jobId;
     const ds = dataSource as Partial<DataSource> | undefined;
+    let cancelAccepted = false;
     if (id && typeof ds?.cancelImportJob === 'function') {
-      try { await ds.cancelImportJob(id); } catch { /* best-effort — the read below reports what happened */ }
+      try { await ds.cancelImportJob(id); cancelAccepted = true; } catch { /* the read below reports what happened */ }
     }
     const read = typeof ds?.getImportJobProgress === 'function' ? ds.getImportJobProgress.bind(ds) : undefined;
     if (id && read) {
@@ -3882,6 +3951,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       } catch { /* the per-row report failed — fall through to the bare cancelled result */ }
     }
     if (isStale()) return;
+    if (id && !cancelAccepted) { publishUnknownOutcome(run, asyncCounts?.total ?? rows.length); return; }
     jobRunRef.current += 1;
     const importResult: ImportResult = {
       totalRows: asyncCounts?.total ?? rows.length,
@@ -3891,7 +3961,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       cancelled: true,
     };
     setResult(importResult); setImporting(false);
-  }, [jobId, dataSource, asyncCounts, rows.length, publishJobOutcome]);
+  }, [jobId, dataSource, asyncCounts, rows.length, publishJobOutcome, publishUnknownOutcome]);
 
   // Re-read the finished job after an Undo so its button gives way to "Undone"
   // (or, after a partial undo, keeps offering Undo for the rows that remain).
@@ -3916,7 +3986,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     cancelPollRef.current = false;
     preselectDecidedRef.current = false; chosenByHandRef.current = false;
     setFinishedJob(null); setUndoOutcome(null);
-    setStep('upload'); setHeaders([]); setRows([]); setCsvFile(false); setMapping({}); setProgress(0); setResult(null);
+    setStep('upload'); setHeaders([]); setRows([]); setRowNumbers([]); setCsvFile(false); setMapping({}); setProgress(0); setResult(null);
     setCorrections({}); setSelectedTemplateId(null); setMappingName(null);
     setWriteMode(defaultWriteMode); setMatchFields([]);
     setCreateMissingOptions(false); setSkipBlankMatchKey(false);
@@ -3934,7 +4004,8 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       const fieldLabel = rowErrorFieldLabel(e.field, rowFieldLabels);
       const prefix = fieldLabel ? `${fieldLabel}: ` : '';
       const existing = errorsByRow.get(e.row);
-      errorsByRow.set(e.row, existing ? `${existing}; ${prefix}${e.message}` : `${prefix}${e.message}`);
+      const message = inSheetRows(e.message, sheetRow);
+      errorsByRow.set(e.row, existing ? `${existing}; ${prefix}${message}` : `${prefix}${message}`);
     }
     if (errorsByRow.size === 0) return;
     // A document is imported again whole, so all of its rows go into the file:
@@ -3959,7 +4030,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch { /* non-browser env */ }
-  }, [result, headers, rows, mapping, objectName, rowFieldLabels, documentImport, lineColumns]);
+  }, [result, headers, rows, mapping, objectName, rowFieldLabels, documentImport, lineColumns, sheetRow]);
 
   const handleClose = useCallback(() => { reset(); onOpenChange?.(false); onCancel?.(); }, [reset, onOpenChange, onCancel]);
 
@@ -3978,7 +4049,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // completion screen and the pre-check read identically (objectstack#3566).
   const resultErrorText = (err: ImportResult['errors'][number]): string => {
     const { fieldLabel, message } = formatDryRunError(
-      { field: err.field, error: err.message, code: err.code, scope: err.scope },
+      { field: err.field, error: inSheetRows(err.message, sheetRow), code: err.code, scope: err.scope, perCompany: err.perCompany },
       rowFieldLabels, dryRunCellValue(err.row, err.field), t,
     );
     return fieldLabel ? `${fieldLabel}: ${message}` : message;
@@ -4143,6 +4214,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                   onCorrect={handleCorrect}
                   findingsByRow={findings.byRow}
                   describe={describeFinding}
+                  sheetRow={sheetRow}
                 />
                 {rows.length > ASYNC_IMPORT_THRESHOLD && (
                   <div
@@ -4158,6 +4230,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                   requestFindings={findings.request}
                   describe={describeFinding}
                   documents={documentImport}
+                  sheetRow={sheetRow}
                 />
                 {rows.length <= ASYNC_IMPORT_THRESHOLD
                   && typeof (dataSource as Partial<DataSource> | undefined)?.importRecords === 'function' && (
@@ -4189,9 +4262,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                             />
                           </div>
                         )}
-                        {judgedOnImport && (
-                          <p className="text-xs text-muted-foreground" data-testid="import-validate-judged-on-import">{judgedOnImport}</p>
-                        )}
+                        {judgedOnImport.map((message) => (
+                          <p key={message} className="text-xs text-muted-foreground" data-testid="import-validate-judged-on-import">{message}</p>
+                        ))}
                         {appMayFill.length > 0 && (
                           <p className="text-xs text-muted-foreground" data-testid="import-validate-app-may-fill">
                             {t('grid.import.validateAppMayFill', { fields: appMayFill.join(', ') })}
@@ -4231,20 +4304,25 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               <XCircle className="h-10 w-10 text-destructive" data-testid="import-result-failed-icon" />
             ) : resultOutcome === 'partial' ? (
               <AlertCircle className="h-10 w-10 text-muted-foreground" data-testid="import-result-partial-icon" />
+            ) : resultOutcome === 'unknown' ? (
+              <AlertCircle className="h-10 w-10 text-muted-foreground" data-testid="import-result-unknown-icon" />
             ) : (
               <CheckCircle2 className="h-10 w-10 text-green-500" />
             )}
             <DialogDescription className={RESULT_HEADLINE_CLASS} data-testid="import-result-headline" data-outcome={resultOutcome}>
               {t(RESULT_HEADLINE_KEY[resultOutcome])}
             </DialogDescription>
+            {result.unknown && (
+              <p className="text-center text-sm text-muted-foreground" data-testid="import-unknown-hint">{t('grid.import.importUnknownHint')}</p>
+            )}
             {documentImport && result.documents && result.lines ? (
               <DocumentImportCounts documents={result.documents} lines={result.lines} names={documentImport.names} t={t} />
             ) : (
             <div className="flex flex-wrap justify-center gap-2">
               {/* Prefer the finer created/updated breakdown when the server
                   reports it; otherwise fall back to a single "imported" count.
-                  A cancelled result without the breakdown is one whose job the
-                  wizard could not read back, so it shows no count at all. */}
+                  A cancelled or unknown result without the breakdown is one whose
+                  job the wizard could not read back, so it shows no count at all. */}
               {result.createdRows !== undefined || result.updatedRows !== undefined ? (
                 <>
                   {(result.createdRows ?? 0) > 0 && <Badge variant="default">{t('grid.import.createdCount', { count: result.createdRows })}</Badge>}
@@ -4253,7 +4331,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     <Badge variant={importedBadgeVariant}>{t('grid.import.imported', { count: result.importedRows })}</Badge>
                   )}
                 </>
-              ) : !result.cancelled && (
+              ) : !result.cancelled && !result.unknown && (
                 <Badge variant={importedBadgeVariant}>{t('grid.import.imported', { count: result.importedRows })}</Badge>
               )}
               {result.skippedRows > 0 && <Badge variant="destructive">{t('grid.import.skippedCount', { count: result.skippedRows })}</Badge>}
@@ -4317,7 +4395,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     }
                     return (
                       <p key={i} className="text-destructive">
-                        {err.row >= 1 ? t('grid.import.errorRowPrefix', { row: err.row }) : ''}
+                        {err.row >= 1 ? t('grid.import.errorRowPrefix', { row: sheetRow(err.row - 1) }) : ''}
                         {resultErrorText(err)}
                       </p>
                     );
@@ -4327,7 +4405,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     <RefusedDocuments
                       documents={documentImport.found}
                       reasons={result.errors.filter((e) => e.row >= 1).map((e) => ({ row: e.row - 1, code: e.code, text: resultErrorText(e) }))}
-                      limit={10} names={documentImport.names} t={t}
+                      limit={10} names={documentImport.names} sheetRow={sheetRow} t={t}
                     />
                   )}
                 </div>

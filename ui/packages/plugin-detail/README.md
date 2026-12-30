@@ -222,6 +222,13 @@ Revealing it draws each section folded on its own.
 Neither fold applies in edit mode, which draws every section, nor on a print
 page, where every declared row prints, empty ones included, with no toggle.
 
+`record:details` leaves out the field the page heading shows as the record's
+title, so a reader sees it once. While the record is edited in place that field
+is an input where the layout puts it, for a reader who may edit it. A title that
+cannot be edited there (no write grant, read-only, an auto-number, a formula)
+stays in the heading only, and so does one the page hides with `hideFields`; one
+the `record:highlights` strip holds is edited in the strip.
+
 ### Basic Example
 
 ```tsx
@@ -745,9 +752,12 @@ A plain `lookup` child gets **New** as the button, and a **⋮** beside it holds
 **Link existing** (a picker of the child records with no parent yet, re-parented
 as one batch) and **Import**, each only where it is offered; with no New to
 offer, **Link existing** is the button (objectstack#45922). A `master_detail`
-child with a catalog keeps **Add**, which opens the catalog's picker, and one
-without keeps **New**; their Import stays a button of its own, as it does beside
-an authored `add`. That is from the width of a tablet up. On a phone **New** is
+child with a catalog gets the same header, and its picker in the ⋮ is **Add**,
+which lists the catalog and creates a row for each pick (objectstack#45272). The
+catalog is the child's one other required `lookup`, and only while that lookup
+has no default and every other required field fills itself. A `master_detail`
+child without one gets **New**; its Import stays a button of its own, as it does
+beside an authored `add`, which stays the button. That is from the width of a tablet up. On a phone **New** is
 the one button of every related list that offers it, and **Add** and **Import**
 are in the **⋮** (objectstack#46831).
 

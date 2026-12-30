@@ -1427,8 +1427,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         // that came back — a genuine 200-with-zero-rows.
         // An upload-capable reader gets one dashed line to drop on or pick
         // from, never a large card; a reader who cannot upload, the sentence.
-        // On a design or preview surface that sentence would ask for an upload
-        // nobody can make there, so the count stands in.
+        // That sentence asks for no upload: this reader has no way to make one.
+        // On a design or preview surface the count stands in.
         <div
           className="flex min-h-10 flex-wrap items-center justify-center gap-x-1 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
           data-attachments-empty=""
@@ -1448,7 +1448,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           ) : readOnly ? (
             t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
-            t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
+            t('detail.noAttachments', { defaultValue: 'No attachments yet' })
           )}
         </div>
       ) : (

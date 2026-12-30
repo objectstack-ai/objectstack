@@ -61,7 +61,7 @@
  *    protection. That is NOT true of this package: `Temporal Conformance
  *    (live PG + MySQL)` runs the WHOLE driver-sql suite -- `pnpm --filter
  *    @objectstack/driver-sql test`, not a filtered subset -- against a live
- *    `postgres:16` and a live `mysql:8.0`, at `TZ=America/New_York`, with
+ *    PostgreSQL and a live `mysql:8.0`, at `TZ=America/New_York`, with
  *    `OS_EXPECT_LIVE_DIALECT_MATRIX=1` so a missing URL is a red rather than a
  *    skip. So these legs really do execute in CI, on a REQUIRED check, against
  *    real MySQL 8.0 rather than the MariaDB stand-in they were developed on.

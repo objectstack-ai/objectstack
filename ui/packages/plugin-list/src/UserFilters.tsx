@@ -19,6 +19,8 @@ import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@obje
 // function and one dedupe set.
 import { isRetiredFieldType, reportRetiredFieldType } from '@object-ui/fields';
 import { optionCountKey, type UserFilterCounts } from './userFilterCounts';
+import { GoneIcon } from './conditions/closedConditions';
+import { useListConditionTranslation } from './conditions/conditionTranslations';
 
 function useMoreLabel(): string {
   // useObjectTranslation is provider-safe (never throws); no try/catch, which
@@ -232,6 +234,14 @@ export interface UserFiltersHandle {
    * a host that persists selections (the `uf_*` URL params) drops them all.
    */
   clear(): void;
+}
+
+/**
+ * The handle as `ListView` holds it (objectstack#46825): `clear` may name the
+ * chips to clear, and the others keep their selection.
+ */
+export interface ListUserFiltersHandle extends UserFiltersHandle {
+  clear(only?: readonly string[]): void;
 }
 
 /**
@@ -611,6 +621,34 @@ function PendingChipName({ field }: { field: string }) {
   );
 }
 
+/**
+ * The chips on a field the reader may not use, as `ListView` names them
+ * (objectstack#46825). Each is there because a selection holds it. A context
+ * and no prop: the bar's props are published.
+ */
+export const ClosedUserFilters = React.createContext<ReadonlySet<string>>(new Set());
+
+/** Such a chip: a neutral name, no value and no choices, and the button that clears it. */
+function ClosedChip({ onClear }: { onClear: () => void }) {
+  const { t } = useListConditionTranslation();
+  const label = t('listConditions.related.gone');
+  return (
+    <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-foreground" data-testid="filter-badge-closed">
+      <GoneIcon />
+      <span className="max-w-[160px] truncate" title={label}>{label}</span>
+      <button
+        type="button"
+        className="rounded-sm opacity-60 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={onClear}
+        aria-label={t('listConditions.chips.remove', { label })}
+        data-testid="filter-clear-closed"
+      >
+        <X className="h-3 w-3" aria-hidden="true" />
+      </button>
+    </span>
+  );
+}
+
 // ============================================
 // Dropdown Mode
 // ============================================
@@ -840,10 +878,13 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
   // `clear()` names every chip field, held or not: a host that persists the
   // selection per field drops only the fields a report names.
   React.useImperativeHandle(handleRef, () => ({
-    clear: () => {
-      const cleared: DropdownSelection = {};
-      for (const field of [...fields.map(f => f.field), ...Object.keys(selectedValues)]) cleared[field] = [];
-      commitSelection(cleared, Object.keys(cleared));
+    clear: (only?: readonly string[]) => {
+      const named = only?.filter(field => (selectedValues[field]?.length ?? 0) > 0)
+        ?? [...fields.map(f => f.field), ...Object.keys(selectedValues)];
+      if (only && named.length === 0) return;
+      const cleared: DropdownSelection = only ? { ...selectedValues } : {};
+      for (const field of named) cleared[field] = [];
+      commitSelection(cleared, named);
     },
   }));
 
@@ -920,8 +961,12 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
     ? resolvedFields.slice(maxVisible)
     : [];
 
+  const closedFields = React.useContext(ClosedUserFilters);
   const renderBadge = (f: ResolvedField) => {
     const selected = selectedValues[f.field] || [];
+    if (closedFields.has(f.field)) {
+      return selected.length > 0 ? <ClosedChip key={f.field} onClear={() => handleChange(f.field, [])} /> : null;
+    }
     const kind = controlKinds.get(f.field);
     // A range stores ['', to] / [from, ''] placeholders — count real values.
     const activeCount = selected.filter(v => v !== '' && v !== undefined && v !== null).length;
@@ -1470,6 +1515,7 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
     [fields, onFilterChange],
   );
 
+  const closedFields = React.useContext(ClosedUserFilters);
   const handleToggle = (field: string) => {
     setActiveToggles(prev => {
       const next = new Set(prev);
@@ -1481,10 +1527,11 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
   };
 
   React.useImperativeHandle(handleRef, () => ({
-    clear: () => {
-      const none = new Set<string>();
-      setActiveToggles(none);
-      emitFilters(none);
+    clear: (only?: readonly string[]) => {
+      if (only && !only.some(field => activeToggles.has(field))) return;
+      const kept = new Set<string>(only ? [...activeToggles].filter(field => !only.includes(field)) : []);
+      setActiveToggles(kept);
+      emitFilters(kept);
     },
   }));
 
@@ -1498,6 +1545,9 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
     <div className={cn('flex items-center gap-1 overflow-x-auto', className)} data-testid="user-filters-toggle">
       {fields.map(f => {
         const isActive = activeToggles.has(f.field);
+        if (closedFields.has(f.field)) {
+          return isActive ? <ClosedChip key={f.field} onClear={() => handleToggle(f.field)} /> : null;
+        }
         return (
           <Button
             key={f.field}

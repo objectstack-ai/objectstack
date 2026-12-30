@@ -17,6 +17,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
@@ -259,7 +260,7 @@ export default class MigrateRecordDepth extends Command {
     if (json) {
       reads.notice(true);
       await emitJson({
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         before,
         hostConfig: stack.composition.hostConfigPath,
         installedPackages: installed,
@@ -279,7 +280,7 @@ export default class MigrateRecordDepth extends Command {
       return 0;
     }
 
-    printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+    printReportedDatabase(stack);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     if (installed !== null) printInfo(describeInstalledPackagesRead(installed));
     reads.notice(false);

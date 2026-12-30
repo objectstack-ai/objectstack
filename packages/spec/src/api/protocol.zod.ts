@@ -231,6 +231,7 @@ export const GetMetaTypesResponseSchema = lazySchema(() => z.object({
     schema: z.record(z.string(), z.unknown()).optional().describe('JSON Schema of the type, derived from its spec schema, for the generic metadata editor. Absent for a type with neither a spec schema nor a hand-crafted one.'),
     form: FormViewSchema.optional().describe('Form layout of the type\'s App Studio editor, labels in the request locale. Absent for a type with no declared form, which App Studio edits from `schema` alone.'),
     list: MetadataListViewSchema.optional().describe('App Studio list layout of this type: the columns its metadata list shows, each naming a key of the type schema, headers in the request locale. Absent for a type with no declared list, which App Studio lists by name, label and description.'),
+    runsAuthoredBodies: z.boolean().optional().describe('Whether this server runs the `body` of an item of this type that was written in the environment (in App Studio, over the API or by `os push`). On `hook` and `action` only; the one of `action` also covers the actions an object declares. `false` when the server has no runner for them, as with OS_DISABLE_AUTHORED_HOOKS=1 or OS_DISABLE_AUTHORED_ACTIONS=1: such an item is saved and its body never runs. The code of an installed app is not covered. Absent on every other type, and from a server that cannot tell.'),
     actions: z.array(ActionSchema).optional().describe('Type-level actions on a definition of this type (e.g. a datasource "Test connection"): the registry\'s declarative actions merged with plugin-registered ones. Absent when there are none.'),
   })).optional().describe('Enriched per-type registry entries (Phase 3a)'),
 }));
@@ -3676,6 +3677,8 @@ export const CreateDataRequestSchema = lazySchema(() => z.object({
  * so an event IS an issue and the write and its preview answer in one
  * vocabulary. An import's `reference_out_of_scope` cell error additionally
  * names its `scope`: the row columns the lookup was resolved within (#36794).
+ * A `reference_not_found` one carries `perCompany` where the number has records
+ * and the company of the row does not say which is meant (#47075).
  * Declared before the write answers that reference it: a schema
  * built eagerly (`OS_EAGER_SCHEMAS=1`) would otherwise read it before it exists.
  */
@@ -3697,6 +3700,13 @@ export const ValidateDataIssueSchema = lazySchema(() => z.object({
     + 'order the refusal names them. Present only on an import cell error whose `code` is '
     + '`reference_out_of_scope`: the value matches a record, but none within these columns, so a client can '
     + 'name the scoping column and its cell in its own text instead of parsing `message`.',
+  ),
+  perCompany: z.literal(true).optional().describe(
+    'Tells a number whose company is not settled apart from one that no record has. Present, and always `true`, '
+    + 'only on an import cell error whose `code` is `reference_not_found`: each company can have its own such '
+    + 'number, the caller can read a record that has it, and the company of the row does not settle which one is '
+    + 'meant. Naming the right company in the row, or writing the record id, settles it. Absent where the caller '
+    + 'can read no record with the number, whether or not one exists.',
   ),
 }));
 

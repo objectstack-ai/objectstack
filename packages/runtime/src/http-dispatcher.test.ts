@@ -18,7 +18,7 @@ import '@objectstack/metadata-protocol';
 /** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
 const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 /** The record check the door puts on a signal that supplies a variable or an output (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function), [Symbol.for('objectstack.core.valueSuppliedBy')]: expect.any(Array) };
 
 /**
  * [#4127] Mock-shape guard: every key must be a method the contract DECLARES.

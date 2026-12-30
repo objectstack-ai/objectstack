@@ -100,11 +100,12 @@
  *    undeclared object: `dispatchFlowAction` hands the action's own record to
  *    whatever flow it targets;
  *  - **a `map` node** — `MapConfigSchema`'s `flowName` names this flow and its
- *    `itemObject` is undeclared or absent: each id-bearing item becomes the
- *    child's record, and with no `itemObject` the items' object is not in hand;
+ *    `itemObject` names an undeclared object: the stored row of each id-bearing
+ *    item becomes the child's record. With no `itemObject` it hands none;
  *  - **a parent that is itself open** — a `subflow` node (`SubflowConfigSchema`'s
- *    `flowName`) or a `map` node names this flow inside a flow that is open: the
- *    child spreads its parent's context, record included. Read to a fixpoint.
+ *    `flowName`) names this flow inside a flow that is open: the child spreads
+ *    its parent's context, record included. Read to a fixpoint. A `map` child
+ *    never gets its parent's record.
  *
  * The API run door hands no record (measured): both REST trigger routes and the
  * declarative endpoint build their context with `buildAutomationContext`, which
@@ -128,10 +129,10 @@
  *  - **an action** — every `type: 'flow'` action that targets it, whatever its
  *    object: `dispatchFlowAction` hands the row it loaded, or an empty record
  *    carrying at most the `id` it was given, and an empty record is a record;
- *  - **a `map` node** with a `config.itemObject` — each id-bearing item becomes
- *    the child's record;
- *  - **a parent that is itself handed one** — a `subflow` or `map` node in a flow
- *    an entrance hands a record: the child spreads its parent's context, and so
+ *  - **a `map` node** with a `config.itemObject` — the stored row of each
+ *    id-bearing item;
+ *  - **a parent that is itself handed one** — a `subflow` node in a flow an
+ *    entrance hands a record: the child spreads its parent's context, and so
  *    its `context.record`. A parent's own `record` VARIABLE is not handed on —
  *    the child gets the parent's context, not its variables. Read to a fixpoint.
  *
@@ -453,18 +454,18 @@ export function flowCelEntrances(
         if (node.type === 'map') {
           const itemObject = nameOf(config.itemObject);
           if (itemObject) hand(child);
-          if (!itemObject) {
-            open(child, `map node '${nodeId}' in flow '${parent}' feeds it items and declares no config.itemObject, so the items' object is not in hand`);
-          } else if (undeclared(itemObject)) {
+          if (itemObject && undeclared(itemObject)) {
             open(child, `map node '${nodeId}' in flow '${parent}' feeds it items of '${itemObject}' (config.itemObject), which this stack does not declare`);
           }
         }
       }
     }
   }
+  // A `map` child gets the row of its item or no record, never its parent's.
+  const passesItsRecord = edges.filter((edge) => edge.kind === 'subflow');
   for (let changed = true; changed;) {
     changed = false;
-    for (const edge of edges) {
+    for (const edge of passesItsRecord) {
       if (handed.has(edge.parent) && !handed.has(edge.child)) {
         handed.add(edge.child);
         changed = true;
@@ -624,7 +625,7 @@ export function unboundFlowCelRootMessage(unbound: UnboundFlowCelRoot, scope: Fl
       '`record` is not bound in this flow\'s expression scope, so the run fails with `Unknown variable: record`: ' +
       'a flow\'s `record` is the record its run was handed, and no entrance in this stack hands this flow one — no ' +
       'record trigger (start `config.triggerType: \'record-…\'`), time-relative sweep, inbound hook, `type: \'flow\'` ' +
-      'action, `map` node with a `config.itemObject`, or `subflow` / `map` parent that is handed a record — and the ' +
+      'action, `map` node with a `config.itemObject`, or `subflow` parent that is handed a record — and the ' +
       'flow binds no variable named `record`. ' +
       `Read a variable by its name (\`record.${member}\` → \`${member}\`) or through \`vars\` (\`vars.${member}\`), ` +
       'or give the flow the entrance that hands it its record.'

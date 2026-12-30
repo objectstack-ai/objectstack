@@ -87,9 +87,8 @@ function captureDataContext(engine: AutomationEngine): AutomationContext[] {
 }
 
 // [#17396] Every assertion in this file is about a deployment that RUNS
-// package-authored scheduled work. The switch is OFF by default in every
-// posture, so without this line nothing here binds and every case below
-// would fail for a reason that has nothing to do with what it pins.
+// package-authored scheduled work: stated here, so an environment that
+// switched it off cannot fail the cases below.
 withScheduledWorkOn('single');
 
 describe('schedule trigger -> engine: user-less runAs fail-open via the REAL cron path (#1888)', () => {

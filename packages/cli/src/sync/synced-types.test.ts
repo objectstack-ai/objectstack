@@ -24,10 +24,12 @@ import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-t
 /** The fixture's folder with a file of each type it does not hold itself. */
 const FOLDER = folderWith({
   'index.ts': (text) => text
-    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
-    .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as apps")
-    .replace('  views:', '  hooks: exportsOf(hooks),\n  actions: exportsOf(actions),\n  views:')
-    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  apps:'),
+    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
+    .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as pages from './pages/index.js';\nimport * as apps")
+    .replace('  views:', '  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),\n  actions: exportsOf(actions),\n  views:')
+    .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  pages: exportsOf(pages),\n  apps:')
+    .replace("import * as translations", "import * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';\nimport * as translations")
+    .replace('  translations:', '  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),\n  translations:'),
   'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
   'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';
 
@@ -46,6 +48,77 @@ export const CheckDaysHook: Data.Hook = {
     \`,
     capabilities: [],
   },
+};
+`,
+  'flows/index.ts': "export { TellTeamFlow } from './tell_team.flow.js';\n",
+  'flows/tell_team.flow.ts': `import * as Automation from '@objectstack/spec/automation';
+
+export const TellTeamFlow: Automation.Flow = {
+  name: 'tell_team',
+  label: 'Tell the team',
+  type: 'record_change',
+  status: 'active',
+  nodes: [
+    { id: 'start', type: 'start', label: 'On approval', config: { objectName: 'leave_request', triggerType: 'record-after-update' } },
+    // The status people filter on.
+    { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: 'leave_request', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { status: 'told' } } },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'mark' },
+    { id: 'e2', source: 'mark', target: 'end' }, // nothing after it
+  ],
+};
+`,
+  'pages/index.ts': "export { RequestPage } from './request.page.js';\nexport { TeamBoardPage } from './team_board.page.js';\n",
+  // No \`type\`: a server stores it with the one that is meant.
+  'pages/request.page.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const RequestPage: UI.Page = {
+  name: 'request',
+  label: 'Request',
+  object: 'leave_request',
+  regions: [
+    { name: 'main', components: [{ type: 'record:details' }] }, // the fields, nothing else
+  ],
+};
+`,
+  'pages/team_board.page.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const TeamBoardPage: UI.Page = {
+  name: 'team_board',
+  label: 'Team board',
+  type: 'home',
+  kind: 'react',
+  // Who is away today.
+  source: \`
+    function Page() {
+      const [n, setN] = React.useState(0);
+      return <button onClick={() => setN(n + 1)}>{\\\`Seen \\\${n} times\\\`}</button>;
+    }
+  \`,
+};
+`,
+  'permissions/index.ts': "export { StaffPermissionSet } from './staff.permission.js';\n",
+  'permissions/staff.permission.ts': `import * as Security from '@objectstack/spec/security';
+
+export const StaffPermissionSet: Security.PermissionSet = {
+  name: 'staff',
+  label: 'Staff',
+  objects: {
+    // Own requests only.
+    leave_request: { allowRead: true, allowCreate: true, allowEdit: true, readScope: 'own' },
+    leave_type: { allowRead: true },
+  },
+};
+`,
+  'positions/index.ts': "export { EmployeePosition } from './employee.position.js';\n",
+  'positions/employee.position.ts': `import * as Identity from '@objectstack/spec/identity';
+
+export const EmployeePosition: Identity.Position = {
+  name: 'employee',
+  label: 'Employee',
+  permissionSets: ['staff'], // more to come
 };
 `,
   'actions/index.ts': "export { ApproveLeaveAction } from './approve_leave.action.js';\n",
@@ -129,7 +202,7 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'permissions/staff.permission.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
   },
   hook: {
     file: 'hooks/check_days.hook.ts', item: 'hook/check_days',
@@ -140,6 +213,11 @@ const CASES: Record<SyncedType, Case> = {
     file: 'actions/approve_leave.action.ts', item: 'action/approve_leave',
     change: (b) => { b.body.source = b.body.source.replace('ok: true', 'approved: true'); },
     line: ['ok: true', 'approved: true'],
+  },
+  flow: {
+    file: 'flows/tell_team.flow.ts', item: 'flow/tell_team',
+    change: (b) => { b.nodes[1].config.fields.status = 'known'; },
+    line: ["fields: { status: 'told' }", "fields: { status: 'known' }"],
   },
   view: {
     file: 'views/leave_request.view.ts', item: 'view/leave_request.all',
@@ -162,10 +240,25 @@ const CASES: Record<SyncedType, Case> = {
     change: (b) => { b.widgets[0].layout.w = 8; },
     line: ['w: 4, h: 2', 'w: 8, h: 2'],
   },
+  page: {
+    file: 'pages/team_board.page.ts', item: 'page/team_board',
+    change: (b) => { b.source = b.source.replace('n + 1', 'n + 2'); },
+    line: ['setN(n + 1)', 'setN(n + 2)'],
+  },
   app: {
     file: 'apps/leave_app.app.ts', item: 'app/leave_app',
     change: (b) => { b.label = 'Time off'; },
     line: ["label: 'Leave',", "label: 'Time off',"],
+  },
+  permission: {
+    file: 'permissions/staff.permission.ts', item: 'permission/staff',
+    change: (b) => { b.objects.leave_request.readScope = 'org'; },
+    line: ["readScope: 'own'", "readScope: 'org'"],
+  },
+  position: {
+    file: 'positions/employee.position.ts', item: 'position/employee',
+    change: (b) => { b.label = 'Colleague'; },
+    line: ["label: 'Employee'", "label: 'Colleague'"],
   },
   translation: {
     file: 'translations/zh-Hans.translation.ts', item: 'translation/leave_zh_hans',
@@ -280,7 +373,7 @@ it('are the types a server names on a syncable package, from which Studio warns 
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, actions, list views, datasets, reports, dashboards, apps and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps, permission sets, positions and translations');
 });
 
 it('says in the plan which scripts are new or changed, and what each may do', async () => {
@@ -303,6 +396,158 @@ it('says in the plan which scripts are new or changed, and what each may do', as
     "change hook 'check_days' (its script changes, may use no capability, runs as the system)",
     "change action 'approve_leave'",
   ]);
+});
+
+it('says in the plan which page runs code in the browser, and which flow runs as the system', async () => {
+  const [page, flow] = ['pages/team_board.page.ts', 'flows/tell_team.flow.ts'];
+  const swap = (file: string, from: string, to: string, files: FolderFiles = FOLDER): FolderFiles => {
+    expect(files.get(file)).toContain(from);
+    return new Map(files).set(file, files.get(file)!.replace(from, to));
+  };
+  expect(await push(FOLDER)).toEqual(expect.arrayContaining([
+    "add page 'request'",
+    "add page 'team_board' (its code is new, runs in the browser of everyone who opens the page)",
+    "add flow 'tell_team'",
+  ]));
+  expect(await push(swap(page, 'n + 1', 'n + 2'))).toEqual(["change page 'team_board' (its code changes, runs in the browser of everyone who opens the page)"]);
+  expect(await push(swap(page, "'Team board'", "'Board'", swap(page, 'n + 1', 'n + 2')))).toEqual(["change page 'team_board'"]);
+  await push(FOLDER);
+  const system = swap(flow, "  status: 'active',", "  status: 'active',\n  runAs: 'system',");
+  expect(await push(system)).toEqual(["change flow 'tell_team' (it runs as the system)"]);
+  expect(await push(swap(flow, "status: 'told'", "status: 'known'", system))).toEqual(["change flow 'tell_team' (it runs as the system)"]);
+});
+
+it('says in the plan what a permission set and a position give and take', async () => {
+  const [set, position] = ['permissions/staff.permission.ts', 'positions/employee.position.ts'];
+  const swap = (file: string, from: string, to: string, files: FolderFiles = FOLDER): FolderFiles => {
+    expect(files.get(file)).toContain(from);
+    return new Map(files).set(file, files.get(file)!.replace(from, to));
+  };
+  const about = (lines: readonly string[], start: string): string[] => {
+    const at = lines.findIndex((line) => line.startsWith(start));
+    const end = lines.findIndex((line, i) => i > at && !line.startsWith('  '));
+    return lines.slice(at, end < 0 ? undefined : end);
+  };
+  const first = await push(FOLDER);
+  expect(about(first, "add permission 'staff'")).toEqual([
+    "add permission 'staff'",
+    "  on 'leave_request': gives create, read, edit; `readScope` is \"own\"",
+    "  on 'leave_type': gives read",
+  ]);
+  expect(about(first, "add position 'employee'")).toEqual(["add position 'employee'", "  gives whoever holds it 'staff'"]);
+
+  const wider = swap(set, "allowEdit: true, readScope: 'own' },\n    leave_type: { allowRead: true },", "allowDeleteOwn: true, readScope: 'org' },\n    sys_user: { viewAllRecords: true },", swap(set, "label: 'Staff',", "label: 'All staff',\n  isDefault: true,\n  systemPermissions: ['export_data'],"));
+  expect(await push(wider)).toEqual([
+    "change permission 'staff'",
+    "  on 'leave_request': gives delete own; takes edit; `readScope` is \"org\", was \"own\"",
+    "  on 'leave_type': takes read",
+    "  on 'sys_user': gives view all records",
+    "  capabilities given: 'export_data'",
+    '  proposed for every member (`isDefault`): an administrator accepts it in Setup',
+  ]);
+  expect(await push(FOLDER)).toEqual(expect.arrayContaining(['  no longer proposed for every member (`isDefault`)', "  capabilities taken: 'export_data'"]));
+
+  expect(await push(swap(position, "permissionSets: ['staff'],", "permissionSets: ['member_default'], delegatable: true, renamedFrom: ['worker'],"))).toEqual([
+    "change position 'employee'",
+    "  gives whoever holds it 'member_default'",
+    "  takes 'staff' from whoever holds it",
+    "  the server moves everyone who holds 'worker' to it (`renamedFrom`)",
+    '  `delegatable`: false, now true',
+  ]);
+  await push(FOLDER);
+  expect(await push(swap(set, "'Staff'", "'Our staff'"))).toEqual(["change permission 'staff'"]);
+  expect(await push(removed(FOLDER, position))).toEqual(["change permission 'staff'", "delete position 'employee' (refused by the server while anybody holds it)"]);
+});
+
+it('says in the plan the whole of what a set gives beyond its objects, however long it is', async () => {
+  const set = 'permissions/staff.permission.ts';
+  const withParts = (parts: string): FolderFiles => {
+    expect(FOLDER.get(set)).toContain("  label: 'Staff',\n");
+    return new Map(FOLDER).set(set, FOLDER.get(set)!.replace("  label: 'Staff',\n", `  label: 'Staff',\n${parts}`));
+  };
+  const many = ['export_data', 'import_data', 'view_reports', 'manage_reports', 'view_dashboards', 'send_email'];
+  const policy = (name: string, using: string): string => `    { name: '${name}', object: 'leave_request', operation: 'select', using: '${using}' },\n`;
+  const parts = (capabilities: string[], policies: string[], more = ''): FolderFiles =>
+    withParts(`  systemPermissions: ${JSON.stringify(capabilities)},\n  rowLevelSecurity: [\n${policies.join('')}  ],\n${more}`);
+  const [own, open] = [policy('own_rows', 'owner_id == current_user.id'), policy('open_rows', 'days > 1')];
+  const said = (using: string): string => `{"object":"leave_request","operation":"select","using":"${using}","enabled":true}`;
+
+  await push(FOLDER);
+  expect(await push(parts(many, [own, open]))).toEqual([
+    "change permission 'staff'",
+    `  capabilities given: ${many.map((name) => `'${name}'`).join(', ')}`,
+    `  \`rowLevelSecurity.own_rows\`: added, ${said('owner_id == current_user.id')}`,
+    `  \`rowLevelSecurity.open_rows\`: added, ${said('days > 1')}`,
+  ]);
+  // One more at the end of a long list, one policy fewer, and another that lets more rows through.
+  const scope = (sets: string): string => `  adminScope: { businessUnit: 'north_america_and_the_islands', manageAssignments: true, assignablePermissionSets: [${sets}] },\n`;
+  expect(await push(parts([...many, 'manage_users'], [policy('open_rows', 'days > 0')], `${scope("'staff'")}  fields: { 'leave_request.days': { readable: false } },\n`))).toEqual([
+    "change permission 'staff'",
+    "  capabilities given: 'manage_users'",
+    '  `rowLevelSecurity.open_rows.using`: "days > 1", now "days > 0"',
+    `  \`rowLevelSecurity.own_rows\`: removed, was ${said('owner_id == current_user.id')}`,
+    '  `fields.leave_request.days`: added, {"readable":false,"editable":false}',
+    '  `adminScope`: added, {"businessUnit":"north_america_and_the_islands","includeSubtree":true,"manageAssignments":true,"assignablePermissionSets":["staff"]}',
+  ]);
+});
+
+it('refuses a set that names every object at once or one of another package, and leaves such a one on the server', async () => {
+  const set = 'permissions/staff.permission.ts';
+  for (const object of ["'*'", 'crm_account']) {
+    const files = new Map(FOLDER).set(set, FOLDER.get(set)!.replace('leave_type: {', `${object}: {`));
+    expect((await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file, message }) => `${file} ${message}`))
+      .toEqual([expect.stringMatching(new RegExp(`^${set} .*grants on object '${object.replaceAll("'", '').replace('*', '\\*')}' which is not defined`))]);
+  }
+  await push(FOLDER);
+  const body = structuredClone(doors.items.get('permission/staff')!.body);
+  doors.save('permission/staff', { ...body, objects: { ...body.objects, crm_account: { allowRead: true } } });
+  const held = await server.package(ID);
+  const { files, unpulled } = await computePull({ reader, id: ID, folder: FOLDER, state, served: await server.read(ID, held!.manifest), replace: false, scratch: join(scratch, 'work') });
+  expect(unpulled).toEqual([{ what: "permission set 'staff'", reason: expect.stringContaining("'crm_account'") }]);
+  expect(files.get(set)).toBe(FOLDER.get(set));
+});
+
+it('refuses a step that calls the server\'s own code, inside a loop too, at its line', async () => {
+  const file = 'flows/tell_team.flow.ts';
+  const step = (id: string): string => `{ id: '${id}', type: 'script', label: 'Call', config: { function: 'sendIt' } }`;
+  const mark = /\{ id: 'mark'.*\n/;
+  const at = async (nodes: string): Promise<string[]> => {
+    expect(FOLDER.get(file)).toMatch(mark);
+    const files = new Map(FOLDER).set(file, FOLDER.get(file)!.replace(mark, `${nodes}\n`));
+    return (await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file: where, line, message }) => `${where}:${line} ${message}`);
+  };
+  expect(await at(`${step('mark')},`)).toEqual([
+    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in `src/`.",
+  ]);
+  expect(await at(`{ id: 'mark', type: 'loop', label: 'Each', config: { collection: 'rows', body: {
+      nodes: [
+        ${step('inner')},
+      ],
+      edges: [],
+    } } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'inner' calls a function/)]);
+  expect(await at(`{ id: 'mark', type: 'parallel', label: 'Both', config: { branches: [
+      { name: 'a', nodes: [{ id: 'x', type: 'end', label: 'X' }], edges: [] },
+      { name: 'b', nodes: [${step('second')}], edges: [] },
+    ] } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'second' calls a function/)]);
+  expect(await at(`{ id: 'mark', type: 'try_catch', label: 'Try', config: {
+      try: { nodes: [{ id: 'x', type: 'end', label: 'X' }], edges: [] },
+      catch: { nodes: [${step('third')}], edges: [] },
+    } },`)).toEqual([expect.stringMatching(/^flows\/tell_team\.flow\.ts:13 The step 'third' calls a function/)]);
+});
+
+it('leaves a flow with such a step on the server, names it, and pushes nothing over it', async () => {
+  await push(FOLDER);
+  const flow = structuredClone(doors.items.get('flow/tell_team')!.body);
+  flow.nodes[1] = { id: 'mark', type: 'script', label: 'Call', config: { function: 'sendIt' } };
+  doors.save('flow/tell_team', flow);
+  doors.save('page/request', { ...doors.items.get('page/request')!.body, label: 'One request' });
+  const held = await server.package(ID);
+  const { files, changes, unpulled, ...result } = await computePull({ reader, id: ID, folder: FOLDER, state, served: await server.read(ID, held!.manifest), replace: false, scratch: join(scratch, 'work') });
+  expect(unpulled).toEqual([{ what: "flow 'tell_team'", reason: expect.stringContaining("The step 'mark' calls a function of the server's own code") }]);
+  expect(changes).toHaveLength(1);
+  expect(files.get('flows/tell_team.flow.ts')).toBe(FOLDER.get('flows/tell_team.flow.ts'));
+  state = result.state;
+  await expect(push(files)).rejects.toMatchObject({ reasons: ["flow 'tell_team'"] });
 });
 
 it('says in the plan where a hook that runs as the system runs from now on', async () => {
@@ -416,6 +661,11 @@ it('refuses a name that stands for nothing in the package, at its line', async (
     "apps/leave_app.app.ts:8 The menu entry opens the dashboard 'sales', which is not in this package.",
     "apps/leave_app.app.ts:9 The menu entry opens the report 'more', which is not in this package.",
   ]);
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_board', type: 'page', pageName: 'board', label: 'Board' },`))
+    .toEqual(["apps/leave_app.app.ts:8 The menu entry opens the page 'board', which is not in this package."]);
+  expect(await refused('apps/leave_app.app.ts', entry, `${entry}\n    { id: 'nav_board', type: 'page', pageName: 'team_board', label: 'Board' },`)).toEqual([]);
+  expect(await refused('pages/request.page.ts', "object: 'leave_request'", "object: 'sys_user'"))
+    .toEqual(["pages/request.page.ts:6 It names the object 'sys_user', which is not in this package."]);
   // `requiresObject` lets an entry open another package's object, and no other thing of it.
   const without = [...FOLDER.keys()].filter((file) => file.startsWith('dashboards/') || file.startsWith('reports/')).reduce((files, file) => { files.delete(file); return files; }, new Map(FOLDER));
   without.set('index.ts', FOLDER.get('index.ts')!.replace(/^.*(reports|dashboards).*\n/gm, ''));

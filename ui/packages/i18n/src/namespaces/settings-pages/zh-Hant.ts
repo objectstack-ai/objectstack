@@ -108,7 +108,7 @@ const zhHant = {
     redirectUriCopy: "複製",
     redirectUriCopied: "已複製",
     redirectUriHint: "繼續之前，請在供應商的 OAuth 客戶端中登記這個完全一致的 URI。",
-    redirectUriMissing: "此部署沒有固定的公開地址，因此沒有重定向 URI，連線會被拒絕。請在伺服器上設定 OS_BASE_URL（或 OS_AUTH_URL）。",
+    redirectUriMissing: "此部署沒有固定的公開地址，因此沒有重定向 URI，連線會被拒絕。請在伺服器上設定 OS_BASE_URL。",
     clientKeepHint: "重新連線將沿用此客戶端及其已儲存的金鑰，此處無需輸入。",
     clientKeep: "沿用已儲存的客戶端",
     clientReplace: "替換已儲存的客戶端",

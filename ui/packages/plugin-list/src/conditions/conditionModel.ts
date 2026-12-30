@@ -51,6 +51,13 @@ export interface ConditionField {
   related?: RelatedConditionField;
   /** Set on a lookup while the fields of the record it points at are being read. */
   relatedPending?: boolean;
+  /**
+   * The reader may not use this field (objectstack#46825). Listed only because
+   * a held condition names it, under a neutral `label`; see `closedConditions`.
+   */
+  closed?: boolean;
+  /** Set with `closed` while the definition that answers for the field is being read: nothing is said yet. */
+  unread?: boolean;
 }
 
 /** What a related field adds to a {@link ConditionField}. */

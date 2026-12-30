@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
-import { markRunCaller } from '@objectstack/core';
+import { STARTED_BY_KEY, markRunCaller } from '@objectstack/core';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { ExpressionEngine } from '@objectstack/formula';
@@ -165,6 +165,27 @@ describe('RecordChangeTrigger', () => {
         expect(seen[0].impersonatedBy).toBe('u_admin');
         expect(seen[1].userId).toBe('u9');
         expect('impersonatedBy' in seen[1]).toBe(false);
+    });
+
+    it.each([
+        ['the user of the session', { session: { userId: 'u9', organizationId: 'o1' } }, { kind: 'person', userId: 'u9', tenantId: 'o1' }],
+        [
+            'an agent, with its own limits',
+            { api: { executionContext: { userId: 'bot', onBehalfOf: { userId: 'u9' }, permissions: ['read'] } } },
+            { kind: 'agent', userId: 'u9', permissions: ['read'] },
+        ],
+        ['a guest', { api: { executionContext: { principalKind: 'guest', positions: ['guest'] } } }, { kind: 'guest' }],
+        ['the user an elevated write names', { api: { executionContext: { isSystem: true, userId: 'u9' } } }, { kind: 'person', userId: 'u9' }],
+        ['nobody, by an elevated write that names none', { api: { executionContext: { isSystem: true } } }, { kind: 'system' }],
+        ['a writer the write does not tell', { session: {} }, { kind: 'unknown' }],
+    ])('says whose write started the run: %s', async (_who, write, supplier) => {
+        const { engine, hooks } = fakeEngine();
+        const seen: AutomationContext[] = [];
+        new RecordChangeTrigger(engine, silentLogger()).start(binding(), async (ctx) => { seen.push(ctx); });
+
+        await hooks[0].handler(hookCtx(write as unknown as Partial<HookContext>));
+
+        expect((seen[0] as Record<string, unknown>)[STARTED_BY_KEY]).toEqual(supplier);
     });
 
     it('a write of a decided segment of a run that began for no caller starts a run for no caller', async () => {

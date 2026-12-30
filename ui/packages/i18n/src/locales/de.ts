@@ -1627,7 +1627,7 @@ const de = {
     attachments: "Anhänge",
     uploadAttachment: "Hochladen",
     loadingAttachments: "Anhänge werden geladen…",
-    noAttachments: "Noch keine Anhänge. Laden Sie eine Datei hoch, um zu beginnen.",
+    noAttachments: "Noch keine Anhänge",
     downloadAttachment: "Herunterladen",
     deleteAttachment: "Anhang löschen",
     deleteAttachmentConfirm: "Möchten Sie den Anhang „{{name}}“ wirklich löschen?",

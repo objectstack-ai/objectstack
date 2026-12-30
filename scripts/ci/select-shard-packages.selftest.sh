@@ -200,7 +200,7 @@ at() { git_q -C "$REPO" checkout -q --detach "$1"; }
 
 RT=''
 rc=0
-# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push before sha] [only package] [narrow]
+# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push before sha] [narrow]
 #
 # The trailing argument is OPTIONAL and defaults to empty, so every case
 # written before push gained a diff base (#16467) drives the script with the
@@ -217,8 +217,7 @@ run_case() {
     cd "$2" && PATH="$FIX/bin:$PATH" RUNNER_TEMP="$RT" \
       OS_SHARD_EVENT_NAME="$3" OS_SHARD_PR_BASE_REF="$4" \
       OS_SHARD_PR_PINNED_BASE_SHA="$5" OS_SHARD_MERGE_GROUP_BASE_SHA="$6" \
-      OS_SHARD_PUSH_BEFORE_SHA="${7:-}" OS_SHARD_ONLY="${8:-}" \
-      OS_SHARD_NARROW="${9:-}" \
+      OS_SHARD_PUSH_BEFORE_SHA="${7:-}" OS_SHARD_NARROW="${8:-}" \
       bash "$SCRIPT"
   ) > "$RT/out.txt" 2>&1
   rc=$?
@@ -625,70 +624,24 @@ expect_packages '1:a'
 expect_line "Affected-set diff base: $C1  (the merge group's base_sha)"
 expect_no_line "this push's before sha"
 
-# ── merge_group, cut down to one package (#43502) ───────────────────────────
-# ci.yml's Test Core hands the queue's one package over; lint.yml's type check
-# hands nothing over and keeps the whole set (every merge_group case above).
-# `b` stands for the package, `a` and `c` for the rest of the workspace.
-reset_controls; at "$M"; set_affected a b
-run_case 'merge_group, one package: the set holds it, and it alone is left' "$REPO" merge_group '' '' "$C1" '' b
+# ── merge_group: the whole set, and every shard when it cannot be read (#43502) ─
+# Test Core runs what the group affects, every package of it, as the type check
+# does. A set that cannot be read is the FULL list: the failed union, the
+# unfetchable and the absent base_sha are pinned above, a list nobody can parse here.
+reset_controls; at "$M"; set_affected a b; printf 'c' > "$FIX/union-add"
+run_case 'merge_group: several affected packages and a unioned one are ALL left' "$REPO" merge_group '' '' "$C1"
 expect_rc 0
 expect_warnings '' ''
 expect_turbo 'affected only, base = base_sha' "$(affected_call "$C1")"
-expect_packages '1:b'
-expect_line 'The merge queue tests one package: b, one of the 2 selected (#43502).'
-
-reset_controls; at "$M"; printf 'b' > "$FIX/union-add"
-run_case 'merge_group, one package: the cross-package union brought it in, so it is left' "$REPO" merge_group '' '' "$C1" '' b
-expect_rc 0
-expect_packages '1:b'
-
-reset_controls; at "$M"
-run_case 'merge_group, one package: the set does not hold it, so NOTHING is left' "$REPO" merge_group '' '' "$C1" '' b
-expect_rc 0
-expect_warnings '' ''
-expect_packages '0:'
-expect_line 'The merge queue tests one package, b, and it is not among the 1 selected: nothing to test here (#43502).'
-
-# A selection that cannot be read is the FULL list, which holds the package: its
-# tests run. Each way the selection can fail to be read, the cut comes after it.
-reset_controls; at "$M"; printf '1' > "$FIX/union-exit"
-run_case 'merge_group, one package: a failed union still leaves it' "$REPO" merge_group '' '' "$C1" '' b
-expect_rc 0
-expect_warnings 'union fallback' "$W_UNION"
-expect_packages '1:b'
-
-reset_controls; at "$M"
-run_case 'merge_group, one package: an unfetchable base_sha still leaves it' "$REPO" merge_group '' '' "$ZEROS" '' b
-expect_rc 0
-expect_turbo 'full only' "$full_call"
-expect_packages '1:b'
-
-reset_controls; at "$M"
-run_case 'merge_group, one package: no base_sha in the payload still leaves it' "$REPO" merge_group '' '' '' '' b
-expect_rc 0
-expect_turbo 'full only' "$full_call"
-expect_packages '1:b'
+expect_packages '3:a,b,c'
 
 reset_controls; at "$M"; printf 'not json\n' > "$FIX/affected.json"
-run_case 'merge_group, one package: an affected list nobody can parse is the full list, and still leaves it' "$REPO" merge_group '' '' "$C1" '' b
+run_case 'merge_group: an affected list nobody can parse is the FULL list' "$REPO" merge_group '' '' "$C1"
 expect_rc 0
+expect_warnings 'union fallback' "$W_UNION"
 expect_turbo 'affected, then full' "$(affected_call "$C1")
 $full_call"
-expect_packages '1:b'
-
-# With the full list unreadable too there is nothing to cut, and the step reds.
-reset_controls; at "$M"; printf 'not json\n' > "$FIX/full.json"
-run_case 'merge_group, one package: a full list nobody can parse reds the step, never an empty set' "$REPO" merge_group '' '' "$ZEROS" '' b
-expect_rc 1
-printf '%s\n' "$full_json" > "$FIX/full.json"
-
-for ev in pull_request push schedule workflow_dispatch; do
-  reset_controls; at "$M"
-  run_case "$ev: cut down to one package is refused, before turbo" "$REPO" "$ev" main "$C0" '' "$C1" b
-  expect_rc 2
-  expect_line "::error::OS_SHARD_ONLY='b' on a '$ev' event"
-  expect_turbo 'not reached' ''
-done
+expect_packages '3:a,b,c'
 
 # ── comment and test changes stay in their package (#44100) ─────────────────
 # The fake turbo answers what the case tells it to; what is pinned is the diff it
@@ -711,7 +664,7 @@ change() {
 }
 narrow_case() {
   cp "$FIX/full-paths.json" "$FIX/full.json"
-  run_case "pull_request, narrowed: $1" "$REPO" pull_request narrow "$N0" '' '' '' true
+  run_case "pull_request, narrowed: $1" "$REPO" pull_request narrow "$N0" '' '' true
 }
 narrowed_call() { printf '%s\naffected argv=[ls --affected --output=json] TURBO_SCM_BASE=%s code=[%s]' "$full_call" "$N0" "$1"; }
 COMMENT='// What a is.\nexport const a = 2;\n'
@@ -781,12 +734,12 @@ expect_packages '2:a,b'
 printf '%s\n' "$full_json" > "$FIX/full.json"
 
 for ev in merge_group push schedule workflow_dispatch; do
-  run_case "$ev: narrowing is refused, before turbo" "$REPO" "$ev" '' '' "$N0" "$N0" '' true
+  run_case "$ev: narrowing is refused, before turbo" "$REPO" "$ev" '' '' "$N0" "$N0" true
   expect_rc 2
   expect_line "::error::OS_SHARD_NARROW='true' on a '$ev' event"
   expect_turbo 'not reached' ''
 done
-run_case 'pull_request: a value that is not true is refused' "$REPO" pull_request narrow "$N0" '' '' '' yes
+run_case 'pull_request: a value that is not true is refused' "$REPO" pull_request narrow "$N0" '' '' yes
 expect_rc 2
 expect_turbo 'not reached' ''
 
@@ -831,7 +784,9 @@ expect_packages '3:a,b,c'
 # below it means cases stopped running, and the remedy is to find which,
 # never to lower the number. Raised again for the shallow-checkout guard
 # (#22034): 32/158 -> 36/193, and for the comment and test cases (#44100).
-if [ "$cases" -lt 61 ] || [ "$checks" -lt 272 ]; then
+# Lowered once, 61/272 -> 51/244: #43502 removed the queue's cut to one package,
+# and its twelve cases with it.
+if [ "$cases" -lt 51 ] || [ "$checks" -lt 244 ]; then
   echo "SELFTEST FAILED: only $cases case(s) / $checks check(s) ran -- the battery is short"
   exit 1
 fi

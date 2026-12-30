@@ -34,6 +34,7 @@ import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, type WeekdayIn
 import { DAY_MS, getMonthDays, getWeekStart, gridDayWall, instantOnGrid, moveByCalendarDays, wallDay } from "./visibleDays"
 import { DEFAULT_EVENT_MS } from "./quickCreateSpan"
 import { isTailwindColorToken } from "./eventColorToken"
+import { eventTextClass } from "./eventTextColor"
 
 const DEFAULT_EVENT_COLOR = "bg-blue-100 text-blue-900 border border-blue-200"
 const STABLE_DEFAULT_DATE = new Date()
@@ -65,16 +66,16 @@ const FAMILY_EVENT_COLORS: Readonly<Record<string, string>> = {
 }
 
 // Colour literals painted as direct values via inline style: hex (#abc,
-// #aabbcc, #aabbccdd) and the rgb() / hsl() functions (with their `a` forms),
+// #abcd, #aabbcc, #aabbccdd) and the rgb() / hsl() functions (with their `a` forms),
 // the literals `colorField`'s ladder hands on (objectstack#36882, S5).
-const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const HEX_COLOR_RE = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const COLOR_FUNCTION_RE = /^(rgb|hsl)a?\(.*\)$/i
 
 /**
  * Resolve a raw `event.color` value into a Tailwind class string.
  *
  * - `#aabbcc`, `#abc`, `rgb(…)` and `hsl(…)` are returned as-is (rendered via
- *   inline style).
+ *   inline style), with the text class that can be read on them.
  * - Strings that already look like Tailwind utilities (e.g. `bg-blue-500
  *   text-white`) pass through unchanged.
  * - A palette family name (`green`, `red`, …) — the colour an author declares
@@ -87,7 +88,7 @@ const COLOR_FUNCTION_RE = /^(rgb|hsl)a?\(.*\)$/i
  */
 function resolveEventColor(raw: string | undefined | null): { className: string; inlineColor?: string } {
   if (!raw) return { className: DEFAULT_EVENT_COLOR }
-  if (HEX_COLOR_RE.test(raw) || COLOR_FUNCTION_RE.test(raw)) return { className: "text-white", inlineColor: raw }
+  if (HEX_COLOR_RE.test(raw) || COLOR_FUNCTION_RE.test(raw)) return { className: eventTextClass(raw), inlineColor: raw }
   if (isTailwindColorToken(raw)) return { className: raw }
   const family = Object.prototype.hasOwnProperty.call(FAMILY_EVENT_COLORS, raw)
     ? FAMILY_EVENT_COLORS[raw]
@@ -1590,7 +1591,8 @@ function TimeGridView({
                       }}
                     >
                       <div className="font-medium truncate">{entry.event.title}</div>
-                      <div className="text-[10px] opacity-80 truncate">
+                      {/* Softened on a tint only: a declared colour may leave no contrast to spare. */}
+                      <div className={cn("text-[10px] truncate", !inlineColor && "opacity-80")}>
                         {formatTimeRange(day, entry.startMin, entry.endMin, locale, timeZone)}
                       </div>
                       {/* Resize handles: only on the original days, and only

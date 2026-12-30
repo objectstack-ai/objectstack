@@ -9,14 +9,17 @@
  *
  * Every parser produces the same shape the wizard consumes: a `string[][]`
  * whose first row is the header. Empty rows are dropped to match the
- * spreadsheet "trailing blank lines don't count" intuition.
+ * spreadsheet "trailing blank lines don't count" intuition. The `*Grid`
+ * readers also say which row of the sheet each kept row is, so that a message
+ * can name the row the person sees in Excel (objectstack#47114).
  */
 
 // The encoding sniff and the delimited parser live in `@object-ui/fields`,
 // which the file preview dialog's CSV view reads with too; one copy, imported.
-import { decodeSpreadsheetText, parseDelimited } from '@object-ui/fields';
+import { decodeSpreadsheetText, parseDelimited, parseDelimitedGrid, type NumberedGrid } from '@object-ui/fields';
 
 export { decodeSpreadsheetText, parseDelimited };
+export type { NumberedGrid };
 
 /** A column's inferred semantic type, used to power smart mapping & UI hints. */
 export type InferredType = 'text' | 'number' | 'boolean' | 'date' | 'datetime';
@@ -56,26 +59,27 @@ function formatCellValue(v: unknown): string {
 }
 
 /**
- * Parse the first worksheet of an .xlsx workbook into `string[][]`. ExcelJS is
- * loaded lazily so it stays out of the main bundle.
+ * Parse the first worksheet of an .xlsx workbook. ExcelJS is loaded lazily so
+ * it stays out of the main bundle.
  */
-export async function parseExcelArrayBuffer(buffer: ArrayBuffer): Promise<string[][]> {
+export async function parseExcelArrayBuffer(buffer: ArrayBuffer): Promise<NumberedGrid> {
   const mod = await import('exceljs');
   const ExcelJS = (mod as unknown as { default?: typeof mod }).default ?? mod;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const ws = wb.worksheets[0];
-  if (!ws) return [];
+  if (!ws) return { rows: [], rowNumbers: [] };
   const width = ws.columnCount;
   const rows: string[][] = [];
-  ws.eachRow({ includeEmpty: false }, (excelRow) => {
+  const rowNumbers: number[] = [];
+  ws.eachRow({ includeEmpty: false }, (excelRow, rowNumber) => {
     const cells: string[] = [];
     for (let c = 1; c <= width; c++) {
       cells.push(formatCellValue(excelRow.getCell(c).value).trim());
     }
-    if (cells.some((c) => c !== '')) rows.push(cells);
+    if (cells.some((c) => c !== '')) { rows.push(cells); rowNumbers.push(rowNumber); }
   });
-  return rows;
+  return { rows, rowNumbers };
 }
 
 /**
@@ -100,10 +104,15 @@ export function delimitedFileDelimiter(fileName: string): ',' | '\t' | null {
  * {@link ImportParseError} code for unsupported / legacy formats.
  */
 export async function parseSpreadsheetFile(file: File): Promise<string[][]> {
+  return (await parseSpreadsheetFileGrid(file)).rows;
+}
+
+/** {@link parseSpreadsheetFile}, with each row's number in the file. */
+export async function parseSpreadsheetFileGrid(file: File): Promise<NumberedGrid> {
   const delimiter = delimitedFileDelimiter(file.name);
   if (delimiter) {
     const text = decodeSpreadsheetText(await file.arrayBuffer());
-    return parseDelimited(text, delimiter);
+    return parseDelimitedGrid(text, delimiter);
   }
   const name = file.name.toLowerCase();
   if (name.endsWith('.xlsx') || name.endsWith('.xlsm')) {
@@ -120,30 +129,39 @@ export async function parseSpreadsheetFile(file: File): Promise<string[][]> {
  * payload holds no tabular data.
  */
 export function parseClipboardTable(html: string | null, text: string | null): string[][] | null {
+  return parseClipboardGrid(html, text)?.rows ?? null;
+}
+
+/**
+ * {@link parseClipboardTable}, with each row's number in what was pasted: the
+ * clipboard does not say where in the sheet it was copied from.
+ */
+export function parseClipboardGrid(html: string | null, text: string | null): NumberedGrid | null {
   if (html && /<table[\s>]/i.test(html) && typeof DOMParser !== 'undefined') {
-    const rows = parseHtmlTable(html);
-    if (rows.length) return rows;
+    const grid = parseHtmlTable(html);
+    if (grid.rows.length) return grid;
   }
   if (text && text.trim()) {
     // Excel/Sheets copy as TSV; lone-value pastes have neither tab nor comma.
     const delimiter = text.includes('\t') ? '\t' : ',';
-    const rows = parseDelimited(text, delimiter);
-    if (rows.length) return rows;
+    const grid = parseDelimitedGrid(text, delimiter);
+    if (grid.rows.length) return grid;
   }
   return null;
 }
 
-function parseHtmlTable(html: string): string[][] {
+function parseHtmlTable(html: string): NumberedGrid {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const table = doc.querySelector('table');
-  if (!table) return [];
-  const out: string[][] = [];
-  table.querySelectorAll('tr').forEach((tr) => {
+  if (!table) return { rows: [], rowNumbers: [] };
+  const rows: string[][] = [];
+  const rowNumbers: number[] = [];
+  table.querySelectorAll('tr').forEach((tr, i) => {
     const cells: string[] = [];
     tr.querySelectorAll('th,td').forEach((td) => cells.push((td.textContent ?? '').trim()));
-    if (cells.some((c) => c !== '')) out.push(cells);
+    if (cells.some((c) => c !== '')) { rows.push(cells); rowNumbers.push(i + 1); }
   });
-  return out;
+  return { rows, rowNumbers };
 }
 
 /** Boolean-looking tokens, excluding 0/1 (those read as numbers, not flags). */

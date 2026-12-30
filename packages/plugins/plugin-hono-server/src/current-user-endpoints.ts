@@ -73,6 +73,7 @@ import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/obs
 import { ifNoneMatchHits, isMissingTableError, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
 import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
+import { closeWithheldFields } from './closed-fields';
 
 /** API prefix these endpoints mount under unless the host overrides it. */
 export const DEFAULT_CURRENT_USER_PREFIX = '/api/v1';
@@ -654,6 +655,14 @@ function mePermissionsBody(
     };
 }
 
+/** The published `security` service, or `null` where none is registered. */
+function securityServiceOf(
+    ctx: { getService: <T>(name: string) => T | undefined },
+): Partial<ISecurityService> | null {
+    try { return ctx.getService<Partial<ISecurityService>>('security') ?? null; }
+    catch { return null; }
+}
+
 /**
  * [#7616] The ONE permission-set resolution both handlers below use —
  * `ISecurityService.resolvePermissionSetsForContext`, reached through the
@@ -714,10 +723,7 @@ function mePermissionsBody(
 function permissionSetResolver(
     ctx: { getService: <T>(name: string) => T | undefined },
 ): ((context: ExecutionContext) => Promise<ResolvedPermissionSetLike[]>) | null {
-    const security = (() => {
-        try { return ctx.getService<Partial<ISecurityService>>('security') ?? null; }
-        catch { return null; }
-    })();
+    const security = securityServiceOf(ctx);
     const resolve = security?.resolvePermissionSetsForContext;
     if (typeof resolve !== 'function') return null;
     return (context) => resolve.call(security, context);
@@ -1414,6 +1420,18 @@ export function registerCurrentUserEndpoints(
                 heldCapabilities: systemPermissions,
                 logger: ctx.logger,
             }));
+            // [#46825] A field the caller may not read is closed, by the judge
+            // that masks the served definition; who is told which name is in
+            // {@link closeWithheldFields}. After `objects`, which says what the
+            // caller may read at all.
+            await closeWithheldFields({
+                fields,
+                objects,
+                context: execCtx,
+                security: securityServiceOf(ctx),
+                schemaOf: (name) => ql?.getSchema?.(name) as { fields?: unknown } | undefined,
+                logger: ctx.logger,
+            });
             // Spread into a literal ON PURPOSE, here and in the `catch`: the
             // route-envelope gate counts only object-literal bodies and reads a
             // bare call as a RELAYED one, so `c.json(mePermissionsBody(…))`

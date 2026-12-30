@@ -3,6 +3,7 @@
 /** A syncable package's folder and an environment holding it, for the sync tests. */
 // The sync sources import these dynamically; loaded here, at collection, and not inside a case's time limit.
 import '@objectstack/spec';
+import '@objectstack/spec/automation';
 import '@objectstack/spec/kernel';
 import '@objectstack/spec/system';
 import { documentsOf, itemKey, itemsOf, type StoredItem, type StoredItems } from './documents.js';

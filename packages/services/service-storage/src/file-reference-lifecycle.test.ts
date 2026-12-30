@@ -1872,13 +1872,19 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       });
 
       it.each([
-        ['a getLocales() that throws', () => localesDown(), 'locale store down'],
-        ['a resolver that throws', () => { throw new Error('no i18n here'); }, 'no i18n here'],
-      ])('%s is warned about once however often the write is refused, with nothing of the request', async (_kind, getI18n, reason) => {
+        ['a getLocales() that throws', () => localesDown(), 'locale store down', 'could not list its locales'],
+        ['a resolver that throws', () => { throw new Error('no i18n here'); }, 'no i18n here', 'the i18n service could not be read'],
+        ['a getTranslations() that throws', () => ({
+          ...i18nOver({ en: {}, 'zh-CN': {} }),
+          getTranslations: () => { throw new Error('bundle store down'); },
+        }), 'bundle store down', 'the field labels could not be translated'],
+      ])('%s is warned about once however often the write is refused, with nothing of the request', async (_kind, getI18n, reason, consequence) => {
         const { messages, warn } = await refusalsBehind(getI18n, 'zh-cn', 3);
         expect(messages).toEqual([sentence('zh-CN'), sentence('zh-CN'), sentence('zh-CN')]);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0][0]).toContain(reason);
+        // Which of the three faults it was.
+        expect(warn.mock.calls[0][0]).toContain(consequence);
         // Neither the visitor's language tag nor the value of the refused field.
         expect(JSON.stringify(warn.mock.calls)).not.toMatch(/zh-cn|file_a/i);
       });

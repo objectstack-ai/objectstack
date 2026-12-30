@@ -86,6 +86,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:body-memory-limit-covers-what-it-keeps': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
+  '19:body-unrunnable-reads-refused': ['hooks', 'actions', 'objects'],
+  '19:body-unrunnable-writes-on-api-refused': ['hooks', 'actions', 'objects'],
   '19:body-unrunnable-writes-refused': ['hooks', 'actions', 'objects'],
   '19:body-update-each-write-refused': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-update-fields-as-options-refused': ['hooks', 'actions', 'objects'],
@@ -172,6 +174,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-grid-single-click-edit-retired': ['pages'],
   '19:package-run-resolves-the-whole-artifact':
     ['apps', 'actions', 'objects', 'data', 'knowledgeSources', 'agents', 'mappings'],
+  '19:package-scheduled-work-runs-by-default': ['jobs', 'flows'],
   '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:page-block-object-unresolved-refused': ['pages'],
   '19:page-component-events-retired': ['pages'],
@@ -198,6 +201,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
+  '19:seed-color-and-vector-length-refused': ['data'],
   '19:seed-key-blank-record-refused': ['data'],
   '19:seed-key-repeated-record-refused': ['data'],
   '19:seed-mode-insert-replace-retired': ['data'],
@@ -211,6 +215,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:conditional-formula-without-answer-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:datetime-arithmetic-without-overload-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],
@@ -223,6 +229,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:sharing-rule-condition-injected-column-type-judged': ['sharingRules'],
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:home-amount-extension-result-not-added-refused': ['objectExtensions'],
+  '19:converted-value-follows-source-field-permission': ['objects', 'objectExtensions'],
   '19:object-ownership-business-unit-retired': ['objects'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],

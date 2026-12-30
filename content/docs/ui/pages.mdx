@@ -519,7 +519,11 @@ such an object (`403 FEEDS_DISABLED`).
   parent yet, and **Import**, each where the user may do it. A user who may link but not create
   gets **Link existing** as the button. Link existing is not offered where the lookup is
   `required` or read-only, where its `lookupFilters` compare with `$record`, or where the
-  parent has no value for a field its `dependsOn` names.
+  parent has no value for a field its `dependsOn` names. A `master_detail` child gets **New** too.
+  Where a row only needs one record picked, such as a project member's person, the **⋮** also holds
+  **Add**, which creates a row for each record picked. That is a child whose one other `required`
+  lookup has no `defaultValue`, and whose other required fields all have a default or fill
+  themselves. To make the picker the button, declare `add` in the block's `properties`.
 
 ### The page header
 

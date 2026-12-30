@@ -298,7 +298,7 @@ export class FlowSlotsModule {
     moveFlowRecords(moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
-            this.deactivateFlowTrigger(from);
+            this.deactivateFlowTrigger(from, true);
             // A key that moves leaves the sharing it was declined under, so
             // a later share of the name says the decline again.
             this.sharedSlotTriggerWarned.delete(from);
@@ -803,7 +803,7 @@ export class FlowSlotsModule {
         const moved: string[] = [];
         for (const [key, wasEnabled] of before) {
             if (this.isFlowEnabled(key) === wasEnabled) continue;
-            if (wasEnabled) this.deactivateFlowTrigger(key);
+            if (wasEnabled) this.deactivateFlowTrigger(key, true);
             else this.activateFlowTrigger(key);
             moved.push(key);
         }

@@ -18,6 +18,7 @@ import { Args, Command, Flags } from '@oclif/core';
 import { revokeTrustedKey } from '@objectstack/runtime';
 import { isExitSignal, printError, printHeader, printInfo, printKV, printSuccess } from '../../../utils/format.js';
 import { bootSchemaStack } from '../../../utils/schema-migrate.js';
+import { reportedDatabase } from '../../../utils/declared-default-database.js';
 import { NO_TRUST_STORE_ENGINE, trustStoreEngine, trustStorePlugins } from '../../../utils/plugin-trust-store.js';
 
 export default class PluginTrustRevoke extends Command {
@@ -75,7 +76,7 @@ export default class PluginTrustRevoke extends Command {
         printSuccess(`Revoked key '${args.keyId}'`);
       }
       printKV('  Fingerprint', result.row.fingerprint);
-      printKV('  Database', stack.dbLabel);
+      printKV('  Database', reportedDatabase(stack).database);
       printInfo('`os plugin install` refuses artifacts signed under this key id from now on, and the next boot refuses to load any installed under it.');
     } catch (error) {
       if (isExitSignal(error)) throw error;

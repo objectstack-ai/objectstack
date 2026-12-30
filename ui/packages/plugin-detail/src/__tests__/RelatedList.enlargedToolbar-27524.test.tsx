@@ -16,8 +16,8 @@
  * under it (`RelatedList.tab-35892.test.tsx`). The add entry is decided by the relationship when the page authored no
  * `add`: a `lookup` child creates a row directly, and Link existing in the ⋮
  * beside it opens a picker of the child object (objectstack#45922); a
- * `master_detail` child with a catalog opens a picker of the catalog; one with
- * none creates a row directly. A pick of several is ONE
+ * `master_detail` child creates a row directly too, and one with a catalog
+ * has Add, a picker of the catalog, in that ⋮ (objectstack#45272). A pick of several is ONE
  * transactional batch: all rows or none. A stateful child is grouped by its
  * status, completed last. The reader's header sort holds for this visit only
  * (objectstack#35892, ruling 7064083597): it is no longer remembered.
@@ -177,11 +177,11 @@ async function openMenu() {
   await userEvent.click(menuButton()!);
   return (await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim());
 }
-/** The picker's opener: the ⋮'s Link existing on a plain lookup, else the button. */
+/** The picker's opener: the ⋮'s Link existing or Add where the picker is derived, else the button. */
 async function openPicker() {
   if (menuButton()) {
     await openMenu();
-    await userEvent.click(document.querySelector('[data-related-link-existing]')!);
+    await userEvent.click(document.querySelector('[role="menuitem"][data-related-link-existing], [role="menuitem"][data-related-add]')!);
   } else {
     fireEvent.click(addButton()!);
   }
@@ -409,6 +409,16 @@ describe('「+ 添加」 is decided by the relationship, and a pick is one trans
     expect(derivedAddOf(fields, 'lead', 'task')).toEqual({ picker: { object: 'product', limit: fields.product.lookupFilters }, linkField: 'product' });
   });
 
+  it('a defaulted lookup still counts as a required one: beside a product it leaves no catalog (objectstack#45272)', () => {
+    const lookup = (reference: string, over = {}) => ({ type: 'lookup', reference, required: true, ...over });
+    const lead = { type: 'master_detail', reference: 'lead', required: true };
+    expect(derivedAddOf({ lead, currency: lookup('currency', { defaultValue: 'usd' }) }, 'lead', 'task')).toBeUndefined();
+    expect(derivedAddOf({ lead, product: lookup('product'), currency: lookup('currency', { defaultValue: 'usd' }) }, 'lead', 'task')).toBeUndefined();
+    expect(derivedAddOf({ lead, product: lookup('product'), currency: lookup('currency') }, 'lead', 'task')).toBeUndefined();
+    // control: the lone lookup with no default is the catalog
+    expect(derivedAddOf({ lead, product: lookup('product') }, 'lead', 'task')).toEqual({ picker: { object: 'product' }, linkField: 'product' });
+  });
+
   it('master_detail with no catalog: 「+ 添加」 creates a row directly', async () => {
     const onNew = vi.fn();
     renderList({
@@ -547,7 +557,7 @@ function RecordContextHarness({ children }: { children: React.ReactNode }) {
  * objectstack#36704) it reads 新建 / New and opens the create form, whose
  * parent the host fills in; where it opens a catalog it keeps 添加 / Add.
  */
-describe('the add entry reads New where it can only create, Add where it opens a catalog (objectstack#37251)', () => {
+describe('the add entry reads New where it creates, and the picker of a catalog reads Add (objectstack#37251)', () => {
   const MASTER_DETAIL_NO_CATALOG = {
     subject: { type: 'text', label: 'Subject' },
     lead: { type: 'master_detail', reference: 'lead', label: 'Lead', required: true },
@@ -570,17 +580,21 @@ describe('the add entry reads New where it can only create, Add where it opens a
   it.each([
     ['en', 'Add', 'New'],
     ['zh-CN', '添加', '新建'],
-  ] as const)('control, %s: a master_detail child whose entry opens a catalog still reads %s', async (language, addLabel, newLabel) => {
+  ] as const)('%s: a master_detail child with a catalog has %s in the ⋮, and %s is the button (objectstack#45272)', async (language, addLabel, newLabel) => {
+    const onNew = vi.fn();
     renderList({
       language,
+      onNew,
       fields: { ...MASTER_DETAIL_NO_CATALOG, product: { type: 'lookup', reference: 'product', label: 'Product', required: true } },
     });
     await waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
-    expect(addButton()!.textContent?.trim()).toBe(addLabel);
-    expect(addButton()!.textContent).not.toContain(newLabel);
-    expect(menuButton()).toBeNull();
+    expect(addButton()!.textContent?.trim()).toBe(newLabel);
     fireEvent.click(addButton()!);
-    expect(await screen.findByTestId('record-picker-dialog')).toBeInTheDocument();
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
+    expect(await openMenu()).toEqual([addLabel]);
+    await userEvent.click(document.querySelector('[role="menuitem"][data-related-add]')!);
+    expect(within(await screen.findByTestId('record-picker-dialog')).getByRole('heading')).toHaveTextContent(addLabel);
   });
 });
 
@@ -640,7 +654,9 @@ describe('the tab offers no link the form would refuse, and a refused link says 
 /**
  * objectstack#45922 — a child linked by a plain lookup: New is the tab's
  * button, and the less used ways to add a row, Link existing and Import, are
- * in the ⋮ beside it. Every other relationship keeps its header as it was.
+ * in the ⋮ beside it. objectstack#45272 gave a `master_detail` child with a
+ * catalog the same header. An authored `add` and a child with no picker keep
+ * flat buttons.
  */
 describe('a plain-lookup tab: New is the button, Link existing and Import are in the ⋮ (objectstack#45922)', () => {
   const shown = () => waitFor(() => expect(screen.getByText('Send quote')).toBeInTheDocument());
@@ -697,11 +713,41 @@ describe('a plain-lookup tab: New is the button, Link existing and Import are in
   it.each([
     ['an authored add', { add: { picker: { object: 'task' }, label: 'Pick a task' } }, ['Import', 'Pick a task']],
     ['an authored junction add', { add: { picker: { object: 'product' }, linkField: 'product' } }, ['Import', 'Add']],
-    ['a master_detail child with a catalog', { fields: { ...LINE, product: { type: 'lookup', reference: 'product', required: true } } }, ['Import', 'Add']],
     ['a master_detail child with none', { fields: LINE }, ['Import', 'New']],
   ] as const)('control: %s keeps its flat buttons', async (_label, over, expected) => {
     renderList({ onImport: vi.fn(), ...(over as object) });
     await shown();
     expect(buttons()).toEqual(expected);
+  });
+
+  const CATALOG = { ...LINE, product: { type: 'lookup', reference: 'product', required: true } };
+  it('a master_detail child with a catalog: New is the button, Add and Import are in the ⋮ (objectstack#45272)', async () => {
+    renderList({ fields: CATALOG, onImport: vi.fn() });
+    await shown();
+    expect(buttons()).toEqual(['New', 'More for Tasks']);
+    expect(await openMenu()).toEqual(['Add', 'Import']);
+  });
+
+  it('…and with no New offered, Add is the button (objectstack#45272)', async () => {
+    renderList({ fields: CATALOG, onNew: null });
+    await shown();
+    expect(buttons()).toEqual(['Add']);
+  });
+
+  it('a required lookup with a default is no catalog: New alone, with no ⋮ (objectstack#45272)', async () => {
+    const onNew = vi.fn();
+    renderList({
+      onNew,
+      fields: {
+        ...LINE,
+        billing_cycle: { type: 'lookup', reference: 'billing_cycle', required: true, defaultValue: 'monthly' },
+        payment_terms: { type: 'select', required: true, options: [{ value: 'net_30', default: true }, { value: 'net_60' }] },
+      },
+    });
+    await shown();
+    expect(buttons()).toEqual(['New']);
+    fireEvent.click(addButton()!);
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
   });
 });

@@ -162,8 +162,6 @@ const SECOND_READING_ONLY: Array<[string, unknown]> = [
   ['[1 + record.x, 2]', [5, 2]],
   ['[2.0 * 3, abs(record.a)]', [6, 3]],
   ["{'a': 1 + record.x, 'b': 2}", { a: 5, b: 2 }],
-  ['(10 - record.x) % record.a', 0],
-  ['abs(record.n) % (1 + record.x)', 2],
   ['int(1 / record.z)', Infinity],
 ];
 
@@ -171,6 +169,8 @@ const SECOND_READING_ONLY: Array<[string, unknown]> = [
 const EITHER_READING: Array<[string, unknown]> = [
   ['record.n > 1 ? 1 + abs(record.x) : 0', 5],
   ['record.n > 1 ? 1 + record.x : null', 5],
+  ['(10 - record.x) % record.a', 0],
+  ['abs(record.n) % (1 + record.x)', 2],
   ['[1, 2, 3][1 + 1.0]', 3],
   ['[1, 2, 3, 4, 5, 6][1 + abs(record.x)]', 6],
   ['addDays(today(), 1 + record.x)', new Date('2026-06-20T00:00:00Z')],
@@ -205,13 +205,10 @@ describe('the shapes that answer only while the result counts as a whole number'
     expect(answer('int(1 + record.h) + size([daysFromNow(1 + record.x)])')).toBe(4);
   });
 
-  it('a formula that keeps its old text under a condition (#46951) still keeps it, with its answer', () => {
-    // As written it is a remainder of two decimals, which has no answer. The first
-    // reading learns that from the row only, so it is not asked which text runs.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(answer('record.a > 1 ? (2.5 - 1) % (1e-10 + 5) : null')).toBe(1.5);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+  it('a formula only the first reading accepts keeps its brackets under a condition (#46989)', () => {
+    // The second reading has no answer for a remainder of two decimals.
+    expect(answer('100 - (2.5 - 1) % (1e-10 + 5)')).toBe(98.5);
+    expect(answer('record.a > 1 ? 100 - (2.5 - 1) % (1e-10 + 5) : null')).toBe(98.5);
   });
 
   it('a row that faults behind the right comparison keeps the answer it had', () => {
@@ -223,7 +220,7 @@ describe('the shapes that answer only while the result counts as a whole number'
 describe('the fault an author sees is the first reading\'s', () => {
   it.each([
     // The second reading would say that BigInt and other types cannot be mixed.
-    '(100 - record.n) * 2 % record.a',
+    '(100 - record.n) * record.none % 2',
     '(100 - record.n) * record.none',
     '100 - record.n == 93 && daysFromNow(record.x) > now() || record.none > 1',
   ])('%s', (source) => {
@@ -331,8 +328,8 @@ describe('generated formulas answer what arithmetic says', () => {
     const whole = l.whole && r.whole;
     let value: number | null = null;
     if (l.value !== null && r.value !== null
-      // cel-js divides by no whole zero, and has no remainder for two decimals.
-      && !(whole && r.value === 0 && (op === '/' || op === '%')) && !(op === '%' && !l.whole && !r.whole)) {
+      // cel-js divides by no whole zero.
+      && !(whole && r.value === 0 && (op === '/' || op === '%'))) {
       value = OPS[op](l.value, r.value);
       if (whole) value = Math.trunc(value);
     }

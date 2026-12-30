@@ -3,7 +3,7 @@
 /**
  * `ctx.api.object(X).upsert`, `.updateMany`, `.deleteMany` and `.deleteById` in a
  * sandboxed body can never run, and the publish gate says so
- * (`body-unrunnable-write`).
+ * (`body-unrunnable-write`). Neither can any write on `ctx.api` itself.
  *
  * The rule is an `error`, so it may name only calls no run can make succeed.
  * Each call is therefore run and judged in the same case, on the action face
@@ -126,12 +126,54 @@ describe('a write method no script can run, in a sandboxed body', () => {
     }
   }, 30_000);
 
+  // `ctx.api` offers no write: each name of the sandbox's list, and the one it does not install. An `insert` there is
+  // reported by `body-unrunnable-read`, whose own file runs it.
+  it.each([
+    ['update', `await ctx.api.update('buw_leave', { id, name: 'Z' });`],
+    ['updateById', `await ctx.api.updateById('buw_leave', id, { name: 'Z' });`],
+    ['updateEach', `await ctx.api.updateEach('buw_leave', [{ where: { id }, data: { name: 'Z' } }]);`],
+    ['delete', `await ctx.api.delete('buw_leave', { where: { id } });`],
+    ['updateMany', `await ctx.api.updateMany('buw_leave', { name: 'Z' }, { where: { id } });`],
+    ['deleteMany', `await ctx.api.deleteMany('buw_leave', { where: { id } });`],
+    ['upsert', `await ctx.api.upsert('buw_leave', { id, name: 'Z' });`],
+    ['deleteById', `await ctx.api.deleteById('buw_leave', id);`],
+    ['update, through a local', `const api = ctx.api; await api.update('buw_leave', { id, name: 'Z' });`],
+    ['update, in a transaction', `await ctx.api.transaction(async () => { await ctx.api.update('buw_leave', { id, name: 'Z' }); });`],
+  ])('reported, and ctx.api itself has no such method: %s', async (_method, call) => {
+    for (const answer of await onBothFaces(call)) {
+      expect(answer, answer.face).toMatchObject({ reported: true, leaves: 'ABC', notes: 0 });
+      expect(answer.refusal?.message, answer.face).toContain('not a function');
+    }
+  }, 30_000);
+
+  // In process `ctx.api` is this class, so an inline handler the build lowers fails there as well.
+  it('the context of a handler that runs in process has none of the names either', async () => {
+    const { engine } = await boot();
+    const api = engine.createContext({ isSystem: true }) as unknown as Record<string, unknown>;
+    for (const name of ['insert', 'update', 'updateById', 'updateEach', 'delete', 'updateMany', 'deleteMany', 'upsert', 'deleteById']) {
+      expect(typeof api[name], name).toBe('undefined');
+    }
+    expect(typeof api.object).toBe('function');
+  }, 30_000);
+
+  // A method the body puts there itself answers, so the gate says nothing.
+  it.each(['ctx.api.update = mine;', "ctx.api['update'] = mine;", 'Object.assign(ctx.api, { update: mine });'])(
+    'left alone, and the method of the body answers: %s',
+    async (put) => {
+      for (const answer of await onBothFaces(`const mine = () => 'mine';\n${put}\nif (ctx.api.update('buw_leave') !== 'mine') throw new Error('not mine');`)) {
+        expect(answer, answer.face).toMatchObject({ reported: false, refusal: null, leaves: 'ABC' });
+      }
+    },
+    30_000,
+  );
+
   const READ_THEN_WRITE = (name: string, to: string) =>
     `const found = await repo.findOne({ where: { name: '${name}' } });\nif (found) await repo.update({ id: found.id, name: '${to}' }); else await repo.insert({ name: '${name}' });`;
 
   it.each([
     ['update by id', `await repo.update({ id, name: 'Z' });`, 'BCZ'],
     ['updateById', `await repo.updateById(id, { name: 'Z' });`, 'BCZ'],
+    ['updateEach', `await repo.updateEach([{ where: { id }, data: { name: 'Z' } }]);`, 'BCZ'],
     ['update by a filter, for updateMany', `await repo.update({ name: 'Z' }, { where: { name: { $in: ['A', 'B'] } }, multi: true });`, 'CZZ'],
     ['delete by a filter, for deleteMany', `await repo.delete({ where: { name: { $in: ['A', 'B'] } }, multi: true });`, 'C'],
     ['delete by id, for deleteById', 'await repo.delete({ where: { id } });', 'BC'],
@@ -197,6 +239,9 @@ describe('a write method no script can run, in a sandboxed body', () => {
     for (const face of ['action', 'hook'] as const) {
       for (const method of ['upsert', 'updateMany', 'deleteMany', 'deleteById']) {
         expect(await verdict(face, `await repo.${method}({ where: { id } });`), `${face} ${method}`).toEqual([RULE]);
+      }
+      for (const method of ['update', 'delete']) {
+        expect(await verdict(face, `await ctx.api.${method}('buw_leave', { where: { id } });`), `${face} ctx.api.${method}`).toEqual([RULE]);
       }
       expect(await verdict(face, 'await repo.delete({ where: { id } });'), face).toEqual([]);
     }

@@ -59,14 +59,12 @@ export interface FieldColorDefinition {
 /**
  * Colour literals the renderers accept as-is.
  *
- * Hex accepts 3, 6 and 8 digits. The timeline's private regex accepted 3 and 6;
- * `plugin-calendar`'s accepted 3, 6 and 8 — two in-repo spellings of the same
- * question, and the narrow one is the only one under which a VALID CSS colour
- * (`#rrggbbaa`) could fall past this rung and be replaced by a derived colour.
- * Widening can only turn "not recognised" into "the author's colour"; it can
- * never turn a colour into something else. So the wider spelling wins.
+ * Hex accepts the four CSS forms, `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa`:
+ * a colour field may store any of them, and a form missing here is painted as
+ * the view's default colour. `plugin-calendar`'s `CalendarView.tsx` holds the
+ * same pattern for the colour of an event; the two take the same forms.
  */
-const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const HEX_COLOR_RE = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /** Does this string already name a colour the DOM can paint? */
 export function isColorLiteral(value: string): boolean {

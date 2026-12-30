@@ -78,7 +78,7 @@ import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabil
 
 import { recordsOf } from './object-graph.js';
 import { subjectCollection } from './subject-reads.js';
-import { bodyApiWriteCalls, maskBodySource } from './validate-action-body-capabilities.js';
+import { maskBodySource, maskedApiWriteCalls } from './validate-action-body-capabilities.js';
 import { collectActionBodies } from './validate-action-body-writes.js';
 
 type AnyRec = Record<string, unknown>;
@@ -416,7 +416,7 @@ export function literalKeys(source: string, masked: string, open: number): Map<s
  */
 export function isApiWrite(masked: string, at: number, leaf: 'update' | 'delete'): boolean {
   const others = masked.replace(/(?<![\w$])upsert(?![\w$])/g, '______');
-  return bodyApiWriteCalls(`${others.slice(0, at)}upsert${others.slice(at + leaf.length)}`).includes('upsert');
+  return maskedApiWriteCalls(`${others.slice(0, at)}upsert${others.slice(at + leaf.length)}`, ['upsert']).length > 0;
 }
 
 /**

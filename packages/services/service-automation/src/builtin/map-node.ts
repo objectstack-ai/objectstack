@@ -12,10 +12,16 @@ import { foldWriteReports, type WriteReports } from '../run-refused-writes.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
+import { rowIdOf } from '../map-item-records.js';
 import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
 const MAX_MAP_ITEMS = 10_000;
+
+/** The `id` each of `items` carries, whatever it is; an item with no such key is just data. */
+function idsOf(items: readonly unknown[]): unknown[] {
+  return items.flatMap((item) => (item !== null && typeof item === 'object' && 'id' in item ? [item.id] : []));
+}
 
 /**
  * [#27971] The result a `map` records in an item's slot when that item's run was
@@ -148,7 +154,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
           // Declared in #4045 — both read by the executor, neither offered by
           // any form (online or offline) until now.
           indexVariable: { type: 'string', title: 'Index variable', description: 'Optional variable holding the current zero-based index.' },
-          itemObject: { type: 'string', title: 'Item object', description: 'When items are records, the object they belong to (exposes each item as the child’s record).', xRef: { kind: 'object' } },
+          itemObject: { type: 'string', title: 'Item object', description: 'When the items are records, the object whose stored row, found by the item’s id, is the child’s record. Without it an item is data and the child has no record.', xRef: { kind: 'object' } },
           // [#19939] A value slot per key: the marker rides the spec Zod
           // (`MapConfigSchema.input`, reaching the expression ledger through
           // `LEDGER_DECLARED_NODE_CONFIG_SCHEMAS`), so this stays the open map
@@ -285,12 +291,43 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         if (refused) return childStartRefusedResult(`map '${node.id}': subflow '${flowName}'`, refused);
       }
 
+      // The items are records where the step names their object: their rows are
+      // loaded in the scope of everybody who supplied values to the run
+      // (`../map-item-records.ts`). The first entry loads the whole list before
+      // any item starts, so an item that may not run stops the step with
+      // nothing done. An entry after a pause loads again, at each item's turn:
+      // one row first, then twice as many each time the items before them ran
+      // without a pause.
+      const itemObject = cfg.itemObject || undefined;
+      const records = engine.mapItemRecords({ label: `map '${node.id}'`, object: itemObject, flowName }, context);
+      let loadedTo = state.started;
+      let ahead = state.started === 0 ? collection.length : 1;
+      let loaded: ReadonlyMap<string, Record<string, unknown>> = new Map();
+
       // Drive items in order. Synchronous items advance inline; a pausing item
       // suspends the run and is resumed via re-entry.
       while (state.started < collection.length) {
         const idx = state.started;
         const item = collection[idx];
-        variables.set(iteratorVariable, item);
+        const [recordId] = idsOf([item]).map(rowIdOf);
+        if (idx >= loadedTo) {
+          const read = await records.load(idsOf(collection.slice(idx, idx + ahead)));
+          if ('refused' in read) {
+            // The items that ran before it keep their totals and reports, as before a failing item.
+            variables.delete(stateKey);
+            return {
+              ...read.refused,
+              metrics: { selected, acted, ...(unmeasured ? { unmeasuredEffect: true } : {}), ...rolledFailures() },
+              ...rolledReports(),
+              ...rolledRuns(),
+            };
+          }
+          loaded = read.rows;
+          loadedTo = idx + ahead;
+          ahead *= 2;
+        }
+        // An item that is a record goes on with the id its row was read by, as text.
+        variables.set(iteratorVariable, itemObject && recordId !== undefined ? { ...(item as object), id: recordId } : item);
         if (indexVariable) variables.set(indexVariable, idx);
 
         // [#19939] `input.*` is a value slot (#11182 ruling D), resolved once
@@ -300,17 +337,19 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         // above has already refused a `{token}` of the retired dialect).
         const params = resolveValueSlotMap(engine, cfg.input, variables, 'input', context ?? ({} as AutomationContext));
 
-        // When the mapped item IS a record (has an id), expose it as the
-        // child's `record` + `object` so a per-item `approval` / `update_record`
-        // targets that item — the natural "approve each row" shape. Otherwise
-        // the item is just data, passed via `params`.
-        const itemIsRecord = item != null && typeof item === 'object' && typeof (item as any).id === 'string';
-        const itemObject = cfg.itemObject ?? (context as any)?.object;
+        // When the step names the object of its items and the item has an id,
+        // the stored row is the child's `record` + `object`, so a per-item
+        // `approval` / `update_record` targets it: never what the item says
+        // about it, whose other keys reach the child through `input`. Any
+        // other item is data, passed via `params`: its child has no record,
+        // and the parent's does not stand in for it.
+        const record = recordId === undefined ? undefined : loaded.get(recordId);
+        const { record: _record, object: _object, previous: _previous, ...inherited } = (context ?? {}) as AutomationContext;
 
         const childContext = {
-          ...(context ?? {}),
+          ...inherited,
           params,
-          ...(itemIsRecord ? { record: item, object: itemObject } : {}),
+          ...(record ? { record, object: itemObject } : {}),
           ...(parentRunId != null
             ? { $parentRunId: String(parentRunId), $parentMapNode: node.id }
             : {}),

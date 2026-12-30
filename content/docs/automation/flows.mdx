@@ -2283,12 +2283,14 @@ resume a parked run.
 
 ### `list_actions` publishes a flow action's inputs
 
-An action's `params` in the MCP action listing come from its declared
-`params[]`. A `type: 'flow'` action rarely declares any — its input contract is
-the **target flow's `isInput` variables**, which is what the caller's `params`
-bag binds into. Those are published instead, in declaration order, carrying the
-`label`, `type`, `required` and select `options` of the screen field that
-collects each one. An action that declares its own `params[]` keeps them: the
+The `params` of an action's full row in the MCP action listing (`list_actions`
+asked for it by name) come from its declared `params[]`. A `type: 'flow'` action
+rarely declares any — its input contract is the **target flow's `isInput`
+variables**, which is what the caller's `params` bag binds into. Those are
+published instead, in declaration order, carrying the `label`, `type`,
+`required` and select `options` of the screen field that collects each one. An
+input that declares an `objectName` is listed as the `Record id` it takes,
+whatever its data type. An action that declares its own `params[]` keeps them: the
 flow is read only when the action itself declares nothing.
 
 ### Parallel approvals — one aggregating node, not two pauses
@@ -2503,12 +2505,48 @@ the map waits for that item's decision, then moves to the next.
     collection: { dialect: 'cel', source: 'items' }, // the list (e.g. the release's tasks)
     iteratorVariable: 'task',
     flowName: 'one_task_signoff',    // the per-item subflow (it may pause)
-    itemObject: 'showcase_task',     // when an item is a record, it becomes the child's `$record`
+    itemObject: 'showcase_task',     // an item's `id` names a row of this object: the child's `record`
     input: { taskId: { dialect: 'cel', source: 'task.id' } }, // evaluated per item, `task` bound
     outputVariable: 'signoffResults',// each item's subflow output, collected in order
   },
 }
 ```
+
+**An item that is a record.** Declare `itemObject`, and an item with an `id` is a
+record: the map loads that row of the object, and the stored row is the child's
+record. A flow works on a row a person sent only if that person may read it, so
+everybody who supplied values to the run must be able to read the row: who
+started the run, whose write started it, and who sent a decision's outputs, a
+screen's answers or a resume's values. This holds under `runAs: 'system'` too.
+One row that is not delivered fails the step. The first entry of the step loads
+the whole list, so it fails before any item starts; after a pause, each item is
+loaded again at its turn. An `id` is text or a whole number, which is read as its
+text, and the child gets it as text; any other value under that key fails the
+step.
+
+- A child that runs as the system gets the row as its own `get_record` would,
+  with the fields the starter does not see. Any other child gets it as the one
+  who started the run sees it.
+- Another key of an item reaches the child through `input`, and the child reads
+  it as `vars.<name>`. Name approvers from the record or in the step.
+- A button that starts reviews of rows its user cannot read stops working: start
+  that flow on a schedule, which no person supplies values to. In a scheduled
+  flow, choose the rows with a `get_record` step of the flow itself.
+
+**An item that is data.** Without `itemObject` every item is data, and so is an
+item with no `id`. The child starts with no record, not even the one of the run
+that maps it: an expression on `record` fails the child, and an `approval` in it
+has no target object. Hand the child what it needs through `input`. When the
+child runs as the system, or calls a flow that does, and a person supplied values
+to the run, items with an `id` fail the step: declare `itemObject`. An item that
+names no stored row carries no `id`.
+
+For one child per value of a list, all on the record of the run that maps it (one
+approval for each name, on one document), declare `itemObject` with the object of
+that record and give each item its id:
+`names.map(n, {'id': record.id, 'name': n})`. Hand the name on through `input`.
+`objectstack validate` reports a child that reads `record` where the `map`
+declares no `itemObject`. It does not report one that only holds an `approval`.
 
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the
@@ -4204,11 +4242,9 @@ in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 
-Before anything below applies: a time-triggered flow arms only on a deployment
-that has switched **package-authored scheduled work** on —
-`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true`. It is **off by default in every
-tenancy posture and every kernel**, and the same switch governs packaged
-`defineJob` cron jobs.
+Yes, unless it was switched off. **Package-authored scheduled work** runs by
+default in every tenancy posture, and `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false`
+turns all of it off. The same switch governs packaged `defineJob` cron jobs.
 
 Whether a clock-driven workload is affordable is a fact about the deployment —
 its database, its tenants, its budget — that no package author can know. So it
@@ -4219,8 +4255,12 @@ key for it.
 While the switch is off, such a flow is listed in the `os dev` / `os start`
 startup summary and in `getTriggerBindingAudit()` as **disabled by deployment
 policy** — a distinct reason, never "binding failed". Nothing about the flow
-needs fixing; the deployment has not asked for it. `os doctor` prints the
+needs fixing; the deployment turned it off. `os doctor` prints the
 effective value.
+
+A value that is neither an on value (`true`, `1`, `on`, `yes`) nor an off value
+(`false`, `0`, `off`, `no`) keeps scheduled work off, and the startup summary
+shows that as a warning that names the value.
 
 The status door carries that reason too: `GET /automation/_status` answers one
 row per flow, and an unarmed flow's row holds the same sentence in its optional
@@ -4235,6 +4275,11 @@ Reaper, the messaging dispatch loop, membership backfill — is **not** gated by
 this switch. The boundary is *authored by a package*, not *runs on the job
 service*.
 </Callout>
+
+A flow starts ticking once the seed data of that start has finished loading, so
+no run meets half-loaded data. It is listed as bound meanwhile. A deployment of
+several servers also needs [a shared cluster
+driver](/docs/automation/jobs#several-servers).
 
 ### The acting organization
 
@@ -4324,7 +4369,7 @@ organizations install — does not serve multiple tenants under `isolated`: ther
 is no key that means "each organization that installs this package", and without
 a declaration the flow stays unarmed — refused at bind as above, or, while the
 [deployment switch](#does-this-deployment-run-scheduled-work-at-all)
-(`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`) is off, listed as disabled by
+(`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`) is set to off, listed as disabled by
 deployment policy.
 
 ⛔ Never hard-code an organization id into a package flow to get around this.

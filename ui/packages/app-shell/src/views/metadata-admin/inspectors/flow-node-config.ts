@@ -815,7 +815,7 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     }),
     cfg('flowName', 'Per-item flow', 'reference', { ref: { kind: 'flow' }, placeholder: 'one_task_signoff', help: 'Subflow run for each item — it may pause (e.g. an approval).' }),
     cfg('iteratorVariable', 'Item variable', 'text', { placeholder: 'item' }),
-    cfg('itemObject', 'Item object', 'reference', { ref: { kind: 'object' }, help: 'When items are records, the object they belong to (exposes each item as the child’s record).' }),
+    cfg('itemObject', 'Item object', 'reference', { ref: { kind: 'object' }, help: 'When the items are records, the object whose stored row, found by the item’s id, is the child’s record. Without it an item is data and the child has no record.' }),
     cfg('outputVariable', 'Output variable', 'text', { placeholder: 'results', help: 'Each item’s subflow output, collected in order.' }),
   ],
   create_record: [

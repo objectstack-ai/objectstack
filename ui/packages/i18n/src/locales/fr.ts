@@ -1667,7 +1667,7 @@ const fr = {
     attachments: "Pièces jointes",
     uploadAttachment: "Téléverser",
     loadingAttachments: "Chargement des pièces jointes…",
-    noAttachments: "Aucune pièce jointe pour le moment. Téléversez un fichier pour commencer.",
+    noAttachments: "Aucune pièce jointe pour le moment",
     downloadAttachment: "Télécharger",
     deleteAttachment: "Supprimer la pièce jointe",
     deleteAttachmentConfirm: "Êtes-vous sûr de vouloir supprimer la pièce jointe \"{{name}}\" ?",

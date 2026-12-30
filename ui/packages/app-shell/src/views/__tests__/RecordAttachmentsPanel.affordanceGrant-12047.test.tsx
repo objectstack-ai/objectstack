@@ -165,6 +165,22 @@ describe('RecordAttachmentsPanel — write affordances follow the sys_attachment
     expect(await rowMenuItems('others.pdf')).toEqual(['Download', 'Version history']);
   });
 
+  it('an empty list asks for an upload only where the reader can make one (objectstack#39768)', async () => {
+    const empty = () => makeDataSource({ find: vi.fn(async () => []) });
+    const readOnly = renderWithGrant({}, empty());
+    const line = await waitFor(() => {
+      const el = readOnly.container.querySelector('[data-attachments-empty]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(line).toHaveTextContent(/^No attachments yet$/);
+    readOnly.unmount();
+
+    renderWithGrant({ allowCreate: true }, empty());
+    expect(await screen.findByRole('button', { name: 'choose a file' })).toBeInTheDocument();
+    expect(screen.queryByText(/No attachments yet/)).not.toBeInTheDocument();
+  });
+
   it('a create grant renders Upload (and no delete on another user\'s row without the delete grant)', async () => {
     renderWithGrant({ allowCreate: true });
     await rowsLoaded();

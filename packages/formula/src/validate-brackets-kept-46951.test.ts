@@ -47,3 +47,33 @@ describe('the typed check reads a conditional formula with its brackets (#46951)
     expect(celEngine.evaluate({ dialect: 'cel', source: instead }, { now, record })).toEqual({ ok: true, value });
   });
 });
+
+describe('a conditional formula is judged as its author wrote it (#46989)', () => {
+  it('no answer as written: the code it gets without the condition', () => {
+    const refused = '-(record.p > record.t)';
+    const codes = [refused, `record.p > 1 ? ${refused} : null`]
+      .map((source) => validateExpression('value', source, FORMULA).errors.map((e) => e.code));
+    expect(codes).toEqual([['invalid-cel'], ['invalid-cel']]);
+  });
+
+  const nest = (leaf: string, levels: number) => `${'record.t - ('.repeat(levels)}${leaf}${')'.repeat(levels)}`;
+
+  it('nested to the last level its author has: accepted under a condition as alone, and refused past it', () => {
+    const codes = (source: string) => validateExpression('value', source, FORMULA).errors.map((e) => e.code);
+    for (const source of [nest('record.p - 1', 29), `record.p > 1 ? ${nest('record.p - 1', 29)} : null`]) {
+      expect(codes(source)).toEqual([]);
+    }
+    const [finding, ...more] = validateExpression('value', `record.p > 1 ? ${nest('record.p - 1', 31)} : null`, FORMULA).errors;
+    expect(more).toEqual([]);
+    expect(finding?.code).toBe('cel-too-large');
+    expect(finding?.params).toMatchObject({ limit: 'maxDepth', limitValue: 32 });
+  });
+
+  it('a date fault at that level is found by the typed checks, under a condition as alone', () => {
+    const deep = nest('record.d + (record.d - record.t)', 28);
+    const [alone, guarded] = [deep, `record.p > 1 ? ${deep} : null`]
+      .map((source) => validateExpression('value', source, FORMULA).errors.map((e) => e.code));
+    expect(alone).toEqual(['date-arithmetic']);
+    expect(guarded).toEqual(alone);
+  });
+});

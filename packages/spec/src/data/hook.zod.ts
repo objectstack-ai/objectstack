@@ -442,7 +442,8 @@ export type HookRefusal = z.input<typeof HookRefusalSchema>;
 /**
  * One declared text of a hook (#34374, ruling 6913660232 parameter 7): a
  * sentence the hook writes into a record for people to read, picked in the
- * ORGANIZATION's language when the hook asks for it (`ctx.text(key, params)`).
+ * ORGANIZATION's language when the hook asks for it (`ctx.text(key, params)`);
+ * with `locale: 'caller'`, a sentence it only shows, in the caller's (#47157).
  *
  * The message is the source-locale sentence and the fallback; its translation
  * is `hooks.<hook>.texts.<key>.message`, picked first, its `{{ NAME }}` holes
@@ -964,6 +965,11 @@ export const HookSchema = lazySchema(() => strictObject(
    * organization's language may exist and could not be known. A string the
    * hook builds itself is written as it is (parameter 4).
    *
+   * [#47157] An entry with `locale: 'caller'` is answered in the language of
+   * the person who asked (`session.locale`), as a declared refusal is, and in
+   * the organization's where the session carries none. For a sentence that is
+   * shown and never stored, such as a value an `afterFind` hook adds.
+   *
    * A key the hook's source asks for literally that `texts` does not declare
    * — `ctx.text('key')` or `ctx.text?.('key')` — is refused at save; any
    * other undeclared key is refused when the hook runs. Served on every path a hook runs on — a sandboxed `js` body and an
@@ -977,9 +983,11 @@ export const HookSchema = lazySchema(() => strictObject(
     }),
     HookTextSchema,
   ).optional().describe(
-    'Texts the hook writes into records, keyed by the snake_case key its code asks for with ctx.text(KEY, params): '
-    + '{ message, params? }. ctx.text answers the sentence in the organization\'s language (the Localization setting '
-    + 'when somebody set it, else the app\'s i18n.defaultLocale), translated through hooks.<hook>.texts.<key>.message '
+    'Texts the hook writes into records or shows, keyed by the snake_case key its code asks for with '
+    + 'ctx.text(KEY, params): { message, params?, locale? }. ctx.text answers the sentence in the organization\'s language (the Localization setting '
+    + 'when somebody set it, else the app\'s i18n.defaultLocale), or in the caller\'s for an entry with locale '
+    + '\'caller\', which is for a sentence that is shown and never stored; translated through '
+    + 'hooks.<hook>.texts.<key>.message '
     + 'with the declared message as the fallback, its holes filled from params. A key not declared here is refused — '
     + 'at save when the hook asks for it literally, otherwise at run time',
   ),
@@ -2113,7 +2121,7 @@ export const HookContextSchema = lazySchema(() => z.object({
    *
    * `await ctx.text('follow_up_subject', { lead })` answers one of the hook's
    * declared `texts` (see `HookSchema.texts`) in the ORGANIZATION's language,
-   * translated through `hooks.<hook>.texts.<key>.message`, the declared
+   * or the caller's for an entry with `locale: 'caller'`, translated through `hooks.<hook>.texts.<key>.message`, the declared
    * `message` as the fallback, its `{{ }}` holes filled from `params`. A key
    * the hook does not declare rejects the call, and so does a Localization
    * setting that cannot be read.
@@ -2132,7 +2140,7 @@ export const HookContextSchema = lazySchema(() => z.object({
   text: (z.unknown().optional() as unknown as z.ZodOptional<z.ZodType<HookTextReader, HookTextReader>>)
     .describe(
       'Answer one of the hook\'s declared texts: `await ctx.text(KEY, params?)` returns the sentence in the '
-      + 'organization\'s language (translated through hooks.<hook>.texts.<key>.message, the declared message as the '
+      + 'organization\'s language, or in the caller\'s for a text with locale \'caller\' (translated through hooks.<hook>.texts.<key>.message, the declared message as the '
       + 'fallback, holes filled from params). Bound by the runtime on every path a hook runs on; a key the hook does '
       + 'not declare rejects the call',
     ),
@@ -2176,7 +2184,8 @@ export type HookNoticeSetter = (message: string) => void;
 /**
  * The function a hook calls as `ctx.text(key, params?)` (#34374) — see
  * `HookContext.text` and `HookSchema.texts`. Resolves to the declared sentence
- * in the organization's language; rejects a key the hook does not declare.
+ * in the organization's language, or the caller's for an entry with
+ * `locale: 'caller'`; rejects a key the hook does not declare.
  */
 export type HookTextReader = (key: string, params?: Record<string, unknown>) => Promise<string>;
 /**

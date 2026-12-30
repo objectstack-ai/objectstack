@@ -40,6 +40,7 @@ const ORDER_OBJECT = {
     customer: { name: 'customer', type: 'text' },
     region: { name: 'region', type: 'text' },
     closed_on: { name: 'closed_on', type: 'date' },
+    stage: { name: 'stage', type: 'select', options: [{ value: 'open' }, { value: 'won' }, { value: 'lost' }] },
   },
 };
 
@@ -148,6 +149,29 @@ describe('[aggregate order and cut] engine.aggregate — served as the driver\'s
       { column: 'area', order: 'asc' },
     ]);
     expect(request.outcome).toEqual({ kind: 'served', totalGroups: 0 });
+  });
+
+  it('declaredOptionOrder: a select group key is ranked by its declared options, reversed for desc, the column the next key', async () => {
+    const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
+    const directiveOf = async (groupBy: any[], request: AggregateOrderCutRequest) => {
+      rec.calls.length = 0;
+      await engine.aggregate(ORDER, { groupBy, aggregations: [{ function: 'count', alias: 'n' }] }, withCut(request));
+      return rec.calls[0]!.ast[AGGREGATE_ORDER_CUT_DIRECTIVE].orderBy;
+    };
+    const by = (field: string, order: 'asc' | 'desc', over: Partial<AggregateOrderCutRequest> = {}): AggregateOrderCutRequest =>
+      ({ orderBy: [{ field, order }], declaredOptionOrder: true, ...over });
+    expect(await directiveOf(['stage', 'region'], by('stage', 'asc'))).toEqual([
+      { column: 'stage', order: 'asc', rank: ['open', 'won', 'lost'] }, { column: 'stage', order: 'asc' }, { column: 'region', order: 'asc' },
+    ]);
+    expect(await directiveOf([{ field: 'stage', alias: 's' }], by('s', 'desc'))).toEqual([
+      { column: 's', order: 'asc', rank: ['lost', 'won', 'open'] }, { column: 's', order: 'desc' },
+    ]);
+    // Not asked for, not an option field, or ranked by the request itself: as before.
+    expect(await directiveOf(['stage'], by('stage', 'desc', { declaredOptionOrder: false }))).toEqual([{ column: 'stage', order: 'desc' }]);
+    expect(await directiveOf(['region'], by('region', 'asc'))).toEqual([{ column: 'region', order: 'asc' }]);
+    expect(await directiveOf(['stage'], by('stage', 'asc', { orderBy: [{ field: 'stage', order: 'asc', rank: ['won'] }] }))).toEqual([
+      { column: 'stage', order: 'asc', rank: ['won'] }, { column: 'stage', order: 'asc' },
+    ]);
   });
 
   it('a malformed request is INVALID_QUERY, and the driver is never asked', async () => {

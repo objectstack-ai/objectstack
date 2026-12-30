@@ -83,6 +83,86 @@ function invalidRequest(message: string): Error {
 }
 
 /**
+ * [#42846, row D4 of #42727] A `matchFields` written anywhere but on the
+ * request itself: inside `options`, or on a row. Nothing reads it there and
+ * the request schema strips it, so an upsert that carried it was matched by
+ * `id`: each row without one was created, and the same request sent twice
+ * made two records, answered `200` both times.
+ *
+ * The door's own rule for this key, applied to the place as well as to the
+ * operation: a `matchFields` the door would ignore is refused, never dropped
+ * ({@link planMatchFieldsUpsert}, and `BatchUpdateRequestSchema`'s refinement).
+ * Refused `400 INVALID_REQUEST` before any row and before the read check, which
+ * it needs nothing from: it judges the request alone. Whatever the operation,
+ * and beside a well-placed `matchFields` too, as each of those is ignored the
+ * same way. Asked here, not in the schema, because the REST door validates its
+ * body and then hands this protocol the body as sent.
+ *
+ * The sentence names the remedy that gets this request accepted: an upsert with
+ * no `matchFields` of its own moves the key to the request, and in every other
+ * case (another operation, or a well-placed key already there) the stray one is
+ * deleted, as moving it would only meet the next refusal.
+ *
+ * ⛔ Not a closed key set: any other undeclared key of the batch request is
+ * still stripped, as `content/docs/api/data-api.mdx` says of the sibling doors.
+ */
+export function refuseMisplacedMatchFields(request: Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>): void {
+    const carries = (holder: unknown): boolean =>
+        typeof holder === 'object' && holder !== null && (holder as { matchFields?: unknown }).matchFields !== undefined;
+    const row = Array.isArray(request.records) ? request.records.findIndex(carries) : -1;
+    const place = carries(request.options) ? 'options.matchFields' : row >= 0 ? `records[${row}].matchFields` : undefined;
+    if (place === undefined) return;
+    const remedy = request.operation !== 'upsert'
+        ? `delete it, as matchFields applies to operation 'upsert' only, not '${String(request.operation)}'.`
+        : request.matchFields !== undefined
+            ? 'delete it, as this request already has a matchFields beside `operation` and `records`.'
+            : 'move it to the request itself, beside `operation` and `records`, as in '
+                + '{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [...] }.';
+    throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
+}
+
+/**
+ * [#47144, ADR-0119 D4] An `atomic` written anywhere but in `options`: beside
+ * `operation` and `records`, where the cross-object `POST /batch` takes it, or
+ * on a row. Nothing reads it there, so a caller who asked for all or nothing
+ * got a best-effort run, with the rows before the bad one left written.
+ *
+ * D4 makes `atomic` real or refused, so it is refused, never honoured: a second
+ * spelling would be a second contract. Same code, same place in `batchData` and
+ * same reason for not asking the schema as {@link refuseMisplacedMatchFields}.
+ *
+ * Two values are let through, because nothing the caller sent is lost:
+ *
+ *  - `false` on a run that is not atomic: the caller gets the run they named.
+ *    Beside `options.atomic: true` it contradicts the run, and is refused.
+ *  - a row's `atomic` that is DATA. A create row without `data` is itself the
+ *    record (so is an upsert row with neither `data`, `id` nor `matchFields`),
+ *    and the engine judges the name there. An object that declares a field
+ *    named `atomic` is left alone on every row: beside `data` its value is
+ *    dropped like any other field's, and is no request for a transaction.
+ */
+export function refuseMisplacedAtomic(
+    request: Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>,
+    batchSchema: any,
+): void {
+    const { operation, matchFields, records, options } = request;
+    const lost = (holder: unknown): boolean => {
+        const value = typeof holder === 'object' && holder !== null ? (holder as { atomic?: unknown }).atomic : undefined;
+        return value !== undefined && !(value === false && options?.atomic !== true);
+    };
+    const isRecord = (row: BatchUpdateRequest['records'][number]): boolean =>
+        !row.data && (operation === 'create' || (operation === 'upsert' && !row.id && matchFields === undefined));
+    const declaresField = Object.prototype.hasOwnProperty.call(declaredFields(batchSchema) ?? {}, 'atomic');
+    const row = Array.isArray(records) && !declaresField ? records.findIndex((r) => lost(r) && !isRecord(r)) : -1;
+    const place = lost(request) ? 'atomic beside `operation` and `records`' : row >= 0 ? `records[${row}].atomic` : undefined;
+    if (place === undefined) return;
+    const remedy = options?.atomic !== undefined
+        ? 'delete it, as this request already has an `options.atomic`, and set the value you want there.'
+        : 'move it to `options`, as in { "operation": "create", "records": [...], "options": { "atomic": true } }.';
+    throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
+}
+
+/**
  * [#39764 R-a, ruling record 7787619400] The read check that comes before
  * match planning. A `matchFields` upsert reads the object to find each row's
  * record, so a caller who may not read the object is refused once, for the

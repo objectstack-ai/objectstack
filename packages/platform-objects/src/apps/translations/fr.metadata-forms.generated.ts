@@ -1316,15 +1316,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Textes",
-        helpText: "Les phrases que le hook écrit dans les enregistrements, indexées par la clé snake_case que son code demande avec ctx.text (par ex. follow_up_subject). Le hook reçoit le message déclaré dans la langue de l’organisation, traduit, avec le message déclaré comme repli. Pour un corps JavaScript (L2) ou un gestionnaire ; refusé sur un corps expression"
+        helpText: "Les phrases que le hook écrit dans les enregistrements ou affiche, indexées par la clé snake_case que son code demande avec ctx.text (par ex. follow_up_subject). Le hook reçoit la phrase traduite dans la langue de l’organisation, ou dans celle de l’auteur de la demande si l’entrée le précise, avec le message déclaré comme repli. Pour un corps JavaScript (L2) ou un gestionnaire ; refusé sur un corps expression"
       },
       "texts.message": {
         label: "Message",
-        helpText: "La phrase que le hook écrit lorsque son code demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
+        helpText: "La phrase que le hook reçoit lorsque son code demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
       },
       "texts.params": {
         label: "Paramètres",
         helpText: "Les noms que la phrase peut remplir (par ex. lead) : le code demande ctx.text(key, { lead }), et un espace réservé {{ lead }} en affiche la valeur. Absent : la phrase est du texte brut"
+      },
+      "texts.locale": {
+        label: "Langue",
+        helpText: "Dans la langue de qui est la phrase. Vide : celle de l’organisation, pour une phrase écrite dans un enregistrement. L’auteur de la demande : seulement pour une phrase affichée et jamais enregistrée",
+        options: {
+          caller: "L’auteur de la demande"
+        }
       },
       handler: {
         label: "Gestionnaire",
@@ -3211,15 +3218,22 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Textes",
-        helpText: "Les phrases que l’action écrit dans les enregistrements, indexées par la clé snake_case que son corps demande avec ctx.text (par ex. email_subject). Le corps reçoit le message déclaré dans la langue de l’organisation, traduit, avec le message déclaré comme repli. Pour le corps JavaScript (L2) d’une action script ; refusé sur un corps expression"
+        helpText: "Les phrases que l’action écrit dans les enregistrements ou affiche, indexées par la clé snake_case que son corps demande avec ctx.text (par ex. email_subject). Le corps reçoit la phrase traduite dans la langue de l’organisation, ou dans celle de l’auteur de la demande si l’entrée le précise, avec le message déclaré comme repli. Pour le corps JavaScript (L2) d’une action script ; refusé sur un corps expression"
       },
       "texts.message": {
         label: "Message",
-        helpText: "La phrase que l’action écrit lorsque son corps demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
+        helpText: "La phrase que l’action reçoit lorsque son corps demande cette clé. Texte brut, sauf si l’entrée déclare des params : un espace réservé {{ name }} reçoit alors un paramètre déclaré"
       },
       "texts.params": {
         label: "Paramètres",
         helpText: "Les noms que la phrase peut remplir (par ex. subject) : le corps demande ctx.text(key, { subject }), et un espace réservé {{ subject }} en affiche la valeur. Absent : la phrase est du texte brut"
+      },
+      "texts.locale": {
+        label: "Langue",
+        helpText: "Dans la langue de qui est la phrase. Vide : celle de l’organisation, pour une phrase écrite dans un enregistrement. L’auteur de la demande : seulement pour une phrase affichée et jamais enregistrée",
+        options: {
+          caller: "L’auteur de la demande"
+        }
       },
       params: {
         label: "Paramètres",
@@ -4631,21 +4645,92 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   sharing_rule: {
     label: "Règle de partage",
     description: "Une règle qu’un package déclare pour partager des enregistrements ; les organisations créent les leurs dans Configuration",
-    fields: {
-      name: {
-        label: "Nom"
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de la règle, et si elle donne accès."
       },
+      records: {
+        label: "Enregistrements à partager",
+        description: "La règle partage les enregistrements d’un objet qui répondent à une condition."
+      },
+      access: {
+        label: "Qui obtient l’accès",
+        description: "Avec qui les enregistrements correspondants sont partagés, et ce que ces personnes peuvent faire."
+      }
+    },
+    fields: {
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom que les utilisateurs voient, par exemple Grandes affaires pour la comptabilité."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case."
+      },
+      description: {
+        label: "Description",
+        helpText: "Pourquoi la règle existe, pour les administrateurs qui s’en occupent."
+      },
+      active: {
+        label: "Actif",
+        helpText: "Désactivez pour retirer l’accès accordé par cette règle tout en la conservant."
       },
       object: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "L’objet dont cette règle partage les enregistrements."
+      },
+      type: {
+        label: "Type de règle",
+        helpText: "Comment la règle choisit ses enregistrements. Une règle les choisit toujours par une condition.",
+        options: {
+          criteria: "Par condition"
+        }
+      },
+      condition: {
+        label: "Condition",
+        helpText: "Seuls les enregistrements qui répondent à cette condition sont partagés."
       },
       sharedWith: {
-        label: "Partagé avec"
+        label: "Partagé avec",
+        helpText: "Indiquez un destinataire pour toute la règle, ou un champ qui désigne le destinataire sur chaque enregistrement."
+      },
+      "sharedWith.type": {
+        label: "Type de destinataire",
+        helpText: "Choisir une équipe, un poste, une unité commerciale ou une file d’attente partage avec toutes les personnes qui en font partie.",
+        options: {
+          user: "Utilisateur",
+          team: "Équipe",
+          position: "Poste",
+          business_unit: "Unité commerciale",
+          unit_and_subordinates: "Unité commerciale et subordonnées",
+          queue: "File d’attente",
+          field: "Champ de l’enregistrement"
+        }
+      },
+      "sharedWith.value": {
+        label: "Destinataire",
+        helpText: "ID ou code de l’utilisateur, de l’équipe, du poste ou de l’unité commerciale, ou nom de la file d’attente. Pour un champ de l’enregistrement, le nom de ce champ en snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Portée de l’unité commerciale",
+        helpText: "À choisir lorsque le champ contient une unité commerciale : chaque enregistrement est partagé avec les membres de cette unité, ou aussi avec toutes les unités situées en dessous. Laissez vide lorsque le champ contient des utilisateurs.",
+        options: {
+          business_unit: "Cette unité seulement",
+          unit_and_subordinates: "Cette unité et celles situées en dessous"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Uniquement au sein de l’entreprise de l’enregistrement",
+        helpText: "Partage chaque enregistrement seulement avec les titulaires du poste affectés dans l’entreprise de l’enregistrement ou au-dessus. Les enregistrements sans entreprise vont aux titulaires au sommet du groupe. Ne change rien tant qu’il y a moins de deux entreprises."
       },
       accessLevel: {
-        label: "Niveau d’accès"
+        label: "Niveau d’accès",
+        helpText: "Ce que les destinataires peuvent faire des enregistrements partagés.",
+        options: {
+          read: "Lecture",
+          edit: "Lecture et modification"
+        }
       }
     }
   },

@@ -43,6 +43,7 @@ import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
 import { dropFieldPredicateHidden, fieldGroupPredicateVisible, recordPredicateGate, type RecordPredicateGate } from '../fieldPredicateVisibility';
 import { ProvisionalRecordContext } from '../provisionalRecord';
+import { TitleRowInEdit } from '../titleRowInEdit';
 
 /** Normalize a field entry (string | {field} | {name}) to its machine name. */
 const fieldName = (entry: any): string | null => columnIdentity(entry) ?? null;
@@ -850,11 +851,15 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // deduplicate against. `record:details` prints every field it declares, the
   // title field included. Pinned in
   // `__tests__/record-details.printTitleField-12787.test.tsx`.
+  //
+  // objectstack#47140 — the ladder names the row; whether it goes is asked
+  // below it, because a heading takes no typing.
+  let titleRow: string | undefined;
   const declaredTitleField = declaredNameField(objSchema);
   if (isPrintPage) {
     // Nothing hidden for the H1; `hideFields` and the highlights still apply.
   } else if (recordDisplayValueAt(data, declaredTitleField) !== undefined) {
-    hideFieldNames.add(declaredTitleField);
+    titleRow = declaredTitleField;
   } else {
     const titleFormat = objSchema?.titleFormat;
     const interpolatedTitle = formatTitleTemplate(titleFormat, data);
@@ -868,16 +873,18 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
             showsTitle(field) &&
             formatTitleTemplate(titleFormat, { ...data, [field]: undefined }) !== interpolatedTitle,
         );
-      if (shownAs) hideFieldNames.add(shownAs);
+      titleRow = shownAs;
     } else {
-      for (const candidate of titleCandidates) {
-        if (recordDisplayValueAt(data, candidate) !== undefined) {
-          hideFieldNames.add(candidate);
-          break;
-        }
-      }
+      titleRow = titleCandidates.find((candidate) => recordDisplayValueAt(data, candidate) !== undefined);
     }
   }
+  // While the record is edited in place the row stands where the layout puts
+  // it, if this reader may edit it (`TitleRowInEdit` below answers that, under
+  // the stored row's own field access). An author's `hideFields` and the
+  // highlights strip, whose chip is the field's editor there, still hide it.
+  const titleRowInEdit =
+    titleRow !== undefined && inline?.editing && !hideFieldNames.has(titleRow) ? titleRow : null;
+  if (titleRow !== undefined && titleRowInEdit === null) hideFieldNames.add(titleRow);
 
   /**
    * Drop the fields this reader is not served: guarded by their own
@@ -1337,12 +1344,23 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
               body folds its entirely empty sections into one closing line,
               on an authored page as on the default one. */}
           <EmptySectionsLineContext.Provider value>
-            <DetailView
+            <TitleRowInEdit
+              titleRow={titleRowInEdit}
               schema={synthesized}
-              dataSource={ctx.dataSource}
-              inlineEdit={inlineEditDefault}
-              recordFromHost
-            />
+              objectSchema={objSchema}
+              objectName={objectName}
+              saved={shownRecord}
+              draft={inline?.draft}
+            >
+              {(schemaDrawn) => (
+                <DetailView
+                  schema={schemaDrawn}
+                  dataSource={ctx.dataSource}
+                  inlineEdit={inlineEditDefault}
+                  recordFromHost
+                />
+              )}
+            </TitleRowInEdit>
           </EmptySectionsLineContext.Provider>
         </RecordFieldAccessForRecord>
       </RecordPageProvenanceContext.Provider>

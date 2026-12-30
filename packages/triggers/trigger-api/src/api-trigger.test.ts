@@ -2,6 +2,7 @@
 
 import { createHmac } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 import { signHttpBody, verifyHttpSignature } from '@objectstack/core';
 import { ApiTrigger, verifySignature } from './api-trigger.js';
 import type { QueueServiceSurface } from './api-trigger.js';
@@ -109,7 +110,7 @@ describe('ApiTrigger', () => {
 
     it('a signed inbound post starts a run that is not a system start, whatever its body names', async () => {
         arm({ hookId: 'hk1', secret: 's3cret' });
-        const body = JSON.stringify({ title: 'New lead', startedBySystem: true });
+        const body = JSON.stringify({ title: 'New lead', startedBySystem: true, [STARTED_BY_KEY]: { kind: 'person', userId: 'u1' } });
         const res = await trigger.handleRequest({
             flowName: 'lead_intake', hookId: 'hk1', rawBody: body, signatureHeader: sigV1('s3cret', body),
         });
@@ -118,6 +119,8 @@ describe('ApiTrigger', () => {
         expect(runs).toHaveLength(1);
         expect(runs[0].startedBySystem).toBeUndefined();
         expect(runs[0].userId).toBeUndefined();
+        // Nobody supplied its values: the sender proved the hook's secret.
+        expect((runs[0] as Record<string, unknown>)[STARTED_BY_KEY]).toEqual({ kind: 'system' });
     });
 
     it('answers unknown flows and wrong hookIds identically, with the unverified-post refusal', async () => {

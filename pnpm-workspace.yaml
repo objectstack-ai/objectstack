@@ -370,11 +370,11 @@ overrides:
   # Its one call into minimatch is the named `minimatch()` export, which v11
   # keeps, so the parent-scoped route to 11 changes nothing a build runs. It
   # names a parent, not a version range, so the selector-shape rule above has
-  # no bound to place. Its target is ^11.0.10 because GHSA-3924-r96c-gp9w
-  # reaches 11.0.6 up to 11.0.9; the 11.x floor further down moves with it.
+  # no bound to place. Its target is ^11.0.25 because GHSA-p9q2-3w37-w9wr
+  # is fixed there; the 11.x floor further down moves with it.
   # DELETE this line once an api-extractor release drops its exact 10.x pin
   # and this lockfile takes it.
-  '@microsoft/api-extractor>minimatch': '^11.0.10'
+  '@microsoft/api-extractor>minimatch': '^11.0.25'
   # glob 7.2.3, the last copy inside GHSA-c6wh-w8c3-cv3g's range (<= 14.0.5,
   # first patched 14.0.6), all under exceljs 4.4.0, which is still exceljs's
   # latest release and declares archiver ^5 and unzipper ^0.10. Its two
@@ -531,7 +531,10 @@ overrides:
   # ^5.0.9, selector stays at the <6.0.0 major boundary. This floor keeps THIS
   # workspace's resolution from re-locking 5.0.9; overrides do not reach downstream
   # installs, so a consumer's own brace-expansion copy is theirs to lift.
-  'brace-expansion@>=5.0.0 <6.0.0': '^5.0.12'
+  # Target then ^5.1.6, for no advisory of its own: minimatch 11.0.25 and later
+  # declare ^5.1.6, and this override rewrites that range, so a lower target
+  # would leave minimatch on a copy below the one it asks for.
+  'brace-expansion@>=5.0.0 <6.0.0': '^5.1.6'
   'sharp@>=0.34.0 <0.36.0': '^0.35.5'
   # react-router GHSA-qwww-vcr4-c8h2: still floors the whole 8.x line below 8.3.0; the 7.x line
   # (objectui's react-router-dom 7.18 pins its own react-router) has no fix to force onto.
@@ -896,17 +899,20 @@ overrides:
   #     minimatch GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
   #       GHSA-hqmv-qgp3-jx75 (fixed 11.0.8) — one flagged copy, 11.0.3,
   #       under @typescript-eslint/typescript-estree; the 11.x line sat
-  #       outside the three minimatch selectors above. Target now ^11.0.10
+  #       outside the three minimatch selectors above. Target then ^11.0.10
   #       for GHSA-3924-r96c-gp9w (11.0.6 up to 11.0.9): eslint,
   #       @eslint/config-array, @oclif/core, @ts-morph/common,
   #       typescript-estree and glob 14 all held 11.0.9, so lifting only the
   #       api-extractor parent-scoped entry above would have left it here.
+  #       Target now ^11.0.25 for GHSA-p9q2-3w37-w9wr (5.9 medium, fixed
+  #       11.0.25), which lifts the api-extractor entry and the
+  #       brace-expansion floor above with it.
   #   Same card, the patch-level refresh: the better-auth family target
   #     above moves 1.7.12 -> 1.7.29 (all eleven, one commit), and undici's
   #     8.x target moves ^8.12.2 -> ^8.14.0 (jsdom's range admits it).
   'ws@>=8.0.0 <9.0.0': '^8.23.0'
   'cross-spawn@>=7.0.0 <8.0.0': '^7.1.0'
-  'minimatch@>=11.0.0 <12.0.0': '^11.0.10'
+  'minimatch@>=11.0.0 <12.0.0': '^11.0.25'
   # Snyk 2026-12-04 (#39524) — a customer's Snyk scan of 19.0.0-next.4 listed
   # critical and high advisories our OSV gate had not reported. Every one
   # names a fixed version, so this is the "take the fix" path

@@ -981,9 +981,8 @@ export class ExtensionsModule {
                 this.recordPolicyDisabled(flowName, reason);
                 // Said once per flow while it stays refused for the same
                 // reason, at `info`, for the reason the trigger's own refusal
-                // records: this is the DEFAULT state of every deployment and the
-                // deployment declared it, so nothing is wrong and nothing looks
-                // normal-but-broken. The structured channel is the audit below,
+                // records: the deployment declared it, so nothing is wrong and
+                // nothing looks normal-but-broken. The structured channel is the audit below,
                 // which the `kernel:bootstrapped` hook and the CLI startup
                 // summary read.
                 this.logger().info(
@@ -1250,10 +1249,29 @@ export class ExtensionsModule {
             : recordChangeWriteRefusal(slot?.name ?? armedKey, object, this.collaborators.maxRecordChangeChainDepth);
     }
 
-    /** Unbind a flow from its trigger, if bound. */
-    deactivateFlowTrigger(flowName: string): void {
+    /**
+     * Unbind a flow from its trigger, if bound. A flow the scheduled-work
+     * policy refused has no binding here, but its trigger only left it out on
+     * this server ({@link FlowTrigger.release}). So each time trigger the flow
+     * no longer asks for is told as well: every one when the flow is withdrawn
+     * or leaves this key (`switchedOff`) or is disabled, and all but its own
+     * when it is published with another trigger, or with none.
+     */
+    deactivateFlowTrigger(flowName: string, switchedOff = false): void {
         const boundType = this.boundFlowTriggers.get(flowName);
-        if (!boundType) return;
+        if (boundType) this.stopTrigger(boundType, flowName);
+        else if (this.policyDisabledReason(flowName) !== undefined) {
+            const asksFor = switchedOff || !this.isFlowEnabled(flowName)
+                ? undefined
+                : this.resolveTriggerBinding(flowName)?.triggerType;
+            for (const type of this.triggers.keys()) {
+                if (isTimeTriggeredKind(type) && type !== asksFor) this.stopTrigger(type, flowName);
+            }
+        }
+        this.boundFlowTriggers.delete(flowName);
+    }
+
+    private stopTrigger(boundType: string, flowName: string): void {
         try {
             this.triggers.get(boundType)?.stop(flowName);
         } catch (err) {
@@ -1273,7 +1291,6 @@ export class ExtensionsModule {
                 describeThrownForLog(err),
             );
         }
-        this.boundFlowTriggers.delete(flowName);
     }
 
     /** `AutomationEngine#getActiveTriggerBindings`; the method's docblock there is its contract. */

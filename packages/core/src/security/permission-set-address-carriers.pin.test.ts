@@ -67,6 +67,7 @@ const CARRIERS: Readonly<Record<string, Role>> = {
   'packages/runtime/src/domains/mcp-package-docs.ts': 'forwards',
   'packages/runtime/src/flow-run-principal.ts': 'forwards',
   'packages/services/service-automation/src/engine-extension-contracts.ts': 'declares',
+  'packages/services/service-automation/src/map-item-records.ts': 'forwards',
   'packages/services/service-automation/src/plugin.ts': 'forwards',
   'packages/services/service-automation/src/resumed-run-posts.ts': 'restates',
   'packages/services/service-automation/src/run-decision-delegation.ts': 'drops',

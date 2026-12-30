@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -45,7 +45,7 @@ import {
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
 import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
-import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
+import { ClosedUserFilters, UserFilters, countedFilterFields, defaultUserFilterConditions, type ListUserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import {
   ConditionChipRow,
@@ -57,6 +57,8 @@ import {
   type RelatedConditionScope,
   type RelatedConditionSource,
 } from './conditions/ListConditionControls';
+import { AdvancedFilterBuilder, withClosedConditionFields } from './conditions/closedConditions';
+import { isMissingFromServedDefinition, type ServedDefinition } from './servedDefinition';
 import { fieldNamesOf } from './conditions/conditionModel';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
@@ -113,6 +115,7 @@ import {
   type SearchFieldMeta,
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
+import { keepWithheldEntries } from './withheldEntries';
 import { ReferenceReads } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
@@ -1352,6 +1355,8 @@ function mergeEffectiveFilterSources(
 
 /** No chip draws a count, so none is asked. */
 const NO_COUNTED_FIELDS: readonly string[] = [];
+/** No quick filter chip was ended with the design of a shared view. */
+const NO_ENDED_CHIPS: ReadonlySet<string> = new Set();
 
 /** One condition of the "In a queue" filter, in the filter AST's triple form. */
 export type QueueSittingCondition = readonly [field: string, operator: string, value: boolean];
@@ -2373,6 +2378,45 @@ export function canReadField(
 }
 
 /**
+ * Whether the reader's OWN permission answer closes a field, also while a
+ * shared view is designed and `canReadField` answers for the definition
+ * (objectstack#46825): `ServerReadScope` leaves `getFieldPermissions` the
+ * provider's. For what the design does not offer (a sort, a board's lane
+ * field) and for a read the server would refuse (a total, a count). A field
+ * that one of several roles opens is open.
+ */
+export function isFieldClosedToReader(
+  perms: ReturnType<typeof usePermissions>,
+  objectName: string | undefined,
+  field: string,
+): boolean {
+  if (!perms?.isLoaded || !objectName) return false;
+  const entries = perms.getFieldPermissions(objectName).filter((entry) => entry.field === field);
+  return entries.length > 0 && entries.every((entry) => !entry.read);
+}
+
+/**
+ * Whether a filter names a field the reader may not use, outside the design of
+ * a shared view, where the field may be named (objectstack#46825): one their
+ * permission answer closes, or one missing from the definition they are served.
+ * `name` is a field of the object, a key inside one (`address.city`) or, by its
+ * path, a field of a related record, which its lookup closes too.
+ */
+export function isConditionFieldClosed(
+  perms: ReturnType<typeof usePermissions>,
+  objectName: string | undefined,
+  def: ServedDefinition,
+  name: string,
+  inlineRows?: readonly unknown[] | null,
+): boolean {
+  const closed = (object: string | undefined, field: string) =>
+    isFieldClosedToReader(perms, object, field) && !canReadField(perms, object, field);
+  const related = parseRelatedColumn(name, def?.fields);
+  return closed(objectName, name.split('.')[0]) || (!!related && closed(related.target, related.field))
+    || isMissingFromServedDefinition(perms, objectName, def, name, inlineRows);
+}
+
+/**
  * Whether the object definition marks a field `hidden: true`: the injected
  * system columns `@objectstack/spec` hides from pickers (`organization_id`,
  * `queue`, the `__search` companion). The toolbar's field lists ask this one
@@ -2556,7 +2600,11 @@ export function sortConditionFieldsOf(
   let picked = false;
   const fields: Array<{ value: string; label: string; disabled?: boolean; type?: string }> = [];
   for (const field of candidates) {
-    const offered = canReadField(perms, objectName, field.value) && !isDeclaredHidden(defs, field.value);
+    // A sort is no part of what a shared view's design offers from the
+    // definition: it asks the reader's own answer there too (objectstack#46825).
+    const offered = canReadField(perms, objectName, field.value)
+      && !isFieldClosedToReader(perms, objectName, field.value)
+      && !isDeclaredHidden(defs, field.value);
     if (!offered && !inUse.has(field.value)) continue;
     const relational = EXPANDABLE_FIELD_TYPES.has(field.type);
     const platformSortable = !draftOnly.has(field.value) && (platformSortability
@@ -3437,9 +3485,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const withheldGroupingFields = (chosenGroupingConfig?.fields ?? [])
     .map((level) => level.field)
     .filter((field) => refersToWithheldField(field, withheldFields));
-  const groupingLeftOut = withheldGroupingFields.length > 0
-    ? [...unstoredGroupingFields, ...withheldGroupingFields]
-    : unstoredGroupingFields;
+  // objectstack#46825 — a level on a field the caller may not read is no level
+  // of theirs: it groups nothing here, and neither Group editor shows, counts
+  // or hands it back. The host's save keeps it in the view.
+  const groupingPerms = usePermissions();
+  const readableLevels = (fields: GroupingConfig['fields'] | undefined) =>
+    (fields ?? []).filter((level) => canReadField(groupingPerms, schema.objectName, level.field));
+  const offeredGroupingFields = readableLevels(chosenGroupingConfig?.fields);
+  const offeredGroupingConfig: GroupingConfig | undefined = chosenGroupingConfig && offeredGroupingFields.length < chosenGroupingConfig.fields.length
+    ? (offeredGroupingFields.length > 0 ? { ...chosenGroupingConfig, fields: offeredGroupingFields } : undefined)
+    : chosenGroupingConfig;
+  const groupingLeftOut = [
+    ...unstoredGroupingFields,
+    ...withheldGroupingFields,
+    ...(chosenGroupingConfig?.fields ?? []).filter((level) => !offeredGroupingFields.includes(level)).map((level) => level.field),
+  ];
   const reducedGroupingRef = React.useRef<{
     chosen: typeof chosenGroupingConfig;
     key: string;
@@ -3586,7 +3646,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>(UNREPORTED_USER_FILTERS);
   // The mounted chip bar's handle: the empty state's "Clear filters" clears
   // the chips through it (objectstack#29052). The selection stays the bar's.
-  const userFiltersRef = React.useRef<UserFiltersHandle>(null);
+  const userFiltersRef = React.useRef<ListUserFiltersHandle>(null);
+  // objectstack#46825 — the chips whose selection ended with the design of a
+  // shared view (the effect beside `applyPanelFilters`).
+  const [endedChips, setEndedChips] = React.useState<ReadonlySet<string>>(NO_ENDED_CHIPS);
 
   // The user filter this component APPLIES — its fetch, the export, the node of
   // a view that queries for itself, the empty-state copy. Empty while a
@@ -6389,9 +6452,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // the author named some (the spec's card-field key, every one of
         // them), else the view's first columns past the title, the lane and
         // the owner, by name (`kanbanCardFieldsFromView`).
+        // Of the named ones, those the caller may read (objectstack#46825).
+        const namedCardFields = (Array.isArray(kanbanCardColumns) ? kanbanCardColumns : [])
+          .filter((name) => typeof name !== 'string' || canReadField(perms, schema.objectName, name));
+        // While a shared view is designed, `perms` answers for the definition; a
+        // lane statistic over a field the answer itself closes is still not
+        // drawn: the server refuses its read, and the cards hold no value to
+        // total.
+        const closed = (field: unknown) => typeof field === 'string' && isFieldClosedToReader(perms, schema.objectName, field);
         const cardFields =
-          Array.isArray(kanbanCardColumns) && kanbanCardColumns.length > 0
-            ? kanbanCardColumns
+          namedCardFields.length > 0
+            ? namedCardFields
             : kanbanCardFieldsFromView(effectiveFields, [
                 titleField,
                 resolveNameField(objectDef),
@@ -6423,10 +6494,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           cardFields,
           ...(groupingConfig ? { grouping: groupingConfig } : {}),
           // objectui#11629: the board sums this field at the top of each lane.
-          ...(summarizeField ? { summarizeField } : {}),
+          ...(summarizeField && !closed(summarizeField) ? { summarizeField } : {}),
           // objectstack#36370 — the lane statistic at each lane's foot, and
           // how a card draws its fields; each relayed only when the view says.
-          ...(laneStatistic && typeof laneStatistic === 'object' ? { summary: laneStatistic } : {}),
+          ...(laneStatistic && typeof laneStatistic === 'object' && !closed(laneStatistic.field) ? { summary: laneStatistic } : {}),
           ...(typeof showFieldLabels === 'boolean' ? { showFieldLabels } : {}),
           ...(typeof hideEmptyFields === 'boolean' ? { hideEmptyFields } : {}),
           // objectstack#36423 — the counts at each card's foot, relayed only when declared.
@@ -7005,14 +7076,30 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);
   // objectstack#43834: and the fields of related records, last.
-  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel } = relatedConditions;
+  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel, closedCompared, unread: relatedUnread } = relatedConditions;
+  // objectstack#46825: the one answer to which conditions this list says under a neutral name.
+  const isConditionClosed = React.useCallback(
+    (name: string) => closedCompared.has(name) || isConditionFieldClosed(perms, schema.objectName, objectDef, name, inlineRows),
+    [closedCompared, perms, schema.objectName, objectDef, inlineRows],
+  );
   const filterFields = React.useMemo(
-    () => withRelatedConditionFields(
-      ownFilterFields, candidateFields,
-      { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
-      relatedConditionFieldOf,
+    () => withClosedConditionFields(
+      withRelatedConditionFields(
+        ownFilterFields, candidateFields,
+        { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
+        relatedConditionFieldOf,
+      ),
+      {
+        rows: currentFilters.conditions ?? [],
+        viewFilter: authoredFilter,
+        isClosed: isConditionClosed,
+        // Not before the definition is read, or could not be.
+        isUnread: (name) => !objectDefLoaded || relatedUnread.has(name),
+        label: relatedGoneLabel,
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+      },
     ),
-    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel],
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread],
   );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort
@@ -7150,16 +7237,23 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * which is no verdict on the sort: dropping it here would lose it from the
    * user's stored sort for good. No request carries it (`serverSort`), and it
    * orders the rows again once the package is enabled.
+   *
+   * objectstack#46825 — nor is a missing entry a verdict for a field closed to
+   * this reader, or missing from the definition they are served: the
+   * projection is the reader's own, and the level is one the view stores (no
+   * control offers it), so a save keeps it.
    */
   const emitSortChange = React.useCallback((next: SortItem[]) => {
     if (!onSortChange) return;
     onSortChange(
       platformSortability
         ? next.filter((item) => refersToWithheldField(item?.field, withheldFields)
+            || isFieldClosedToReader(perms, schema.objectName, item?.field)
+            || isMissingFromServedDefinition(perms, schema.objectName, objectDef, item?.field ?? '', inlineRows)
             || isPlatformSortableField(platformSortability, item?.field))
         : next,
     );
-  }, [onSortChange, platformSortability, withheldFields]);
+  }, [onSortChange, platformSortability, withheldFields, perms, schema.objectName, objectDef, inlineRows]);
 
   /**
    * A column-header sort from the child grid (#3106).
@@ -7609,8 +7703,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const groupFieldLabel = (field: string): string | undefined => {
     const column = allFields.find((f) => f.name === field);
     if (column?.label) return column.label;
-    // A field the caller may not read keeps showing its name (objectui#11984).
-    if (!canReadField(perms, schema.objectName, field)) return undefined;
     const label = definedFields?.[field]?.label;
     return typeof label === 'string' && label ? tFieldLabel(field, label) : undefined;
   };
@@ -7758,7 +7850,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayDeviation = {
     layout: viewSwitcherOffered && !!viewDefaultViewType && currentView !== viewDefaultViewType,
     group: toolbarFlags.showGroup
-      && JSON.stringify(chosenGroupingConfig?.fields ?? []) !== JSON.stringify(initialGroupingConfig?.fields ?? []),
+      && JSON.stringify(offeredGroupingFields) !== JSON.stringify(readableLevels(initialGroupingConfig?.fields)),
     color: toolbarFlags.showColor && (rowColorConfig?.field ?? '') !== (viewDefaultRowColor?.field ?? ''),
     hiddenFields: toolbarFlags.showHideFields && sortedNames(hiddenFields) !== sortedNames(viewDefaultHiddenFields),
     density: toolbarFlags.showDensity && (currentView === 'gallery'
@@ -7774,7 +7866,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * objectui#11984 — the dropdown and toggle chips are a field list too, whether
    * the author named the fields or `resolvedUserFilters` derived them from the
    * object definition, so each asks `canReadField`. A chip on a field the caller
-   * may not read is dropped: a value chosen on it is a filter the server refuses
+   * may not read, or that the definition served to them lacks
+   * (objectstack#46825), is dropped: a value chosen on it is a filter the server refuses
    * with 403, and the list blanks. The exception is a chip whose field a held
    * selection already names, the applied user filter or a selection the host
    * restored (`userFilterSelections`): it stays, so the filter it holds can be
@@ -7787,9 +7880,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const condition of userFilterConditions) if (Array.isArray(condition)) held.add(condition[0]);
     return {
       ...resolvedUserFilters,
-      fields: resolvedUserFilters.fields.filter((f) => held.has(f.field) || canReadField(perms, schema.objectName, f.field)),
+      fields: resolvedUserFilters.fields.filter((f) =>
+        (held.has(f.field) && !endedChips.has(f.field))
+          || (canReadField(perms, schema.objectName, f.field) && !isConditionClosed(f.field))),
     };
-  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, perms, schema.objectName]);
+  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, endedChips, perms, schema.objectName, isConditionClosed]);
+  // The chips above that stay only to be cleared: the bar draws them under a
+  // neutral name (objectstack#46825).
+  const closedUserFilters = React.useMemo(
+    () => new Set((filterElements?.fields ?? []).map((f) => f.field).filter(isConditionClosed)),
+    [filterElements, isConditionClosed],
+  );
 
   /**
    * objectstack#28950 — what of this list differs from its view, reported to a
@@ -7823,7 +7924,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     || appliedQueueSittingConditions.length > 0
   ) personalizationParts.push('filters');
   if (searchTerm.trim()) personalizationParts.push('search');
-  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
+  if (groupingKey(offeredGroupingFields) !== groupingKey(readableLevels(viewGroupingFields))) personalizationParts.push('grouping');
   if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
   if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
   if (displayDeviation.layout) personalizationParts.push('layout');
@@ -7994,7 +8095,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // filter remedy. The server's projection door runs before its filter door,
   // so a field that is a column is always the column's refusal.
   const refusedFieldCopy = (() => {
-    if (!loadErrorRefusedField) return null;
+    if (!loadErrorRefusedField || isConditionClosed(loadErrorRefusedField)) return null;
     const objectName = (objectDef?.label && objectDef?.name && typeof resolveObjectLabel === 'function'
       ? resolveObjectLabel(objectDef)
       : objectDef?.label) || schema.objectName || '';
@@ -8021,7 +8122,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (loadErrorRelated?.reason === 'own_use') return null;
     if (loadErrorRelated?.reason === 'own_condition') {
       const refused = loadErrorRelated.field;
-      const field = candidateFields.find((f) => f.value === refused)?.label ?? refused;
+      const field = isConditionClosed(refused) ? relatedConditions.goneLabel : candidateFields.find((f) => f.value === refused)?.label ?? refused;
       return { title: t('list.loadErrorRejectedTitle'), message: t('list.loadErrorConditionRefusedMessage', { field }) };
     }
     if (loadErrorRelated && 'lookups' in loadErrorRelated) {
@@ -8072,7 +8173,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // the set, so the bar counts those itself.
   const countedFields = userFilterBarShown && !inlineRows && objectDefLoaded
     ? countedFilterFields(filterElements, objectDef).filter((field) =>
-        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field))
+        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field) && !isFieldClosedToReader(perms, schema.objectName, field)
+        && !isConditionClosed(field))
     : NO_COUNTED_FIELDS;
   const userFilterCounts = useUserFilterCounts({
     dataSource,
@@ -8255,6 +8357,29 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setCurrentFilters(next);
     if (onFilterChange) onFilterChange(appliedFilterGroup(next));
   }, [onFilterChange]);
+  // objectstack#46825 — conditions and quick filter chips picked while a shared
+  // view was designed, on fields the caller may not read, end with it: the
+  // server refuses them, and with them the whole list. One that was held under
+  // this answer already stays the caller's to remove.
+  const permsBefore = React.useRef(perms);
+  React.useEffect(() => {
+    const before = permsBefore.current;
+    permsBefore.current = perms;
+    if (before === perms || !before.isLoaded) return;
+    const mayRead = (answer: typeof perms, name: string) => {
+      const related = parseRelatedColumn(name, objectDef?.fields);
+      return canReadField(answer, schema.objectName, related?.lookup ?? name)
+        && (!related || canReadField(answer, related.target, related.field));
+    };
+    const closed = (name: string) => mayRead(before, name) && !mayRead(perms, name);
+    const conditions = currentFilters.conditions.filter((condition) => ![...fieldNamesOf([condition])].some(closed));
+    if (conditions.length < currentFilters.conditions.length) applyPanelFilters({ ...currentFilters, conditions });
+    const chips = (resolvedUserFilters?.fields ?? []).map((f) => f.field).filter(closed);
+    if (chips.length > 0) {
+      setEndedChips(new Set(chips));
+      userFiltersRef.current?.clear(chips);
+    }
+  }, [perms, schema.objectName, objectDef?.fields, currentFilters, applyPanelFilters, resolvedUserFilters]);
   const applySort = React.useCallback((next: SortItem[]) => {
     // `setCurrentSort` takes the array WHOLE (the in-use exception depends on
     // it); `emitSortChange` is what the host persists.
@@ -8285,7 +8410,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       <div className="flex items-center justify-between border-b pb-2">
         <h4 className="font-medium text-sm">{t('list.filterRecords')}</h4>
       </div>
-      <FilterBuilder
+      <AdvancedFilterBuilder
         fields={advancedFilterFields(filterFields, currentFilters)}
         value={currentFilters}
         extraOperators={LIST_VIEW_EXTRA_OPERATORS}
@@ -8497,8 +8622,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         writeKanban({ lanes: lanes.length === all.length && !boardLaneOptions.some((o) => o.removed) && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
       }
     : undefined;
-  const boardCardFields: string[] = Array.isArray(kanbanBlock?.columns) && kanbanBlock!.columns.length > 0
+  // objectstack#46825 — what the view stores and the caller may not read (a card
+  // field, the field a lane statistic aggregates, the lane field) is withheld
+  // from these settings: not shown under any name, and kept as stored by every
+  // write they make, as the hidden fields above are.
+  const withheldFromBoard = (name: string) => !canReadField(perms, schema.objectName, name);
+  const storedCardFields: string[] = Array.isArray(kanbanBlock?.columns)
     ? (kanbanBlock!.columns as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
+  const shownCardFields = storedCardFields.filter((name) => !withheldFromBoard(name));
+  const boardCardFields: string[] = shownCardFields.length > 0
+    ? shownCardFields
     : kanbanBlock
       ? kanbanCardFieldsFromView(effectiveFields, [
           kanbanBlock.titleField,
@@ -8526,7 +8660,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   })();
   // The lane statistic the board draws: the view's `summary`, else the sum
   // of its `summarizeField` (objectui#11629), else none.
-  const boardLaneStatistic: { type: string; field?: string } | null = (() => {
+  const storedLaneStatistic: { type: string; field?: string } | null = (() => {
     const own = kanbanBlock?.summary as { type?: unknown; field?: unknown } | undefined;
     if (own && typeof own.type === 'string') {
       return own.type === 'none' ? null : { type: own.type, ...(typeof own.field === 'string' ? { field: own.field } : {}) };
@@ -8535,6 +8669,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       ? { type: 'sum', field: kanbanBlock.summarizeField }
       : null;
   })();
+  // One over a field the caller may not read reads as none, as the board draws
+  // it; only a pick replaces it.
+  const boardLaneStatistic = storedLaneStatistic?.field && withheldFromBoard(storedLaneStatistic.field) ? null : storedLaneStatistic;
   // The fields each lane statistic may aggregate: the object's fields the
   // table accepts for that function (objectstack#36880) that the caller may
   // read.
@@ -8552,9 +8689,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     return out;
   })();
+  const offeredLaneField = boardLaneField && withheldFromBoard(boardLaneField) ? undefined : boardLaneField;
   const kanbanSettings: ViewSettingsKanban | undefined = kanbanBlock
     ? {
-        laneField: boardLaneField,
+        laneField: offeredLaneField,
         // objectstack#36370 — the fields the board can lane on: a select or a
         // radio, whose options are the lanes, and a single-valued reference
         // (`EXPANDABLE_FIELD_TYPES`: lookup, user, master-detail, tree), whose
@@ -8562,8 +8700,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // titled by name (objectstack#36643). A many-valued reference puts one
         // card in several lanes and a drag cannot say which to replace, and a
         // boolean has no options to title its lanes, so the picker leaves
-        // them out.
+        // them out. While a shared view is designed, a field this reader's own
+        // answer closes is left out as well: the board reads each lane by it.
         laneFieldOptions: groupOptions.filter((option) => {
+          if (isFieldClosedToReader(perms, schema.objectName, option.value)) return false;
           const def = (objectDef?.fields as Record<string, { type?: unknown; multiple?: unknown } | undefined> | undefined)?.[option.value];
           const type = typeof def?.type === 'string' ? def.type : undefined;
           if (type === 'select' || type === 'radio') return true;
@@ -8572,12 +8712,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A new lane field draws every lane it offers: the lanes chosen on the
         // old field name none of its values.
         onLaneFieldChange: writeKanban ? (field) => writeKanban({ groupByField: field, lanes: undefined }) : undefined,
-        lanes: boardLaneOptions,
-        shownLanes: boardShownLanes,
+        lanes: offeredLaneField ? boardLaneOptions : [],
+        shownLanes: offeredLaneField ? boardShownLanes : [],
         onShownLanesChange: writeShownLanes,
         cardFields: boardCardFields,
         cardFieldCandidates: boardCardFieldCandidates,
-        onCardFieldsChange: writeKanban ? (fields) => writeKanban({ columns: fields }) : undefined,
+        onCardFieldsChange: writeKanban
+          ? (fields) => writeKanban({ columns: keepWithheldEntries(storedCardFields, fields, withheldFromBoard) })
+          : undefined,
         // Both default to on: what every board drew before the keys. Turning
         // one back on writes no key (the view's absence is "on").
         ...(writeKanban
@@ -8679,7 +8821,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         />
       ) : undefined}
       showGroup={toolbarFlags.showGroup}
-      groupingConfig={chosenGroupingConfig}
+      groupingConfig={offeredGroupingConfig}
       setGroupingConfig={changeGrouping}
       groupOptions={groupOptions}
       groupOptionsLoading={groupOptionsLoading}
@@ -8838,18 +8980,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b px-3 py-1.5" data-testid="phone-list-quick-filters">
               {filterElements && userFilterBarShown && (
                 <div className={TOOLBAR_USER_FILTERS} data-testid="user-filters">
-                  <UserFilters
-                    ref={userFiltersRef}
-                    config={filterElements}
-                    objectDef={objectDef}
-                    objectDefPending={!objectDefLoaded}
-                    data={inlineRows ? data : undefined}
-                    optionCounts={inlineRows ? undefined : userFilterCounts}
-                    onFilterChange={setUserFilterConditions}
-                    maxVisible={3}
-                    initialSelections={userFilterSelections}
-                    onSelectionsChange={onUserFilterSelectionsChange}
-                  />
+                  <ClosedUserFilters.Provider value={closedUserFilters}>
+                    <UserFilters
+                      ref={userFiltersRef}
+                      config={filterElements}
+                      objectDef={objectDef}
+                      objectDefPending={!objectDefLoaded}
+                      data={inlineRows ? data : undefined}
+                      optionCounts={inlineRows ? undefined : userFilterCounts}
+                      onFilterChange={setUserFilterConditions}
+                      maxVisible={3}
+                      initialSelections={userFilterSelections}
+                      onSelectionsChange={onUserFilterSelectionsChange}
+                    />
+                  </ClosedUserFilters.Provider>
                 </div>
               )}
               {queueFilterOffered && !datasetChartOnScreen && (
@@ -8945,18 +9089,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               cannot reach (`datasetChartOnScreen`, objectui#10327). */}
           {filterElements && userFilterBarShown && (
               <div className={cn(TOOLBAR_USER_FILTERS, hasToolbarLeading && TOOLBAR_USER_FILTERS_LEADING_PHONE)} data-testid="user-filters">
-                <UserFilters
-                  ref={userFiltersRef}
-                  config={filterElements}
-                  objectDef={objectDef}
-                  objectDefPending={!objectDefLoaded}
-                  data={inlineRows ? data : undefined}
-                  optionCounts={inlineRows ? undefined : userFilterCounts}
-                  onFilterChange={setUserFilterConditions}
-                  maxVisible={3}
-                  initialSelections={userFilterSelections}
-                  onSelectionsChange={onUserFilterSelectionsChange}
-                />
+                <ClosedUserFilters.Provider value={closedUserFilters}>
+                  <UserFilters
+                    ref={userFiltersRef}
+                    config={filterElements}
+                    objectDef={objectDef}
+                    objectDefPending={!objectDefLoaded}
+                    data={inlineRows ? data : undefined}
+                    optionCounts={inlineRows ? undefined : userFilterCounts}
+                    onFilterChange={setUserFilterConditions}
+                    maxVisible={3}
+                    initialSelections={userFilterSelections}
+                    onSelectionsChange={onUserFilterSelectionsChange}
+                  />
+                </ClosedUserFilters.Provider>
               </div>
           )}
           {/* "In a queue" (objectstack ADR-0142 D3): the records sitting in an
@@ -9095,14 +9241,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 size="sm"
                 className={cn(
                   "hidden sm:inline-flex h-7 px-2 text-muted-foreground hover:text-primary text-xs transition-colors duration-150",
-                  chosenGroupingConfig && "text-foreground font-medium"
+                  offeredGroupingConfig && "text-foreground font-medium"
                 )}
               >
                 <Group className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.group')}</span>
-                {chosenGroupingConfig && chosenGroupingConfig.fields?.length > 0 && (
+                {offeredGroupingConfig && offeredGroupingConfig.fields?.length > 0 && (
                   <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
-                    {chosenGroupingConfig.fields.length}
+                    {offeredGroupingConfig.fields.length}
                   </span>
                 )}
               </Button>
@@ -9111,7 +9257,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b pb-2">
                   <h4 className="font-medium text-sm">{t('list.groupBy')}</h4>
-                  {chosenGroupingConfig && (
+                  {offeredGroupingConfig && (
                     <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeGrouping(undefined)} data-testid="clear-grouping">
                       {t('list.clear')}
                     </Button>
@@ -9119,7 +9265,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 </div>
                 <div data-testid="group-field-list">
                   <GroupingEditor
-                    value={chosenGroupingConfig as any}
+                    value={offeredGroupingConfig as any}
                     fieldOptions={groupOptions}
                     askFieldOnAdd
                     fieldOptionsLoading={groupOptionsLoading}

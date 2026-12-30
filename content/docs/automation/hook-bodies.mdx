@@ -82,7 +82,7 @@ A JavaScript **function body** (not a full module) executed inside QuickJS.
 ```jsonc
 {
   "language": "js",
-  "source": "const total = await ctx.api.object('opportunity').count({ account_id: ctx.input.id }); ctx.input.opportunity_count = total;",
+  "source": "const total = await ctx.api.object('opportunity').count({ where: { account_id: ctx.input.id } }); ctx.input.opportunity_count = total;",
   "capabilities": ["api.read"],
   "timeoutMs": 250,
   "memoryMb": 32
@@ -99,14 +99,14 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.previous` | The record as it was before the write (update and delete events). | none |
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
-| `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
+| `ctx.api.object(name).find\|findOne\|count\|aggregate` | Cross-object reads, scoped to current tenant. A filter goes inside `where`: `findOne({ where: { id } })`. Some calls throw every time: see [Reads that always throw](#reads-that-always-throw). | `api.read` |
 | `ctx.api.object(name).insert\|update\|delete` | Cross-object writes. `delete` takes its options, never a bare id: `delete({ where: { id } })` deletes one record, `delete({ where: { id: { $in: ids } }, multi: true })` a list. A body also has `updateById(id, { … })`. It cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: see [Writes a body cannot run](#writes-a-body-cannot-run). | `api.write` |
 | `ctx.api.object(name).updateEach([{ where, data }])` | Changes many records in one call, each with its own values and its own condition. See [Changing many records](#changing-many-records-each-with-its-own-values). | `api.write` |
 | `ctx.api.object(name).find\|findOne({ …, lockRows: true })` | Reads the records and holds them until the transaction ends: other writers of them wait, and nothing is written. See [Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it). | `api.read` and `api.write` |
 | `ctx.api.transaction(async (tx, { owned }) => { … })` | Runs the callback in one transaction: commit when it returns, rollback when it throws. Inside the callback `tx.object(name)` and `ctx.api.object(name)` reach the same transaction. `owned` is `false` when the call joined a transaction that was already open, or the driver has none. Pass `{ require: true }` as the second argument to refuse with `ERR_TRANSACTION_UNSUPPORTED`, before the callback runs, when there is no transaction to open or join. See [what it joins, and where it stops](/docs/automation/hooks#what-ctxapitransaction-joins-and-where-it-stops). | `api.transaction`, plus the token of each read or write inside |
 | `ctx.title()` | This record's title — the object's `nameField`, **including when it is a `formula`** (evaluated server-side against the record already in hand: no extra read over the record's own columns, one read per lookup a title such as `record.book.title + ' · ' + record.reader.name` reads through). | none |
 | `ctx.title('<lookup field>')` | The related record's title, through a lookup / master_detail / user / tree column. Costs one `findOne` (plus the lookups that record's own title reads through). | `api.read` |
-| `ctx.text('<key>', params?)` | A sentence the hook — or the `script` action — declared under `texts`, in the **organization's** language (translated, holes filled from `params`), for a value it writes into a record. Hook and action bodies; a job body has no `texts`. See [Writing a sentence people read](/docs/automation/hooks#writing-a-sentence-people-read--texts) and [Write in the organization's language](/docs/ui/actions#write-in-the-organizations-language--texts). | none |
+| `ctx.text('<key>', params?)` | A sentence the hook — or the `script` action — declared under `texts`, in the **organization's** language (translated, holes filled from `params`), for a value it writes into a record; an entry with `locale: 'caller'` is answered in the caller's language, for a sentence it only shows. Hook and action bodies; a job body has no `texts`. See [Writing a sentence people read](/docs/automation/hooks#writing-a-sentence-people-read--texts) and [Write in the organization's language](/docs/ui/actions#write-in-the-organizations-language--texts). | none |
 | `ctx.timezone` | The time zone of the organization the body runs for, as an IANA name: the environment's `OS_LOCALIZATION_TIMEZONE`, else the organization's setting, else the deployment's, else `UTC`. Hook, action and job bodies. See [Which day it is](#which-day-it-is--ctxtimezone). | none |
 | `ctx.currency` | The default currency of the organization the body runs for, an ISO 4217 code such as `EUR`: the environment's `OS_LOCALIZATION_CURRENCY`, else the organization's setting, else the deployment's. `undefined` when none of them is set, or when the settings cannot be read. Hook, action and job bodies. See [The organization's currency](#the-organizations-currency--ctxcurrency). | none |
 | `ctx.crypto.randomUUID()` | UUID generation. | `crypto.uuid` |
@@ -191,8 +191,11 @@ For `XBX`, a caller who reads English gets "box is not a unit of this item. Choo
 
 An inline hook `handler` is checked as the body `os build` turns it into. So one that calls `deleteById` is refused too, although the call deletes where the handler runs in process, as under `os serve` on a config that was not built.
 
+`ctx.api` itself has no write either. An action or hook body that calls one there (`ctx.api.update('deal', { … })`, `ctx.api.delete('deal', id)`) is refused in the same places. An `insert` there is refused too, as one of the [reads that always throw](#reads-that-always-throw).
+
 | Instead of | Write |
 |---|---|
+| `ctx.api.update('deal', { … })`, and `updateById`, `updateEach`, `delete`, `updateMany`, `deleteMany`, `deleteById` or `upsert` on `ctx.api` itself | `ctx.api.object('deal').update({ id, … })`, `updateById(id, { … })` and `updateEach([ … ])` likewise, and `delete({ where: { id } })`; for the last four, the forms below on `ctx.api.object('deal')` |
 | `updateMany({ … }, { where })` | `update({ … }, { where, multi: true })` |
 | `deleteMany({ where })` | `delete({ where, multi: true })` |
 | `deleteById(id)` | `delete({ where: { id } })` |
@@ -208,6 +211,30 @@ else await account.insert({ code, name });
 ```
 
 This needs `api.read` beside `api.write`. Declare the field you match on `unique: true`, so that two runs at the same time cannot insert it twice: the second insert is refused.
+
+### Reads that always throw
+
+An action or hook body with a read that can never answer is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-read`). A draft still saves. A job body is not checked for these calls before it runs.
+
+| Instead of | Write |
+|---|---|
+| `ctx.api.findOne('deal', { … })`, and `find`, `count`, `aggregate`, `query` or `insert` on `ctx.api` itself | `ctx.api.object('deal').findOne({ where: { … } })` |
+| `get(id)`, `findById(id)`, `findOne({ id })` | `findOne({ where: { id } })` |
+| `list()` | `find({ where: { … } })` |
+| `first()` | `findOne({ where: { … }, orderBy: [{ field: 'name', order: 'asc' }] })` |
+| `find({ stage: 'won' })`, `count({ stage: 'won' })` | `find({ where: { stage: 'won' } })`, `count({ where: { stage: 'won' } })` |
+| `find({ sort: … })`, `find({ select: … })` | `find({ orderBy: [{ field: 'name', order: 'asc' }] })` (or `'desc'`), `find({ fields: ['name'] })` |
+| `find({ page: 3, pageSize: 20 })`, `find({ take: 20 })` | `find({ limit: 20, offset: 40 })`, `find({ limit: 20 })`: `offset` is the number of records to skip |
+| `count({ limit: 10 })`, `aggregate({ orderBy: … })` | The same call without it: `count` and `aggregate` take no sort, projection or limit |
+| `find('abc')`, `count(['A'])`: a text, or a list with a written-out item, as the query | `find({ where: { … } })`, `count({ where: { … } })` |
+| `findOne('abc')`, `findOne(5)`, `findOne([id])` | `findOne({ where: { id } })` |
+| `findOne()`, `findOne({})`, `findOne({ where: {} })` | `findOne({ where: { … } })`, or `findOne({ orderBy: [{ field: 'created_at', order: 'desc' }] })` for the newest record, or `find({ limit: 1 })` when any record will do |
+
+Only a call that throws each time it runs is reported. `find({ id })` is not: it throws when `id` has a value, and it answers **every** record when `id` is empty. Write `find({ where: { id } })`. A query held in a variable, or built with a spread, is not checked either. Nor is a body that writes to `ctx.api` or to a handle, or hands one of them or the whole `ctx` on: it may have put a method of its own there (`repo.get = …`, `Object.assign(repo, …)`), and the call then answers.
+
+The check reads the source, and does not ask whether the body reaches the call or hears it fail. A call that is caught or guarded (`try`, `.catch`, `if (repo.get)`), one on a path that never runs, a query that is not awaited, and a call in a hook with `onError: 'log'` are refused too, also where the body or the write completes today. So is a call of a method the body puts there without naming `ctx.api` or the handle (through `{ ...ctx }`, a prototype or `eval`): write `ctx.api.findOne = …`, or call the function by its own name. Text in a template literal nested inside another is read as code.
+
+A stored body with such a call still loads and runs as before. Its next publish is refused until the call is replaced, and so is a rollback to a version that has it. Duplicating its package copies the other items and reports this one as failed.
 
 ### Changing many records, each with its own values
 
@@ -477,6 +504,8 @@ for (const r of ctx.result) {
 }
 ```
 
+An `afterFind` hook that runs on every read limits filters through its object: a list or a report filtered by a field of a related object with such a hook is refused once more than 1,000 of its records match. Give a hook that only fills in a value a `condition`, so that it runs only where the value is asked for: see [the `condition` gate](/docs/automation/hooks#the-condition-gate). Give no such condition to a hook that hides records or values: it has to run on every read.
+
 `afterFind` runs for a list, for a single record (where `ctx.result` is that record, not a list) and for the records a lookup expands. The engine still checks the shape of what a hook leaves, and refuses what the operation cannot answer with:
 
 | Operation | What a hook may leave | Refused with |
@@ -535,7 +564,7 @@ There is an asymmetry here that costs data if you learn it the hard way, so lear
 
 | How the body writes it | What happens |
 |:---|:---|
-| `ctx.input.<field> = …` in `beforeInsert`/`beforeUpdate` | **Lands.** The stamp is a *server* value, not a caller-supplied one, so the strip leaves it alone. This is the recommended shape. |
+| `ctx.input.<field> = …` in `beforeInsert`/`beforeUpdate` | **Lands.** The stamp is a *server* value, not a caller-supplied one, so the strip leaves it alone. This is the recommended shape. Two values are the engine's and stand over the stamp: a stored computed field (one with an `expression`) on every write, and a roll-up on every update of its record. |
 | `ctx.api.object('x').update({ <field> })` | **Silently dropped** — unless the hook declares `runAs: 'system'`. `ctx.api` is scoped to the *triggering* operation's context, so on any non-system trigger the payload is an ordinary caller payload and the key is stripped, and the call still returns success. Declaring [`runAs: 'system'`](/docs/automation/hooks#elevation--runas) gives that `ctx.api` a system context, which the strip skips, so the write lands. |
 | `ctx.api.sudo().object('x').update({ <field> })` | **`TypeError` — not available here.** `sudo()` is a member of the *in-process* `ScopedContext`; the VM's `ctx.api` carries `object()` and `transaction()` and nothing else, so a **body** cannot reach it. Worse than unavailable: the same source *works* when the handler runs in-process, so it passes a native `hook.handler(ctx)` test and throws only once the build lowers it into a body — aborting the triggering write under the default `onError: 'abort'`. `objectstack build` now refuses to lower such a handler and keeps it bundled instead. The knob to reach for is [`runAs: 'system'`](/docs/automation/hooks#elevation--runas) on the hook itself, which is declarative and works on **both** surfaces. |
 | `ctx.api.object('x').insert({ <field> })` | **Silently dropped** — unless the hook declares `runAs: 'system'`, exactly as the `update` row. `engine.insert` runs the same static strip under the same `isSystem` gate, so a non-system create no longer seeds a read-only column: the key is removed, the field falls back to its `defaultValue`, and the call still returns success. Seeding a read-only column at create time is a **system** act — `runAs: 'system'` here, or a `beforeInsert` stamp on the target object. (In earlier releases this row read "Lands — INSERT is exempt"; that row is superseded.) |

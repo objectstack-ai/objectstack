@@ -149,7 +149,7 @@ if (!MSSQL_FEDERATION_CELL.available) {
         expect(await titles(CHILDREN, { parent: id }), `parent ${JSON.stringify(id)}`).toEqual([key]);
       }
       for (const id of ['yes', 'f']) {
-        await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+        await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
       }
     });
 
@@ -219,13 +219,19 @@ if (!MSSQL_FEDERATION_CELL.available) {
         await call().catch(() => undefined);
         return statements.slice(before);
       };
-      // `abc` the server judges itself.
-      for (const id of ['1', '7', 'abc']) {
+      for (const id of ['1', '7']) {
         expect(await sent(() => driver.find(NUMBERS, { where: { id } } as never, BYPASS)), `find ${id}`).toHaveLength(1);
         expect(await sent(() => driver.find(CHILDREN, { where: { parent: { $in: [id] } } } as never, BYPASS)), `lookup ${id}`).toHaveLength(1);
         expect(await sent(() => driver.updateMany(NUMBERS, { where: { id } } as never, { title: '1' }, BYPASS)), `updateMany ${id}`).toHaveLength(1);
         expect(await sent(() => driver.bulkDelete(CHILDREN, [`8${id}`], BYPASS)), `bulkDelete ${id}`).toHaveLength(1);
         expect(await sent(() => driver.delete(CHILDREN, `9${id}`, BYPASS)), `delete ${id}`).toHaveLength(1);
+      }
+      // [#46821] What names no number is refused before any statement.
+      for (const call of [
+        () => driver.find(NUMBERS, { where: { id: 'abc' } } as never, BYPASS), () => driver.find(CHILDREN, { where: { parent: { $in: ['abc'] } } } as never, BYPASS),
+        () => driver.updateMany(NUMBERS, { where: { id: 'abc' } } as never, { title: '1' }, BYPASS), () => driver.bulkDelete(CHILDREN, ['8abc'], BYPASS), () => driver.delete(CHILDREN, '9abc', BYPASS),
+      ]) {
+        expect(await sent(async () => { await expect(call()).rejects.toMatchObject({ status: 400 }); }), String(call)).toEqual([]);
       }
       // The change, and the row read back.
       expect(await sent(() => driver.update(NUMBERS, '1', { title: '1' }, BYPASS))).toHaveLength(2);
@@ -334,17 +340,22 @@ describe('the SQL Server rule, with no server', () => {
     }
   });
 
-  it('leaves a whole number and a text with a letter to the server, for one catalog read, and reads none for a uuid or no value', async () => {
+  it('takes a whole number and refuses a text that is none or is out of range, for one catalog read, and reads none for no value', async () => {
     const { raw, keys, filter } = over('bigint');
-    for (const id of [null, undefined, '6f9619ff-8b86-4011-b42d-00c04fc964ff']) {
+    for (const id of [null, undefined]) {
       await expect(keys(id), String(id)).resolves.toBeUndefined();
       await expect(filter(id), String(id)).resolves.toBeUndefined();
     }
     expect(raw).not.toHaveBeenCalled();
     // [#46598] Each of these may be compared with a `uniqueidentifier`, which only the catalog tells.
-    for (const id of ['1', '-1', ' 1 ', 'abc', '1abc', '99999999999999999999', '\u6771', 0]) {
+    for (const id of ['1', '-1', ' 1 ', 0]) {
       await expect(keys(id), String(id)).resolves.toBeUndefined();
       await expect(filter(id), String(id)).resolves.toBeUndefined();
+    }
+    // [#46821] The server fails the statement over each of these.
+    for (const id of ['abc', '1abc', '99999999999999999999', '\u6771', '6f9619ff-8b86-4011-b42d-00c04fc964ff']) {
+      await expect(keys(id), id).rejects.toMatchObject(refusedWrite);
+      await expect(filter(id), id).rejects.toMatchObject(refusedFilter);
     }
     expect(raw).toHaveBeenCalledTimes(1);
   });
