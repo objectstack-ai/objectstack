@@ -168,13 +168,12 @@ Empty collections roll up to `0` for `count`/`sum`, `null` for `min`/`max`/`avg`
 `filter`.** "how many" / "number of" → `count`; "total" / "sum" → `sum`;
 "average" → `avg`. A qualified roll-up — any "done / overdue / STATE" count
 or sum — carries that condition in `filter` (a query `where` FilterCondition,
-ANDed with the parent-FK match). Dropped, the field counts EVERY child: a
-plausible wrong total no parent check sees. Several totals over one child are
-several `summary` fields, each with its own `filter`. A select's value in
-`filter` is its option `value`, never its label; operator and compound forms work
-(`filter: { status: { $in: ['received', 'partial'] } }`). A **rate**
-(occupancy = child count ÷ capacity) is a `formula` over a `summary` — author
-the summary first; the rate computes only once it does.
+ANDed with the parent-FK match). Dropped, the field counts EVERY child. Several
+totals over one child are several `summary` fields, each with its own `filter`. A
+select's value in `filter` is its option `value`, never its label; operator and
+compound forms work (`filter: { status: { $in: ['received', 'partial'] } }`). A
+**rate** (occupancy = child count ÷ capacity) is a `formula` over a `summary` —
+author the summary first.
 
 A `summary` declared **after its parent rows exist** reads `NULL` on every
 existing parent until a child write that can move it. The backfill is `os migrate summary-nulls --apply`
@@ -225,8 +224,8 @@ fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 - The table keeps its tab unless `relatedLists` omits it or a field tab names
   the group.
 
-Name only true line items (invoice lines, order items), and only when asked;
-leave associations (comments, attachments) as tabs.
+Name only true line items, and only when asked; leave associations (comments,
+attachments) as tabs.
 
 The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 
@@ -257,7 +256,7 @@ The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `relatedLists[].columns`) since 19.1; `os migrate meta --from 19.0`
 moves them to the parent (stored rows: `--stored --apply`).
 
-**Modeling a `'grid'` line item for the full editor:**
+**A line item modeled for `'grid'`:**
 
 ```ts
 // PARENT `invoice`
@@ -277,8 +276,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 - **Computed column** — a `currency`/`number` field with an `expression`
   renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula`) so the parent `summary` can roll it up; the
-  engine computes it on write with the platform's rights, whoever saves; a
-  client-sent value never stands. It reads only its own row: a related record's
+  engine computes it on write with the platform's rights; a client-sent value
+  never stands. It reads only its own row: a related record's
   value (`record.product.unit_price`) stays a `formula` or a snapshot a flow on
   the related object writes; left stored, it goes stale (warning
   `stored-expression-cross-record-input`; repair: `os migrate stored-expressions
@@ -292,12 +291,15 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 - **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
   same-named fields into sibling cells that are empty, on a new line's
   untouched default or an earlier pick's fill. Typed values stay, as do a
-  saved line's. Clearing the lookup empties no cell; the next pick still replaces
-  fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
-- **Sort field** — the grid hides the child's first `number` field named `position`,
-  `sort_order`, `sequence`, `line_no`, `line_number` or `sort` unless `formColumns` lists
-  it, and renumbers it 0, 1, 2 … on add, remove and drag, listed or not. A number kept
-  by hand needs another name.
+  saved line's. Clearing the lookup empties no cell. Currency, `overwrite: true`:
+  field-types.md → `lookupAutofill`.
+- **Sort field** — the grid keeps the line order in the child's first `number` field named
+  `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort`, hidden unless
+  `formColumns` lists it. Hidden or read-only, it is renumbered 0, 1, 2 … on add, remove
+  and drag. In a column people can type in, their numbers (10, 20, 30) stay on add and
+  remove; a drag hands the same numbers out in the new order, changing one only where it
+  is empty or the order needs a higher one. A number that must stay with its line through
+  a drag needs another name.
 
 ### Detail-page related lists (the read-side mirror)
 
@@ -339,16 +341,15 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
   pointer `child.field`. No field group places one
   (`related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
-An entry's `columns` (child field names) replace the derived ones (the
-child's `highlightFields`; none: a field walk). Its
+An entry's `columns` replace the derived ones (the child's `highlightFields`;
+none: a field walk). Its
 `recordLink: { recordId: 'purchase_bill' }` names a child field holding one
 record (`lookup`, `master_detail`, `user`, `tree`; never a path or the field the
 list hangs on), and a row opens that record, not itself; `object` is refused
 (the field names it). The row menu's Open, Edit and Delete stay the row's own; a
 row whose field is empty or holds a record the reader may not open opens itself.
-Audit FKs (`created_by`/`updated_by`/`owner_id`) are never related lists. A child
-referencing the parent via several FKs yields **one related list per FK**; a self-referential FK
-surfaces a "children" list.
+Audit FKs (`created_by`/`updated_by`/`owner_id`) are never related lists. A
+self-referential FK surfaces a "children" list.
 
 ## Record owner, and other people on a record
 
