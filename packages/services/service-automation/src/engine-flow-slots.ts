@@ -803,7 +803,7 @@ export class FlowSlotsModule {
         const moved: string[] = [];
         for (const [key, wasEnabled] of before) {
             if (this.isFlowEnabled(key) === wasEnabled) continue;
-            if (wasEnabled) this.deactivateFlowTrigger(key);
+            if (wasEnabled) this.deactivateFlowTrigger(key, true);
             else this.activateFlowTrigger(key);
             moved.push(key);
         }

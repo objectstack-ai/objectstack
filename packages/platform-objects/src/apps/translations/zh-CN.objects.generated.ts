@@ -3852,7 +3852,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "调度器当前是否运行该任务"
+        help: "该任务是否启用。“暂停运行自”有值时，它在等待一台运行定时作业的服务器。"
       },
       held_off_since: {
         label: "暂停运行自",

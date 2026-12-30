@@ -3852,7 +3852,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "スケジューラが現在このジョブを実行中かどうか"
+        help: "このジョブが有効かどうか。「保留開始日時」に値がある間は、スケジュール実行を行うサーバーを待っています。"
       },
       held_off_since: {
         label: "保留開始日時",

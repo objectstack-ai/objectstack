@@ -136,13 +136,16 @@ export interface JobServiceSurface {
  * `sys_job` row as the previous kernel left it.
  */
 export interface JobArmingReading {
-    /** Scheduled and never cancelled — a deliberate unbind cancels, a kernel that stops ticking does not. */
+    /** Scheduled, and since then neither cancelled nor stood down: a kernel that stops ticking does neither. */
     readonly active: boolean;
     /** The schedule the previous kernel armed. */
     readonly schedule: JobSchedule | null;
     /** The last instant the previous kernel is known to have been alive for this job (ISO-8601). */
     readonly lastAliveAt: string | null;
 }
+
+/** Switch the job off for every server, or leave it out on this one ({@link JobServiceSurface.standDown}). */
+type Disarming = 'cancel' | 'standDown';
 
 /** What a claimed dispatch turned into — mirror of the ledger's own type. */
 export type ScheduleDispatchOutcome = 'succeeded' | 'failed';
@@ -757,7 +760,7 @@ export class ScheduleTrigger implements FlowTrigger {
      * `JobServicePlugin` replaces its in-memory adapter with the persisted one
      * during the boot: a cancel the first one took reached no `sys_job` row.
      */
-    private readonly released = new Map<string, JobServiceSurface>();
+    private readonly released = new Map<string, { service: JobServiceSurface; how: Disarming }>();
     /** Dispatch-claim ledger (#14501), resolved lazily per fire. */
     private readonly getLedger: () => ScheduleDispatchLedger | null;
     /** Injectable clock so window math is deterministic under test. */
@@ -897,7 +900,7 @@ export class ScheduleTrigger implements FlowTrigger {
 
         // Idempotent: drop any prior schedule for this flow before re-binding
         // (covers disable→enable cycles and hot reload).
-        this.stop(binding.flowName);
+        this.unbind(binding.flowName, 'cancel');
 
         const jobName = `${JOB_PREFIX}:${binding.flowName}`;
 
@@ -1089,8 +1092,8 @@ export class ScheduleTrigger implements FlowTrigger {
      * for any of them.
      *
      * A silence exists only when the previous kernel left the job ARMED: its
-     * `sys_job` row still `active`, because a kernel that stops ticking never
-     * cancels, while a deliberate unbind does. Its due times are those of the
+     * `sys_job` row neither cancelled nor stood down, because a kernel that
+     * stops ticking does neither, while a deliberate refusal or unbind does. Its due times are those of the
      * schedule THAT kernel armed — what was owed — strictly after its last-alive
      * instant and up to now; a kernel that ticked through has none. Each one is
      * then judged by the automation service against the dispatch ledger, which
@@ -1364,10 +1367,11 @@ export class ScheduleTrigger implements FlowTrigger {
     }
 
     /**
-     * The engine's refusal under a scheduled-work policy that is off, made
-     * before {@link start} is reached. That is a fact about THIS server, and the
-     * job's record may be shared with one that runs it, so the job stands down
-     * here and its record stays as it is (`JobServiceSurface.standDown`).
+     * The refusal under a scheduled-work policy that is off: the engine's, made
+     * before {@link start} is reached, or {@link start}'s own. That is a fact
+     * about THIS server, and the job's record may be shared with one that runs
+     * it, so the job stands down here and stays active on record
+     * (`JobServiceSurface.standDown`) until {@link stop} says the flow is off.
      */
     release(flowName: string): void {
         this.disarm(flowName, 'standDown');
@@ -1386,25 +1390,27 @@ export class ScheduleTrigger implements FlowTrigger {
      * every due time of the refusal as `missed`. Those due times were refused,
      * not missed; the row says so once it is cancelled or stood down.
      */
-    private disarm(flowName: string, how: 'cancel' | 'standDown' = 'cancel'): void {
+    private disarm(flowName: string, how: Disarming = 'cancel'): void {
+        const jobService = this.getJobService();
         if (this.bound.has(flowName)) {
-            this.stop(flowName, how); // disarms the job by the same name
+            this.unbind(flowName, how); // disarms the job by the same name
+            if (jobService) this.released.set(flowName, { service: jobService, how });
             return;
         }
         this.replayPasses.delete(flowName);
-        const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') {
             this.logger.debug?.(
                 `[schedule] flow '${flowName}' refused with no job service to disarm an earlier start's job`,
             );
             return;
         }
-        if (this.released.get(flowName) === jobService) return;
+        const done = this.released.get(flowName);
+        if (done?.service === jobService && done.how === how) return;
         const jobName = `${JOB_PREFIX}:${flowName}`;
         if (typeof jobService.setReplayGuard === 'function') {
             try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
         }
-        this.released.set(flowName, jobService);
+        this.released.set(flowName, { service: jobService, how });
         let cancelled: Promise<void>;
         try {
             cancelled = Promise.resolve(this.disarmJob(jobService, jobName, how));
@@ -1430,7 +1436,17 @@ export class ScheduleTrigger implements FlowTrigger {
         return this.bound.has(flowName);
     }
 
-    stop(flowName: string, how: 'cancel' | 'standDown' = 'cancel'): void {
+    /**
+     * The flow is unbound: withdrawn, disabled or bound anew. One this server
+     * only stood down ({@link release}) has no binding here, and its job is
+     * still active on record, so it is cancelled by name.
+     */
+    stop(flowName: string): void {
+        if (this.bound.has(flowName)) this.unbind(flowName, 'cancel');
+        else if (this.released.get(flowName)?.how === 'standDown') this.disarm(flowName);
+    }
+
+    private unbind(flowName: string, how: Disarming): void {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
@@ -1450,7 +1466,7 @@ export class ScheduleTrigger implements FlowTrigger {
             });
     }
 
-    private disarmJob(jobService: JobServiceSurface, jobName: string, how: 'cancel' | 'standDown'): Promise<void> {
+    private disarmJob(jobService: JobServiceSurface, jobName: string, how: Disarming): Promise<void> {
         return how === 'standDown' && typeof jobService.standDown === 'function'
             ? jobService.standDown(jobName)
             : jobService.cancel(jobName);

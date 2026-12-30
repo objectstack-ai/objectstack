@@ -273,6 +273,24 @@ describe('[#25235] a scheduled run whose due time passed while no kernel was tic
         expect((await b.engine.listRuns(FLOW, { status: 'missed' })).map((r) => r.startedAt)).toEqual(['2026-10-23T08:00:00.000Z']);
     });
 
+    it.each([
+        ['withdrawn', (engine: AutomationEngine, _flow: object) => engine.withdrawFlow(FLOW)],
+        ['published as obsolete', (engine: AutomationEngine, flow: object) => engine.registerFlow(FLOW, { ...flow, status: 'obsolete' } as never)],
+    ])('a flow %s where scheduled work is off switches its job off for good', async (_how, switchOff) => {
+        const d = deployment();
+        const a = await d.boot();
+        const off = await d.boot({ scheduledWork: 'off' });
+        const flow = (await off.engine.getFlow(FLOW))!;
+        off.engine.registerFlow(FLOW, { ...flow, label: 'Published again' } as never);
+        await flush();
+        expect(d.table.get(JOB)?.active, 'control: publishing it again does not').toBe(true);
+
+        switchOff(off.engine, flow);
+        await flush();
+        expect(d.table.get(JOB)?.active).toBe(false);
+        a.jobs.evict();
+    });
+
     it('a job service that cannot stand a job down is asked to cancel it', () => {
         const cancelled: string[] = [];
         const service: JobServiceSurface = { schedule: async () => {}, cancel: async (name) => { cancelled.push(name); } };

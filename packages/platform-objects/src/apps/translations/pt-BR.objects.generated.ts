@@ -3852,7 +3852,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Indica se o agendador está executando esta tarefa no momento"
+        help: "Indica se esta tarefa está ativada. Enquanto “Em espera desde” estiver preenchido, ela aguarda um servidor que execute o trabalho agendado."
       },
       held_off_since: {
         label: "Em espera desde",

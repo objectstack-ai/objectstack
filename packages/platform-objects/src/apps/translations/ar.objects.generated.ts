@@ -3852,7 +3852,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "نشط",
-        help: "ما إذا كان المُجدوِل يشغّل هذه المهمة حاليًا"
+        help: "ما إذا كانت هذه المهمة مفعّلة. ما دام الحقل «معلّقة منذ» ممتلئًا، فهي تنتظر خادمًا يشغّل العمل المجدول."
       },
       held_off_since: {
         label: "معلّقة منذ",

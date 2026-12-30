@@ -1249,10 +1249,24 @@ export class ExtensionsModule {
             : recordChangeWriteRefusal(slot?.name ?? armedKey, object, this.collaborators.maxRecordChangeChainDepth);
     }
 
-    /** Unbind a flow from its trigger, if bound. */
-    deactivateFlowTrigger(flowName: string): void {
+    /**
+     * Unbind a flow from its trigger, if bound. `switchedOff`: the flow itself is
+     * withdrawn or disabled, not about to be bound again. A flow the
+     * scheduled-work policy refused has no binding here, but its trigger only
+     * left it out on this server ({@link FlowTrigger.release}), so it is told too.
+     */
+    deactivateFlowTrigger(flowName: string, switchedOff = false): void {
         const boundType = this.boundFlowTriggers.get(flowName);
-        if (!boundType) return;
+        if (boundType) this.stopTrigger(boundType, flowName);
+        else if (switchedOff && this.policyDisabledReason(flowName) !== undefined) {
+            for (const type of this.triggers.keys()) {
+                if (isTimeTriggeredKind(type)) this.stopTrigger(type, flowName);
+            }
+        }
+        this.boundFlowTriggers.delete(flowName);
+    }
+
+    private stopTrigger(boundType: string, flowName: string): void {
         try {
             this.triggers.get(boundType)?.stop(flowName);
         } catch (err) {
@@ -1272,7 +1286,6 @@ export class ExtensionsModule {
                 describeThrownForLog(err),
             );
         }
-        this.boundFlowTriggers.delete(flowName);
     }
 
     /** `AutomationEngine#getActiveTriggerBindings`; the method's docblock there is its contract. */

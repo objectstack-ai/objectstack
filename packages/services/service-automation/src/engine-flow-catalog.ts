@@ -598,7 +598,7 @@ export class FlowCatalogModule {
         // path. The refusal is `activateFlowTrigger`'s own enablement gate,
         // the one every arming path shares — ⛔ not re-asked here, where a
         // caller-side check once stood alone and `registerTrigger` had none.
-        this.deactivateFlowTrigger(key);
+        this.deactivateFlowTrigger(key, !this.isFlowEnabled(key));
         this.activateFlowTrigger(key);
         // [#20725, ADR-0126 §7.3] And the flows that call THIS one: a subflow
         // republished `obsolete` disarms its packaged callers, republished

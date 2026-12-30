@@ -544,6 +544,7 @@ describe('DbJobAdapter — readArming (#25235)', () => {
     const adapter = new DbJobAdapter({ engine });
     engine.find = async () => { throw new Error('no such table: sys_job'); };
     await expect(adapter.readArming('flow-schedule:nightly')).rejects.toThrow('no such table: sys_job');
+    await expect(adapter.standDown('flow-schedule:nightly'), 'nor a mark that was not written').rejects.toThrow('no such table: sys_job');
     await adapter.destroy();
   });
 });

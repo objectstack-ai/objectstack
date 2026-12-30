@@ -3852,11 +3852,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Indica si el programador está ejecutando actualmente esta tarea."
+        help: "Indica si esta tarea está activada. Mientras «En espera desde» tenga un valor, espera a un servidor que ejecute el trabajo programado."
       },
       held_off_since: {
         label: "En espera desde",
-        help: "Cuándo un servidor con el trabajo programado desactivado dejó fuera este trabajo. Queda vacío cuando un servidor lo programa o lo ejecuta."
+        help: "Cuándo un servidor con el trabajo programado desactivado dejó fuera esta tarea. Queda vacío cuando un servidor la programa o la ejecuta."
       },
       last_run_at: {
         label: "Última ejecución el"

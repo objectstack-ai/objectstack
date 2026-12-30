@@ -3852,7 +3852,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Indique si le planificateur exécute actuellement cette tâche"
+        help: "Indique si cette tâche est activée. Tant que « En attente depuis » est renseigné, elle attend un serveur qui exécute les tâches planifiées."
       },
       held_off_since: {
         label: "En attente depuis",

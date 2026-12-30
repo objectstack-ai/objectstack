@@ -465,18 +465,15 @@ export class DbJobAdapter implements IJobService {
    * time from here on is no silence of a stopped kernel ({@link readArming}),
    * until a server schedules or runs the job again.
    *
-   * Like {@link setReplayGuard}, NOT part of `IJobService`.
+   * Rejects when the mark cannot be written, for the caller to say what that
+   * costs. Like {@link setReplayGuard}, NOT part of `IJobService`.
    */
   async standDown(name: string): Promise<void> {
     await this.disarmHere(name);
-    try {
-      const rows = await this.engine.find(JOB_TABLE, { where: { name }, limit: 1, context: SYSTEM_CTX });
-      const row = rows?.[0];
-      if (!row || !(row.active === true || row.active === 1) || row.held_off_since != null) return;
-      await this.engine.update(JOB_TABLE, { id: row.id, held_off_since: new Date().toISOString() }, { context: SYSTEM_CTX });
-    } catch (err) {
-      this.logger?.warn?.('DbJobAdapter: standDown failed', err as any);
-    }
+    const rows = await this.engine.find(JOB_TABLE, { where: { name }, limit: 1, context: SYSTEM_CTX });
+    const row = rows?.[0];
+    if (!row || !(row.active === true || row.active === 1) || row.held_off_since != null) return;
+    await this.engine.update(JOB_TABLE, { id: row.id, held_off_since: new Date().toISOString() }, { context: SYSTEM_CTX });
   }
 
   private async disarmHere(name: string): Promise<void> {

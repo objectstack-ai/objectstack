@@ -3852,7 +3852,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "스케줄러가 현재 이 작업을 실행하고 있는지 여부"
+        help: "이 작업이 켜져 있는지 여부입니다. '보류 시작 시각'에 값이 있으면 예약 작업을 실행하는 서버를 기다리는 중입니다."
       },
       held_off_since: {
         label: "보류 시작 시각",
