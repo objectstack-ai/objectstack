@@ -1,11 +1,11 @@
 ---
-'@objectstack/formula': patch
+'@objectstack/formula': minor
 ---
 
 fix(formula): the remainder of two number fields answers, as in `record.quantity % record.pack_size`
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 A formula that takes the remainder of two number fields, or of a number field and a decimal such as `3.0`, passed `os validate` and failed on every record. A `formula` field read empty, and a save wrote empty into a stored computed field. With quantity 7 and pack size 3:
 
@@ -23,6 +23,8 @@ The sign follows the left side: -7 and 3 give -1.
 `os validate` and the save and publish doors also accept a remainder of two decimals written out, such as `7.5 % 2.0` or `double(record.quantity) % double(record.pack_size)`, which they refused.
 
 **A condition can answer rightly on a record where it fell back to its old answer.** `100 - record.discount == 93 ? record.quantity % record.pack_size : 0` answered 0 for a discount of 7, and answers the remainder now. So does a comparison of such a remainder where a number arrives as text: with discount `'4.00'` and pack size 3, `(10 - record.discount) % record.pack_size == 0` answered false, and answers true now.
+
+**A condition with such a remainder decides now.** `record.quantity % record.pack_size != 0` failed on every record. So a validation rule, a flow, the `visibleWhen`, `requiredWhen` or `readonlyWhen` of a field, or `publicSharing.eligibility` can decide otherwise than before. Read each of these conditions that uses a remainder.
 
 **What to do after the upgrade**
 
