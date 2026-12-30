@@ -388,6 +388,9 @@ for (const cell of CELLS) {
         expect(column(await post({ ...byRegion, orderBy: [{ field: 'total', order: 'asc' }] }), 'region')).toEqual(['west', 'east', null, 'south', 'north']);
         expect(column(await post({ ...byRegion, orderBy: [{ field: 'n', order: 'desc' }, { field: 'region', order: 'desc' }] }), 'region'))
           .toEqual(['south', 'north', 'west', 'east', null]);
+        // A column named again changes nothing, as in a list of records.
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'region', order: 'desc' }, { field: 'region', order: 'asc' }] }), 'region'))
+          .toEqual(['west', 'south', 'north', 'east', null]);
       });
 
       it('`limit` keeps the first groups of that order, and `total` counts every group', async () => {

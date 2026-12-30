@@ -89,7 +89,9 @@ export async function readOrderedGroups(
         declaredOptionOrder: true;
         outcome?: { kind?: unknown; totalGroups?: unknown };
     } = {
-        orderBy,
+        // A column named again orders nothing its first key has not, as in SQL
+        // and in a list read; the engine takes each column once.
+        orderBy: orderBy.filter((key, i) => orderBy.findIndex((k) => k.field === key.field) === i),
         ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
         // `QuerySchema.orderBy` orders a single-choice field by its declared options.
         declaredOptionOrder: true,
