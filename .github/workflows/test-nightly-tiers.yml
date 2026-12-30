@@ -33,7 +33,9 @@ name: Nightly Tiers
 # Two packages own tier files today. The document reserves a shard of its own
 # for `@objectstack/example-showcase` (`ownShard`) and cuts `@objectstack/cli`
 # across the shards left (`sliceAcrossShards`): CLI 1/3, 2/3 and 3/3 on shards
-# 1-3, the showcase alone on shard 4.
+# 1-3, the showcase alone on shard 4. That shard also runs one test file by
+# name, the real print render ("Run the print render test" below), because it is
+# the only one with a built Console and a Chromium.
 #
 # Why that shape, measured on run 41277375892 (2026-11-01, killed at the
 # 45-minute limit with no test red). The CLI's e2e tier is the heavy package:
@@ -324,6 +326,34 @@ jobs:
             fi
           done
           exit $STATUS
+
+      # The real print render (`print-service-render.dogfood.test.ts`): the print
+      # service drives the Console through a real Chromium and hands back a PDF.
+      # It carries no tier in its name, so no leg above selects it; it runs here
+      # because this shard has already built the Console and installed Chromium
+      # ("Prepare the showcase browser smoke"). Everywhere else in CI it skips
+      # itself, and `OS_EXPECT_PRINT_RENDER` makes a skip HERE a failure.
+      #
+      # `!cancelled()`: a red smoke must not hide this verdict. The builds the
+      # showcase leg made replay from the local turbo cache. vitest is run
+      # directly because turbo's strict env mode would strip both variables. Its
+      # report lands where "Collect this shard's reports" looks, and
+      # `NAMED_NIGHTLY_FILES` in scripts/nightly-tiers.mjs puts a red on the card.
+      - name: Run the print render test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          OS_EXPECT_PRINT_RENDER: '1'
+        run: |
+          if ! grep -qE '^@objectstack/example-showcase( |$)' "$RUNNER_TEMP/shard-packages.txt"; then
+            echo "@objectstack/example-showcase is not on this shard — neither is the Console or Chromium."
+            exit 0
+          fi
+          pnpm turbo run build --filter='@objectstack/dogfood^...' --concurrency=4
+          OS_TEST_PRINT_CHROMIUM_PATH="$(pnpm --silent --filter @objectstack/example-showcase exec node -p "require('@playwright/test').chromium.executablePath()")"
+          export OS_TEST_PRINT_CHROMIUM_PATH
+          pnpm --filter @objectstack/dogfood exec vitest run test/print-service-render.dogfood.test.ts \
+            --reporter=default --reporter=json --outputFile.json=.nightly-tiers/vitest-report.json
 
       # Gather what the report job needs, red or green: every package's vitest
       # JSON report (named by the package directory so two packages never

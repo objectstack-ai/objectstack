@@ -241,6 +241,27 @@ export function tierPackages(repoRoot = REPO_ROOT) {
 export const OWN_SHARD_PACKAGES = Object.freeze(['@objectstack/example-showcase']);
 
 /**
+ * Test files the nightly runs by name, repo-relative: they carry no tier in
+ * their filename and the switch does not select them, so the per-PR and
+ * merge-queue runs collect them too and skip what those runners cannot provide.
+ * One today, the real print render: it needs the Console bundle and a Chromium,
+ * which only the showcase's shard prepares (test-nightly-tiers.yml, "Run the
+ * print render test"). `--failing-files` maps a red one onto the card like a
+ * tier file, and `--check` refuses one that is missing from the tree or that
+ * the workflow no longer runs.
+ */
+export const NAMED_NIGHTLY_FILES = Object.freeze(['packages/qa/dogfood/test/print-service-render.dogfood.test.ts']);
+
+/** The problems with `files` against the workflow's text; empty when each exists and is run by it. */
+export function judgeNamedFiles(files, exists, workflowText) {
+  return files.flatMap((file) => {
+    if (!exists(file)) return [`${file}: named as a nightly file but not in the tree`];
+    const run = workflowText.split('\n').some((line) => !/^\s*#/.test(line) && line.includes(path.posix.basename(file)));
+    return run ? [] : [`${file}: named as a nightly file, but test-nightly-tiers.yml does not run it`];
+  });
+}
+
+/**
  * `tierPackages()` in the `turbo ls --output=json` shape
  * `scripts/partition-test-shards.mjs` reads, so the nightly can shard exactly
  * the tier-owning packages with the same partitioner and the same slice
@@ -370,6 +391,8 @@ export function checkTierPackages(repoRoot = REPO_ROOT) {
         `vitest collects ${queueListed.length} under queue, ${nightlyListed.length} under nightly`
     );
   }
+  const workflow = readFileSync(path.join(repoRoot, '.github', 'workflows', 'test-nightly-tiers.yml'), 'utf8');
+  problems.push(...judgeNamedFiles(NAMED_NIGHTLY_FILES, (f) => existsSync(path.join(repoRoot, f)), workflow));
   return { owners, problems };
 }
 
@@ -415,7 +438,10 @@ export function failingTierFilesFromReports(reports, known) {
 }
 
 export function failingTierFiles(reportDir, repoRoot = REPO_ROOT) {
-  const known = tierPackages(repoRoot).flatMap(({ path: dir, files }) => files.map((f) => `${dir}/${f}`));
+  const known = [
+    ...tierPackages(repoRoot).flatMap(({ path: dir, files }) => files.map((f) => `${dir}/${f}`)),
+    ...NAMED_NIGHTLY_FILES,
+  ];
   const reports = [];
   for (const file of jsonFilesUnder(reportDir)) {
     try {
@@ -575,7 +601,28 @@ export function selfTest() {
   check(() => assert(judgeCollection('p', tier, ['test/c.test.ts'], ['test/a.e2e.test.ts']).some((p) => /does NOT collect 1 nightly-tier/.test(p)), 'a tier file missing from nightly runs nowhere'));
   check(() => assert(judgeCollection('p', tier, [], []).length === 1, 'an empty nightly collection is exactly one problem: the tier files run nowhere'));
 
-  const FLOOR = 48;
+  // -- the files the nightly runs by name ----------------------------------------
+  const named = ['packages/x/test/a.test.ts'];
+  check(() => assert(eq(judgeNamedFiles(named, () => true, '  vitest run test/a.test.ts'), []), 'a named file the workflow runs has no problems'));
+  check(() => assert(/not in the tree/.test(judgeNamedFiles(named, () => false, '  vitest run test/a.test.ts')[0]), 'a named file missing from the tree is a problem'));
+  check(() => assert(/does not run it/.test(judgeNamedFiles(named, () => true, '  # test/a.test.ts\n  vitest run')[0]), 'a named file only a comment mentions is a problem'));
+  check(() => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'named-nightly-'));
+    try {
+      writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
+      mkdirSync(path.join(dir, 'packages'));
+      mkdirSync(path.join(dir, 'reports'));
+      writeFileSync(
+        path.join(dir, 'reports', 'r.json'),
+        JSON.stringify({ testResults: [{ name: `/home/runner/work/r/r/${NAMED_NIGHTLY_FILES[0]}`, status: 'failed' }] })
+      );
+      assert(eq(failingTierFiles(path.join(dir, 'reports'), dir).failed, [NAMED_NIGHTLY_FILES[0]]), 'a red named file reaches the card');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const FLOOR = 52;
   assert(cases >= FLOOR, `${cases} cases ran, below the pinned floor of ${FLOOR} -- cases stopped running`);
   console.log(`\u2713 nightly-tiers self-test: ${cases} cases pass.`);
   return SELF_TEST_VERDICT;
