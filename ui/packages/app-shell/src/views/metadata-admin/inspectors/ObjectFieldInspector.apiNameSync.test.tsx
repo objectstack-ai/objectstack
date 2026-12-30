@@ -21,6 +21,11 @@
  *      what they typed happens to look like an auto-generated placeholder.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -160,5 +165,70 @@ describe('ObjectFieldInspector — a Chinese label derives the API name by pinyi
     fireEvent.change(controlFor('API name'), { target: { value: 'customer_list' } });
     typeInto('Label', '客户列表二');
     expect(controlFor('API name')).toHaveValue('customer_list');
+  });
+});
+
+describe('ObjectFieldInspector — a saved API name never follows the label (objectstack#47288)', () => {
+  /** The host above, which also says what is saved: `saved` at first, then whatever Save stored. */
+  function SavingHost({ saved, fields: initial, id }: {
+    saved: Record<string, Record<string, unknown>> | null;
+    fields: Record<string, Record<string, unknown>>;
+    id: string;
+  }) {
+    const [fields, setFields] = React.useState(initial);
+    const [selection, setSelection] = React.useState<any>({ kind: 'field', id });
+    const savedRef = React.useRef(saved);
+    return (
+      <>
+        <button type="button" onClick={() => { savedRef.current = fields; }}>Save</button>
+        <ObjectFieldInspector
+          type="object"
+          name="account"
+          draft={{ name: 'account', fields }}
+          savedItem={() => (savedRef.current ? { name: 'account', fields: savedRef.current } : null)}
+          selection={selection}
+          onPatch={(patch: any) => setFields(patch.fields)}
+          onClearSelection={() => {}}
+          onSelectionChange={(next: any) => next && setSelection(next)}
+          readOnly={false}
+          locale={'en-US'}
+        />
+      </>
+    );
+  }
+
+  // Each saved name is spelled like the placeholder a NEW field of its type gets.
+  it.each([
+    ['status', 'select', '状态', '审批状态'],
+    ['status_2', 'select', 'Status', 'Approval status'],
+    ['date', 'date', 'Date', 'Start date'],
+    ['field_10', 'text', 'Phone', 'Mobile phone'],
+    // The card's controls: names that never looked like a placeholder.
+    ['days', 'number', '天数', '请假天数'],
+    ['leave_type', 'select', '类型', '请假类型'],
+  ])('%s (%s) keeps its name when 「%s」 becomes 「%s」', (name, type, label, next) => {
+    const fields = { [name]: { type, label } };
+    render(<SavingHost saved={fields} fields={fields} id={name} />);
+    typeInto('Label', next);
+    expect(controlFor('Label')).toHaveValue(next);
+    expect(controlFor('API name')).toHaveValue(name);
+  });
+
+  it('a new select field still follows its label, beside saved ones, until it is saved', () => {
+    const saved = { days: { type: 'number', label: 'Days' } };
+    render(<SavingHost saved={saved} fields={{ ...saved, status: { type: 'select', label: '' } }} id="status" />);
+    typeInto('Label', 'Approval');
+    expect(controlFor('API name')).toHaveValue('approval');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    typeInto('Label', 'Approval state');
+    expect(controlFor('Label')).toHaveValue('Approval state');
+    expect(controlFor('API name')).toHaveValue('approval');
+  });
+
+  it('the author still renames a saved field in the API name box', () => {
+    const fields = { status: { type: 'select', label: '状态' } };
+    render(<SavingHost saved={fields} fields={fields} id="status" />);
+    fireEvent.change(controlFor('API name'), { target: { value: 'approval_state' } });
+    expect(controlFor('API name')).toHaveValue('approval_state');
   });
 });
