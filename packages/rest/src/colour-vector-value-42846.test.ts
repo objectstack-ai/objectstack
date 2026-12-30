@@ -31,7 +31,7 @@ const SWATCH = {
   },
 };
 
-const BRAND = { field: 'brand', code: 'invalid_format', label: 'Brand colour', message: 'Brand colour must be a hex colour such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)' };
+const BRAND = { field: 'brand', code: 'invalid_format', label: 'Brand colour', message: 'Brand colour must be a hex color such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)' };
 const embedding = (actual: number) => ({
   field: 'embedding', code: 'invalid_shape', label: 'Embedding', constraint: { dimensions: 3, actual },
   message: `Embedding must be a list of 3 numbers (got ${actual})`,

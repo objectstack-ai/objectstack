@@ -215,7 +215,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     invalid_phone: '{{label}} must be a valid phone number',
     // A `color` field takes hex notation alone; one sentence for a value that is
     // no hex colour (`invalid_format`) and for one that is no string (`invalid_type`).
-    invalid_color: '{{label}} must be a hex colour such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)',
+    invalid_color: '{{label}} must be a hex color such as #ff0000 (#rgb, #rgba, #rrggbb or #rrggbbaa)',
     // `invalid_shape`: a `vector` value whose length is not the field's `dimensions`.
     invalid_vector_length: '{{label}} must be a list of {{dimensions}} numbers (got {{actual}})',
     invalid_number: '{{label}} must be a number',
