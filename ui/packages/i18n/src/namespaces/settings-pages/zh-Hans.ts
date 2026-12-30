@@ -111,7 +111,7 @@ const zh = {
     redirectUriCopy: "复制",
     redirectUriCopied: "已复制",
     redirectUriHint: "继续之前，请在供应商的 OAuth 客户端中登记这个完全一致的 URI。",
-    redirectUriMissing: "此部署没有固定的公开地址，因此没有重定向 URI，连接会被拒绝。请在服务器上设置 OS_BASE_URL（或 OS_AUTH_URL）。",
+    redirectUriMissing: "此部署没有固定的公开地址，因此没有重定向 URI，连接会被拒绝。请在服务器上设置 OS_BASE_URL。",
     clientKeepHint: "重新连接将沿用此客户端及其已存储的密钥，此处无需输入。",
     clientKeep: "沿用已存储的客户端",
     clientReplace: "替换已存储的客户端",

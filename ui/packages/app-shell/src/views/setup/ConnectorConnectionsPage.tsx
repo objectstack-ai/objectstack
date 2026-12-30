@@ -735,7 +735,7 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
                 <p role="alert" className="text-xs text-destructive" data-testid="connector-client-redirect-missing">
                   {t('connectorConnections.redirectUriMissing', {
                     defaultValue:
-                      'This deployment has no fixed public address, so it has no redirect URI and a connect is refused. Set OS_BASE_URL (or OS_AUTH_URL) on the server.',
+                      'This deployment has no fixed public address, so it has no redirect URI and a connect is refused. Set OS_BASE_URL on the server.',
                   })}
                 </p>
               )}

@@ -211,11 +211,12 @@ export const EmailServiceConfigSchema = lazySchema(() => z.object({
    *    (it is the third rung, and a config that spells only this form keeps
    *    its name), but the env var and the dedicated key both override it.
    *  - `baseUrl` is the deployment's address, for absolute links in a
-   *    template — `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`) → `OS_BASE_URL` →
+   *    template — `OS_BASE_URL` (its older names `OS_AUTH_URL` and
+   *    `BETTER_AUTH_URL` are read first when set) →
    *    this map's `baseUrl` → `http://localhost:` plus the serve port
    *    (`OS_PORT`, legacy `PORT`, else `3000`), with any trailing slash
    *    trimmed. Writing it here is the fallback for a deployment that sets
-   *    neither env var.
+   *    no env var.
    * A send's own `data` still wins over both, as it does over every key here.
    *
    * It used to be the other way round for `appName`: the resolver computed
@@ -231,7 +232,7 @@ export const EmailServiceConfigSchema = lazySchema(() => z.object({
       'Free-form render context merged into every sendTemplate() call, under the per-call data. '
       + 'Passed through unchanged except appName and baseUrl, each resolved by its own chain — '
       + 'OS_APP_NAME and the appName key both override appName written here; baseUrl takes '
-      + 'OS_AUTH_URL, then OS_BASE_URL, then the value written here, then the local '
+      + 'OS_BASE_URL (or its older name OS_AUTH_URL, read first when set), then the value written here, then the local '
       + 'http://localhost default, with no trailing slash',
     ),
 }));

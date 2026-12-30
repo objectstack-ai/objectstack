@@ -11,7 +11,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * The account app's Mobile App page (objectstack#29314) in a real browser: the
  * QR code renders as an image the browser decodes, beside the copyable
  * `objectos://connect?server=…` link built from the server's published public
- * base URL; a loopback address gets the `OS_AUTH_URL` remedy and no code.
+ * base URL; a loopback address gets the `OS_BASE_URL` remedy and no code.
  *
  * ## Why a Playwright spec beside the vitest pins
  *
@@ -248,14 +248,14 @@ test.describe('Mobile App page: the connect code', () => {
     await expect(page.getByTestId('mobile-app-refusal')).toHaveCount(0);
   });
 
-  test('CONTROL: a loopback base URL renders the OS_AUTH_URL remedy and no code', async ({ page }) => {
+  test('CONTROL: a loopback base URL renders the OS_BASE_URL remedy and no code', async ({ page }) => {
     await openPage(page, { publicBaseUrl: 'http://localhost:3000' });
 
     const refusal = page.getByTestId('mobile-app-refusal');
     await expect(refusal).toBeVisible();
     await expect(refusal).toContainText("A phone cannot reach this server's address");
     await expect(refusal).toContainText('http://localhost:3000');
-    await expect(refusal).toContainText('OS_AUTH_URL');
+    await expect(refusal).toContainText('OS_BASE_URL');
     await expect(page.getByTestId('mobile-app-qr')).toHaveCount(0);
     await expect(page.getByTestId('mobile-app-link')).toHaveCount(0);
   });
