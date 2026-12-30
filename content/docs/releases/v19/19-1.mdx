@@ -130,7 +130,7 @@ fieldGroups: [
 ### Owner, business unit and company fields
 
 - **`owning_business_unit_id` is no longer added.** Remove every use of it, or declare it as your own lookup to `sys_business_unit` on the objects that need it. An existing database keeps the column and its values. Search stored views, flows and permission sets too: a row rule that names it matches no record, so its people lose sight of their records.
-- **`owning_company_id` belongs to the platform.** On an object whose records have a user as owner, an app’s own field of that name is refused: rename it and copy its data. An organization with two or more companies gets a required Owning Company field in forms. Existing records are not filled.
+- **`owning_company_id` belongs to the platform.** On an object whose records have a user as owner, an app’s own field of that name is refused: rename it and copy its data. An organization with two or more companies gets a required Owning Company field in forms. Existing records are not filled. Before you run `os migrate owning-companies --apply`, make sure that every datasource of your project and of your installed apps is connected.
 - **`ownership: 'business_unit'` is refused.** On a public object use `'org'`, which the migrate command writes for you. On a private object choose `'user'`, or `'org'` with a public `sharingModel`. That choice decides who reads the records, so you make it by hand.
 - **`sharingModel: 'private'` is refused on an object whose records have no owner.** Make it public, or set `ownership: 'user'`.
 
