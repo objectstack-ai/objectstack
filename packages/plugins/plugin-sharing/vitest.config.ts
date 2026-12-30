@@ -4,8 +4,9 @@ import { defineConfig } from 'vitest/config';
 import path from 'path';
 
 import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
   // vitest process tree: 3.47 GB with the workspace `dist/` maps, 2.00 GB
   // without. The plugin's header says why.
@@ -64,4 +65,4 @@ export default defineConfig({
       { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts') },
     ],
   },
-});
+}));

@@ -10,8 +10,9 @@
  *
  * The security service answers which fields a caller may write
  * (`getWritableFields`, the exact complement of what the write gate refuses).
- * ⛔ Not `/auth/me/permissions`: its field map leaves out a field that only
- * `requiredPermissions` withholds.
+ * ⛔ Not `/auth/me/permissions`: its field map does not name a field that only
+ * `requiredPermissions` withholds to a caller whose definition leaves it out,
+ * nor one that is served masked.
  */
 
 import type { ISecurityService } from '@objectstack/spec/contracts';

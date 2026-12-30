@@ -67,7 +67,11 @@ export default defineConfig({
   }],
   webServer: {
     command: `node node_modules/@objectstack/cli/bin/run.js serve --dev -p ${PORT}`,
-    env: { OS_TRUSTED_APP_SCHEMES: 'com.example.showcase.e2e' },
+    env: {
+      OS_TRUSTED_APP_SCHEMES: 'com.example.showcase.e2e',
+      // No packaged job writes rows beside a spec.
+      OS_AUTOMATION_SCHEDULED_WORK_ENABLED: 'false',
+    },
     url: `${BASE_URL.origin}/api/v1/runtime/config`,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

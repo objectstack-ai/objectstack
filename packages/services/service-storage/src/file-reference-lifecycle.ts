@@ -19,7 +19,7 @@ import { callerContext } from './attachment-access-hooks.js';
 import { isReclaimStampedUpload } from './attachment-lifecycle.js';
 import { isHeldByAttachment } from './attachment-held-file.js';
 import { buildKey } from './storage-key.js';
-import { refusalI18nFaultLog, type RefusalI18nFaultLog } from './refusal-i18n-fault-log.js';
+import { refusalI18nFaultLog, type RefusalI18nFault, type RefusalI18nFaultLog } from './refusal-i18n-fault-log.js';
 import {
   findReferenceableFile,
   unreadableFileMessage,
@@ -331,8 +331,9 @@ export type FileReferenceLabelI18nResolver = () => FileReferenceLabelI18n | null
  * options the engine builds: the locale, the declared fallback, the authored
  * language, the object's packaged base, #45687), else the declared label, else the field's name. An empty map
  * when there is nothing to translate with, and when the service or the
- * translator throws: a misbehaving i18n service must not turn a refusal into
- * a 500.
+ * translator throws, which is logged: a misbehaving i18n service must not turn
+ * a refusal into a 500. A `getLocales()` that throws is the `locales` fault
+ * {@link refusalMessageOptions} reports too, so one fault is one line.
  */
 function translatedFieldLabels(
   engine: FileReferenceEngine,
@@ -340,13 +341,17 @@ function translatedFieldLabels(
   fields: string[],
   locale: string | undefined,
   i18n: FileReferenceLabelI18n | undefined,
+  logFault: RefusalI18nFaultLog,
 ): Map<string, string> {
   const out = new Map<string, string>();
   if (!locale || !i18n || fields.length === 0) return out;
+  let fault: RefusalI18nFault = 'locales';
   try {
     if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return out;
     const bundle: Record<string, unknown> = {};
-    for (const code of i18n.getLocales()) {
+    const codes = i18n.getLocales();
+    fault = 'labels';
+    for (const code of codes) {
       const data = i18n.getTranslations(code);
       if (data && typeof data === 'object') bundle[code] = data;
     }
@@ -366,7 +371,8 @@ function translatedFieldLabels(
       const label = translated?.[field]?.label;
       if (typeof label === 'string' && label.trim().length > 0) out.set(field, label.trim());
     }
-  } catch {
+  } catch (error) {
+    logFault(fault, error);
     return new Map();
   }
   return out;
@@ -559,7 +565,7 @@ function assertAnonymousWriteCarriesNoFile(
   // [#41444] The label in the caller's language, as the engine names a field
   // it refuses (`resolveFieldLabel`); else the declared label, else the name.
   const i18n = resolvedRefusalI18n(getI18n, logI18nFault);
-  const translatedLabels = translatedFieldLabels(engine, object, refusedFields, locale, i18n);
+  const translatedLabels = translatedFieldLabels(engine, object, refusedFields, locale, i18n, logI18nFault);
   const messageOptions = refusalMessageOptions(locale, i18n, logI18nFault);
   const refused: FileFieldRefusal[] = [];
   for (const field of refusedFields) {

@@ -5,7 +5,7 @@ import chalk from 'chalk';
 import { LiteKernel, ObjectLogger, type Plugin, type PluginContext } from '@objectstack/core';
 import { runActionGovernanceInventory } from '@objectstack/objectql';
 import { AutomationServicePlugin } from '@objectstack/service-automation';
-import { SCHEDULED_WORK_DISABLED_REASON, SCHEDULED_WORK_ENV } from '@objectstack/types';
+import { SCHEDULED_WORK_DISABLED_REASON, SCHEDULED_WORK_ENV, scheduledWorkUnrecognizedReason } from '@objectstack/types';
 import {
   printBootDiagnostics,
   printServerReady,
@@ -27,6 +27,10 @@ import '@objectstack/driver-turso';
 import '@objectstack/driver-sql';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
+// The source under test reaches these by dynamic import; paid here, at collection, not
+// inside a case's clock.
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 
 /**
  * #22073 — one boot line per warning class, and each warning printed once.
@@ -168,7 +172,7 @@ describe('a real automation boot with eight scheduled flows and scheduled work o
   let priorSwitch: string | undefined;
   beforeEach(() => {
     priorSwitch = process.env[SCHEDULED_WORK_ENV];
-    delete process.env[SCHEDULED_WORK_ENV];
+    process.env[SCHEDULED_WORK_ENV] = 'false';
   });
   afterEach(() => {
     if (priorSwitch === undefined) delete process.env[SCHEDULED_WORK_ENV];
@@ -328,8 +332,8 @@ describe('one line per warning class (formatter)', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * Flows left unbound because the deployment switched scheduled work off — its
- * documented default — are an expected degradation, so their class line
+ * Flows left unbound because the deployment switched scheduled work off are an
+ * expected degradation, so their class line
  * prints dim under `ℹ` (the maintainer's direction on #22160, 「预期中的降级记
  * info」). Every other unbound reason is the author's to fix and keeps its
  * yellow `⚠`. Only the glyph and color move: the text, the order and the
@@ -388,6 +392,8 @@ describe('the deployment-policy class prints as information (#22255, formatter)'
       `[ScheduleTrigger] flow 'q1_flow' is not armed: ${SCHEDULED_WORK_DISABLED_REASON}`,
       // The first sentence alone, as a reworded producer could leave it.
       firstSentence,
+      // Off because the switch holds a value nobody recognizes: not a choice.
+      scheduledWorkUnrecognizedReason('ture'),
     ];
     printColored({
       ...BASE,

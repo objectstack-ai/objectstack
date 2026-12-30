@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 /**
  * Every workspace package these tests import resolves to its SOURCE in this
@@ -8,7 +9,7 @@ import path from 'node:path';
  * string `find` matches by prefix and would swallow the subpaths.
  */
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -33,4 +34,4 @@ export default defineConfig({
       { find: /^@objectstack\/types$/, replacement: path.resolve(__dirname, '../../types/src/index.ts') },
     ],
   },
-});
+}));

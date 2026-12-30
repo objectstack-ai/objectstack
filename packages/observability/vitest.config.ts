@@ -2,11 +2,12 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
+import { withSharedTestLimits } from '../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // The shared preset's one setting, plus this package's own.
 // `check-console-intercept-disarm.mjs` reads this file's source, so the
 // setting is spelled here instead of merged in from `vitest.preset.mts`.
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   resolve: {
     // `__tests__/loggers.test.ts` pins the loggers' cause-chain copy to
     // `faultCauseChain`, so `@objectstack/types` is this checkout's source,
@@ -30,4 +31,4 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
   },
-});
+}));

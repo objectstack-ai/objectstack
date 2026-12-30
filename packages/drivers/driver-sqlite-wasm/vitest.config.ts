@@ -2,6 +2,7 @@
 
 import { defineConfig } from 'vitest/config';
 import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
 // This package re-exported the shared preset until #27076. It now carries one
 // key of its own, `test.env.TMPDIR`, so the preset's one setting is restated
@@ -31,7 +32,7 @@ import { memoryBackedTmpEnv } from '../../../scripts/vitest-memory-tmp.mjs';
 // /dev/shm, live in scripts/vitest-memory-tmp.mjs, shared since #27306 with the
 // other packages whose tests write SQLite files under `os.tmpdir()`.
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
@@ -42,4 +43,4 @@ export default defineConfig({
     disableConsoleIntercept: true,
     env: memoryBackedTmpEnv(),
   },
-});
+}));
