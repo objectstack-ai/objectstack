@@ -8,7 +8,8 @@
  * wrong until the next change of a child, and carried into every total above.
  * The engine's value stands now, as it does for a stored computed field.
  *
- * [#47162] So it does on every other write of a stored parent.
+ * [#47162] So it does on every other write of a stored parent, and no other
+ * application code stores a total either: the last block, below.
  *
  * Each case compares the stored rows with those of the same change with no hook.
  * The same on SQLite, PostgreSQL and MySQL, for `updateEach`:
@@ -16,7 +17,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { appAuthoredSystemContext } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
+import { appCodeRollUpWarning } from './app-code-roll-up.js';
+import { bindHooksToEngine } from './hook-binder.js';
 import { backfillSummaryNulls } from './summary-backfill.js';
 import { readonlyStripWarning } from './validation/rule-validator.js';
 
@@ -316,5 +320,162 @@ describe('[#47095] a hook of the parent that writes over a roll-up on its recomp
       expect(report).toMatchObject({ filled: 1, failures: [] });
       expect(db.rowsOf('shelf').get('s1')!.total).toBe(30);
     });
+  });
+});
+
+/**
+ * [#47162] The ruling 「应用代码都不能改」 (2026-12-30): on an update of a stored
+ * record, no hook, flow, action or job stores a value of its own in a roll-up,
+ * though each writes with a system context. The writes below carry the contexts
+ * those really run under. The sandboxed bodies, a job run and a flow run are
+ * driven in `packages/runtime` and `packages/services/service-automation`.
+ */
+describe('[#47162] application code that writes a roll-up with a system context', () => {
+  let db: ReturnType<typeof makeDatabase>;
+  let engine: any;
+  beforeEach(async () => {
+    db = makeDatabase();
+    engine = new ObjectQL();
+    engine.registerDriver(db.driver, true);
+    await engine.init();
+    for (const object of OBJECTS) engine.registry.registerObject(structuredClone(object));
+    await engine.insert('region', { id: 'r1' }, SYS);
+    for (const id of ['s1', 's2']) await engine.insert('shelf', { id, region: 'r1' }, SYS);
+    await engine.insert('line', [{ id: 'l1', shelf: 's1', amount: 10 }, { id: 'l2', shelf: 's1', amount: 20 }, { id: 'l3', shelf: 's2', amount: 10 }], SYS);
+    db.calls.length = 0;
+  });
+  const shelf = (id = 's1') => db.rowsOf('shelf').get(id)!;
+  const totals = () => [shelf('s1').total, shelf('s2').total];
+
+  const WRITERS: Array<[title: string, context: any, writer: 'hook' | 'action' | 'job' | 'flow']> = [
+    ['a hook', appAuthoredSystemContext('hook', { userId: 'u1' }), 'hook'],
+    ['an action', appAuthoredSystemContext('action', { userId: 'u1' }), 'action'],
+    ['a job', appAuthoredSystemContext('job'), 'job'],
+    ['a flow', { isSystem: true, flowRunId: 'run_1' }, 'flow'],
+  ];
+  /** Each door an application reaches the engine by, with what it sends beside the total. */
+  const DOORS: Array<[title: string, write: (context: any, options: any) => Promise<unknown>, many?: true]> = [
+    ['by id', (context, options) => engine.update('shelf', { id: 's1', note: 'x', total: 999 }, { ...options, context })],
+    ['by id in `where`', (context, options) => engine.update('shelf', { note: 'x', total: 999 }, { ...options, where: { id: 's1' }, context })],
+    ['by condition', (context, options) => engine.update('shelf', { note: 'x', total: 999 }, { ...options, where: { region: 'r1' }, multi: true, context }), true],
+  ];
+
+  describe.each(WRITERS)('%s', (_title, context, writer) => {
+    it.each(DOORS)('%s: the total stays, the rest is stored, and the drop is reported and logged', async (_door, write, many) => {
+      const dropped: unknown[] = [];
+      const warn = vi.spyOn(engine.logger, 'warn').mockImplementation(() => {});
+      await write(context, { onFieldsDropped: (event: unknown) => { dropped.push(event); } });
+      expect(totals()).toEqual([30, 10]);
+      expect([shelf('s1').note, shelf('s2').note]).toEqual(['x', many ? 'x' : undefined]);
+      expect(dropped).toEqual([{ object: 'shelf', fields: ['total'], reason: 'readonly' }]);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([appCodeRollUpWarning('total', 'shelf', writer, false)]);
+    });
+
+    it.each(DOORS)('%s: refused as a whole under strictReadonlyWrites', async (_door, write) => {
+      vi.spyOn(engine.logger, 'warn').mockImplementation(() => {});
+      await expect(write(context, { strictReadonlyWrites: true })).rejects.toMatchObject({
+        code: 'ERR_READONLY_FIELD_REJECTED', fields: ['total'], drops: [{ object: 'shelf', fields: ['total'], reason: 'readonly' }],
+      });
+      expect(shelf()).toMatchObject({ total: 30 });
+      expect(shelf().note).toBeUndefined();
+      expect(db.calls.filter((call) => call.startsWith('update'))).toEqual([]);
+    });
+
+    it('`updateEach`, a batch, and the api it is handed', async () => {
+      await engine.updateEach('shelf', [{ where: { id: 's1' }, data: { note: 'a', total: 999 } }, { where: { id: 's2' }, data: { note: 'b', total: 998 } }], { context });
+      expect(totals()).toEqual([30, 10]);
+      await engine.deferSummaryRecompute(async () => {
+        await engine.update('shelf', { id: 's1', total: 999 }, { context });
+        await engine.update('line', { id: 'l1', amount: 11 }, { context });
+        await engine.update('shelf', { id: 's1', note: 'c', total: 999 }, { context });
+      });
+      expect(totals()).toEqual([31, 10]);
+      const api = engine.createContext(context);
+      for (const one of [api, api.sudo()]) {
+        await one.object('shelf').update({ id: 's1', total: 999 });
+        await one.object('shelf').updateById('s1', { total: 999 });
+        await one.object('shelf').updateEach([{ where: { id: 's1' }, data: { total: 999 } }]);
+      }
+      expect(totals()).toEqual([31, 10]);
+      expect([shelf('s1').note, shelf('s2').note]).toEqual(['c', 'b']);
+    });
+
+    it('a change of a line it makes still moves the total, and the total above', async () => {
+      await engine.update('line', { id: 'l1', amount: 15 }, { context });
+      expect(shelf().total).toBe(35);
+      expect(db.rowsOf('region').get('r1')!.grand).toBe(45);
+    });
+
+    it('keeps the value it creates a record with, and sends as many statements as without the total', async () => {
+      await engine.insert('shelf', { id: 's3', total: 7 }, { context });
+      expect(shelf('s3').total).toBe(7);
+      const sent = async (data: Row) => { db.calls.length = 0; await engine.update('shelf', { id: 's1', ...data }, { context }); return [...db.calls]; };
+      const without = await sent({ note: 'p' });
+      expect(await sent({ note: 'q', total: 999 })).toEqual(without);
+      // Nothing else was sent: nothing is written.
+      expect((await sent({ total: 999 })).filter((call) => call.startsWith('update'))).toEqual([]);
+    });
+  });
+
+  describe('a bound hook of the parent, through `ctx.api`', () => {
+    const bind = (hook: Row, write: (api: any) => Promise<unknown>) => {
+      let inside = false;
+      bindHooksToEngine(engine, [{
+        name: 'own_total', object: 'shelf', events: ['afterUpdate'], ...hook,
+        handler: async (ctx: any) => {
+          if (inside) return;
+          inside = true;
+          try { await write(ctx.api); } finally { inside = false; }
+        },
+      } as any], { packageId: 'app:test' });
+    };
+    const own = (api: any) => api.object('shelf').update({ id: 's1', note: 'hook', total: 999 });
+    const TRIGGERS: Array<[title: string, total: number, trigger: () => Promise<unknown>]> = [
+      ['a person changes a line', 35, () => engine.update('line', { id: 'l1', amount: 15 }, USER)],
+      ['a person edits the parent', 30, () => engine.update('shelf', { id: 's1', region: 'r1' }, USER)],
+      ['the system edits the parent', 30, () => engine.update('shelf', { id: 's1', region: 'r1' }, SYS)],
+      ['a historical import writes the parent', 30, () => engine.update('shelf', { id: 's1', region: 'r1' }, { context: { isSystem: true, preserveAudit: true, skipStateMachine: true } })],
+      ['a flow edits the parent', 30, () => engine.update('shelf', { id: 's1', region: 'r1' }, { context: { isSystem: true, flowRunId: 'run_1' } })],
+    ];
+    const HOOK_FORMS: Array<[title: string, hook: Row, write: (api: any) => Promise<unknown>]> = [
+      ['with no `runAs`', {}, own],
+      ['with `runAs: \'system\'`', { runAs: 'system' }, own],
+      ['through `sudo()`', {}, (api) => own(api.sudo())],
+    ];
+    describe.each(HOOK_FORMS)('%s', (_form, hook, write) => {
+      it.each(TRIGGERS)('%s: the total is the sum of the lines', async (_trigger, total, trigger) => {
+        bind(hook, write);
+        await trigger();
+        expect(shelf()).toMatchObject({ total, note: 'hook' });
+      });
+    });
+
+    it('platform code: a hook registered with no metadata binding still writes one through `sudo()`', async () => {
+      let inside = false;
+      engine.registerHook('afterUpdate', async (ctx: any) => {
+        if (inside) return;
+        inside = true;
+        try { await own(ctx.api.sudo()); } finally { inside = false; }
+      }, { object: 'shelf' });
+      await engine.update('shelf', { id: 's1', region: 'r1' }, USER);
+      expect(shelf().total).toBe(999);
+    });
+  });
+
+  it('the backfill of empty totals stores the sum, also beside a hook that writes its own', async () => {
+    bindHooksToEngine(engine, [{
+      name: 'own_total', object: 'shelf', events: ['beforeUpdate'], runAs: 'system', handler: async (ctx: any) => { ctx.input.total = 999; },
+    } as any], { packageId: 'app:test' });
+    shelf().total = null;
+    const report = await backfillSummaryNulls(engine, { info() {}, warn() {} }, { apply: true, objects: ['shelf'] });
+    expect(report).toMatchObject({ filled: 1, failures: [] });
+    expect(shelf().total).toBe(30);
+  });
+
+  it('the hooks of the write are not shown the value it does not store, and read it in `ctx.submitted`', async () => {
+    const seen: unknown[] = [];
+    engine.registerHook('beforeUpdate', async (ctx: any) => { seen.push(['total' in ctx.input.data, ctx.submitted.total]); }, { object: 'shelf' });
+    await engine.update('shelf', { id: 's1', note: 'x', total: 999 }, { context: WRITERS[1]![1] });
+    expect(seen).toEqual([[false, 999]]);
   });
 });
