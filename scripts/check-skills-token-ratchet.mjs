@@ -3886,7 +3886,7 @@ export const CEILINGS = new Map([
   // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
   // the measured +3, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5033],
+  ['skills/objectstack-platform/references/operations.md', 5027],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
