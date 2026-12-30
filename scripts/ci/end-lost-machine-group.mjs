@@ -371,7 +371,7 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
 const SELF_TEST_BATTERIES = Object.freeze({
   'which jobs feed a required check': 9,
   'the rule: a step past its usual time': 9,
-  'the rule: a step that only fetches': 11,
+  'the rule: a step that only fetches': 12,
   'the usual time': 5,
   'recorded jobs': 15,
   'the look': 21,
@@ -507,7 +507,8 @@ async function selfTest() {
     const real = (file, name, step) => { const { of, minutes } = limitOf(feeders(texts).get(file).filter((f) => f.pattern.test(name)), { started_at: at(0) }, { step, startedAt: at(0) }); return `${of} ${minutes}`; };
     t(B, 'read from the workflow files: a step limit of lint.yml and of ci.yml', real('lint.yml', 'Type Check · consumer gates', 'Checkout repository') === 'step 25' && real('ci.yml', 'Test Core (3/14)', "Fetch this commit's history and the base branch") === 'step 20');
     t(B, 'a shard of a count that the file does not know fits no job, its summary neither', !feeders(texts).get('ci.yml').some((f) => f.pattern.test('Dogfood Regression Gate (2/8)')));
-    t(B, 'and the job\'s, where the checkout has none', real('ci.yml', 'Dogfood Regression Gate (2/6)', 'Checkout repository') === 'job 30' && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'job 60');
+    t(B, 'every `Checkout repository` of ci.yml that a required check waits for has its own, so its job\'s is not used', feeders(texts).get('ci.yml').flatMap((f) => f.steps).filter((s) => s.name === 'Checkout repository').every((s) => s.minutes === 8) && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'step 8');
+    t(B, 'and the job\'s, where the step has none', real('ci.yml', 'Queue verdict', 'Checkout the scripts') === 'job 5');
     const fetches = (over) => takeLook({ running: [runningJob({ step: 'Checkout repository', ...over })] });
     const late = await fetches({ age: 28 * MIN });
     t(B, 'the look uses that limit, and does not ask for a usual time', late.removal?.reason.includes('after 25 min') && late.calls.every((c) => !c.includes('/workflows/')) && (await fetches({ age: 27 * MIN })).removal === null);

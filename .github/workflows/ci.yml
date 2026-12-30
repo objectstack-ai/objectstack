@@ -298,6 +298,15 @@ concurrency:
 # price: a slow one of either kind that would have ended is now cut too.
 # The step budgets stay the outer wall. Same block, with the reasons, in
 # lint.yml; the script sets the same defaults for a local run.
+#
+# CHECKOUT BUDGET: 8 minutes on every checkout in this file, all of depth 1, so a
+# checkout that stops moving ends at its own limit and not at its job's. Three cut
+# attempts with their waits take about 430 s, two cuts and a healthy third about
+# 330. Of 14,563 good ones after the floor went to 500000 (2026-12-26 to 12-30)
+# the longest took 311 s. The 16 of the two days before that took longer than 8
+# minutes, up to 1,577 s, would be cut and tried again now.
+# A lost machine keeps no limit: scripts/ci/end-lost-machine-group.mjs then reads
+# this one. `queue-verdict` has none: its job's 5 minutes are the shorter wall.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
@@ -502,6 +511,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # Push only. The script imports node builtins and its own siblings, so
       # no install (the `queue-verdict` job runs it the same way).
@@ -1215,6 +1225,7 @@ jobs:
       # the push's before sha, and every shard re-derives this plan (#22034).
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # The `test` job's step of the same name, the same script with its own
       # budget (the `test` job's comment says why and sizes the budget).
@@ -1527,6 +1538,7 @@ jobs:
       # reads. NOT `fetch-depth: 0` (#22034).
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # ⭐ THIS COMMIT'S HISTORY AND THE BASE BRANCH, NOT EVERY REF (#22034).
       # `fetch-depth: 0` fetched every head and every tag (`+refs/heads/*` and
@@ -2652,6 +2664,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # Same-run artifact download needs no permission beyond `contents: read`
       # (`actions: read` is for cross-run/cross-repo only); the two read scopes
@@ -2957,6 +2970,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # Service containers cannot override the image command, so the non-UTC
       # zones are set post-start through each server's own mechanism. Echoed
@@ -3152,6 +3166,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Point both servers at a non-UTC timezone
         run: |
@@ -3524,6 +3539,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Point both servers at a non-UTC timezone
         run: |
@@ -3757,6 +3773,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -4019,6 +4036,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -4164,6 +4182,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # One pattern covers both legs: `shard-attest-dogfood-*` matches the
       # `…-dogfood-<n>-of-6` shard credentials and `…-dogfood-verify-1-of-1`
@@ -4214,6 +4233,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -4545,6 +4565,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
@@ -4777,6 +4798,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -4911,6 +4933,7 @@ jobs:
       # base branch, and no tag or other head (#22034).
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # The `test` job's step of the same name, the same script with its own
       # budget (the `test` job's comment says why and sizes the budget). Here
@@ -5204,6 +5227,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Fetch this commit's history and the base branch
         timeout-minutes: 14
@@ -5379,6 +5403,7 @@ jobs:
       # and nothing else (#22034).
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # The `test` job's step of the same name, the same script with its own
       # budget (the `test` job's comment says why and sizes the budget).
@@ -5724,6 +5749,7 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # test-gate's step, for this gate's own credentials (its comment says
       # why `continue-on-error`).
@@ -5797,6 +5823,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -6117,6 +6144,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -6429,6 +6457,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -6599,6 +6628,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        timeout-minutes: 8
 
       # The setup is spelled out, as in the ui jobs above, rather than the
       # `setup-workspace` composite: `ui/scripts/check-pre-install-import-graph.mjs`
