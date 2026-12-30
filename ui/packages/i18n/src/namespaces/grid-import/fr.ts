@@ -212,6 +212,8 @@ const fr = {
       importFailed: "Échec de l'importation",
       importInterrupted: "L'import a été interrompu avant la fin. Au moins {{processed}} lignes sur {{total}} ont été traitées. Les lignes déjà écrites sont conservées ; les suivantes n'ont peut-être pas été importées.",
       importInterruptedUndo: "Vous pouvez annuler cet import : rouvrez cette boîte de dialogue, choisissez « Historique », puis « Annuler l'import ».",
+      importUnknown: "Résultat de l'import inconnu",
+      importUnknownHint: "L'import a démarré en arrière-plan, mais son résultat n'a pas pu être lu. Certaines lignes, ou toutes, ont peut-être été importées. Vérifiez les enregistrements avant d'importer à nouveau ce fichier.",
       imported: "{{count}} importé(s)",
       skippedCount: "{{count}} ignoré(s)",
       moreErrors: "…et {{count}} erreur(s) de plus",
