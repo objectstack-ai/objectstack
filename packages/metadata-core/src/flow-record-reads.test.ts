@@ -11,7 +11,7 @@ const update = (id: unknown, objectName = 'claim') => ({ id: 'u', type: 'update_
 const call = (flowName: string, input: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ id: 'c', type: 'subflow', config: { flowName, input, ...more } });
 const map = (flowName: string, collection: string, input: Record<string, unknown>, more: Record<string, unknown> = {}) =>
   ({ id: 'm', type: 'map', config: { flowName, collection: cel(collection), input, ...more } });
-/** `input path object`, with `!` for a read by the system and `*` for one the start doors do not ask about. */
+/** `input path object`, with `!` for a read by the system and `*` for one marked `inside`. */
 const readsOf = (root: unknown, flows: Record<string, unknown> = {}) =>
   flowRecordReads({ key: 'root', flow: root }, ({ name }) => (flows[name] ? { key: name, flow: flows[name] } : null))
     .map((read) => `${[read.input, ...read.path.map((part) => part ?? '[]')].join('.')} ${read.object}${read.bySystem ? '!' : ''}${read.inside ? '*' : ''}`);
@@ -41,6 +41,22 @@ describe('flowRecordReads: where an input holds the id of a row', () => {
 
   it('an item of a map that names the object of its items', () => {
     expect(readsOf(flow(['rows'], [map('x', 'rows', {}, { itemObject: 'claim' })]))).toEqual(['rows.[].id claim*']);
+  });
+
+  it('a variable an `assignment` sets to one place, also to another such variable', () => {
+    const set = (assignments: Record<string, unknown>) => ({ id: 's', type: 'assignment', config: { assignments } });
+    expect(readsOf(flow(['order'], [set({ ref: cel('order.ref') }), update(cel('ref'))]))).toEqual(['order.ref claim*']);
+    expect(readsOf(flow(['doc'], [set({ a: cel('doc') }), set({ b: cel('vars["a"]') }), update(cel('b'))]))).toEqual(['doc claim*']);
+    expect(readsOf(flow(['rows'], [set({ list: cel('rows') }), map('x', 'list', {}, { itemObject: 'claim' })]))).toEqual(['rows.[].id claim*']);
+    // On a way that does not pass the step, the name is what it was.
+    expect(readsOf(flow(['doc', 'order'], [set({ doc: cel('order.ref'), 'order.head': cel('doc') }), update(cel('doc')), update(cel('order.head.id'))])))
+      .toEqual(['doc claim', 'order.ref claim*', 'doc.id claim*', 'order.ref.id claim*', 'order.head.id claim*']);
+    expect(readsOf(flow(['doc'], [set({ a: cel('doc + ""'), b: 'doc' }), update(cel('a')), update(cel('b'))]))).toEqual([]);
+  });
+
+  it('the declared object of an input, and not the one of a variable that is no input under the same name', () => {
+    const variables = [{ name: 'doc', type: 'text', isInput: true }, { name: 'doc', type: 'text', objectName: 'claim' }];
+    expect(readsOf({ ...flow([], []), variables })).toEqual([]);
   });
 
   it('what a called flow reads of what it is handed, by who that flow runs as', () => {

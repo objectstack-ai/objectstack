@@ -14,6 +14,7 @@ import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { resolveRunDataContext } from './runtime-identity.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
+import { registerLogicNodes } from './builtin/logic-nodes.js';
 import { registerLoopNode } from './builtin/loop-node.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
@@ -56,6 +57,7 @@ beforeEach(() => {
   registerMapNode(engine, pluginContext);
   registerSubflowNode(engine, pluginContext);
   registerLoopNode(engine, pluginContext);
+  registerLogicNodes(engine, pluginContext);
   const seen = async (_node: unknown, _variables: unknown, context: any) => { given.push(context.params); return { success: true }; };
   engine.registerNodeExecutor({ type: 'see', execute: seen });
   engine.registerNodeExecutor({ type: 'update_record', execute: seen });
@@ -122,6 +124,16 @@ describe('the id of a record in what a step hands on', () => {
     'of the object the called flow declares for the input': () => {
       flow('outer', ['items'], [each({ doc: cel('item.ref') }, { flowName: 'take_declared' })]);
       return { params: (ref) => ({ items: [{ ref }] }), handed: (doc) => ({ doc }) };
+    },
+    'that the called flow sets to a variable first': () => {
+      flow('take_kept', ['order'], [{ id: 'keep', type: 'assignment', config: { assignments: { kept: cel('order.ref') } } }, update(cel('kept'))], SYSTEM);
+      flow('outer', ['order'], [call({ order: cel('order') }, 'take_kept')]);
+      return { params: (ref) => ({ order: { ref } }), handed: (ref) => ({ order: { ref } }) };
+    },
+    'an item\'s own id that the called flow sets to a variable first': () => {
+      flow('take_kept', ['doc'], [{ id: 'keep', type: 'assignment', config: { assignments: { kept: cel('doc') } } }, update(cel('vars.kept'))], SYSTEM);
+      flow('outer', ['items'], [each({ doc: cel('vars["item"].id') }, { flowName: 'take_kept' })]);
+      return { params: (id) => ({ items: [{ id }] }), handed: (doc) => ({ doc }) };
     },
     'one of a list the called flow reads by': () => {
       flow('take_list', ['docs'], [update({ $in: cel('docs') })], SYSTEM);
@@ -275,10 +287,10 @@ describe('who is asked', () => {
     expect(reads.map(({ as }) => as)).toEqual(['ben']);
   });
 
-  it.each(['take_as_user', 'take'])('a whole number is handed on as its text by whoever is asked: %s', async (flowName) => {
+  it.each([['take_as_user', 7], ['take', '7']])('a whole number is handed on as its text where somebody is asked, and as it is where nobody is: %s', async (flowName, doc) => {
     flow('outer', ['order'], [call({ doc: cel('order.ref') }, flowName)]);
     expect((await run('outer', { order: { ref: 7 } })).success).toBe(true);
-    expect(given).toEqual([{ doc: '7' }]);
+    expect(given).toEqual([{ doc }]);
   });
 
   const between: Record<string, (called: string) => void> = {
@@ -308,13 +320,13 @@ describe('who is asked', () => {
     expect(reads).toEqual([]);
   });
 
-  it('nobody, in a run nobody supplied values to: a whole number goes on as its text all the same', async () => {
+  it('nobody, in a run nobody supplied values to: what it hands on stays as it is', async () => {
     flow('outer', ['items'], [each({ doc: cel('item.ref') })]);
     for (const context of [{ startedBySystem: true }, { [STARTED_BY_KEY]: { kind: 'system' } }]) {
       const result = await run('outer', { items: [{ ref: 'none' }, { ref: 7 }] }, { ...context, ...(STARTED_BY_KEY in context ? { userId: 'ann' } : {}) });
       expect(result.success, result.error).toBe(true);
     }
-    expect(given).toEqual([{ doc: 'none' }, { doc: '7' }, { doc: 'none' }, { doc: '7' }]);
+    expect(given).toEqual([{ doc: 'none' }, { doc: 7 }, { doc: 'none' }, { doc: 7 }]);
     expect(reads).toEqual([]);
   });
 
@@ -403,11 +415,54 @@ describe('a called flow that shows no object', () => {
     ['in something computed from a list that is computed', { doc: cel('items.map(x, x.id)') }, { collection: cel('items.filter(x, x.id != "")') }],
     ['in something computed', { doc: cel('[item.id]') }, {}],
     ['in something computed from its item', { doc: cel('{"row": item}') }, {}],
+    ['as its first one in something computed from the list', { doc: cel('items.map(q, q.id)[0]') }, {}],
+    ['as text that is computed', { doc: cel('item.id + ""') }, {}],
+    ['beside its item\'s name', { name: cel('"n"'), doc: cel('items.filter(q, true)[i].id') }, { indexVariable: 'i' }],
   ])('does not start for an item\'s own id, %s', async (_how, input, config) => {
     flow('outer', ['items'], [each(input, { flowName: 'take_unsaid', ...config })]);
     expect((await run('outer', { items: [{ id: 'anns' }] })).error).toContain('Declare `itemObject`');
     expect([given, reads]).toEqual([[], []]);
     expect((await run('outer', { items: [{ id: 'anns' }] }, { startedBySystem: true })).success).toBe(true);
+  });
+
+  it('does not start for the id of another item of the list, nor for one its flow sets to a variable that nothing shows', async () => {
+    flow('take_kept', ['doc'], [{ id: 'keep', type: 'assignment', config: { assignments: { kept: cel('doc + ""') } } }, see], SYSTEM);
+    flow('outer', ['items'], [each({ doc: cel('item.next') }, { flowName: 'take_kept' })]);
+    expect((await run('outer', { items: [{ id: 'a', next: 'b' }, { id: 'b' }] })).error).toContain('Declare `itemObject`');
+    expect(given).toEqual([]);
+  });
+
+  it('a whole number is an item\'s own id where it is the one of the item that start is for', async () => {
+    const items = [{ id: 7, n: 1 }, { id: 1, n: 5 }, { id: 2n, n: 5 }];
+    flow('by_id', ['items'], [each({ doc: cel('item.id') }, { flowName: 'take_unsaid' })]);
+    flow('by_text', ['items'], [each({ doc: cel('string(item.id)') }, { flowName: 'take_unsaid' })]);
+    flow('by_place', ['items'], [each({ doc: cel('items[0 + 1].id') }, { flowName: 'take_unsaid' })]);
+    for (const name of ['by_id', 'by_text', 'by_place']) expect((await run(name, { items })).error, name).toContain('Declare `itemObject`');
+    expect(given).toEqual([]);
+    // The count is the id of another item, and then a count and a value written out are the id of this one.
+    flow('counted', ['items'], [each({ n: cel('item.n'), at: cel('i'), level: 7, word: '7' }, { flowName: 'take_unsaid', indexVariable: 'i' })]);
+    const result = await run('counted', { items: [...items, { id: 3, n: 0 }] });
+    expect(result.success, result.error).toBe(true);
+    expect(given).toHaveLength(4);
+  });
+
+  it('an own id at a place the called flow reads is asked of its object, and stops at any other place', async () => {
+    flow('take_two', ['doc', 'rows'], [update(cel('doc')), { ...update(cel('rows[0].id')), id: 'first' }], SYSTEM);
+    const outer = (input: Record<string, unknown>) => flow('outer', ['items'], [each(input, { flowName: 'take_two' })]);
+    outer({ doc: cel('item.id'), rows: cel('items.filter(q, q.id == item.id)') });
+    const started = await run('outer', { items: [{ id: 'anns' }, { id: 'shared' }] });
+    expect(started.success, started.error).toBe(true);
+    expect(reads.map(({ ids }) => ids)).toEqual([['anns', 'shared']]);
+    outer({ doc: cel('item.id'), rows: cel('items') });
+    expect((await run('outer', { items: [{ id: 'anns' }] })).success).toBe(true);
+    expect((await run('outer', { items: [{ id: 'anns' }, { id: 'shared' }] })).error).toContain('Declare `itemObject`');
+  });
+
+  it('an own id that is no text and no whole number, where the called flow shows the object, is named as such', async () => {
+    flow('outer', ['items'], [each({ doc: cel('item.id'), other: cel('items') })]);
+    expect((await run('outer', { items: [{ id: ['anns'] }] })).error).toContain('neither text nor a whole number');
+    flow('unsaid', ['items'], [each({ doc: cel('item.id') }, { flowName: 'take_unsaid' })]);
+    expect((await run('unsaid', { items: [{ id: ['anns'] }] })).error).toContain('Declare `itemObject`');
   });
 
   it.each([

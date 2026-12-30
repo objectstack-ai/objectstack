@@ -15,7 +15,8 @@
 //
 //   - a slot whose whole source ends in `.id` (`item.id`, `found.id`). Not
 //     `current_user.id`, and not the id of the run's own record;
-//   - an input the called flow computes a step's `filter.id` from.
+//   - an input the called flow computes a step's `filter.id` from, there or in
+//     an `assignment` whose variable the filter names.
 //
 // Skipped: a called flow this stack does not define (another package's), and
 // one that runs as the user together with every flow it calls. A warning: the
@@ -58,14 +59,19 @@ const handsOnAnId = (slot: unknown): boolean => {
   return place !== undefined && place.length > 1 && place[place.length - 1] === 'id' && !OWN_ROOTS.has(place[0]!);
 };
 
+/** Whether the source of `slot` names the variable `name`. */
+const names = (slot: unknown, name: string): boolean =>
+  isRec(slot) && typeof slot.source === 'string' &&
+  new RegExp(`(?<![\\w.$"'])(?:vars\\.)?${name.replace(/[^\w]/g, '\\$&')}(?![\\w$])`).test(slot.source);
+
 /** Whether a step of `flow` computes the id of a row from its variable `input`. */
 function computesAnIdFrom(flow: AnyRec, input: string): boolean {
-  const reads = new RegExp(`(?<![\\w.$"'])(?:vars\\.)?${input.replace(/[^\w]/g, '\\$&')}(?![\\w$])`);
-  return walkFlowNodes(flow, '').some(({ node }) => {
-    if (!ROW_ADDRESSING_TYPES.has(node.type) || !isRec(node.config) || !isRec(node.config.filter)) return false;
-    return rowIdSlots(node.config.filter).some(({ slot }) =>
-      isRec(slot) && typeof slot.source === 'string' && placeOfSlot(slot) === undefined && reads.test(slot.source));
-  });
+  const computed = (slot: unknown): boolean => placeOfSlot(slot) === undefined && names(slot, input);
+  const nodes = walkFlowNodes(flow, '').flatMap(({ node }) => (isRec(node.config) ? [{ type: node.type, config: node.config }] : []));
+  const set = nodes.flatMap(({ type, config }) =>
+    (type === 'assignment' && isRec(config.assignments) ? Object.entries(config.assignments) : []).flatMap(([name, slot]) => (computed(slot) ? [name] : [])));
+  return nodes.some(({ type, config }) =>
+    ROW_ADDRESSING_TYPES.has(type) && rowIdSlots(config.filter).some(({ slot }) => computed(slot) || set.some((name) => names(slot, name))));
 }
 
 /** The flows of the stack, by name, with the names each calls. */
@@ -104,6 +110,13 @@ class CalledFlows {
   }
 }
 
+const isIndex = (part: string | null): boolean => part === null || /^\d+$/.test(part);
+/** Where the `id` of an item of a `map` step stands: under the item's name, and at any index of the list it walks. */
+const idsOfItems = (config: AnyRec): Array<ReadonlyArray<string | null>> => {
+  const list = placeOfSlot(config.collection);
+  return [[textOf(config.iteratorVariable) ?? 'item', 'id'], ...(list ? [[...list, null, 'id']] : [])];
+};
+
 const calledFlowOf = (node: AnyRec): string | undefined =>
   ((node.type === 'subflow' || node.type === 'map') && isRec(node.config) ? textOf(node.config.flowName) : undefined);
 
@@ -125,12 +138,12 @@ export function validateFlowCalledInputs(stack: AnyRec): FlowCalledInputFinding[
       if (name === undefined || !target || !isRec(node.config) || !isRec(node.config.input) || !called.reachesSystem(name)) return;
       const config = node.config;
       const shown = called.inputsWithObject(name);
-      // The item's own id of a map that names the object of its items is that object's.
-      const item = node.type === 'map' && textOf(config.itemObject) ? textOf(config.iteratorVariable) ?? 'item' : undefined;
+      // The id of an item of a map that names the object of its items is that object's.
+      const items = node.type === 'map' && textOf(config.itemObject) ? idsOfItems(config) : [];
       for (const [input, slot] of Object.entries(config.input as AnyRec)) {
         if (shown.has(input)) continue;
         const place = placeOfSlot(slot);
-        if (item !== undefined && place?.length === 2 && place[0] === item && place[1] === 'id') continue;
+        if (place && items.some((own) => own.length === place.length && own.every((part, at) => (part === null ? isIndex(place[at]!) : part === place[at])))) continue;
         if (!handsOnAnId(slot) && !computesAnIdFrom(target, input)) continue;
         const nodeName = flowNodeLabel(node, walkIndex);
         findings.push({

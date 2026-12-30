@@ -2556,7 +2556,7 @@ object: an input with [`objectName`](#a-start-input-that-is-a-record-id), or one
 that a step reads as the id of a row of a literal object (`filter.id`, its `$eq`
 or `$in`, also in an `$and` or `$or`, an object form's `recordId`). The id may
 stand inside the value: a member (`order.ref`), an item of a list, a member of
-each item.
+each item. The called flow may set it to a variable first (`assignment`).
 
 - Before the called flow starts, everybody who supplied values to the run must be
   able to read each of those rows, whatever `runAs` says. One row that is not
@@ -2565,18 +2565,27 @@ each item.
 - Where the called flow and every flow it calls in turn run as the user, each
   reads the row as that user itself, so the run's own user is not asked.
   Everybody else who supplied values is.
-- An id is text or a whole number. A whole number is handed on as its text, so
-  compare it with text in the called flow (`vars.order == '7'`), or convert it
-  (`int(vars.order)`). Empty text and `null` name no record. Any other value fails
-  the step.
+- An id is text or a whole number. A whole number is handed on as its text where
+  somebody is asked, and stays a number where nobody is. To compare such an id
+  with a number, convert it: `int(vars.order) == 7` holds in both. Empty text and
+  `null` name no record. Any other value fails the step.
 - A scheduled run has no person who supplied values: nobody is asked.
+- An id written out in the step's `input` is asked about like any other. For a
+  fixed row that the person may not read, write the id in the called flow.
+- A `map` computes the `input` of every item before the first one starts, so what
+  an item's flow changes is not seen in the `input` of a later one. After a pause
+  it computes them again for the items that are left.
 - Give each `loop` of a called flow its own `iteratorVariable`. Where many loops
   share one name and walk members of its item, the name can stand for more places
   than are checked, and the step fails.
 
 Declare `objectName` on every input of a called flow that holds a record's id.
-`objectstack validate` asks for it where the called flow runs as the system and
-shows no object (`flow-called-input-object-missing`).
+`objectstack validate` asks for it (`flow-called-input-object-missing`) where the
+called flow, or a flow it calls, runs as the system and shows no object, and the
+step hands on a value named `.id`, or the called flow computes a `filter.id` from
+the input, there or in an `assignment`. It does not report a called flow that
+uses the id in another way, such as in a script, where the value has another
+name.
 
 When a flow has to work on a row the person cannot read, such as the account of
 an order they can read, hand on the id of the row they can read, and let the

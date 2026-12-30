@@ -1,7 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { PluginContext } from '@objectstack/core';
-import { defineActionDescriptor, MapConfigSchema } from '@objectstack/spec/automation';
+import { handedOnVariable } from '@objectstack/metadata-core';
+import { defineActionDescriptor, isExpressionEnvelopeShaped, MapConfigSchema } from '@objectstack/spec/automation';
 import type { MapConfigParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
@@ -19,9 +20,18 @@ import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from '
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
 const MAX_MAP_ITEMS = 10_000;
 
-/** The `id` each of `items` carries, whatever it is; an item with no such key is just data. */
-function idsOf(items: readonly unknown[]): unknown[] {
-  return items.flatMap((item) => (item !== null && typeof item === 'object' && 'id' in item ? [item.id] : []));
+/** What an item holds under `id`, or `undefined` where it has no such key: it is just data then. */
+function idOf(item: unknown): { id: unknown } | undefined {
+  return item !== null && typeof item === 'object' && 'id' in item ? { id: item.id } : undefined;
+}
+
+/**
+ * The inputs of a step that may carry an item's own `id`: what is written out is
+ * none, and the item's index is a count.
+ */
+function computedInputs(input: Record<string, unknown> | undefined, indexVariable: string | undefined): string[] {
+  return Object.entries(input ?? {}).flatMap(([name, slot]) =>
+    (isExpressionEnvelopeShaped(slot) && (indexVariable === undefined || handedOnVariable(slot) !== indexVariable) ? [name] : []));
 }
 
 /**
@@ -301,10 +311,12 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // for one item first, then for twice as many each time the items before
       // them ran without a pause.
       const itemObject = cfg.itemObject || undefined;
+      // Each item's `id` is read here, once for the entry, and handed on from here.
+      const ids = collection.map(idOf);
       const { inputs, items: itemRows } = engine.calledFlowRecords({
         label: `map '${node.id}'`,
         flowName,
-        ...(itemObject ? { itemObject } : { data: { item: iteratorVariable, index: indexVariable, collection: cfg.collection, input: cfg.input } }),
+        ...(itemObject ? { itemObject } : { items: { ids: ids.map((own) => own?.id), inputs: computedInputs(cfg.input, indexVariable) } }),
       }, context);
       let loadedFrom = state.started;
       let loadedTo = state.started;
@@ -314,7 +326,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
 
       // An item that is a record goes on with the id its row was read by, as text.
       const itemAt = (idx: number): unknown => {
-        const [recordId] = idsOf([collection[idx]]).map(rowIdOf);
+        const recordId = rowIdOf(ids[idx]?.id);
         return itemObject && recordId !== undefined ? { ...(collection[idx] as object), id: recordId } : collection[idx];
       };
       // [#19939] `input.*` is a value slot (#11182 ruling D), resolved once per
@@ -336,15 +348,15 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // cannot be evaluated ends the list before its item, which faults at its
       // own turn.
       const prepare = async (from: number, to: number) => {
-        const items = collection.slice(from, to);
-        const read = itemRows ? await itemRows.load(idsOf(items)) : { rows: new Map<string, Record<string, unknown>>() };
+        const own = ids.slice(from, to);
+        const read = itemRows ? await itemRows.load(own.flatMap((each) => (each ? [each.id] : []))) : { rows: new Map<string, Record<string, unknown>>() };
         if ('refused' in read) return read;
         const starts: HandedOn[] = [];
         const scope = new Map(variables);
         try {
-          for (const [at, item] of items.entries()) {
+          for (const [at, each] of own.entries()) {
             bind(from + at, scope);
-            starts.push({ params: paramsIn(scope), item });
+            starts.push({ params: paramsIn(scope), id: each?.id });
           }
         } catch (err) {
           if (starts.length > 0) return admitted(starts, read.rows);
@@ -358,7 +370,7 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       // suspends the run and is resumed via re-entry.
       while (state.started < collection.length) {
         const idx = state.started;
-        const [recordId] = idsOf([collection[idx]]).map(rowIdOf);
+        const recordId = rowIdOf(ids[idx]?.id);
         if (idx >= loadedTo) {
           const read = await prepare(idx, idx + ahead);
           if ('refused' in read) {

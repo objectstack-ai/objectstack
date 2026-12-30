@@ -54,6 +54,29 @@ describe('validateFlowCalledInputs: a called flow says which object a record id 
     }
   });
 
+  it('asks where the called flow computes it in an assignment, and not where the assignment names the input as it is', () => {
+    const settle = (kept: string, id: string) => flow('settle', [
+      { id: 's', type: 'assignment', config: { assignments: { kept: cel(kept) } } },
+      { id: 'r', type: 'update_record', config: { objectName: 'claim', filter: { id: cel(id) } } },
+    ], { ...system, ...input('doc') });
+    for (const slot of [cel('found.ref'), cel('found.id')]) {
+      const outer = flow('outer', [call(slot)]);
+      expect(pathsOf(outer, settle('"c-" + doc', 'kept'))).toEqual([HERE]);
+      expect(pathsOf(outer, settle('"c-" + doc', 'kept + "x"'))).toEqual([HERE]);
+      expect(pathsOf(outer, settle('doc', 'kept'))).toEqual([]);
+    }
+    expect(pathsOf(flow('outer', [call(cel('found.ref'))]), settle('"c-" + doc', 'other'))).toEqual([]);
+  });
+
+  it('does not ask for the id of an item by its place in the list, where the step names the object', () => {
+    const settle = flow('settle', [notes], { ...system, ...input('doc') });
+    const outer = (source: string, more: Record<string, unknown> = {}) => flow('outer', [call(cel(source), { itemObject: 'claim', indexVariable: 'i', ...more }, 'map')]);
+    for (const source of ['items[i].id', 'items[0].id', 'vars["item"].id']) expect(pathsOf(outer(source), settle), source).toEqual([]);
+    expect(pathsOf(outer('order.lines[i].id', { collection: cel('order.lines') }), settle)).toEqual([]);
+    for (const source of ['others[i].id', 'items[i].of.id', 'items.id']) expect(pathsOf(outer(source), settle), source).toEqual([HERE]);
+    expect(pathsOf(outer('items[i].id', { itemObject: undefined }), settle)).toEqual([HERE]);
+  });
+
   it('asks of a map step inside a region, and not for the id of an item whose object the step names', () => {
     const settle = flow('settle', [notes], { ...system, ...input('doc') });
     const loop = { id: 'l', type: 'loop', config: { collection: cel('lists'), iteratorVariable: 'items', body: { nodes: [call(cel('item.id'), {}, 'map')], edges: [] } } };

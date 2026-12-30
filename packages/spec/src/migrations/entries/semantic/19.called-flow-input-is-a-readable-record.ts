@@ -12,13 +12,13 @@ export const entry: SemanticMigration = {
   replacement:
     'Declare `objectName` on each input of a called flow that holds a record\'s id. Where a step hands on the id of a row '
     + 'its person may not read, hand on the id of a row they may read and let the called flow, declared `runAs: \'system\'`, '
-    + 'read the other id from it, or start the flow on a schedule. In a called flow, compare such an id with text, or '
-    + 'convert it with `int()`',
+    + 'read the other id from it, or start the flow on a schedule. Write an id that is a literal in the '
+    + 'step\'s `input` in the called flow instead. In a called flow that compares such an id with a number, convert it with `int()`',
   reason:
     'A flow works on a row a person sent only if that person may read it. Before a `subflow` or `map` step starts the flow it '
     + 'calls, everybody who supplied values to the run must be able to read each row whose id the called flow reads from its '
     + 'input, also inside a list or an object, or the step fails with `RECORD_NOT_FOUND`. A whole number that is such an '
-    + 'id reaches the called flow as its text. A flow that another flow\'s write starts takes its values from those who '
+    + 'id reaches the called flow as its text where somebody is asked, and as a number where nobody is. A flow that another flow\'s write starts takes its values from those who '
     + 'supplied them to that flow\'s run. The start of a flow that calls itself with its inputs under each other\'s names '
     + 'asks about each of them',
   acceptanceCriteria:
