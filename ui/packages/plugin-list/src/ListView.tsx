@@ -113,6 +113,7 @@ import {
   type SearchFieldMeta,
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
+import { keepWithheldEntries } from './withheldEntries';
 import { ReferenceReads } from '@object-ui/fields';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type ObjectGridComponentProps, type RelatedColumnFace } from '@object-ui/plugin-grid';
@@ -3437,9 +3438,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const withheldGroupingFields = (chosenGroupingConfig?.fields ?? [])
     .map((level) => level.field)
     .filter((field) => refersToWithheldField(field, withheldFields));
-  const groupingLeftOut = withheldGroupingFields.length > 0
-    ? [...unstoredGroupingFields, ...withheldGroupingFields]
-    : unstoredGroupingFields;
+  // objectstack#46825 — a level on a field the caller may not read is no level
+  // of theirs: it groups nothing here, and neither Group editor shows, counts
+  // or hands it back. The host's save keeps it in the view.
+  const groupingPerms = usePermissions();
+  const readableLevels = (fields: GroupingConfig['fields'] | undefined) =>
+    (fields ?? []).filter((level) => canReadField(groupingPerms, schema.objectName, level.field));
+  const offeredGroupingFields = readableLevels(chosenGroupingConfig?.fields);
+  const offeredGroupingConfig: GroupingConfig | undefined = chosenGroupingConfig && offeredGroupingFields.length < chosenGroupingConfig.fields.length
+    ? (offeredGroupingFields.length > 0 ? { ...chosenGroupingConfig, fields: offeredGroupingFields } : undefined)
+    : chosenGroupingConfig;
+  const groupingLeftOut = [
+    ...unstoredGroupingFields,
+    ...withheldGroupingFields,
+    ...(chosenGroupingConfig?.fields ?? []).filter((level) => !offeredGroupingFields.includes(level)).map((level) => level.field),
+  ];
   const reducedGroupingRef = React.useRef<{
     chosen: typeof chosenGroupingConfig;
     key: string;
@@ -6389,9 +6402,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // the author named some (the spec's card-field key, every one of
         // them), else the view's first columns past the title, the lane and
         // the owner, by name (`kanbanCardFieldsFromView`).
+        // Of the named ones, those the caller may read (objectstack#46825).
+        const namedCardFields = (Array.isArray(kanbanCardColumns) ? kanbanCardColumns : [])
+          .filter((name) => typeof name !== 'string' || canReadField(perms, schema.objectName, name));
         const cardFields =
-          Array.isArray(kanbanCardColumns) && kanbanCardColumns.length > 0
-            ? kanbanCardColumns
+          namedCardFields.length > 0
+            ? namedCardFields
             : kanbanCardFieldsFromView(effectiveFields, [
                 titleField,
                 resolveNameField(objectDef),
@@ -7609,8 +7625,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const groupFieldLabel = (field: string): string | undefined => {
     const column = allFields.find((f) => f.name === field);
     if (column?.label) return column.label;
-    // A field the caller may not read keeps showing its name (objectui#11984).
-    if (!canReadField(perms, schema.objectName, field)) return undefined;
     const label = definedFields?.[field]?.label;
     return typeof label === 'string' && label ? tFieldLabel(field, label) : undefined;
   };
@@ -7758,7 +7772,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayDeviation = {
     layout: viewSwitcherOffered && !!viewDefaultViewType && currentView !== viewDefaultViewType,
     group: toolbarFlags.showGroup
-      && JSON.stringify(chosenGroupingConfig?.fields ?? []) !== JSON.stringify(initialGroupingConfig?.fields ?? []),
+      && JSON.stringify(offeredGroupingFields) !== JSON.stringify(readableLevels(initialGroupingConfig?.fields)),
     color: toolbarFlags.showColor && (rowColorConfig?.field ?? '') !== (viewDefaultRowColor?.field ?? ''),
     hiddenFields: toolbarFlags.showHideFields && sortedNames(hiddenFields) !== sortedNames(viewDefaultHiddenFields),
     density: toolbarFlags.showDensity && (currentView === 'gallery'
@@ -7823,7 +7837,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     || appliedQueueSittingConditions.length > 0
   ) personalizationParts.push('filters');
   if (searchTerm.trim()) personalizationParts.push('search');
-  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
+  if (groupingKey(offeredGroupingFields) !== groupingKey(readableLevels(viewGroupingFields))) personalizationParts.push('grouping');
   if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
   if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
   if (displayDeviation.layout) personalizationParts.push('layout');
@@ -8497,8 +8511,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         writeKanban({ lanes: lanes.length === all.length && !boardLaneOptions.some((o) => o.removed) && lanes.every((v, i) => v === all[i]) ? undefined : lanes });
       }
     : undefined;
-  const boardCardFields: string[] = Array.isArray(kanbanBlock?.columns) && kanbanBlock!.columns.length > 0
+  // objectstack#46825 — what the view stores and the caller may not read (a card
+  // field, the field a lane statistic aggregates, the lane field) is withheld
+  // from these settings: not shown under any name, and kept as stored by every
+  // write they make, as the hidden fields above are.
+  const withheldFromBoard = (name: string) => !canReadField(perms, schema.objectName, name);
+  const storedCardFields: string[] = Array.isArray(kanbanBlock?.columns)
     ? (kanbanBlock!.columns as unknown[]).filter((v): v is string => typeof v === 'string')
+    : [];
+  const shownCardFields = storedCardFields.filter((name) => !withheldFromBoard(name));
+  const boardCardFields: string[] = shownCardFields.length > 0
+    ? shownCardFields
     : kanbanBlock
       ? kanbanCardFieldsFromView(effectiveFields, [
           kanbanBlock.titleField,
@@ -8526,7 +8549,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   })();
   // The lane statistic the board draws: the view's `summary`, else the sum
   // of its `summarizeField` (objectui#11629), else none.
-  const boardLaneStatistic: { type: string; field?: string } | null = (() => {
+  const storedLaneStatistic: { type: string; field?: string } | null = (() => {
     const own = kanbanBlock?.summary as { type?: unknown; field?: unknown } | undefined;
     if (own && typeof own.type === 'string') {
       return own.type === 'none' ? null : { type: own.type, ...(typeof own.field === 'string' ? { field: own.field } : {}) };
@@ -8535,6 +8558,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       ? { type: 'sum', field: kanbanBlock.summarizeField }
       : null;
   })();
+  // One over a field the caller may not read reads as none, as the board draws
+  // it; only a pick replaces it.
+  const boardLaneStatistic = storedLaneStatistic?.field && withheldFromBoard(storedLaneStatistic.field) ? null : storedLaneStatistic;
   // The fields each lane statistic may aggregate: the object's fields the
   // table accepts for that function (objectstack#36880) that the caller may
   // read.
@@ -8552,9 +8578,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     return out;
   })();
+  const offeredLaneField = boardLaneField && withheldFromBoard(boardLaneField) ? undefined : boardLaneField;
   const kanbanSettings: ViewSettingsKanban | undefined = kanbanBlock
     ? {
-        laneField: boardLaneField,
+        laneField: offeredLaneField,
         // objectstack#36370 — the fields the board can lane on: a select or a
         // radio, whose options are the lanes, and a single-valued reference
         // (`EXPANDABLE_FIELD_TYPES`: lookup, user, master-detail, tree), whose
@@ -8572,12 +8599,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A new lane field draws every lane it offers: the lanes chosen on the
         // old field name none of its values.
         onLaneFieldChange: writeKanban ? (field) => writeKanban({ groupByField: field, lanes: undefined }) : undefined,
-        lanes: boardLaneOptions,
-        shownLanes: boardShownLanes,
+        lanes: offeredLaneField ? boardLaneOptions : [],
+        shownLanes: offeredLaneField ? boardShownLanes : [],
         onShownLanesChange: writeShownLanes,
         cardFields: boardCardFields,
         cardFieldCandidates: boardCardFieldCandidates,
-        onCardFieldsChange: writeKanban ? (fields) => writeKanban({ columns: fields }) : undefined,
+        onCardFieldsChange: writeKanban
+          ? (fields) => writeKanban({ columns: keepWithheldEntries(storedCardFields, fields, withheldFromBoard) })
+          : undefined,
         // Both default to on: what every board drew before the keys. Turning
         // one back on writes no key (the view's absence is "on").
         ...(writeKanban
@@ -8679,7 +8708,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         />
       ) : undefined}
       showGroup={toolbarFlags.showGroup}
-      groupingConfig={chosenGroupingConfig}
+      groupingConfig={offeredGroupingConfig}
       setGroupingConfig={changeGrouping}
       groupOptions={groupOptions}
       groupOptionsLoading={groupOptionsLoading}
@@ -9095,14 +9124,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 size="sm"
                 className={cn(
                   "hidden sm:inline-flex h-7 px-2 text-muted-foreground hover:text-primary text-xs transition-colors duration-150",
-                  chosenGroupingConfig && "text-foreground font-medium"
+                  offeredGroupingConfig && "text-foreground font-medium"
                 )}
               >
                 <Group className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.group')}</span>
-                {chosenGroupingConfig && chosenGroupingConfig.fields?.length > 0 && (
+                {offeredGroupingConfig && offeredGroupingConfig.fields?.length > 0 && (
                   <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
-                    {chosenGroupingConfig.fields.length}
+                    {offeredGroupingConfig.fields.length}
                   </span>
                 )}
               </Button>
@@ -9111,7 +9140,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b pb-2">
                   <h4 className="font-medium text-sm">{t('list.groupBy')}</h4>
-                  {chosenGroupingConfig && (
+                  {offeredGroupingConfig && (
                     <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeGrouping(undefined)} data-testid="clear-grouping">
                       {t('list.clear')}
                     </Button>
@@ -9119,7 +9148,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 </div>
                 <div data-testid="group-field-list">
                   <GroupingEditor
-                    value={chosenGroupingConfig as any}
+                    value={offeredGroupingConfig as any}
                     fieldOptions={groupOptions}
                     askFieldOnAdd
                     fieldOptionsLoading={groupOptionsLoading}

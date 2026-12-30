@@ -119,7 +119,7 @@ import { ListDraftActions, useToolbarFocusAfterReset } from './ListDraftActions.
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
-import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
+import { designsSharedView, mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
 import { designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
@@ -133,6 +133,7 @@ import {
     layListStateOverView,
     personalViewEntry,
     personalViewPanelFilters,
+    withUnservedLevels,
     usePersonalViews,
     type PersonalViewListState,
 } from './personalViews.js';
@@ -807,6 +808,14 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         && canManageViews && !previewDrafts && !objectDef.listViews?.[ALL_RECORDS_VIEW_ID]
         ? sharedViewItemKey(objectDef.name, ALL_RECORDS_VIEW_ID)
         : null;
+    // objectstack#46825 — while a shared view is designed, its field lists and
+    // the state they write follow the object's definition, not `perms`.
+    const byDefinition = designsSharedView({
+        designModeActive,
+        mayManage: canManageViews && !isEnvironmentList,
+        itemKey: sharedViewKey ?? builtInListKey,
+    });
+    const listFieldPerms = useMemo(() => (byDefinition ? { ...perms, isLoaded: false } : perms), [byDefinition, perms]);
     const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? builtInListKey ?? '').value;
     // objectstack#45521 — on one of the reader's own views the mode holds only
     // the columns of fields created on it, not saved yet (`./objectViewNewField.tsx`).
@@ -836,7 +845,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
-    const acceptListField = listFieldGate(objectDef, perms);
+    const acceptListField = listFieldGate(objectDef, listFieldPerms);
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
@@ -919,7 +928,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         activeView,
         viewResolving: awaitingPersonalViews,
         listDraft: listDraft.draft,
-        perms,
+        perms: listFieldPerms,
         user,
         searchParams,
         setSearchParams,
@@ -950,7 +959,14 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         return {
             // The panel's group is the one the list shows (an emptied panel
             // included), not the address's copy of it.
-            url: { ...carried, filters: readPanelFilters(), grouping: readGrouping(carried.grouping) },
+            // A level on a field this reader may not read is not on their
+            // list: it stays in the view (objectstack#46825).
+            url: {
+                ...carried,
+                filters: readPanelFilters(),
+                grouping: withUnservedLevels(activeView?.grouping, readGrouping(carried.grouping), (field) =>
+                    !listFieldPerms.isLoaded || listFieldPerms.checkField(objectDef.name, field, 'read')),
+            },
             toolbarFilters: readToolbarFilters(),
             panelFilters: viewPanelFilters,
             summaries: listDraft.draft.summaries,
@@ -1623,6 +1639,7 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
         fieldEditing: newField.fieldEditing,
         stagedFields: newField.stagedFields,
         designModeRefusal,
+        byDefinition,
     });
 
     // objectstack#25992 slice 9: the merged views and the plugin's `ObjectViewSchema`
