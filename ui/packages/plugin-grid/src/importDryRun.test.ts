@@ -144,6 +144,25 @@ describe('formatDryRunError', () => {
   });
 });
 
+describe('formatDryRunError — a number each company can have (objectstack#47075)', () => {
+  const labels = new Map([['order', '订单']]);
+  const t = (key: string, vars?: Record<string, unknown>) => `${key}|${vars?.value}`;
+  const plain = 'Order: no record matches "X-1"';
+  const perCompany = 'Order: each company can have its own "X-1", and the company of this row does not settle which one is meant.';
+
+  it('has its own sentence, by the flag of the cell error', () => {
+    expect(formatDryRunError({ field: 'order', code: 'reference_not_found', error: perCompany, perCompany: true }, labels, 'X-1', t))
+      .toEqual({ fieldLabel: '订单', message: 'grid.import.referencePerCompany|X-1' });
+  });
+
+  it('is never told by the server\'s sentence: the flag alone decides', () => {
+    const say = (error: string, flag?: true) => formatDryRunError({ field: 'order', code: 'reference_not_found', error, perCompany: flag }, labels, 'X-1', t).message;
+    expect(say(plain)).toBe('grid.import.referenceNotFound|X-1');
+    expect(say(perCompany)).toBe('grid.import.referenceNotFound|X-1');
+    expect(say(plain, true)).toBe('grid.import.referencePerCompany|X-1');
+  });
+});
+
 describe('formatDryRunError — reference_out_of_scope (objectstack#36794)', () => {
   const labels = new Map([['task', '任务'], ['project', '项目']]);
   const t = (key: string, vars?: Record<string, unknown>) =>

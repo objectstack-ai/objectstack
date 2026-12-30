@@ -68,6 +68,7 @@ import {
 import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
 import { CompanyReferences, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
+import { reportedCellError } from './reported-cell-error.js';
 
 /**
  * The most lines one import writes for one document. One transaction holds them
@@ -236,7 +237,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     at.slice(0, NAMED_ROWS).map((i) => i + 1).join(', ') + (at.length > NAMED_ROWS ? ', …' : '');
   const cellFaults = (row: number, errors: Awaited<ReturnType<typeof coerceRow>>['errors']): ImportRowResult => ({
     ...failed(row, errors[0]!.code, errors[0]!.message, errors[0]!.field),
-    errors: errors.map(({ field, code, message, scope }) => ({ field, code, message, ...(scope ? { scope } : {}) })),
+    errors: errors.map(reportedCellError),
   });
   /** Why the stored document could not be told: the row codes and sentences `runImport` uses. */
   const matchFault = (row: number, found: Awaited<ReturnType<typeof findExisting>>): ImportRowResult | undefined => {

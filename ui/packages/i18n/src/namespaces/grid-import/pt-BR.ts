@@ -78,6 +78,7 @@ const pt = {
       documentWithRows: "{{document}} (linhas {{from}}–{{to}})",
       errorRowPrefix: "Linha {{row}}: ",
       referenceNotFound: "Nenhum registro corresponde a \"{{value}}\"",
+      referencePerCompany: "Cada empresa pode ter o seu próprio \"{{value}}\", e a empresa desta linha não define qual deles é — informe a empresa correta na linha ou use o id do registro",
       referenceAmbiguous: "\"{{value}}\" corresponde a mais de um registro — use um valor único ou o id do registro",
       referenceOutOfScope: "\"{{value}}\" foi encontrado, mas não em {{scope}}",
       scopeEntry: "{{label}} \"{{value}}\"",

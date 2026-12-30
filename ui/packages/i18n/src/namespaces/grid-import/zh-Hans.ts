@@ -147,6 +147,7 @@ const zh = {
       errorRowPrefix: '第 {{row}} 行：',
       // 服务端结构化导入错误的友好文案
       referenceNotFound: '找不到匹配 "{{value}}" 的记录',
+      referencePerCompany: '每家公司都可以有自己的 "{{value}}"，按本行所属的公司无法确定指的是哪一条。请在本行写明正确的公司，或改用记录 ID',
       referenceAmbiguous: '"{{value}}" 匹配到多条记录，请使用唯一值或记录 ID',
       referenceOutOfScope: '找到了 "{{value}}"，但它不在{{scope}} 下',
       scopeEntry: '{{label}} "{{value}}"',
