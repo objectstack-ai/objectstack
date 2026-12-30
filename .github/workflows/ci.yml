@@ -2936,12 +2936,12 @@ jobs:
         # disabled, so a socket ping would report healthy before init finishes.
         #
         # The data directory lives in memory (`--tmpfs`). On the runner's disk a
-        # table change waits for its files to be flushed, and that disk is busy
-        # writing what the install step unpacked: cases of 0.3 s took over 5 s
-        # and reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings
-        # does not replace it: a table change flushes its data files whatever
-        # they say. No server variable changes, and nothing here has to survive
-        # the job.
+        # table change waits until its files are flushed: seconds, while other
+        # writes are on their way there. Cases of 0.3 s ran over 5 s and
+        # reddened `main` (#46952). ⛔ `SET GLOBAL` of the flush settings does
+        # not replace it: a table change flushes its data files whatever they
+        # say. No server variable changes, and nothing here has to survive the
+        # job. The suites use about 210 MB; `size` only bounds a runaway.
         image: mirror.gcr.io/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -3217,9 +3217,9 @@ jobs:
       # silently widen with the next unrelated file that happens to spell it.
       #
       # The one time limit of these live files, 20 s and not vitest's 5 (#46952):
-      # their PostgreSQL still flushes to the runner's disk, where a case that stays
-      # under 1 s took 7 s in the run that reddened `main`. It stands here because
-      # the package's unit tests, in Test Core, keep the default.
+      # their PostgreSQL still flushes to the runner's disk, where a case that
+      # stays under 1 s took 7 s in the run that reddened `main`. It stands here
+      # because the package's unit tests, in Test Core, keep the default.
       - name: Build metadata-protocol and its dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
