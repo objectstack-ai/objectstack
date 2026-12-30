@@ -221,6 +221,7 @@ function arrangeApply(): void {
     driftApplyLimit: () => null,
     pendingSchemaWork: [],
     flushSchemaDdl: seams.flushSchemaDdl,
+    databasesOfChanges: () => [],
     applyMigrationEntries: seams.applyMigrationEntries,
   }));
 }

@@ -847,7 +847,8 @@ function pushActionRefusals(
  * [#34374 PR2] Emit `<action root>.texts.<key>.message` for every text an
  * action declares (`ActionSchema.texts`), seeded with the declared message, as
  * {@link walkHookTexts} seeds a hook's. The action body runner reads exactly
- * that key (`actionTextMessageKey`) in the organization's language when the
+ * that key (`actionTextMessageKey`) in the organization's language, or the
+ * caller's for an entry with `locale: 'caller'`, when the
  * body asks for the text (`ctx.text`), so each declared text is one demand,
  * under the action's own root: `objects.<object>._actions.<action>` or
  * `globalActions.<action>`.
@@ -3035,7 +3036,8 @@ function walkHookRefusals(config: any, out: ExpectedEntry[]): void {
  * (#34374, ruling 6913660232 parameter 7), seeded with the declared message.
  *
  * The hook runtime reads exactly that key (`hookTextMessageKey`) in the
- * organization's language when the hook asks for the text (`ctx.text`), so
+ * organization's language, or the caller's for an entry with
+ * `locale: 'caller'`, when the hook asks for the text (`ctx.text`), so
  * each declared text is one demand, counted under the `hook` bucket like a
  * refusal, and `os i18n extract` scaffolds it (parameter 5: the existing
  * coverage check demands it, no new gate). Keyed by hook name.

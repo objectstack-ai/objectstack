@@ -123,10 +123,11 @@
  *       the card after the bounded re-read while the old URL still serves it
  *       from the source. Every number seen is printed.
  *   5   the platform refused, or the relay run FAILED. The remedy is printed.
- *   6   UNCONFIRMED — the dispatch was accepted and its run did not appear or
- *       complete within the ceiling, or the read-back could not be taken: the
- *       target could not be read, or answered two cards for one. The run URL
- *       is printed. Go READ the card; ⛔ never re-run blind.
+ *   6   UNCONFIRMED — the dispatch was accepted, or its answer was lost, and
+ *       its run did not appear or complete within the ceiling; or the
+ *       read-back could not be taken: the target could not be read, or
+ *       answered two cards for one. The run URL is printed when there is one.
+ *       Go READ the card; ⛔ never re-run blind.
  *  10   the write throttle refused. Nothing was sent.
  */
 
@@ -395,8 +396,8 @@ export async function transferIssue(plan, deps = {}) {
         lines.push("  issue-transfer: no annotation on the relay run names this transfer — the number comes from the old URL's 301, else the title finds the card.");
       }
     } else if (sent.state === 'no-run' || sent.state === 'timeout') {
-      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted and may still run, so the direct
-      // mutation here would move the card as the seat's personal account instead of the fleet's.
+      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted, or its answer was lost, and it may
+      // still run, so the direct mutation here would move the card as the seat's personal account instead of the fleet's.
       lines.push(unconfirmedText(sent, 'issue-transfer'));
       return done(EXIT_UNCONFIRMED, { relay: sent });
     } else {

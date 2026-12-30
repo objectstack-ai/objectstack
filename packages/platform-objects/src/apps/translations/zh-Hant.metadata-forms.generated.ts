@@ -1316,15 +1316,22 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       texts: {
         label: "文字",
-        helpText: "掛鉤寫入記錄的句子，以其程式碼透過 ctx.text 請求的 snake_case 鍵為鍵（例如 follow_up_subject）。掛鉤取得依組織語言翻譯的宣告句子，無翻譯時退回宣告的句子。適用於 JavaScript（L2）內文或處理程式；運算式內文宣告會被拒絕"
+        helpText: "掛鉤寫入記錄或僅用於顯示的句子，以其程式碼透過 ctx.text 請求的 snake_case 鍵為鍵（例如 follow_up_subject）。掛鉤取得依組織語言翻譯的句子，條目指定時則依請求者的語言翻譯，無翻譯時退回宣告的句子。適用於 JavaScript（L2）內文或處理程式；運算式內文宣告會被拒絕"
       },
       "texts.message": {
         label: "句子",
-        helpText: "程式碼請求此鍵時掛鉤寫入的句子。純文字；若該條目宣告了參數，則 {{ name }} 預留位置填入一個已宣告的參數"
+        helpText: "程式碼請求此鍵時掛鉤取得的句子。純文字；若該條目宣告了參數，則 {{ name }} 預留位置填入一個已宣告的參數"
       },
       "texts.params": {
         label: "參數",
         helpText: "句子可填入的名稱（例如 lead）：程式碼請求 ctx.text(key, { lead })，{{ lead }} 預留位置即顯示該值。不填：句子為純文字"
+      },
+      "texts.locale": {
+        label: "語言",
+        helpText: "句子使用誰的語言。留空：組織的語言，用於寫入記錄的句子。請求者：僅用於只顯示、從不儲存的句子",
+        options: {
+          caller: "請求者"
+        }
       },
       handler: {
         label: "處理程式",
@@ -3211,15 +3218,22 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       texts: {
         label: "文字",
-        helpText: "操作寫入記錄的句子，以其內文透過 ctx.text 請求的 snake_case 鍵為鍵（例如 email_subject）。內文取得依組織語言翻譯的宣告句子，無翻譯時退回宣告的句子。適用於 script 操作的 JavaScript（L2）內文；運算式內文宣告會被拒絕"
+        helpText: "操作寫入記錄或僅用於顯示的句子，以其內文透過 ctx.text 請求的 snake_case 鍵為鍵（例如 email_subject）。內文取得依組織語言翻譯的句子，條目指定時則依請求者的語言翻譯，無翻譯時退回宣告的句子。適用於 script 操作的 JavaScript（L2）內文；運算式內文宣告會被拒絕"
       },
       "texts.message": {
         label: "句子",
-        helpText: "內文請求此鍵時操作寫入的句子。純文字；若該條目宣告了參數，則 {{ name }} 預留位置填入一個已宣告的參數"
+        helpText: "內文請求此鍵時操作取得的句子。純文字；若該條目宣告了參數，則 {{ name }} 預留位置填入一個已宣告的參數"
       },
       "texts.params": {
         label: "參數",
         helpText: "句子可填入的名稱（例如 subject）：內文請求 ctx.text(key, { subject })，{{ subject }} 預留位置即顯示該值。不填：句子為純文字"
+      },
+      "texts.locale": {
+        label: "語言",
+        helpText: "句子使用誰的語言。留空：組織的語言，用於寫入記錄的句子。請求者：僅用於只顯示、從不儲存的句子",
+        options: {
+          caller: "請求者"
+        }
       },
       params: {
         label: "參數",
@@ -4631,21 +4645,92 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   sharing_rule: {
     label: "共用規則",
     description: "套件宣告的記錄共用規則；組織在設定中編寫自己的規則",
-    fields: {
-      name: {
-        label: "名稱"
+    sections: {
+      basics: {
+        label: "基本資訊",
+        description: "規則叫什麼，以及是否授予存取權。"
       },
+      records: {
+        label: "要共用的記錄",
+        description: "規則共用某一個物件中符合條件的記錄。"
+      },
+      access: {
+        label: "誰能存取",
+        description: "符合條件的記錄共用給誰，以及這些人可以做什麼。"
+      }
+    },
+    fields: {
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者看到的名稱，例如「大額商機共用給財務」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "snake_case 唯一識別碼。"
+      },
+      description: {
+        label: "描述",
+        helpText: "為什麼要有這條規則，寫給維護它的管理員看。"
+      },
+      active: {
+        label: "啟用",
+        helpText: "關閉即可收回此規則已授予的存取權，規則本身保留。"
       },
       object: {
-        label: "物件"
+        label: "物件",
+        helpText: "要共用哪個物件的記錄。"
+      },
+      type: {
+        label: "規則類型",
+        helpText: "規則如何選出記錄。規則一律依條件選取。",
+        options: {
+          criteria: "依條件"
+        }
+      },
+      condition: {
+        label: "條件",
+        helpText: "只共用符合此條件的記錄。"
       },
       sharedWith: {
-        label: "共用對象"
+        label: "共用對象",
+        helpText: "可以為整條規則指定一個接收方，也可以指定一個欄位，由每筆記錄自己決定接收方。"
+      },
+      "sharedWith.type": {
+        label: "接收方類型",
+        helpText: "選擇團隊、職位、業務單位或佇列時，會共用給其中的每個人。",
+        options: {
+          user: "使用者",
+          team: "團隊",
+          position: "職位",
+          business_unit: "業務單位",
+          unit_and_subordinates: "業務單位及下級",
+          queue: "佇列",
+          field: "記錄上的欄位"
+        }
+      },
+      "sharedWith.value": {
+        label: "接收方",
+        helpText: "使用者、團隊、職位或業務單位的 ID 或代碼，或者佇列的名稱。若依記錄上的欄位共用，請填寫該欄位的名稱（snake_case）。"
+      },
+      "sharedWith.expandAs": {
+        label: "業務單位範圍",
+        helpText: "欄位中填的是業務單位時才選：每筆記錄共用給該單位的成員，或者連同它的所有下級單位。欄位中填的是使用者時請留空。",
+        options: {
+          business_unit: "僅該單位",
+          unit_and_subordinates: "該單位及其下級單位"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "只給記錄所屬公司的人",
+        helpText: "每筆記錄只共用給在該記錄所屬公司或其上級任職的職位人員。沒有所屬公司的記錄只給集團頂層的職位人員。公司不足兩家時不起作用。"
       },
       accessLevel: {
-        label: "存取層級"
+        label: "存取層級",
+        helpText: "接收方可以對共用的記錄做什麼。",
+        options: {
+          read: "讀取",
+          edit: "讀取並編輯"
+        }
       }
     }
   },

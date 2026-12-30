@@ -19,6 +19,9 @@
  * a `Symbol.for` one: no request can carry it, and the drivers read it without
  * importing this package.
  *
+ * The groups of an ordered aggregate that asks for it are ranked by the same
+ * codes ({@link groupKeyOptionCodes}, `aggregate-order-cut.ts`).
+ *
  * Not covered: a multi-value field, which stores a list. `$gt` and `$lt` go on
  * comparing the stored code, so a caller pages such a sort by offset.
  */
@@ -63,4 +66,25 @@ export function withDeclaredOptionOrder<T extends { orderBy?: unknown }>(
     if (codes !== undefined) order.set(name, codes);
   }
   return order.size > 0 ? { ...ast, [OPTION_ORDER_DIRECTIVE]: order } : ast;
+}
+
+/**
+ * The declared codes of each group key that groups by a single-choice field's
+ * own value, under the column the aggregated row answers it as
+ * (`alias ?? field`). A date bucket is a period, never an option.
+ */
+export function groupKeyOptionCodes(groupBy: unknown, schema: unknown): ReadonlyMap<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  const fields = (schema as { fields?: Record<string, unknown> } | null | undefined)?.fields;
+  if (!fields || !Array.isArray(groupBy)) return out;
+  for (const entry of groupBy as Array<string | { field?: unknown; alias?: unknown; dateGranularity?: unknown } | null | undefined>) {
+    const item = typeof entry === 'string' ? { field: entry } : entry;
+    const name = item?.field;
+    if (typeof name !== 'string' || (item as { dateGranularity?: unknown }).dateGranularity !== undefined) continue;
+    if (!Object.prototype.hasOwnProperty.call(fields, name)) continue;
+    const codes = declaredCodes(fields[name]);
+    const alias = (item as { alias?: unknown }).alias;
+    if (codes !== undefined) out.set(typeof alias === 'string' ? alias : name, [...new Set(codes)]);
+  }
+  return out;
 }

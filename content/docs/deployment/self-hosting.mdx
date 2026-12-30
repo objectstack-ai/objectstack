@@ -683,7 +683,7 @@ Terminate TLS in front of the app (Caddy, nginx, Traefik, or your cloud LB)
 and keep three things in sync with the public origin:
 
 ```bash
-OS_AUTH_URL=https://app.example.com          # auth callbacks / cookie origin
+OS_BASE_URL=https://app.example.com          # the deployment's address: sign-in and every link
 OS_TRUSTED_ORIGINS=https://app.example.com   # auth callback / CSRF allow-list
 OS_PORT=8080                                 # must match the proxy upstream
 ```

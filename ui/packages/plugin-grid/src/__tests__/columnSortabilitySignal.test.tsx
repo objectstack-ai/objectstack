@@ -33,6 +33,7 @@ import { attachObjectSortability } from '@object-ui/core';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
+import { MePermissionsProvider, ServerReadScope, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 registerAllFields();
 
@@ -189,6 +190,35 @@ describe('#5729 oracle — the refusal cells become unofferable clicks', () => {
 
     expect(offersSort(headerCell(container, 'created_at'))).toBe(false);
     expect(offersSort(headerCell(container, 'amount'))).toBe(true);
+  });
+});
+
+describe('objectstack#46825 — a column of a designed shared view that the reader\'s own answer closes', () => {
+  it('is drawn and offers no sort, while its neighbour does', async () => {
+    const answer: MePermissionsAuthenticatedResponse = {
+      authenticated: true, userId: 'u1', tenantId: null, hasAnyQueue: false, objectsUsingQueues: [], positions: [],
+      permissionSets: ['designer'],
+      objects: { crm_opportunity: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+      fields: { 'crm_opportunity.amount': { readable: false, editable: false } },
+    };
+    const ds = makeDataSource('crm_opportunity');
+    const schema: any = {
+      type: 'object-grid', objectName: 'crm_opportunity', pagination: { pageSize: PAGE_SIZE },
+      columns: ['name', 'amount'].map((field) => ({ field, label: field })),
+    };
+    const { container } = render(
+      <MePermissionsProvider initialPermissions={answer}>
+        <ServerReadScope objects={['crm_opportunity']}>
+          <ActionProvider><ObjectGrid schema={schema} dataSource={ds} /></ActionProvider>
+        </ServerReadScope>
+      </MePermissionsProvider>,
+    );
+    await waitFor(() => expect(screen.getByText('Row 0')).toBeInTheDocument());
+    expect(offersSort(headerCell(container, 'amount'))).toBe(false);
+    expect(offersSort(headerCell(container, 'name'))).toBe(true);
+    fireEvent.click(headerCell(container, 'amount'));
+    fireEvent.click(headerCell(container, 'name'));
+    await waitFor(() => expect(lastFindParams(ds).$orderby).toEqual([{ field: 'name', order: 'asc' }]));
   });
 });
 

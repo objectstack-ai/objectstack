@@ -233,7 +233,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(10) a `carries` string that embeds a step count': 3,
   'missing input is a failure, never a pass (#4690)': 6,
   'the `on:` key under both YAML schemas': 3,
-  'instruction surfaces (#9491): the stale-name scan': 42,
+  'instruction surfaces (#9491): the stale-name scan': 49,
   'the dispatch-gates declaration (#9979)': 6,
   'the wiring: this gate must actually run on every PR': 28,
   'the live mode stays OFF the required path': 3,
@@ -623,8 +623,13 @@ export const REQUIRED_CONTEXTS = [
  * set by naming one, never by sitting next to one that does.
  *
  * 2026-12-30: `landing-operations.md` joins, holding the merge-queue text that
- * left AGENTS.md. The same query now names further files that are not enrolled,
- * `docs/agents/multi-agent-discipline.md` among them; each needs its own row.
+ * left AGENTS.md. The query then named nine further files, and the test for each
+ * was: does an agent FOLLOW it, and does it name a check by its exact name? Seven
+ * do, and joined scan-only the same day. Two stay out, as records rather than
+ * instructions: `docs/audits/gate-census-2026-09.md`, a dated census that holds a
+ * retired name, and `docs/qa/platform-checklist/FOLLOW-UPS.md`, an append-only
+ * decision register whose entries describe the run they were written for. A
+ * rename must not retro-edit either.
  */
 export const INSTRUCTION_SURFACES = [
   {
@@ -686,6 +691,16 @@ export const INSTRUCTION_SURFACES = [
     file: '.claude/skills/spec-property-retirement/SKILL.md',
     mustName: [],
   },
+  // Each names one or two contexts it acts on (which suites a draft skips, which job runs a check) and none states the
+  // set ⇒ scan-only.
+  { file: '.claude/skills/pm-dispatch/SKILL.md', mustName: [] },
+  { file: '.claude/skills/pm-dispatch/references/contract-review.md', mustName: [] },
+  { file: '.claude/skills/pm-dispatch/references/readings-queue.md', mustName: [] },
+  { file: '.claude/agents/os-dev.md', mustName: [] },
+  { file: 'docs/agents/build-and-test.md', mustName: [] },
+  { file: 'docs/qa/platform-checklist/RUNNER.md', mustName: [] },
+  // Names six contexts, by which run carries them and what the queue borrows, never as the required set ⇒ scan-only.
+  { file: 'docs/agents/multi-agent-discipline.md', mustName: [] },
   // Release/maintenance checklists that name individual contexts ⇒ scan-only.
   { file: 'docs/releases-maintenance.md', mustName: [] },
 ];
@@ -2441,6 +2456,22 @@ async function selfTest() {
     staleInLanding.problems.some((p) => p.includes(LANDING_SURFACE) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
     'a retired name written into landing-operations.md ⇒ red (the merge-queue text is scanned where it lives now)',
   );
+  // The seven followed files that joined together: each named here by path, so a dropped row is red on its own case.
+  for (const file of [
+    '.claude/skills/pm-dispatch/SKILL.md',
+    '.claude/skills/pm-dispatch/references/contract-review.md',
+    '.claude/skills/pm-dispatch/references/readings-queue.md',
+    '.claude/agents/os-dev.md',
+    'docs/agents/build-and-test.md',
+    'docs/qa/platform-checklist/RUNNER.md',
+    'docs/agents/multi-agent-discipline.md',
+  ]) {
+    const stale = judgeSurfaces({ files: surfaceMap({ [file]: `${surfaceSources[file]}\nConfirm the ESLint job is green.\n` }) });
+    assert(
+      stale.problems.some((p) => p.includes(file) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
+      `a retired name written into ${file} ⇒ red`,
+    );
+  }
 
   // The SHIPPED state of the #9325 rename, both halves of the housekeeping
   // the notices drove (#9505). The grace is closed: a checklist that reverts

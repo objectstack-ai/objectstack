@@ -233,7 +233,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
       // are set HERE, around the bind, rather than at boot:
       //
       //  1. `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` — package-authored
-      //     scheduled work is OFF by default in every posture, so without it
+      //     scheduled work is off in this harness, so without it
       //     NOTHING arms and the `precondition: the sweep BOUND` case below
       //     fails, taking every assertion built on it with it. ⛔ It is a
       //     PRECONDITION of this file's subject, not a convenience: what these
@@ -291,7 +291,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
         job.has(SWEEP_JOB),
         `the sweep did not bind — registered jobs: ${job.names().join(', ') || '(none)'}`
           + ` (⚠️ #17396: this is also the case that fails when ${SCHEDULED_WORK_ENV} is not set —`
-          + ' package-authored scheduled work is off by default in every posture, and an unarmed'
+          + ' package-authored scheduled work is off in this harness, and an unarmed'
           + ' sweep selects nothing for a reason that has nothing to do with tenancy)',
       ).toBe(true);
     });
@@ -317,7 +317,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
       const OFF_JOB = `flow-time-relative:${OFF_FLOW}`;
       const restore = process.env[SCHEDULED_WORK_ENV];
       try {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         automation.registerFlow(OFF_FLOW, declaringTimeRelativeFlow(orgA, recipientId));
         await new Promise<void>((r) => setTimeout(r, 0));
       } finally {
@@ -327,7 +327,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
 
       // ⛔ The flow is well-formed and DECLARES its organization — the same
       // fixture the armed sweep above uses. Nothing about it is wrong; the
-      // deployment simply has not asked for scheduled work.
+      // deployment simply switched scheduled work off.
       expect(
         job.has(OFF_JOB),
         `a policy-disabled flow must have no job at all — registered: ${job.names().join(', ') || '(none)'}`,
@@ -358,7 +358,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
         entry!.reason,
         'the reason must be the one sentence every surface shares, so the audit and the CLI summary cannot drift',
       ).toBe(SCHEDULED_WORK_DISABLED_REASON);
-      expect(entry!.reason, 'and it must name the switch the operator has to set').toContain(SCHEDULED_WORK_ENV);
+      expect(entry!.reason, 'and it must name the switch the operator has to change').toContain(SCHEDULED_WORK_ENV);
       // ⭐ The prohibition, pinned by absence because the branch it must not
       // take produces exactly this phrase.
       expect(

@@ -32,7 +32,7 @@ Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. 
 | --- | --- |
 | `server.trustProxy: true` | `trustProxy: { networks: ['10.20.0.0/28'] }` with the addresses of your own proxies, or delete the key if there is no proxy. A range wider than `/8` (IPv4) or `/7` (IPv6) is refused too. If you use an IP allow-list, clear `allowed_ip_ranges` before the upgrade and set it again once the server reads the right address. |
 | `OS_LOCALIZATION_CURRENCY` that differs from the currency recorded in the database | The recorded currency, or remove the variable. The first start of 19.1.0 records the currency in force at that moment, so make sure it is right before that start. If the variable is what sets your currency today, keep it for that start and remove it later if you want. A deployment that never set it has nothing to do. |
-| An approvals `publicBaseUrl` that differs from `OS_AUTH_URL` (or `BETTER_AUTH_URL`, `OS_BASE_URL`) | Delete the approvals option. A deployment needs one public address, and approval links use it too. |
+| An approvals `publicBaseUrl` that differs from the deployment’s public address (`OS_BASE_URL`, or an older name for it: `OS_AUTH_URL`, `BETTER_AUTH_URL`) | Delete the approvals option. A deployment needs one public address, and approval links use it too. |
 | `secondaryStorage` passed to `AuthPlugin` or `AuthManager` | Delete it. Sessions are kept in the database. |
 | A default `postgres` datasource declared by the project, whose password comes only from `PGPASSWORD` | Set `OS_DATASOURCE_<NAME>_PASSWORD`, or name the database in `OS_DATABASE_URL`. |
 | A file path in `ssl.ca`, `ssl.cert` or `ssl.key` of the primary datasource, or of one declared in code that objects use | The PEM text itself, with its line breaks. |
@@ -46,6 +46,7 @@ Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. 
 - **A declared `postgres` datasource no longer reads the `PG*` variables.** If TLS came from `PGSSLMODE`, the connection opens without TLS and without an error. Set `config.ssl: true`, or put `?sslmode=verify-full` in the URL. A database named by `OS_DATABASE_URL` still reads the variables.
 - **MySQL with `binlog_format=STATEMENT`** refuses every save in a transaction. Set `ROW` or `MIXED`.
 - **MySQL and MariaDB: new tables compare text exactly**, so `ACTIVE` no longer matches `active` there. Existing tables keep the old comparison until you convert them. `os migrate plan` lists each one with its statement. Back up before you run it.
+- **The name for the deployment’s public address is now `OS_BASE_URL`.** `OS_AUTH_URL` is the older name and keeps working, so nothing has to change. If both are set and differ, `OS_AUTH_URL` is still the one used, and the start log now names both addresses. The approvals option `publicBaseUrl` is deprecated: with the same address it works and logs a warning at start, and 20.0.0 removes it. A host that builds several kernels in one process passes each address to `AuthPlugin`’s `baseUrl`.
 
 ### 3. Move the app’s sources
 
@@ -191,7 +192,10 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **A formula with brackets under a condition can show another number, and the new one is right.** With total 100, paid 50 and refund 20, `record.total > 0 ? record.total - (record.paid - record.refund) : null` gave 30 and now gives 70. A rule or a flow condition of that shape can decide differently too.
 - **`(100 - record.discount) * 2` and similar formulas now give a value.** They were empty. A comparison such as `100 - record.discount == 93` can now be true, so check rules and conditions that compare this way.
 - **A computed amount is rounded to its currency’s decimals when it is stored**, once a currency is known: 1.05 × 1.05 stores 1.10, not 1.1025. Stored amounts keep their value until the record is saved, so old and new lines can differ by a fraction of a cent.
-- **A comparison of dates can now decide otherwise, and the new answer is right.** Under `!`, inside a call or on a related record, such as `!(record.due == today())` or `record.account.due == today()`, a date was never equal to today. Read the rules, flow conditions and `publicSharing.eligibility` that compare dates this way.
+- **A comparison of dates can now decide otherwise, and the new answer is right.** Under `!`, inside a call or on a related record, such as `!(record.due == today())` or `record.account.due == today()`, a date was never equal to today. Read the rules, flow conditions and `publicSharing.eligibility` that compare dates this way. Where the same formula also holds one of these comparisons, which are still read wrongly, its answer can turn wrong, so convert the value first:
+  - a number stored as text: `double(record.score) == 5.0`, behind a null test when it can be empty;
+  - a date in a list row: `record.tasks.exists(t, date(t.due) == today())`;
+  - a date the formula computes: `date(coalesce(record.due, record.start)) == today()`.
 - **A list sorted by a choice field follows the order of its options**, not the stored codes.
 
 A `formula` field is right at once. A stored computed field keeps its old value until its record is saved, or until you run `os migrate stored-expressions --changed --apply`.

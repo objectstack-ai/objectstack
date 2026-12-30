@@ -154,7 +154,7 @@
       "status": "live",
       "verifiedAt": "2026-11-16",
       "evidenceScope": "in-repo",
-      "evidence": "packages/runtime/src/sandbox/hook-text.ts#buildHookTextSurface (the one reader: `ctx.text(key, params)` answers a declared text in the organization's language, and a key the hook does not declare as a fault naming the hook and the key); packages/runtime/src/sandbox/body-runner.ts#hookBodyRunnerFactory (builds it for every sandboxed body invocation); packages/runtime/src/sandbox/quickjs-runner.ts#installCtx (wires it onto the VM's `ctx.text`); packages/runtime/src/sandbox/body-runner.ts#withInProcessHookTitle (the one in-process seam that hands every in-process handler the same `ctx.text`)",
+      "evidence": "packages/runtime/src/sandbox/hook-text.ts#buildHookTextSurface (the one reader: `ctx.text(key, params)` answers a declared text in the organization's language, or the caller's for an entry with `locale: 'caller'`, and a key the hook does not declare as a fault naming the hook and the key); packages/runtime/src/sandbox/body-runner.ts#hookBodyRunnerFactory (builds it for every sandboxed body invocation); packages/runtime/src/sandbox/quickjs-runner.ts#installCtx (wires it onto the VM's `ctx.text`); packages/runtime/src/sandbox/body-runner.ts#withInProcessHookTitle (the one in-process seam that hands every in-process handler the same `ctx.text`)",
       "producer": "packages/objectql/src/hook-binder.ts#bindHooksToEngine (hands the AUTHORED hook to the body runner factory and to the in-process wrap, `texts` included); packages/spec/src/data/hook.zod.ts#HookSchema (refuses at save a key the hook's source asks for literally that `texts` does not declare)",
       "children": {
         "message": {
@@ -169,9 +169,15 @@
           "evidenceScope": "in-repo",
           "evidence": "packages/runtime/src/sandbox/hook-refusal-catalogue.ts#renderHookTemplate (fills the picked sentence's `{{ NAME }}` holes from the call's `params` through the formula template engine, the declared names alone in scope); packages/runtime/src/sandbox/hook-text.ts#buildHookTextSurface (fills an entry that declares `params`; one that declares none stays plain text)",
           "producer": "packages/spec/src/data/hook.zod.ts#HookTextSchema (judges the message's holes against the declared names at save)"
+        },
+        "locale": {
+          "status": "live",
+          "verifiedAt": "2026-12-30",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/runtime/src/sandbox/hook-text.ts#buildHookTextSurface (an entry with `locale: 'caller'` is picked in the session's locale, else in the organization's language when the run carries none; packages/core/src/organization-locale.ts#readCallerTextLocale); without the key the organization's language, whoever asks. Pinned by packages/runtime/src/sandbox/caller-text-47157.integration.test.ts"
         }
       },
-      "note": "[#34374, ruling 6913660232 parameter 7] Seeded `live` with its reader in one change. Never the caller's language (parameter 2); a missing translation writes the declared sentence (parameter 5); an unreadable Localization setting rejects the call, the flow record write's rule (ruling 6929082704 letter A)."
+      "note": "[#34374, ruling 6913660232 parameter 7] Seeded `live` with its reader in one change. The caller's language only for an entry that says `locale: 'caller'` (#47157), else never (parameter 2); a missing translation writes the declared sentence (parameter 5); an unreadable Localization setting rejects the call, the flow record write's rule (ruling 6929082704 letter A)."
     },
     "label": {
       "status": "live",

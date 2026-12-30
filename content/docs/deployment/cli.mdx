@@ -251,8 +251,8 @@ CSRF allow-list, the ready banner's `API:` / `MCP:` rows, the `🤖 MCP server`
 connect hint, and the runtime state file a supervisor reads. Without them nothing
 changes.
 
-Only the built-in default follows the listener. `OS_AUTH_URL` (and
-`OS_BASE_URL`) still win when set — they name where the deployment is *reached*,
+Only the built-in default follows the listener. `OS_BASE_URL` still wins
+when set — it names where the deployment is *reached*,
 which behind a proxy or a tunnel is a different address from the one this process
 bound — so an explicit value is never rewritten, `http://` ones included.
 
@@ -597,9 +597,9 @@ os start
 > **Port conflicts: production never auto-shifts.** Unlike `os dev` (which
 > hops to the next free port for local convenience), `os start` exits with an
 > error if its resolved port is in use. A silently drifted port would break
-> your reverse-proxy upstream, `OS_AUTH_URL` callbacks, and `OS_TRUSTED_ORIGINS`
+> your reverse-proxy upstream, `OS_BASE_URL` callbacks, and `OS_TRUSTED_ORIGINS`
 > (CORS). **Pin the port explicitly** (`OS_PORT=8080 os start`) and keep
-> `OS_AUTH_URL` / `OS_TRUSTED_ORIGINS` in sync when you change it.
+> `OS_BASE_URL` / `OS_TRUSTED_ORIGINS` in sync when you change it.
 
 **Resolution priority (artifact):** `--artifact` > `OS_ARTIFACT_URL` > `OS_ARTIFACT_PATH` > `<cwd>/dist/objectstack.json` > `<home>/dist/objectstack.json` > auto-compile from `objectstack.config.ts` (when present) > empty kernel.
 **Resolution priority (database):** `--database` > `OS_DATABASE_URL` > `DATABASE_URL` (legacy) > `file:<home>/data/objectstack.db`.
@@ -1303,6 +1303,24 @@ it:
 Under `--json` the same answer is `database` plus `databaseSource`, whose `kind` is
 `flag`, `process-env`, `env-file` (with its `variable` and `file`),
 `config-datasource` (with its `datasource`) or `default`.
+
+A default datasource declared by `host`, `port` and `database`, with no `url`, holds
+every object the `default: true` rule of `datasourceMapping` covers, and that is the
+database the lines name. One table is not in it: `sys_packages`, the package registry, is
+kept in the local SQLite file, which the next line names:
+
+```text
+ℹ Database: db.internal:5432/crm (the project config's default datasource "crm_primary")
+ℹ Local database file: /srv/app/.objectstack/data/objectstack.db, for sys_packages (the package registry), not kept in db.internal:5432/crm.
+```
+
+Under `--json`, `database` is `db.internal:5432/crm`, `databaseSource` is
+`{ "kind": "config-datasource", "datasource": "crm_primary" }`, and the second line is one
+of `composition.notes`. The question `os migrate apply` asks before it writes names the
+database, or databases, that the listed changes go to. `os dev` and `os start` print both
+in their first lines. To keep the registry with the other tables, set `OS_DATABASE_URL` to
+the URL of that same database; the rows already in the local file are not moved. That needs a `default: true` rule: one for
+`objectPattern: '*'` does not give way to the variable, and the run can then stop.
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
 lifecycle-classed system data (audit, telemetry and event objects) in the `telemetry`
@@ -3660,6 +3678,7 @@ os g form contact_us --object customer --notify  # Also write the flow that tell
 os g action escalate --object customer --flow customer_changed_flow  # Name the flow when there are several
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
+os g object task --package com.acme.leave     # Write into a syncable package
 ```
 
 **Available types:**
@@ -3731,6 +3750,7 @@ the rules a JSON Schema can express and names the rest under
 
 **Options:**
 - `-d, --dir <directory>` — Override target directory
+- `--package <id>` — Write into the [syncable package](/docs/deployment/syncable-packages#let-os-generate-write-a-file) in `packages/<id>/`: with its namespace, bound to its objects and wired in its own `index.ts`, never in the config. Default: the only one of a project with no config. A type such a package does not hold is refused, and so is `--dir` beside it
 - `--dry-run` — Preview without writing files
 - `--object <object>` — The object a `flow`, `action`, `app`, `permission`, `dataset` or `form` binds; default: the stack's only object
 - `--flow <flow>` — The flow an `action` runs; default: the stack's only flow

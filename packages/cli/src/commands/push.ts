@@ -90,6 +90,7 @@ export default class Push extends Command {
     for (const line of plan.lines) console.log(`    ${line}`);
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
+    await this.sayFlowsWillNotRun(server, plan.save.filter(({ type }) => type === 'flow'));
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -142,6 +143,14 @@ export default class Push extends Command {
     printWarning(`${server.url} runs no ${kinds.join(' or ')} script that comes from a push or from Studio. These are saved there, and their scripts will not run:`);
     for (const { type, name } of scripted) if (unrun.has(type === 'hook' ? 'hook' : 'action')) console.log(`    ${type} '${name}'`);
     printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
+  }
+
+  /** A server whose config does not ask for automation stores a flow, and nothing starts it. */
+  private async sayFlowsWillNotRun(server: SyncServer, flows: ReadonlyArray<Pick<StoredItem, 'name'>>): Promise<void> {
+    if (flows.length === 0 || await server.runsFlows()) return;
+    printWarning(`${server.url} runs no flows. These are saved there, and will not run:`);
+    for (const { name } of flows) console.log(`    flow '${name}'`);
+    printInfo("The config of that server turns flows on, with `requires: ['automation', 'triggers']`.");
   }
 
   private refusals(id: string, refusals: readonly Refusal[]): void {

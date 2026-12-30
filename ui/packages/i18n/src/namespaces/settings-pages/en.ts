@@ -111,7 +111,7 @@ const en = {
     redirectUriCopy: 'Copy',
     redirectUriCopied: 'Copied',
     redirectUriHint: 'Register this exact URI with the vendor\'s OAuth client before you continue.',
-    redirectUriMissing: 'This deployment has no fixed public address, so it has no redirect URI and a connect is refused. Set OS_BASE_URL (or OS_AUTH_URL) on the server.',
+    redirectUriMissing: 'This deployment has no fixed public address, so it has no redirect URI and a connect is refused. Set OS_BASE_URL on the server.',
     clientKeepHint: 'Reconnecting keeps this client and its stored secret; nothing is entered here.',
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',

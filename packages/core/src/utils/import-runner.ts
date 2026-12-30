@@ -6,7 +6,8 @@ import type { ExportFieldMeta } from './import-field-meta.js';
 import type { HookContext } from '@objectstack/spec/data';
 import { storedHookRow } from '../stored-hook-row.js';
 import { createUnitResolver } from './import-unit-names.js';
-import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { renderOperationMessage, renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { ImportDuplicates, type DuplicateCandidate, type DuplicateFinding, type DuplicateNote, type ImportUniqueKey } from './import-duplicates.js';
 import {
   canServeApiOperation, isCompanyUnique, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
   type DisplayNameObjectMeta, type DroppedFieldsEvent, type EnableLike, type SearchFieldMeta,
@@ -17,12 +18,13 @@ import { isMatchKeySets } from '@objectstack/spec/api';
 import { isFederatedObject } from '../security/tenant-field.js';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
-  inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  holdsKeyValue, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
   multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, withoutHeldKey, type MatchVerdict,
 } from './match-key.js';
 import {
-  blankWithCompany, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
+  blankWithCompany, companiesAsFarAsKnown, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
 } from './company-match-key.js';
+import { CompanyReferences, NumberLookup, type OpenRow } from './company-reference.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
@@ -75,6 +77,10 @@ import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDup
  * `evaluateValidationRules` `insert()` runs, under this deployment's own
  * ADR-0104 posture, and persists nothing. Agreement is by construction rather
  * than by a copy kept in step by hand.
+ *
+ * [#47113] One refusal is not the engine's to preview: a unique key that is
+ * taken, which only the database refuses. A row the engine accepts is therefore
+ * looked up by the object's unique keys, as the caller (`import-duplicates.ts`).
  *
  * ## The row carries the write's drop report, on both halves (#20701)
  *
@@ -885,6 +891,7 @@ async function servesReferenceTarget(p: ImportProtocolLike, target: string): Pro
     titleField: resolveDisplayField(item),
     fields,
     uniqueFields: Object.keys(fields ?? {}).filter((f) => isUniqueReferenceField(fields?.[f])),
+    companyFields: Object.keys(fields ?? {}).filter((f) => isCompanyUnique(fields?.[f]?.unique) && !isVirtualSearchField(fields?.[f])),
     masters: mastersOf(fields),
   };
 }
@@ -955,9 +962,9 @@ export async function importRowOwesId(p: Pick<ImportProtocolLike, 'getMetaItem'>
  * its value identifies the record? Yes when its `unique` declares a constraint
  * for the organization or the installation (`true`, `'organization'`,
  * `'global'`). Not when it is `'company'`: each company may hold the value
- * once, so the value alone names a record per company, and a cell does not say
- * which company it means. Such a field is not asked. Yes too for an
- * `autonumber` that omits `unique`: the spec makes that field
+ * once, so the value alone names a record per company. Such a field is asked
+ * after these, within the company of the row ([#47053] `company-reference.ts`).
+ * Yes too for an `autonumber` that omits `unique`: the spec makes that field
  * `unique: 'organization'` by contract (`FieldSchema`'s autonumber default),
  * and the default is applied here too in case the declaration was read
  * unparsed. An autonumber that writes `unique: false` has opted out (a
@@ -1001,6 +1008,8 @@ interface ServedReferenceTarget {
    * written before a record's title changed still resolves by its autonumber.
    */
   uniqueFields?: readonly string[];
+  /** [#47053] The target's fields that are unique inside a company only, in declared order. */
+  companyFields?: readonly string[];
   /**
    * [#33523] The target's `master_detail` fields and the master each points
    * at: a cell naming a detail is resolved within the master the same row
@@ -1163,8 +1172,10 @@ export interface ImportCoercionOptions
 /**
  * How one import reads its cells: as the caller, with each lookup value asked once. One context
  * for all its `coerceRow` calls, so the key a row is grouped by is the value its coercion produces.
+ * [#47053] A number that is unique inside a company is not resolved by it: `numbers` is what
+ * {@link CompanyReferences} looks one up with, once it knows the company of the row.
  */
-export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext {
+export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext & { numbers: NumberLookup } {
   const { p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate, onMiss } = opts;
   const findArgsBase = (request: FindDataRequest) => importReadRequest(request, { environmentId, context });
 
@@ -1172,22 +1183,17 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
   // (object, display) so a name repeated across rows costs one query. The
   // target's exposure is asked first, once per target per import (#22739).
   const refCache = new Map<string, RefMatch>();
+  // [#47053] What a row that is read before its turn found. It joins `refCache` when a row
+  // asks for it in its turn, and is forgotten with every write.
+  const early = new Map<string, RefMatch>();
   const servedTargets = new Map<string, Promise<ServedReferenceTarget | null>>();
   const servedTarget = (referenceObject: string): Promise<ServedReferenceTarget | null> => {
     let served = servedTargets.get(referenceObject);
     if (!served) servedTargets.set(referenceObject, served = servesReferenceTarget(p, referenceObject));
     return served;
   };
-  const resolveRef: RefResolver = async (referenceObject, display, meta, scope) => {
-    const target = await servedTarget(referenceObject);
-    if (!target) return {};
-    // [#33523] A scoped lookup is a different question from the unscoped one:
-    // the same name can be one record under one master and none under another.
-    const cacheKey = scope
-      ? `${referenceObject}::${display}::${JSON.stringify(Object.entries(scope).sort(([a], [b]) => a.localeCompare(b)))}`
-      : `${referenceObject}::${display}`;
-    const cached = refCache.get(cacheKey);
-    if (cached) return cached;
+  /** The fields a cell is looked up by, in order. */
+  const candidatesOf = (target: ServedReferenceTarget, meta: ExportFieldMeta, scope?: Readonly<Record<string, unknown>>): string[] => {
     // Try an exact id first (authoritative + unique when the user pasted an id),
     // then the configured display field, then the target's own title field
     // (#24981: ADR-0079's rule, the field the list export writes the cell by),
@@ -1204,7 +1210,7 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
     // only answer a refusal the catch below reads as "field absent". Skipping
     // it changes no verdict. A formula title therefore matches no cell here;
     // whether and how one should is the open half of #24981.
-    const candidates = [...new Set([
+    return [...new Set([
       'id',
       ...(meta.displayField ? [meta.displayField] : []),
       ...(target.titleField ? [target.titleField] : []),
@@ -1213,6 +1219,30 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
     ])].filter((f) => !isVirtualSearchField(target.fields?.[f]))
       // A field the scope already fixes is no candidate: it cannot equal both.
       .filter((f) => !scope || !Object.prototype.hasOwnProperty.call(scope, f));
+  };
+  type Scope = Parameters<RefResolver>[3];
+  const cacheKeysOf = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope) => {
+    // [#33523] A scoped lookup is a different question from the unscoped one:
+    // the same name can be one record under one master and none under another.
+    const cacheKey = scope
+      ? `${referenceObject}::${display}::${JSON.stringify(Object.entries(scope).sort(([a], [b]) => a.localeCompare(b)))}`
+      : `${referenceObject}::${display}`;
+    return { cacheKey, earlyKey: `${meta.displayField ?? ''}::${cacheKey}` };
+  };
+  /** The answer that is known already; one that was found early is kept from the first row that has its turn. */
+  const keptAnswer = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope, ahead: boolean): RefMatch | undefined => {
+    const { cacheKey, earlyKey } = cacheKeysOf(referenceObject, display, meta, scope);
+    const found = early.get(earlyKey);
+    if (found && !ahead && !refCache.has(cacheKey)) refCache.set(cacheKey, found);
+    return refCache.get(cacheKey) ?? found;
+  };
+  const resolve = async (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope, ahead: boolean): Promise<RefMatch> => {
+    const target = await servedTarget(referenceObject);
+    if (!target) return {};
+    const { cacheKey, earlyKey } = cacheKeysOf(referenceObject, display, meta, scope);
+    const cached = keptAnswer(referenceObject, display, meta, scope, ahead);
+    if (cached) return cached;
+    const candidates = candidatesOf(target, meta, scope);
     const lookup = async (): Promise<RefMatch> => {
       let match: RefMatch = {};
       // [#36794] Whether any candidate read ran to an answer, and whether a read
@@ -1263,15 +1293,32 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
     // Only a reference to THIS object can be satisfied from the buffer, so we
     // don't flush for a miss on some other object (framework#3148): the
     // caller's `onMiss` says whether it wrote anything.
-    if (!match.id && !match.ambiguous && await onMiss?.(referenceObject)) match = await lookup();
+    if (!ahead && !match.id && !match.ambiguous && await onMiss?.(referenceObject)) match = await lookup();
     // Cache only a definitive verdict. A bare miss ({}) is deliberately NOT
     // cached: the referenced row may be created by a later flush, and a
     // negative-cache entry would pin the miss forever (the pre-fix regression).
-    if (match.id != null || match.ambiguous) refCache.set(cacheKey, match);
+    if (match.id != null || match.ambiguous) (ahead ? early.set(earlyKey, match) : refCache.set(cacheKey, match));
     return match;
   };
+  const resolveRef: RefResolver = (referenceObject, display, meta, scope) => resolve(referenceObject, display, meta, scope, false);
 
   return {
+    numbers: new NumberLookup({
+      find: async (object, query, as) => findRows(await p.findData(importReadRequest({ object, query: { object, ...query } }, { environmentId, context: as }))),
+      context, resolveRef, onMiss, early,
+      resolveAhead: (object, display, meta, scope) => resolve(object, display, meta, scope, true),
+      kept: keptAnswer,
+      // One read for all of them, less the usual identifiers this target does not declare: those would have it
+      // refused. A read that is refused all the same says nothing, so they are asked one by one again.
+      mayBeWider: async (object, display, meta, scope) => {
+        const target = await servedTarget(object);
+        if (!target) return false;
+        const $or = candidatesOf(target, meta, scope).filter((f) => f === 'id' || f === meta.displayField || target.fields?.[f]).map((f) => ({ [f]: display }));
+        return p.findData(findArgsBase({ object, query: { object, where: { ...(scope ?? {}), $or }, limit: 1 } }))
+          .then((found) => findRows(found).length > 0, () => true);
+      },
+      companyFieldsOf: async (object) => (await servedTarget(object))?.companyFields ?? [],
+    }),
     trimWhitespace, nullValues, createMissingOptions, resolveRef,
     // [#33523] A target the caller may not read answers no masters, as it
     // answers no records.
@@ -1399,7 +1446,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces. A miss on this
   // object may name a record that is still buffered as a pending create.
-  const coerceCtx: CoerceContext = createImportCoercion({
+  const coerceCtx = createImportCoercion({
     p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate: messageTranslator,
     onMiss: async (referenceObject) => {
       if (referenceObject !== objectName || pendingCreates.length === 0) return false;
@@ -1535,45 +1582,122 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     const readsCompany = keySets.some(isCompanyKey);
     if (readsCompany) writtenBy = new Map();
     const decides = (f: string): boolean => keyColumns.includes(f) || (readsCompany && metaMap.get(f)?.reference !== undefined);
-    const keyed: Array<Record<string, unknown> | undefined> = [];
+    const keyed: Array<Record<string, unknown> | undefined> = keysRead = rows.map(() => undefined);
     const inexact: string[][] = [];
     let waiting: number[] = [];
     // Many rows are asked for in one call: what they name in common is read once.
     const askCompanies = async (): Promise<void> => {
       const asked = waiting;
       waiting = [];
-      const ask = (of: readonly number[]) => companiesOfRows(opts, of.map((i) => keyed[i]!), writeCtx);
-      const together = asked.length > 0 ? await ask(asked).catch(() => undefined) : undefined;
+      const companies = await companiesAsFarAsKnown(opts, asked.map((i) => keyed[i]!), writeCtx);
       for (const [k, i] of asked.entries()) {
-        // Refused together, each is asked alone; one that is refused alone says so in its own pass.
-        const company = together ? together[k] : await ask([i]).then(([own]) => own, () => undefined);
+        // One that is refused alone says so in its own pass.
+        const company = companies[k];
         rowCompanies[i] = company;
         keyed[i] = company === undefined ? undefined : inCompany(keyed[i]!, company);
       }
     };
+    const keep = (i: number, coerced: Awaited<ReturnType<typeof coerceRow>>): void => {
+      inexact[i] = coerced.inexactNumbers;
+      const keySet = coerced.errors.some((e) => decides(e.field)) ? undefined : keySetOf(coerced.data);
+      if (!keySet) return;
+      keyed[i] = coerced.data;
+      if (isCompanyKey(keySet)) waiting.push(i);
+    };
+    // [#47053] A key that names a record by a number of each company is read in the company of its row.
+    let numbered: Array<{ i: number; own: OpenRow }> = [];
+    const readNumbered = async (): Promise<void> => {
+      const asked = numbered;
+      numbered = [];
+      const found = await readAhead(asked.map(({ i }) => i));
+      for (const { i, own } of asked) {
+        own.company = found.get(i)?.company;
+        try { keep(i, own.company ? await references.close(own, { ahead: true }) : own.read); } catch { /* the row's own pass reports the throw */ }
+      }
+    };
     for (let i = 0; i < rows.length; i++) {
-      const cells: Record<string, unknown> = {};
+      const cells: Record<string, any> = {};
       for (const f of readsCompany ? Object.keys(rows[i]) : keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) defineOwnColumn(cells, f, rows[i][f]);
       try {
         // The whole row is the scope source: a key column naming a detail is
         // resolved within the row's master as the row's own pass does, one
         // level deep (a master column outside the keys resolves unscoped).
-        const coerced = await coerceRow(cells, metaMap, coerceCtx, rows[i]);
-        inexact[i] = coerced.inexactNumbers;
-        const keySet = coerced.errors.some((e) => decides(e.field)) ? undefined : keySetOf(coerced.data);
-        keyed.push(keySet ? coerced.data : undefined);
-        if (keySet && isCompanyKey(keySet)) waiting.push(i);
-      } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
+        const own = readsNumbers ? await references.open(cells, rows[i]) : undefined;
+        if (own && own.waiting.size > 0) numbered.push({ i, own });
+        else keep(i, own?.read ?? await coerceRow(cells, metaMap, coerceCtx, rows[i]));
+      } catch { /* the row's own pass reports the throw */ }
+      if (numbered.length >= MAX_CREATE_BATCH_SIZE) await readNumbered();
       if (waiting.length >= MAX_CREATE_BATCH_SIZE) await askCompanies();
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
+    await readNumbered();
     await askCompanies();
     const shared = rowsSharingKeyOf(keyed, companyKeySets, inexact, readsCompany ? blankWithCompany(blankKeyFields) : blankKeyFields);
     // A refusal names the author's key.
     return new Map([...shared].map(([i, found]) => [i, { ...found, keySet: keySets[companyKeySets.indexOf(found.keySet)]! }]));
   };
 
+  let sharingKey: Awaited<ReturnType<typeof rowsSharingKey>> = new Map();
+  /** What each row's key was read as by it. */
+  let keysRead: Array<Record<string, unknown> | undefined> = [];
+
   const writeCtx = importWriteContext({ context, runAutomations, treatAsHistorical });
+
+  // [#47053] The cells that name a record by a number that is unique inside a company.
+  const references = new CompanyReferences(opts, coerceCtx, coerceCtx.numbers, metaMap, writeCtx);
+  let readsNumbers = false;
+  /**
+   * The rows read before their turn, to ask for the companies of many at once:
+   * those whose key needs it when the keys are compared, any other in a run that
+   * starts at the first row that needs its company. It holds for a row that
+   * still reads the same in its turn ({@link CompanyReferences.areAlike}). One
+   * whose company was not known is not here, and is asked for in its turn.
+   */
+  const readBefore = new Map<number, OpenRow>();
+  let readUpTo = 0;
+  const readAhead = async (which: readonly number[], inTurn: ReadonlyArray<{ i: number; row: OpenRow }> = []): Promise<ReadonlyMap<number, OpenRow>> => {
+    const waiting = [...inTurn];
+    for (const i of which) {
+      try {
+        const row = await references.open(rows[i], rows[i], { ahead: true });
+        if (row.waiting.size > 0) waiting.push({ i, row });
+      } catch { /* the row's own pass reports the throw */ }
+    }
+    await references.settle(waiting.map(({ row }) => row));
+    for (const { i, row } of waiting) if (row.company?.company !== undefined) readBefore.set(i, row);
+    return readBefore;
+  };
+  /** Coerce every cell of row `i`. `found` is the lookup of its stored record, where that had to come first. */
+  const readRow = async (i: number): Promise<Awaited<ReturnType<typeof coerceRow>> & { found?: Awaited<ReturnType<typeof findExistingIn>> }> => {
+    if (!readsNumbers) return coerceRow(rows[i], metaMap, coerceCtx);
+    const row = await references.open(rows[i]);
+    const before = readBefore.get(i);
+    const outOfDate = before !== undefined && !references.areAlike(before, row);
+    if (outOfDate) { readBefore.delete(i); rowCompanies[i] = undefined; }
+    const read = row.waiting.size === 0 ? row.read : await readNumbers(i, row);
+    // Its key may be another now than the one the rows were compared by: then it shares none of them.
+    const shared = sharingKey.get(i);
+    const keyText = (data: Record<string, unknown> | undefined) => JSON.stringify(shared!.keySet.map((f) => data?.[f] ?? null));
+    if (shared && ((outOfDate && writtenBy) || keyText(read.data) !== keyText(keysRead[i]))) {
+      sharingKey.delete(i);
+      shared.rowNos.splice(shared.rowNos.indexOf(i + 1), 1);
+    }
+    return read;
+  };
+  /** The rest of {@link readRow} for a row with such numbers: its company, then the numbers in it. */
+  const readNumbers = async (i: number, row: OpenRow): ReturnType<typeof readRow> => {
+    const found = writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(row, {
+      sets: keySets, blankKeyFields, isCompanyKey: async () => (matchTarget ??= await loadMatchTarget(opts, keySets)).isCompanyKey,
+    }, (data) => findExisting(i, data, row.read.inexactNumbers));
+    row.company ??= readBefore.get(i)?.company;
+    if (!row.company) {
+      // With it the rows to the end of the batch its creates are written in: a write makes the rest of a run stale.
+      const from = Math.max(i + 1, readUpTo);
+      readUpTo = Math.max(readUpTo, Math.min(rows.length, i - (i % MAX_CREATE_BATCH_SIZE) + MAX_CREATE_BATCH_SIZE));
+      await readAhead(Array.from({ length: readUpTo - from }, (_, k) => from + k), [{ i, row }]);
+    }
+    return { ...await references.close(row), ...(found ? { found } : {}) };
+  };
 
   /**
    * [#22183] The write context for rows whose coercion KEPT option values
@@ -1728,6 +1852,83 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
 
   /**
+   * [#47113] The dry run's look for taken unique keys; `undefined` where there
+   * is nothing to look for. A protocol with no validate-only operation gets
+   * none, for the reason {@link ImportProtocolLike.validateData} gives: its
+   * write is not the engine's.
+   */
+  let duplicates: Promise<ImportDuplicates | undefined> | undefined;
+  const loadDuplicates = async (): Promise<ImportDuplicates | undefined> => {
+    if (typeof p.validateData !== 'function' || typeof p.getMetaItem !== 'function') return undefined;
+    let item: unknown;
+    try {
+      item = ((await p.getMetaItem({ type: 'object', name: objectName })) as { item?: unknown } | undefined)?.item;
+    } catch { /* the declaration the caller has read, if any, says it */ }
+    const tenantId: unknown = context?.tenantId;
+    return ImportDuplicates.of(item ?? opts.declaration, typeof tenantId === 'string' && tenantId !== '' ? tenantId : undefined, {
+      idsOf: async (where) => findRows(await p.findData(findArgsBase({
+        object: objectName, query: { object: objectName, where, fields: ['id'], limit: 2 },
+      }))).map((record) => String(record?.id)),
+      companiesOf: (of) => companiesOfRows(opts, of, writeCtx),
+      changes: (field, stored, sent) => !holdsKeyValue(stored, sent, metaMap.get(field)?.type),
+    });
+  };
+  const keyLabel = (key: ImportUniqueKey): string => key.authored.map(fieldLabel).join(' + ');
+  /** The row a taken key refuses: the code the write answers, and for a stored record its sentence too. */
+  const duplicateRow = (rowNo: number, { key, heldBy }: DuplicateFinding): ImportRowResult => {
+    const say = { locale: coerceCtx.locale, translate: coerceCtx.translate };
+    const labels = key.authored.map((f) => metaMap.get(f)?.label?.trim());
+    // As the write's own sentence: a field with no label is not named.
+    const sentence = (): string => {
+      if (!labels.every((l): l is string => !!l)) return renderOperationMessage({ messageKey: 'duplicate_record' }, say);
+      if (labels.length === 1) return renderOperationMessage({ messageKey: 'duplicate_record_field', params: { field: labels[0]! } }, say);
+      const quoted = labels.map((label) => renderOperationMessage({ messageKey: 'field_label_quoted', params: { label } }, say));
+      const fields = quoted.join(renderOperationMessage({ messageKey: 'field_label_list_separator' }, say));
+      return renderOperationMessage({ messageKey: 'duplicate_record_fields', params: { fields } }, say);
+    };
+    return {
+      row: rowNo, ok: false, action: 'failed', code: 'UNIQUE_VIOLATION',
+      ...(key.authored.length === 1 ? { field: key.authored[0] } : {}),
+      error: heldBy === 'record' ? sentence()
+        : renderValidationMessage({ messageKey: 'import_duplicate_in_file', label: keyLabel(key), field: key.authored.join(' + ') }, say),
+    };
+  };
+  /** What the dry run has said about how far it looked: each key once, on the first row it is true of. */
+  const notedKeys = { checked: new Set<ImportUniqueKey>(), unchecked: new Set<ImportUniqueKey>() };
+  const duplicateWarnings = (note: DuplicateNote): ValidateDataIssue[] => (['checked', 'unchecked'] as const).flatMap((kind) => {
+    const keys = note[kind].filter((key) => !notedKeys[kind].has(key));
+    if (keys.length === 0) return [];
+    for (const key of keys) notedKeys[kind].add(key);
+    const field = keys[0]!.authored[0]!;
+    const message = renderValidationMessage(
+      { messageKey: kind === 'checked' ? 'import_duplicates_among_visible' : 'import_duplicates_not_checked', label: keys.map(keyLabel).join('; '), field },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+    return [{ field, code: 'judged_on_import', message }];
+  });
+  type PreviewedRow = { index: number; rowNo: number; verdict: PreviewVerdict | null; data: Record<string, any>; existing?: Record<string, any> };
+  /** Report rows the engine has judged, after the look for taken keys among those it accepts. */
+  const reportPreviews = async (previewed: readonly PreviewedRow[]): Promise<void> => {
+    const accepted = previewed.filter(({ verdict }) => verdict?.valid === true);
+    const looked = accepted.length > 0 ? await (duplicates ??= loadDuplicates()) : undefined;
+    const answers = looked ? await looked.judge(accepted.map(({ verdict, data, existing }): DuplicateCandidate => {
+      const written = { ...data };
+      for (const { fields } of verdict?.droppedFields ?? []) for (const f of fields) delete written[f];
+      return { data: written, ...(existing ? { target: existing } : {}) };
+    })) : [];
+    for (const { index, rowNo, verdict, existing } of previewed) {
+      const answer = answers[accepted.findIndex((row) => row.index === index)];
+      if (answer && 'heldBy' in answer) {
+        errCount++;
+        results[index] = duplicateRow(rowNo, answer);
+        continue;
+      }
+      const notes = answer ? duplicateWarnings(answer) : [];
+      reportPreview(index, rowNo, verdict && notes.length > 0 ? { ...verdict, warnings: [...(verdict.warnings ?? []), ...notes] } : verdict, existing);
+    }
+  };
+
+  /**
    * Compose a row's `error` from the engine's findings the way
    * `ValidationError` composes its own message — author-written rule text when
    * there is one, `field (code)` otherwise, joined by `; `. Presentation only:
@@ -1855,6 +2056,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const flushPendingCreates = async (): Promise<void> => {
     if (pendingCreates.length === 0) return;
     flushSummaryStale = false;
+    coerceCtx.numbers.noteWrite();
     const flushed = pendingCreates.splice(0, pendingCreates.length);
     const isKeyless = ({ data }: PendingCreate) => data.id == null || data.id === '';
     const databaseKeyed = flushed.some(isKeyless) && await databaseMakesKey() ? flushed.filter(isKeyless) : [];
@@ -2052,15 +2254,17 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     for (let start = 0; start < batch.length; start += runLength) {
       const run = batch.slice(start, start + runLength);
       const outcomes = await previewCreateRun(run);
+      const judged: PreviewedRow[] = [];
       run.forEach((b, k) => {
         const outcome = outcomes[k]!;
         if ('thrown' in outcome) {
           errCount++;
           results[b.index] = toFailedResult(b.rowNo, outcome.thrown, objectName);
         } else {
-          reportPreview(b.index, b.rowNo, outcome.verdict);
+          judged.push({ index: b.index, rowNo: b.rowNo, verdict: outcome.verdict, data: b.data });
         }
       });
+      await reportPreviews(judged);
     }
   };
 
@@ -2081,13 +2285,14 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       if (onProgress) await onProgress(snapshot(rows.length));
       return { ...snapshot(rows.length), ok: okCount, results, cancelled, ...(collectUndo ? { undoLog } : {}) };
     }
-    const sharingKey = await rowsSharingKey();
+    readsNumbers = await references.isAskedBy(rows);
+    sharingKey = await rowsSharingKey();
     for (let i = 0; i < rows.length; i++) {
       if (shouldStop?.()) { cancelled = true; break; }
       const rowNo = i + 1;
       try {
         // 1. Coerce every cell to its storage value (+ resolve lookups).
-        const { data, errors, keptOptionValues, inexactNumbers } = await coerceRow(rows[i], metaMap, coerceCtx);
+        const { data, errors, keptOptionValues, inexactNumbers, found } = await readRow(i);
         const shared = sharingKey.get(i);
         if (errors.length > 0) {
           const first = errors[0];
@@ -2096,7 +2301,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
             row: rowNo, ok: false, action: 'failed', field: first.field, code: first.code, error: first.message,
             errors: errors.map(({ field, code, message, scope }) => ({ field, code, message, ...(scope ? { scope } : {}) })),
           };
-        } else if (shared) {
+        } else if (shared && shared.rowNos.length > 1) {
           // [#26133] Another row of this import carries the same key.
           errCount++;
           results[i] = {
@@ -2114,7 +2319,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           let handled = false;
           let names: string[] = [];
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields, names } = await findExisting(i, data, inexactNumbers));
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields, names } = found ?? await findExisting(i, data, inexactNumbers));
             if (await isWritten(names)) {
               errCount++;
               results[i] = { row: rowNo, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY', error: alreadyWrittenMessage(matchedKeySet) };
@@ -2186,13 +2391,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // update is asked alone, as it is written alone.
               if (willUpdate) {
                 const target = existing as Record<string, any>;
-                reportPreview(i, rowNo, await previewVerdict({ ...updatePatch(data, matchedKeySet, target), id: target.id }, 'update', rowCtx), target);
+                const patch = updatePatch(data, matchedKeySet, target);
+                const verdict = await previewVerdict({ ...patch, id: target.id }, 'update', rowCtx);
+                await reportPreviews([{ index: i, rowNo, verdict, data: patch, existing: target }]);
               } else {
                 pendingPreviews.push({ index: i, rowNo, data, kept: keptOptionValues });
               }
             } else if (willUpdate) {
               const target = existing as Record<string, any>;
               const patch = updatePatch(data, matchedKeySet, target);
+              coerceCtx.numbers.noteWrite();
               let res2: unknown;
               let updateSummaryStale = false;
               let note: ReturnType<typeof storedNote>;
@@ -2228,6 +2436,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // (framework#3150).
               let res2: unknown;
               let note: ReturnType<typeof storedNote>;
+              coerceCtx.numbers.noteWrite();
               try {
                 res2 = await withTransientRetry(() => p.createData({ object: objectName, data, context: rowCtx, ...(environmentId ? { environmentId } : {}) }), { isTransientError });
               } catch (e) {

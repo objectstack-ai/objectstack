@@ -201,7 +201,7 @@ export async function automergeApprovalBattery({ t, battery, run, writes, base, 
   t('⛔ the Version Packages pull, by its head or by its title, is never armed, an authorized approval or no', releases.map(read), releases.map(() => REFUSED));
   t('…refused by the fence `release`, before anything but the pull is read', releases.filter((r) => !r.rows[0]?.result.includes('nothing sent — fence `release`: the relay read') || r.seen.some((s) => s.call === FILES || s.call === REVIEWS)).map((r) => r.rows[0]?.result), []);
   const headless = await arm({ [GET]: ok({ ...pullOf(), head: { ...pullOf().head, ref: undefined } }), [FILES]: ok(modified('packages/x/a.ts')), [REVIEWS]: ok([review(approver)]) });
-  t('⛔ a pull that names no head ref cannot be told from the Version Packages pull: refused by the same fence, an ungoverned file list and an approval or no', [read(headless), headless.rows[0]?.result.includes('fence `release`: the relay read "head ref null')], [REFUSED, true], headless.rows[0]?.result);
+  t('⛔ a pull that names no head ref cannot be told from the Version Packages pull: refused by the same fence, even with an ungoverned file list and an authorized approval', [read(headless), headless.rows[0]?.result.includes('fence `release`: the relay read "head ref null')], [REFUSED, true], headless.rows[0]?.result);
   const elsewhere = (full_name) => ({ ...pullOf(), base: { repo: { full_name } } });
   const OUTSIDE = 'objectstack-ai/not-a-governed-repo';
   const outside = await arm({ [GET]: ok(elsewhere(OUTSIDE)) });

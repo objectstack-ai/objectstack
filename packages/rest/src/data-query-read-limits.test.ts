@@ -124,7 +124,7 @@ describe('data API read limits on both list doors — sqlite', () => {
     expect(big.status, JSON.stringify(big.body)).toBe(200);
     expect(labelsOf(big.body)).toEqual(['b', 'c', 'd', 'e']);
 
-    const grouped = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'n' }] });
+    const grouped = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field: 'kind', order: 'asc' }] });
     expect(grouped.status, JSON.stringify(grouped.body)).toBe(200);
     expect(grouped.body.records).toHaveLength(2);
   });
@@ -142,7 +142,7 @@ describe('data API read limits on both list doors — sqlite', () => {
     expect(next.body.hasMore).toBe(false);
 
     // A grouped read is a list read too: its groups page the same way.
-    const grouped = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'n' }] });
+    const grouped = await query({ groupBy: ['kind'], aggregations: [{ function: 'count', alias: 'n' }], orderBy: [{ field: 'kind', order: 'asc' }] });
     expect(grouped.status, JSON.stringify(grouped.body)).toBe(200);
     expect(grouped.body.records).toHaveLength(2);
   });

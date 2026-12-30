@@ -49,6 +49,7 @@ import {
   UnitSharedRecordIds,
   isSharedRecordIds,
   lowerFilterCondition,
+  markFilterSubtreeProvenance,
   type FilterCondition,
   type DriverOptions,
   type FixedReadLeafRow,
@@ -530,13 +531,16 @@ function declarePgKeyTypePins(driverOf: () => SqlDriver, knexOf: () => Knex): vo
       expect(Number((out[0] as any).n)).toBe(intCase.expected.length);
     });
 
-    it('a malformed grant id fails the statement in the envelope today\'s list fails it in', async () => {
+    it('a malformed grant id fails the statement in the envelope the platform\'s own list fails it in, and a caller\'s list is refused before it', async () => {
       const driver = driverOf();
       const knex = knexOf();
       const intCase = PG_KEY_CASES[0];
       await knex(GRANTS).insert({ id: 'srid_pk_bad', object_name: EXT(intCase), recipient_type: 'user', recipient_id: 'u9', record_id: 'abc', access_level: 'lvl_edit', organization_id: 'org_a' });
       try {
-        const viaList = await driver.find(EXT(intCase), { where: seamed({ id: { $in: [...intCase.grants, 'abc'] } }) }).catch((e) => e);
+        const list = () => ({ id: { $in: [...intCase.grants, 'abc'] } });
+        const viaList = await driver.find(EXT(intCase), { where: seamed(markFilterSubtreeProvenance(list(), 'policy')) }).catch((e) => e);
+        // [#46821] Unmarked, the bad id is the caller's: a 400, by the type of the key.
+        expect(await driver.find(EXT(intCase), { where: seamed(list()) }).catch((e) => e)).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
         const viaLeaf = await driver.find(EXT(intCase), { where: seamed({ id: { $in: SharedRecordIds.read(EXT(intCase), 'u9') } }) }).catch((e) => e);
         expect(viaList).toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
         expect(viaLeaf).toMatchObject({ code: viaList.code, status: viaList.status });
@@ -1250,11 +1254,14 @@ function declareOracleKeyTypePins(cell: FederationDialectCell): void {
         });
       }
 
-      it('a NUMBER key: a grant that is not a number fails both forms alike (DATABASE_ERROR / 500, ORA-01722)', async () => {
+      it('a NUMBER key: a grant that is not a number fails both forms of the platform alike (DATABASE_ERROR / 500, ORA-01722), and a caller\'s list is refused before it', async () => {
         const num = ORACLE_KEY_CASES[1];
         await knex(ORA_GRANTS).insert(grantRows(num, 'u_nan', ['abc', '42']));
         try {
-          const viaList = await oracleAnswer(driver.find(num.object, { where: seamed({ id: { $in: ['abc', '42'] } }) }, ORA_BYPASS));
+          const list = () => ({ id: { $in: ['abc', '42'] } });
+          const viaList = await oracleAnswer(driver.find(num.object, { where: seamed(markFilterSubtreeProvenance(list(), 'policy')) }, ORA_BYPASS));
+          // [#46821] Unmarked, the bad id is the caller's: a 400, by the type of the key.
+          expect(await oracleAnswer(driver.find(num.object, { where: seamed(list()) }, ORA_BYPASS))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
           expect(viaList).toEqual({ code: 'DATABASE_ERROR', status: 500, ora: 'ORA-01722' });
           expect(await oracleAnswer(driver.find(num.object, { where: seamed({ id: { $in: SharedRecordIds.read(num.object, 'u_nan') } }) }, ORA_BYPASS))).toEqual(viaList);
         } finally {
