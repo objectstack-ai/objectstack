@@ -14,7 +14,7 @@
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
 import type { Connector, ConnectorOrigin, ConnectorState } from '@objectstack/spec/integration';
-import type { SeededRunContext } from './runtime-identity.js';
+import type { RunDataContext, SeededRunContext } from './runtime-identity.js';
 
 // ─── Trigger Interface (Plugin Extension Point) ─────────────────────
 
@@ -500,3 +500,16 @@ export type FlowRecordExpander = (
   expandFields: readonly string[],
   runContext: AutomationContext,
 ) => Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined;
+
+/**
+ * Reads the rows a `map` step's items name, in the scope of one supplier of the
+ * run's values (`map-item-records.ts`). Injected by the host: the automation
+ * plugin bridges it to the data engine the CRUD nodes use. When unwired, a
+ * step whose items are records a person named starts none of them.
+ */
+export interface FlowItemRecordReader {
+  /** The rows of `ids` that `scope` is delivered, in any order; a hidden or absent one is left out. */
+  read(object: string, ids: readonly string[], scope: RunDataContext): Promise<ReadonlyArray<Record<string, unknown>>>;
+  /** Whether the account `userId` exists and no ban holds. */
+  accountIsOpen(userId: string): Promise<boolean>;
+}

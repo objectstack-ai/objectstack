@@ -42,6 +42,7 @@ import type { AutomationContext, AutomationResult, ResumeSignal } from '@objects
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { carryAdmittedSession } from '@objectstack/core';
 import { handUpPassedSteps } from './resume-judges.js';
+import { handUpSuppliers, runValueSuppliers } from './run-value-suppliers.js';
 import { runOnBehalfOf, type SeededRunContext } from './runtime-identity.js';
 import type { SuspendedRun } from './engine.js';
 
@@ -93,7 +94,8 @@ export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: 
     // The parent goes on in the same request: the session that admitted it goes with it.
     Object.assign(signal, carryAdmittedSession(endingContext, {}));
     handUpPassedSteps(signal, endingContext);
-    return signal;
+    // Its values came from the child's suppliers too (./run-value-suppliers.ts).
+    return handUpSuppliers(signal, endingContext && runValueSuppliers(endingContext));
 }
 
 /**
@@ -122,7 +124,8 @@ export function carryResumedChildEnding(signal: ResumeSignal, childResult: Autom
     if (handed !== undefined) return carryChildEndingDelegation(signal, (handed as AutomationContext | null) ?? undefined);
     const act = closedActOf(childContext);
     if (act) Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
-    return signal;
+    // Who answered the child since it parked is not known.
+    return handUpSuppliers(signal, undefined);
 }
 
 /**

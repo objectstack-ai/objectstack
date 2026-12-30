@@ -92,7 +92,8 @@
  * - A list view or action that reads a denied field anywhere outside its
  *   column lists (a nested `kanban.groupByField`, a sort, a param) is dropped
  *   whole rather than partially rewritten. An action's handler is not such a
- *   position ({@link ACTION_SCRIPT_KEYS}).
+ *   position ({@link ACTION_SCRIPT_KEYS}), and neither are the holes of the
+ *   sentences the handler says ({@link ACTION_SENTENCE_POSITIONS}).
  * - An action param whose `name` equals a denied field drops the action,
  *   although a param name is a request-body key rather than a field. It is
  *   kept a reference on purpose: it defaults to the param's `field`, and the
@@ -562,6 +563,51 @@ const actionScript: EntryRead = () => false;
 const ACTION_SCRIPT_READS: Readonly<Record<string, EntryRead>> = Object.fromEntries(
     ACTION_SCRIPT_KEYS.map((key) => [key, actionScript]),
 );
+
+/**
+ * [#47063] How each key of one entry of an action's sentence catalogues
+ * (`refusals[CODE]`, `texts[key]`; `data/declared-entry.zod.ts`) is read.
+ * `message` is prose and `status` a number. `params` names the holes of the
+ * sentences, which the action's handler fills with what it decides to say: a
+ * hole called like a field reads no field, so it is no more a position the
+ * caller is served than the handler itself ({@link ACTION_SCRIPT_KEYS}).
+ * `reasons` holds further sentences, each read by this same table. A key the
+ * table does not name is read the fail-safe way.
+ */
+export const ACTION_SENTENCE_POSITIONS = {
+    message: 'prose',
+    status: 'vocabulary',
+    params: 'holes',
+    reasons: 'sentences',
+} as const satisfies Record<string, 'prose' | 'vocabulary' | 'holes' | 'sentences'>;
+
+/**
+ * [#47063] An action's `refusals` or `texts`. The codes, reasons and keys are
+ * map keys the handler asks by, and are not read. A value of the wrong shape
+ * is read whole, the fail-safe way.
+ */
+function actionSentences(catalogue: 'refusals' | 'texts'): EntryRead {
+    const entryReads = (entry: unknown, denied: ReadonlySet<string>, nested: boolean): boolean => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return mentionsDenied(entry, denied, 'skip', 'classified');
+        const read: Record<string, unknown> = {};
+        for (const [key, inner] of Object.entries(entry as Record<string, unknown>)) {
+            const position = (ACTION_SENTENCE_POSITIONS as Record<string, string>)[key];
+            if (position === 'prose' || position === 'vocabulary') continue;
+            if (position === 'holes' && Array.isArray(inner) && inner.every((name) => typeof name === 'string')) continue;
+            if (position === 'sentences' && !nested && inner && typeof inner === 'object' && !Array.isArray(inner)) {
+                if (Object.values(inner as Record<string, unknown>).some((sentence) => entryReads(sentence, denied, true))) return true;
+                continue;
+            }
+            read[key] = inner;
+        }
+        return mentionsDenied(read, denied, 'skip', 'classified');
+    };
+    return (value, denied, scope) => (
+        !value || typeof value !== 'object' || Array.isArray(value)
+            ? readsAsThisObject(catalogue)(value, denied, scope)
+            : Object.values(value as Record<string, unknown>).some((entry) => entryReads(entry, denied, false))
+    );
+}
 
 /** An action's `params`: the action reads a denied field when any one param does. */
 const actionParams: EntryRead = (value, denied, scope) => (
@@ -1330,7 +1376,14 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // An action's `notices` are display only: only each notice's `visible` is
     // read (see `actionNotices`); its `title` / `body` are prose.
     // An action's handler is never a read (see `ACTION_SCRIPT_KEYS`).
-    actions: arrayOf(presentationEntry({}, { ...ACTION_SCRIPT_READS, params: actionParams, notices: actionNotices })),
+    // The holes of its declared sentences are not either (see `ACTION_SENTENCE_POSITIONS`).
+    actions: arrayOf(presentationEntry({}, {
+        ...ACTION_SCRIPT_READS,
+        params: actionParams,
+        notices: actionNotices,
+        refusals: actionSentences('refusals'),
+        texts: actionSentences('texts'),
+    })),
     ...PROTECTION_ENVELOPE,
 };
 

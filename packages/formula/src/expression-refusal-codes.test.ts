@@ -114,6 +114,12 @@ const DATE_NUMBER_ORDERING_USE =
   'five days after `d`), and compare a date with a date — `daysFromNow(n)` / `addDays(d, n)` shift one ' +
   '(`d < daysFromNow(5)`: earlier than five days from now).';
 
+/** [#46195] The rewrites every `date-operand-mismatch*` sentence closes on, over the author's own field. */
+const dateOperandUse = (d: string): string =>
+  `Compare a length of time with a length of time (\`now() - ${d} > duration('24h')\`: more than 24 hours after ` +
+  `\`${d}\`), count whole days (\`daysBetween(${d}, today()) > 1\`), or compare a date with a date (\`${d} < ` +
+  `addDays(now(), -1)\`: earlier than one day ago).`;
+
 const UNKNOWN_FUNCTION_TAIL =
   ' The callable names this platform advertises for authoring are the `functions` list `introspectScope` returns ' +
   '(`CEL_STDLIB_FUNCTIONS`) — pick one of those, or precompute the value in a stored field and reference that field instead.';
@@ -999,6 +1005,103 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'line saying it could not be evaluated. ' + DATE_NUMBER_ORDERING_USE,
     },
   ],
+  // [#46195] A date, a moment or a length of time beside an operand it has no
+  // overload for, under the outcome arm the other date verdicts take.
+  'date-operand-mismatch': [
+    {
+      produce: () => onlyError('predicate', 'now() - record.close_at < now()', { scope: 'record', fieldTypes: { close_at: 'datetime' } }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'record.close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. T' + RECORD_NO_OUTCOME_FAULT.slice(1) +
+        dateOperandUse('record.close_at'),
+    },
+    {
+      // A date field's text: `+` joins it, and the message says so.
+      produce: () => onlyError('predicate', 'record.close_at + record.close_at > 5', { scope: 'record', fieldTypes: { close_at: 'datetime' } }),
+      params: { operands: 'string > int', operator: '>', reference: 'record.close_at' },
+      message:
+        'date operands that do not fit `string > int` — `>` is handed text and a number, and CEL has no such operation. ' +
+        'The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and `+` over ' +
+        'such text joins it, so two dates are never added. T' + RECORD_NO_OUTCOME_FAULT.slice(1) +
+        dateOperandUse('record.close_at'),
+    },
+    {
+      // A sharing rule's condition compiles to a query filter, which lowers no arithmetic.
+      produce: () =>
+        onlyError('predicate', 'now() - record.close_at < now()', {
+          scope: 'record', fieldTypes: { close_at: 'datetime' }, filterCompiled: true,
+        }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'record.close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. This condition is compiled to a query filter, which ' +
+        'cannot lower this one, so the rule cannot be enforced as written. ' +
+        'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+        'so `daysBetween` and `daysFromNow` do not compile here.',
+    },
+  ],
+  'date-operand-mismatch-fail-closed': [
+    {
+      produce: () =>
+        onlyError('predicate', 'now() - record.close_at < now()', {
+          scope: 'record', fieldTypes: { close_at: 'datetime' }, faultOutcome: 'fail-closed',
+        }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'record.close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. This faults at runtime, and here an expression that ' +
+        'cannot be evaluated fails closed: the write (or the operation a hook guards) is refused, not skipped (it does ' +
+        'not read null). ' +
+        dateOperandUse('record.close_at'),
+    },
+  ],
+  'date-operand-mismatch-fail-open': [
+    {
+      produce: () =>
+        onlyError('predicate', 'now() - record.close_at < now()', {
+          scope: 'record', fieldTypes: { close_at: 'datetime' }, faultOutcome: 'fail-open',
+        }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'record.close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. This faults at runtime, and here the rule is ' +
+        'advisory, so a rule that cannot be evaluated is skipped, not refused: the write proceeds, the rule is never ' +
+        'applied (its advisory never fires), and the only trace is a log line saying it could not be evaluated. ' +
+        dateOperandUse('record.close_at'),
+    },
+  ],
+  'date-operand-mismatch-run-fails': [
+    {
+      produce: () =>
+        onlyError('predicate', 'now() - close_at < now()', {
+          fields: ['close_at'], fieldTypes: { close_at: 'datetime' }, faultOutcome: 'run-fails',
+        }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. This faults at runtime, and a flow condition that ' +
+        'cannot be evaluated fails the run: the flow stops at this condition and the work the flow exists to do is not ' +
+        'done (it does not read null). ' +
+        dateOperandUse('close_at'),
+    },
+  ],
+  'date-operand-mismatch-run-may-fail': [
+    {
+      produce: () =>
+        onlyError('predicate', 'now() - close_at < now()', {
+          fields: ['close_at'], fieldTypes: { close_at: 'datetime' },
+        }),
+      params: { operands: 'google.protobuf.Duration < google.protobuf.Timestamp', operator: '<', reference: 'close_at' },
+      message:
+        'date operands that do not fit `google.protobuf.Duration < google.protobuf.Timestamp` — `<` is handed a length ' +
+        'of time and a moment in time, and CEL has no such operation. This faults wherever `close_at` holds the date when ' +
+        'the condition runs, and a flow condition that cannot be evaluated fails the run: the flow stops at this ' +
+        'condition and the work the flow exists to do is not done (it does not read null). ' +
+        dateOperandUse('close_at'),
+    },
+  ],
   'day-offset-number-field': [
     {
       // [#40826] An `(int)` day offset handed a number field: no overload takes the double the run holds.
@@ -1272,6 +1375,9 @@ const SWEEP_SOURCES: readonly string[] = [
   'record.close_date - record.close_date',
   'today() - record.close_date',
   'close_date - close_date > duration("1h")',
+  // [#46195] A length of time ordered against a moment, at both scopes.
+  'now() - record.close_date < now()',
+  'now() - close_date < now()',
   // [#32595] A date field's text handed to a call that refuses text.
   'isoDate(record.close_date)',
   // [#34363] The string overload over a date-only field: the optional `shift` clause.

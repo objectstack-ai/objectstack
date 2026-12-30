@@ -240,6 +240,13 @@ own width.
 
 [Releases](#releases) restates the plan as a table.
 
+*Note (2026-12-29):* the stored base quantity (`baseQuantity.field`) follows the field-level security of the quantity
+that declares it, as a computed field follows its inputs
+(`packages/plugins/plugin-security/src/field-masker.ts#readComputedFieldInputs`): a reader who is not served the
+quantity whole is not served its base quantity. It is the rule the maintainer ruled for the home amount this record
+mirrors (ADR-0144 D5, note of 2026-12-29, 「自动跟着隐藏」); the question named amounts. The factor used, the app's
+factor and the unit fields keep their own permissions.
+
 ### U8 — No formula conversion function
 
 > **U8 · No formula conversion function.** A formula is virtual and cannot be totalled. No unit key ships ahead of

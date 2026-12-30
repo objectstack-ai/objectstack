@@ -361,7 +361,7 @@ import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import {
   type MatchesFilterOptions,
 } from '@objectstack/formula';
-import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldExpression, type ComputedFieldInput, type ComputedFieldInputs } from './field-masker.js';
+import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldInputs, type ComputedFieldInputs } from './field-masker.js';
 import {
   PermissionDeniedError,
 } from './errors.js';
@@ -591,8 +591,9 @@ interface ObjectSecurityMeta {
    */
   fieldMaskingRules: Record<string, FieldMaskingRule>;
   /**
-   * What each computed field of this object (a `formula`, or a stored field
-   * declaring an `expression`) is computed from ({@link readComputedFieldExpression}).
+   * What each computed field of this object (a `formula`, a stored field
+   * declaring an `expression`, or a stored home amount or base quantity) is
+   * computed from ({@link readComputedFieldInputs}).
    * Field-level security covers what a value is computed from: every reader
    * of the field map — the result masker, the query guard, the read
    * projection and the explain `fls` layer — withholds a computed field from
@@ -6596,12 +6597,6 @@ export class SecurityPlugin implements Plugin {
     const fieldRequiredPermissions: Record<string, string[]> = {};
     // [#8993] Per-field partial-masking rules: { fieldName -> FieldMaskingRule }.
     const fieldMaskingRules: Record<string, FieldMaskingRule> = {};
-    // What each computed field is computed from: { fieldName -> its reads }.
-    const computedFieldInputs: Record<string, ComputedFieldInput> = {};
-    const collectComputedReads = (fname: string, fdef: unknown) => {
-      const input = readComputedFieldExpression(fdef);
-      if (input !== undefined) computedFieldInputs[fname] = input;
-    };
     const collectMaskingRule = (fname: string, fdef: any) => {
       const raw = fdef?.maskingRule;
       if (raw === undefined || raw === null) return;
@@ -6628,16 +6623,18 @@ export class SecurityPlugin implements Plugin {
           fieldRequiredPermissions[String(f.name)] = f.requiredPermissions.map(String);
         }
         if (f?.name) collectMaskingRule(String(f.name), f);
-        if (f?.name) collectComputedReads(String(f.name), f);
       }
     } else if (fields && typeof fields === 'object') {
       for (const [fname, fdef] of Object.entries(fields)) {
         const rp = (fdef as any)?.requiredPermissions;
         if (Array.isArray(rp) && rp.length > 0) fieldRequiredPermissions[fname] = rp.map(String);
         collectMaskingRule(fname, fdef);
-        collectComputedReads(fname, fdef);
       }
     }
+    // What each computed field is computed from: { fieldName -> its reads }.
+    // Read off the whole map: a stored home amount and a stored base quantity
+    // are declared on the amount and the quantity they convert.
+    const computedFieldInputs = readComputedFieldInputs(fields);
     const meta = {
       isPrivate: (obj as any)?.access?.default === 'private',
       // The object's own two clauses, and nothing else. This meta is the single

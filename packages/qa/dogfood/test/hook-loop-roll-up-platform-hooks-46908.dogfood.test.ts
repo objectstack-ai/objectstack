@@ -208,10 +208,7 @@ describe("[#46908] what the platform's hooks leave on an order whose lines a hoo
   it.each(['pending', 'decided'] as const)('an order that stores a rounded value from its total, whose approval is %s: updated for each line', async (at) => {
     const [as, each] = await both('hlplat_whole', 'hlplat_piece', at);
     expect(as).toEqual(each);
-    // While the outcome is due the lock refuses a recompute that stores more than
-    // totals. The hook is not told, its save succeeds, and the total stays.
-    expect(as).toMatchObject(at === 'pending'
-      ? { row: { total: 0, due: 0 }, updates: 3, history: 3, refused: ['refused '] }
-      : { row: { total: 60, due: 120 }, updates: 0, history: 0, refused: ['refused '] });
+    // [#47031] Also while the outcome is due: the lock lets the recompute pass with what the engine computed beside the total.
+    expect(as).toMatchObject({ row: { total: 0, due: 0 }, updates: 3, history: 3, amounts: [0, 0, 0], refused: ['refused '] });
   });
 });

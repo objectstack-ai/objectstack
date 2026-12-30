@@ -459,6 +459,11 @@ export const SECURITY_ROLLUP_SOURCE_UNREADABLE_EXPLANATION: RuleExplanation = {
       'and the finding names the field or the object that withholds it. Read off the metadata: the fields ' +
       'the expression names on its record, and one step through a reference to an object this stack ' +
       'defines. An expression that does not parse is not judged.',
+    'A stored home amount (`currencyConfig.homeAmount.field`) and a stored base quantity ' +
+      '(`unitConfig.baseQuantity.field`) are computed fields in this sense: each is the conversion of the ' +
+      'amount or quantity that declares it, and is not served to a reader who may not read that field. A ' +
+      'roll-up over line home amounts, the usual consolidated total, is therefore reported for a set that may ' +
+      'not read the line amount.',
     'Reported for each permission set and each summary field the set can see: it reads the parent object ' +
       'and the summary field through all three gates. A set that cannot see the column is not reported. A ' +
       '`count` reads no value, so its `field` is not judged; the fields its `filter` tests are. Only the ' +

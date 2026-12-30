@@ -173,3 +173,29 @@ describe('ImportWizard: an import undo that runs in the background (objectstack#
     expect(screen.queryByTestId('import-cancelled-undo-partial')).not.toBeInTheDocument();
   }, 20000);
 });
+
+/**
+ * The five columns do not fit a phone (objectstack#39768): below `md` each import
+ * is a block of its own, so its Undo or Cancel needs no sideways scroll. jsdom
+ * lays nothing out; the classes that place each part are the pin.
+ */
+describe('ImportWizard: recent imports on a phone (objectstack#39768)', () => {
+  it('puts the action beside the status and the result on a full line, and keeps the table from md up', async () => {
+    openHistory({ job: JOB });
+    const undo = await screen.findByTestId(`import-history-undo-${JOB_ID}`);
+    const row = screen.getByTestId(`import-history-row-${JOB_ID}`);
+    const [status, rows, result, time, action] = within(row).getAllByRole('cell');
+
+    expect(row).toHaveClass('max-md:grid');
+    expect(row.closest('table')!.tHead).toHaveClass('max-md:hidden');
+    expect(status).toHaveTextContent('Succeeded');
+    expect(action).toContainElement(undo);
+    expect(action).toHaveClass('max-md:row-start-1', 'max-md:col-start-2');
+    expect(result).toHaveClass('max-md:row-start-2', 'max-md:col-span-2');
+    for (const cell of [rows, time]) expect(cell).toHaveClass('max-md:row-start-3');
+    // The column's own header is not drawn there, so the count carries its name.
+    expect(within(rows).getByText('Rows')).toHaveClass('md:hidden');
+    // Nothing but `max-md:` classes were added: a table row keeps its display from md up.
+    expect(row).not.toHaveClass('grid');
+  });
+});

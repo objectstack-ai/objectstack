@@ -61,6 +61,15 @@
  * read once for all of them. A check that fails is reported at `error`, and the
  * rule's whole pass, both halves, runs after listening.
  *
+ * ## A queue that is not there
+ *
+ * A rule may share with a queue another package declares. While no package declares
+ * it, the rule has another version ({@link declaredRuleVersion}), so the start that
+ * finds the queue again runs the rule's pass. The start that finds it gone withdraws
+ * what its members held, as the check of the recipients of any rule whose version is
+ * recorded, and then runs the grant half once: an organization's own queue may
+ * answer to the name now. Later starts without the queue only check the recipients.
+ *
  * ## A pass a stopped process owed
  *
  * `sys_sharing_rule_pass` (`rule-pass-progress.ts`) says which rules were owed a
@@ -161,24 +170,33 @@ const namesRecordsById = (criteria: unknown): boolean =>
  * (`SharingRuleService.storesUnitRows`). The version then says so, and is one that a
  * release from before those rows does not compute: started again, that release runs
  * the rule and builds its own grants, and so does this one the other way round.
+ *
+ * `queueGone`: no package declares the queue the rule shares with
+ * (`SharingRuleService.recipientQueueGone`). A rule whose queue is there keeps the
+ * version it has.
  */
-export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
+export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false, queueGone = false): string {
   return versionHash(rule, {
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
     ...(!unitRows && namesRecordsById(rule.criteria) ? { id: ID_READING } : {}),
     ...(unitRows ? { rows: 'unit' } : {}),
+    ...(queueGone ? { queue: 'gone' } : {}),
   });
 }
 
 /**
  * The versions {@link declaredRuleVersion} has recorded for `rule` where its grants
- * name people: the one of this release, of one from before {@link ID_READING}, and
- * of one from before {@link DAY_READING} as well. A version with the `rows` part
- * says that the grants name a unit, and is not among them.
+ * name people: the one of this release, with the queue it shares with there and
+ * gone, of one from before {@link ID_READING}, and of one from before
+ * {@link DAY_READING} as well. A version with the `rows` part says that the grants
+ * name a unit, and is not among them.
  */
 export function personRowVersions(rule: DeclaredSharingRule): ReadonlySet<string> {
   const day: Record<string, string> = criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {};
-  return new Set([declaredRuleVersion(rule), versionHash(rule, day), versionHash(rule, {})]);
+  return new Set([
+    declaredRuleVersion(rule), versionHash(rule, day), versionHash(rule, {}),
+    ...(rule.recipientType === 'queue' ? [declaredRuleVersion(rule, false, true)] : []),
+  ]);
 }
 
 function versionHash(rule: DeclaredSharingRule, readings: Record<string, string>): string {
@@ -207,6 +225,8 @@ export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
   /** Are the grants of such a rule stored as rows that name its unit? Absent: no. */
   storesUnitRows?(rule: RuleRecipient): boolean;
+  /** Does `rule` share with a queue no package declares now? Asked of what is loaded, never of the store. Absent: no. */
+  recipientQueueGone?(rule: DeclaredSharingRule): boolean;
   reconcileDeclaredRule(
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
@@ -229,7 +249,10 @@ export interface DeclaredRuleBackfillLogger {
 export interface DeclaredRuleBackfillReport {
   /** Rules reconciled, their version recorded. */
   completed: string[];
-  /** Rules whose recorded version matched: only their recipients were checked. */
+  /**
+   * Rules whose recorded version matched: only their recipients were checked. One whose
+   * queue has gone since is also in the list its grant half ends in.
+   */
   current: string[];
   /** Rules served in no organization this boot (none yet, unknown, or switched off): nothing ran, nothing recorded. */
   unserved: string[];
@@ -268,8 +291,11 @@ interface MarkerRow {
 }
 
 /** The version `rules` records for a completed pass of `rule` in this process. */
-export function versionToRecord(rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows'>, rule: DeclaredSharingRule): string {
-  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType, recipient_expand_as: rule.expandAs }) === true);
+export function versionToRecord(
+  rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows' | 'recipientQueueGone'>, rule: DeclaredSharingRule,
+): string {
+  const unitRows = rules.storesUnitRows?.({ recipient_type: rule.recipientType, recipient_expand_as: rule.expandAs }) === true;
+  return declaredRuleVersion(rule, unitRows, rules.recipientQueueGone?.(rule) === true);
 }
 
 async function readMarkers(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<MarkerRow[]> {
@@ -377,7 +403,11 @@ export async function prepareDeclaredRuleBackfill(deps: {
   const judged = declared.map((rule) => {
     const version = versionToRecord(rules, rule);
     const marker = recorded.get(rule.name);
-    return { rule, version, marker, current: marker?.version === version && standing.get(rule.name)?.owed !== true };
+    // The rule is as it was, and the queue it shares with has gone since: its recipients are all there is to withdraw.
+    const queueLeft = marker !== undefined && marker.version !== version
+      && rules.recipientQueueGone?.(rule) === true && marker.version === declaredRuleVersion(rule);
+    const current = (marker?.version === version || queueLeft) && standing.get(rule.name)?.owed !== true;
+    return { rule, version, marker, queueLeft, current };
   });
   const checkRecipients = await rules.declaredRuleRecipientChecks(
     new Set(shouldStop?.() ? [] : judged.filter((j) => j.current).map((j) => j.rule.name)),
@@ -386,11 +416,13 @@ export async function prepareDeclaredRuleBackfill(deps: {
   const owedPass = judged.filter((j) => !j.current).map((j) => j.rule.name);
   const holding = owedPass.length > 0 && !shouldStop?.() ? await rulesHoldingGrants(rules, owedPass, logger) : null;
 
-  for (const { rule, version, marker, current } of judged) {
+  for (const { rule, version, marker, queueLeft, current } of judged) {
     if (current) {
       report.current.push(rule.name);
       if (shouldStop?.()) continue;
       try {
+        // ⛔ Before the check: what it withdraws is owed again once the queue is back, whatever ends this start.
+        if (queueLeft) await deleteMarker(engine, marker!.id);
         const retired = await checkRecipients(rule.name, { shouldStop });
         report.recipientsRetired += retired;
         if (retired > 0) {
@@ -398,6 +430,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
             rule: rule.name, recipientsRetired: retired,
           });
         }
+        if (queueLeft) plan.pending.push({ name: rule.name, version, revokeComplete: true });
       } catch (err: any) {
         // The rule's whole pass withdraws the same grants. Its version goes, as before any pass, so the
         // next boot runs one if this boot's does not complete. Where it cannot go, that boot checks again.

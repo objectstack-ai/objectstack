@@ -139,6 +139,38 @@ describe('[ADR-0106 D1, #34901] SecurityPlugin.getMetadataReadableWithheldFields
     await expect(security.getMetadataReadableWithheldFields(OBJECT, CALLERS.admitted)).resolves.toEqual([]);
   });
 
+  it('a withheld home amount or base quantity follows the amount or quantity that declares it', async () => {
+    // [ADR-0144 D5, ADR-0158 U7 R2] The declaration stands on the source, so the stored map is read whole.
+    const registry = registryWithExtension({
+      extensionFields: {
+        m1_code: { name: 'm1_code', type: 'text', label: 'Currency' },
+        m1_day: { name: 'm1_day', type: 'date', label: 'Date' },
+        m1_unit: { name: 'm1_unit', type: 'text', label: 'Unit' },
+        m1_cost: {
+          name: 'm1_cost', type: 'currency', label: 'Cost',
+          currencyConfig: { currencyMode: 'record', currencyField: 'm1_code', homeAmount: { field: 'm1_cost_home', rateDate: 'm1_day', rateField: 'm1_cost_rate' } },
+        },
+        m1_cost_home: { name: 'm1_cost_home', type: 'currency', label: 'Cost (home)', readonly: true },
+        m1_cost_rate: { name: 'm1_cost_rate', type: 'number', label: 'Rate', readonly: true },
+        m1_weight: {
+          name: 'm1_weight', type: 'number', label: 'Weight',
+          unitConfig: { unitMode: 'record', unitField: 'm1_unit', baseQuantity: { field: 'm1_weight_kg', factorUsedField: 'm1_weight_factor' } },
+        },
+        m1_weight_kg: { name: 'm1_weight_kg', type: 'number', label: 'Weight (kg)', readonly: true, unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+        m1_weight_factor: { name: 'm1_weight_factor', type: 'number', label: 'Factor', readonly: true },
+      },
+    });
+    const hidden = { readable: false, editable: false };
+    const sets = [...SETS, set('deny_sources', { fields: { [`${OBJECT}.m1_cost`]: hidden, [`${OBJECT}.m1_weight`]: hidden } })];
+    const { security } = await boot({ registry, sets });
+    const told = async (permissions: string[]) =>
+      (await security.getMetadataReadableWithheldFields(OBJECT, { userId: 'u_sources', positions: [], permissions }))?.slice().sort();
+    const beside = ['m1_code', 'm1_cost_rate', 'm1_day', 'm1_unit', 'm1_weight_factor'];
+    expect(await told(['deny_sources'])).toEqual(beside);
+    // Control: a caller who reads both sources is told each of them and each converted value.
+    expect(await told(['open'])).toEqual([...beside, 'm1_cost', 'm1_cost_home', 'm1_weight', 'm1_weight_kg'].sort());
+  });
+
   it('a zero-set caller is judged by the D7 fallback set', async () => {
     const fallbackDenies = SETS.map((s) => (s.name === 'member_default'
       ? set('member_default', { fields: { [`${OBJECT}.m1_margin`]: { readable: false, editable: false } } })

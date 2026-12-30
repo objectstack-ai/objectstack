@@ -17,6 +17,8 @@ export class Doors {
   publishesAll = false;
   /** What the publish door answers instead of publishing. */
   publishing: (() => { status: number; body: unknown }) | undefined;
+  /** The types the server says it runs no script of; `undefined` is a server that does not say. */
+  unrun: readonly string[] | undefined;
   private n = 0;
 
   save(key: string, body: unknown): void {
@@ -63,6 +65,7 @@ export class Doors {
     }
     const key = `${type}/${name}`;
     if (type === '_drafts') return ok({ drafts: [...this.drafts.keys()].map((k) => ({ type: k.split('/')[0], name: k.split('/')[1] })) });
+    if (type === 'types') return ok({ types: [], entries: ['hook', 'action', 'view'].map((t) => ({ type: t, ...(this.unrun && t !== 'view' ? { runsAuthoredBodies: !this.unrun.includes(t) } : {}) })) });
     if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: ID })) });
     const [live, draft] = [this.items.get(key), this.drafts.get(key)];
     if (tail === 'layers') return ok({ overlay: live?.body, overlayVersion: live?.version, draft: draft?.body ?? null });

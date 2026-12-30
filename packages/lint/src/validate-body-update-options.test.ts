@@ -120,6 +120,7 @@ describe('which calls are reported', () => {
     ['an expression over a literal', "id, { decision: 'x' }.patch"],
     ['an empty bag', 'id, {}'],
     ['a name that only ends like an id', 'paid, { decision: d }'],
+    ...[')', ']', '}'].map((c): [string, string] => [`a regular expression that holds a ${c}`, `{ decision }, { where: { code: raw.replace(/\\${c}/g, ''), stage: 'won' } }`]),
   ])('is silent on %s', (_label, args) => {
     expect(call(args)).toEqual([]);
   });

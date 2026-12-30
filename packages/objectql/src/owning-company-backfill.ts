@@ -20,7 +20,9 @@
  * says so ({@link OWNING_COMPANY_BACKFILL_NOTE}). Two of the insert's answers are
  * not there for an old record, because nothing stored tells them: the record the
  * automation that made it ran for, and the acting person, who stands in for a
- * missing owner.
+ * missing owner. A source lookup to an object that is not registered in this run
+ * is passed over, as on an insert, and the report names it
+ * ({@link passedOverSourcesNote}): the next source or the owner decides, for good.
  *
  * ## In which order
  *
@@ -114,6 +116,12 @@ export const OWNING_COMPANY_BACKFILL_NOTE =
 export const OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE =
   'A record that breaks a validation rule of its object today is counted here, but --apply can still be refused on it. '
   + 'It then names the record with the reason, leaves it empty and writes the others.';
+
+/** What both runs add where a record holds a value in a source lookup whose object is not registered: the lookups, as `object.field (target)`. */
+function passedOverSourcesNote(lookups: Iterable<string>): string {
+  return `Not asked for a company, because the object is not loaded here: ${[...lookups].sort().join(', ')}. `
+    + 'A record with a value there takes the company of its next source document or of its owner, and --apply writes that for good.';
+}
 
 /** The engine surface the run needs. */
 export interface OwningCompanyBackfillEngine {
@@ -215,7 +223,7 @@ export interface OwningCompanyBackfillDuplicate {
 export interface OwningCompanyBackfillReport {
   /** False on a dry run: nothing was written. */
   applied: boolean;
-  /** {@link OWNING_COMPANY_BACKFILL_NOTE}, and on a dry run {@link OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE}. */
+  /** {@link OWNING_COMPANY_BACKFILL_NOTE}, on a dry run {@link OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE}, and {@link passedOverSourcesNote} where there is one to name. */
   notes: string[];
   organizations: OwningCompanyBackfillOrganization[];
   empty: number;
@@ -287,14 +295,16 @@ export async function backfillOwningCompaniesInBatchesOf(
   };
   if (!holdsUnits(engine)) return report;
   const order = owningCompanyFillOrder(engine);
+  const passedOver = new Set<string>();
   const organizations = await organizationIds(engine, options.retry, batch);
   for (const organizationId of [...organizations, null]) {
     const only = organizations.length === 1 ? organizations[0]! : null;
-    const pass = new OrganizationPass(engine, logger, options, report, organizationId, organizationId === only, batch);
+    const pass = new OrganizationPass(engine, logger, options, report, passedOver, organizationId, organizationId === only, batch);
     const entry = await pass.run(order);
     // Units with no organization are the exception: said only where there are any.
     if (organizationId !== null || entry.companies > 0) report.organizations.push(entry);
   }
+  if (passedOver.size > 0) report.notes.push(passedOverSourcesNote(passedOver));
   return report;
 }
 
@@ -345,6 +355,8 @@ class OrganizationPass {
     private readonly logger: OwningCompanyBackfillLogger,
     private readonly options: OwningCompanyBackfillOptions,
     private readonly report: OwningCompanyBackfillReport,
+    /** The source lookups a record has a value in whose object is not registered. */
+    private readonly passedOver: Set<string>,
     private readonly organizationId: string | null,
     /** Whether the objects that store no organization are this pass's. */
     private readonly ownsUnscoped: boolean,
@@ -520,6 +532,9 @@ class OrganizationPass {
   /** Count these records, and on an apply write the ones that have an answer. */
   private async settle(object: string, rows: ReadonlyArray<Row>, companies: ReadonlyArray<string | undefined>): Promise<void> {
     const tally = this.tallyOf(object);
+    for (const { field, target } of sourceLookupsOf(this.engine, object)) {
+      if (!this.engine.getObject(target) && rows.some((row) => idOf(row[field]) !== undefined)) this.passedOver.add(`${object}.${field} (${target})`);
+    }
     const answered: Decided[] = [];
     rows.forEach((row, i) => {
       const company = companies[i];
