@@ -23,7 +23,7 @@ import {
 import {
   blankWithCompany, companiesAsFarAsKnown, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
 } from './company-match-key.js';
-import { CompanyReferences, NumberLookup, type OpenRow, type RowCompany } from './company-reference.js';
+import { CompanyReferences, NumberLookup, type OpenRow } from './company-reference.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
@@ -1178,6 +1178,9 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
   // (object, display) so a name repeated across rows costs one query. The
   // target's exposure is asked first, once per target per import (#22739).
   const refCache = new Map<string, RefMatch>();
+  // [#47053] What a row that is read before its turn found. It joins `refCache` when a row
+  // asks for it in its turn, and is forgotten with every write.
+  const early = new Map<string, RefMatch>();
   const servedTargets = new Map<string, Promise<ServedReferenceTarget | null>>();
   const servedTarget = (referenceObject: string): Promise<ServedReferenceTarget | null> => {
     let served = servedTargets.get(referenceObject);
@@ -1212,16 +1215,24 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
       // A field the scope already fixes is no candidate: it cannot equal both.
       .filter((f) => !scope || !Object.prototype.hasOwnProperty.call(scope, f));
   };
-  const resolveRef: RefResolver = async (referenceObject, display, meta, scope) => {
-    const target = await servedTarget(referenceObject);
-    if (!target) return {};
+  type Scope = Parameters<RefResolver>[3];
+  const cacheKeysOf = (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope): { cacheKey: string; earlyKey: string } => {
     // [#33523] A scoped lookup is a different question from the unscoped one:
     // the same name can be one record under one master and none under another.
     const cacheKey = scope
       ? `${referenceObject}::${display}::${JSON.stringify(Object.entries(scope).sort(([a], [b]) => a.localeCompare(b)))}`
       : `${referenceObject}::${display}`;
+    return { cacheKey, earlyKey: `${meta.displayField ?? ''}::${cacheKey}` };
+  };
+  const resolve = async (referenceObject: string, display: string, meta: ExportFieldMeta, scope: Scope, ahead: boolean): Promise<RefMatch> => {
+    const target = await servedTarget(referenceObject);
+    if (!target) return {};
+    const { cacheKey, earlyKey } = cacheKeysOf(referenceObject, display, meta, scope);
     const cached = refCache.get(cacheKey);
     if (cached) return cached;
+    const known = early.get(earlyKey);
+    if (known && !ahead) refCache.set(cacheKey, known);
+    if (known) return known;
     const candidates = candidatesOf(target, meta, scope);
     const lookup = async (): Promise<RefMatch> => {
       let match: RefMatch = {};
@@ -1273,18 +1284,24 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
     // Only a reference to THIS object can be satisfied from the buffer, so we
     // don't flush for a miss on some other object (framework#3148): the
     // caller's `onMiss` says whether it wrote anything.
-    if (!match.id && !match.ambiguous && await onMiss?.(referenceObject)) match = await lookup();
+    if (!ahead && !match.id && !match.ambiguous && await onMiss?.(referenceObject)) match = await lookup();
     // Cache only a definitive verdict. A bare miss ({}) is deliberately NOT
     // cached: the referenced row may be created by a later flush, and a
     // negative-cache entry would pin the miss forever (the pre-fix regression).
-    if (match.id != null || match.ambiguous) refCache.set(cacheKey, match);
+    if (match.id != null || match.ambiguous) (ahead ? early.set(earlyKey, match) : refCache.set(cacheKey, match));
     return match;
   };
+  const resolveRef: RefResolver = (referenceObject, display, meta, scope) => resolve(referenceObject, display, meta, scope, false);
 
   return {
     numbers: new NumberLookup({
       find: async (object, query, as) => findRows(await p.findData(importReadRequest({ object, query: { object, ...query } }, { environmentId, context: as }))),
-      context, resolveRef, onMiss,
+      context, resolveRef, onMiss, early,
+      resolveAhead: (object, display, meta, scope) => resolve(object, display, meta, scope, true),
+      kept: (object, display, meta, scope) => {
+        const { cacheKey, earlyKey } = cacheKeysOf(object, display, meta, scope);
+        return refCache.get(cacheKey) ?? early.get(earlyKey);
+      },
       // One read for all of them, less the usual identifiers this target does not declare: those would have it
       // refused. A read that is refused all the same says nothing, so they are asked one by one again.
       mayBeWider: async (object, display, meta, scope) => {
@@ -1559,7 +1576,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     const readsCompany = keySets.some(isCompanyKey);
     if (readsCompany) writtenBy = new Map();
     const decides = (f: string): boolean => keyColumns.includes(f) || (readsCompany && metaMap.get(f)?.reference !== undefined);
-    const keyed: Array<Record<string, unknown> | undefined> = [];
+    const keyed: Array<Record<string, unknown> | undefined> = keysRead = rows.map(() => undefined);
     const inexact: string[][] = [];
     let waiting: number[] = [];
     // Many rows are asked for in one call: what they name in common is read once.
@@ -1574,6 +1591,24 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
         keyed[i] = company === undefined ? undefined : inCompany(keyed[i]!, company);
       }
     };
+    const keep = (i: number, coerced: Awaited<ReturnType<typeof coerceRow>>): void => {
+      inexact[i] = coerced.inexactNumbers;
+      const keySet = coerced.errors.some((e) => decides(e.field)) ? undefined : keySetOf(coerced.data);
+      if (!keySet) return;
+      keyed[i] = coerced.data;
+      if (isCompanyKey(keySet)) waiting.push(i);
+    };
+    // [#47053] A key that names a record by a number of each company is read in the company of its row.
+    let numbered: Array<{ i: number; own: OpenRow }> = [];
+    const readNumbered = async (): Promise<void> => {
+      const asked = numbered;
+      numbered = [];
+      const found = await readAhead(asked.map(({ i }) => i));
+      for (const { i, own } of asked) {
+        own.company = found.get(i)?.company;
+        try { keep(i, own.company ? await references.close(own) : own.read); } catch { /* the row's own pass reports the throw */ }
+      }
+    };
     for (let i = 0; i < rows.length; i++) {
       const cells: Record<string, any> = {};
       for (const f of readsCompany ? Object.keys(rows[i]) : keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) defineOwnColumn(cells, f, rows[i][f]);
@@ -1581,16 +1616,15 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
         // The whole row is the scope source: a key column naming a detail is
         // resolved within the row's master as the row's own pass does, one
         // level deep (a master column outside the keys resolves unscoped).
-        const company = companyAhead[i];
-        const coerced = company ? await references.readIn(company, cells, rows[i]) : await coerceRow(cells, metaMap, coerceCtx, rows[i]);
-        inexact[i] = coerced.inexactNumbers;
-        const keySet = coerced.errors.some((e) => decides(e.field)) ? undefined : keySetOf(coerced.data);
-        keyed.push(keySet ? coerced.data : undefined);
-        if (keySet && isCompanyKey(keySet)) waiting.push(i);
-      } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
+        const own = readsNumbers ? await references.open(cells, rows[i]) : undefined;
+        if (own && own.waiting.size > 0) numbered.push({ i, own });
+        else keep(i, own?.read ?? await coerceRow(cells, metaMap, coerceCtx, rows[i]));
+      } catch { /* the row's own pass reports the throw */ }
+      if (numbered.length >= MAX_CREATE_BATCH_SIZE) await readNumbered();
       if (waiting.length >= MAX_CREATE_BATCH_SIZE) await askCompanies();
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
+    await readNumbered();
     await askCompanies();
     const shared = rowsSharingKeyOf(keyed, companyKeySets, inexact, readsCompany ? blankWithCompany(blankKeyFields) : blankKeyFields);
     // A refusal names the author's key.
@@ -1598,6 +1632,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
 
   let sharingKey: Awaited<ReturnType<typeof rowsSharingKey>> = new Map();
+  /** What each row's key was read as by it. */
+  let keysRead: Array<Record<string, unknown> | undefined> = [];
 
   const writeCtx = importWriteContext({ context, runAutomations, treatAsHistorical });
 
@@ -1605,53 +1641,54 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const references = new CompanyReferences(opts, coerceCtx, coerceCtx.numbers, metaMap, writeCtx);
   let readsNumbers = false;
   /**
-   * The company a create of each such row would get, asked for many rows at
-   * once before any is written. A row whose company is not known by then (one of
-   * its lookups names an earlier row of the file) is asked for in its own turn.
+   * The rows read before their turn, to ask for the companies of many at once:
+   * those whose key needs it when the keys are compared, any other in a run that
+   * starts at the first row that needs its company. It holds for a row that
+   * still reads the same in its turn ({@link CompanyReferences.areAlike}). One
+   * whose company was not known is not here, and is asked for in its turn.
    */
-  const companyAhead: Array<RowCompany | undefined> = [];
-  const settleAhead = async (): Promise<void> => {
-    if (!(readsNumbers = await references.isAskedBy(rows))) return;
-    let waiting: Array<{ i: number; row: OpenRow }> = [];
-    const settle = async (): Promise<void> => {
-      const asked = waiting;
-      waiting = [];
-      await references.settle(asked.map(({ row }) => row));
-      for (const { i, row } of asked) if (row.company?.company !== undefined) companyAhead[i] = row.company;
-    };
-    for (let i = 0; i < rows.length; i++) {
+  const readBefore = new Map<number, OpenRow>();
+  let readUpTo = 0;
+  const readAhead = async (which: readonly number[]): Promise<ReadonlyMap<number, OpenRow>> => {
+    const waiting: Array<{ i: number; row: OpenRow }> = [];
+    for (const i of which) {
       try {
-        const row = await references.open(rows[i]);
+        const row = await references.open(rows[i], rows[i], { ahead: true });
         if (row.waiting.size > 0) waiting.push({ i, row });
       } catch { /* the row's own pass reports the throw */ }
-      if (waiting.length >= MAX_CREATE_BATCH_SIZE) await settle();
-      if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    await settle();
-  };
-  /**
-   * A cell of row `i` was a number when the file was first read, and names a
-   * record of an earlier row now: what that reading said of the row is out of
-   * date, its company, and its key where the cell is a part of it.
-   */
-  const forgetAhead = (i: number, cells: ReadonlySet<string>): void => {
-    companyAhead[i] = undefined;
-    rowCompanies[i] = undefined;
-    const shared = sharingKey.get(i);
-    if (!shared || !(writtenBy || [...cells].some((f) => shared.keySet.includes(f)))) return;
-    sharingKey.delete(i);
-    shared.rowNos.splice(shared.rowNos.indexOf(i + 1), 1);
+    await references.settle(waiting.map(({ row }) => row));
+    for (const { i, row } of waiting) if (row.company?.company !== undefined) readBefore.set(i, row);
+    return readBefore;
   };
   /** Coerce every cell of row `i`. `found` is the lookup of its stored record, where that had to come first. */
   const readRow = async (i: number): Promise<Awaited<ReturnType<typeof coerceRow>> & { found?: Awaited<ReturnType<typeof findExistingIn>> }> => {
     if (!readsNumbers) return coerceRow(rows[i], metaMap, coerceCtx);
     const row = await references.open(rows[i]);
-    if (row.overtaken.size > 0) forgetAhead(i, row.overtaken);
-    if (row.waiting.size === 0) return row.read;
+    const before = readBefore.get(i);
+    const outOfDate = before !== undefined && !references.areAlike(before, row);
+    if (outOfDate) { readBefore.delete(i); rowCompanies[i] = undefined; }
+    const read = row.waiting.size === 0 ? row.read : await readNumbers(i, row);
+    // Its key may be another now than the one the rows were compared by: then it shares none of them.
+    const shared = sharingKey.get(i);
+    const keyText = (data: Record<string, unknown> | undefined) => JSON.stringify(shared!.keySet.map((f) => data?.[f] ?? null));
+    if (shared && ((outOfDate && writtenBy) || keyText(read.data) !== keyText(keysRead[i]))) {
+      sharingKey.delete(i);
+      shared.rowNos.splice(shared.rowNos.indexOf(i + 1), 1);
+    }
+    return read;
+  };
+  /** The rest of {@link readRow} for a row with such numbers: its company, then the numbers in it. */
+  const readNumbers = async (i: number, row: OpenRow): ReturnType<typeof readRow> => {
     const found = writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(row, {
       sets: keySets, blankKeyFields, isCompanyKey: async () => (matchTarget ??= await loadMatchTarget(opts, keySets)).isCompanyKey,
     }, (data) => findExisting(i, data, row.read.inexactNumbers));
-    row.company ??= companyAhead[i];
+    if (!row.company && !readBefore.has(i) && i >= readUpTo) {
+      // To the end of the batch its creates are written in: a write makes the rest of a run stale.
+      readUpTo = Math.min(rows.length, i - (i % MAX_CREATE_BATCH_SIZE) + MAX_CREATE_BATCH_SIZE);
+      await readAhead(Array.from({ length: readUpTo - i }, (_, k) => i + k));
+    }
+    row.company ??= readBefore.get(i)?.company;
     if (!row.company) await references.settle([row]);
     return { ...await references.close(row), ...(found ? { found } : {}) };
   };
@@ -2163,7 +2200,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       if (onProgress) await onProgress(snapshot(rows.length));
       return { ...snapshot(rows.length), ok: okCount, results, cancelled, ...(collectUndo ? { undoLog } : {}) };
     }
-    await settleAhead();
+    readsNumbers = await references.isAskedBy(rows);
     sharingKey = await rowsSharingKey();
     for (let i = 0; i < rows.length; i++) {
       if (shouldStop?.()) { cancelled = true; break; }

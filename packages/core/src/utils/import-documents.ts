@@ -142,6 +142,8 @@ interface ImportedDocument {
   newId?: string;
   /** The company it is matched in, where its key is unique inside one and could be read; `null` for none. */
   company?: string | null;
+  /** What its cells were read as for that company, before its turn (#47053). */
+  before?: OpenRow;
   /** What the record it goes on to write is remembered by, where its key is unique inside a company. */
   names?: string[];
   /** The company its cells were read in, where one names a record by a number that is unique inside one (#47053). */
@@ -212,13 +214,14 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   // [#47053] The cells that name a record by a number that is unique inside a company.
   const references = new CompanyReferences(opts, cells, cells.numbers, metaMap, baseContext);
   const lineReferences = new CompanyReferences({ p, objectName: lines.objectName, environmentId }, cells, cells.numbers, lines.metaMap, baseContext);
-  /** The cells of a document's row, read in the company a create of `source` would get. */
-  const readHead = async (cellsOf: Record<string, any>, source: Record<string, any> = cellsOf): Promise<Awaited<ReturnType<typeof coerceRow>>> => {
-    const own = await references.open(cellsOf, source);
+  /** The cells of a document's row, read before its turn in the company a create of `source` would get. */
+  const readHead = async (cellsOf: Record<string, any>, source: Record<string, any> = cellsOf, own?: OpenRow): Promise<Awaited<ReturnType<typeof coerceRow>>> => {
+    own ??= await references.open(cellsOf, source);
     if (own.waiting.size === 0) return own.read;
-    const whole = cellsOf === source ? own : await references.open(source);
+    const whole = cellsOf === source ? own : await references.open(source, source, { ahead: true });
     await references.settle([whole]);
-    return references.close(whole, cellsOf);
+    own.company = whole.company;
+    return references.close(own);
   };
   const contextFor = (ctx: any, kept: Record<string, string[]>) => (Object.keys(kept).length > 0 ? { ...ctx, keptOptionValues: kept } : ctx);
 
@@ -286,12 +289,13 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   const companyOf = async (data: Record<string, any>): Promise<string | null | undefined> =>
     ((await matchTarget()).isCompanyKey(matchFields) && keySetOf(keySets, data, blankKeyFields)
       ? (await companiesOfRows(opts, [data], baseContext))[0] : undefined);
-  /** The same of a row of the file; `undefined` too where its key or a lookup of it cannot be read: {@link prepare} says why. */
-  const companyIn = async (cellsOf: Record<string, any>): Promise<string | null | undefined> => {
-    if (!(await matchTarget()).isCompanyKey(matchFields)) return undefined;
-    const read = await readHead(cellsOf).catch(() => undefined);
-    if (!read || read.errors.some((e) => matchFields.includes(e.field) || metaMap.get(e.field)?.reference !== undefined)) return undefined;
-    return companyOf(read.data).catch(() => undefined);
+  /** The same of a row of the file, and what it was read as; `undefined` too where its key or a lookup of it cannot be read: {@link prepare} says why. */
+  const companyIn = async (cellsOf: Record<string, any>): Promise<Pick<ImportedDocument, 'company' | 'before'>> => {
+    if (!(await matchTarget()).isCompanyKey(matchFields)) return {};
+    const before = await references.open(cellsOf).catch(() => undefined);
+    const read = before && await readHead(cellsOf, cellsOf, before).catch(() => undefined);
+    if (!read || read.errors.some((e) => matchFields.includes(e.field) || metaMap.get(e.field)?.reference !== undefined)) return {};
+    return { before, company: await companyOf(read.data).catch(() => undefined) };
   };
 
   // ── Which rows are one document ────────────────────────────────────────
@@ -299,8 +303,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const found: ImportedDocument[] = [];
     const places = new Map<string, ImportedDocument[]>();
     let current: { doc: ImportedDocument; cells: string; key: string | undefined; named: boolean } | undefined;
-    const start = (cellsOf: string, key: string | undefined, named: boolean, company?: string | null): void => {
-      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [], ...(company === undefined ? {} : { company }) };
+    const start = (cellsOf: string, key: string | undefined, named: boolean, { company, before }: Pick<ImportedDocument, 'company' | 'before'> = {}): void => {
+      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [], ...(company === undefined ? {} : { company, before }) };
       found.push(doc);
       current = { doc, cells: cellsOf, key, named };
       if (key === undefined) return;
@@ -314,8 +318,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (company === undefined) return false;
       const own = Object.entries(rows[i]!).filter(([f, v]) => !isBlank(v, nullValues) && cellText(v) !== cellText(rows[first!]![f]));
       if (own.length === 0) return false;
-      const read = await companyIn({ ...rows[first!]!, ...Object.fromEntries(own) });
-      return read !== undefined && read !== company;
+      const { company: theirs } = await companyIn({ ...rows[first!]!, ...Object.fromEntries(own) });
+      return theirs !== undefined && theirs !== company;
     };
     for (let i = 0; i < rows.length; i++) {
       if (!filled[i] && !lines.filled[i]) {
@@ -425,8 +429,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     let head: ReadRow | undefined;
     try {
       const open = await references.open(rows[first]!);
-      // A cell names a record of an earlier document now: the company the file was grouped by is out of date.
-      if (open.overtaken.size > 0) doc.company = undefined;
+      // A cell names another record now than when the file was grouped: the company it was grouped by is out of date.
+      if (doc.before && !references.areAlike(doc.before, open)) doc.company = undefined;
       const early = open.waiting.size === 0 || writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(open, {
         sets: keySets, blankKeyFields, isCompanyKey: async () => (await matchTarget()).isCompanyKey,
       }, (data) => find({ ...open.read, data }, undefined));

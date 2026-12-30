@@ -82,20 +82,22 @@ export interface RowCompany {
   readonly company: string | null | undefined;
   /** `false` while the cells are read to learn the company: a number is then noted and not resolved. */
   readonly settled: boolean;
+  /** Is the row read before its turn? What that finds is for its company alone: it holds until the import writes. */
+  readonly ahead: boolean;
   /** The cells for which that company is a guess the caller's own records speak against. */
   readonly unsure: ReadonlySet<string>;
   /** Per cell whose number has holders: one list for each field and value it was asked by. */
   readonly cells: Map<string, Array<readonly Holder[]>>;
   /** The cells no record was certain for, with the value. */
   readonly refused: Map<string, string>;
+  /** What each lookup of the row met, for its second reading: that one asks the same names nothing again. */
+  readonly met: Map<string, Asked>;
   /** The cells asked within a scope. One of them asked without it is only to say whether the scope is why it missed. */
   readonly scoped: Set<string>;
-  /** The cells a wider name answers now whose value was a number before: what the file was first read as is out of date. */
-  readonly overtaken: Set<string>;
 }
 
-const rowCompany = (company: string | null | undefined, settled: boolean, unsure: ReadonlySet<string> = new Set()): RowCompany =>
-  ({ company, settled, unsure, cells: new Map(), refused: new Map(), scoped: new Set(), overtaken: new Set() });
+const rowCompany = (company: string | null | undefined, settled: boolean, unsure: ReadonlySet<string> = new Set(), ahead = false): RowCompany =>
+  ({ company, settled, ahead, unsure, cells: new Map(), refused: new Map(), met: new Map(), scoped: new Set() });
 
 const valueOf = (record: Row, field: string): string | null | undefined => {
   if (!Object.prototype.hasOwnProperty.call(record, field)) return undefined;
@@ -116,20 +118,29 @@ function heldIn(lists: ReadonlyArray<readonly Holder[]>, company: string | null 
   return lists.map((list) => list.filter((h) => h.company === company)).find((own) => own.length > 0);
 }
 
+/** One lookup by everything that is wider than a company. */
+type WiderLookup<Answer> = (object: string, display: string, meta: ExportFieldMeta, scope: Scope) => Answer;
+
 /** How the lookups of one import reach the store. */
 export interface NumberLookupHost {
   /** Read `object` under `context`. */
   find: (object: string, query: Row, context: any) => Promise<Row[]>;
   /** The caller's own context. */
   context: any;
-  /** The lookup by everything that is wider than a company. */
+  /** The lookup as an import without such numbers has it: an answer is kept, and a miss writes what is held back. */
   resolveRef: RefResolver;
+  /** The same for a row that is read before its turn: the answer goes to `early`, and nothing is written. */
+  resolveAhead: WiderLookup<Promise<RefMatch>>;
+  /** What the wider names answer without a read: kept, or in `early`. */
+  kept: WiderLookup<RefMatch | undefined>;
+  /** What was found before its turn. ⛔ It answers no row once the import has written: {@link NumberLookup.noteWrite}. */
+  early: Map<string, RefMatch>;
   /** May a wider name find a record now? `false` only where none does. */
-  mayBeWider: (object: string, display: string, meta: ExportFieldMeta, scope: Scope) => Promise<boolean>;
+  mayBeWider: WiderLookup<Promise<boolean>>;
   /** The fields of a lookup target that are unique inside a company; none for one that is not served. */
   companyFieldsOf: (object: string) => Promise<readonly string[]>;
-  /** Writes what is held back of that object ({@link NumberLookup.noteWrite}). */
-  onMiss?: (object: string) => Promise<unknown>;
+  /** Writes what is held back of that object ({@link NumberLookup.noteWrite}). `true`: it wrote. */
+  onMiss?: (object: string) => Promise<boolean>;
 }
 
 interface Asked {
@@ -139,64 +150,83 @@ interface Asked {
   readonly at: number;
   /** After how many writes the wider names were last known to find nothing. */
   missed: number;
+  /** Did a row ask in its own turn? Then a number that was found is kept, as a name is. */
+  inTurn: boolean;
 }
 
 /**
- * The lookups of one import by a number that is unique inside a company. A value
- * is asked once for all rows, whatever company each is of. Once the import has
- * written something ({@link noteWrite}), a record of this very file may be the one:
- * what a company was not found to hold is asked again, and before a number that was
- * found is taken again, one read says that still no wider name finds a record. Rows
- * held back of the target are written first, as `resolveRef` has them written when
- * a name missed. Between two writes nothing is asked twice.
+ * The lookups of one import by a number that is unique inside a company. In its
+ * own turn a row gets by a wider name what an import without such numbers gives
+ * it, answer for answer: the names are asked at the same moment, before and after
+ * held back rows are written, and what one found is kept for the same rows. Only
+ * where they find nothing does a number count. A value is asked once for all rows,
+ * whatever company each is of.
+ *
+ * What a row is read as BEFORE its turn, to learn its company, answers no row
+ * after a write ({@link noteWrite}): each write may be the one that gives a record
+ * the name or the number, or takes it away, also one of another object (a hook).
+ * Between two writes nothing is asked twice, and after one a single read says
+ * that still no wider name finds a record.
  */
 export class NumberLookup {
   private readonly asked = new Map<string, Asked>();
-  /** The values that had a holder at any time. */
-  private readonly numbers = new Set<string>();
   private readonly alone = new Map<string, Promise<boolean>>();
   private writes = 0;
 
   constructor(private readonly host: NumberLookupHost) {}
 
-  /** The import writes: a number that nobody held may have a holder from now on. */
-  noteWrite(): void { this.writes++; }
+  /** The import writes: what was read ahead of a row's turn holds no longer. */
+  noteWrite(): void { this.writes++; this.host.early.clear(); }
 
   async holdsNumbers(object: string): Promise<boolean> { return (await this.host.companyFieldsOf(object)).length > 0; }
 
   /** The resolver for the cells of one row. */
   resolverFor(row: RowCompany): RefResolver {
     return async (object, display, meta, scope) => {
-      const wider = () => (scope ? this.host.resolveRef(object, display, meta, scope) : this.host.resolveRef(object, display, meta));
+      const wider = async () => asMatch(await (row.ahead ? this.host.resolveAhead(object, display, meta, scope)
+        : scope ? this.host.resolveRef(object, display, meta, scope) : this.host.resolveRef(object, display, meta)));
       const fields = await this.host.companyFieldsOf(object);
       if (fields.length === 0) return wider();
       const key = JSON.stringify([object, display, meta.displayField, Object.entries(scope ?? {}).sort(([a], [b]) => a.localeCompare(b))]);
       const probe = !scope && row.scoped.has(meta.name);
       if (scope) row.scoped.add(meta.name);
-      let found = this.asked.get(key);
-      let answer = found && await this.answerIn(row, meta.name, found);
-      // Two records of one wider name stay two (`resolveRef` keeps that), so there an answer of the numbers stands.
-      const stands = answer !== undefined && found!.plain.ambiguous;
-      if (found && !stands) await this.host.onMiss?.(object);
-      if (!found || (answer ? !stands && found.missed !== this.writes && await this.host.mayBeWider(object, display, meta, scope) : found.at !== this.writes)) {
-        const plain = asMatch(await wider());
-        // Found by a wider name: `resolveRef` keeps the answer.
-        if (plain.id !== undefined) {
-          this.asked.delete(key);
-          if (this.numbers.has(key)) row.overtaken.add(meta.name);
-          return plain;
-        }
-        found = { plain, lists: await this.holders(object, display, fieldsToAsk(fields, plain), scope), at: this.writes, missed: this.writes };
+      const askNow = async (plain: RefMatch): Promise<Asked> => {
+        const found = await this.holders(object, display, fieldsToAsk(fields, plain), scope, plain);
         this.asked.set(key, found);
-        if (found.lists.length > 0) this.numbers.add(key);
-        answer = await this.answerIn(row, meta.name, found);
+        return found;
+      };
+      const note = async (found: Asked): Promise<RefMatch> => {
+        let answer = await this.answerIn(row, meta.name, found);
+        // What a company was not found to hold it may hold by now.
+        if (!answer && found.at !== this.writes) answer = await this.answerIn(row, meta.name, found = await askNow(found.plain));
+        if (!row.ahead) found.inTurn = true;
+        row.met.set(key, found);
+        if (found.lists.length > 0) {
+          row.cells.set(meta.name, [...row.cells.get(meta.name) ?? [], ...found.lists]);
+          if (row.settled && !answer && !probe) row.refused.set(meta.name, display);
+        }
+        return answer ?? found.plain;
+      };
+      const met = row.met.get(key);
+      if (met) return note(met);
+      let found = this.asked.get(key);
+      const miss = async (): Promise<boolean> => {
+        if (found!.missed !== this.writes && found!.lists.length > 0 && !await this.host.mayBeWider(object, display, meta, scope)) found!.missed = this.writes;
+        return found!.missed === this.writes;
+      };
+      const kept = this.host.kept(object, display, meta, scope);
+      // The names answer as they did: two records stay two, and a miss is one before and after held back rows are written.
+      const asBefore = found !== undefined && (kept ? !!kept.ambiguous && !!found.plain.ambiguous
+        : !found.plain.ambiguous && await miss() && (row.ahead || !await this.host.onMiss?.(object) || await miss()));
+      if (!asBefore) {
+        this.asked.delete(key);
+        const plain = await wider();
+        if (plain.id !== undefined) return plain;
+        found = await askNow(plain);
+      } else if (!found!.inTurn && found!.at !== this.writes) {
+        found = await askNow(found!.plain);
       }
-      found.missed = this.writes;
-      if (found.lists.length > 0) {
-        row.cells.set(meta.name, [...row.cells.get(meta.name) ?? [], ...found.lists]);
-        if (row.settled && !answer && !probe) row.refused.set(meta.name, display);
-      }
-      return answer ?? found.plain;
+      return note(found!);
     };
   }
 
@@ -211,8 +241,8 @@ export class NumberLookup {
     return more.every((h) => h.id === only!.id) && await this.nothingToTellApart(only!) ? { id: only!.id } : undefined;
   }
 
-  /** The records the caller reads by each of `fields`, a list for each field that has any. */
-  private async holders(object: string, display: string, fields: readonly string[], scope: Scope): Promise<Array<readonly Holder[]>> {
+  /** The records the caller reads by each of `fields`, a list for each field that has any, asked now beside what the wider names say. */
+  private async holders(object: string, display: string, fields: readonly string[], scope: Scope, plain: RefMatch): Promise<Asked> {
     const lists: Array<readonly Holder[]> = [];
     for (const field of fields) {
       if (scope && Object.prototype.hasOwnProperty.call(scope, field)) continue;
@@ -227,7 +257,7 @@ export class NumberLookup {
       }));
       if (held.length > 0) lists.push(held);
     }
-    return lists;
+    return { plain, lists, at: this.writes, missed: this.writes, inTurn: false };
   }
 
   /** Does the organization of this record keep fewer than two companies? A read that fails, or an unknown organization, is a "no". */
@@ -268,8 +298,8 @@ export interface OpenRow {
   readonly read: CoercedRow;
   /** The cells whose number has holders. Without one the first reading is the row. */
   readonly waiting: ReadonlyMap<string, ReadonlyArray<readonly Holder[]>>;
-  /** {@link RowCompany.overtaken} */
-  readonly overtaken: ReadonlySet<string>;
+  /** {@link RowCompany.met} */
+  readonly met: ReadonlyMap<string, Asked>;
   company?: RowCompany;
 }
 
@@ -301,23 +331,29 @@ export class CompanyReferences {
     return { ...this.cells, resolveRef: this.numbers.resolverFor(company) };
   }
 
-  /** The first reading of a row: every cell but the numbers. */
-  async open(cells: Readonly<Row>, source: Readonly<Row> = cells): Promise<OpenRow> {
-    const first = rowCompany(undefined, false);
+  /** The first reading of a row: every cell but the numbers. `ahead`: before its turn, only to learn its company. */
+  async open(cells: Readonly<Row>, source: Readonly<Row> = cells, { ahead = false } = {}): Promise<OpenRow> {
+    const first = rowCompany(undefined, false, undefined, ahead);
     const read = await coerceRow(cells, this.metaMap, this.contextOf(first), source);
-    return { cells, source, read, waiting: first.cells, overtaken: first.overtaken };
+    return { cells, source, read, waiting: first.cells, met: first.met };
+  }
+
+  /** Did two first readings of one row find the same records? Then what the earlier one said of the row still holds. */
+  areAlike(...readings: readonly [OpenRow, OpenRow]): boolean {
+    const [one, other] = readings.map(({ read, waiting }) =>
+      JSON.stringify([[...this.metaMap].map(([f, { reference }]) => (reference === undefined ? null : read.data[f] ?? null)), [...waiting]]));
+    return one === other;
   }
 
   /** The second reading, in the row's company. */
   async close(row: OpenRow, cells: Readonly<Row> = row.cells): Promise<CoercedRow> {
     if (row.waiting.size === 0) return row.read;
-    const { company, unsure } = row.company ?? rowCompany(undefined, true);
-    return this.readIn(rowCompany(company, true, unsure), cells, row.source);
+    return this.readIn(row.company ?? rowCompany(undefined, true), cells, row.source, row.met);
   }
 
   /** `cells` read in a company that is settled. A number that found no record for certain says that each company may have it. */
-  async readIn(company: RowCompany, cells: Readonly<Row>, source: Readonly<Row> = cells): Promise<CoercedRow> {
-    const settled = rowCompany(company.company, true, company.unsure);
+  async readIn(company: RowCompany, cells: Readonly<Row>, source: Readonly<Row> = cells, met: OpenRow['met'] = new Map()): Promise<CoercedRow> {
+    const settled: RowCompany = { ...rowCompany(company.company, true, company.unsure), met: new Map(met) };
     const read = await coerceRow(cells, this.metaMap, this.contextOf(settled), source);
     for (const error of read.errors) {
       const value = error.code === 'reference_not_found' ? settled.refused.get(error.field) : undefined; // adr0112-ok: D6 field-level code, not the error catalog
