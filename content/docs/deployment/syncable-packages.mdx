@@ -351,7 +351,10 @@ os pull
 
 Only what changed is written, in place: a renamed label changes one line, and the
 rest of the file stays as you wrote it. A new item becomes a new file with its
-export line, and a field added to an object is written as the others are, `Field.text({ … })`.
+export line, and a field added to an object is written as the others are,
+`Field.text({ … })`, where the helper of its type builds exactly that field. Where it
+does not, as for a `rating` or a `code` field, the field is written as a plain object,
+`{ type: 'rating', … }`, which means the same.
 An item deleted on the server takes its file with it, unless you
 edited that file since the last sync; then the file stays and is named.
 
