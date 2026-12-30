@@ -186,7 +186,7 @@ export interface ListUrlState {
  * field the object does not declare (a stale link) or one the user cannot read
  * is refused, and the entry naming it is dropped.
  */
-export type ListUrlFieldGate = (field: string, axis?: 'filter') => boolean;
+export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'sort') => boolean;
 
 /**
  * The gate over one object's fields for one reader: a field it declares and
@@ -194,16 +194,24 @@ export type ListUrlFieldGate = (field: string, axis?: 'filter') => boolean;
  * (`account.industry`), judged here by its lookup alone: whether the related
  * field is still there is for the list to say, which marks the condition
  * (objectstack#43834). No sort and no grouping reaches one.
+ *
+ * `sort` judges a sort where it differs (objectstack#46825): while a shared view
+ * is designed `perms` answers for the definition, and a sort still follows the
+ * reader's own answer. A field of `kept`, the sort the view itself stores, is
+ * accepted: the list shows that level, and a save must not lose it.
  */
 export function listFieldGate(
   objectDef: { name: string; fields?: unknown },
   perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>,
+  sort?: { perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>; kept: ReadonlySet<string> },
 ): ListUrlFieldGate {
   const fields = objectDef.fields as FieldContainerLike;
   return (field, axis) => {
     const own = (axis === 'filter' && parseRelatedColumn(field, fields)?.lookup) || field;
-    return parentRelationshipFieldDef(fields, own) !== undefined
-      && (!perms.isLoaded || perms.checkField(objectDef.name, own, 'read'));
+    if (parentRelationshipFieldDef(fields, own) === undefined) return false;
+    if (axis === 'sort' && sort?.kept.has(field)) return true;
+    const answer = (axis === 'sort' && sort?.perms) || perms;
+    return !answer.isLoaded || answer.checkField(objectDef.name, own, 'read');
   };
 }
 
@@ -292,7 +300,7 @@ function parseSortParam(
   const sort: ListSortRule[] = [];
   for (const entry of parsed) {
     const item = sortEntrySchema.safeParse(entry);
-    if (item.success && acceptField(item.data.field)) {
+    if (item.success && acceptField(item.data.field, 'sort')) {
       sort.push({ field: item.data.field, order: item.data.order });
     }
   }
