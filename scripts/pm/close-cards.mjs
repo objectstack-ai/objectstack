@@ -275,9 +275,10 @@
  *      landed. Go look at that card.
  *   5  the platform REFUSED a write outright and nothing landed for that card —
  *      nothing THIS run sent: a resumed card stays as the run found it.
- *   6  UNCONFIRMED — the card's dispatch was accepted and its run did not
- *      appear, or did not complete, within the ceiling. Go READ the card and
- *      the run; ⛔ never re-run blind — a second dispatch is a second write.
+ *   6  UNCONFIRMED — the card's dispatch was accepted, or its answer was lost,
+ *      and its run did not appear, or did not complete, within the ceiling. Go
+ *      READ the card and the run, when there is one; ⛔ never re-run blind — a
+ *      second dispatch is a second write.
  *
  *   `node scripts/pm/close-cards.mjs … > /tmp/cc.log 2>&1; EXIT=$?; tail -40 /tmp/cc.log`
  */
