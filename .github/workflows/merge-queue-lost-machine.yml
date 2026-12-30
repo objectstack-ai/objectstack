@@ -1,0 +1,130 @@
+name: Merge Queue Lost Machine
+
+# Takes a pull request out of the merge queue when a job of its merge group stands
+# still in one step, as it does when its machine is lost (#43306).
+#
+# GitHub ends such a job only after 45 to 55 minutes, and until then the whole queue
+# waits for it. A job on the lost machine cannot help itself: its own time limits
+# are lost with it. So the watch has to stand outside.
+#
+# `scripts/ci/end-lost-machine-group.mjs` decides, and its header is the authority:
+# the job feeds a required check, and its step has run ten minutes longer than it
+# ever took in the last 100 green queue runs. A step that only fetches from GitHub
+# gets 27 minutes instead. Anything less removes nobody. ⛔ No time limit of a job or
+# a step is lowered here, and no test is skipped.
+#
+# ## When it looks
+#
+# When a merge-group run of one of the two workflows below ends: a busy queue ends
+# one every minute or two. A look reads the whole queue and not the run that woke it.
+# A queue whose only group stands still ends no run, so the schedule looks as well.
+# GitHub may start a scheduled run late, half of this repository's by 6.6 minutes or
+# more, so it is the second leg and not the first.
+#
+# ## What it does
+#
+# One removal at most, the entry nearest the front. The removal is the relay's own
+# (`scripts/pm/fleet-write/execute.mjs`): it reads the pull request, its queue entry
+# and the job again, writes the audit comment on the pull request, sends the removal,
+# and reads the queue back. GitHub then builds the groups behind it anew, on other
+# machines. ⛔ Nothing queues the pull request again and nothing re-runs the job: the
+# comment says what was seen and when it may be queued again.
+#
+# ## Trust
+#
+# `workflow_run` and `schedule` run this file from the default branch, never a queued
+# pull request's version. The job checks out the default branch only. ⛔ It never
+# checks out, fetches or runs a pull request's or a queue branch's code. Job and step
+# names are read as data, stripped to plain text.
+#
+# The look runs on the workflow's own read-only token. The App token is minted
+# only when a removal is due, for this repository alone, with the grants the relay's
+# `pr_dequeue` row declares and two reads. ⛔ Not the workflow's own token: GitHub
+# starts no workflow for an event that token causes, and the groups rebuilt after a
+# removal need their CI.
+#
+# A red run here gates nothing. It means that a reading could not be taken or a
+# step before the removal ran out of its time (nothing was written), or that the
+# audit comment or the removal failed (exit 1).
+
+on:
+  workflow_run:
+    workflows: [CI, Lint & Type Check]
+    types: [completed]
+    # Matched against the branch the triggering run ran on: merge groups only.
+    # The job `if:` below stays the authority on the event.
+    branches: ['gh-readonly-queue/**']
+  schedule:
+    # Every ten minutes, off the full hour, when GitHub starts scheduled runs latest.
+    - cron: '3-59/10 * * * *'
+
+permissions: {}
+
+concurrency:
+  # One group for the whole repository, so two looks never remove two entries of
+  # one queue. One look runs and one waits; a newer one replaces the one waiting.
+  # ⛔ Never cancel-in-progress: it could stop between the comment and the removal.
+  group: merge-queue-lost-machine
+  cancel-in-progress: false
+
+jobs:
+  end-group:
+    name: Remove a pull request whose merge group stands still
+    if: github.event_name == 'schedule' || github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    # 8 minutes: at most 5 for the four steps before the removal, each with its own
+    # limit, so the removal always keeps 3. ⛔ Without those limits a slow look could
+    # leave the audit comment standing and nothing removed. The self-test pins the sum.
+    timeout-minutes: 8
+    permissions:
+      actions: read # the runs, their jobs and the steps
+      contents: read # the checkout, and the queue branches
+      pull-requests: read # the pull request and its comments
+    steps:
+      # No `ref:`: on both events the default is the default branch. The workflows
+      # are read as text: they say which jobs feed a required check.
+      - name: Checkout the scripts
+        timeout-minutes: 1
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts
+            .github/workflows
+          persist-credentials: false
+
+      - name: Setup Node.js
+        timeout-minutes: 1
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Node builtins and repo-local helpers only, so no install. A look that is
+      # stopped here removes nobody.
+      - name: Look for a job that stands still
+        id: look
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/end-lost-machine-group.mjs look --out "$RUNNER_TEMP/removal.json"
+
+      - name: Mint the fleet App token for one removal
+        id: token
+        timeout-minutes: 1
+        if: steps.look.outputs.remove == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.OS_FLEET_APP_ID }}
+          private-key: ${{ secrets.OS_FLEET_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.look.outputs.repository }}
+          permission-merge-queues: write
+          permission-contents: write
+          permission-issues: write
+          permission-actions: read
+          permission-pull-requests: read
+
+      - name: Remove it from the queue
+        if: steps.look.outputs.remove == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+        run: node scripts/ci/end-lost-machine-group.mjs remove --in "$RUNNER_TEMP/removal.json"
