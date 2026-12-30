@@ -16,8 +16,28 @@ export const LOCK_CONFLICT_TRIES = 3;
 const PAUSE_MS = 50;
 
 /**
- * Run `body`, and again while the database refuses it with an error it calls repeatable
- * (`isLockConflict`), {@link LOCK_CONFLICT_TRIES} times in all. What the last try fails with is
+ * A wait for a lock that ended without it: PostgreSQL's `lock_not_available` and
+ * `query_canceled`, MySQL's 1205, and SQLite's `SQLITE_BUSY` (`SQLITE_BUSY_SNAPSHOT` waits for nothing).
+ */
+const WAITED_IN_VAIN: ReadonlySet<unknown> = new Set(['55P03', '57014', 'ER_LOCK_WAIT_TIMEOUT', 'SQLITE_BUSY', 'SQLITE_BUSY_TIMEOUT']);
+
+/** `error` and what caused it, the outermost first. A pass that could not confirm its grants says why there. */
+function causes(error: unknown): unknown[] {
+  const chain: unknown[] = [];
+  for (let at = error; at != null && !chain.includes(at); at = (at as { cause?: unknown }).cause) chain.push(at);
+  return chain;
+}
+
+/** Refused because of another transaction, and at once: a deadlock, a serialization failure, a row it had just written. */
+function isRepeatable(error: unknown): boolean {
+  const chain = causes(error);
+  return chain.some(isLockConflict) && !chain.some((each) => WAITED_IN_VAIN.has((each as { code?: unknown }).code));
+}
+
+/**
+ * Run `body`, and again while the database refuses it for another transaction at once
+ * ({@link isRepeatable}), {@link LOCK_CONFLICT_TRIES} times in all. ⛔ Not after a wait for a lock
+ * that timed out: whoever wrote the rule would wait that long again each time. What the last try fails with is
  * thrown. ⛔ Never again inside an open transaction: that one is its owner's to send again.
  */
 export async function againOnLockConflict<T>(engine: unknown, body: () => Promise<T>): Promise<T> {
@@ -25,9 +45,7 @@ export async function againOnLockConflict<T>(engine: unknown, body: () => Promis
     try {
       return await body();
     } catch (error) {
-      // A pass that could not confirm its grants says why in its cause (`rule-pass-second-reading.ts`).
-      const refused = isLockConflict(error) || isLockConflict((error as { cause?: unknown } | null)?.cause);
-      if (!refused || tried >= LOCK_CONFLICT_TRIES || openTransactionKind(engine) !== 'none') throw error;
+      if (!isRepeatable(error) || tried >= LOCK_CONFLICT_TRIES || openTransactionKind(engine) !== 'none') throw error;
       await new Promise((resolve) => { setTimeout(resolve, tried * PAUSE_MS); });
     }
   }

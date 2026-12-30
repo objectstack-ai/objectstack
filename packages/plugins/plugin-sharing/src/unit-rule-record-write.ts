@@ -38,7 +38,7 @@
 
 import type { DriverQuery, SharingRuleRow } from '@objectstack/spec/contracts';
 import { openTransactionKind } from '@objectstack/objectql';
-import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { canonicalHash } from './declared-rule-backfill.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
@@ -132,6 +132,11 @@ export class UnitRuleRecordWrite {
       (subjects) => this.confirm(object, subjects, rules),
     );
     return judged?.results ?? [];
+  }
+
+  /** Does a write of `object` running now have its records judged again after its commit, where the rules have changed? */
+  repeats(object: string): boolean {
+    return this.host.serves(object) && awaitsCommit(this.host.engine) && openTransactionKind(this.host.engine) !== 'separate';
   }
 
   /** After the commit: judge again the records that were judged by other rules than the ones there are now. */

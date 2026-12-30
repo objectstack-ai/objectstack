@@ -162,6 +162,81 @@ for (const database of DATABASES) {
       expect(await recipients(id)).toEqual(eachRecord(`user ${HOLDER}`));
     });
 
+    it.skipIf(database.id === 'sqlite').each([
+      ['another position', { recipient_id: 'pos_next' }], ['the person themselves', { recipient_type: 'user', recipient_id: HOLDER }],
+    ] as const)('a person who loses the position in a transaction, the rule shared with %s meanwhile: every row', async (_then, change) => {
+      await boot();
+      await t.create('sys_user_position', { id: 'up_next', user_id: HOLDER, position: 'pos_next', organization_id: ORG });
+      const one = await start(t.one);
+      const server = await t.boot();
+      await start(server);
+      const { id } = await save(one, 'position');
+      await settled();
+      const { sharing } = rulesOf(one);
+      const revoke = sharing.revoke.bind(sharing);
+      let changed = false;
+      vi.spyOn(sharing, 'revoke').mockImplementation((async (...args: unknown[]) => {
+        if (!changed) {
+          changed = true;
+          await (t.one.ql as any).runOutsideOpenUnits(() => server.ql.update('sys_sharing_rule', { id, ...change } as never, { context: SYSTEM } as never));
+        }
+        return revoke(...args);
+      }) as never);
+      await t.one.ql.transaction(
+        () => t.one.ql.delete('sys_user_position', { where: { id: `up_${HOLDER}` }, context: SYSTEM } as never), SYSTEM as never,
+      );
+      await settled();
+
+      expect(changed).toBe(true);
+      expect(await recipients(id)).toEqual(eachRecord(`user ${HOLDER}`));
+    });
+
+    describe.each([
+      ['given to a position nobody holds', { recipient_id: 'pos_nobody' }], ['switched off', { active: false }], ['narrowed to other records', { criteria_json: '{"stage":"never"}' }],
+    ] as const)('a pass that only withdraws, the rule having been %s', (_what, before) => {
+      it.each([
+        ['a whole pass', 'a unit'], ['a whole pass', 'another position'],
+        ['a pass for one user', 'a unit'], ['a pass for one user', 'another position'],
+        ['a pass for one record', 'a unit'], ['a pass for one record', 'another position'],
+        // SQLite has one writer at a time, so nobody changes the rule while a transaction is open there.
+        ...(database.id === 'sqlite' ? [] : [['the write of one record in a transaction', 'another position']] as const),
+      ] as const)('under %s, then shared with %s: every row of the recipient it has now', async (pass, then) => {
+        await boot();
+        await t.create('sys_user_position', { id: 'up_next', user_id: HOLDER, position: 'pos_next', organization_id: ORG });
+        const one = await start(t.one);
+        const server = await t.boot();
+        await start(server);
+        const { id } = await save(one, 'position');
+        await settled();
+        // Stored with no pass after it, so the withdrawal is the running pass's.
+        await t.one.driver.update('sys_sharing_rule', id, before as never);
+        const { sharing } = rulesOf(one);
+        const revoke = sharing.revoke.bind(sharing);
+        let changed = false;
+        vi.spyOn(sharing, 'revoke').mockImplementation((async (...args: unknown[]) => {
+          if (!changed) {
+            changed = true;
+            await (t.one.ql as any).runOutsideOpenUnits(() => t.sent(() => server.ql.update('sys_sharing_rule', {
+              id, active: true, criteria_json: '{"stage":"open"}',
+              ...(then === 'a unit' ? { recipient_type: 'business_unit', recipient_id: UNIT } : { recipient_type: 'position', recipient_id: 'pos_next' }),
+            } as never, { context: SYSTEM } as never)));
+          }
+          return revoke(...args);
+        }) as never);
+        if (pass === 'a whole pass') await rulesOf(one).evaluateRule(id, SYSTEM);
+        else if (pass === 'a pass for one record') for (const record of records) await rulesOf(one).evaluateAllForRecord(DEAL, record, SYSTEM);
+        else if (pass === 'the write of one record in a transaction') {
+          for (const record of records) {
+            await t.one.ql.transaction(() => t.one.ql.update(DEAL, { id: record, stage: 'open' } as never, { context: SYSTEM } as never), SYSTEM as never);
+          }
+        } else await rulesOf(one).reconcileRuleForUser(await rulesOf(one).getRule(id, SYSTEM), HOLDER);
+        await settled();
+
+        expect(changed).toBe(true);
+        expect(await recipients(id)).toEqual(eachRecord(then === 'a unit' ? `business_unit ${UNIT}` : `user ${HOLDER}`));
+      });
+    });
+
     it.each([
       ['one user', 'once', 1], ['one user', 'each time', Infinity], ['one record', 'once', 1], ['one record', 'each time', Infinity],
     ] as const)('a pass for %s whose withdrawal is refused %s: the unit’s rows only, or the rule is owed a whole pass', async (pass, _times, times) => {
@@ -242,6 +317,28 @@ for (const database of DATABASES) {
       expect(await owed(DECLARED)).toBe(false);
     });
 
+    it('a declared rule evaluated by an administrator of one organization: only its rows are counted', async () => {
+      const declared: DeclaredSharingRule[] = [declaredRule({ recipientType: 'position', recipientId: POSITION })];
+      await boot({ declared, organizations: [ORG, 'org_b'] });
+      const others = await t.deals(2, 'open', { prefix: 'e', organization: 'org_b' });
+      let changed = false;
+      t.one.atFirstGrant(async () => {
+        declared.splice(0, 1, declaredRule());
+        await t.evaluate(t.one, DECLARED);
+        // The unit's rows of both go, so what the running pass writes is seen in its count and in the table.
+        for (const row of await t.rowsOf(DECLARED)) await t.one.driver.delete('sys_record_share', row.id as never);
+        changed = true;
+      });
+      const answer = await t.one.rules.evaluateRule(DECLARED, IN_ORG);
+
+      expect(changed).toBe(true);
+      expect(answer).toMatchObject({ matchedRecords: records.length, grantsCreated: records.length });
+      expect(await recipients(DECLARED)).toEqual(eachRecord(`business_unit ${UNIT}`));
+      records = [...records, ...others];
+      await t.evaluate(t.one, DECLARED);
+      expect(await recipients(DECLARED)).toEqual(eachRecord(`business_unit ${UNIT}`));
+    });
+
     it('a declared rule changed from a unit to a position: the people’s rows only', async () => {
       const declared: DeclaredSharingRule[] = [declaredRule()];
       await boot({ declared });
@@ -293,12 +390,25 @@ for (const database of DATABASES) {
         expect(plugin.said('error')).toEqual([expect.stringContaining('reconciling its grants failed')]);
       });
 
-      it('for anything else: not sent again', async () => {
-        const { id, plugin, tries } = await change(Infinity, refusal('DATABASE_ERROR'));
+      it.each([
+        ['for anything else', refusal('DATABASE_ERROR')],
+        ['after a wait for a lock that timed out', Object.assign(refusal('LOCK_CONFLICT'), { cause: refusal('ER_LOCK_WAIT_TIMEOUT') })],
+      ])('%s: not sent again', async (_why, error) => {
+        const { id, plugin, tries } = await change(Infinity, error);
         expect(tries).toBe(1);
         expect(await owed(id)).toBe(true);
         expect(plugin.said('error')).toEqual([expect.stringContaining('reconciling its grants failed')]);
       });
+    });
+
+    it.each([
+      ['ER_LOCK_DEADLOCK', LOCK_CONFLICT_TRIES], ['40P01', LOCK_CONFLICT_TRIES], ['40001', LOCK_CONFLICT_TRIES],
+      ['ER_LOCK_WAIT_TIMEOUT', 1], ['55P03', 1], ['57014', 1], ['SQLITE_BUSY', 1],
+    ])('a refusal caused by %s is sent %i time(s) in all', async (code, times) => {
+      await boot();
+      const body = vi.fn(async () => { throw Object.assign(new Error('refused in this test'), { code: 'LOCK_CONFLICT', cause: { code } }); });
+      await expect(againOnLockConflict(t.one.ql, body)).rejects.toThrow('refused in this test');
+      expect(body).toHaveBeenCalledTimes(times);
     });
 
     it('nothing is sent again inside an open transaction', async () => {

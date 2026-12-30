@@ -56,7 +56,7 @@ describe('a pass whose rule stopped or changed under it', () => {
   const run = (passes: Array<(run: RulePassRun) => ReturnType<typeof counts>>) => {
     const made: Array<[first: boolean, withdrawOnly: boolean]> = [];
     const unconfirmed = vi.fn(async () => {});
-    const answer = runRulePass({ engine: {}, unconfirmed, nothing: () => counts(0) }, rule, async (each) => {
+    const answer = runRulePass({ engine: {}, unconfirmed, nothing: () => counts(0), standsFor: async () => '' }, rule, async (each) => {
       made.push([each.first, each.withdrawOnly]);
       return passes.shift()!(each);
     });
