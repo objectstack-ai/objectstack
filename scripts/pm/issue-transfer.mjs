@@ -44,13 +44,13 @@
  * makes — and gates the sender on both. `direct` reads the target's node id
  * and sends the relay row's own mutation with the token this process holds.
  * `auto` takes `dispatch` in a cloud seat container and `direct` elsewhere,
- * and says which. ⛔ Once a dispatch is ACCEPTED, its run is the only answer:
- * no run in the start window, or none completed, is exit 6 under `auto`
- * exactly as under `dispatch`, and a run that failed is exit 5 — never the
- * direct mutation after either. The relay may merely be queued, and the
- * mutation would move the card as the seat's personal account instead of the
- * fleet's (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender
- * to this).
+ * and says which. ⛔ Once a dispatch is ACCEPTED, or its answer is lost, its
+ * run is the only answer: no run in the start window, or none completed, is
+ * exit 6 under `auto` exactly as under `dispatch`, and a run that failed is
+ * exit 5 — never the direct mutation after either. The relay may merely be
+ * queued, and the mutation would move the card as the seat's personal account
+ * instead of the fleet's (`fleet-write/dispatch.mjs`'s no-run conformance pins
+ * every sender to this).
  *
  * ## Read-back — the TARGET decides; the old URL only corroborates
  *

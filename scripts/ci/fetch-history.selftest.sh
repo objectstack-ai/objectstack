@@ -267,7 +267,7 @@ script_limit=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_LIMIT="\${GIT_HTTP_LOW_SPEED
 script_time=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_TIME="\${GIT_HTTP_LOW_SPEED_TIME:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 check "the script's defaults read as 500000 and 120" '[ "$script_limit" = 500000 ] && [ "$script_time" = 120 ]'
 wf_dir=$(dirname "$wf")
-for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-automation validate-deps; do
+for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-automation validate-deps video-library; do
   f="$wf_dir/$name.yml"
   name=$(basename "$f")
   block=$(awk '/^env:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on' "$f")
@@ -275,6 +275,13 @@ for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-autom
   check "$name's env: sets GIT_HTTP_LOW_SPEED_LIMIT to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_LIMIT: '"'"'$script_limit'"'"'" <<< "$block"'
   check "$name's env: sets GIT_HTTP_LOW_SPEED_TIME to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_TIME: '"'"'$script_time'"'"'" <<< "$block"'
 done
+
+echo "-- #45643: release.yml pushes, and a cut push has no retry, so no job of it gets the bound from the workflow or its own env:"
+release_wf="$wf_dir/release.yml"
+check "release.yml is there" '[ -s "$release_wf" ]'
+# Quoted keys, any indent short of a step's, and a one-line `env: { }` too; a step's own env: starts at 10.
+release_bound="^ {1,9}[\"']?GIT_HTTP_LOW_SPEED_(LIMIT|TIME)[\"']? *:|^( {4})?env: *\\{.*GIT_HTTP_LOW_SPEED_"
+check "release.yml sets neither value at the workflow or at a job" '! grep -qE "$release_bound" "$release_wf"'
 
 echo "-- #34994: lint-eslint reads no history, so it checks out at depth 1"
 eslint_job=$(awk '/^  lint-eslint:$/ { on = 1; next } on && /^  [a-z0-9_-]+:$/ { on = 0 } on' "$lint_wf")
