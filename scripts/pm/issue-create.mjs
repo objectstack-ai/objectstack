@@ -139,9 +139,10 @@
  *       caller's own input beside it wins: exit 2). Nothing was created.
  *   4   created, and the READ-BACK DISAGREES. The number is printed.
  *   5   the platform refused (403 / 404 / 422 …). Its own sentence is printed.
- *   6   UNCONFIRMED — the dispatch was accepted and its run did not appear or
- *       did not complete within the ceiling, or the created card could not be
- *       found by title afterwards. The run URL is printed. Go READ the board;
+ *   6   UNCONFIRMED — the dispatch was accepted, or its answer was lost, and
+ *       its run did not appear or did not complete within the ceiling; or the
+ *       created card could not be found by title afterwards. The run URL is
+ *       printed when there is one. Go READ the board;
  *       ⛔ never re-run blind: a second dispatch is a second card.
  *  10   the write throttle refused (a stop marker, no turn on the lease, the
  *       hourly budget). Nothing was sent.
@@ -478,8 +479,9 @@ export async function createIssue(plan, deps = {}) {
         lines.push(`✓ issue-create: created #${number}${url ? ` ${url}` : ''}${author ? ` (as ${author})` : ''} — via the relay run ${sent.run?.url ?? sent.run?.id ?? ''}`);
       }
     } else if (sent.state === 'no-run' || sent.state === 'timeout') {
-      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted and may still run, so the direct
-      // POST here would be a card created as the seat's personal account — and a second card when the run executes.
+      // ⛔ Under EVERY transport request, `auto` included: the dispatch was accepted, or its answer was lost, and it may
+      // still run, so the direct POST here would be a card created as the seat's personal account — and a second card
+      // when the run executes.
       lines.push(unconfirmedText(sent, 'issue-create'));
       return { exitCode: EXIT_UNCONFIRMED, number: null, url: null, author: null, lines, transport: route.transport, relay: sent };
     } else {

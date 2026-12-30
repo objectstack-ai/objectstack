@@ -65,7 +65,8 @@ import {
   type ImportAction, type ImportProtocolLike, type ImportProtocolRequest, type ImportRowResult, type ImportRunSummary,
   type ImportUndoLog, type RunImportOptions,
 } from './import-runner.js';
-import { companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
+import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
+import { CompanyReferences, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
 
 /**
@@ -141,8 +142,12 @@ interface ImportedDocument {
   newId?: string;
   /** The company it is matched in, where its key is unique inside one and could be read; `null` for none. */
   company?: string | null;
+  /** What its cells were read as for that company, before its turn (#47053). */
+  before?: OpenRow;
   /** What the record it goes on to write is remembered by, where its key is unique inside a company. */
   names?: string[];
+  /** The company its cells were read in, where one names a record by a number that is unique inside one (#47053). */
+  numbersIn?: RowCompany;
 }
 
 /** The faults of a document, thrown out of its transaction so that everything it wrote is undone. */
@@ -206,6 +211,18 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   const cells = createImportCoercion(opts);
   const environment = environmentId ? { environmentId } : {};
   const baseContext = importWriteContext(opts);
+  // [#47053] The cells that name a record by a number that is unique inside a company.
+  const references = new CompanyReferences(opts, cells, cells.numbers, metaMap, baseContext);
+  const lineReferences = new CompanyReferences({ p, objectName: lines.objectName, environmentId }, cells, cells.numbers, lines.metaMap, baseContext);
+  /** The cells of a document's row, read before its turn in the company a create of `source` would get. */
+  const readHead = async (cellsOf: Record<string, any>, source: Record<string, any> = cellsOf, own?: OpenRow): Promise<Awaited<ReturnType<typeof coerceRow>>> => {
+    own ??= await references.open(cellsOf, source);
+    if (own.waiting.size === 0) return own.read;
+    const whole = cellsOf === source ? own : await references.open(source, source, { ahead: true });
+    await references.settle([whole]);
+    own.company = whole.company;
+    return references.close(own, { ahead: true });
+  };
   const contextFor = (ctx: any, kept: Record<string, string[]>) => (Object.keys(kept).length > 0 ? { ...ctx, keptOptionValues: kept } : ctx);
 
   // ── What a refused row says ────────────────────────────────────────────
@@ -272,12 +289,13 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   const companyOf = async (data: Record<string, any>): Promise<string | null | undefined> =>
     ((await matchTarget()).isCompanyKey(matchFields) && keySetOf(keySets, data, blankKeyFields)
       ? (await companiesOfRows(opts, [data], baseContext))[0] : undefined);
-  /** The same of a row of the file; `undefined` too where its key or a lookup of it cannot be read: {@link prepare} says why. */
-  const companyIn = async (cellsOf: Record<string, any>): Promise<string | null | undefined> => {
-    if (!(await matchTarget()).isCompanyKey(matchFields)) return undefined;
-    const read = await coerceRow(cellsOf, metaMap, cells).catch(() => undefined);
-    if (!read || read.errors.some((e) => matchFields.includes(e.field) || metaMap.get(e.field)?.reference !== undefined)) return undefined;
-    return companyOf(read.data).catch(() => undefined);
+  /** The same of a row of the file, and what it was read as; `undefined` too where its key or a lookup of it cannot be read: {@link prepare} says why. */
+  const companyIn = async (cellsOf: Record<string, any>): Promise<Pick<ImportedDocument, 'company' | 'before'>> => {
+    if (!(await matchTarget()).isCompanyKey(matchFields)) return {};
+    const before = await references.open(cellsOf).catch(() => undefined);
+    const read = before && await readHead(cellsOf, cellsOf, before).catch(() => undefined);
+    if (!read || read.errors.some((e) => matchFields.includes(e.field) || metaMap.get(e.field)?.reference !== undefined)) return {};
+    return { before, company: await companyOf(read.data).catch(() => undefined) };
   };
 
   // ── Which rows are one document ────────────────────────────────────────
@@ -285,8 +303,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const found: ImportedDocument[] = [];
     const places = new Map<string, ImportedDocument[]>();
     let current: { doc: ImportedDocument; cells: string; key: string | undefined; named: boolean } | undefined;
-    const start = (cellsOf: string, key: string | undefined, named: boolean, company?: string | null): void => {
-      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [], ...(company === undefined ? {} : { company }) };
+    const start = (cellsOf: string, key: string | undefined, named: boolean, { company, before }: Pick<ImportedDocument, 'company' | 'before'> = {}): void => {
+      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [], ...(company === undefined ? {} : { company, before }) };
       found.push(doc);
       current = { doc, cells: cellsOf, key, named };
       if (key === undefined) return;
@@ -300,8 +318,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (company === undefined) return false;
       const own = Object.entries(rows[i]!).filter(([f, v]) => !isBlank(v, nullValues) && cellText(v) !== cellText(rows[first!]![f]));
       if (own.length === 0) return false;
-      const read = await companyIn({ ...rows[first!]!, ...Object.fromEntries(own) });
-      return read !== undefined && read !== company;
+      const { company: theirs } = await companyIn({ ...rows[first!]!, ...Object.fromEntries(own) });
+      return theirs !== undefined && theirs !== company;
     };
     for (let i = 0; i < rows.length; i++) {
       if (!filled[i] && !lines.filled[i]) {
@@ -323,7 +341,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
         if (current?.named && text === current.cells && !await isOfAnotherCompany(i)) {
           current.doc.repeats.push(i);
         } else {
-          const read = await coerceRow(own, metaMap, cells, rows[i]).catch(() => undefined);
+          const read = await readHead(own, rows[i]!).catch(() => undefined);
           const set = read && read.errors.length === 0 ? keySetOf(keySets, read.data, blankKeyFields) : undefined;
           // A key whose cells cannot be read is still one key wherever it is written.
           const key = set ? `is:${JSON.stringify(set.map((f) => read!.data[f] ?? null))}`
@@ -358,7 +376,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
         .map(([f]) => f);
       if (differs.length === 0) continue;
       // Two spellings of one value (a label and its code, two ways to write a day) agree.
-      const read = await coerceRow(Object.fromEntries(differs.map((f) => [f, rows[row]![f]])), metaMap, cells, rows[row]);
+      const theirs = Object.fromEntries(differs.map((f) => [f, rows[row]![f]]));
+      const read = doc.numbersIn ? await references.readIn(doc.numbersIn, theirs, rows[row]) : await coerceRow(theirs, metaMap, cells, rows[row]);
       const wrong = differs.filter((f) => read.errors.some((e) => e.field === f) || cellText(read.data[f]) !== cellText(data[f]));
       if (wrong.length === 0) continue;
       const error = say('import_document_rows_disagree', wrong.map(labelOf).join(', '), { object: documentLabel, rows: rowList([first, row]) });
@@ -409,7 +428,15 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     let existing: Record<string, any> | undefined;
     let head: ReadRow | undefined;
     try {
-      head = await coerceRow(rows[first]!, metaMap, cells);
+      const open = await references.open(rows[first]!);
+      // A cell names another record now than when the file was grouped: the company it was grouped by is out of date.
+      if (doc.before && !references.areAlike(doc.before, open)) doc.company = undefined;
+      const early = open.waiting.size === 0 || writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(open, {
+        sets: keySets, blankKeyFields, isCompanyKey: async () => (await matchTarget()).isCompanyKey,
+      }, (data) => find({ ...open.read, data }, undefined));
+      if (open.waiting.size > 0 && !open.company) await references.settle([open]);
+      doc.numbersIn = open.company;
+      head = await references.close(open);
       if (head.errors.length > 0) faults.push(cellFaults(first, head.errors));
       else {
         faults.push(...await disagreements(doc, head.data));
@@ -419,7 +446,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
           if (blank) faults.push(matchFault(first, { match: 'blank', keySet: [] })!);
         } else {
           const company = doc.company !== undefined ? doc.company : await companyOf(head.data);
-          const found = await find(head, company);
+          const found = early ?? await find(head, company);
           const fault = matchFault(first, found);
           const stored = typeof found.match === 'object' ? found.match : undefined;
           if (company !== undefined) doc.names = found.names;
@@ -439,15 +466,31 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       faults.push(toFailedResult(first + 1, error, objectName));
     }
     const read: PreparedDocument['lines'] = [];
+    const atFault = (row: number, fault: () => ImportRowResult): void => { if (!faults.some((f) => f.row === row + 1)) faults.push(fault()); };
+    const opened: Array<{ row: number; line: OpenRow } | { row: number; error: unknown }> = [];
     for (const row of doc.lines) {
       const cellsOf = lines.rows[row]!;
       try {
         // The document is part of what scopes a line's lookups.
-        const line = await coerceRow(cellsOf, lines.metaMap, cells, existing ? { ...cellsOf, [lines.relationshipField]: existing.id } : cellsOf);
-        if (line.errors.length > 0) { if (!faults.some((f) => f.row === row + 1)) faults.push(cellFaults(row, line.errors)); }
-        else read.push({ row, read: line });
+        opened.push({ row, line: await lineReferences.open(cellsOf, existing ? { ...cellsOf, [lines.relationshipField]: existing.id } : cellsOf) });
       } catch (error) {
-        if (!faults.some((f) => f.row === row + 1)) faults.push(toFailedResult(row + 1, error, lines.objectName));
+        opened.push({ row, error });
+      }
+    }
+    await lineReferences.settleLines(opened.flatMap((o) => ('line' in o ? [o.line] : [])), {
+      field: lines.relationshipField,
+      ...(existing ? { id: String(existing.id) } : {}),
+      // One whose own cells are refused has no company to go by: none of it is written.
+      company: async () => (faults.length > 0 ? undefined : (await companiesAsFarAsKnown(opts, [head!.data], baseContext))[0]),
+    });
+    for (const one of opened) {
+      try {
+        if ('error' in one) throw one.error;
+        const line = await lineReferences.close(one.line);
+        if (line.errors.length > 0) atFault(one.row, () => cellFaults(one.row, line.errors));
+        else read.push({ row: one.row, read: line });
+      } catch (error) {
+        atFault(one.row, () => toFailedResult(one.row + 1, error, lines.objectName));
       }
     }
     if (faults.length > 0) throw new DocumentRefusal(faults);
@@ -672,6 +715,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
         return;
       }
       const action = prepared.existing ? 'updated' : 'created';
+      if (!dryRun) cells.numbers.noteWrite();
       const { id, deleted, drops, warnings } = dryRun ? await preview(doc, prepared)
         : { ...await (prepared.existing ? withoutUndo(() => store(doc, prepared)) : store(doc, prepared)), warnings: undefined };
       if (undo && !prepared.existing && id) undo.created.push(id);

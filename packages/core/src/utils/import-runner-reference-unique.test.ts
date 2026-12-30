@@ -38,7 +38,7 @@ const DECLARATIONS: Record<string, Declaration> = {
       // An opted-out autonumber: a display-only ordinal, never asked.
       ordinal: { type: 'autonumber', unique: false },
       external_code: { type: 'text', unique: 'global' },
-      // One holder per COMPANY: the value alone does not say whose, so never asked.
+      // One holder per COMPANY: asked last, and it names a record only in the row's company.
       erp_no: { type: 'text', unique: 'company' },
       // Already a fixed key: asked once, in its fixed place.
       email: { type: 'email', unique: 'organization' },
@@ -106,12 +106,13 @@ describe('[#27947] import resolves a lookup cell by the target object\'s unique 
     expect(asked(findData)).toEqual([...FIXED, 'account_number', 'tax_id']);
   });
 
-  it("a field unique per company is not asked, even where one record holds the value: the cell does not name the company", async () => {
+  // [#47053] What it links where the company is known: `import-runner-company-reference.test.ts`.
+  it("a field unique per company is asked last, and links nothing where the company of the row cannot be told", async () => {
     const { p, findData, createData } = protocol();
     const summary = await run(p, [{ name: 'r', account: 'ERP-1' }]);
     expect(summary.results.map((r) => r.ok)).toEqual([false]);
     expect(createData).not.toHaveBeenCalled();
-    expect(asked(findData)).not.toContain('erp_no');
+    expect(asked(findData)).toEqual([...FIXED, 'account_number', 'tax_id', 'external_code', 'erp_no']);
   });
 
   it('an earlier candidate that matches still wins: the name ACC-000013 links a2, not a3\'s autonumber', async () => {
@@ -128,7 +129,7 @@ describe('[#27947] import resolves a lookup cell by the target object\'s unique 
     expect(summary.results.map(verdict)).toEqual([{ ok: false, code: 'reference_not_found', field: 'account' }]);
     expect(createData).not.toHaveBeenCalled();
     // Declared order, `email` not asked twice, the opted-out `ordinal` never.
-    expect(asked(findData)).toEqual([...FIXED, 'account_number', 'tax_id', 'external_code']);
+    expect(asked(findData)).toEqual([...FIXED, 'account_number', 'tax_id', 'external_code', 'erp_no']);
   });
 
   it('an opted-out autonumber (unique: false) is not asked: its value answers reference_not_found', async () => {

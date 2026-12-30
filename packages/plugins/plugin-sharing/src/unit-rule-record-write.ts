@@ -24,7 +24,9 @@
  * A rule written while the record write was open could not see it, and the pass
  * of that rule finds records by their committed values. So the write is what
  * settles its own records: when the rules are no longer the ones it judged by,
- * the records are judged again. One read answers that for the whole write.
+ * the records are judged again. One read answers that for the whole write, and for
+ * the object's rules for people too: they are judged by their own passes, in the write
+ * and here ({@link UnitRecordWriteHost.settleForPeople}).
  *
  * ## What it leaves to others
  *
@@ -57,10 +59,20 @@ export interface UnitRecordWriteHost extends Pick<
 > {
   /** The rules on `object` that name a unit, off ones included, as they are now. Rejects when they cannot be read. */
   rulesOn(object: string): Promise<readonly SharingRuleRow[]>;
+  /** The same with those for people beside them, in as many reads. */
+  rulesByKindOn(object: string): Promise<RulesByKind>;
+  /** Run the pass of each of `rules`, the object's rules for people, over one committed record. Reports what fails. */
+  settleForPeople(object: string, recordId: string, rules: readonly SharingRuleRow[]): Promise<void>;
   /** How the rows of one rule read its object ({@link UnitRuleRead}). */
   readsFor(rules: readonly SharingRuleRow[]): Promise<readonly UnitRuleRead[]>;
   /** Can a row that names a unit serve anybody on `object`? */
   serves(object: string): boolean;
+}
+
+/** The rules of one object: those that name a unit themselves, and those whose grants name people. */
+export interface RulesByKind {
+  readonly units: readonly SharingRuleRow[];
+  readonly people: readonly SharingRuleRow[];
 }
 
 /** What judging one record came to. */
@@ -74,8 +86,8 @@ interface Judged {
   readonly failed?: unknown;
 }
 
-/** One record of a write: what it was judged by, the record, and the ids of those rules. */
-type Subject = readonly [by: string, recordId: string, rules: readonly string[]];
+/** One record of a write: what it was judged by, the record, the ids of those rules, and the rules for people of the write. */
+type Subject = readonly [by: string, recordId: string, rules: readonly string[], people: string];
 
 const idsOf = (rules: readonly SharingRuleRow[]): string[] => [...new Set(rules.map((rule) => rule.id))];
 const namesAUnit = (row: Row): boolean => UNIT_WORDS.includes(String(row.recipient_type));
@@ -93,11 +105,12 @@ export class UnitRuleRecordWrite {
    * Settle what the rules on units share of one record, after a write of it.
    * `rules` are those rules as the caller read them after the write, one row per
    * organization for a declared one; none, too, has to be read for once more inside
-   * a transaction. `write` is the write's hook context, when
+   * a transaction. `people` are the object's other rules in the same read, which the
+   * caller runs in the write itself. `write` is the write's hook context, when
    * there is one: the records of one write are read for once more together.
    * Never throws: what it could not settle it reports.
    */
-  async follow(object: string, recordId: string, rules: readonly SharingRuleRow[], write?: unknown): Promise<SharingRuleReconcilePassResult[]> {
+  async follow(object: string, recordId: string, { units: rules, people }: RulesByKind, write?: unknown): Promise<SharingRuleReconcilePassResult[]> {
     if (!this.host.serves(object)) return [];
     const kind = openTransactionKind(this.host.engine, (write as { transaction?: unknown } | undefined)?.transaction);
     if (kind === 'separate') {
@@ -113,7 +126,7 @@ export class UnitRuleRecordWrite {
     } catch {
       // Judged again after the commit, which reports what fails there too.
     }
-    const subject: Subject = [judged && judged.failed === undefined ? judged.by : UNJUDGED, recordId, idsOf(rules)];
+    const subject: Subject = [judged && judged.failed === undefined ? judged.by : UNJUDGED, recordId, idsOf(rules), this.signatureOf(people)];
     await repeatAfterCommit(
       this.host.engine, write, `unit-rule-record-write:${object}`, [JSON.stringify(subject)],
       (subjects) => this.confirm(object, subjects, rules),
@@ -125,10 +138,11 @@ export class UnitRuleRecordWrite {
   private async confirm(object: string, subjects: ReadonlySet<string>, judgedBy: readonly SharingRuleRow[]): Promise<void> {
     const written = [...subjects].map((subject) => JSON.parse(subject) as Subject);
     let rules: readonly SharingRuleRow[];
+    let people: readonly SharingRuleRow[];
     try {
-      rules = await this.host.rulesOn(object);
+      ({ units: rules, people } = await this.host.rulesByKindOn(object));
     } catch (error) {
-      await this.giveUp(object, [...new Set(written.map(([, recordId]) => recordId))], judgedBy, error);
+      await this.giveUp(object, [...new Set(written.map(([, recordId]) => recordId))], judgedBy, error, 'the sharing rules');
       return;
     }
     const now = this.signatureOf(rules);
@@ -136,6 +150,10 @@ export class UnitRuleRecordWrite {
     const again = new Map<string, string[]>();
     for (const [by, recordId, judged] of written) if (by !== now) again.set(recordId, [...(again.get(recordId) ?? []), ...judged]);
     for (const [recordId, judged] of again) await this.settle(object, recordId, rules, judged);
+
+    const peopleNow = this.signatureOf(people);
+    const records = new Set(written.filter(([, , , by]) => by !== peopleNow).map(([, recordId]) => recordId));
+    for (const recordId of records) await this.host.settleForPeople(object, recordId, people);
   }
 
   /**
@@ -301,12 +319,12 @@ export class UnitRuleRecordWrite {
   }
 
   /** The records could not be settled: say so, and leave the rules owed a whole pass. */
-  private async giveUp(object: string, records: readonly string[], rules: readonly SharingRuleRow[], cause: unknown): Promise<void> {
+  private async giveUp(object: string, records: readonly string[], rules: readonly SharingRuleRow[], cause: unknown, whose = 'the sharing rules for a business unit'): Promise<void> {
     const names = [...new Set(rules.map((rule) => String(rule.name ?? rule.id)))];
     reportError(
       this.host.logger,
-      `[sharing-rule] a write of ${records.length} record(s) of '${object}' is stored, and what the sharing rules for a business unit `
-        + `give on them could not be settled, so it may not match the rules until a pass confirms it. Remedy: ${RULE_PASSES_REMEDY}.`,
+      `[sharing-rule] a write of ${records.length} record(s) of '${object}' is stored, and what ${whose} give `
+        + `on them could not be settled, so it may not match the rules until a pass confirms it. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object, records: records.slice(0, 20), rules: names, error: (cause as Error)?.message ?? String(cause) },
     );
     const owed = idsOf(rules.filter((rule) => rule.active));

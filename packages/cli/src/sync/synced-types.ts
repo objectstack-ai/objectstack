@@ -56,6 +56,13 @@ export const SYNCED_TYPES = [
     names: { object: 'object', 'object.*': 'object' },
   },
   {
+    type: 'flow', folder: 'flows', ending: '.flow.ts', words: 'flows',
+    describe: (name) => `flow '${name}'`,
+    written: { from: '@objectstack/spec/automation', as: 'Automation.Flow' },
+    exportName: endingIn('Flow'),
+    // Not the object of a step, nor the flow of a `subflow` or `map` step: either may be another package's.
+  },
+  {
     type: 'action', folder: 'actions', ending: '.action.ts', words: 'actions',
     describe: (name) => `action '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.Action' },
@@ -90,6 +97,14 @@ export const SYNCED_TYPES = [
     exportName: endingIn('Dashboard'),
     // Not a widget's `requiresObject`: it leaves the widget out where that object is absent.
     names: { 'widgets.*.dataset': 'dataset', 'globalFilters.*.object': 'platform', 'globalFilters.*.optionsFrom.object': 'platform' },
+  },
+  {
+    type: 'page', folder: 'pages', ending: '.page.ts', words: 'pages',
+    describe: (name) => `page '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Page' },
+    exportName: endingIn('Page'),
+    // Not the object of a component: a page may show another package's records.
+    names: { object: 'object' },
   },
   {
     type: 'app', folder: 'apps', ending: '.app.ts', words: 'apps',

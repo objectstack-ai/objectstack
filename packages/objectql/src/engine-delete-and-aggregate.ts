@@ -102,6 +102,7 @@ import {
     declineAggregateOrderCut,
     takeAggregateGroupCount, withAggregateOrderCutDirective,
 } from './aggregate-order-cut.js';
+import { groupKeyOptionCodes } from './option-order.js';
 import {
   assertRelationGroupRequestShape, assertRelationGroupRowsJoined, declineRelationGroup, planRelationGroups,
   RELATION_GROUP_JOINS, relationFieldsJudgedAsGroupKeys, relationGroupByRequestOf, relationGroupJoinsAtBoundary,
@@ -1769,7 +1770,11 @@ export class DeleteAndAggregateFacet {
                 if (orderCut.declinable === true) return declineAggregateOrderCut(orderCut, refused);
                 throw refused;
             }
-            const directive = aggregateOrderCutDirective(orderCut, aggregatedRowColumns(ast.groupBy, []));
+            const directive = aggregateOrderCutDirective(
+                orderCut,
+                aggregatedRowColumns(ast.groupBy, []),
+                orderCut.declaredOptionOrder === true ? groupKeyOptionCodes(ast.groupBy, this._registry.getObject(object)) : undefined,
+            );
             const cut = await drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, directive)), aggregateOptions);
             return takeAggregateGroupCount(object, drv, cut, orderCut);
         }

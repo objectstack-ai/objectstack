@@ -3,9 +3,10 @@
 import { ActionSchema } from '@objectstack/spec/ui';
 import { ID } from './sync-46467.fixture.js';
 
-/** What the save door keeps of a body: an action as its schema's parse, any other as it was sent. */
+/** What the save door keeps of a body: an action as its schema's parse, a page with the type it has by default, any other as it was sent. */
 function kept(key: string, body: any): any {
   const parsed = (action: unknown) => ActionSchema.parse(action);
+  if (key.startsWith('page/')) return structuredClone({ ...body, type: body.type ?? 'record' });
   return structuredClone(key.startsWith('action/') ? parsed(body) : Array.isArray(body?.actions) ? { ...body, actions: body.actions.map(parsed) } : body);
 }
 
@@ -26,6 +27,8 @@ export class Doors {
   publishing: (() => { status: number; body: unknown }) | undefined;
   /** The types the server says it runs no script of; `undefined` is a server that does not say. */
   unrun: readonly string[] | undefined;
+  /** Whether the server's config turns flows on; `undefined` is a server that does not say. */
+  automation: boolean | undefined;
   private n = 0;
 
   save(key: string, body: unknown): void {
@@ -47,6 +50,7 @@ export class Doors {
     const no = (status: number, code: string, issues?: unknown) => ({ status, body: { error: code.toLowerCase(), code, issues } });
     const [, root, type, name, tail] = path.split('/');
     if (root === 'security') return ok({ data: {} });
+    if (root === 'discovery') return ok({ data: { capabilities: this.automation === undefined ? {} : { automation: { enabled: this.automation } } } });
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
       if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');

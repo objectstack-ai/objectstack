@@ -173,8 +173,8 @@
  * account holds a latest-decisive APPROVED review (the 2026-09-04 predicate
  * above, unchanged and read FIRST) OR the account that put this entry in the
  * queue is an authorized one. Everything else stands: an enqueue by any other
- * account still needs the approval, Tier S still lands on its record, a fork is
- * still lifted by nothing, and the bypass-rules direct merge is still the other
+ * account still needs the approval, Tier S still lands on its record, a fork
+ * answers to its own leg below, and the bypass-rules direct merge is still the other
  * landing.
  *
  * ⭐ WHY THIS IS NOT THE ACTOR-FIELD ATTRIBUTION #11704 RETRACTED. That
@@ -611,8 +611,8 @@
  * LIFT itself is the sibling's (`sizeLiftFrom`, read by `landsByHumanMerge`
  * through `sizeLimbFires`), so the queue and the seat-side `--pr` answer on one
  * predicate; this file spells no lift condition of its own. The threshold, the
- * strict comparison and the generated-files inclusion are UNCHANGED, and so is
- * the FORK limb: no approval lifts a fork. After the approval the OWNING seat
+ * strict comparison and the generated-files inclusion are UNCHANGED, and the
+ * FORK limb is its own leg below. After the approval the OWNING seat
  * lands the pull request through the queue (席位落地); the maintainer's direct
  * merge stays the other landing. ⭐ #19344 — THAT CLICK IS ONE BUTTON OPTION
  * and this text names it: `main` mandates the queue and requires this check,
@@ -769,16 +769,33 @@
  *                 changeset it carries, its review list or its record threads,
  *                 or the merge group names no pull request. Split from 10 the
  *                 same way.
+ *  12  REFUSED  — a queued pull request comes from a FORK and either touches a
+ *                 path a fork never lands itself, or has no authorized
+ *                 approval on its CURRENT head commit and no authorized
+ *                 enqueue of this entry. The FORK leg.
+ *  13  REFUSED  — the FORK leg could not READ a queued pull request, its
+ *                 paths or its review list, or the merge group names no pull
+ *                 request. Split from 12 the same way.
  *   1  CANNOT RUN — unusable event payload, unsupported event, unreadable git.
  *                 Still non-zero, still red: this file has no green that means
  *                 "did not look".
  *
- *   ⭐ THREE predicates, ONE exit, and the precedence is pinned: every leg's block is
+ *   ⭐ FOUR predicates, ONE exit, and the precedence is pinned: every leg's block is
  *   always printed, and the code is the GOVERNED leg's when it refuses, else
- *   the SIZE leg's, else the NARROWED leg's (`groupExitCode`). The governed refusal sits on top because
+ *   the SIZE leg's, else the NARROWED leg's, else the FORK leg's (`groupExitCode`). The governed refusal sits on top because
  *   its remedy is the stricter one; the size refusal's remedy (an authorized
  *   approval, or a human merge) is the same terminal as Tier H — a group that
  *   is both governed-unsatisfied and oversized prints both limbs and exits 3.
+ *
+ * ## The FORK leg: a pull request from another repository
+ *
+ * The rule is AGENTS.md Prime Directive #14's and the predicate is the sibling's ("The FORK predicate" there): a fork
+ * PR lands on an authorized APPROVED review given on its CURRENT head commit, or on an authorized account's own enqueue
+ * of THIS entry; and one that touches a governed surface, a workflow, a script or a dependency file lands by neither —
+ * its diff is adopted onto an internal branch. Two readings differ from the governed leg's on purpose, both because the
+ * head of a fork is pushed by someone outside the fleet: the approval is pinned to the head commit, and a STANDING
+ * enqueue (an earlier click, on any head) does not count. The paths are the group's own, read off the diff before any
+ * lift. `merge_group` only; a group with no fork prints one line and pays no read of its own beyond the pull objects.
  *
  * ## What this file does NOT do
  *
@@ -818,6 +835,7 @@ import {
   applyRuleChangeSplit,
   applyWorkflowSplit,
   assertGovernedRepo,
+  forkAdoptOnlyPaths,
   forkVerdict,
   generatedExceptionFor,
   generatorCoEditProvenance,
@@ -958,6 +976,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
   // and the regression fixture with its control.
   '⚖️ the queue leg judges a change with the base\'s instruments': 43,
+  '⚖️ the FORK leg: an approval on the current head, or the approver\'s own enqueue, and never an adopt-only path': 13,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -975,7 +994,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 32 → 34 with the two #35321 batteries (the declaration split at the queue, the narrowed leg): two rows.
 // Raised 34 → 35 with the base-instruments battery (maintainer ruling 2026-11-21): one battery, one row.
 // Raised 35 → 36 with the STANDING enqueue battery (maintainer ruling 2026-12-22): one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 36;
+// Raised 36 → 37 with the FORK leg battery: one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 37;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1007,6 +1027,12 @@ export const EXIT_REFUSED_SIZE_UNREADABLE = 9;
  */
 export const EXIT_REFUSED_NARROWED = 10;
 export const EXIT_REFUSED_NARROWED_UNREADABLE = 11;
+/**
+ * The FORK leg's two refusals, split the same way: a fork pull request without what lands it (12), and one whose
+ * origin, paths or review list could not be read (13). ⛔ Neither folds into the other, nor into any code above.
+ */
+export const EXIT_REFUSED_FORK = 12;
+export const EXIT_REFUSED_FORK_UNREADABLE = 13;
 
 /**
  * The check-run name branch protection would pin, and the wiring it belongs
@@ -4153,10 +4179,125 @@ export function renderNarrowedVerdict(verdict) {
   return lines.join('\n');
 }
 
+// ── the FORK leg (header section "The FORK leg") ───────────────────────────
+
+export const FORK_LEG_NAME = 'Fork Pull Request Line';
+
 /**
- * THREE legs, ONE exit code. Pure, and pinned: the governed leg's refusal
- * wins, then the size leg's, then the narrowed leg's (2026-11-19; a caller
- * that ran no narrowed leg hands none in and the two-leg answer stands). The governed refusal sits on top because its
+ * ONE queued pull request, judged on where its head lives. Pure. `approval` is `authorizedApprovalVerdict`'s answer
+ * (with `enqueue` where it was read). `internal` | `cleared` | `refused` | `unreadable`.
+ */
+export function forkReading({ pr, fork, headSha, paths, repo, approval = null }) {
+  if (fork?.measured !== true) return { pr, state: 'unreadable', reason: 'the pull object names no base repository, so whether it comes from a fork is unknown' };
+  if (fork.isFork !== true) return { pr, state: 'internal' };
+  const from = { pr, headRepo: fork.headRepo };
+  if (!Array.isArray(paths) || paths.length === 0) return { ...from, state: 'unreadable', reason: 'its paths could not be read off the merge group' };
+  const adoptOnly = forkAdoptOnlyPaths(paths, repo);
+  if (fork.headRepo === null || adoptOnly.length > 0) {
+    return { ...from, state: 'refused', kind: 'adopt-only', reason: adoptOnly.length > 0 ? `it touches ${adoptOnly.length} path(s) a fork never lands itself: ${adoptOnly.slice(0, 5).join(', ')}${adoptOnly.length > 5 ? ', …' : ''}` : 'its head repository is gone' };
+  }
+  const head = String(headSha ?? '').toLowerCase();
+  const onHead = (approval?.approvals ?? []).find((a) => /^[0-9a-f]{40}$/.test(head) && a.commitId === head);
+  if (onHead) return { ...from, state: 'cleared', by: 'review', login: onHead.login };
+  const enqueue = approval?.enqueue;
+  if (enqueue?.state === 'authorized' && enqueue.basis === 'entry') return { ...from, state: 'cleared', by: 'enqueue', login: enqueue.login };
+  if (!approval || approval.state === 'unreadable') return { ...from, state: 'unreadable', reason: `its review list could not be read (${approval?.reason ?? 'no reading'})` };
+  const earlier = (approval.approvals ?? []).map((a) => `${a.login} on ${a.commitId.slice(0, 12) || 'an unnamed commit'}`).join(', ');
+  return { ...from, state: 'refused', kind: 'unapproved', reason: earlier !== '' ? `the authorized approval on record is not on the current head ${head.slice(0, 12)}: ${earlier}` : `no authorized APPROVED review is on record (${approval.reviewsRead ?? 0} review(s) read; authorized: ${GOVERNED_APPROVERS.join(', ')})` };
+}
+
+/** The leg's verdict, as data; the same shape as `sizeGuardVerdict`. Pure. */
+export function forkGuardVerdict({ event, repo, pulls = [], readings = new Map(), apiCalls = 0 }) {
+  assertGovernedRepo(repo, 'forkGuardVerdict');
+  const base = { event, repo, entries: [], apiCalls, legName: FORK_LEG_NAME };
+  if (event !== EVENT_MERGE_GROUP) return { ...base, conclusion: 'not-applicable', exitCode: EXIT_CLEAR, refusalKind: null };
+  if (pulls.length === 0) return { ...base, conclusion: 'refused', exitCode: EXIT_REFUSED_FORK_UNREADABLE, refusalKind: 'no-pull' };
+  const entries = pulls.map((pr) => readings.get(pr) ?? { pr, state: 'unreadable', reason: 'no reading was recorded for this pull request' });
+  const out = { ...base, entries };
+  if (entries.some((e) => e.state === 'unreadable')) return { ...out, conclusion: 'refused', exitCode: EXIT_REFUSED_FORK_UNREADABLE, refusalKind: 'unreadable' };
+  if (entries.some((e) => e.state === 'refused')) return { ...out, conclusion: 'refused', exitCode: EXIT_REFUSED_FORK, refusalKind: 'fork' };
+  return { ...out, conclusion: 'clear', exitCode: EXIT_CLEAR, refusalKind: null };
+}
+
+/**
+ * The orchestrator, on the readers and the approval verdicts the other legs use. `rows` are the diff's rows as READ,
+ * before any lift, so a path the governed leg lifted is still judged here. Reviews and the timeline are read for a
+ * fork alone, and only where no verdict was handed in; a throw is an `unreadable` reading, never a pass.
+ */
+export async function runForkGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews, fetchTimeline, approvals = new Map() }) {
+  assertGovernedRepo(repo, 'runForkGuard');
+  if (event !== EVENT_MERGE_GROUP) return forkGuardVerdict({ event, repo });
+  const pulls = queuedPullsInGroup(rows, namedPull);
+  const own = (pr) => (Array.isArray(rows) ? rows : []).filter((row) => row?.pr === pr);
+  const pathsOf = (pr) => (own(pr).every((row) => Array.isArray(row.paths)) ? [...new Set(own(pr).flatMap((row) => row.paths))] : null);
+  const why = (error) => String(error?.message ?? error).split('\n')[0];
+  const readings = new Map();
+  let apiCalls = 0;
+  for (const pr of pulls) {
+    try {
+      apiCalls += 1;
+      const pull = await fetchPull(pr);
+      const judge = (approval) => forkReading({ pr, fork: pull?.fork, headSha: pull?.sha, paths: pathsOf(pr), repo, approval });
+      let approval = approvals.get(pr) ?? null;
+      let reading = judge(approval);
+      if (approval === null && reading.state === 'unreadable' && pull?.fork?.isFork === true && pathsOf(pr)?.length > 0) {
+        try {
+          apiCalls += 1;
+          approval = authorizedApprovalVerdict(await fetchReviews(pr), pull?.sha ?? null);
+        } catch (error) {
+          approval = unreadableApproval(why(error));
+        }
+        reading = judge(approval);
+      }
+      if (approval !== null && approval.enqueue === undefined && reading.state !== 'cleared' && reading.state !== 'internal' && reading.kind !== 'adopt-only') {
+        let enqueue;
+        try {
+          apiCalls += 1;
+          enqueue = enqueueVerdictFromTimeline(await fetchTimeline(pr));
+        } catch (error) {
+          enqueue = undeterminedEnqueue(`the timeline could not be read (${why(error)})`);
+        }
+        reading = judge({ ...approval, enqueue });
+      }
+      readings.set(pr, reading);
+    } catch (error) {
+      readings.set(pr, { pr, state: 'unreadable', reason: why(error) });
+    }
+  }
+  return forkGuardVerdict({ event, repo, pulls, readings, apiCalls });
+}
+
+/** The words a reader acts on. '' on the `pull_request` leg; one line when no queued pull request is a fork's. Pure. */
+export function renderForkVerdict(verdict) {
+  if (verdict.conclusion === 'not-applicable') return '';
+  const forks = verdict.entries.filter((e) => e.state !== 'internal');
+  const lines = [`${FORK_LEG_NAME} — ${verdict.event} — ${verdict.entries.length} queued pull request(s), ${forks.length} from a fork or unread.`];
+  if (verdict.refusalKind === 'no-pull') lines.push('  ⛔ the merge group names no pull request, so where its head lives cannot be read.');
+  for (const e of forks) {
+    if (e.state === 'cleared') lines.push(`  #${e.pr} — ✅ from ${e.headRepo}, ${e.by === 'review' ? `APPROVED by ${e.login} on its current head` : `enqueued by ${e.login}`}.`);
+    else if (e.state === 'unreadable') lines.push(`  #${e.pr} — ⛔ could not find out: ${e.reason}. Not measured is never a pass; re-queue it.`);
+    else if (e.kind === 'adopt-only') {
+      lines.push(
+        `  #${e.pr} — ⛔ from ${e.headRepo ?? '(deleted fork repo)'}: ${e.reason}.`,
+        '        No approval lands this pull request. The owning seat adopts the diff onto an internal branch, crediting the',
+        '        contributor with `Co-authored-by:`, and lands THAT on an authorized approval.',
+      );
+    } else {
+      lines.push(
+        `  #${e.pr} — ⛔ from ${e.headRepo}: ${e.reason}.`,
+        `        It lands on an APPROVED review by ${GOVERNED_APPROVERS.join(' / ')} given on its CURRENT head commit, or on that account's own`,
+        '        enqueue of this entry. ⛔ No AI seat approves it, and none queues it before that approval.',
+      );
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * FOUR legs, ONE exit code. Pure, and pinned: the governed leg's refusal
+ * wins, then the size leg's, then the narrowed leg's (2026-11-19), then the
+ * fork leg's (a caller that ran no narrowed or fork leg hands none in and the
+ * answer of the others stands). The governed refusal sits on top because its
  * remedy is the stricter one (no landing at all without an authorized
  * approval, a record, or the maintainer's own direct merge); the size
  * refusal's remedy is the same terminal as Tier H (an authorized approval, or
@@ -4164,10 +4305,11 @@ export function renderNarrowedVerdict(verdict) {
  * oversized prints both limbs and exits on the governed one. ⛔ No leg's code is swallowed silently: every block is always
  * printed, whichever code the run exits on.
  */
-export function groupExitCode({ governed, size, narrowed = null }) {
+export function groupExitCode({ governed, size, narrowed = null, fork = null }) {
   if (governed?.exitCode !== EXIT_CLEAR) return governed.exitCode;
-  if (size.exitCode !== EXIT_CLEAR || narrowed === null) return size.exitCode;
-  return narrowed.exitCode;
+  if (size.exitCode !== EXIT_CLEAR) return size.exitCode;
+  if (narrowed !== null && narrowed.exitCode !== EXIT_CLEAR) return narrowed.exitCode;
+  return fork === null ? EXIT_CLEAR : fork.exitCode;
 }
 
 
@@ -4793,12 +4935,25 @@ async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers
     baseRef: context.baseSha ?? null,
   });
   const narrowedBlock = renderNarrowedVerdict(narrowed);
+  // The FORK leg: every queued pull request's origin, on the rows as READ — a lift never hides a path from it.
+  const fork = await runForkGuard({
+    event: context.event,
+    repo,
+    rows: rowsRead,
+    namedPull: context.namedPull,
+    fetchPull,
+    fetchReviews,
+    fetchTimeline,
+    approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
+  });
+  const forkBlock = renderForkVerdict(fork);
   const report = [
     `${context.label} — ${commitsInRange(rowsRead)} commit(s) in range`,
     ...notes,
     renderGuardVerdict(verdict),
     ...(sizeBlock === '' ? [] : ['', sizeBlock]),
     ...(narrowedBlock === '' ? [] : ['', narrowedBlock]),
+    ...(forkBlock === '' ? [] : ['', forkBlock]),
   ].join('\n');
   // BOTH legs are always evaluated and BOTH blocks are always printed, so no
   // reading is lost whichever refuses. The precedence is `groupExitCode`'s and
@@ -4807,7 +4962,7 @@ async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers
   // or the maintainer's own direct merge, Prime Directive #14), the size
   // refusal's is the same human terminal. ⛔ No leg's code is swallowed
   // silently — every block states its refusal in full either way.
-  return { report, code: groupExitCode({ governed: verdict, size, narrowed }) };
+  return { report, code: groupExitCode({ governed: verdict, size, narrowed, fork }) };
 }
 
 /** The run's GitHub readers, built once: every judgment of the run shares them. */
@@ -4882,7 +5037,7 @@ async function main() {
       recompute: (hits, options) => recomputeProvenanceFor(judgedRoot, hits, options),
       groupHits: groupHitsByException,
       isCandidate: (path) => generatedExceptionFor(path) !== null,
-      refusalCodes: [EXIT_REFUSED_UNAPPROVED, EXIT_REFUSED_UNREADABLE, EXIT_REFUSED_UNATTRIBUTED, EXIT_REFUSED_OVERSIZED, EXIT_REFUSED_SIZE_UNREADABLE, EXIT_REFUSED_NARROWED, EXIT_REFUSED_NARROWED_UNREADABLE],
+      refusalCodes: [EXIT_REFUSED_UNAPPROVED, EXIT_REFUSED_UNREADABLE, EXIT_REFUSED_UNATTRIBUTED, EXIT_REFUSED_OVERSIZED, EXIT_REFUSED_SIZE_UNREADABLE, EXIT_REFUSED_NARROWED, EXIT_REFUSED_NARROWED_UNREADABLE, EXIT_REFUSED_FORK, EXIT_REFUSED_FORK_UNREADABLE],
       cannotRun: EXIT_CANNOT_RUN,
     });
     console.log(`${context.label} — SECOND PASS\n${outcome.lines.join('\n')}`);
@@ -6775,6 +6930,53 @@ export async function selfTest() {
       judgment !== undefined && /^\s*if:\s*github\.event_name == 'pull_request'\s*$/m.test(judgment.body),
       judgment?.body ?? '(no judgment step)',
     );
+  }
+
+  // ── ⚖️ the FORK leg (header section "The FORK leg") ──
+  battery('⚖️ the FORK leg: an approval on the current head, or the approver\'s own enqueue, and never an adopt-only path');
+  {
+    const APPROVER = GOVERNED_APPROVERS[0];
+    const FORK = Object.freeze({ measured: true, isFork: true, headRepo: 'someone/r', baseRepo: 'o/r' });
+    const SRC = ['packages/spec/src/x.ts'];
+    const forkRun = async ({ event = EVENT_MERGE_GROUP, fork = FORK, paths = SRC, reviews = [], timeline = [], rows = [{ sha: 'a', pr: 7, paths }], approvals, fetchPull } = {}) => {
+      const reads = [];
+      const answer = (kind, value) => async () => { reads.push(kind); if (value instanceof Error) throw value; return value; };
+      const verdict = await runForkGuard({ event, repo: REPO, rows, fetchPull: fetchPull ?? answer('pull', pull(HEAD, { fork })), fetchReviews: answer('reviews', reviews), fetchTimeline: answer('timeline', timeline), ...(approvals ? { approvals } : {}) });
+      return { ...verdict, reads: reads.join() };
+    };
+    const queuedBy = (login) => ({ event: ENQUEUE_EVENT, actor: { login }, created_at: '2026-12-30T00:00:00Z' });
+    const dequeued = { event: DEQUEUE_EVENT, actor: { login: 'someone' }, created_at: '2026-12-30T01:00:00Z' };
+    const internal = await forkRun({ fork: SAME_REPO, paths: ['scripts/a.mjs'] });
+    assert('an internal pull request is not this leg\'s, whatever its paths, and pays the pull read alone', internal.exitCode === EXIT_CLEAR && internal.reads === 'pull' && !renderForkVerdict(internal).includes('#7'), renderForkVerdict(internal));
+    const bare = await forkRun();
+    assert('⭐ a fork nobody approved is refused on the fork code, naming what lands it', bare.exitCode === EXIT_REFUSED_FORK && renderForkVerdict(bare).includes('no authorized APPROVED review') && renderForkVerdict(bare).includes('CURRENT head commit'), renderForkVerdict(bare));
+    const onHead = await forkRun({ reviews: [approvedAt(APPROVER, HEAD)] });
+    assert('⭐ an authorized approval on the current head clears it, with no timeline read', onHead.exitCode === EXIT_CLEAR && onHead.entries[0].by === 'review' && onHead.reads === 'pull,reviews', renderForkVerdict(onHead));
+    const older = await forkRun({ reviews: [approvedAt(APPROVER, OLD)] });
+    assert('⭐ the same approval on an earlier commit does NOT: the contributor pushed after it', older.exitCode === EXIT_REFUSED_FORK && renderForkVerdict(older).includes('is not on the current head'), renderForkVerdict(older));
+    const others = await forkRun({ reviews: [approvedAt('os-bob', HEAD), approvedAt('someone', HEAD)] });
+    const dismissed = await forkRun({ reviews: [approvedAt(APPROVER, HEAD), { ...approvedAt(APPROVER, HEAD), state: 'DISMISSED' }] });
+    assert('an unauthorized approval and a dismissed one never count', others.exitCode === EXIT_REFUSED_FORK && dismissed.exitCode === EXIT_REFUSED_FORK);
+    const click = await forkRun({ timeline: [queuedBy(APPROVER)] });
+    const seat = await forkRun({ timeline: [queuedBy('os-bob')] });
+    assert('⭐ the approver\'s own enqueue of this entry clears it; a seat\'s does not', click.exitCode === EXIT_CLEAR && click.entries[0].by === 'enqueue' && seat.exitCode === EXIT_REFUSED_FORK);
+    const standing = [queuedBy(APPROVER), dequeued, { ...queuedBy('os-bob'), created_at: '2026-12-30T02:00:00Z' }];
+    assert('⭐ a STANDING enqueue, which counts on any head elsewhere, does not count for a fork', enqueueVerdictFromTimeline(standing).basis === 'standing' && (await forkRun({ timeline: standing })).exitCode === EXIT_REFUSED_FORK);
+    const workflow = await forkRun({ paths: [...SRC, 'packages/spec/package.json'], reviews: [approvedAt(APPROVER, HEAD)] });
+    const gone = await forkRun({ fork: { ...FORK, headRepo: null }, reviews: [approvedAt(APPROVER, HEAD)] });
+    const handedOver = await forkRun({ paths: ['AGENTS.md'], approvals: new Map([[7, authorizedPass()]]) });
+    assert('⭐ an adopt-only path, or a deleted fork, is refused even with the approval on the head', [workflow, gone, handedOver].every((v) => v.exitCode === EXIT_REFUSED_FORK && v.entries[0].kind === 'adopt-only') && renderForkVerdict(workflow).includes('Co-authored-by'), renderForkVerdict(workflow));
+    const reused = await forkRun({ approvals: new Map([[7, authorizedPass()]]) });
+    assert('the approval verdict another leg derived is reused, never re-read', reused.exitCode === EXIT_CLEAR && reused.reads === 'pull', reused.reads);
+    const unread = [await forkRun({ reviews: new Error('HTTP 502') }), await forkRun({ fork: null }), await forkRun({ paths: null }), await forkRun({ fetchPull: async () => { throw new Error('HTTP 502'); } }), await forkRun({ rows: [] })];
+    assert('⛔ an unread review list, origin, path list or pull, and a group naming no pull, refuse on the unreadable code', unread.every((v) => v.exitCode === EXIT_REFUSED_FORK_UNREADABLE), unread.map((v) => v.exitCode).join());
+    const forecast = await forkRun({ event: EVENT_PULL_REQUEST });
+    assert('the pull_request leg reads and prints nothing', forecast.exitCode === EXIT_CLEAR && forecast.reads === '' && renderForkVerdict(forecast) === '');
+    const exitOf = (exitCode) => ({ exitCode });
+    assert('the fork code yields to every other leg\'s and collides with none', groupExitCode({ governed: exitOf(0), size: exitOf(0), narrowed: exitOf(0), fork: exitOf(EXIT_REFUSED_FORK) }) === EXIT_REFUSED_FORK &&
+      groupExitCode({ governed: exitOf(0), size: exitOf(0), narrowed: exitOf(EXIT_REFUSED_NARROWED), fork: exitOf(EXIT_REFUSED_FORK) }) === EXIT_REFUSED_NARROWED && groupExitCode({ governed: exitOf(3), size: exitOf(0), fork: exitOf(EXIT_REFUSED_FORK) }) === 3 && EXIT_REFUSED_FORK === 12 && EXIT_REFUSED_FORK_UNREADABLE === 13);
+    const ownSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    assert('main runs the leg on the rows as READ, before any lift, and prints its block', /const fork = await runForkGuard\(\{\n    event: context\.event,\n    repo,\n    rows: rowsRead,/.test(ownSource) && /forkBlock === '' \? \[\] : \['', forkBlock\]/.test(ownSource));
   }
 
   // ── ⚖️ the queue leg judges a change with the base's instruments (maintainer ruling 2026-11-21, option A) ──
@@ -9225,7 +9427,7 @@ export async function selfTest() {
     assert('main-builds-the-commit-reader-once-and-hands-it-to-the-narrowed-leg',
       /const fetchCommits = makePullCommitsReader\(reader\);/.test(ownSource) && /const \{ fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, fetchCommits \} = readers;/.test(ownSource) && /fetchLabels,\n    fetchCommits,\n    approvals:/.test(ownSource));
     assert('main-runs-the-narrowed-leg-prints-its-block-and-hands-it-to-the-exit-code',
-      /const narrowed = await runNarrowedGuard\(\{/.test(ownSource) && /return \{ report, code: groupExitCode\(\{ governed: verdict, size, narrowed \}\) \};/.test(ownSource) && /narrowedBlock === '' \? \[\] : \['', narrowedBlock\]/.test(ownSource) && /const fetchPull = oncePerPull\(makePullReader\(reader\)\);/.test(ownSource));
+      /const narrowed = await runNarrowedGuard\(\{/.test(ownSource) && /return \{ report, code: groupExitCode\(\{ governed: verdict, size, narrowed, fork \}\) \};/.test(ownSource) && /narrowedBlock === '' \? \[\] : \['', narrowedBlock\]/.test(ownSource) && /const fetchPull = oncePerPull\(makePullReader\(reader\)\);/.test(ownSource));
     assert('oncePerPull-keeps-a-successful-read-and-never-a-failed-one',
       await (async () => {
         let calls = 0;

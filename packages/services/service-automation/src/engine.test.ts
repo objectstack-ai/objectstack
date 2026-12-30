@@ -2962,9 +2962,9 @@ function recordChangeFlow(name: string, overrides?: Record<string, unknown>) {
 
 describe('AutomationEngine - Flow Trigger Wiring', () => {
     // [#17396] Time-triggered flows arm only where the deployment runs
-    // package-authored scheduled work, and that switch is OFF by default in
-    // every posture — so without this line the two time-triggered cases below
-    // fail for a reason that has nothing to do with wiring. Scoped to this
+    // package-authored scheduled work: stated here, so an environment that
+    // switched it off cannot fail the two time-triggered cases below for a
+    // reason that has nothing to do with wiring. Scoped to this
     // suite rather than the file: everything else here is trigger-kind
     // agnostic and must keep running in the DEFAULT deployment.
     withScheduledWorkOn();
@@ -3486,7 +3486,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
     }
 
     it('OFF: never calls the trigger at all — so nothing can throw and nothing can "fail"', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         const rec = recordingTrigger('schedule');
         engine.registerTrigger(rec.trigger);
@@ -3498,7 +3498,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
     });
 
     it('OFF: the audit names the policy, and ⛔ NOT a binding failure', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         engine.registerTrigger(recordingTrigger('schedule').trigger);
         engine.registerFlow('digest', scheduleFlow('digest'));
@@ -3518,7 +3518,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // Registering the trigger would change nothing while the switch is off,
         // so telling the operator to add `requires: ['triggers']` is a remedy
         // that cannot succeed.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         engine.registerFlow('digest', scheduleFlow('digest'));
 
@@ -3532,7 +3532,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // The control. `record_change` and `api` are fired by a caller that
         // already exists and already carries an identity; they are not the
         // unbounded background load the switch exists to bound.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         const rec = recordingTrigger('record_change');
         engine.registerTrigger(rec.trigger);
@@ -3586,7 +3586,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // reader at warnings that do not exist. That is precisely the reading
         // ruled item 6 forbids, reached by a route the ruling's own words do
         // not describe. Caught by the dogfood sweep suite, pinned here.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         const rec = recordingTrigger('schedule');
         engine.registerTrigger(rec.trigger);
@@ -3609,7 +3609,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // The other direction, and what keeps the record from becoming a
         // permanent label: once the switch is on and the flow is registered
         // again, whatever happens next owns the reason.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         engine.registerFlow('digest', scheduleFlow('digest'));
         expect(engine.getTriggerBindingAudit()[0]?.reason).toBe(SCHEDULED_WORK_DISABLED_REASON);
@@ -3635,7 +3635,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
     it('is read at BIND, not cached, so flipping the switch changes the next registration', () => {
         // The CLI's `--fresh` harness and any test that flips the switch
         // between kernels in one process depend on this.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         const rec = recordingTrigger('schedule');
         engine.registerTrigger(rec.trigger);
@@ -3657,7 +3657,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
     // `enabled: true, bound: false` — byte-identical to one whose trigger is
     // missing, which is the reading ruled item 6 forbids.
     it('OFF: the status row names the policy, and ⛔ NOT a binding failure', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         engine.registerTrigger(recordingTrigger('schedule').trigger);
         engine.registerFlow('digest', scheduleFlow('digest'));
@@ -3679,7 +3679,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // identity rather than as two copies of the expected text, so a future
         // edit to either door's wording fails here instead of silently forking
         // the vocabulary ruled item 6 requires to be one.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         engine.registerTrigger(recordingTrigger('schedule').trigger);
         engine.registerFlow('digest', scheduleFlow('digest'));
@@ -3717,7 +3717,7 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
         // `resolveScheduledWorkPolicy()` here would make an operator who has
         // just set the switch (and not yet restarted) see *binding failed* for
         // a trigger that was never called.
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const engine = new AutomationEngine(createTestLogger());
         const rec = recordingTrigger('schedule');
         engine.registerTrigger(rec.trigger);
@@ -4463,7 +4463,7 @@ describe('#38905 item 7 — each engine owns its enablement and activation ledge
     });
 
     it('a policy refusal recorded on one engine is not cleared by another engine arming the same name', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const a = ledgerEngine();
         a.engine.registerFlow('iso_digest', scheduled('iso_digest'));
         expect(stateOf(a.engine, 'iso_digest')?.unboundCause).toBe('deployment_policy');
@@ -4502,7 +4502,7 @@ describe('#38905 item 7 — each engine owns its enablement and activation ledge
     });
 
     it('a withdrawal drops the flow\'s records through the enablement module', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const { engine } = ledgerEngine();
         engine.registerFlow('iso_digest', scheduled('iso_digest'));
         const enablement = enablementOf(engine) as unknown as { forgetFlow(n: string): void; policyDisabledReason(n: string): string | undefined };
@@ -4516,7 +4516,7 @@ describe('#38905 item 7 — each engine owns its enablement and activation ledge
     });
 
     it('a slot change moves the flow\'s records through the enablement module', () => {
-        delete process.env[SCHEDULED_WORK_ENV];
+        process.env[SCHEDULED_WORK_ENV] = 'false';
         const { engine } = ledgerEngine();
         engine.registerFlow('iso_digest', scheduled('iso_digest'));
         const enablement = enablementOf(engine) as unknown as { rekeyFlow(f: string, t: string): void; policyDisabledReason(n: string): string | undefined };

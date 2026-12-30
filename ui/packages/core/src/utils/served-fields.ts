@@ -15,7 +15,9 @@
  * and `/auth/me/permissions` names nothing for it. `checkField` therefore
  * answers "readable", and a block that asks only that draws the field empty,
  * under its raw name. The served definition is the only place the client can
- * see the refusal, so this rule reads that.
+ * see the refusal, so this rule reads that. (A reader who is served the whole
+ * definition is told of the refusal by `/auth/me/permissions` itself, and
+ * `checkField` answers it: objectstack#46825.)
  *
  * ## A wrong field name must still reach its author
  *

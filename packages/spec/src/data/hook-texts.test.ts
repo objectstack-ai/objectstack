@@ -216,3 +216,36 @@ describe('hooks.<hook>.texts.<key>.message — the translation face', () => {
     }).success).toBe(false);
   });
 });
+
+// #47157: a sentence that is only shown is in the language of the person who
+// asked. One key, one value; every other spelling is told the one to write.
+describe('Hook.texts: `locale` marks a sentence that is only shown', () => {
+  const said = (entry: Record<string, unknown>) => {
+    const r = HookTextSchema.safeParse({ message: 'Overdue', ...entry });
+    return r.success ? '' : r.error.issues.map((i) => i.message).join('\n');
+  };
+
+  it("accepts locale: 'caller', and an entry without the key parses as before", () => {
+    expect(HookTextSchema.parse({ message: 'Overdue', locale: 'caller' })).toEqual({ message: 'Overdue', locale: 'caller' });
+    expect(HookTextSchema.parse({ message: 'Overdue' })).toEqual({ message: 'Overdue' });
+  });
+
+  it.each(['language', 'lang', 'for', 'audience'])("the key `%s` is told to write locale: 'caller'", (key) => {
+    for (const value of ['caller', 'js', 'zh-CN']) {
+      expect(said({ [key]: value })).toContain("write `locale: 'caller'` for a sentence that is only shown");
+    }
+  });
+
+  it("locale: 'organization' is told to leave the key out", () => {
+    expect(said({ locale: 'organization' })).toContain('leave `locale` out');
+  });
+
+  it.each(['zh-CN', 'en', ''])('a fixed language (%j) is told where a translation is written', (tag) => {
+    expect(said({ locale: tag })).toContain('A text has no fixed language');
+    expect(said({ locale: tag })).toContain('hooks.HOOK.texts.KEY.message');
+  });
+
+  it('true is told the value to write', () => {
+    expect(said({ locale: true })).toContain("write `locale: 'caller'`");
+  });
+});

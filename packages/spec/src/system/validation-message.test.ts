@@ -344,6 +344,21 @@ describe('import_reference_out_of_scope — names the value and the scope in eve
 });
 
 /**
+ * #47053 — `import_reference_per_company`: a lookup cell with a number that is
+ * unique inside a company, where no record of the row's company is certain. It
+ * names the value and what to do, and ⛔ takes nothing else: a company or a count
+ * in it would tell the caller of records they may not read.
+ */
+describe('import_reference_per_company — names the value, and nothing about who holds it', () => {
+  it('every locale interpolates {{label}} and {{value}} alone', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
+      const names = [...(catalog.import_reference_per_company ?? '').matchAll(/{{(\w+)}}/g)].map(([, name]) => name);
+      expect(names, locale).toEqual(['label', 'value']);
+    }
+  });
+});
+
+/**
  * #36794 review — `import_reference_scope_unqueryable`: `reference_not_found`'s
  * sentence for a scoped lookup none of whose reads ran (the scope names a target
  * field the engine cannot filter by). Every locale names the value and the scope,

@@ -140,7 +140,10 @@ jobs:
           node scripts/docs-audit/affected-docs.mjs --json "origin/${{ github.base_ref }}" > affected.json
           cat affected.json
 
+      # A fork's `pull_request` run gets a read-only token, so the comment can only answer HTTP 403. The step stands
+      # down there and the notice says so. ⛔ A run with more rights over a fork's code is not the way out.
       - name: Comment on PR
+        if: github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v9
         with:
           script: |
@@ -741,3 +744,7 @@ jobs:
                   : 'No advisory comment was posted on this PR for this run.',
               );
             }
+
+      - name: Say why nothing was written (fork)
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: echo "::notice::This pull request comes from a fork, whose run has a read-only token. The affected-docs list is in the Compute affected docs step's log."
