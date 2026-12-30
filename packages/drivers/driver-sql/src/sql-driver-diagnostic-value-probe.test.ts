@@ -52,8 +52,8 @@
  * recorded strings through the function. The recorded literals below are
  * duplicated there on purpose, with this file named as their warrant.
  *
- * Runs in `Temporal Conformance (live PG + MySQL)`, the one job that stands up
- * `postgres:16` and `mysql:8.0`. Without the URLs each cell is a named skip.
+ * Runs in `Temporal Conformance (live PG + MySQL)`, against a live PostgreSQL
+ * and a live MySQL. Without the URLs each cell is a named skip.
  */
 
 import { describe, expect, it, afterAll, beforeAll } from 'vitest';

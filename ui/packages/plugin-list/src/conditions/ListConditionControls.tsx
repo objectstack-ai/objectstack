@@ -56,7 +56,8 @@ import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
 import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
-import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { GoneIcon, UnreadCondition, closedFieldOf, namesOfCondition } from './closedConditions';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
@@ -171,6 +172,8 @@ function chipText(
 ) {
   // Its icon and the list's own line say it is not in force.
   if (field?.related?.gone) return field.label;
+  const closed = closedFieldOf({ field: fieldName, value }, fields);
+  if (closed) return closed.label;
   return t('listConditions.chips.pattern', {
     field: field?.label ?? fieldName ?? '',
     value: describeConditionValue(field, operator, value, t, nameOf, locale, fields),
@@ -189,6 +192,8 @@ function viewChipText(
     return chip.anyOf.map((member) => viewChipText(member, fields, t, nameOf, relatedFieldOf, locale)).join(t('listConditions.chips.or'));
   }
   if (!chip.field || !chip.operator) return t('listConditions.chips.viewFilter');
+  const closed = closedFieldOf(chip, fields);
+  if (closed) return closed.label;
   // A path the host reads for the filter panel is named by the panel's own words.
   const held = fields.find((f) => f.value === chip.field);
   const path = held ? undefined : relationPathOf(chip.field);
@@ -343,6 +348,14 @@ export interface RelatedConditions {
   goneLabel: string;
   /** The reference fields the held conditions cross: what a refusal of one is about. */
   lookups: ReadonlySet<string>;
+  /**
+   * The paths a held condition compares with (`<lookup>.<field>`) that the
+   * reader may not use: closed to them, or missing from the related object's
+   * definition as they are served it (objectstack#46825).
+   */
+  closedCompared: ReadonlySet<string>;
+  /** The held and compared paths whose definition is still being read, but one the filter panel already offers. */
+  unread: ReadonlySet<string>;
 }
 
 /**
@@ -383,7 +396,14 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
   ])]);
   const held = React.useMemo(() => JSON.parse(heldKey) as string[], [heldKey]);
   const lookups = React.useMemo(() => new Set(held.map((path) => relationPathOf(path)!.lookup)), [held]);
-  const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: held });
+  const comparedKey = JSON.stringify([...new Set([
+    ...readViewConditions(viewFilter).flatMap((chip) => chip.anyOf ?? [chip]), ...(filters.conditions ?? []),
+  ].flatMap(namesOfCondition).filter((name) => relationPathOf(name) && !held.includes(name)))]);
+  const compared = React.useMemo(() => JSON.parse(comparedKey) as string[], [comparedKey]);
+  const readColumns = React.useMemo(() => [...held, ...compared], [held, compared]);
+  const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: readColumns });
+  const closedKey = JSON.stringify(compared.filter((path) => heldColumn(path)?.readable === false));
+  const closedCompared = React.useMemo(() => new Set(JSON.parse(closedKey) as string[]), [closedKey]);
 
   const choices = useRelatedFieldChoices({
     dataSource, objectName, fields: fields as Record<string, unknown> | undefined, enabled: asked,
@@ -437,7 +457,10 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     ...offered.filter(([, list]) => list.some(([name]) => offeredColumn(name)?.status === 'pending')).map(([lookup]) => lookup),
   ]);
   const loading = React.useMemo(() => new Set(JSON.parse(loadingKey) as string[]), [loadingKey]);
-  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups };
+  const unreadKey = JSON.stringify(readColumns.filter((path) => (
+    heldColumn(path)?.status === 'pending' && !sources.some((s) => s.offered && s.path === path))));
+  const unread = React.useMemo(() => new Set(JSON.parse(unreadKey) as string[]), [unreadKey]);
+  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups, closedCompared, unread };
 }
 
 /**
@@ -907,11 +930,6 @@ const ROW_TOUCH_TARGET = 'max-sm:h-11 max-sm:min-w-11';
 const EMPTY_BUTTON_CLASS =
   'max-sm:h-11 max-sm:min-w-11 inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed px-2 text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
-/** Marks a chip whose condition the list leaves out: no field answers for it. */
-function GoneIcon() {
-  return <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" data-testid="condition-gone-icon" />;
-}
-
 export function ConditionChipRow({
   sort,
   sortFields,
@@ -1117,6 +1135,9 @@ export function ConditionChipRow({
       )}
 
       {viewChips.map((chip) => {
+        if ((chip.anyOf ?? [chip]).some((member) => closedFieldOf(member, filterFields)?.unread)) {
+          return <span key={chip.key} className={cn(CHIP_CLASS, 'border-dashed bg-muted/60')}><UnreadCondition /></span>;
+        }
         const text = viewChipText(chip, filterFields, t, nameOf, relatedFieldOf, locale);
         return (
           <span
@@ -1127,7 +1148,7 @@ export function ConditionChipRow({
             aria-label={`${text} · ${t('listConditions.chips.viewOwn')}`}
             data-testid="view-condition-chip"
             data-locked="true"
-            data-field={chip.field}
+            data-field={closedFieldOf(chip, filterFields) || goneOf(chip.field) ? undefined : chip.field}
           >
             {goneOf(chip.field) ? <GoneIcon /> : <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
             <span className="truncate">{text}</span>
@@ -1137,8 +1158,32 @@ export function ConditionChipRow({
 
       {independent
         ? chipRows.map((row, at) => {
+            if (closedFieldOf(row, rowFields)?.unread) {
+              return <span key={row.id} className={cn(CHIP_CLASS, 'bg-background')}><UnreadCondition /></span>;
+            }
             const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale, rowFields);
+            if (closedFieldOf(row, rowFields)) {
+              return (
+                <span key={row.id} className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, 'bg-background text-foreground')} data-testid="filter-chip-closed">
+                  <GoneIcon />
+                  <span className="min-w-0 truncate" title={text}>{text}</span>
+                  <button
+                    type="button"
+                    className="ms-0.5 rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none"
+                    onClick={() => {
+                      leaving(at);
+                      onFiltersChange(removeCondition(filters, row.id));
+                    }}
+                    aria-label={t('listConditions.chips.remove', { label: text })}
+                    data-testid="filter-chip-remove-closed"
+                    {...FILTER_STOP}
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            }
             return (
               <span
                 key={row.id}

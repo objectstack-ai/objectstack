@@ -201,6 +201,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
+  '19:seed-color-and-vector-length-refused': ['data'],
   '19:seed-key-blank-record-refused': ['data'],
   '19:seed-key-repeated-record-refused': ['data'],
   '19:seed-mode-insert-replace-retired': ['data'],
@@ -213,6 +214,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
     ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:conditional-formula-without-answer-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:datetime-arithmetic-without-overload-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],

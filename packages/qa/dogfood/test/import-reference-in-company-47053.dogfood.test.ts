@@ -29,12 +29,14 @@ const ORDER = 'irc_order';
 const PRIVATE = 'irc_private_order';
 /** Nobody reads its company column. */
 const HIDDEN = 'irc_hidden_order';
-/** Its company is its contract's, else its order's. */
+/** Its company is its contract's, else its order's, else its voucher's. */
 const INVOICE = 'irc_invoice';
 /** Its company is nobody's but its own, its owner's or that of the person who imports. */
 const PAYMENT = 'irc_payment';
 const LINE = 'irc_line';
 const PRODUCT = 'irc_product';
+/** [#47083] Its number is its title. */
+const VOUCHER = 'irc_voucher';
 
 const order = (name: string, sharingModel: string) => ObjectSchema.create({
   name, label: 'Order', sharingModel, nameField: 'title',
@@ -49,12 +51,13 @@ const objects = [
   ObjectSchema.create({ name: CONTRACT, label: 'Contract', sharingModel: 'public_read_write', nameField: 'name', fields: { name: Field.text({ label: 'Name', required: true }) } }),
   order(ORDER, 'public_read_write'), order(PRIVATE, 'private'), order(HIDDEN, 'public_read_write'),
   ObjectSchema.create({
-    name: INVOICE, label: 'Invoice', sharingModel: 'public_read_write', owningCompany: { inheritFrom: ['contract', 'order'] },
+    name: INVOICE, label: 'Invoice', sharingModel: 'public_read_write', owningCompany: { inheritFrom: ['contract', 'order', 'voucher'] },
     fields: {
       no: Field.text({ label: 'No', required: true, unique: 'company' }),
       doc: Field.text({ label: 'Document', unique: true }),
       contract: Field.lookup(CONTRACT, { label: 'Contract' }),
       order: Field.lookup(ORDER, { label: 'Order' }),
+      voucher: Field.lookup(VOUCHER, { label: 'Voucher' }),
     },
   } as never),
   ObjectSchema.create({
@@ -65,8 +68,10 @@ const objects = [
       own_order: Field.lookup(PRIVATE, { label: 'Own order' }),
       hidden_order: Field.lookup(HIDDEN, { label: 'Hidden order' }),
       product: Field.lookup(PRODUCT, { label: 'Product' }),
+      voucher: Field.lookup(VOUCHER, { label: 'Voucher' }),
     },
   } as never),
+  ObjectSchema.create({ name: VOUCHER, label: 'Voucher', sharingModel: 'public_read_write', nameField: 'no', fields: { no: Field.text({ label: 'No', required: true, unique: 'company' }) } }),
   ObjectSchema.create({ name: PRODUCT, label: 'Product', sharingModel: 'public_read_write', nameField: 'name', fields: { name: Field.text({ label: 'Name', required: true }), code: Field.text({ label: 'Code', unique: 'company' }) } }),
   ObjectSchema.create({
     name: LINE, label: 'Invoice line', sharingModel: 'controlled_by_parent',
@@ -257,6 +262,33 @@ describe('[#47053] a reference cell by a number that is unique inside a company'
       }
       expect(await held(INVOICE, 'no', 'order')).toEqual(before);
       expect(await one('zhang', INVOICE, { no: 'W-3', order: 'F-3' }, 'order')).toEqual({ company: 'east', order: 'fe3' });
+    });
+
+    it('[#47083] a number that is the title of its record is looked up in the company of the row too', async () => {
+      await put(VOUCHER, [
+        { id: 've1', no: 'V-1', [CO]: 'irc_east' }, { id: 'vs1', no: 'V-1', [CO]: 'irc_south' },
+        { id: 've2', no: 'V-E', [CO]: 'irc_east' }, { id: 'vs2', no: 'V-S', [CO]: 'irc_south' },
+      ]);
+      const REFUSED = { code: 'reference_not_found', error: expect.stringContaining('Voucher: each company can have its own "V-') }; // adr0112-ok: D6 field-level code, not the error catalog
+      let n = 0;
+      for (const [what, who, object, row, expected] of [
+        ['only another company holds it, the row names its own', 'both', PAYMENT, { [CO]: 'East', voucher: 'V-S' }, REFUSED],
+        ['only another company holds it', 'zhang', PAYMENT, { voucher: 'V-S' }, REFUSED],
+        ['the company that holds it', 'both', PAYMENT, { [CO]: 'South', voucher: 'V-S' }, { company: 'south', voucher: 'vs2' }],
+        ['both companies hold it', 'both', PAYMENT, { [CO]: 'South', voucher: 'V-1' }, { company: 'south', voucher: 'vs1' }],
+        ['the id names a record of any company', 'zhang', PAYMENT, { voucher: 'vs2' }, { company: 'east', voucher: 'vs2' }],
+        ['its own source: another company alone', 'zhang', INVOICE, { voucher: 'V-S' }, REFUSED],
+        ['its own source: both companies', 'zhang', INVOICE, { voucher: 'V-1' }, REFUSED],
+        ['its own source: the person\'s company alone', 'zhang', INVOICE, { voucher: 'V-E' }, { company: 'east', voucher: 've2' }],
+      ] as Array<[string, Person, string, Row, Row]>) {
+        expect(await one(who, object, { [object === INVOICE ? 'no' : 'doc']: `TI-${n++}`, ...row }, 'voucher'), what).toEqual(expected);
+      }
+      // An update: the company of the stored record.
+      await put(PAYMENT, [{ id: 'tu1', doc: 'TU-1', [CO]: 'irc_south' }]);
+      const upsert = { writeMode: 'upsert', matchFields: ['doc'] };
+      expect(said(await load('both', PAYMENT, [{ doc: 'TU-1', voucher: 'V-E' }], upsert))).toEqual(['reference_not_found']);
+      expect(said(await load('both', PAYMENT, [{ doc: 'TU-1', voucher: 'V-1' }], upsert))).toEqual(['updated']);
+      expect((await ql.find(PAYMENT, { where: { id: 'tu1' }, ...SYS }))[0].voucher).toBe('vs1');
     });
 
     it('two such cells of a row are looked up in one company', async () => {

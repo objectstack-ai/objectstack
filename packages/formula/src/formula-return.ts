@@ -98,7 +98,7 @@
 
 import { CurrencyConfigSchema, type Field } from '@objectstack/spec/data';
 import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
-import { inferCelType, parseCelToAst, rewriteNullableTernary } from './cel-engine';
+import { inferPublishedType, parseCelToAst } from './cel-engine';
 import { inferExpressionType, type ExprInput } from './validate';
 
 /**
@@ -406,7 +406,7 @@ export function inferFormulaReturn(
     // (`parseCelToAst`, and every evaluation) wraps a `cond ? value : null`
     // guard's value branch in `dyn(...)`, without which cel-js refuses the
     // ternary outright — so the guard idiom would never be judged at all.
-    const celType = inferCelType(rewriteNullableTernary(source), names);
+    const celType = inferPublishedType(source, names);
     if (celType !== null && MONEY_CEL_TYPES.has(celType)) {
       const ast = parseCelToAst(source);
       const dim = dimOf(ast, fields);

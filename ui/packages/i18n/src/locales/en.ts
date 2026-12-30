@@ -223,8 +223,8 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
-    // An action that crashed on the server, whose answer says nothing more
-    // (objectstack#42846).
+    // An action, or a save or delete of a record, that crashed on the server,
+    // whose answer says nothing more (objectstack#42846).
     serverFault: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
@@ -2216,7 +2216,7 @@ const en = {
     attachments: 'Attachments',
     uploadAttachment: 'Upload',
     loadingAttachments: 'Loading attachments…',
-    noAttachments: 'No attachments yet. Upload a file to get started.',
+    noAttachments: 'No attachments yet',
     downloadAttachment: 'Download',
     deleteAttachment: 'Delete attachment',
     deleteAttachmentConfirm: 'Are you sure you want to delete the attachment "{{name}}"?',

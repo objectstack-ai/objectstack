@@ -205,13 +205,10 @@ describe('the shapes that answer only while the result counts as a whole number'
     expect(answer('int(1 + record.h) + size([daysFromNow(1 + record.x)])')).toBe(4);
   });
 
-  it('a formula that keeps its old text under a condition (#46951) still keeps it, with its answer', () => {
-    // As written it is a remainder of two decimals, which the second reading has
-    // no answer for, and that reading alone is asked which text runs.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(answer('record.a > 1 ? (2.5 - 1) % (1e-10 + 5) : null')).toBe(1.5);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+  it('a formula only the first reading accepts keeps its brackets under a condition (#46989)', () => {
+    // The second reading has no answer for a remainder of two decimals.
+    expect(answer('100 - (2.5 - 1) % (1e-10 + 5)')).toBe(98.5);
+    expect(answer('record.a > 1 ? 100 - (2.5 - 1) % (1e-10 + 5) : null')).toBe(98.5);
   });
 
   it('a row that faults behind the right comparison keeps the answer it had', () => {

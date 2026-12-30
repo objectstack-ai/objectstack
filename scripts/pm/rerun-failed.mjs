@@ -56,11 +56,11 @@
  * executor is where the fences are authoritative, so ⛔ there is no direct
  * path. A route that resolves to `direct` (a developer's machine,
  * `OS_FLEET_TRANSPORT=direct`, a relay the board has switched off) is a
- * PREREQUISITE refusal, exit 3, with zero writes. An accepted dispatch with no
- * run, or none completed, is UNCONFIRMED, exit 6, and never a direct write
- * after it. `fleet-write/dispatch.mjs`'s no-run conformance drives this file's
- * `relayMissProbe`, and its relay-only control pins the direct refusal
- * (`relayOnly` below).
+ * PREREQUISITE refusal, exit 3, with zero writes. A dispatch that was accepted,
+ * or whose answer was lost, with no run, or none completed, is UNCONFIRMED,
+ * exit 6, and never a direct write after it. `fleet-write/dispatch.mjs`'s
+ * no-run conformance drives this file's `relayMissProbe`, and its relay-only
+ * control pins the direct refusal (`relayOnly` below).
  *
  * ## Exit codes — capture them BEFORE any pipe
  *
@@ -74,7 +74,8 @@
  *   5   the dispatch was refused, or the relay's run FAILED: its executor
  *       refused at a fence, or the re-run did not read back. Go READ the run;
  *       ⛔ do not re-send blind (a re-send after a landing meets the once fence).
- *   6   UNCONFIRMED — no run, or none completed within the ceiling. Go READ
+ *   6   UNCONFIRMED — the dispatch was accepted, or its answer was lost, and
+ *       its run did not appear or did not complete within the ceiling. Go READ
  *       the run; ⛔ do not re-send blind.
  *  10   the write throttle refused the dispatch.
  */

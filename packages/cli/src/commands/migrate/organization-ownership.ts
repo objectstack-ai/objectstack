@@ -64,8 +64,17 @@ import {
 } from '../../utils/organization-ownership-apply.js';
 import { declaredPortsOf, settledCloneWarnings } from '../../utils/organization-ownership-declared-ports.js';
 
+/**
+ * [#47247] The ceremony reads and writes on the primary's own handle, and drops
+ * columns by the drift of the drivers its boot planned. A declared datasource
+ * connected beside that handle would add its objects to that drift and nothing
+ * to what the ceremony reads, so no boot here connects one.
+ */
+const PRIMARY_HANDLE_ONLY = { composeDeclaredDatasources: false } as const;
+
 /** The boot every face of this command shares: schema DDL held back, on the database the flags name. */
 const bootOf = (flags: { 'database-url'?: string; json?: boolean; dev?: boolean }) => ({
+  ...PRIMARY_HANDLE_ONLY,
   jsonOutput: Boolean(flags.json),
   ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
   deferSchemaDdl: true,
@@ -555,6 +564,7 @@ export default class OrganizationOwnershipCeremony extends Command {
     let stack;
     try {
       stack = await bootSchemaStack({
+        ...PRIMARY_HANDLE_ONLY,
         jsonOutput: json,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         deferSchemaDdl: true,

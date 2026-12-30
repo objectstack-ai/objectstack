@@ -106,9 +106,9 @@ const PER_COMPANY = (value: string, label = 'Order') => `${label}: each company 
   + 'Name the right company in the row, or use the record id';
 const PLAIN = (value: string, label = 'Order') => `${label}: no record matches "${value}"`;
 /** One refused row. Its first cell error carries `perCompany` with the sentence of a number each company can have, and with no other (#47075). */
-const refused = (error: string) => [expect.objectContaining({
+const refused = (error: string, field = 'order') => [expect.objectContaining({
   ok: false, code: 'reference_not_found', error, // adr0112-ok: D6 field-level code, not the error catalog
-  errors: expect.arrayContaining([{ field: 'order', code: 'reference_not_found', message: error, ...(error.includes('each company') ? { perCompany: true } : {}) }]), // adr0112-ok: D6 field-level code, not the error catalog
+  errors: expect.arrayContaining([{ field, code: 'reference_not_found', message: error, ...(error.includes('each company') ? { perCompany: true } : {}) }]), // adr0112-ok: D6 field-level code, not the error catalog
 })];
 const linked = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.order);
 
@@ -709,6 +709,21 @@ describe('[#47053] a document and its lines', () => {
     }
   });
 
+  it('[#47083] the second row of a document alone names a record by a title that is such a number, the first by its id', async () => {
+    const accounts = ['c1', 'c2'].map((company, n) => ({ id: `a${n + 1}`, name: 'Acme', [CO]: company, organization_id: 'org' }));
+    const say = async (first: string, stored: Row[] = []) => (await documents(world({ rows: { cr_account: accounts, cr_payment: stored } }),
+      [{ no: 'N-1', account: first }, { no: 'N-1', account: 'Acme' }], [{}, {}])).results.map((r) => r.code);
+    expect(await say('a1')).toEqual([undefined, undefined]);
+    expect(await say('a2')).toEqual(['DOCUMENT_ROWS_INVALID', 'DOCUMENT_ROWS_INVALID']);
+    // The company is that of the stored document.
+    expect(await say('a2', [{ id: 'p2', no: 'N-1', [CO]: 'c2' }])).toEqual([undefined, undefined]);
+    // Where the lookup gives the document its company, the record of the first row does, not the person who imports.
+    for (const [first, person] of [['a1', 'c2'], ['a2', 'c1']]) {
+      const done = await documents(world({ person, sources: [['account', 'cr_account']], rows: { cr_account: accounts } }), [{ no: 'N-1', account: first }, { no: 'N-1', account: 'Acme' }], [{}, {}]);
+      expect(says(done), first).toEqual([undefined, undefined]);
+    }
+  });
+
   it('a key that two companies have is two documents, each with the number of its own', async () => {
     const done = await documents(world(), [{ ref: 'R-1', order: 'X-1', [CO]: 'Unit c1' }, { ref: 'R-1', order: 'X-1', [CO]: 'Unit c2' }], [{}, {}], {}, ['ref']);
     expect([says(done), done.documents.total]).toEqual([[undefined, undefined], 2]);
@@ -750,5 +765,145 @@ describe('[#47053] a document and its lines', () => {
     const done = await documents(w, [{ no: 'N-1', [CO]: 'Nowhere' }, { no: 'N-1' }], [{}, { item: 'X-1' }]);
     expect(done.results.map((r) => r.ok)).toEqual([false, false]);
     expect(w.owningCompaniesOf).not.toHaveBeenCalled();
+  });
+});
+
+describe('[#47083] a title that is itself unique inside a company', () => {
+  const acme = (id: string, company: string | null, more: Row = {}): Row => ({ id, name: 'Acme', [CO]: company, organization_id: 'org', ...more });
+  const accounts = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.account);
+  const REFUSED = refused(PER_COMPANY('Acme', 'Account'), 'account');
+  /** The same in a dry run and for real. */
+  const both = async (make: () => ReturnType<typeof world>, rows: Row[], more: Partial<RunImportOptions> = {}) => {
+    const w = make();
+    const done = await run(w, rows, more);
+    const seen = ({ results }: typeof done) => results.map((r) => [r.ok, r.code, r.error]);
+    expect(seen(await run(make(), rows, { ...more, dryRun: true })), 'the dry run').toEqual(seen(done));
+    return { w, done };
+  };
+  /** `name` is the title of an account, `code` a second number of it. */
+  const withCode: Partial<ImportProtocolLike> = {
+    getMetaItem: (async ({ name }: any) => ({ type: 'object', name, item: name === 'cr_account'
+      ? { name, nameField: 'name', fields: { ...DECLARATIONS.cr_account!.fields, code: { type: 'text', unique: 'company' }, email: TEXT } } : { name, ...DECLARATIONS[name] } })) as any,
+  };
+
+  it('⛔ one that only another company holds is refused, whether the row names its company or not', async () => {
+    const make = () => world({ rows: { cr_account: [acme('a2', 'c2')] } });
+    for (const row of [{ account: 'Acme' }, { account: 'Acme', [CO]: 'Unit c1' }]) {
+      const { w, done } = await both(make, [row]);
+      expect(done.results).toEqual(REFUSED);
+      expect(w.createData).not.toHaveBeenCalled();
+    }
+    // The company that holds it, and the id, still name it.
+    const { w } = await both(make, [{ account: 'Acme', [CO]: 'Unit c2' }, { account: 'a2' }]);
+    expect(accounts(w)).toEqual(['a2', 'a2']);
+  });
+
+  it('the row\'s own company holds it too: that one, and the stored record\'s company for an update', async () => {
+    const make = () => world({ rows: { cr_account: [acme('a1', 'c1'), acme('a2', 'c2')], cr_payment: [{ id: 'p2', no: 'N-1', [CO]: 'c2' }] } });
+    const { w } = await both(make, [{ account: 'Acme' }, { account: 'Acme', [CO]: 'Unit c2' }]);
+    expect(accounts(w)).toEqual(['a1', 'a2']);
+    const { w: updated } = await both(make, [{ no: 'N-1', account: 'Acme' }], upsert(['no']));
+    expect(updated.updateData.mock.calls[0]![0].data.account).toBe('a2');
+  });
+
+  it('⛔ a cell that is itself the source of the company does not choose it', async () => {
+    const sources: World['sources'] = [['account', 'cr_account']];
+    expect((await both(() => world({ sources, rows: { cr_account: [acme('a2', 'c2')] } }), [{ account: 'Acme' }])).done.results).toEqual(REFUSED);
+    // Two by the title, one of the row's company, and a third by a second number: refused as the same three by a plain number are.
+    for (const person of [null, 'c1']) {
+      const three = () => world({ sources, person, more: withCode, rows: { cr_account: [acme('a0', null), acme('a1', 'c1'), acme('a2', 'c2', { name: 'other', code: 'Acme' })] } });
+      expect((await both(three, [{ account: 'Acme' }])).done.results, String(person)).toEqual(REFUSED);
+    }
+    // Also where only the second number has the other company.
+    const two = () => world({ sources, more: withCode, rows: { cr_account: [acme('a1', 'c1'), acme('a2', 'c2', { name: 'other', code: 'Acme' })] } });
+    expect((await both(two, [{ account: 'Acme' }])).done.results).toEqual(REFUSED);
+    expect(accounts((await both(two, [{ account: 'Acme', [CO]: 'Unit c1' }])).w)).toEqual(['a1']);
+  });
+
+  it('goes before the names that come after it, also where only another company holds it', async () => {
+    const mail = acme('m', 'c1', { name: 'mail', email: 'Acme' });
+    const held = await both(() => world({ more: withCode, rows: { cr_account: [mail, acme('a1', 'c1')] } }), [{ account: 'Acme' }]);
+    expect(accounts(held.w)).toEqual(['a1']);
+    expect((await both(() => world({ more: withCode, rows: { cr_account: [mail, acme('a2', 'c2')] } }), [{ account: 'Acme' }])).done.results).toEqual(REFUSED);
+    expect(accounts((await both(() => world({ more: withCode, rows: { cr_account: [mail] } }), [{ account: 'Acme' }])).w)).toEqual(['m']);
+  });
+
+  it('⛔ nothing is said of one the caller cannot read, and two in the one company are ambiguous', async () => {
+    const hidden = await both(() => world({ hidden: ['a2'], rows: { cr_account: [acme('a2', 'c2')] } }), [{ account: 'Acme' }]);
+    expect(hidden.done.results).toEqual(refused(PLAIN('Acme', 'Account'), 'account'));
+    const twice = await both(() => world({ rows: { cr_account: [acme('a1', 'c1'), acme('a3', 'c1')] } }), [{ account: 'Acme' }]);
+    expect(twice.done.results[0]).toMatchObject({ ok: false, code: 'reference_ambiguous' }); // adr0112-ok: D6 field-level code, not the error catalog
+  });
+
+  it('a display field that is such a number is read the same way', async () => {
+    const byRef = new Map(metaMap).set('order', { ...metaMap.get('order')!, displayField: 'ref' });
+    const make = () => world({ rows: { cr_order: [order('o2', 'c2', 'X-1')] } });
+    expect((await both(make, [{ order: 'X-1' }], { metaMap: byRef })).done.results).toEqual(refused(PER_COMPANY('X-1')));
+    expect(linked((await both(make, [{ order: 'X-1', [CO]: 'Unit c2' }], { metaMap: byRef })).w)).toEqual(['o2']);
+  });
+
+  it('any other identifying field that is such a number is read the same way: an email beside the title', async () => {
+    const byMail: Partial<ImportProtocolLike> = {
+      getMetaItem: (async ({ name }: any) => ({ type: 'object', name, item: name === 'cr_account'
+        ? { name, nameField: 'name', fields: { name: TEXT, email: { type: 'text', unique: 'company' }, [CO]: TEXT } } : { name, ...DECLARATIONS[name] } })) as any,
+    };
+    const make = () => world({ more: byMail, rows: { cr_account: [acme('a2', 'c2', { email: 'a@acme.test' })] } });
+    expect((await both(make, [{ account: 'a@acme.test' }])).done.results).toEqual(refused(PER_COMPANY('a@acme.test', 'Account'), 'account'));
+    expect(accounts((await both(make, [{ account: 'a@acme.test', [CO]: 'Unit c2' }, { account: 'Acme' }])).w)).toEqual(['a2', 'a2']);
+  });
+
+  it('a title that is not one answers as before: the one record of another company, and two are ambiguous', async () => {
+    const make = () => world({ rows: { cr_doc: [{ id: 'd2', title: 'Two', [CO]: 'c2' }, { id: 'd3', title: 'Both', [CO]: 'c1' }, { id: 'd4', title: 'Both', [CO]: 'c2' }] } });
+    const { w, done } = await both(make, [{ doc: 'Two', [CO]: 'Unit c1' }, { doc: 'Both' }]);
+    expect(w.createData.mock.calls.map(([a]) => a.data.doc)).toEqual(['d2']);
+    expect(done.results[1]).toMatchObject({ ok: false, code: 'reference_ambiguous' });
+  });
+
+  it('in an organization with fewer than two companies it finds its record, whatever its mark', async () => {
+    for (const units of [[], [unit('c1')]]) for (const company of [null, 'c1']) for (const person of [null, 'c1']) {
+      const { w } = await both(() => world({ person, rows: { sys_business_unit: units, cr_account: [acme('a', company)] } }), [{ account: 'Acme' }]);
+      expect(accounts(w), JSON.stringify([units.length, company, person])).toEqual(['a']);
+    }
+  });
+
+  describe('of an earlier row of the file, held back for a batch or written alone', () => {
+    const SELF = new Map([...metaMap, ['name', { name: 'name', type: 'text' }]]);
+    const file = async (stored: Row[], rows: Row[], sources: World['sources'] = []) => {
+      const answers = await Promise.all([true, false].map(async (batch) => {
+        const w = world({ sources, rows: { cr_account: stored.map((r) => ({ ...r })) } });
+        if (batch) w.p.createManyData = async ({ object, records }) => ({ records: await Promise.all(records.map((data) => w.createData({ object, data }))) });
+        const done = await run(w, rows, { objectName: 'cr_account', metaMap: SELF });
+        const nameOf = (id: string) => w.stored.cr_account!.find((r) => r.id === id);
+        return done.results.map((r) => (r.ok ? `${nameOf(r.id!)!.account === undefined ? '' : `${nameOf(nameOf(r.id!)!.account)?.[CO]}`}` : r.code));
+      }));
+      expect(answers[0], 'batched and alone').toEqual(answers[1]);
+      return answers[0];
+    };
+
+    it('the row\'s own company gets it by that row, where another company\'s is stored', async () => {
+      expect(await file([acme('a2', 'c2')], [{ name: 'Acme' }, { name: 'Child', account: 'Acme' }])).toEqual(['', 'c1']);
+      expect(await file([acme('a2', 'c2')], [{ name: 'First', account: 'Acme' }, { name: 'Acme' }, { name: 'Child', account: 'Acme' }])).toEqual(['reference_not_found', '', 'c1']);
+    });
+
+    it('⛔ and where the cell is the source of the company, the two of them leave it open', async () => {
+      const sources: World['sources'] = [['account', 'cr_account']];
+      expect(await file([acme('a2', 'c2')], [{ name: 'Acme' }, { name: 'Child', account: 'Acme' }], sources)).toEqual(['', 'reference_not_found']);
+      expect(await file([acme('a2', 'c2')], [{ name: 'First', account: 'Acme' }, { name: 'Acme' }, { name: 'Child', account: 'Acme' }], sources)).toEqual(['reference_not_found', '', 'reference_not_found']);
+    });
+
+    it('⛔ also where a row was answered with it before: by the other company\'s record, or by the one of the row\'s own', async () => {
+      const sources: World['sources'] = [['account', 'cr_account']];
+      for (const between of [[], [{ name: 'Else', account: 'Else' }]]) {
+        // The rows between have the batch written before the last one is read.
+        const none = between.map(() => 'reference_not_found');
+        expect(await file([acme('a2', 'c2')], [{ name: 'First', account: 'Acme', [CO]: 'Unit c2' }, { name: 'Acme' }, ...between, { name: 'Child', account: 'Acme' }], sources))
+          .toEqual(['c2', '', ...none, 'reference_not_found']);
+        expect(await file([acme('a1', 'c1')], [{ name: 'First', account: 'Acme' }, { name: 'Acme', [CO]: 'Unit c2' }, ...between, { name: 'Child', account: 'Acme' }], sources))
+          .toEqual(['c1', '', ...none, 'reference_not_found']);
+        // A cell that gives no company raises no doubt.
+        expect(await file([acme('a2', 'c2')], [{ name: 'First', account: 'Acme', [CO]: 'Unit c2' }, { name: 'Acme' }, ...between, { name: 'Child', account: 'Acme' }]))
+          .toEqual(['c2', '', ...none, 'c1']);
+      }
+    });
   });
 });

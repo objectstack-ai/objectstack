@@ -66,7 +66,7 @@ import {
   type ImportUndoLog, type RunImportOptions,
 } from './import-runner.js';
 import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
-import { CompanyReferences, type OpenRow, type RowCompany } from './company-reference.js';
+import { CompanyReferences, companyOfRecord, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
 import { reportedCellError } from './reported-cell-error.js';
 
@@ -368,8 +368,19 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     return found;
   };
 
+  /** The cells of a row that repeats the document, where they are not the same text as in its first row. */
+  const readRepeated = async (doc: ImportedDocument, head: ReadRow, theirs: Record<string, any>, row: number): Promise<ReadRow> => {
+    if (doc.numbersIn) return references.readIn(doc.numbersIn, theirs, rows[row]);
+    const own = await references.open(theirs, rows[row]);
+    if (own.waiting.size === 0) return own.read;
+    // [#47083] Only this row names the record by such a number: the first one is read, so it says the document's company.
+    const stored = writeMode === 'insert' ? undefined : (await find(head, doc.company ?? await companyOf(head.data))).match;
+    references.settleAs(own, typeof stored === 'object' ? companyOfRecord(stored) : (await companiesAsFarAsKnown(opts, [head.data], baseContext))[0]);
+    return references.close(own);
+  };
+
   /** A row that repeats the document must say the same: one value for a field, or blank after the first. */
-  const disagreements = async (doc: ImportedDocument, data: Readonly<Record<string, unknown>>): Promise<ImportRowResult[]> => {
+  const disagreements = async (doc: ImportedDocument, head: ReadRow): Promise<ImportRowResult[]> => {
     const first = doc.rows[0]!;
     for (const row of doc.repeats) {
       const differs = Object.entries(rows[row]!)
@@ -378,8 +389,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (differs.length === 0) continue;
       // Two spellings of one value (a label and its code, two ways to write a day) agree.
       const theirs = Object.fromEntries(differs.map((f) => [f, rows[row]![f]]));
-      const read = doc.numbersIn ? await references.readIn(doc.numbersIn, theirs, rows[row]) : await coerceRow(theirs, metaMap, cells, rows[row]);
-      const wrong = differs.filter((f) => read.errors.some((e) => e.field === f) || cellText(read.data[f]) !== cellText(data[f]));
+      const read = await readRepeated(doc, head, theirs, row);
+      const wrong = differs.filter((f) => read.errors.some((e) => e.field === f) || cellText(read.data[f]) !== cellText(head.data[f]));
       if (wrong.length === 0) continue;
       const error = say('import_document_rows_disagree', wrong.map(labelOf).join(', '), { object: documentLabel, rows: rowList([first, row]) });
       return [invalid(first, error), invalid(row, error)];
@@ -440,7 +451,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       head = await references.close(open);
       if (head.errors.length > 0) faults.push(cellFaults(first, head.errors));
       else {
-        faults.push(...await disagreements(doc, head.data));
+        faults.push(...await disagreements(doc, head));
         if (writeMode === 'insert') {
           // Without its key the document would take the lines below it as one that nobody can name.
           const blank = keySets.length > 0 && !keySetOf(keySets, head.data, blankKeyFields);
@@ -716,7 +727,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
         return;
       }
       const action = prepared.existing ? 'updated' : 'created';
-      if (!dryRun) cells.numbers.noteWrite();
+      if (!dryRun) {
+        cells.numbers.noteWrite(lines.objectName, prepared.lines.map(({ read }) => read.data));
+        cells.numbers.noteWrite(objectName, [prepared.head.data]);
+      }
       const { id, deleted, drops, warnings } = dryRun ? await preview(doc, prepared)
         : { ...await (prepared.existing ? withoutUndo(() => store(doc, prepared)) : store(doc, prepared)), warnings: undefined };
       if (undo && !prepared.existing && id) undo.created.push(id);

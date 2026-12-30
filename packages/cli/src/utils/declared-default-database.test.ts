@@ -22,6 +22,7 @@ import {
   printReportedDatabase,
   readDeclaredDefaultOfArtifact,
   readRoutedDefault,
+  scopeDeclaredConnects,
 } from './declared-default-database.js';
 
 const PASSWORD = 'pw-47139-never-printed';
@@ -239,5 +240,60 @@ describe('what the lines say', () => {
       expect.stringMatching(/Local file: file:\/p\/o\.db \(the package registry, sys_packages\)$/),
       expect.stringMatching(/Database: file:\/p\/o\.db$/),
     ]);
+  });
+});
+
+describe('[#47247] scopeDeclaredConnects: which declared datasources a one-shot boot connects', () => {
+  /** A connection service that fails for `down`, and what it was asked to connect. */
+  function connects(scope: 'every' | 'platform', down: readonly string[] = [], home: string | null = 'home') {
+    const asked: string[] = [];
+    const warned: string[] = [];
+    const service = {
+      async connectDeclared(input: { datasources: readonly { name: string }[] }) {
+        for (const { name } of input.datasources) {
+          asked.push(name);
+          if (down.includes(name)) throw new Error(`datasource '${name}': connect failed`);
+        }
+        return input.datasources.map(({ name }) => ({ name, status: 'connected' }));
+      },
+      getConnectionState: (name: string) => (down.includes(name) ? { availability: 'failed' } : undefined),
+    };
+    scopeDeclaredConnects(service, { scope, home: () => home ?? undefined, logger: { warn: (m) => warned.push(m) } });
+    const run = () => service.connectDeclared({
+      datasources: [{ name: 'archive' }, { name: 'ledger' }, { name: 'home' }],
+      mappedObjects: { home: ['crm_deal', 'sys_metadata'], ledger: ['sys_audit_log'], archive: ['crm_old_deal'] },
+    } as Parameters<typeof service.connectDeclared>[0]);
+    return { run, asked, warned };
+  }
+
+  it('connects the declared default and a datasource that keeps a platform object, and no other', async () => {
+    const { run, asked, warned } = connects('platform');
+    expect((await run()).map((r) => r.name)).toEqual(['home', 'ledger']);
+    expect(asked).toEqual(['home', 'ledger']);
+    expect(warned).toEqual([]);
+  });
+
+  it('goes on without a datasource beside the default that is down, and says which', async () => {
+    const { run, warned } = connects('platform', ['ledger', 'archive']);
+    expect((await run()).map((r) => r.name)).toEqual(['home']);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("'ledger'");
+  });
+
+  it.each(['platform', 'every'] as const)('%s: a declared default that is down ends the boot, with its name and the variable to use', async (scope) => {
+    await expect(connects(scope, ['home']).run()).rejects.toThrow(/datasource 'home': connect failed[\s\S]*OS_DATABASE_URL/);
+  });
+
+  it('every: connects all of them, and one that is down ends the boot in its own words', async () => {
+    const all = connects('every');
+    expect((await all.run()).map((r) => r.name)).toEqual(['archive', 'ledger', 'home']);
+    await expect(connects('every', ['archive']).run()).rejects.toThrow(/^datasource 'archive': connect failed$/);
+  });
+
+  it('with no declared default, each is one beside it, and one that is down does not keep the next from connecting', async () => {
+    const { run, asked, warned } = connects('platform', ['ledger'], null);
+    expect((await run()).map((r) => r.name)).toEqual(['home']);
+    expect(asked).toEqual(['ledger', 'home']);
+    expect(warned).toHaveLength(1);
   });
 });

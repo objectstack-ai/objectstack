@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import '@objectstack/spec/kernel';
 import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { listFieldGate, parseListStateParams } from '../userFilterUrlState';
-import { personalViewPanelFilters } from '../personalViews';
+import { personalViewFilterFields, personalViewPanelFilters } from '../personalViews';
 import { acceptStoredFilters, acceptStoredSort } from '../objectViewListUrlState';
 
 const OBJECT = {
@@ -82,5 +82,45 @@ describe('listFieldGate', () => {
     expect(acceptStoredFilters(held as never, gate())).toBe(held);
     expect(acceptStoredFilters(held as never, gate(['account']))).toBeUndefined();
     expect(acceptStoredSort([{ field: 'account.industry', order: 'asc' }], gate())).toBeUndefined();
+  });
+});
+
+// objectstack#46825 — the condition of one of the reader's own views stays theirs to remove.
+describe('a condition the open view stores on a field closed to the reader', () => {
+  const reader = (...held: string[]) => ({
+    isLoaded: true,
+    checkField: (_object: string, field: string) => field !== 'email',
+    hasCapabilities: (required: string[]) => required.every((name) => held.includes(name)),
+  } as never);
+  const perms = reader();
+  const accept = listFieldGate(OBJECT, perms, undefined, new Set(['email', 'unserved', 'account']));
+
+  it('is accepted for a filter and as the second field of a comparison, also when the definition leaves the field out', () => {
+    for (const field of ['email', 'unserved']) {
+      expect(accept(field, 'filter')).toBe(true);
+      expect(accept(field, 'compared')).toBe(true);
+      expect(accept(field, 'sort')).toBe(false);
+      expect(accept(field)).toBe(false);
+    }
+    const rule = { field: 'account', operator: 'equals', value: { $field: 'email' } };
+    expect(personalViewPanelFilters({ filter: [rule] }, accept)?.conditions).toMatchObject([rule]);
+    expect([...personalViewFilterFields({ filter: [rule] })]).toEqual(['account', 'email']);
+  });
+
+  it('accepts no other field, and none the definition lacks for a reader who is served it whole, or that is a platform column or withheld by a disabled package', () => {
+    const kept = new Set(['gone', 'id', 'off']);
+    const def = { ...OBJECT, _withheldFields: { off: 'com.example.off' } };
+    const member = listFieldGate(def, perms, undefined, kept);
+    expect(['email', 'gone', 'id', 'off'].map((field) => member(field, 'filter'))).toEqual([false, true, false, false]);
+    const author = listFieldGate(def, reader('manage_metadata'), undefined, kept);
+    expect(author('gone', 'filter')).toBe(false);
+    expect(listFieldGate({ name: 'lead', fields: {} }, perms, undefined, kept)('gone', 'filter')).toBe(false);
+  });
+
+  it('a sort level the view stores on a field missing from the served definition is accepted for a sort alone', () => {
+    const accepts = listFieldGate(OBJECT, perms, { perms, kept: new Set(['unserved']) });
+    expect(accepts('unserved', 'sort')).toBe(true);
+    expect(accepts('unserved')).toBe(false);
+    expect(accepts('other', 'sort')).toBe(false);
   });
 });

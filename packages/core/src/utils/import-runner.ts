@@ -24,7 +24,7 @@ import {
 import {
   blankWithCompany, companiesAsFarAsKnown, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
 } from './company-match-key.js';
-import { CompanyReferences, NumberLookup, type OpenRow } from './company-reference.js';
+import { CompanyReferences, NumberLookup, type HeldValue, type OpenRow } from './company-reference.js';
 import { reportedCellError } from './reported-cell-error.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
@@ -965,7 +965,8 @@ export async function importRowOwesId(p: Pick<ImportProtocolLike, 'getMetaItem'>
  * for the organization or the installation (`true`, `'organization'`,
  * `'global'`). Not when it is `'company'`: each company may hold the value
  * once, so the value alone names a record per company. Such a field is asked
- * after these, within the company of the row ([#47053] `company-reference.ts`).
+ * after these, within the company of the row ([#47053] `company-reference.ts`);
+ * one that is a name of the target keeps its place among the names ([#47083]).
  * Yes too for an `autonumber` that omits `unique`: the spec makes that field
  * `unique: 'organization'` by contract (`FieldSchema`'s autonumber default),
  * and the default is applied here too in case the declaration was read
@@ -1167,8 +1168,11 @@ export const importReadRequest = (
 /** What {@link createImportCoercion} reads and reports with: the same members of {@link RunImportOptions}. */
 export interface ImportCoercionOptions
   extends Pick<RunImportOptions, 'p' | 'environmentId' | 'context' | 'trimWhitespace' | 'nullValues' | 'createMissingOptions' | 'translate'> {
-  /** Asked when a reference matched nothing: writes what is held back of that object. `true`: look again. */
-  onMiss?: (referenceObject: string) => Promise<boolean>;
+  /**
+   * Asked when a reference matched nothing: writes what is held back of that object. `true`: look again.
+   * With `holding`, only where a row that is held back has that value in one of these fields.
+   */
+  onMiss?: (referenceObject: string, holding?: HeldValue) => Promise<boolean>;
 }
 
 /**
@@ -1265,7 +1269,9 @@ export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext
           asked = true;
           const recs = findRows(r);
           if (recs.length === 0) continue;
-          if (recs.length > 1) { match = { ambiguous: true, matchedField: f }; break; }
+          // [#47083] A name that is unique inside a company only does not say by itself which
+          // company's record is meant, also where the caller reads one: `numbers` asks for the row's.
+          if (recs.length > 1 || target.companyFields?.includes(f)) { match = { ambiguous: true, matchedField: f }; break; }
           if (recs[0]?.id != null) { match = { id: String(recs[0].id), matchedField: f }; break; }
         } catch (e) {
           // [#36794] A scope naming a target field the caller cannot read is
@@ -1450,8 +1456,9 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // object may name a record that is still buffered as a pending create.
   const coerceCtx = createImportCoercion({
     p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate: messageTranslator,
-    onMiss: async (referenceObject) => {
+    onMiss: async (referenceObject, holding) => {
       if (referenceObject !== objectName || pendingCreates.length === 0) return false;
+      if (holding && !pendingCreates.some(({ data }) => holding.fields.some((f) => data[f] != null && String(data[f]) === holding.value))) return false;
       await flushPendingCreates();
       return true;
     },
@@ -2058,8 +2065,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const flushPendingCreates = async (): Promise<void> => {
     if (pendingCreates.length === 0) return;
     flushSummaryStale = false;
-    coerceCtx.numbers.noteWrite();
     const flushed = pendingCreates.splice(0, pendingCreates.length);
+    coerceCtx.numbers.noteWrite(objectName, flushed.map(({ data }) => data));
     const isKeyless = ({ data }: PendingCreate) => data.id == null || data.id === '';
     const databaseKeyed = flushed.some(isKeyless) && await databaseMakesKey() ? flushed.filter(isKeyless) : [];
     for (const { data } of databaseKeyed) delete data.id;
@@ -2402,7 +2409,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
             } else if (willUpdate) {
               const target = existing as Record<string, any>;
               const patch = updatePatch(data, matchedKeySet, target);
-              coerceCtx.numbers.noteWrite();
+              coerceCtx.numbers.noteWrite(objectName, [patch]);
               let res2: unknown;
               let updateSummaryStale = false;
               let note: ReturnType<typeof storedNote>;
@@ -2438,7 +2445,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // (framework#3150).
               let res2: unknown;
               let note: ReturnType<typeof storedNote>;
-              coerceCtx.numbers.noteWrite();
+              coerceCtx.numbers.noteWrite(objectName, [data]);
               try {
                 res2 = await withTransientRetry(() => p.createData({ object: objectName, data, context: rowCtx, ...(environmentId ? { environmentId } : {}) }), { isTransientError });
               } catch (e) {

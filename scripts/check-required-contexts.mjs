@@ -233,7 +233,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(10) a `carries` string that embeds a step count': 3,
   'missing input is a failure, never a pass (#4690)': 6,
   'the `on:` key under both YAML schemas': 3,
-  'instruction surfaces (#9491): the stale-name scan': 49,
+  'instruction surfaces (#9491): the stale-name scan': 52,
   'the dispatch-gates declaration (#9979)': 6,
   'the wiring: this gate must actually run on every PR': 28,
   'the live mode stays OFF the required path': 3,
@@ -626,10 +626,14 @@ export const REQUIRED_CONTEXTS = [
  * left AGENTS.md. The query then named nine further files, and the test for each
  * was: does an agent FOLLOW it, and does it name a check by its exact name? Seven
  * do, and joined scan-only the same day. Two stay out, as records rather than
- * instructions: `docs/audits/gate-census-2026-09.md`, a dated census that holds a
- * retired name, and `docs/qa/platform-checklist/FOLLOW-UPS.md`, an append-only
+ * instructions: `docs/audits/gate-census-2026-09.md`, a dated census that holds
+ * the text `ESLint`, and `docs/qa/platform-checklist/FOLLOW-UPS.md`, an append-only
  * decision register whose entries describe the run they were written for. A
  * rename must not retro-edit either.
+ *
+ * The same day two pages OUTSIDE that query joined scan-only, by the same test:
+ * `CONTRIBUTING.md` and `ui/AGENTS.md` each name a check exactly and send a
+ * reader to that job in `ci.yml`.
  */
 export const INSTRUCTION_SURFACES = [
   {
@@ -703,10 +707,17 @@ export const INSTRUCTION_SURFACES = [
   { file: 'docs/agents/multi-agent-discipline.md', mustName: [] },
   // Release/maintenance checklists that name individual contexts ⇒ scan-only.
   { file: 'docs/releases-maintenance.md', mustName: [] },
+  // Its "UI CI" section names the four jobs a `ui/` change runs (`Lint UI`, `Type Check UI`, `Test UI`,
+  // `Build & E2E UI`) and has a contributor read them for what each runs: a rename would send them to no job. It names
+  // four of the set and never calls them the set ⇒ scan-only.
+  { file: 'CONTRIBUTING.md', mustName: [] },
+  // Names `Test UI`: an agent copies that job's vitest command and reads its matrix for the shard count ⇒ scan-only.
+  // Its one `ESLint` is about the tool, budgeted in RETIRED_CONTEXT_NAMES.
+  { file: 'ui/AGENTS.md', mustName: [] },
 ];
 
 /**
- * The repo-ROOT surface above, declared for `scripts/pm/dispatch-gates.mjs`
+ * The repo-ROOT surfaces above, declared for `scripts/pm/dispatch-gates.mjs`
  * (#9979, applying #9964's pattern).
  *
  * That tool derives a card's gate list from the path literals in each gate's
@@ -715,6 +726,7 @@ export const INSTRUCTION_SURFACES = [
  * has no separator to be found by — so an AGENTS.md card derived this gate not
  * at all, while that surface names required contexts. Writing a retired name there
  * is how this gate goes red on it, and it was reachable only by judgment.
+ * `CONTRIBUTING.md` is the second.
  *
  * `<file>/**` is the form that reaches a root file: the extractor accepts it,
  * and `collapseHint` reduces it back to that one path and to nothing else.
@@ -724,7 +736,7 @@ export const INSTRUCTION_SURFACES = [
  * reading a path that does not exist — and a surface it cannot read is a hard
  * failure here by design (#4690). The self-test pins both halves.
  */
-export const ROOT_FILE_WATCH_HINTS = ['AGENTS.md/**'];
+export const ROOT_FILE_WATCH_HINTS = ['AGENTS.md/**', 'CONTRIBUTING.md/**'];
 
 /**
  * Former required-context names — permanent history, append-only. A row is
@@ -737,7 +749,14 @@ export const RETIRED_CONTEXT_NAMES = [
     name: 'ESLint',
     replacedBy: 'Lint & Repo Gates',
     authorized: '#9325 maintainer ruling 2026-08-17; workflow + registry half landed via #9421 on 2026-08-18',
-    // NO budgets: the rename is complete on every surface. The checklist's
+    // The retired name is also the lint tool's own spelling, and the scan cannot
+    // tell the two apart: the red says how to write the tool instead.
+    notTheCheck: 'If the sentence is about the lint tool and not about the check, write the tool `eslint`',
+    // One budget, and it is not a site of the rename: `ui/AGENTS.md` names an
+    // "ESLint rule", the tool, in a sentence that was there before the file
+    // joined the scan (2026-12-30).
+    //
+    // NO budget for the check's name: the rename is complete on every surface. The checklist's
     // gate-clearance line was the one budgeted site (1 occurrence, in flight
     // as its own PR when this row was written) and its fix was expected to
     // keep that mention as deliberate history; it dropped the name entirely
@@ -750,6 +769,7 @@ export const RETIRED_CONTEXT_NAMES = [
     // names 'Lint & Repo Gates' itself, so the retired literal no longer
     // satisfies mustName (self-test: "the shipped ledger's grace is closed").
     renameInFlight: false,
+    staleSites: { 'ui/AGENTS.md': 1 },
   },
   {
     // Not a rename — the CHECK itself retired (2026-08-18 ruling: a human
@@ -1328,10 +1348,10 @@ export async function scanWorkflows(root, registry = REQUIRED_CONTEXTS) {
 }
 
 /**
- * Exact, case-sensitive occurrence count. The names are identifiers, not
- * words: case is what separates the retired context 'ESLint' from prose about
- * the eslint tool, and the derivation sweep measured zero incidental
- * collisions in the scan set under exact matching.
+ * Exact, case-sensitive occurrence count. Case does not separate the retired
+ * context 'ESLint' from the lint tool, whose own name is spelled the same, so a
+ * mention of the tool counts too: the red says how to write the tool, and a
+ * mention that stays is budgeted in RETIRED_CONTEXT_NAMES.
  */
 function countOccurrences(text, literal) {
   return text.split(literal).length - 1;
@@ -1484,11 +1504,12 @@ export function judgeInstructionSurfaces({ registry, surfaces, retired, files })
           `${surface.file} names the retired required context '${row.name}' ${count}× (budgeted: ${budget}). That name was replaced by ` +
             `${replacement}; a seat following this text looks for a check-run that no longer reports, and reads the absence as ` +
             `anything but a rename — it stalls, or arms on an unverified gate family (#9491). Replace the stale name, or — for a ` +
-            `deliberate historical mention — raise this file's budget in RETIRED_CONTEXT_NAMES in the same PR, saying why.`,
+            `deliberate historical mention — raise this file's budget in RETIRED_CONTEXT_NAMES in the same PR, saying why.` +
+            (row.notTheCheck === undefined ? '' : ` ${row.notTheCheck}.`),
         );
       } else if (count > 0) {
         notices.push(
-          `${surface.file} names retired context '${row.name}' ${count}× within its budget of ${budget} (in-flight rename or historical mention).`,
+          `${surface.file} names retired context '${row.name}' ${count}× within its budget of ${budget} (in-flight rename, or a mention recorded with its reason).`,
         );
       } else if (budget > 0) {
         notices.push(
@@ -2432,7 +2453,7 @@ async function selfTest() {
   // day someone restores the budget, and the standing ban would be untested.
   const budgetRestored = judgeSurfaces({
     retired: RETIRED_CONTEXT_NAMES.map((row) =>
-      row.name === 'ESLint' ? { ...row, staleSites: { [CHECKLIST_SURFACE]: 1 } } : row,
+      row.name === 'ESLint' ? { ...row, staleSites: { ...row.staleSites, [CHECKLIST_SURFACE]: 1 } } : row,
     ),
     files: surfaceMap({ [CHECKLIST_SURFACE]: freshChecklistText }),
   });
@@ -2456,7 +2477,7 @@ async function selfTest() {
     staleInLanding.problems.some((p) => p.includes(LANDING_SURFACE) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
     'a retired name written into landing-operations.md ⇒ red (the merge-queue text is scanned where it lives now)',
   );
-  // The seven followed files that joined together: each named here by path, so a dropped row is red on its own case.
+  // The followed files that joined together, and CONTRIBUTING.md after them: each named here by path, so a dropped row is red on its own case.
   for (const file of [
     '.claude/skills/pm-dispatch/SKILL.md',
     '.claude/skills/pm-dispatch/references/contract-review.md',
@@ -2465,6 +2486,7 @@ async function selfTest() {
     'docs/agents/build-and-test.md',
     'docs/qa/platform-checklist/RUNNER.md',
     'docs/agents/multi-agent-discipline.md',
+    'CONTRIBUTING.md',
   ]) {
     const stale = judgeSurfaces({ files: surfaceMap({ [file]: `${surfaceSources[file]}\nConfirm the ESLint job is green.\n` }) });
     assert(
@@ -2472,6 +2494,25 @@ async function selfTest() {
       `a retired name written into ${file} ⇒ red`,
     );
   }
+  // `ui/AGENTS.md` may hold a budget for the tool's name, so what turns it red is one mention MORE than that. The text is
+  // built from the budget and not from the page: an edit there that writes the tool `eslint` must not be red here.
+  const uiBudget = RETIRED_CONTEXT_NAMES.find((row) => row.name === 'ESLint').staleSites?.['ui/AGENTS.md'] ?? 0;
+  const staleInUi = judgeSurfaces({ files: surfaceMap({ 'ui/AGENTS.md': 'Confirm the ESLint job is green.\n'.repeat(uiBudget + 1) }) });
+  assert(
+    staleInUi.problems.length === 1 &&
+      staleInUi.problems[0].includes(`ui/AGENTS.md names the retired required context 'ESLint' ${uiBudget + 1}× (budgeted: ${uiBudget})`),
+    `a retired name written into ui/AGENTS.md once more than its budget ⇒ red — got ${JSON.stringify(staleInUi.problems)}`,
+  );
+  // The retired name is also the lint tool's spelling: the red has to say how to write the tool, and only on the row
+  // whose name collides.
+  const TOOL_CLAUSE = 'about the lint tool and not about the check, write the tool `eslint`';
+  const toolMention = judgeSurfaces({ files: surfaceMap({ 'AGENTS.md': `${surfaceSources['AGENTS.md']}\nThis is an ESLint rule.\nWait for ADR maintainer approval.\n` }) });
+  assert(
+    toolMention.problems.length === 2 &&
+      toolMention.problems.some((p) => p.includes("'ESLint'") && p.includes(TOOL_CLAUSE)) &&
+      toolMention.problems.some((p) => p.includes("'ADR maintainer approval'") && !p.includes(TOOL_CLAUSE)),
+    `the red on a mention of the lint tool says to write it \`eslint\`; the other retired name's red does not — got ${JSON.stringify(toolMention.problems)}`,
+  );
 
   // The SHIPPED state of the #9325 rename, both halves of the housekeeping
   // the notices drove (#9505). The grace is closed: a checklist that reverts
@@ -2506,8 +2547,8 @@ async function selfTest() {
   // ledger against the real surfaces — the same pair the pin prints.
   const shipped = judgeSurfaces();
   assert(
-    !shipped.notices.some((n) => n.includes("'ESLint'") || n.includes('renameInFlight to false')),
-    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505)',
+    !shipped.notices.some((n) => (n.includes("'ESLint'") && !n.startsWith('ui/AGENTS.md ')) || n.includes('renameInFlight to false')),
+    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505); a notice on `ui/AGENTS.md` is about the tool\'s name, not this rename',
   );
   // The notice LOGIC outlives this rename, so it keeps its coverage through a
   // synthetic in-flight row: the real ledger no longer has one, and an
@@ -2564,7 +2605,7 @@ async function selfTest() {
   // grace flipped off is red — so a premature flip PR blocks itself and can
   // never race the instruction fixes.
   const windowRetired = (inFlight) => [
-    { name: 'ESLint', replacedBy: 'Lint & Repo Gates', renameInFlight: inFlight, staleSites: { [CHECKLIST_SURFACE]: 1 } },
+    { name: 'ESLint', replacedBy: 'Lint & Repo Gates', renameInFlight: inFlight, staleSites: { ...RETIRED_CONTEXT_NAMES.find((row) => row.name === 'ESLint').staleSites, [CHECKLIST_SURFACE]: 1 } },
   ];
   const windowText = '- 入队前亲核 ESLint 与 TypeScript Type Check 两个 job 的 `conclusion`。\n';
   const windowOpen = judgeSurfaces({ retired: windowRetired(true), files: surfaceMap({ [CHECKLIST_SURFACE]: windowText }) });
@@ -2867,7 +2908,7 @@ async function selfTest() {
     ROOT_FILE_WATCH_HINTS.every((h) => INSTRUCTION_SURFACES.some((s) => s.file === h.replace(/\/\*+$/, ''))),
     'and the declaration names no file this gate does not scan (#9979)',
   );
-  assert(ROOT_FILE_WATCH_HINTS.join(',') === 'AGENTS.md/**', 'AGENTS.md is the root surface it declares (#9979)');
+  assert(ROOT_FILE_WATCH_HINTS.join(',') === 'AGENTS.md/**,CONTRIBUTING.md/**', 'AGENTS.md and CONTRIBUTING.md are the root surfaces it declares (#9979)');
   // Provenance, never a lookup key: `scanInstructionSurfaces` opens every
   // surface `file`, so the glob form appearing there would read a missing file
   // — a hard failure here by design.

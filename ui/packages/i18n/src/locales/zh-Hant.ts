@@ -1858,7 +1858,7 @@ const zhHant = {
     attachments: '附件',
     uploadAttachment: '上傳',
     loadingAttachments: '正在載入附件…',
-    noAttachments: '暫無附件。上傳一個檔案開始吧。',
+    noAttachments: '暫無附件',
     downloadAttachment: '下載',
     deleteAttachment: '刪除附件',
     deleteAttachmentConfirm: '確定要刪除附件“{{name}}”嗎？',
