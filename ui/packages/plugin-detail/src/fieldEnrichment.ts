@@ -16,7 +16,8 @@ import { isExpressionComputedField } from '@object-ui/core';
  *
  * One set, three readers, so they cannot drift: `InlineFieldInput` renders them
  * as text instead of hijacking them into a record picker, and both editability
- * gates (`DetailSection`, `HeaderHighlight`) treat them as never inline-editable.
+ * gates (`detailFieldEditability`, `HeaderHighlight`) treat them as never
+ * inline-editable.
  * It lives beside `enrichDetailField` — deciding whether a column is
  * machine-computed is part of resolving a detail field's shape out of the view
  * entry plus the object schema, not the private business of any one component.
