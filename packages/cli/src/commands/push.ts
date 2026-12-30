@@ -9,10 +9,12 @@ import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
 import { join } from 'node:path';
 import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
-import { itemKey } from '../sync/documents.js';
+import { itemKey, type StoredItem } from '../sync/documents.js';
 import { writePushedMaps } from '../sync/logic.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
 import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { hasScript } from '../sync/scripts.js';
+import type { SyncServer } from '../sync/server.js';
 import { syncedManifest, writeSyncState } from '../sync/state.js';
 
 export default class Push extends Command {
@@ -85,6 +87,7 @@ export default class Push extends Command {
     console.log(`  On ${server.url} this will:`);
     for (const line of plan.lines) console.log(`    ${line}`);
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
+    await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -126,6 +129,17 @@ export default class Push extends Command {
     }
     printSuccess(`${server.url} now holds packages/${id}`);
     return true;
+  }
+
+  /** A server may be set to run no script that was not shipped with its own code. The push still goes on: it stores them. */
+  private async sayWhatWillNotRun(server: SyncServer, scripted: ReadonlyArray<Pick<StoredItem, 'type' | 'name'>>): Promise<void> {
+    if (scripted.length === 0) return;
+    const unrun = await server.unrunScripts();
+    const kinds = (['hook', 'action'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => (type === 'hook') === (kind === 'hook')));
+    if (kinds.length === 0) return;
+    printWarning(`${server.url} runs no ${kinds.join(' or ')} script that comes from a push or from Studio. These are saved there, and their scripts will not run:`);
+    for (const { type, name } of scripted) if (unrun.has(type === 'hook' ? 'hook' : 'action')) console.log(`    ${type} '${name}'`);
+    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
   }
 
   /** The types of the functions in `logic/`, which bundling leaves unread, and what is said about their size. */
