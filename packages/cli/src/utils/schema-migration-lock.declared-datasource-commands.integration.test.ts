@@ -42,7 +42,11 @@ import PluginTrustList from '../commands/plugin/trust/list.js';
 // clocked cases (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
 import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 import '@objectstack/plugin-audit';
 import '@objectstack/service-automation';
 import '@objectstack/service-datasource';
