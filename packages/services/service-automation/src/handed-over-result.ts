@@ -12,9 +12,11 @@
  * run read sees it as one of them.
  */
 
+import { readValueSuppliers, type ValueSupplier } from '@objectstack/core';
 import type { ResumeSignal } from '@objectstack/spec/contracts';
 import { carriesSubflowChildOutput, engineBuilt, tellsEndOf, type SuspendedRun } from './engine-resume.js';
 import { copyHeldValue } from './scope-key-segments.js';
+import { handUpSuppliers, handedUpSuppliers } from './run-value-suppliers.js';
 import { childRunFailedSignal, childRunFailureOf, type ChildRunFailure } from './child-run-failure.js';
 
 /** A copy of `output`; one that holds itself cannot be stored either, and is kept as it is. */
@@ -35,6 +37,8 @@ export interface HandedOverResult {
     outputVariable?: string;
     /** Set when the run failed: it ended with this, and with no output. */
     failure?: ChildRunFailure;
+    /** Who supplied the values of the ended run (./run-value-suppliers.ts); absent on a pause kept before that was recorded. */
+    suppliers?: ValueSupplier[];
 }
 
 /** The signal that gives a `subflow` step the output of the run it called. */
@@ -66,11 +70,13 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
     const awaited = awaitedBy(run);
     if (!awaited) return undefined;
     const { runId } = awaited;
+    const handedUp = handedUpSuppliers(signal);
+    const suppliers = handedUp ? { suppliers: handedUp } : {};
     const failure = tellsEndOf(signal, runId) ? childRunFailureOf(signal, run.nodeId) : undefined;
-    if (failure) return { runId, output: null, failure };
+    if (failure) return { runId, output: null, failure, ...suppliers };
     if (awaited.link === 'map') {
         if (!tellsEndOf(signal, runId) || signal.variables?.[`${run.nodeId}.$mapItemDone`] !== true) return undefined;
-        return { runId, output: copied(signal.variables[`${run.nodeId}.$mapItemOutput`]) };
+        return { runId, output: copied(signal.variables[`${run.nodeId}.$mapItemOutput`]), ...suppliers };
     }
     if (!carriesSubflowChildOutput(signal)) return undefined;
     const [outputVariable] = Object.keys(signal.variables ?? {});
@@ -78,6 +84,7 @@ export function handedOverBy(run: SuspendedRun, signal: ResumeSignal): HandedOve
         runId,
         output: copied((signal.output as { output: unknown }).output),
         ...(outputVariable ? { outputVariable } : {}),
+        ...suppliers,
     };
 }
 
@@ -100,7 +107,8 @@ export function keptResultSignal(run: SuspendedRun, who: ResumeSignal): ResumeSi
     const kept = run.handedOver;
     const awaited = awaitedBy(run);
     if (!kept || !awaited || !holdsKeptResult(run)) return undefined;
-    if (kept.failure) return Object.assign(childRunFailedSignal(run.nodeId, kept.failure), who);
+    const suppliers = readValueSuppliers(kept.suppliers);
+    if (kept.failure) return handUpSuppliers(Object.assign(childRunFailedSignal(run.nodeId, kept.failure), who), suppliers);
     const result = awaited.link === 'map' ? itemResultSignal(kept.output, run.nodeId) : calledRunResultSignal(kept.output, kept.outputVariable);
-    return engineBuilt({ ...who, ...result }, kept.runId);
+    return handUpSuppliers(engineBuilt({ ...who, ...result }, kept.runId), suppliers);
 }

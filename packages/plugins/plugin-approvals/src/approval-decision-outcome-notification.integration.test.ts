@@ -45,6 +45,7 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
@@ -474,6 +475,7 @@ describe('an approval whose steps span runs tells its submitter only when the ap
     for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
 
     automation = new AutomationEngine(silent, new InMemorySuspendedRunStore());
+    readsBatchItems(automation, (object, id) => engine.find(object, { where: { id }, context: SYSTEM } satisfies EngineQueryOptions) as any);
     // `subflow` and `map` are built-ins the automation plugin seeds; a bare engine starts without them.
     installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
     svc = new ApprovalService({

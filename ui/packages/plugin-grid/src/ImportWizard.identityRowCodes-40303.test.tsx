@@ -70,8 +70,8 @@ describe('ImportWizard: identity row codes (objectstack#40303)', () => {
 
     const rows = within(screen.getByTestId('import-findings')).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
-      'Row 1: Email: A user with this email or phone number already exists',
-      'Row 2: Email: Not a valid email address',
+      'Row 2: Email: A user with this email or phone number already exists',
+      'Row 3: Email: Not a valid email address',
     ]);
     expect(screen.getByTestId('import-findings')).not.toHaveTextContent('is not a valid email');
   });
@@ -81,8 +81,8 @@ describe('ImportWizard: identity row codes (objectstack#40303)', () => {
     fireEvent.click(await openPreview({ importRecords }));
     await screen.findByTestId('import-close-btn', undefined, WAIT);
 
-    expect(screen.getByText('Row 1: Email: A user with this email or phone number already exists')).toBeInTheDocument();
-    expect(screen.getByText('Row 2: Email: Not a valid email address')).toBeInTheDocument();
+    expect(screen.getByText('Row 2: Email: A user with this email or phone number already exists')).toBeInTheDocument();
+    expect(screen.getByText('Row 3: Email: Not a valid email address')).toBeInTheDocument();
     expect(screen.queryByText(/is not a valid email/)).not.toBeInTheDocument();
   });
 });

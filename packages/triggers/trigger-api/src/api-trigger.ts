@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { timingSafeEqual } from 'node:crypto';
-import { HTTP_SIGNATURE_TOLERANCE_SECONDS, inboundHookRefusal, verifyHttpSignature } from '@objectstack/core';
+import { HTTP_SIGNATURE_TOLERANCE_SECONDS, STARTED_BY_KEY, inboundHookRefusal, verifyHttpSignature } from '@objectstack/core';
 import type { HttpSignatureVerdict } from '@objectstack/core';
 import { apiTriggerVerifierOf } from '@objectstack/spec/automation';
 import type { ApiTriggerSignature } from '@objectstack/spec/automation';
@@ -418,6 +418,8 @@ export class ApiTrigger implements FlowTrigger {
                     record: payload,
                     params: { ...payload },
                     event: 'api',
+                    // No person sent it: whoever posts here proved the hook's secret.
+                    [STARTED_BY_KEY]: { kind: 'system' },
                 } as AutomationContext);
             }).catch((err: any) => {
                 this.logger.warn(`[trigger-api] subscribe failed for '${queue}': ${err?.message ?? err}`);

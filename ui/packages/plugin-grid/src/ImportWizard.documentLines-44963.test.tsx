@@ -144,8 +144,8 @@ describe('a saved mapping that brings documents with their lines', () => {
     expect(counts).toHaveTextContent('Order line2 created3 deleted');
     expect(screen.getByTestId('import-validate-judged-on-import')).toHaveTextContent('checked cell by cell only');
     const refused = screen.getByTestId('import-refused-document-2');
-    expect(refused).toHaveTextContent('Order SO-2 (rows 3–4)Row 3: Quantity: "ten" is not a valid number');
-    expect(refused).not.toHaveTextContent('Row 4');
+    expect(refused).toHaveTextContent('Order SO-2 (rows 4–5)Row 4: Quantity: "ten" is not a valid number');
+    expect(refused).not.toHaveTextContent('Row 5');
     // The rows of the refused document are none the import will write.
     expect(run).toHaveTextContent('Import 2 Rows');
   });
@@ -176,7 +176,7 @@ describe('a saved mapping that brings documents with their lines', () => {
       await waitFor(() => expect(screen.getByTestId('import-result-headline')).toHaveAttribute('data-outcome', 'partial'));
       expect(screen.getByTestId('import-document-count')).toHaveTextContent('1 updated1 not imported');
       expect(screen.getByTestId('import-line-count')).toHaveTextContent('2 created3 deleted');
-      expect(screen.getByTestId('import-refused-document-2')).toHaveTextContent('Order SO-2 (rows 3–4)');
+      expect(screen.getByTestId('import-refused-document-2')).toHaveTextContent('Order SO-2 (rows 4–5)');
       fireEvent.click(screen.getByTestId('import-download-failed'));
       const csv = (await written[0].text()).split('\n');
       expect(csv[0]).toContain('Order No.,Supplier,Product,Qty,_error');

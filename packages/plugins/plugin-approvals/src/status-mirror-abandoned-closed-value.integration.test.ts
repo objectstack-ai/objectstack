@@ -38,6 +38,7 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
@@ -191,6 +192,7 @@ describe('ADR-0162 D5 — an abandoned approval never writes a closed value on i
     // that runs none (ADR-0162 item 7), which is not what this file pins.
     svc.noteSweepClockScheduled();
     automation = new AutomationEngine(silent, new InMemorySuspendedRunStore());
+    readsBatchItems(automation, async (object, id) => [await read(object, id)]);
     installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
     registerApprovalNode(automation as any, svc, silent);
     for (const f of [ONE, TWO, CHILD_FIRST_BODY, CHILD_FIRST, PARENT_FIRST_BODY, PARENT_FIRST, BATCH]) automation.registerFlow(f.name, f as any);
