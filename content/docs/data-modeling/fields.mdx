@@ -498,12 +498,23 @@ warning per dataset that names the object, the fields and how many values it
 did not write. One degraded path does not go through the seed loader: when the
 runtime has no metadata service, or the seed loader throws, it falls back to a
 basic insert of the seed records, and that fallback still stores a supplied
-summary value. To show a total, seed the child records it sums. Server code that runs with `isSystem: true` can still write the column,
-as it can any read-only column: a historical import (`treatAsHistorical: true`,
-which only the system principal may send) keeps a pre-computed total, on create
-and on update. A hook's `ctx.input` is not such a write on an update: what a
-`beforeUpdate` hook sets on a summary field is not stored, whoever makes the
-update. A `beforeInsert` hook can still set the value a record is created with.
+summary value. To show a total, seed the child records it sums.
+
+**Application code does not change a stored total.** On an update, the value that
+a hook, a flow, an action or a job sends for a summary field is dropped, whatever
+it runs as: `runAs: 'system'`, `sudo()` and a system context the hook inherits
+make no difference. The other fields of the write are stored, the drop is
+reported in `droppedFields` and in the log, and a write with
+`strictReadonlyWrites` is refused. What a `beforeUpdate` hook sets in `ctx.input`
+is not stored either, whoever makes the update. For another number, such as a
+total with tax, declare a field of its own with an `expression` that reads the
+total: `Field.number({ expression: 'record.total * 1.1' })`. The engine computes
+it each time the total moves.
+
+Two writes still store a value: a create with a system context, or with a
+`beforeInsert` hook that sets the field; and platform code, such as a historical
+import that the platform runs (`treatAsHistorical: true`, which only the system
+principal may send), which keeps a pre-computed total on create and on update.
 Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays

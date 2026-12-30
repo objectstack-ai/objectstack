@@ -286,7 +286,8 @@ Write only the fields the action owns — and read that literally, because a
 handler's `ctx.engine` runs **elevated** (`isSystem`). The read-only strip that
 protects a server-owned column from an ordinary caller is gated on *not* being
 a system write, so it does not run on a handler's write at all. **What a
-handler names, lands.** A server-owned field is therefore more dangerous here
+handler names, lands.** The one exception is a roll-up `summary` field, which no
+action changes on an update. A server-owned field is therefore more dangerous here
 than in a form PUT, not less.
 
 `completed_date` is the example. It is `readonly` on `todo_task` — the server
