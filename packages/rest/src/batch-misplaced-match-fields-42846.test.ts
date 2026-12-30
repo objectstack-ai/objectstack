@@ -66,29 +66,64 @@ async function boot() {
   return { batch, stored };
 }
 
-const MISPLACED: Array<[label: string, place: string, body: Record<string, unknown>]> = [
-  ['inside options', 'options.matchFields',
-    { operation: 'upsert', records: [{ data: { title: 'A' } }], options: { matchFields: ['title'] } }],
-  ['inside options of an atomic batch', 'options.matchFields',
-    { operation: 'upsert', records: [{ data: { title: 'A' } }], options: { atomic: true, matchFields: [['title']] } }],
-  ['on a row, the first one that carries it', 'records[1].matchFields',
-    { operation: 'upsert', records: [{ data: { title: 'A' } }, { matchFields: ['title'], data: { title: 'B' } }] }],
-  ['inside options beside a well-placed one', 'options.matchFields',
+type Body = Record<string, any>;
+
+/** The two repairs the sentence can name, each done to the body as the sentence says it. */
+const without = (body: Body): Body => {
+  const { matchFields: _option, ...options } = body.options ?? {};
+  return {
+    ...body, options,
+    records: body.records.map(({ matchFields: _row, ...row }: Body) => row),
+  };
+};
+const REPAIR = {
+  move: (body: Body): Body => ({
+    ...without(body),
+    matchFields: body.options?.matchFields ?? body.records.find((row: Body) => row.matchFields)?.matchFields,
+  }),
+  delete: without,
+};
+
+const MISPLACED: Array<[label: string, place: string, remedy: keyof typeof REPAIR, body: Body | ((stored: string) => Body)]> = [
+  ['inside options', 'options.matchFields', 'move',
+    { operation: 'upsert', records: [{ data: { erp_ref: 'E-1' } }], options: { matchFields: ['erp_ref'] } }],
+  ['inside options of an atomic batch', 'options.matchFields', 'move',
+    { operation: 'upsert', records: [{ data: { erp_ref: 'E-1' } }], options: { atomic: true, matchFields: [['erp_ref']] } }],
+  ['on a row, the first one that carries it', 'records[1].matchFields', 'move',
+    { operation: 'upsert', records: [{ data: { erp_ref: 'E-1' } }, { matchFields: ['erp_ref'], data: { erp_ref: 'E-2' } }] }],
+  ['inside options beside a well-placed one', 'options.matchFields', 'delete',
     { operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'E-1' } }], options: { matchFields: ['title'] } }],
-  ['inside options of another operation', 'options.matchFields',
-    { operation: 'create', records: [{ data: { title: 'A' } }], options: { matchFields: ['title'] } }],
+  ['on a row beside a well-placed one', 'records[0].matchFields', 'delete',
+    { operation: 'upsert', matchFields: ['erp_ref'], records: [{ matchFields: ['title'], data: { erp_ref: 'E-1' } }] }],
+  ['inside options of a create', 'options.matchFields', 'delete',
+    { operation: 'create', records: [{ data: { title: 'A' } }], options: { matchFields: ['erp_ref'] } }],
+  ['inside options of an update', 'options.matchFields', 'delete',
+    (id) => ({ operation: 'update', records: [{ id, data: { title: 'B' } }], options: { matchFields: ['erp_ref'] } })],
+  ['inside options of a delete', 'options.matchFields', 'delete',
+    (id) => ({ operation: 'delete', records: [{ id }], options: { matchFields: ['erp_ref'] } })],
 ];
 
 describe('[#42846] POST /data/:object/batch refuses a matchFields it would not read', () => {
-  it.each(MISPLACED)('%s: 400, naming the place, and nothing is written', async (_label, place, body) => {
+  it.each(MISPLACED)('%s: 400, naming the place, nothing is written, and the remedy it names is accepted', async (_label, place, remedy, sentBody) => {
     const { batch, stored } = await boot();
+    expect((await batch({ operation: 'create', records: [{ data: { erp_ref: 'KEPT' } }] })).status).toBe(200);
+    const before = await stored();
+    expect(before).toHaveLength(1);
+    const body = typeof sentBody === 'function' ? sentBody(before[0]!.id) : sentBody;
+
     for (let sent = 0; sent < 2; sent++) {
       const answer = await batch(body);
       expect(answer.status).toBe(400);
       expect(answer.body).toMatchObject({ code: 'INVALID_REQUEST', object: INVOICE.name });
       expect(answer.body.error).toContain(place);
+      // Which repair is named is the caller's way out, so it is pinned; its wording is not.
+      expect(answer.body.error).toMatch(new RegExp(`: ${remedy} it\\b`));
     }
-    expect(await stored()).toEqual([]);
+    expect(await stored()).toEqual(before);
+
+    const repaired = await batch(REPAIR[remedy](body));
+    expect(repaired.status).toBe(200);
+    expect(repaired.body).toMatchObject({ succeeded: body.records.length, failed: 0 });
   });
 
   it('on the request itself it is read as before: the same request twice is one record', async () => {

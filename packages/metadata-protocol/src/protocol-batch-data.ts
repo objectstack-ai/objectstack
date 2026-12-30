@@ -198,7 +198,10 @@ export async function batchData(
     const batchSchema = this.engine.registry?.getObject(object);
 
     // [#42846] A `matchFields` inside `options` or on a row is read by nothing:
-    // refused, naming its place, before anything else is judged.
+    // refused, naming its place. Only the object's registration is judged
+    // before it here (at the REST door also sign-in, API access, the request
+    // schema and the batch size); the read check, the planning and every row
+    // come after it.
     refuseMisplacedMatchFields(batchReq);
 
     // [#41614] A request-level `matchFields` is judged before any row runs (a

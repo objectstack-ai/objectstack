@@ -441,6 +441,23 @@ describe('[#39764 R-a] batch upsert by matchFields — the read check comes befo
     expect(await r.stored({})).toEqual(before);
   });
 
+  // [#42846] That refusal judges the request alone, so it comes before the
+  // read check and reads the same whether or not the caller may read.
+  it.each([
+    ['who may not read the object', NO_READ],
+    ['who may read it', undefined],
+  ])('a stray matchFields beside a well-placed one is refused 400 before the read check, for a caller %s', async (_label, grant) => {
+    const r = await boot(grant);
+    const before = await r.stored({});
+    await expect(r.batch({
+      operation: 'upsert',
+      matchFields: ['erp_ref'],
+      records: [{ data: { erp_ref: 'ERP-STRAY', amount: 1 } }],
+      options: { matchFields: ['erp_ref'] },
+    })).rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
   it('control: the same caller without matchFields still takes the by-id upsert\'s insert arm (ruling 5985885287)', async () => {
     const r = await boot(NO_READ);
     const res = await r.batch({ operation: 'upsert', records: [{ data: { erp_ref: 'ERP-R-A-BYID', amount: 3 } }] });
