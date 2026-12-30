@@ -11,7 +11,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — `skills/objectstack-data/references/seeds.md` already says that a seed row passes the same field validation as a user's insert and that a refused value drops the row; `rules/field-types.md` lists `color` and `vector` and teaches no value of either
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, export or stored shape changes, and no stored row is read or rewritten by an upgrade. What narrows is the accept set of a record write: the value of a `color` field, and the number of entries in a `vector` field that declares `dimensions`. -->
+<!-- adr-0087: registered seed-color-and-vector-length-refused -->
 
 **BREAKING** accept-set narrowing of every write of a record: create, update, batch, import, seed, hook and flow. Both answer `400 VALIDATION_FAILED` with a sentence that names the field and the right form, as `email`, `url` and `date` fields do. No switch restores the old behaviour. `@objectstack/objectql` takes a `minor`: a seed record is authored metadata, and its values are held to the same rule.
 
