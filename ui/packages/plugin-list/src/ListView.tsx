@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -45,7 +45,7 @@ import {
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
 import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
-import { UserFilters, countedFilterFields, defaultUserFilterConditions, type ListUserFiltersHandle } from './UserFilters';
+import { ClosedUserFilters, UserFilters, countedFilterFields, defaultUserFilterConditions, type ListUserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import {
   ConditionChipRow,
@@ -57,6 +57,8 @@ import {
   type RelatedConditionScope,
   type RelatedConditionSource,
 } from './conditions/ListConditionControls';
+import { AdvancedFilterBuilder, withClosedConditionFields } from './conditions/closedConditions';
+import { isMissingFromServedDefinition, type ServedDefinition } from './servedDefinition';
 import { fieldNamesOf } from './conditions/conditionModel';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
@@ -2391,6 +2393,27 @@ export function isFieldClosedToReader(
   if (!perms?.isLoaded || !objectName) return false;
   const entries = perms.getFieldPermissions(objectName).filter((entry) => entry.field === field);
   return entries.length > 0 && entries.every((entry) => !entry.read);
+}
+
+/**
+ * Whether a filter names a field the reader may not use, outside the design of
+ * a shared view, where the field may be named (objectstack#46825): one their
+ * permission answer closes, or one missing from the definition they are served.
+ * `name` is a field of the object, a key inside one (`address.city`) or, by its
+ * path, a field of a related record, which its lookup closes too.
+ */
+export function isConditionFieldClosed(
+  perms: ReturnType<typeof usePermissions>,
+  objectName: string | undefined,
+  def: ServedDefinition,
+  name: string,
+  inlineRows?: readonly unknown[] | null,
+): boolean {
+  const closed = (object: string | undefined, field: string) =>
+    isFieldClosedToReader(perms, object, field) && !canReadField(perms, object, field);
+  const related = parseRelatedColumn(name, def?.fields);
+  return closed(objectName, name.split('.')[0]) || (!!related && closed(related.target, related.field))
+    || isMissingFromServedDefinition(perms, objectName, def, name, inlineRows);
 }
 
 /**
@@ -7053,14 +7076,30 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);
   // objectstack#43834: and the fields of related records, last.
-  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel } = relatedConditions;
+  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel, closedCompared, unread: relatedUnread } = relatedConditions;
+  // objectstack#46825: the one answer to which conditions this list says under a neutral name.
+  const isConditionClosed = React.useCallback(
+    (name: string) => closedCompared.has(name) || isConditionFieldClosed(perms, schema.objectName, objectDef, name, inlineRows),
+    [closedCompared, perms, schema.objectName, objectDef, inlineRows],
+  );
   const filterFields = React.useMemo(
-    () => withRelatedConditionFields(
-      ownFilterFields, candidateFields,
-      { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
-      relatedConditionFieldOf,
+    () => withClosedConditionFields(
+      withRelatedConditionFields(
+        ownFilterFields, candidateFields,
+        { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
+        relatedConditionFieldOf,
+      ),
+      {
+        rows: currentFilters.conditions ?? [],
+        viewFilter: authoredFilter,
+        isClosed: isConditionClosed,
+        // Not before the definition is read, or could not be.
+        isUnread: (name) => !objectDefLoaded || relatedUnread.has(name),
+        label: relatedGoneLabel,
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+      },
     ),
-    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel],
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread],
   );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort
@@ -7200,8 +7239,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * orders the rows again once the package is enabled.
    *
    * objectstack#46825 — nor is a missing entry a verdict for a field closed to
-   * this reader: the projection is the reader's own, and the level is one the
-   * view stores (no control offers it), so a save keeps it for everyone else.
+   * this reader, or missing from the definition they are served: the
+   * projection is the reader's own, and the level is one the view stores (no
+   * control offers it), so a save keeps it.
    */
   const emitSortChange = React.useCallback((next: SortItem[]) => {
     if (!onSortChange) return;
@@ -7209,10 +7249,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       platformSortability
         ? next.filter((item) => refersToWithheldField(item?.field, withheldFields)
             || isFieldClosedToReader(perms, schema.objectName, item?.field)
+            || isMissingFromServedDefinition(perms, schema.objectName, objectDef, item?.field ?? '', inlineRows)
             || isPlatformSortableField(platformSortability, item?.field))
         : next,
     );
-  }, [onSortChange, platformSortability, withheldFields, perms, schema.objectName]);
+  }, [onSortChange, platformSortability, withheldFields, perms, schema.objectName, objectDef, inlineRows]);
 
   /**
    * A column-header sort from the child grid (#3106).
@@ -7825,7 +7866,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * objectui#11984 — the dropdown and toggle chips are a field list too, whether
    * the author named the fields or `resolvedUserFilters` derived them from the
    * object definition, so each asks `canReadField`. A chip on a field the caller
-   * may not read is dropped: a value chosen on it is a filter the server refuses
+   * may not read, or that the definition served to them lacks
+   * (objectstack#46825), is dropped: a value chosen on it is a filter the server refuses
    * with 403, and the list blanks. The exception is a chip whose field a held
    * selection already names, the applied user filter or a selection the host
    * restored (`userFilterSelections`): it stays, so the filter it holds can be
@@ -7839,9 +7881,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     return {
       ...resolvedUserFilters,
       fields: resolvedUserFilters.fields.filter((f) =>
-        (held.has(f.field) && !endedChips.has(f.field)) || canReadField(perms, schema.objectName, f.field)),
+        (held.has(f.field) && !endedChips.has(f.field))
+          || (canReadField(perms, schema.objectName, f.field) && !isConditionClosed(f.field))),
     };
-  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, endedChips, perms, schema.objectName]);
+  }, [resolvedUserFilters, userFilterConditions, userFilterSelections, endedChips, perms, schema.objectName, isConditionClosed]);
+  // The chips above that stay only to be cleared: the bar draws them under a
+  // neutral name (objectstack#46825).
+  const closedUserFilters = React.useMemo(
+    () => new Set((filterElements?.fields ?? []).map((f) => f.field).filter(isConditionClosed)),
+    [filterElements, isConditionClosed],
+  );
 
   /**
    * objectstack#28950 — what of this list differs from its view, reported to a
@@ -8046,7 +8095,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // filter remedy. The server's projection door runs before its filter door,
   // so a field that is a column is always the column's refusal.
   const refusedFieldCopy = (() => {
-    if (!loadErrorRefusedField) return null;
+    if (!loadErrorRefusedField || isConditionClosed(loadErrorRefusedField)) return null;
     const objectName = (objectDef?.label && objectDef?.name && typeof resolveObjectLabel === 'function'
       ? resolveObjectLabel(objectDef)
       : objectDef?.label) || schema.objectName || '';
@@ -8073,7 +8122,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (loadErrorRelated?.reason === 'own_use') return null;
     if (loadErrorRelated?.reason === 'own_condition') {
       const refused = loadErrorRelated.field;
-      const field = candidateFields.find((f) => f.value === refused)?.label ?? refused;
+      const field = isConditionClosed(refused) ? relatedConditions.goneLabel : candidateFields.find((f) => f.value === refused)?.label ?? refused;
       return { title: t('list.loadErrorRejectedTitle'), message: t('list.loadErrorConditionRefusedMessage', { field }) };
     }
     if (loadErrorRelated && 'lookups' in loadErrorRelated) {
@@ -8124,7 +8173,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // the set, so the bar counts those itself.
   const countedFields = userFilterBarShown && !inlineRows && objectDefLoaded
     ? countedFilterFields(filterElements, objectDef).filter((field) =>
-        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field) && !isFieldClosedToReader(perms, schema.objectName, field))
+        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field) && !isFieldClosedToReader(perms, schema.objectName, field)
+        && !isConditionClosed(field))
     : NO_COUNTED_FIELDS;
   const userFilterCounts = useUserFilterCounts({
     dataSource,
@@ -8360,7 +8410,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       <div className="flex items-center justify-between border-b pb-2">
         <h4 className="font-medium text-sm">{t('list.filterRecords')}</h4>
       </div>
-      <FilterBuilder
+      <AdvancedFilterBuilder
         fields={advancedFilterFields(filterFields, currentFilters)}
         value={currentFilters}
         extraOperators={LIST_VIEW_EXTRA_OPERATORS}
@@ -8930,18 +8980,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b px-3 py-1.5" data-testid="phone-list-quick-filters">
               {filterElements && userFilterBarShown && (
                 <div className={TOOLBAR_USER_FILTERS} data-testid="user-filters">
-                  <UserFilters
-                    ref={userFiltersRef}
-                    config={filterElements}
-                    objectDef={objectDef}
-                    objectDefPending={!objectDefLoaded}
-                    data={inlineRows ? data : undefined}
-                    optionCounts={inlineRows ? undefined : userFilterCounts}
-                    onFilterChange={setUserFilterConditions}
-                    maxVisible={3}
-                    initialSelections={userFilterSelections}
-                    onSelectionsChange={onUserFilterSelectionsChange}
-                  />
+                  <ClosedUserFilters.Provider value={closedUserFilters}>
+                    <UserFilters
+                      ref={userFiltersRef}
+                      config={filterElements}
+                      objectDef={objectDef}
+                      objectDefPending={!objectDefLoaded}
+                      data={inlineRows ? data : undefined}
+                      optionCounts={inlineRows ? undefined : userFilterCounts}
+                      onFilterChange={setUserFilterConditions}
+                      maxVisible={3}
+                      initialSelections={userFilterSelections}
+                      onSelectionsChange={onUserFilterSelectionsChange}
+                    />
+                  </ClosedUserFilters.Provider>
                 </div>
               )}
               {queueFilterOffered && !datasetChartOnScreen && (
@@ -9037,18 +9089,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               cannot reach (`datasetChartOnScreen`, objectui#10327). */}
           {filterElements && userFilterBarShown && (
               <div className={cn(TOOLBAR_USER_FILTERS, hasToolbarLeading && TOOLBAR_USER_FILTERS_LEADING_PHONE)} data-testid="user-filters">
-                <UserFilters
-                  ref={userFiltersRef}
-                  config={filterElements}
-                  objectDef={objectDef}
-                  objectDefPending={!objectDefLoaded}
-                  data={inlineRows ? data : undefined}
-                  optionCounts={inlineRows ? undefined : userFilterCounts}
-                  onFilterChange={setUserFilterConditions}
-                  maxVisible={3}
-                  initialSelections={userFilterSelections}
-                  onSelectionsChange={onUserFilterSelectionsChange}
-                />
+                <ClosedUserFilters.Provider value={closedUserFilters}>
+                  <UserFilters
+                    ref={userFiltersRef}
+                    config={filterElements}
+                    objectDef={objectDef}
+                    objectDefPending={!objectDefLoaded}
+                    data={inlineRows ? data : undefined}
+                    optionCounts={inlineRows ? undefined : userFilterCounts}
+                    onFilterChange={setUserFilterConditions}
+                    maxVisible={3}
+                    initialSelections={userFilterSelections}
+                    onSelectionsChange={onUserFilterSelectionsChange}
+                  />
+                </ClosedUserFilters.Provider>
               </div>
           )}
           {/* "In a queue" (objectstack ADR-0142 D3): the records sitting in an

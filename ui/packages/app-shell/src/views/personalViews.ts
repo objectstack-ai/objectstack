@@ -36,6 +36,7 @@ import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import type { DataSource, ListColumn } from '@object-ui/types';
+import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilterFold.js';
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
@@ -134,8 +135,8 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  *   reads `null`: an any-of group beside other conditions), or an element is
  *   not a flat rule naming a field;
  * - a condition names a field `acceptField` refuses (one the object no longer
- *   declares, or the reader cannot read), as its own or as the second field it
- *   compares with. The list state the panel writes is
+ *   declares, where the reader is served the whole definition), as its own or
+ *   as the second field it compares with. The list state the panel writes is
  *   read back through that same gate, which would drop the row, and the view
  *   would then select more records than it declares.
  *
@@ -162,6 +163,16 @@ export function personalViewPanelFilters(
     } as FilterBuilderRowGroup['conditions'][number]);
   }
   return { id: 'root', logic: shown.logic, conditions };
+}
+
+/**
+ * The fields a personal view's own conditions use, each one's own and the one
+ * it compares with: what the list's field gate keeps for the panel when the
+ * reader may not use them (`listFieldGate`, objectstack#46825).
+ */
+export function personalViewFilterFields(config: Record<string, unknown> | undefined): ReadonlySet<string> {
+  const rows = personalViewPanelFilters(config, () => true)?.conditions ?? [];
+  return new Set(rows.flatMap((row) => (isViewFilterFieldReference(row.value) ? [row.field, row.value.$field] : [row.field])));
 }
 
 /** What the list on screen holds beyond its view's own body. */

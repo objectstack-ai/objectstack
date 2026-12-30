@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { FilterBuilder, SortBuilder, type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
+import { SortBuilder, type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
 import { omitRelatedConditions, readObjectSortability } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -40,6 +40,7 @@ import {
   conditionOptionsOf,
   convertFilterGroupToAST,
   filterConditionFieldsOf,
+  isConditionFieldClosed,
   readDraftOnlyFieldNames,
   relatedConditionFieldOf,
   sortConditionFieldsOf,
@@ -53,6 +54,7 @@ import {
   useRelatedConditions,
   withRelatedConditionFields,
 } from './ListConditionControls';
+import { AdvancedFilterBuilder, withClosedConditionFields } from './closedConditions';
 import { fieldNamesOf } from './conditionModel';
 
 export interface ListConditionsHostProps {
@@ -136,12 +138,21 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   );
   // objectstack#43834: and the fields of related records, read once the reader opens a filter panel.
   const [filterAsked, setFilterAsked] = React.useState(false);
-  const { scope, sources, loading, goneLabel } = useRelatedConditions({
+  const { scope, sources, loading, goneLabel, closedCompared, unread } = useRelatedConditions({
     dataSource, objectName, fields: defs, filters, leftOut: draftOnly, asked: filterAsked,
   });
   const filterFields = React.useMemo(
-    () => withRelatedConditionFields(ownFilterFields, candidates, { sources, loading, goneLabel }, relatedConditionFieldOf),
-    [ownFilterFields, candidates, sources, loading, goneLabel],
+    () => withClosedConditionFields(
+      withRelatedConditionFields(ownFilterFields, candidates, { sources, loading, goneLabel }, relatedConditionFieldOf),
+      {
+        rows: filters.conditions ?? [],
+        isClosed: (name) => closedCompared.has(name) || isConditionFieldClosed(perms, objectName, objectDef, name),
+        isUnread: (name) => unread.has(name),
+        label: goneLabel,
+        toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
+      },
+    ),
+    [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, unread, filters.conditions, perms, objectName, objectDef],
   );
   const sortFields = React.useMemo(
     () => sortConditionFieldsOf(candidates, {
@@ -166,7 +177,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
       <div className="flex items-center justify-between border-b pb-2">
         <h4 className="font-medium text-sm">{t('list.filterRecords')}</h4>
       </div>
-      <FilterBuilder
+      <AdvancedFilterBuilder
         fields={advancedFilterFields(filterFields, filters)}
         value={filters}
         extraOperators={LIST_VIEW_EXTRA_OPERATORS}
