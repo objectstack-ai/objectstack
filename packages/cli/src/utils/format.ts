@@ -1626,9 +1626,9 @@ function describeFlowBody(c: { source: 'package' | 'runtime'; packageId?: string
  * a second, banner-side wording of any of them would be free to drift from it.
  * The reasons are written cause-first, so the first sentence carries the cause
  * and the switch it names — for the deployment policy, `disabled by deployment
- * policy — … (OS_AUTOMATION_SCHEDULED_WORK_ENABLED is unset or not truthy), so
+ * policy — … (OS_AUTOMATION_SCHEDULED_WORK_ENABLED is set to an off value), so
  * no time trigger arms …`. What follows it (that this is not a binding failure,
- * the default in every posture) is the long explanation, and it prints at
+ * how to switch it on) is the long explanation, and it prints at
  * `--log-level debug`: the boot stream is live there, and it carries
  * `@objectstack/service-automation`'s per-flow bootstrap warning, which keeps
  * the whole reason. A reason that is one sentence already (a missing trigger,
@@ -1669,17 +1669,17 @@ function unboundFlowClasses(
 
 /**
  * Whether one unbound-flow class is the deployment's scheduled-work switch
- * (#22255) — flows refused because package-authored scheduled work is OFF,
- * the documented default. That is an expected degradation, so its class line
+ * (#22255) — flows refused because the deployment turned package-authored
+ * scheduled work OFF. That is an expected degradation, so its class line
  * prints dim under `ℹ`, the way the maintainer's noise budget asks for one
  * (「预期中的降级记 info」); every other class is the author's to fix and keeps
  * its yellow `⚠`.
  *
  * Judged by IDENTITY with the producer's sentence, ⛔ never by its words. The
  * engine records `scheduledWorkDisabledReason(policy)` of the reading that
- * refused, and on every policy the environment resolves that is
- * `SCHEDULED_WORK_DISABLED_REASON` byte for byte (`resolveScheduledWorkPolicy`
- * never sets a `hostDisabledReason`). So equality is exact in both directions:
+ * refused, and for a switch set to an off value that is
+ * `SCHEDULED_WORK_DISABLED_REASON` byte for byte. So equality is exact in both
+ * directions:
  *
  *  - a binding failure, a missing trigger, or any reason that merely QUOTES the
  *    policy's words is not equal, and keeps `⚠`;
@@ -1688,11 +1688,12 @@ function unboundFlowClasses(
  *    dimming a real failure that happened to share a phrase.
  *
  * A host-injected per-kernel policy carrying its OWN `hostDisabledReason` is
- * not this class: its sentence is the host's, not the documented default, and
- * the printer cannot know it — it keeps `⚠`, as before.
+ * not this class: its sentence is the host's, and the printer cannot know it —
+ * it keeps `⚠`, as before. Neither is a switch holding a value nobody
+ * recognizes: it is off without anybody having said so, and it has a sentence of
+ * its own.
  *
- * Not `scheduledWorkDisabledReason(resolveScheduledWorkPolicy())`: on that
- * reading it answers this same constant by construction, and the resolver
+ * Not `scheduledWorkDisabledReason(resolveScheduledWorkPolicy())`: the resolver
  * throws on an unrecognised `OS_TENANCY_POSTURE` — a printer must not.
  */
 function isDeploymentPolicyClass(reason: string): boolean {
