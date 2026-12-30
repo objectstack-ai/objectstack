@@ -8,6 +8,8 @@ fix(metadata-protocol)!: a batch refuses an `atomic` written where nothing reads
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
+<!-- adr-0087: not-required (already-registered rest-server-config-dead-keys-retired) that entry prescribes the one place a per-object batch names its atomicity, the per-request `options.atomic`; this change refuses the same key written elsewhere and asks for no other rewrite, and no key of any schema is added, removed or renamed -->
+
 **BREAKING** `POST /data/:object/batch` answers `400 INVALID_REQUEST`, and writes nothing, when `atomic` is beside `operation` and `records`, or on a row, instead of inside `options`. The key was dropped without a word there: a caller who asked for all or nothing got a best-effort run, and a bad second row left the first one written. The message names the place it was found in and what to do with it. A stray `atomic` beside an `options.atomic` is refused too. No switch restores the old behaviour.
 
 **FROM → TO.** `{ "operation": "create", "atomic": true, "records": [ … ] }` → `{ "operation": "create", "records": [ … ], "options": { "atomic": true } }`. Fix: move `atomic` into `options`; when `options.atomic` is already there, delete the stray one.
