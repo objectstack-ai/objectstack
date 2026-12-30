@@ -60,6 +60,11 @@ describe('madeOfItemIds', () => {
     ['a list that cannot be told', [set({ n: 'raw.of' })], 'n', ' n', 'split(raw)'],
     ['a variable by a computed name', [], 'vars[which]', ' '],
     ['a source that does not parse', [set({ n: 'a b' })], 'n', ' n'],
+    ['from a filtered list', [set({ v: 'int(items.filter(q, q.open)[0].id)' })], 'v', ' v', '[items[1]]'],
+    ['of an item from a filtered list', [set({ v: 'int(items[1].id)' })], 'v', ' v', '[items.filter(q, q.open)[0]]'],
+    ['from the right of two lists', [set({ v: 'int(([{"id": "x"}] + items)[2].id)' })], 'v', ' v', '[items[1]]'],
+    ['of an item from the right of two lists', [set({ v: 'int(items[1].id)' })], 'v', ' v', '[([{"id": "x"}] + items)[2]]'],
+    ['of another item, from the left of two lists', [set({ v: 'int(items[1].id)' })], 'v', undefined, '[(items + [{"id": "x"}])[0]]'],
     ['one that holds itself', [set({ n: '{"k": n, "id": items[0].id}' })], 'n.other', ' n'],
   ])('in a variable: %s', (_how, steps, source, expected, list) => {
     expect(made(source, steps, list)?.join(' ')).toBe(expected === undefined ? undefined : expected);

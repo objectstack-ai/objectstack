@@ -67,6 +67,8 @@ const sameKey = (a: string | null, b: string | null): boolean => a === null || b
 /** What `value` holds under `key`; `null` for any. */
 const under = (value: Places, key: string | null): Places =>
   placesOf([...value.values()].flatMap((path) => (path.length === 0 ? [path] : sameKey(path[0]!, key) ? [path.slice(1)] : [])));
+/** What the list `value` holds once its items stand elsewhere in a list. */
+const moved = (value: Places): Places => placesOf([...value.values()].map((path) => (path.length === 0 ? path : [null, ...path.slice(1)])));
 /** What a value holds that holds `value` under `key`. */
 const inside = (key: string | null, value: Places): Places => placesOf([...value.values()].map((path) => [key, ...path]));
 
@@ -143,7 +145,7 @@ function heldBy(node: unknown, read: (name: string) => Places, local: Local<Plac
   if (node.op === 'list') return union(parts.map((each) => inside(null, of(each))));
   if (node.op === 'map') return union((parts as Array<[unknown, unknown]>).flatMap(([key, value]) => [inside(keyOf(key), of(value)), wholeIf(any(key))]));
   if (node.op === '?:') return union([wholeIf(any(parts[0])), of(parts[1]), of(parts[2])]);
-  if (node.op === '+') return union(parts.map((each) => of(each)));
+  if (node.op === '+') return union([of(parts[0]), moved(of(parts[1]))]);
   if ((node.op === '==' || node.op === '!=') && parts.some(isNothing)) return NONE;
   const call = callOf(node);
   if (!call) return wholeIf(any(parts));
@@ -156,7 +158,7 @@ function heldBy(node: unknown, read: (name: string) => Places, local: Local<Plac
     const list = of(on);
     const names = new Map(local).set(bound, under(list, null));
     const last = of(given[given.length - 1], names);
-    if (name === 'filter') return union([list, wholeIf(last.size > 0 && isAst(on) && !readsNames(on))]);
+    if (name === 'filter') return union([moved(list), wholeIf(last.size > 0 && isAst(on) && !readsNames(on))]);
     if (name === 'map') return union([inside(null, last), wholeIf(given.length > 2 && of(given[1], names).size > 0 && isAst(on) && !readsNames(on))]);
     return wholeIf(last.size > 0);
   }
@@ -200,10 +202,12 @@ function comesFrom(node: unknown, path: FlowValuePath, at: (name: string, path: 
   if (node.op === 'list') return parts.forEach((each) => from(each, path.slice(1)));
   if (node.op === 'map') return (parts as Array<[unknown, unknown]>).forEach(([key, value]) => { if (sameKey(keyOf(key), path[0]!)) from(value, path.slice(1)); });
   if (node.op === '?:') return [parts[1], parts[2]].forEach((each) => from(each, path));
-  if (node.op === '+') return parts.forEach((each) => from(each, path));
+  // An item stands elsewhere in the right one of two lists, and in a list it is filtered from.
+  const elsewhere = path.length === 0 ? path : [null, ...path.slice(1)];
+  if (node.op === '+') return [path, elsewhere].forEach((at, side) => from(parts[side], at));
   const { name = '', on, given = [] } = callOf(node) ?? {};
   if (ONE_OF.has(name)) return [on, ...given].forEach((each) => from(each, path));
-  if (name === 'filter') return from(on, path);
+  if (name === 'filter') return from(on, elsewhere);
   const bound = nameOf(given[0]);
   if (name === 'map' && bound !== undefined) return from(given[given.length - 1], path.slice(1), new Map(local).set(bound, (rest) => from(on, [null, ...rest])));
   // How its items come about cannot be told, so each variable it reads counts whole.
