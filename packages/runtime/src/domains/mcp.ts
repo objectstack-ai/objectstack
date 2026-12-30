@@ -41,6 +41,7 @@ import {
 // [ADR-0131 D3 · D12 items 7–8 · D11] The walled refusal every door that writes
 // the environment's metadata asks, read through this transport's one posture read.
 import { packageResolutionClosure, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import { isPlatformPackage } from '../platform-package.js';
 import { carryAdmittedSession, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, userTextLocalesOf, resolveCallerIdentity, type CallerIdentity } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
@@ -1790,6 +1791,7 @@ export function buildMcpBridge(
                         (name) => (name === objectName ? served.obj : objectsByName.get(name)),
                     ),
                     ...(namespace !== undefined ? { namespace } : {}),
+                    ...(isPlatformPackage(listingEngine, packageId) ? { platformOwned: true } : {}),
                     face,
                     ...(unavailable ? { unavailable: { code: unavailable.code, reason: unavailable.message } } : {}),
                 });
@@ -1822,6 +1824,15 @@ export function buildMcpBridge(
             if (actionExec.systemObjectActionExposureError(deps, found.action, objectName)) return undefined;
             if (actionExec.actionAiExposureError(deps, found.action)) return undefined;
             return actionExec.actionPermissionRefusal(deps, found.action, ec, objectName) ?? undefined;
+        },
+        // [#46717] `run_action`'s own answer for an action this caller is not
+        // listed, asked by `list_actions` of a request that names one. The same
+        // resolution and the same gates; nothing runs.
+        refuseUnlistedAction: async (name: string, input: { objectName?: string; namespace?: string }) => {
+            await actionExec.invokeBusinessAction(deps, context, name, input ?? {}, {
+                driver, envId, ec, getMeta, readObjects: readServedObjects, readActions: readServedActions, callData,
+                refusalOnly: true,
+            });
         },
         // [#15942] `confirm` rides through UNTOUCHED. The bridge forwards the
         // whole request object, so widening the type here is the whole change:

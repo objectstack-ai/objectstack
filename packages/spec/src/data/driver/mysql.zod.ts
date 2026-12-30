@@ -32,6 +32,25 @@ import {
   SqlAutoMigrateSchema,
   SSL_DETAIL_BELONGS_ON_DATASOURCE,
 } from './common.zod';
+import { urlSslSecretMembers } from './url-boundary';
+
+/**
+ * Refusal prescription for a private key inside the address's `ssl` parameter,
+ * which `mysql2` reads as a JSON object of TLS options. It names the one slot a
+ * private key has, `ssl.key` of the datasource. `passphrase` and `pfx` have no
+ * slot, so an object holding only those stays writable, like the other
+ * parameters `HIDDEN_URL_QUERY_PARAM_NAMES` hides on read. ⛔ The value is not
+ * echoed.
+ */
+const URL_SSL_KEY_REFUSED =
+  'the `ssl` parameter of this `url` holds a TLS private key (`key`). An address is stored as it is '
+  + "written, so the key does not belong there: the datasource's own `ssl` block holds it. Leave the "
+  + '`ssl` parameter out of the address and move its settings next to `driver`: '
+  + '`ssl: { enabled: true, rejectUnauthorized: true, ca: …, cert: …, key: … }`, each certificate and the '
+  + 'key as PEM text. The block has no slot for a `passphrase` or a `pfx` bundle: write the key without a '
+  + 'passphrase, as PEM text. The Setup → Datasources form does not take a private key, so declare the '
+  + "block in the datasource's definition. A profile name (`?ssl=Amazon%20RDS`) and an object without key "
+  + 'material stay accepted in the address.';
 
 export const MysqlConfigSchema = lazySchema(() => strictObject(
   {
@@ -84,13 +103,20 @@ export const MysqlConfigSchema = lazySchema(() => strictObject(
    * The same closure covers the query string: `?password=`, `?password1=` and
    * `?passwordSha1=` are refused (see `CREDENTIAL_URL_QUERY_PARAMS` in
    * common.zod.ts); other parameters (`?charset=` and friends) stay writable.
+   * `?ssl=` is judged by its value: a private key inside it is refused
+   * ({@link URL_SSL_KEY_REFUSED}), everything else stays writable.
    * Placeholder-free since #8336: a `${…}` span anywhere in the value is
    * refused — placeholders in authored metadata are resolved by nothing.
    * Runtime-environment DSNs (`OS_DATABASE_URL`) never pass through this
    * schema and are unaffected.
    * Format: `mysql://[user@][host][:port]/[dbname][?params]`
    */
-  url: placeholderFree(credentialFreeUrl(z.string(), 'url', CREDENTIAL_URL_QUERY_PARAMS.mysql), 'url').optional()
+  url: placeholderFree(credentialFreeUrl(z.string(), 'url', CREDENTIAL_URL_QUERY_PARAMS.mysql), 'url')
+    .superRefine((value, ctx) => {
+      if (typeof value !== 'string' || !urlSslSecretMembers(value).includes('key')) return;
+      ctx.addIssue({ code: 'custom', message: URL_SSL_KEY_REFUSED });
+    })
+    .optional()
     .describe('Connection URI (supersedes the discrete fields; must not embed a password — bind the secret instead)')
     .meta({ title: 'Connection URL' }),
 

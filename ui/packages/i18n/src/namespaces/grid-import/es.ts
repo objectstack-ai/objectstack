@@ -78,6 +78,7 @@ const es = {
       documentWithRows: "{{document}} (filas {{from}}–{{to}})",
       errorRowPrefix: "Fila {{row}}: ",
       referenceNotFound: "No hay ningún registro que coincida con «{{value}}»",
+      referencePerCompany: "Cada empresa puede tener su propio «{{value}}», y la empresa de esta fila no determina a cuál se refiere: indique la empresa correcta en la fila o use el id del registro",
       referenceAmbiguous: "«{{value}}» coincide con más de un registro: use un valor único o el id del registro",
       referenceOutOfScope: "Se encontró «{{value}}», pero no en {{scope}}",
       scopeEntry: "{{label}} «{{value}}»",

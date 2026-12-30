@@ -74,6 +74,7 @@ const ja = {
       documentWithRows: "{{document}}（{{from}}～{{to}} 行目）",
       errorRowPrefix: "{{row}} 行目: ",
       referenceNotFound: "「{{value}}」に一致するレコードがありません",
+      referencePerCompany: "「{{value}}」は会社ごとに存在できるため、この行の会社からはどのレコードか確定できません — この行に正しい会社を指定するか、レコード ID を使用してください",
       referenceAmbiguous: "「{{value}}」は複数のレコードに一致します — 一意の値かレコード ID を使用してください",
       referenceOutOfScope: "「{{value}}」は見つかりましたが、{{scope}} の下にはありません",
       scopeEntry: "{{label}}「{{value}}」",

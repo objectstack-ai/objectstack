@@ -64,7 +64,9 @@
  *
  * For a driver the platform ships no contract for, source 1 is empty — the
  * registry is saying "nothing to check against", not "nothing to protect". The
- * canonical spellings are therefore redacted by NAME for unknown drivers too.
+ * canonical spellings are therefore redacted by NAME for unknown drivers too,
+ * and for a driver whose contract refuses only one of them (`authToken` stored
+ * under postgres).
  * That asymmetry with the write gate (which deliberately lets an unknown
  * driver's config through untouched) is intentional: declining to REFUSE an
  * unrecognised key is a boundary choice about authoring, while serving a key
@@ -112,7 +114,8 @@ import {
   MONGO_OPTIONS_CREDENTIAL_PATHS,
 } from './driver/common.zod';
 import { getDriverConfigSchema, resolveDriverId } from './driver/config-registry.zod';
-import { urlUserinfoSpan } from './driver/url-boundary';
+import { mongoOptionSpellings } from './driver/mongo-option-name';
+import { SSL_SECRET_MEMBERS, sslPairWithoutSecrets, unreadableLoginSpan, urlUserinfoSpan } from './driver/url-boundary';
 
 // The canonical spellings and former aliases MOVED to `driver/common.zod.ts`
 // with the nested-position fix: the write door's passthrough walk
@@ -148,6 +151,17 @@ const RETIRED_CREDENTIAL_KEYS: Record<string, readonly string[]> = {
   turso: ['encryptionKey'],
 };
 
+/** A provider name the client accepts; measured, see {@link PASSTHROUGH_SECRET_PATHS}. */
+const KMS_PROVIDER_NAME_RE = /^(?:aws|azure|gcp|kmip|local)(?::[A-Za-z0-9_]+)?$/;
+
+/** The secret leaves of a CSFLE KMS provider, by family; measured, see {@link PASSTHROUGH_SECRET_PATHS}. */
+const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
+  aws: ['secretAccessKey', 'sessionToken'],
+  azure: ['clientSecret', 'accessToken'],
+  gcp: ['privateKey', 'accessToken'],
+  local: ['key'],
+};
+
 /**
  * Secret-bearing paths inside a driver's passthrough `config` slot — the
  * FOURTH spelling of the stored credential (commit 24206416a).
@@ -179,8 +193,10 @@ const RETIRED_CREDENTIAL_KEYS: Record<string, readonly string[]> = {
  *  - `options.proxyPassword` — SOCKS5 proxy password, honoured
  *    (`c.options.proxyPassword`, measured).
  *  - `options.tlsCertificateKeyFilePassword`, `options.key`,
- *    `options.passphrase` — TLS key material and passphrases, declared in the
- *    client's own OPTIONS table. Still WRITABLE (the binder has exactly one
+ *    `options.passphrase`, `options.pfx` — TLS key material and passphrases,
+ *    declared in the client's own OPTIONS table (`pfx` measured on
+ *    `mongodb@7.10.0`: `new MongoClient(url, { pfx }).options.pfx`, and the
+ *    same from a `?pfx=` parameter). Still WRITABLE (the binder has exactly one
  *    secret slot — the login password — so there is no working refusal remedy;
  *    #8081 item 4), but never SERVED back:
  *    redacting on read neither grants nor removes the write capability.
@@ -209,6 +225,31 @@ const RETIRED_CREDENTIAL_KEYS: Record<string, readonly string[]> = {
  *    neighbours (`kmip.endpoint`, `keyVaultNamespace`, `schemaMap`) mirror no
  *    credential spelling — deliberately not here: entries land on this table
  *    with a measurement quoted, never by name-shape.
+ *  - The rest of `autoEncryption`, measured against `mongodb@7.10.0` with
+ *    `mongodb-client-encryption@7.2.2`:
+ *    - a provider can carry a name, `FAMILY:NAME` (`aws:one`), and is read by
+ *      the same leaves as the plain family: the instrumented constructor reads
+ *      them for `aws:`, `azure:`, `gcp:` and `local:`. The native parser
+ *      (libmongocrypt 1.20.5) takes a non-empty name of letters, digits and `_`
+ *      and the family in lower case, and refuses the client for any other:
+ *      "Must be of the form `<provider type>:<name>` where `<name>` only contain
+ *      characters [a-zA-Z0-9_]". Run for every character up to U+024F
+ *      ({@link KMS_PROVIDER_NAME_RE});
+ *    - `azure` and `gcp` take an `accessToken` in place of the client secret
+ *      and the private key; the same constructor reads it;
+ *    - `proxyOptions.proxyPassword`: a key request sends it to the SOCKS5
+ *      proxy;
+ *    - `tlsOptions.PROVIDER.tlsCertificateKeyFilePassword`: a key request to
+ *      that provider reads it as the key's passphrase.
+ *    `kmip`, the remaining family, has no secret leaf of its own.
+ *
+ * A step that ends in `*` stands for the provider names that start with what
+ * precedes it ({@link concretePaths}): `aws:*` is every named `aws` provider,
+ * `*` every provider, by the names the client accepts.
+ * The step after `options` is an option name of the client and matches in any
+ * letter case, every step below it as written, which is how the client reads
+ * them (measured, `driver/mongo-option-name.ts`). An option written twice in two
+ * letter cases is hidden under both.
  *
  * Keyed by CANONICAL driver id and looked up through {@link resolveDriverId},
  * so a stored legacy `driver: 'mongo'` row is scrubbed identically to
@@ -221,22 +262,33 @@ const PASSTHROUGH_SECRET_PATHS: Readonly<Record<string, readonly (readonly strin
     ['options', 'tlsCertificateKeyFilePassword'],
     ['options', 'key'],
     ['options', 'passphrase'],
+    ['options', 'pfx'],
     ['options', 'authMechanismProperties', 'AWS_SESSION_TOKEN'],
-    ['options', 'autoEncryption', 'kmsProviders', 'aws', 'secretAccessKey'],
-    ['options', 'autoEncryption', 'kmsProviders', 'aws', 'sessionToken'],
-    ['options', 'autoEncryption', 'kmsProviders', 'azure', 'clientSecret'],
-    ['options', 'autoEncryption', 'kmsProviders', 'gcp', 'privateKey'],
-    ['options', 'autoEncryption', 'kmsProviders', 'local', 'key'],
+    ...Object.entries(KMS_PROVIDER_SECRETS).flatMap(([family, leaves]) =>
+      [family, `${family}:*`].flatMap((provider) =>
+        leaves.map((leaf) => ['options', 'autoEncryption', 'kmsProviders', provider, leaf]))),
+    ['options', 'autoEncryption', 'proxyOptions', 'proxyPassword'],
+    ['options', 'autoEncryption', 'tlsOptions', '*', 'tlsCertificateKeyFilePassword'],
   ],
 };
 
 /**
- * The nested config paths this module hides for `driver`, dotted-path-ready —
- * the passthrough sibling of {@link redactableConfigKeys}, exported so the
- * write-path inverse (`service-datasource`'s `restoreRedactedConfig`) mirrors
- * exactly the set the read path hides (commit 24206416a): a nested redaction the restore
- * side did not mirror would turn an untouched "Save" on an affected legacy row
- * into silent credential deletion.
+ * The secret members of an OBJECT in the config-level `ssl` key, for the drivers
+ * whose client takes its TLS options there. The key is declared a boolean, so
+ * only a row stored before that can hold one, and the driver factory hands it to
+ * the client as it stands (`resolveSslOption` in `service-datasource`). The rest
+ * of the object (`ca`, `cert`, `rejectUnauthorized`) is public and is served.
+ */
+const SSL_OBJECT_SECRET_PATHS: readonly (readonly string[])[] = SSL_SECRET_MEMBERS.map((member) => ['ssl', member]);
+const SSL_OBJECT_DRIVERS: readonly string[] = ['postgres', 'mysql', 'mssql'];
+
+/**
+ * The nested config paths this module hides for `driver` — the passthrough
+ * sibling of {@link redactableConfigKeys}. A step that ends in `*` stands for the
+ * provider names that start with what precedes it; the paths a given config actually had
+ * hidden, each step a real key, are `redactedPaths` of
+ * {@link redactDatasourceConfig}, and the write-path inverse
+ * (`service-datasource`'s `restoreRedactedConfig`) walks those.
  */
 export function passthroughSecretPaths(driver: unknown): readonly (readonly string[])[] {
   const id = resolveDriverId(driver);
@@ -251,11 +303,17 @@ export function passthroughSecretPaths(driver: unknown): readonly (readonly stri
  * a stored row carrying one of these holds a LIVE login credential the binder
  * substitutes but cannot mechanically extract (dropping the nested leaf would
  * leave an `auth` block the client throws on).
+ *
+ * With `config`, the same positions as that config spells them: the client reads
+ * the option name in any letter case, so `Auth.password` is one of them.
  */
-export function refusedPassthroughSecretPaths(driver: unknown): readonly (readonly string[])[] {
-  return resolveDriverId(driver) === 'mongodb'
-    ? MONGO_OPTIONS_CREDENTIAL_PATHS.map((path) => ['options', ...path])
-    : [];
+export function refusedPassthroughSecretPaths(
+  driver: unknown,
+  config?: Record<string, unknown>,
+): readonly (readonly string[])[] {
+  if (resolveDriverId(driver) !== 'mongodb') return [];
+  const paths = MONGO_OPTIONS_CREDENTIAL_PATHS.map((path) => ['options', ...path]);
+  return config === undefined ? paths : paths.flatMap((path) => passthroughPathsIn(config, path));
 }
 
 /** Unwrap `.optional()` / `.default()` / `.nullable()` down to the base node. */
@@ -382,13 +440,18 @@ export function refusedCredentialKeys(driver: unknown): string[] {
     .map(([key]) => key);
 }
 
-/** Every config key this module hides for `driver`, canonical + alias + retired-but-secret. */
+/**
+ * Every config key this module hides for `driver`: every canonical credential
+ * spelling, what its own contract refuses, every former alias, and the
+ * retired-but-secret keys. The canonical spellings are hidden whether or not the
+ * driver's contract names them: a row stored before the contracts were closed
+ * can hold `authToken` under postgres or `password` under turso.
+ */
 export function redactableConfigKeys(driver: unknown): string[] {
   const derived = refusedCredentialKeys(driver);
-  const canonical = derived.length > 0 ? derived : [...CANONICAL_CREDENTIAL_KEYS];
   const id = resolveDriverId(driver);
   const retired = id ? (RETIRED_CREDENTIAL_KEYS[id] ?? []) : [];
-  return [...new Set([...canonical, ...FORMER_CREDENTIAL_ALIASES, ...retired])];
+  return [...new Set([...CANONICAL_CREDENTIAL_KEYS, ...derived, ...FORMER_CREDENTIAL_ALIASES, ...retired])];
 }
 
 /**
@@ -415,12 +478,18 @@ export function redactableConfigKeys(driver: unknown): string[] {
  * — `https://host/a:b@c` comes back untouched. The pin keeping the two halves
  * aligned is `datasource-credential-redaction.test.ts`.
  *
+ * An address no client can read because its login holds a reserved character as
+ * it is (`unreadableLoginSpan`, the same parse the write door refuses it by) has
+ * no such boundary. Everything from the first `:` of its user part to the last
+ * `@` of the address is left out: `mysql://user:pa/ss@host/db` comes back as
+ * `mysql://user@host/db`.
+ *
  * Returns the input unchanged when there is nothing to strip, which is what
  * makes "did this value change?" a usable test for whether a credential was
  * present.
  */
 export function redactUrlPassword(value: string): string {
-  const span = urlUserinfoSpan(value);
+  const span = urlUserinfoSpan(value) ?? unreadableLoginSpan(value);
   if (span === undefined || span.colon === -1) return value;
   return `${value.slice(0, span.colon)}${value.slice(span.end)}`;
 }
@@ -444,7 +513,9 @@ export function redactUrlPassword(value: string): string {
  * round-trip through the wizard as a literal new credential and then be
  * REFUSED at the write door — the same reasoning as the dropped inline keys.
  * A query left empty takes its `?` with it, so the served shape is exactly
- * what the write door accepts.
+ * what the write door accepts. The one pair that is not removed whole is `ssl`
+ * with a JSON object of TLS options: only its secret members go
+ * (`sslPairWithoutSecrets`), as from an object in the config-level `ssl` key.
  *
  * `params` defaults to the datasource set; the connector read redactor
  * (`integration/connector-credential-redaction.ts`) passes its own name list
@@ -463,7 +534,11 @@ export function redactUrlCredentialQueryParams(
   const kept = head
     .slice(queryIdx + 1)
     .split('&')
-    .filter((pair) => credentialQueryParamOf(pair, params) === undefined);
+    .flatMap((pair) => {
+      const name = credentialQueryParamOf(pair, params);
+      if (name === undefined) return [pair];
+      return (name === 'ssl' ? sslPairWithoutSecrets(pair) : undefined) ?? [];
+    });
   const base = head.slice(0, queryIdx);
   return `${kept.length > 0 ? `${base}?${kept.join('&')}` : base}${fragment}`;
 }
@@ -512,7 +587,7 @@ export interface RedactedDatasourceConfig {
  * Remove every stored credential from a driver `config` for serving on a read
  * path — at EVERY object depth, not only the top level.
  *
- * Four removal sources, applied in order:
+ * Five removal sources, applied in order:
  *
  *  1. The credential-name judgment ({@link redactableConfigKeys}) at every
  *     object depth. It was top-level-only until the nested-position finding:
@@ -537,6 +612,8 @@ export interface RedactedDatasourceConfig {
  *     whose leaf IS credential-spelled (`options.auth.password`) is already
  *     covered by source 1 and stays listed only because the table doubles as
  *     the write-path inverse's contract.
+ *  5. The secret members of an object a stored row holds in the config-level
+ *     `ssl` key ({@link SSL_OBJECT_SECRET_PATHS}).
  *
  * Boundary shared by every walker on this surface (the write door's
  * `valueAtPath`, `withoutPath` here): **arrays are off the walk.** An array in
@@ -592,12 +669,13 @@ export function redactDatasourceConfig(
 
   let scrubbed = scrub(config, []);
 
-  // Sources 3 and 4: positional removals. Reported as their exact paths; a
+  // Sources 3, 4 and 5: positional removals. Reported as their exact paths; a
   // path source 1 already emptied is a no-op here (`dropped: false`), so
   // nothing is reported twice.
   const positional = [
     ...refusedCredentialPaths(driver).filter((path) => path.length > 1),
-    ...passthroughSecretPaths(driver),
+    ...passthroughSecretPaths(driver).flatMap((path) => passthroughPathsIn(scrubbed, path)),
+    ...(SSL_OBJECT_DRIVERS.includes(resolveDriverId(driver) ?? '') ? SSL_OBJECT_SECRET_PATHS : []),
   ];
   for (const path of positional) {
     const [next, dropped] = withoutPath(scrubbed, path);
@@ -613,6 +691,32 @@ export function redactDatasourceConfig(
     redactedKeys: removed.map((path) => path.join('.')),
     redactedPaths: removed,
   };
+}
+
+/**
+ * A path of {@link PASSTHROUGH_SECRET_PATHS} (`options`, an option name, the
+ * names below it) as the paths `config` really has: the option name under every
+ * spelling the client reads it by, the names below it as written.
+ */
+function passthroughPathsIn(config: Record<string, unknown>, path: readonly string[]): (readonly string[])[] {
+  const [slot, option, ...inside] = path as [string, string, ...string[]];
+  const options = config[slot];
+  return mongoOptionSpellings(options, option).flatMap((spelling) =>
+    concretePaths((options as Record<string, unknown>)[spelling], inside).map((tail) => [slot, spelling, ...tail]));
+}
+
+/**
+ * `path` as the paths `container` really has: a step that ends in `*` becomes
+ * every provider name there that starts with what precedes it, any other step
+ * stays.
+ */
+function concretePaths(container: unknown, path: readonly string[]): (readonly string[])[] {
+  if (path.length === 0) return [[]];
+  const [head, ...rest] = path as [string, ...string[]];
+  if (!container || typeof container !== 'object') return [];
+  const node = container as Record<string, unknown>;
+  const keys = head.endsWith('*') ? Object.keys(node).filter((key) => KMS_PROVIDER_NAME_RE.test(key) && key.startsWith(head.slice(0, -1))) : [head];
+  return keys.flatMap((key) => concretePaths(node[key], rest).map((tail) => [key, ...tail]));
 }
 
 /**

@@ -228,6 +228,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // driven off the error `code` so the raw English server text (with its
   // baked-in api-name and internal object name) never reaches the user.
   'grid.import.referenceNotFound': 'No matching record for "{{value}}"',
+  'grid.import.referencePerCompany': 'Each company can have its own "{{value}}", and the company of this row does not settle which one is meant — name the right company in the row, or use the record id',
   'grid.import.referenceAmbiguous': '"{{value}}" matches more than one record — use a unique value or the record id',
   'grid.import.referenceOutOfScope': '"{{value}}" was found, but not under {{scope}}',
   'grid.import.scopeEntry': '{{label}} "{{value}}"',
@@ -568,7 +569,7 @@ export interface ImportResult {
    * results count it: the header and blank rows are not counted. The wizard
    * shows the row's number in the file instead (`importSheetRows.ts`).
    */
-  errors: Array<{ row: number; field: string; message: string; code?: string; scope?: CellErrorScope }>;
+  errors: Array<{ row: number; field: string; message: string; code?: string } & CellErrorDetail>;
   /** Rows that created a new record (server-side import). */
   createdRows?: number;
   /** Rows that updated an existing record (server-side import). */
@@ -706,15 +707,20 @@ function rowErrorFieldLabel(field: string | undefined, fieldLabelByName: Map<str
   return fieldLabelByName.get(field) ?? field;
 }
 
-/** The row's own columns a scoped lookup cell was resolved within (`ValidateDataIssueSchema.scope`). */
-type CellErrorScope = NonNullable<NonNullable<ImportRowResult['errors']>[number]['scope']>;
+/**
+ * What a cell error says beside its code (`ValidateDataIssueSchema`): `scope`,
+ * the row's own columns a scoped lookup was resolved within, and `perCompany`,
+ * a number each company can have where the row's company does not settle whose.
+ */
+type CellErrorDetail = Pick<NonNullable<ImportRowResult['errors']>[number], 'scope' | 'perCompany'>;
 
 /**
- * The `scope` of a failed row's first cell error, the one `field` / `code` /
- * `error` name (`ImportRowResultSchema`): present only on `reference_out_of_scope`.
+ * The detail of a failed row's first cell error, the one `field` / `code` /
+ * `error` name (`ImportRowResultSchema`). A key the server did not send is left out.
  */
-function firstCellScope(r: Pick<ImportRowResult, 'errors'>): CellErrorScope | undefined {
-  return r.errors?.[0]?.scope;
+function firstCellDetail(r: Pick<ImportRowResult, 'errors'>): CellErrorDetail {
+  const { scope, perCompany } = r.errors?.[0] ?? {};
+  return { ...(scope ? { scope } : {}), ...(perCompany ? { perCompany } : {}) };
 }
 
 /**
@@ -730,7 +736,7 @@ function firstCellScope(r: Pick<ImportRowResult, 'errors'>): CellErrorScope | un
  * `<api-name>:` prefix — for codes we don't recognize.
  */
 function formatDryRunError(
-  r: Pick<ImportRowResult, 'field' | 'error' | 'code'> & { scope?: CellErrorScope },
+  r: Pick<ImportRowResult, 'field' | 'error' | 'code'> & CellErrorDetail,
   fieldLabelByName: Map<string, string>,
   value: string | undefined,
   t: (key: string, vars?: Record<string, unknown>) => string,
@@ -741,7 +747,9 @@ function formatDryRunError(
   const shown = (value ?? '').trim() || extractQuotedValue(r.error) || '';
   switch (r.code) {
     case 'reference_not_found':
-      return { fieldLabel, message: t('grid.import.referenceNotFound', { value: shown }) };
+      // [objectstack#47075] Records have the number, but the row does not say
+      // whose is meant: "no matching record" would hide what repairs the file.
+      return { fieldLabel, message: t(r.perCompany ? 'grid.import.referencePerCompany' : 'grid.import.referenceNotFound', { value: shown }) };
     case 'reference_ambiguous':
       return { fieldLabel, message: t('grid.import.referenceAmbiguous', { value: shown }) };
     case 'reference_out_of_scope': {
@@ -1348,7 +1356,7 @@ function jobResultToImportResult(res: ImportJobResultsInfo): ImportResult {
       .filter((r) => !r.ok)
       .map((r) => ({
         row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
-        ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
+        ...firstCellDetail(r),
       })),
     resultsTruncated: res.resultsTruncated,
   };
@@ -3465,7 +3473,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         {
           ...finding.result,
           error: finding.result.error && inSheetRows(finding.result.error, sheetRow),
-          scope: firstCellScope(finding.result),
+          ...firstCellDetail(finding.result),
         },
         rowFieldLabels, dryRunCellValue(finding.result.row, finding.result.field), t,
       );
@@ -3779,7 +3787,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         .filter((r) => !r.ok)
         .map((r) => ({
           row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
-          ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
+          ...firstCellDetail(r),
         })),
       serverResult: res,
     });
@@ -4041,7 +4049,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // completion screen and the pre-check read identically (objectstack#3566).
   const resultErrorText = (err: ImportResult['errors'][number]): string => {
     const { fieldLabel, message } = formatDryRunError(
-      { field: err.field, error: inSheetRows(err.message, sheetRow), code: err.code, scope: err.scope },
+      { field: err.field, error: inSheetRows(err.message, sheetRow), code: err.code, scope: err.scope, perCompany: err.perCompany },
       rowFieldLabels, dryRunCellValue(err.row, err.field), t,
     );
     return fieldLabel ? `${fieldLabel}: ${message}` : message;

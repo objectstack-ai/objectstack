@@ -165,6 +165,30 @@ describe('#31696 PR-2 a trigger dispatches the slot that armed it', () => {
         expect(ran).toEqual(['p1']);
     });
 
+    it('where scheduled work is off, the schedule trigger hears that a flow left the key it was released under', () => {
+        vi.stubEnv('OS_AUTOMATION_SCHEDULED_WORK_ENABLED', 'false');
+        try {
+            const said: string[] = [];
+            engine.registerTrigger({
+                type: 'schedule',
+                start: () => { said.push('start'); },
+                release: (key: string) => { said.push(`release ${key}`); },
+                stop: (key: string) => { said.push(`stop ${key}`); },
+            });
+            const daily = (tag: string) => {
+                const flow = triggered('t', tag);
+                flow.nodes[0].config = { schedule: { type: 'cron', expression: '0 8 * * *' }, organization: 'org_1' } as never;
+                return flow;
+            };
+            ship(P1, daily('p1'));
+            expect(said).toEqual(['release t']);
+            ship(P2, daily('p2'));
+            expect(said).toEqual(['release t', 'stop t', `release ${P1}/t`, `release ${P2}/t`]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('red line: the binding released by a re-arm runs nothing, so each slot fires once — forward and back', async () => {
         ship(P1, triggered('t', 'p1'));
         const bare = handlers.get('t')!;

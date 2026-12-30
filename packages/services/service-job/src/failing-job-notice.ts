@@ -128,7 +128,7 @@ export class FailingJobNotice {
       limit: 10000,
       context: SYSTEM_CTX,
     });
-    const jobs = failing.filter((row) => !isTold(row)).slice(0, MAX_JOBS_IN_NOTICE);
+    const jobs = failing.filter((row) => !isTold(row) && row.held_off_since == null).slice(0, MAX_JOBS_IN_NOTICE);
     if (jobs.length === 0) return;
 
     if (!(await this.send(jobs, `${FAILING_JOBS_TOPIC}:${before?.id ?? 'first'}`))) return;

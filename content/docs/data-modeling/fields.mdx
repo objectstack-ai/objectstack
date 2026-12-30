@@ -383,8 +383,10 @@ A link to a deleted record can still be stored in these cases:
 - The PostgreSQL server runs its transactions at another level than its default,
   `READ COMMITTED`.
 - One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
-- The record with the link is restored from the recycle bin while the record it
-  names is deleted.
+- The record with the link is restored from the recycle bin at the moment the record
+  it names is deleted. When that record was already gone, the restore is refused if
+  the `lookup` is required and none of its records is left; otherwise the link comes
+  back as it was.
 - The link is changed through `updateEach`.
 - The save is a system write, or the link was filled in by a hook or a default value
   and not sent by the caller. Neither is checked for missing records at all. A flow
@@ -499,7 +501,10 @@ basic insert of the seed records, and that fallback still stores a supplied
 summary value. To show a total, seed the child records it sums. Server code that runs with `isSystem: true` can still write the column,
 as it can any read-only column: a historical import (`treatAsHistorical: true`,
 which only the system principal may send) keeps a pre-computed total, on create
-and on update. Undoing an ordinary
+and on update. A hook's `ctx.input` is not such a write on an update: what a
+`beforeUpdate` hook sets on a summary field is not stored, whoever makes the
+update. A `beforeInsert` hook can still set the value a record is created with.
+Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
 until the next child write that can move the summary recomputes it.

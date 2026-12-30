@@ -587,8 +587,8 @@ can reach is the **default exposure policy (v1)**:
   `ai.requiresConfirmation`, and the target's own authorization). The object
   being `sys_*` opens nothing, and no deployment switch opens an unflagged one.
   The stored-metadata tables (`sys_metadata`, `sys_metadata_history`) stay
-  refused even when flagged. Each action `list_actions` returns carries
-  `aiExposed: true`, the server's attestation of that opt-in.
+  refused even when flagged. The full row of an action (`list_actions` asked for
+  it by name) carries `aiExposed: true`, the server's attestation of that opt-in.
 - **The platform's own identity actions declare it by risk.** Additive acts
   (adding a member to a team, creating or renaming a team, creating an
   organization, re-enabling an OAuth application) are exposed. Inviting someone,

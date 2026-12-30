@@ -173,6 +173,21 @@ describe('a roll-up a disabled package contributes by extension, over an enabled
     expect(stored(beta.id)).toBe(7);
   });
 
+  it('[#47162] stores the sum on re-enable, whatever a hook of the parent sets', async () => {
+    const acme = await engine.insert(ACCOUNT, { name: 'acme' });
+    await engine.insert(NOTE, { account: acme.id, amount: 10 });
+    engine.registry.disablePackage(MODULE);
+    await engine.insert(NOTE, { account: acme.id, amount: 5 });
+    let ran = 0;
+    engine.registerHook('beforeUpdate', async (ctx: any) => { ran += 1; ctx.input.data[TOTAL] = 999; }, { object: ACCOUNT });
+
+    engine.registry.enablePackage(MODULE);
+    await engine.summaryRefreshSettled();
+
+    expect(ran).toBe(1);
+    expect(stored(acme.id)).toBe(15);
+  });
+
   it('writes no parent row on an enable when no child moved during the disable', async () => {
     const acme = await engine.insert(ACCOUNT, { name: 'acme' });
     await engine.insert(NOTE, { account: acme.id, amount: 10 });

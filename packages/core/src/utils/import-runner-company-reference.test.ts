@@ -105,7 +105,11 @@ const upsert = (matchFields: string[]): Partial<RunImportOptions> => ({ writeMod
 const PER_COMPANY = (value: string, label = 'Order') => `${label}: each company can have its own "${value}", and the company of this row does not settle which one is meant. `
   + 'Name the right company in the row, or use the record id';
 const PLAIN = (value: string, label = 'Order') => `${label}: no record matches "${value}"`;
-const refused = (error: string) => [expect.objectContaining({ ok: false, code: 'reference_not_found', error })]; // adr0112-ok: D6 field-level code, not the error catalog
+/** One refused row. Its first cell error carries `perCompany` with the sentence of a number each company can have, and with no other (#47075). */
+const refused = (error: string) => [expect.objectContaining({
+  ok: false, code: 'reference_not_found', error, // adr0112-ok: D6 field-level code, not the error catalog
+  errors: expect.arrayContaining([{ field: 'order', code: 'reference_not_found', message: error, ...(error.includes('each company') ? { perCompany: true } : {}) }]), // adr0112-ok: D6 field-level code, not the error catalog
+})];
 const linked = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.order);
 
 describe('[#47053] the company a number is looked up in', () => {
@@ -639,6 +643,22 @@ describe('[#47053] how often an import asks', () => {
   });
 });
 
+describe('[#47075] the report tells a number of an unsettled company apart by data', () => {
+  const marks = (done: Awaited<ReturnType<typeof run>>) => done.results.map((r) => r.errors?.map((e) => [e.field, e.perCompany]));
+
+  it('per cell, on a dry run and on the import, where one row has both kinds', async () => {
+    for (const dryRun of [true, false]) {
+      const done = await run(world({ person: null }), [{ order: 'X-1', second: 'X-9' }, { order: 'X-9', second: 'X-1' }], { dryRun });
+      expect(marks(done), String(dryRun)).toEqual([[['order', true], ['second', undefined]], [['order', undefined], ['second', true]]]);
+      expect(done.results[0].errors![1], 'the key is left out, not sent as undefined').not.toHaveProperty('perCompany');
+    }
+  });
+
+  it('⛔ not where only records the caller cannot read have the number', async () => {
+    expect(marks(await run(world({ hidden: ['o1', 'o2'] }), [{ order: 'X-1' }]))).toEqual([[['order', undefined]]]);
+  });
+});
+
 describe('[#47053] a document and its lines', () => {
   const lineMeta = new Map<string, ExportFieldMeta>([
     ['invoice', { name: 'invoice', type: 'master_detail', label: 'Invoice', reference: 'cr_payment' }],
@@ -662,6 +682,7 @@ describe('[#47053] a document and its lines', () => {
     const fresh = world({ rows: only2 });
     expect(says(await documents(fresh, [{ no: 'N-1', [CO]: 'Unit c2' }], [{ item: 'X-1' }]))).toEqual([undefined]);
     expect(says(await documents(world({ rows: only2 }), [{ no: 'N-1' }], [{ item: 'X-1' }]))).toEqual([PER_COMPANY('X-1', 'Item')]);
+    expect((await documents(world({ rows: only2 }), [{ no: 'N-1' }], [{ item: 'X-1' }])).results[0].errors).toEqual([expect.objectContaining({ field: 'item', perCompany: true })]);
     expect(says(await documents(world({ rows: only2 }), [{ no: 'N-1', [CO]: 'Unit c2' }], [{ item: 'X-3', [CO]: 'Unit c1' }]))).toEqual([undefined]);
     const stored = world({ sources: [['invoice', 'cr_payment']], rows: { ...only2, cr_payment: [{ id: 'p2', no: 'N-1', [CO]: 'c2' }] } });
     expect(says(await documents(stored, [{ no: 'N-1' }], [{ item: 'X-1' }]))).toEqual([undefined]);

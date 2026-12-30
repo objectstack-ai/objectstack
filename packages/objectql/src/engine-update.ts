@@ -52,7 +52,6 @@ import { assertOwningCompanyOnUpdate, carriesOwningCompany } from './owning-comp
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { asksToMoveOwningCompany, recordNotFoundError } from '@objectstack/core';
 import { SystemFieldName } from '@objectstack/spec/system';
-import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { enrolSecretRows, expectingInputsAsRead, onFreshMatchedRows, onFreshRow, storesAnExpression, type FreshMatchedRows } from './stored-expression-fresh-row.js';
@@ -129,31 +128,38 @@ import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-ru
  */
 const UPDATE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
 
+/** The roll-up fields of an object. */
+function rollUpFieldsOf(schema: { fields?: unknown } | null | undefined): string[] {
+  return Object.entries((schema?.fields ?? {}) as Record<string, { type?: unknown } | null | undefined>)
+    .filter(([, def]) => def?.type === 'summary')
+    .map(([name]) => name);
+}
+
 /**
- * [#47095] The payload of a roll-up recompute's write, without what its
- * `beforeUpdate` hooks left on the record's roll-ups. `totals` is what the
- * recompute sent: a roll-up it carries gets that value back, also where a hook
- * removed it. One it does not carry (it sums other rows, which did not move)
- * keeps its stored value. Every other field a hook wrote stays. A new object,
- * since a hook may freeze the payload it got or hand back a frozen one. Runs
- * before anything reads the payload after the hooks, so the computed fields, the
- * rules and the roll-ups above read the engine's total. Nothing is reported, as
- * for a hook's value on a stored computed field: `onFieldsDropped` names what a
- * caller sent.
+ * [#47095][#47162] The payload of an update, without what its `beforeUpdate`
+ * hooks left on the record's roll-ups. `before` is the payload the hooks were
+ * handed: a roll-up it carries (the engine's recompute and the two backfills
+ * send one, and so may code that writes as the system) gets that value back,
+ * also where a hook removed it. One it does not carry keeps its stored value,
+ * so nothing is read for it. Every other field a hook wrote stays. A new object
+ * where something has to change, since a hook may freeze the payload it got or
+ * hand back a frozen one. Runs before anything reads the payload after the
+ * hooks, so the computed fields, the rules and the roll-ups above read the
+ * engine's total. Nothing is reported, as for a hook's value on a stored
+ * computed field: `onFieldsDropped` names what a caller sent.
  */
-function keepEngineTotals(
-  schema: { fields?: unknown } | null | undefined,
-  payload: Record<string, unknown> | null | undefined,
-  totals: Readonly<Record<string, unknown>>,
-): Record<string, unknown> | null | undefined {
+function withoutHookRollUps<T>(rollUps: readonly string[], payload: T, before: Readonly<Record<string, unknown>>): T {
   if (!payload || typeof payload !== 'object') return payload;
-  const kept = { ...payload };
-  for (const [name, def] of Object.entries((schema?.fields ?? {}) as Record<string, { type?: unknown } | null | undefined>)) {
-    if (def?.type !== 'summary') continue;
-    if (Object.prototype.hasOwnProperty.call(totals, name)) kept[name] = totals[name];
+  const held = payload as Record<string, unknown>;
+  const has = (row: object, name: string) => Object.prototype.hasOwnProperty.call(row, name);
+  const moved = rollUps.filter((name) => has(held, name) !== has(before, name) || !Object.is(held[name], before[name]));
+  if (moved.length === 0) return payload;
+  const kept = { ...held };
+  for (const name of moved) {
+    if (has(before, name)) kept[name] = before[name];
     else delete kept[name];
   }
-  return kept;
+  return kept as T;
 }
 
 /**
@@ -927,6 +933,9 @@ export class UpdateFacet {
            : undefined;
        // [ADR-0153 D4] The payload's `_sync_` keys before the hooks, judged after the seal.
        const syncBeforeHooks = snapshotSyncKeys(opCtx.data);
+       // [#47162] The roll-ups the payload carries before the hooks, put back after the seal.
+       const rollUps = rollUpFieldsOf(updateSchema);
+       const payloadBeforeHooks = rollUps.length > 0 ? { ...(opCtx.data as Record<string, unknown> | null | undefined) } : {};
 
        const hookContext: HookContext = {
           object,
@@ -1352,11 +1361,13 @@ export class UpdateFacet {
        const sealedHookWrites = hookWrites?.seal(hookContext.input.data);
        if (sealedHookWrites) hookContext.input.data = sealedHookWrites.data as any;
        let hookWrittenKeys = sealedHookWrites?.hookWrittenKeys;
-       // [#47095] On the engine's own recompute a roll-up is the engine's value, as a
-       // stored computed field is: whatever a hook left on one is put back to the
-       // total this write was handed, or taken out where it carries none.
-       if ((options as { [SUMMARY_RECOMPUTE_WRITE]?: unknown } | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true) {
-         hookContext.input.data = keepEngineTotals(updateSchema, hookContext.input.data as Record<string, unknown> | null | undefined, suppliedValues) as any;
+       // [#47095][#47162] A roll-up of a stored record is the engine's value, as a
+       // stored computed field is: whatever a hook left on one is put back to what
+       // this write carried, or taken out where it carried none. No hook owns the
+       // key then, so a caller's value handed back below is still stripped.
+       if (rollUps.length > 0) {
+         hookContext.input.data = withoutHookRollUps(rollUps, hookContext.input.data, payloadBeforeHooks);
+         if (hookWrittenKeys) hookWrittenKeys = new Set([...hookWrittenKeys].filter((name) => !rollUps.includes(name)));
        }
        // [ADR-0153 D4] A `_sync_` key a hook assigned, changed or removed is refused,
        // the pull's own write included (sync-provenance-write.ts, "The hooks' own writes").

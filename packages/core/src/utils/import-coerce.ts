@@ -314,6 +314,12 @@ export interface FieldCoerceError {
    * Present on that code only.
    */
   scope?: Array<{ field: string; value: string }>;
+  /**
+   * [#47075] The number has records the caller can read, and the company of the
+   * row does not settle which one is meant (`ValidateDataIssueSchema.perCompany`).
+   * Set by `CompanyReferences.readIn`, on `reference_not_found` only.
+   */
+  perCompany?: true;
 }
 
 /**

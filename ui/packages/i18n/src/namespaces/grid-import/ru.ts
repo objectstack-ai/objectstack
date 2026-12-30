@@ -82,6 +82,7 @@ const ru = {
       documentWithRows: "{{document}} (строки {{from}}–{{to}})",
       errorRowPrefix: "Строка {{row}}: ",
       referenceNotFound: "Нет записи, соответствующей «{{value}}»",
+      referencePerCompany: "У каждой компании может быть свой «{{value}}», и по компании этой строки нельзя определить, какой имеется в виду — укажите в строке нужную компанию или используйте идентификатор записи",
       referenceAmbiguous: "«{{value}}» соответствует нескольким записям — используйте уникальное значение или идентификатор записи",
       referenceOutOfScope: "«{{value}}» найдено, но не в {{scope}}",
       scopeEntry: "{{label}} «{{value}}»",

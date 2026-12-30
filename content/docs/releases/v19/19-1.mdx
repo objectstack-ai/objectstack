@@ -11,6 +11,7 @@ description: "Upgrade notes for 19.1.0, for a deployment and an app on 19.0.0. A
 ## Highlights
 
 - **Check the server settings before the first start.** `server.trustProxy: true` is the most likely one to stop it. [Step 2](#2-check-the-server-settings) has the full list.
+- **Scheduled jobs and flows of an app now run by default.** They can write records and send notifications from the first start. Set `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` first to keep them off.
 - **Some people may see and change more records.** The record depths `unit`, `unit_and_below` and `own_and_reports` now apply on every deployment. `os migrate record-depth` lists who gains and who loses, before you start the new version.
 - **A child list’s layout belongs to the parent object.** Columns, titles and the inline grid move there from the relationship field. `os migrate meta --from 19.0 --write` moves them.
 - **An inline grid shows a total only where you name its column.** Add `amountField` to keep the total you have today.
@@ -41,6 +42,7 @@ Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. 
 
 **With any of these, the server starts but works differently:**
 
+- **An app with jobs, or with flows on a schedule or a `timeRelative` start, now runs them.** In 19.0.0 they ran only where `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` was on. Now they run where it is not set, and they can write records and send notifications. To keep them off, set it to `false` before the first start. A value it does not know, an empty one included, keeps them off too, with a warning in the log. With several servers, give them a shared cluster driver, or set `false` on all but one: otherwise each server runs every job. Under `isolated`, a pull job without `organization` is not scheduled, and an error line in the log names it.
 - **Connectors that read a credential from an environment variable** stop working until you list the variable: `OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN`, with commas between names. `os doctor` names each connector and prints the line to add. A name that starts with `OS_` or `OBJECTSTACK_`, or that the platform uses itself such as `DATABASE_URL`, cannot be listed: rename the variable and the connector’s reference.
 - **A database URL wins over a declared default datasource.** If you set `OS_DATABASE_URL` and also declare `datasourceMapping` with `default: true`, 19.0.0 kept the records in the declared database. 19.1.0 opens the one the URL names, which can look empty. Nothing is moved or deleted. Make the two agree before you start.
 - **A declared `postgres` datasource no longer reads the `PG*` variables.** If TLS came from `PGSSLMODE`, the connection opens without TLS and without an error. Set `config.ssl: true`, or put `?sslmode=verify-full` in the URL. A database named by `OS_DATABASE_URL` still reads the variables.
@@ -182,6 +184,9 @@ Stored items with one of these faults keep loading. Their next save or publish i
 ### API and integrations
 
 - **A query that names a field the object does not have answers `400`**, in a filter, a sort or a grouping. An export with `filter=null` answers `400` too: leave `filter` out to export everything the caller may read.
+- **A grouped query is sorted by `orderBy` before `limit` cuts it.** `orderBy` was dropped before, so a "top 5" was not the top five. A name that is no column of the answer gets `400 INVALID_SORT`, with the columns there are. An order the database cannot give gets `400 INVALID_QUERY`: leave out `orderBy` and `limit`, and sort the groups yourself.
+- **`matchFields` in a batch stands beside `operation` and `records`.** Inside `options` or on a row, `POST /data/:object/batch` now answers `400` and writes nothing. Before, it was ignored there, and an upsert could create the same record twice. From `{ "operation": "upsert", "records": […], "options": { "matchFields": ["erp_ref"] } }` to `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": […] }`.
+- **On an external SQL Server or Oracle table with a number key, an id that is no number answers `400`** wherever it stands in a filter, also where the request had an answer before.
 - **Webhooks.** An active webhook needs a trigger. One without an object sends app records only, so add one for each platform object you still want. One webhook sends at most 1,000 notices of one kind about one record in 60 minutes. Saving one needs the right to read all of the object’s records. Stored webhooks keep sending.
 - **Resuming a paused flow.** Data for a `wait` step goes in `output`, not `inputs`, and the flow reads it under the step’s id.
 - **A record id sent to an action must be one the caller can read**, or the call answers `404`. Where an action must take an id its caller cannot read, its author declares `checkAsCaller: false` on that param and checks the id in the action.
