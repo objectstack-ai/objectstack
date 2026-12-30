@@ -354,6 +354,16 @@ describe('[#47053] a reference cell by a number that is unique inside a company'
       expect(await replaced(2)).toBe(done.results[0].id);
     });
 
+    it('a row that names an order by a title that an earlier row gave it, in a file with such a number', async () => {
+      await put(ORDER, ['ta', 'tb', 'tc', 'td', 'te'].map((id) => ({ id, title: `Title ${id}`, [CO]: 'irc_east' })));
+      const done = await post('zhang', ORDER, { writeMode: 'update', matchFields: ['id'], rows: [
+        { id: 'te', replaces: 'X-E' }, { id: 'ta', title: 'Renamed' }, { id: 'tb', title: 'Title ta' }, { id: 'tc', replaces: 'Title ta' }, { id: 'td', replaces: 'Title tb' },
+      ] });
+      expect(said(done), JSON.stringify(done.results)).toEqual(['updated', 'updated', 'updated', 'updated', 'reference_not_found']);
+      const now = await ql.find(ORDER, { where: { id: { $in: ['tc', 'td', 'te'] } }, ...SYS });
+      expect(now.map((r: Row) => `${r.id} -> ${r.replaces ?? ''}`).sort()).toEqual(['tc -> tb', 'td -> ', 'te -> oe2']);
+    });
+
     it('a line of its own file is of the company of the invoice it names', async () => {
       await clear(LINE, INVOICE);
       await put(INVOICE, [{ id: 'i7', no: 'I-7', doc: 'DOC-7', [CO]: 'irc_south' }]);

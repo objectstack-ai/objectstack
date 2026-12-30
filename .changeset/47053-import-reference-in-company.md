@@ -17,10 +17,12 @@ An invoice file names its order by the order number. Where each company counts i
 
 The number never says the company it is looked up in. Where the company is not certain, or does not have the number, the cell still fails with `reference_not_found` and nothing of the row is written; the sentence now says that each company can have its own number, and to name the company or use the record id. The lookup reads as the importing person: a record they cannot read is neither found nor mentioned. The target's title or display field is asked first, as before: one record found by it is taken whatever its company, also a record that an earlier row of the file wrote. In an organization with no company or with one, the number works as with `unique: 'organization'`.
 
-Two kinds of row that were accepted before can now be refused. Both need a file whose rows name records of the imported object itself, and such a number on that object. Each refusal is reported, and no record is linked or stored differently because of it.
+One kind of row that was accepted before can now be refused, with `DUPLICATE_MATCH_KEY`: the match key holds such a cell, one row names a stored record by its title or id, and another row has the number of that record. The number names the record now, so the two have one key.
 
-- `DUPLICATE_MATCH_KEY`: the match key holds that cell, one row names a stored record by its title or id, and a later row has the number of that record, which is also the title of an earlier row. The first is refused and the later one is written, or both are refused where the first is itself the row with that title. Import the first refused row alone, then the others.
-- `reference_ambiguous`: two rows give their records the same title, and a later row names it. Before, the first was linked where the second was not written yet; now both are written first. No record needs to have that number. Put the record id in the cell.
+- Where the row with the number failed before, both are refused now. Keep one row per key.
+- Where the lookup points at the imported object itself, and the number is also the title of an earlier row, the row was accepted before too. Now the first of the two is refused and the later one is written, or both are refused where the first is itself the row with that title. Import the first refused row alone, then the others.
+
+Each refusal is reported, and no record is linked or stored differently because of it.
 
 This replaces a sentence of the note `44085-company-unique-word`: "A reference cell of an import does not try the field."
 
