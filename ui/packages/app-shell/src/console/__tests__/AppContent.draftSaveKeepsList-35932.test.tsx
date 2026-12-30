@@ -191,10 +191,12 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMutationInvalidationBridge: () => {},
 }));
 
-// `AppContent` and `ObjectView` reach a dynamic `import('@objectstack/lint')`:
-// pay its load at collection, never inside a case's clocked window
-// (`check:test-source-alias`).
+// The packages `AppContent` and `ObjectView` load dynamically: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // The route element `AppContent` loads lazily (`routeChunk.lazy`), loaded at
 // collection so its factory resolves at once.
 import '../../views/ObjectView.js';
