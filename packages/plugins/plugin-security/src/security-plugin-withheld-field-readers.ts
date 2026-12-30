@@ -33,10 +33,11 @@
  *    live fields' `requiredPermissions` AND the stored withheld fields';
  * 5. the on-behalf-of delegator's map intersected in (ADR-0090 D10), and the
  *    delegator's refusals answered `[]`, as the projection answers them;
- * 6. a computed withheld field is folded over what it reads
- *    (`foldComputedFieldReads`): withheld when it reads a field the caller may
- *    not read, a field this object masks, or a live field withheld for what it
- *    reads through a reference.
+ * 6. a computed withheld field (one declaring an `expression`, or a stored
+ *    home amount or base quantity: `readComputedFieldInputs` over the stored
+ *    map) is folded over what it reads (`foldComputedFieldReads`): withheld
+ *    when it reads a field the caller may not read, a field this object masks,
+ *    or a live field withheld for what it reads through a reference.
  *
  * Two places it is deliberately NARROWER than the readable projection, each
  * failing closed (an entry dropped costs the console a hint; one served
@@ -52,7 +53,7 @@
 import type { SecurityPlugin } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { delegatedOrganizationRefusal, intersectFieldMasks } from './explain-engine.js';
-import { foldComputedFieldReads, readComputedFieldExpression, type ComputedFieldInput } from './field-masker.js';
+import { foldComputedFieldReads, readComputedFieldInputs, type ComputedFieldInput } from './field-masker.js';
 
 /**
  * The `SecurityPlugin` members {@link computeMetadataReadableWithheldFields}
@@ -128,11 +129,14 @@ export async function computeMetadataReadableWithheldFields(
   //    from the posture, the withheld fields' from their stored definition.
   const fieldRequiredPermissions: Record<string, string[]> = { ...secMeta.fieldRequiredPermissions };
   const computedFieldInputs: Record<string, ComputedFieldInput> = { ...secMeta.computedFieldInputs };
+  // Read off the whole stored map, as the posture reads the live one: a
+  // withheld home amount or base quantity is declared on its source.
+  const storedInputs = readComputedFieldInputs(stored);
   const readsThroughReference = new Set<string>();
   for (const name of withheld) {
     const required = declaredRequiredPermissions(stored[name]);
     if (required) fieldRequiredPermissions[name] = required;
-    const input = readComputedFieldExpression(stored[name]);
+    const input = Object.prototype.hasOwnProperty.call(storedInputs, name) ? storedInputs[name] : undefined;
     if (input !== undefined) {
       computedFieldInputs[name] = input;
       if (input.hops.size > 0) readsThroughReference.add(name);

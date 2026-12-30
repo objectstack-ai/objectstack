@@ -497,6 +497,37 @@ An update by filter (`multi: true`) writes one patch to every matched row, so it
 refused, with `VALIDATION_FAILED`, when the patch would convert the rows to different home
 amounts. Update those rows by id instead, and each is converted from its own row.
 
+### Who reads the home amount
+
+The home amount follows the [field permissions](/docs/permissions/field-level-security)
+of the amount that declares it, as a
+[computed field follows its inputs](/docs/permissions/field-level-security#server-side-enforcement-of-declared-rules).
+A person who is not served the amount whole is not served its home amount: a permission set
+marks the amount `readable: false`, they lack a capability its `requiredPermissions` names,
+it is served to them masked, or it is itself computed from a field they may not read. For
+them the home amount is absent from records and from the answer of a write, refused as a
+filter, a sort, a group and an aggregate (so a dashboard or a dataset that totals it is
+refused for them), and left out of the object's fields as they are served them. A stored
+computed field that reads the home amount follows it in turn. The refusal of a filter or a
+total names the home amount; the grant belongs on the amount.
+
+An amount that declares a `maskingRule` and no `requiredPermissions` is served masked to
+every caller, administrators included, so its home amount is served to nobody and no grant
+brings it back: give the amount `requiredPermissions`, or take the mask off. `os validate`
+does not report this case.
+
+There is no switch for this. To let a set's holders read the home amount, grant the set read
+on the amount. The rate field, the currency code and the document date are fields of their
+own and keep their own permissions, and hiding only the home amount leaves the amount
+readable. A `summary` roll-up over the home amount answers to the parent field's own
+permissions, as every roll-up does: hide it on its own where a set must not see the total
+(`os validate` reports the pair as `security-rollup-source-unreadable`).
+
+Whoever saves a record still stores the right home amount: the engine converts the stored
+amount, whatever the writer may read. A save that names the home amount, by a person who is
+not served it, is refused with `PERMISSION_DENIED`: leave the field out of the payload or
+the import file.
+
 ### Reversals and corrections
 
 A bill of EUR 133.33 converts at 0.80 and stores 166.66. The rate for that day is then
@@ -547,9 +578,11 @@ Several partial reversals each round once, so their home amounts together can di
 original's by up to about half a unit of the last decimal place for each part. Book such a remainder
 as you would any rounding difference.
 
-The reversal's rate and home amount are fields of its own object, with their own
-[field permissions](/docs/permissions/field-level-security). Give them the same field
-permissions as the original's.
+The reversal's rate and home amount are fields of its own object. The home amount follows
+the reversal's own amount ([Who reads the home amount](#who-reads-the-home-amount)), and
+the rate has its own [field permissions](/docs/permissions/field-level-security); neither
+follows the original's. Give the reversal's amount and rate the same field permissions as
+the original's.
 
 Two amounts can share one `rateField` only when both take their rate through the same lookup,
 from amounts that share one rate field too.
