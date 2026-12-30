@@ -107,8 +107,8 @@ describe('[#43021] the bounds of an instant filter, by the type SQL Server repor
   it('the catalog is asked once per table, not for a filter that has nothing to ask it, and again after a failure', async () => {
     const driver = new RecordingDriver(new Error('catalog unreachable'));
     await driver.find('evt', { object: 'evt' } as QueryAST, BYPASS);
-    // [#46598] Any other text or number asks whether its column is a uuid.
-    await driver.filter({ id: '6f9619ff-8b86-4011-b42d-00c04fc964ff', kind: { $in: [null] } });
+    // [#46598] Any other text or number asks whether its column is a uuid. [#46821] A uuid asks whether a key is a number.
+    await driver.filter({ id: null, kind: { $in: [null, '6f9619ff-8b86-4011-b42d-00c04fc964ff'] } });
     expect(driver.catalogReads()).toBe(0);
     await driver.filter({ at: AT });
     driver.type = 'datetime';
