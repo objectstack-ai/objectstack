@@ -1,8 +1,9 @@
 ---
 '@objectstack/objectql': patch
+'@objectstack/rest': patch
 ---
 
-fix(objectql): a transaction opens on the default datasource the project declares
+fix(objectql,rest): a transaction opens on the default datasource the project declares
 
 Clause-②: no
 Metadata-protocol: none
@@ -13,6 +14,7 @@ On such a deployment, whether the datasource is declared by `filename`, by `url`
 
 - Saving metadata over `PUT /api/v1/meta/...` works, where it answered 500.
 - An atomic batch works: it stores every record or none.
+- Two batches that send the same `expectedVersion` at the same moment do not both succeed. One is stored, the other gets 409.
 - `os migrate meta --stored`, `protocol`, `packageless-overlays`, `security-catalog-overlays` and `recorded-by` change the stored rows under `--apply`. You no longer have to set `OS_DATABASE_URL` for the run.
 - `ctx.api.transaction` works in a hook and in an action.
 - A hook that aborts after the write, a cascade delete and `updateEach` are undone as a whole when they fail. Before, they left the part that was already written, without an error that said so.
