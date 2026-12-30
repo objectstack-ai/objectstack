@@ -11,6 +11,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Config } from '@oclif/core';
+// `os validate` loads these in its body: loaded here, no case pays for them.
+import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 import { Doors } from '../src/sync/doors-46467.fixture.js';
 import { ID, folderWith, swap } from '../src/sync/sync-46467.fixture.js';
