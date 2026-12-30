@@ -1327,6 +1327,23 @@ The [data migrations](#data-migrations) that read and rewrite records, such as
 `Database:` line and in `database` under `--json`. They print the local file as well only
 where a rule keeps some object in it, or where a step works on that file.
 
+The commands over the platform's own tables connect to the declared default too, however
+it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
+other [data migrations](#data-migrations), such as `os migrate comment-participants` and
+`os migrate meta --stored`, and `os plugin trust`, `os storage orphans`, `os db orphans`,
+`os secret orphans`, `os secret rewrap` and `os user set-password`. If that datasource does not connect,
+the command stops, and its error names the datasource. Another declared datasource is
+opened only where a rule keeps a platform table in it. If that one is down, the command
+prints a warning and goes on.
+
+<Callout type="warn">
+Some steps change stored metadata in one transaction: `--apply` of `os migrate meta --stored`,
+`os migrate protocol`, `os migrate packageless-overlays`, `os migrate
+security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource these steps
+are refused, and the stored rows stay as they are. The report, without `--apply`, is correct. For a
+default declared by `host` and `port`, set `OS_DATABASE_URL` to the URL of that same database for the run.
+</Callout>
+
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
 lifecycle-classed system data (audit, telemetry and event objects) in the `telemetry`
 sibling database — any boot with `OS_TELEMETRY_DB=<path>` — `plan` and

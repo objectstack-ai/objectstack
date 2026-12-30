@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, NavigationOverlay, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast, GridFieldAuthoringProvider, useGridFieldAuthoring, useIsViewportBelow } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -57,7 +57,8 @@ import {
   type RelatedConditionScope,
   type RelatedConditionSource,
 } from './conditions/ListConditionControls';
-import { AdvancedFilterBuilder, withClosedConditionFields } from './conditions/closedConditions';
+import { AdvancedFilterBuilder, UnreadCondition, withClosedConditionFields } from './conditions/closedConditions';
+import { AllGroupLevels, AllSortLevels, clearedGrouping, clearsGrouping, closedLevelFields, closedLevelOf } from './conditions/closedLevels';
 import { isMissingFromServedDefinition, type ServedDefinition } from './servedDefinition';
 import { fieldNamesOf } from './conditions/conditionModel';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
@@ -730,6 +731,10 @@ export interface ListViewProps {
    * finished conditions are then judged against these, so the view's own
    * rows are not a personalization and an edit, a removal or a "Clear all"
    * is. Absent ⇒ any finished panel condition is the reader's own, as before.
+   * The key itself, present with or without a value, says that the view is the
+   * reader's own (objectstack#46825): a sort or group level it stores on a
+   * field the reader may not use is theirs to remove. Without the key the view
+   * is a shared one, and such a level is locked.
    *
    * `viewType` and `rowColor` (objectstack#35955) are the view's own layout
    * and row colour, for a host that lays the reader's unsaved choice of
@@ -7160,9 +7165,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // user may not read is not offered: the server answers a sort on it with a
   // 403, and the list blanks to its no-access state. A dropped field does not
   // raise the relational hint either; the hint explains a missing relation the
-  // user could otherwise read. The in-use exception covers this rule too: a
-  // field the current sort already names (a stored or URL sort) stays listed,
-  // so its row is not blank and can be removed.
+  // user could otherwise read. One the current sort already names (a stored
+  // or URL sort) is told apart from the in-use exception: its level is a line
+  // under the neutral name (`closedLevels`, objectstack#46825).
   //
   // A field the object definition marks `hidden: true` (`isDeclaredHidden`,
   // the rule the Filter panel's list follows) is withheld the same way as an
@@ -7174,7 +7179,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // unavailable option. Its own row still shows its label and can be changed
   // to another field or removed, but no row's dropdown offers it as a choice
   // and "Add sort" never seeds it. That holds for each reason the exception
-  // keeps a field: unreadable, hidden, relational, or refused by the platform
+  // keeps a field: hidden, relational, or refused by the platform
   // (or by the type read when no projection is served). A field the two rules
   // list anyway carries no flag, whether or not the sort names it.
   //
@@ -7183,8 +7188,18 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // projection declared beside `objectDef` (the same read `serverSort` filters
   // the request by).
 
+  // A level on a field the reader may not use leaves these lists: the chip and
+  // the panels say it under the neutral name (`closedLevels`, objectstack#46825).
+  // Only the reader's own view, or a level the view does not store, lets it go.
+  const ownView = !!viewDefaults && 'filters' in viewDefaults;
   const { sortFields, sortHasRelationalField, sortPicksRelationalField } = React.useMemo(() => {
-    const { fields, excluded, picked } = sortConditionFieldsOf(candidateFields, {
+    const closed = closedLevelFields(currentSort.map((item) => item.field), {
+      isClosed: isConditionClosed,
+      isUnread: () => !objectDefLoaded,
+      isLocked: (name) => !ownView && declaredSort.some((item) => item.field === name),
+      label: relatedGoneLabel,
+    });
+    const { fields, excluded, picked } = sortConditionFieldsOf(candidateFields.filter((f) => !closedLevelOf(f.value, closed)), {
       defs: objectDef?.fields,
       perms,
       objectName: schema.objectName,
@@ -7193,8 +7208,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       draftOnly: draftOnlyFields,
       byIdSuffix: t('list.sortByIdSuffix'),
     });
-    return { sortFields: fields, sortHasRelationalField: excluded, sortPicksRelationalField: picked };
-  }, [candidateFields, currentSort, t, platformSortability, perms, schema.objectName, objectDef, draftOnlyFields]);
+    return { sortFields: [...fields, ...closed], sortHasRelationalField: excluded, sortPicksRelationalField: picked };
+  }, [candidateFields, currentSort, declaredSort, ownView, isConditionClosed, relatedGoneLabel, objectDefLoaded, t, platformSortability, perms, schema.objectName, objectDef, draftOnlyFields]);
 
   /**
    * [#6455] THE persist boundary: what this picker LISTS is not what it
@@ -7275,6 +7290,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * With two levels or more it becomes the first level and every other level
    * keeps its place after it; a column already in the sort moves up and takes
    * the picked direction. No level is dropped.
+   *
+   * objectstack#46825 — nor is a single level on a field the reader may not
+   * use: they were not told what the pick would replace.
    */
   const handleHeaderSort = React.useCallback((next: Array<{ field: string; order: 'asc' | 'desc' }>) => {
     const picked: SortItem[] = next.map((s) => ({
@@ -7282,11 +7300,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       field: s.field,
       order: s.order,
     }));
-    const items: SortItem[] = withHeaderSortPick(currentSort, picked);
+    const lone = currentSort.length === 1 && picked.length === 1 && isConditionClosed(currentSort[0].field);
+    const items: SortItem[] = lone ? [picked[0], currentSort[0]] : withHeaderSortPick(currentSort, picked);
     setCurrentSort(items);
     setServerPage(1);
     emitSortChange(items);
-  }, [emitSortChange, currentSort]);
+  }, [emitSortChange, currentSort, isConditionClosed]);
 
   /**
    * "Reset to the view's default sort" (objectui#4243) — the way back the
@@ -7698,6 +7717,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             ...extra.filter((f) => f.system).map(({ value, label }) => ({ value, label })),
           ];
         })();
+  // The levels on a field missing from the definition the reader is served, by
+  // their neutral name (objectstack#46825). One the permission answer closes is
+  // not among the offered levels at all.
+  const viewLevels = (viewDefaults && 'grouping' in viewDefaults ? viewDefaults.grouping : initialGroupingConfig)?.fields ?? [];
+  const closedGroupLevels = closedLevelFields(offeredGroupingFields.map((level) => level.field), {
+    isClosed: isConditionClosed,
+    isUnread: () => !objectDefLoaded,
+    isLocked: (name) => !ownView && viewLevels.some((level) => level.field === name),
+    label: relatedGoneLabel,
+  });
   // The label a level shows for a field the editor does not offer (a view
   // grouped by a text or number field keeps showing it, under its label).
   const groupFieldLabel = (field: string): string | undefined => {
@@ -7815,8 +7844,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // colors nothing for this caller: their fetch does not ask for a field they
   // may not read and the server masks it out of their rows, so the rows carry
   // no value to color by.
+  // One on a field missing from the definition they are served is withheld too
+  // (objectstack#46825).
   const offeredRowColorConfig =
-    rowColorConfig && canReadField(perms, schema.objectName, rowColorConfig.field) ? rowColorConfig : undefined;
+    rowColorConfig && canReadField(perms, schema.objectName, rowColorConfig.field) && !isConditionClosed(rowColorConfig.field)
+      ? rowColorConfig : undefined;
 
   /**
    * objectui#12423 — what the Display control counts on its trigger and what
@@ -8491,7 +8523,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           </Button>
         )}
       </div>
-      <SortBuilder
+      <AllSortLevels
         fields={sortFields}
         value={currentSort}
         onChange={(newSort) => {
@@ -8626,7 +8658,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // field, the field a lane statistic aggregates, the lane field) is withheld
   // from these settings: not shown under any name, and kept as stored by every
   // write they make, as the hidden fields above are.
-  const withheldFromBoard = (name: string) => !canReadField(perms, schema.objectName, name);
+  // One missing from the definition they are served is withheld as well, but
+  // for the lane field, which the board still stands on: its row says the
+  // neutral name.
+  const withheldByAnswer = (name: string) => !canReadField(perms, schema.objectName, name);
+  const withheldFromBoard = (name: string) => withheldByAnswer(name) || isConditionClosed(name);
   const storedCardFields: string[] = Array.isArray(kanbanBlock?.columns)
     ? (kanbanBlock!.columns as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
@@ -8689,10 +8725,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     return out;
   })();
-  const offeredLaneField = boardLaneField && withheldFromBoard(boardLaneField) ? undefined : boardLaneField;
+  const offeredLaneField = boardLaneField && withheldByAnswer(boardLaneField) ? undefined : boardLaneField;
+  const closedLane = offeredLaneField ? closedLevelFields([offeredLaneField], {
+    isClosed: isConditionClosed, isUnread: () => !objectDefLoaded, isLocked: () => true, label: relatedGoneLabel,
+  })[0] : undefined;
   const kanbanSettings: ViewSettingsKanban | undefined = kanbanBlock
     ? {
         laneField: offeredLaneField,
+        ...(closedLane ? { laneFieldName: closedLane.unread ? <UnreadCondition /> : closedLane.label } : {}),
         // objectstack#36370 — the fields the board can lane on: a select or a
         // radio, whose options are the lanes, and a single-valued reference
         // (`EXPANDABLE_FIELD_TYPES`: lookup, user, master-detail, tree), whose
@@ -8826,6 +8866,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       groupOptions={groupOptions}
       groupOptionsLoading={groupOptionsLoading}
       groupFieldLabel={groupFieldLabel}
+      closedGroupLevels={closedGroupLevels}
       showColor={toolbarFlags.showColor}
       rowColorConfig={offeredRowColorConfig}
       setRowColorConfig={changeRowColor}
@@ -9257,14 +9298,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b pb-2">
                   <h4 className="font-medium text-sm">{t('list.groupBy')}</h4>
-                  {offeredGroupingConfig && (
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeGrouping(undefined)} data-testid="clear-grouping">
+                  {clearsGrouping(offeredGroupingConfig, closedGroupLevels) && (
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeGrouping(clearedGrouping(offeredGroupingConfig, closedGroupLevels))} data-testid="clear-grouping">
                       {t('list.clear')}
                     </Button>
                   )}
                 </div>
                 <div data-testid="group-field-list">
-                  <GroupingEditor
+                  <AllGroupLevels
+                    closed={closedGroupLevels}
                     value={offeredGroupingConfig as any}
                     fieldOptions={groupOptions}
                     askFieldOnAdd

@@ -2517,11 +2517,7 @@ async function orRefuse<T>(step: Promise<T>): Promise<T> {
 /** What is left to do after a file was written into a syncable package. */
 function reportFilledPackage({ local, project }: PackageToFill, item: { type: string; itemName: string; navEntry?: string }): void {
   if (item.navEntry) reportNavEntry(item.navEntry, item.type, project.config);
-  if (item.type === 'object') {
-    printWarning(`Only an administrator can open ${item.itemName} until a permission set grants it`);
-    console.log(chalk.dim('    A syncable package holds no permission set: make one in another package, in Studio.'));
-    console.log('');
-  }
+  if (item.type === 'object') reportObjectPermissionNote(item.itemName, project.config, local.id);
   printInfo(`\`os push ${local.id}\` sends it to the server.`);
 }
 

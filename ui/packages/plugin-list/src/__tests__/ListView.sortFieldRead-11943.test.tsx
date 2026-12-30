@@ -200,17 +200,15 @@ describe('the Sort picker field list asks the column read check (objectui#11943)
     });
   });
 
-  it('a field the current sort already names stays listed, so its row is named', async () => {
-    // objectui#11943's ruling keeps such a field listed so its row is not
-    // blank and can be removed. It is listed as removable only: disabled, so
-    // no other row and no "Add sort" can choose it. That half is pinned, for
-    // each reason the picker keeps a field, in
-    // `ListView.sortRemovableOnly-11943.test.tsx`.
-    mount({ perms: RESTRICTED, sort: [{ field: 'secret_note', order: 'asc' }] });
+  it('one the current sort already names is a line under a neutral name, and no row offers it', async () => {
+    // objectstack#46825: the line is not blank, and nothing names the field.
+    // What can be done with it is pinned in `ListView.closedLevels-46825.test.tsx`.
+    mount({ perms: RESTRICTED, sort: [{ field: 'secret_note', order: 'asc' }, { field: 'title', order: 'asc' }] });
     const labels = await openSortOptions();
-    expect(labels).toContain('Secret Note');
-    expect(labels).toEqual(FULL_READ_LABELS);
-    expect(sortRowTriggers()[0]).toHaveTextContent('Secret Note');
+    expect(labels).not.toContain('Secret Note');
+    expect(screen.getByTestId('sort-closed-level')).toHaveTextContent('Field not available');
+    expect(sortRowTriggers()).toHaveLength(1);
+    expect(sortRowTriggers()[0]).toHaveTextContent('Title');
   });
 
   it('an unreadable lookup does not raise the relational hint; a readable one still does', async () => {

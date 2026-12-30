@@ -58,6 +58,7 @@ import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { GoneIcon, UnreadCondition, closedFieldOf, namesOfCondition } from './closedConditions';
+import { closedLevelOf } from './closedLevels';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
@@ -812,7 +813,7 @@ export function SortPanel({
   );
   return (
     <FieldList
-      fields={fields}
+      fields={fields.filter((f) => !f.closed)}
       shownFields={shownFields}
       header={header}
       footer={
@@ -1022,9 +1023,14 @@ export function ConditionChipRow({
   // objectstack#35892 — under `collapsibleLabels`, a button's words go below
   // 28rem of the row's width (the row is its own container, `@container/conditions`).
   const collapsingLabel = collapsibleLabels ? 'hidden @[28rem]/conditions:inline' : undefined;
-  const sortChipName = sort.length > 0
-    ? t('listConditions.chips.sortedBy', { field: fieldOf(sortFields, sort[0].field)?.label ?? sort[0].field })
-    : t('listConditions.chips.sort');
+  // The chip names the first level; of a closed one it says only that there is one, or, unread, nothing yet.
+  const closedSort = sort.length > 0 ? closedLevelOf(sort[0].field, sortFields) : undefined;
+  let sortChipName = t('listConditions.chips.sort');
+  if (closedSort) {
+    if (!closedSort.unread) sortChipName = t('listConditions.chips.pattern', { field: sortChipName, value: closedSort.label });
+  } else if (sort.length > 0) {
+    sortChipName = t('listConditions.chips.sortedBy', { field: fieldOf(sortFields, sort[0].field)?.label ?? sort[0].field });
+  }
 
   const filterPopover = (key: string, trigger: React.ReactNode, conditionId?: string) => (
     <Popover key={key} open={openChip === key} onOpenChange={(open) => openPanel(open ? key : null)}>
@@ -1095,11 +1101,11 @@ export function ConditionChipRow({
                 className={cn(CHIP_CLASS, ROW_TOUCH_TARGET, 'border-primary/30 bg-primary/5 text-foreground hover:bg-primary/10')}
                 data-testid="condition-sort"
                 data-levels={sort.length}
-                {...(collapsibleLabels ? { 'aria-label': sortChipName, title: sortChipName } : {})}
+                {...(collapsibleLabels || closedSort?.unread ? { 'aria-label': sortChipName, title: sortChipName } : {})}
               >
                 <ArrowUpDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className={cn('truncate', collapsingLabel)}>
-                  {sortChipName}
+                  {closedSort?.unread ? <UnreadCondition /> : sortChipName}
                 </span>
                 {sort.length > 1 && (
                   <span className="rounded bg-muted px-1 text-xs tabular-nums text-muted-foreground" data-testid="sort-chip-more">

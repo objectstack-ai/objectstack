@@ -71,12 +71,13 @@
  * Only when no annotation names it is the number found by READING the board:
  * the newest issue on the target created at or after the dispatch whose title
  * is the one sent. Either way, then the same read-back as the direct path.
- * ⛔ Once a dispatch is ACCEPTED, its run is the only answer: no run in the
- * start window, or none completed, is exit 6 under `auto` exactly as under
- * `dispatch` — never the direct POST after it. The relay may merely be
- * queued, and the POST would create the card as the seat's personal account
- * instead of the fleet's — and a second card if the run then executes
- * (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender to this).
+ * ⛔ Once a dispatch is ACCEPTED, or its answer is lost, its run is the only
+ * answer: no run in the start window, or none completed, is exit 6 under
+ * `auto` exactly as under `dispatch` — never the direct POST after it. The
+ * relay may merely be queued, and the POST would create the card as the seat's
+ * personal account instead of the fleet's — and a second card if the run then
+ * executes (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender
+ * to this).
  *
  * ## An `area:*` the North Star does not list is refused
  *

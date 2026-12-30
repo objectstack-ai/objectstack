@@ -58,6 +58,8 @@ export interface ConditionField {
   closed?: boolean;
   /** Set with `closed` while the definition that answers for the field is being read: nothing is said yet. */
   unread?: boolean;
+  /** Set with `closed` on a sort or group level a shared view stores: the reader cannot remove it (`closedLevels`). */
+  locked?: boolean;
 }
 
 /** What a related field adds to a {@link ConditionField}. */

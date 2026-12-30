@@ -104,6 +104,7 @@ export default class Pull extends Command {
         const [text] = findingLines([{ file: file ?? '', ...(line === undefined ? {} : { line }), message: reason }], packageDir, projectRoot);
         console.log(`    ${what}: ${file ? text : reason}`);
       }
+      if (unpulled.some(({ file }) => !file)) printInfo(`\`os push\` stops as long as they are there. Change what cannot be synced in Studio, or move the item to another package, then pull again.`);
     }
     if (conflicts.length > 0) {
       printWarning('Changed on both sides. Between the marks each file holds both versions of a place. Put them together so that it says what both sides changed, then delete the marker lines:');

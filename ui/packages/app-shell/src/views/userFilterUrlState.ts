@@ -186,7 +186,7 @@ export interface ListUrlState {
  * field the object does not declare (a stale link) or one the user cannot read
  * is refused, and the entry naming it is dropped.
  */
-export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'compared' | 'sort') => boolean;
+export type ListUrlFieldGate = (field: string, axis?: 'filter' | 'compared' | 'sort' | 'group') => boolean;
 
 /** The part of the permission answer the gate reads. */
 type GatePermissions = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField' | 'hasCapabilities'>;
@@ -202,6 +202,9 @@ type GatePermissions = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'che
  * is designed `perms` answers for the definition, and a sort still follows the
  * reader's own answer. A field of `kept`, the sort the view itself stores, is
  * accepted: the list shows that level, and a save must not lose it.
+ * `sort.keptGrouping` names the fields the view itself groups by: one missing
+ * from the definition the reader is served is accepted the same way. One that
+ * their answer closes is not, and `withUnservedLevels` keeps it.
  *
  * `keptFilter` names the fields the open view's own filter uses, where the
  * Filter panel holds that filter (one of the reader's own views). One of them
@@ -209,14 +212,14 @@ type GatePermissions = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'che
  * under a neutral name, theirs to remove, and a save must not lose it.
  * `compared` is the field a condition compares with.
  *
- * A field of `kept` or `keptFilter` that is missing from the definition served
+ * A field of `kept`, `keptGrouping` or `keptFilter` that is missing from the definition served
  * to the reader (`servedFieldTest`) is accepted as a closed one is: it is taken
  * out of that definition because they may not use it, and nothing tells them so.
  */
 export function listFieldGate(
   objectDef: { name: string; fields?: unknown },
   perms: GatePermissions,
-  sort?: { perms: GatePermissions; kept: ReadonlySet<string> },
+  sort?: { perms: GatePermissions; kept: ReadonlySet<string>; keptGrouping?: ReadonlySet<string> },
   keptFilter?: ReadonlySet<string>,
 ): ListUrlFieldGate {
   const fields = objectDef.fields as FieldContainerLike;
@@ -227,6 +230,7 @@ export function listFieldGate(
     if ((axis === 'filter' || axis === 'compared') && keptFilter?.has(field)
       && (!perms.isLoaded || !perms.checkField(objectDef.name, field.split('.')[0], 'read') || unserved(perms, field))) return true;
     if (axis === 'sort' && sort?.kept.has(field) && unserved(sort.perms, field)) return true;
+    if (axis === 'group' && sort?.keptGrouping?.has(field) && unserved(perms, field)) return true;
     const own = (axis === 'filter' && parseRelatedColumn(field, fields)?.lookup) || field;
     if (parentRelationshipFieldDef(fields, own) === undefined) return false;
     if (axis === 'sort' && sort?.kept.has(field)) return true;
@@ -347,7 +351,7 @@ function parseGroupingParam(
   const levels: GroupingConfig['fields'] = [];
   for (const entry of fields) {
     const level = levelSchema.safeParse(entry);
-    if (level.success && acceptField(level.data.field)) levels.push(level.data);
+    if (level.success && acceptField(level.data.field, 'group')) levels.push(level.data);
   }
   if (levels.length === 0) return undefined;
   // The envelope is the spec's too: a key `GroupingConfigSchema` does not

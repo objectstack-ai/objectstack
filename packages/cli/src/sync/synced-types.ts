@@ -113,6 +113,20 @@ export const SYNCED_TYPES = [
     exportName: endingIn('App'),
   },
   {
+    type: 'permission', folder: 'permissions', ending: '.permission.ts', words: 'permission sets',
+    describe: (name) => `permission set '${name}'`,
+    written: { from: '@objectstack/spec/security', as: 'Security.PermissionSet' },
+    exportName: endingIn('PermissionSet'),
+    // Its objects are the keys of `objects`: `defineStack` holds them to this package's and the platform's.
+  },
+  {
+    type: 'position', folder: 'positions', ending: '.position.ts', words: 'positions',
+    describe: (name) => `position '${name}'`,
+    written: { from: '@objectstack/spec/identity', as: 'Identity.Position' },
+    exportName: endingIn('Position'),
+    // Not its `permissionSets`: a position may give a set of the platform or of another package.
+  },
+  {
     type: 'translation', folder: 'translations', ending: '.translation.ts', words: 'translations',
     describe: (name) => `the '${name}' translations`,
     written: { from: '@objectstack/spec/system', call: 'defineTranslationBundle' },
