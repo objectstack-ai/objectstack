@@ -16,6 +16,8 @@ fix(service-automation)!: a flow works on a row a person sent only if that perso
 Clause-②: yes (narrowing)
 Metadata-protocol: semantic — a `map` step that is already written gives its item flow another record, or none: `map-item-is-a-stored-row-of-item-object`
 
+<!-- adr-0087: registered map-item-is-a-stored-row-of-item-object -->
+
 **BREAKING** for flows with a `map` step.
 
 - **With `itemObject`, an item with an `id` is a record.** The step loads that row of the object, and the stored row is the record of the item's flow, in every run, a scheduled one included. Everybody who supplied values to the run must be able to read it, by the access they have at that moment: the person who started the run or whose write started it, and whoever sent a decision's outputs, a screen's answers or a resume's values. Approving alone supplies nothing. The rule holds under `runAs: 'system'` too. One row that is not delivered fails the step, and the error names the object and no row.
