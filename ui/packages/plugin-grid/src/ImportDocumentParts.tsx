@@ -78,8 +78,10 @@ export const RefusedDocuments: React.FC<{
   /** How many documents are named before the rest is summarised. */
   limit: number;
   names: DocumentNames;
+  /** A 0-based row's number in the file, header counted (`importSheetRows.ts`). */
+  sheetRow: (rowIdx: number) => number;
   t: Translate;
-}> = ({ documents, reasons, limit, names, t }) => {
+}> = ({ documents, reasons, limit, names, sheetRow, t }) => {
   const refused = reasonsByDocument(documents, reasons);
   const more = refused.slice(limit).reduce((n, d) => n + d.reasons.length, 0);
   return (
@@ -92,11 +94,11 @@ export const RefusedDocuments: React.FC<{
               <span className="font-medium">
                 {document.first === document.last
                   ? name
-                  : t('grid.import.documentWithRows', { document: name, from: document.first + 1, to: document.last + 1 })}
+                  : t('grid.import.documentWithRows', { document: name, from: sheetRow(document.first), to: sheetRow(document.last) })}
               </span>
               <ul className="ps-3">
                 {own.map((reason) => (
-                  <li key={reason.row}>{t('grid.import.errorRowPrefix', { row: reason.row + 1 })}{reason.text}</li>
+                  <li key={reason.row}>{t('grid.import.errorRowPrefix', { row: sheetRow(reason.row) })}{reason.text}</li>
                 ))}
               </ul>
             </li>

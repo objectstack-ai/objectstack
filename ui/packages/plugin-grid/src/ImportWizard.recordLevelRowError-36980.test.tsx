@@ -73,8 +73,8 @@ describe('ImportWizard: a record-level row error shows no `_record:` prefix (obj
 
     const rows = within(screen.getByTestId('import-findings')).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
-      `Row 1: Title: ${FIELD_MESSAGE}`,
-      `Row 2: ${RULE_MESSAGE}`,
+      `Row 2: Title: ${FIELD_MESSAGE}`,
+      `Row 3: ${RULE_MESSAGE}`,
     ]);
     expect(screen.getByTestId('import-findings')).not.toHaveTextContent('_record');
   });
@@ -84,8 +84,8 @@ describe('ImportWizard: a record-level row error shows no `_record:` prefix (obj
     fireEvent.click(await openPreview({ importRecords }));
     await screen.findByTestId('import-close-btn', undefined, WAIT);
 
-    expect(screen.getByText(`Row 1: Title: ${FIELD_MESSAGE}`)).toBeInTheDocument();
-    expect(screen.getByText(`Row 2: ${RULE_MESSAGE}`)).toBeInTheDocument();
+    expect(screen.getByText(`Row 2: Title: ${FIELD_MESSAGE}`)).toBeInTheDocument();
+    expect(screen.getByText(`Row 3: ${RULE_MESSAGE}`)).toBeInTheDocument();
     expect(screen.queryByText(/_record/)).not.toBeInTheDocument();
   });
 
