@@ -109,6 +109,8 @@ const en = {
       importFailed: 'Import failed',
       importInterrupted: 'The import was interrupted before it finished. At least {{processed}} of {{total}} rows were processed. The rows written so far stay; the rows after them may not have been imported.',
       importInterruptedUndo: 'You can undo this import: open this dialog again, choose History, then Undo import.',
+      importUnknown: 'Import result unknown',
+      importUnknownHint: 'The import was started in the background, but its result could not be read. Some or all rows may have been imported. Check the records before you import this file again.',
       imported: '{{count}} imported',
       createdCount: '{{count}} created',
       createdCount_one: '{{count}} created',
