@@ -1,7 +1,7 @@
 ---
-'@objectstack/service-job': minor
-'@objectstack/trigger-schedule': minor
-'@objectstack/platform-objects': minor
+'@objectstack/service-job': patch
+'@objectstack/trigger-schedule': patch
+'@objectstack/platform-objects': patch
 '@objectstack/core': patch
 '@objectstack/service-automation': patch
 ---
