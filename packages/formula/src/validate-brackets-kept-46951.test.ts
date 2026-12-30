@@ -47,3 +47,23 @@ describe('the typed check reads a conditional formula with its brackets (#46951)
     expect(celEngine.evaluate({ dialect: 'cel', source: instead }, { now, record })).toEqual({ ok: true, value });
   });
 });
+
+describe('a conditional formula the engine cannot read as written (#46989)', () => {
+  it('no answer as written: the code it gets without the condition', () => {
+    const refused = '-(record.p > record.t)';
+    const codes = [refused, `record.p > 1 ? ${refused} : null`]
+      .map((source) => validateExpression('value', source, FORMULA).errors.map((e) => e.code));
+    expect(codes).toEqual([['invalid-cel'], ['invalid-cel']]);
+  });
+
+  it('too deep only beside null: the limit, and that the formula fits it otherwise', () => {
+    const nested = 'record.t - ('.repeat(29) + 'record.p - 1' + ')'.repeat(29);
+    expect(validateExpression('value', nested, FORMULA).errors).toEqual([]);
+    const [finding, ...more] = validateExpression('value', `record.p > 1 ? ${nested} : null`, FORMULA).errors;
+    expect(more).toEqual([]);
+    expect(finding?.code).toBe('cel-too-large');
+    expect(finding?.params).toMatchObject({ limit: 'maxDepth', limitValue: 32 });
+    // It passes no limit as its author wrote it, so the finding must not say that it does.
+    expect(finding?.message).not.toContain('that exceeds');
+  });
+});
