@@ -106,9 +106,9 @@ describe('no other road takes an assistant beyond its person', () => {
     }
   }, 60_000);
 
-  it('a write, or a hook under it, that changes what the row rule reads', async () => {
+  it.each([['own', RULED_NOTICE], ['company', RULED], ['modify_all', RULED]] as const)('a write, or a hook under it, that changes what the row rule reads: %s on %s', async (person, object) => {
     const changes: Array<[string, Row]> = [['closes it', { stage: 'closed' }], ['opens it', { stage: 'open' }]];
-    for (const [person, object] of [['own', RULED_NOTICE], ['company', RULED], ['modify_all', RULED]] as const) for (const [what, data] of changes) {
+    for (const [what, data] of changes) {
       for (const [name, kind] of Object.entries(RULED_KINDS)) for (const many of [false, true]) for (const byHook of [false, true]) {
         const [own, delegated] = await twice(person, async (context) => {
           const batch = rig.nextBatch();
@@ -209,8 +209,11 @@ describe('no other road takes an assistant beyond its person', () => {
     }
   }, 60_000);
 
-  it('a principal with wider rights than the person it acts for has the person\'s, by every verb', async () => {
-    for (const [person, object] of [['own', DEAL], ['own', CUSTOMER], ['company', DEAL], ['company', PART], ['company', MEMO], ['portal', WIDE]] as const) for (const verb of VERBS) {
+  // One case per person and object: together they are about 600 writes, over 60 s on a loaded runner.
+  it.each([
+    ['own', DEAL], ['own', CUSTOMER], ['company', DEAL], ['company', PART], ['company', MEMO], ['portal', WIDE],
+  ] as const)('a principal with wider rights than the person it acts for has the person\'s, by every verb: %s on %s', async (person, object) => {
+    for (const verb of VERBS) {
       const [own, delegated] = await twice(person, async (context) => {
         const answers: string[] = [];
         for (const kind of Object.values(KINDS)) {
@@ -227,7 +230,9 @@ describe('no other road takes an assistant beyond its person', () => {
       const beyond = delegated.split(',').flatMap((answer, i) => (answer === 'yes' && own.split(',')[i] !== 'yes' ? [names[i]] : []));
       expect(beyond, `${person}: ${object}, ${verb}`).toEqual([]);
     }
-    // ...and gives nothing away that the person may not give.
+  }, 60_000);
+
+  it('a principal with wider rights than the person it acts for gives nothing away that the person may not give', async () => {
     for (const over of [{ owner_id: FAR }, { owner_id: null }]) {
       expect(await twice('company', async (context) => {
         const id = await rig.seed(DEAL, 'company', KINDS['mine']!, rig.nextBatch());
