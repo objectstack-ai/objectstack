@@ -1151,6 +1151,11 @@ os validate path/to/config   # Validate specific file
 3. **Widget-binding integrity** — every dashboard widget's
    `dataset` / `dimensions` / `values` resolves to a declared dataset/field, so
    a dangling binding fails here instead of rendering an empty chart.
+4. **Syncable packages** — the files of every
+   [syncable package](/docs/deployment/syncable-packages) in `packages/`, checked as
+   `os push` checks them, with no server and no key. This gate is not one of `os build`,
+   which leaves such packages out. In a project that has them and no
+   `objectstack.config.ts`, it is the whole run.
 
 …and every other author-time rule the three commands share — view shape,
 name/action/filter references, page sources, approval approvers, security
@@ -5547,8 +5552,8 @@ bring the folder back from git, or pass `--replace` to write it again.
 | Flag | Env equivalent | Purpose |
 |---|---|---|
 | `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
-| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else `http://localhost:3000` |
-| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, when the URL is that runtime |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the server the project was first synced with, else the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else the server [`os login`](#os-login) signed in to, else `http://localhost:3000` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, else the session of `os login`, each for its own server only |
 | `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
 | `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
 

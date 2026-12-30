@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { Args, Command, Flags } from '@oclif/core';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import chalk from 'chalk';
 import { ZodError } from 'zod';
 import {
@@ -13,7 +13,8 @@ import {
   stackConversionsOf,
   type ConversionNotice,
 } from '@objectstack/spec';
-import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
+import { findConfigPath, loadConfig, namedExportRejectionHints } from '../utils/config.js';
+import { PackageStop, judgeSyncablePackages } from '../sync/session.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import type { HandlerRemark } from '../utils/bundle-handlers.js';
@@ -345,6 +346,42 @@ export default class Validate extends Command {
         const loadedProfile = await loadRestrictionProfile(flags.target);
         targetProfile = loadedProfile.profile;
         if (!flags.json) printKV('Target profile', loadedProfile.source);
+      }
+
+      // 0b. [ADR-0171 D3] The syncable packages, which no config imports: the
+      //     check `os push` and `os pull` make of their files, with no server and
+      //     no key. Ahead of the config, whose own refusals would hide it, and all
+      //     there is to check in a project that has such packages and no config.
+      const projectRoot = args.config === undefined ? process.cwd() : dirname(resolve(args.config));
+      const { ids: syncablePackages, stops } = await judgeSyncablePackages(projectRoot);
+      if (stops.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: stops.flatMap(({ id, stop }) => (stop instanceof PackageStop
+              ? stop.findings.map(({ file, line, message }) => ({ package: id, path: file, ...(line === undefined ? {} : { line }), message }))
+              : [{ package: id, message: [stop.message, ...stop.details].join('\n') }])),
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        for (const { stop } of stops) {
+          console.log('');
+          printError(stop.message);
+          for (const line of stop.details) console.log(`    ${line}`);
+        }
+        this.exit(1);
+      }
+      if (syncablePackages.length > 0 && args.config === undefined && findConfigPath() === null) {
+        if (flags.json) {
+          await emitJson({ valid: true, syncablePackages, warnings: warningsSoFar(), conversions: conversionNotices, duration: timer.elapsed() });
+          return;
+        }
+        for (const id of syncablePackages) printSuccess(`packages/${id} can be synced`);
+        printInfo('This project has no objectstack.config.ts, so there is nothing else to check.');
+        return;
       }
 
       // 1. Load configuration
@@ -1664,6 +1701,8 @@ export default class Validate extends Command {
             valid: true,
             manifest: config.manifest,
             stats,
+            // Only where the project has one, so every other payload is as it was.
+            ...(syncablePackages.length > 0 ? { syncablePackages } : {}),
             // One advisory list for the whole registry. This used to be a
             // hand-maintained concatenation of per-gate arrays, and it leaked
             // twice: warnings computed and then dropped from `--json` while the
@@ -1746,6 +1785,7 @@ export default class Validate extends Command {
       }
 
       printMetadataStats(stats);
+      for (const id of syncablePackages) printSuccess(`packages/${id} can be synced`);
 
       if (warnings.length > 0) {
         console.log('');
