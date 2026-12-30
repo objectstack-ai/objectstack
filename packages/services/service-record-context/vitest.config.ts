@@ -2,8 +2,9 @@
 
 import { defineConfig } from 'vitest/config';
 import path from 'path';
+import { withSharedTestLimits } from '../../qa/vitest-filter-preflight/src/shared-test-limits.js';
 
-export default defineConfig({
+export default withSharedTestLimits(defineConfig({
   test: {
     // A late console.* must not redden a green suite (#10374) — mechanism and
     // measured costs: examples/app-showcase/vitest.config.ts. Enforced
@@ -28,4 +29,4 @@ export default defineConfig({
       { find: /^@objectstack\/spec$/, replacement: path.resolve(__dirname, '../../spec/src/index.ts') },
     ],
   },
-});
+}));
