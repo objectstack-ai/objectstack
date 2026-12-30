@@ -1109,14 +1109,15 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 //      flake does count;
 //   4. the release passes only when EVERY workflow's chosen run concluded
 //      `success`; every other conclusion, and no candidate at all, refuses;
-//   5. a `schedule` run under way on its SECOND OR LATER try is a candidate as
-//      well (#47244), and when rules 1 to 3 would choose it, the gate refuses
-//      and names it. `main-push-red.mjs` has the failed jobs of a red scheduled
-//      run run once more, and an older green must not answer for a commit whose
-//      nearest run was red a minute ago. Whatever its earlier try ended with
-//      refuses, `cancelled` too: a job that reached its time limit ends a run
-//      with that word as a person does. A FIRST try under way is still passed
-//      over.
+//   5. a run on its SECOND OR LATER try is a candidate whatever its state
+//      (#47244), so it is never passed over in favour of an older one. When rules
+//      1 to 3 choose one that is
+//        - under way: the gate refuses and says which run it waits for;
+//        - `cancelled`: its newest earlier attempt that was not cancelled decides,
+//          red or green, and with none the gate refuses, for want of an answer.
+//      `main-push-red.mjs` has the failed jobs of a red run run once more, and
+//      neither the time that takes nor a cancel of it is a green. A FIRST try
+//      under way or cancelled is passed over (rules 1 and 2).
 //
 // ⛔ It never waits and never reads a run AFTER the release commit: a run on a
 // later `main` head tested a different tree. ⚠️ A `push` run's Test Core is
@@ -1166,18 +1167,19 @@ export const RELEASE_GATE_PAGES = 3;
 
 const startedAt = (run) => String(run?.run_started_at ?? run?.created_at ?? '');
 
-// Rule 5: a scheduled run whose jobs are running again.
-const triedAgain = (run) => run?.event === 'schedule' && run?.status !== 'completed' && Number(run?.run_attempt) > 1;
+// Rule 5. An unfinished run may still carry the conclusion of the try before it.
+const laterTry = (run) => Number(run?.run_attempt) > 1;
+const hasVerdict = (run) => run?.status === 'completed' && !NO_VERDICT_CONCLUSIONS.includes(run?.conclusion);
 
 // Rule 1-3 and 5: the run that decides for one workflow, or null when none
-// qualifies. A caller asks `triedAgain` of it before it reads a conclusion.
+// qualifies. A caller asks `hasVerdict` of it before it reads a conclusion.
 export function selectFullBatteryRun({ history, runs, workflowFile }) {
   const position = new Map((history ?? []).map((sha, index) => [sha, index]));
   const candidates = (runs ?? []).filter(
     (run) =>
       FULL_BATTERY_EVENTS.includes(run?.event) &&
       run?.head_branch === 'main' &&
-      (triedAgain(run) || (run?.status === 'completed' && !NO_VERDICT_CONCLUSIONS.includes(run?.conclusion))) &&
+      (hasVerdict(run) || laterTry(run)) &&
       position.has(run?.head_sha) &&
       (run?.path === undefined || String(run.path).endsWith(`/${workflowFile}`))
   );
@@ -1191,14 +1193,21 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
   return run ? { run, distance: position.get(run.head_sha) } : null;
 }
 
-// What the try before the one under way ended with (`readFullBattery` read it).
-function earlierTry(run) {
-  const attempt = `Attempt ${run.run_attempt - 1}`;
-  const ended = run.earlier_conclusion;
-  if (!ended) return `What ${attempt.toLowerCase()} ended with could not be read; its jobs are running again.`;
-  if (ended === 'success') return `${attempt} was green, and its jobs are running again.`;
-  if (NO_VERDICT_CONCLUSIONS.includes(ended)) return `${attempt} ended \`${ended}\`, which is no answer, and its jobs are running again.`;
-  return `${attempt} was red (\`${ended}\`), and its failed jobs are running again.`;
+// The key of a run's `earlier` record in the map that also holds its borrowed one.
+const earlierKey = (id) => `${id}/earlier`;
+
+// Rule 5's words. `earlier` is `{ attempt, conclusion }`, the newest attempt
+// before this one that was not cancelled; `{ attempt: null }` when all were; or
+// `{ error }`. It is asked only where `run` has no verdict of its own.
+function withoutVerdict(run, where, earlier) {
+  const tried = earlier.error !== undefined
+    ? `What the try before it ended with could not be read (${earlier.error})`
+    : earlier.attempt === null
+      ? 'Every attempt before it was cancelled, which is no answer'
+      : `Attempt ${earlier.attempt} was ${earlier.conclusion === 'success' ? 'green' : `red (\`${earlier.conclusion}\`)`}`;
+  return run.status === 'completed'
+    ? `the deciding run was cancelled on its newest try -- ${where}. ${tried}`
+    : `the gate waits for ${where}. ${tried}, and its jobs are running again. Release again when it has ended`;
 }
 
 // Rule 4 and 5, over both workflows. `history[0]` is the release commit.
@@ -1229,9 +1238,12 @@ function earlierTry(run) {
 //   { record: 'borrowed', queueRuns: [...] } the job ran: the queue run decides;
 //   { error: '...' }                         the read failed: refused.
 //
-// A deciding push run with NO entry refuses too and is listed in `pending`, so
-// the live half reads exactly those runs and asks again; nothing defaults a
-// push run to `full`. Only the head commit's queue run is re-read here. The
+// `borrowRecords` carries rule 5's reading too, under `earlierKey`: what the
+// newest attempt before a run's last one that was not cancelled ended with.
+//
+// A deciding run whose record has NO entry refuses too and is listed in `pending`,
+// so the live half reads exactly those runs and asks again; nothing defaults a
+// push run to `full`, or an unread earlier attempt to green. Only the head commit's queue run is re-read here. The
 // earlier commits of a multi-commit push were judged by the probe when it ran,
 // and its job is the record that they were: the gate reads that record, it
 // does not re-walk the push.
@@ -1261,17 +1273,26 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
       );
       continue;
     }
-    const { run, distance } = chosen;
-    const where = `run ${run.id} (${run.event}, attempt ${run.run_attempt ?? 1}) on ${String(run.head_sha).slice(0, 10)}, ${distance} first-parent commit(s) before the release commit`;
-    if (triedAgain(run)) {
-      refusals.push(`${name}: the gate waits for ${where}. ${earlierTry(run)} Release again when it has ended`);
-      continue;
+    const { distance } = chosen;
+    let { run } = chosen;
+    const place = (r) => `run ${r.id} (${r.event}, attempt ${r.run_attempt ?? 1}) on ${String(r.head_sha).slice(0, 10)}, ${distance} first-parent commit(s) before the release commit`;
+    let where = place(run);
+    if (!hasVerdict(run)) {
+      const earlier = recordOf(earlierKey(run.id));
+      if (earlier === undefined) pending.push({ key: earlierKey(run.id), file, runId: run.id, before: run.run_attempt });
+      if (run.status !== 'completed' || !earlier?.attempt) {
+        refusals.push(`${name}: ${withoutVerdict(run, where, earlier ?? { error: 'not read yet' })}`);
+        continue;
+      }
+      const cancelled = run.run_attempt;
+      run = { ...run, run_attempt: earlier.attempt, conclusion: earlier.conclusion };
+      where = `${place(run)}; its attempt ${cancelled} was cancelled`;
     }
     let borrowedFrom = null;
     if (borrows === true && run.event === 'push') {
       const record = recordOf(run.id);
       if (record === undefined) {
-        pending.push({ file, runId: run.id, headSha: String(run.head_sha) });
+        pending.push({ file, runId: run.id, headSha: String(run.head_sha), attempt: run === chosen.run ? null : run.run_attempt });
         refusals.push(`${name}: push run ${run.id}'s borrowed-verdict record was not read -- ${where}`);
       } else if (record?.error !== undefined || !['full', 'borrowed'].includes(record?.record)) {
         refusals.push(`${name}: push run ${run.id}'s borrowed-verdict record could not be read (${record?.error ?? 'no record'}) -- ${where}`);
@@ -1331,11 +1352,11 @@ export function releaseGateRecord(verdict, { releaseCommit, requireDistanceZero 
 // offset, so the selection and the gate can never disagree about a commit.
 // A newer commit whose battery is red or unread is passed over (it is not a
 // green run); null when no commit in the window qualifies. So is a commit whose
-// scheduled run is under way on a second try: the snapshot publishes the commit
-// it names and nothing newer, so an older commit that is green itself is as good
-// an answer while that run is out.
+// run is under way on a second try: the snapshot publishes the commit it names
+// and nothing newer, so an older commit that is green itself is as good an answer
+// while that run is out.
 //
-// An offset whose verdict lists `pending` borrowed-verdict records stops the
+// An offset whose verdict lists `pending` records stops the
 // walk and returns them (`{ pending, offset }`), so the live half reads them
 // and asks again: passing over that commit would pick an older one for want of
 // a read, never because its battery is red.
@@ -1454,16 +1475,15 @@ const apiHeaders = (token) => ({ Authorization: `Bearer ${token}`, Accept: 'appl
 // failure it is, its text naming the last answer and the attempts made, and the
 // release gate turns that into the same NOT MEASURED refusal and exit as before.
 //
-// The `schedule` listing is read in EVERY state, the `push` one completed alone:
-// rule 5 needs the scheduled run that is under way again, and one listing holds
-// it whichever way it moves while the gate reads.
-export async function readRuns({ repo, token, file, event, pages = RELEASE_GATE_PAGES, fetchImpl = fetch, budget = boardReadBudget() }) {
+// `state` narrows the listing to one state. The release gate reads every state:
+// rule 5 needs a run that is under way again, and one listing holds it whichever
+// way it moves while the gate reads.
+export async function readRuns({ repo, token, file, event, state = '', pages = RELEASE_GATE_PAGES, fetchImpl = fetch, budget = boardReadBudget() }) {
   const runs = [];
-  const state = event === 'schedule' ? '' : '&status=completed';
   for (let page = 1; page <= pages; page += 1) {
     const url =
       `https://api.github.com/repos/${repo}/actions/workflows/${file}/runs` +
-      `?branch=main&event=${event}${state}&per_page=100&page=${page}`;
+      `?branch=main&event=${event}${state && `&status=${state}`}&per_page=100&page=${page}`;
     const read = await readBoard(fetchImpl, url, { headers: apiHeaders(token) }, budget);
     if (!read.ok) throw readFailure(`GET ${url}`, read, budget.policy);
     // An OK answer without the array is an answer about the endpoint, not a
@@ -1476,19 +1496,12 @@ export async function readRuns({ repo, token, file, event, pages = RELEASE_GATE_
   return runs;
 }
 
-// Every listing one release gate reads, under ONE retry budget for the run, and
-// for a scheduled run under way again what its earlier try ended with. That
-// read comes last and is for the refusal's words alone: a failure of it is said
-// in them and changes no verdict.
+// Every listing one release gate reads, under ONE retry budget for the run.
 export async function readFullBattery({ repo, token, workflows = RELEASE_GATE_WORKFLOWS, fetchImpl = fetch, budget = boardReadBudget() }) {
   const runsByWorkflow = {};
   for (const { file } of workflows) {
     runsByWorkflow[file] = [];
     for (const event of FULL_BATTERY_EVENTS) runsByWorkflow[file].push(...(await readRuns({ repo, token, file, event, fetchImpl, budget })));
-  }
-  for (const run of Object.values(runsByWorkflow).flat().filter(triedAgain)) {
-    const read = await readBoard(fetchImpl, `https://api.github.com/repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt - 1}`, { headers: apiHeaders(token) }, budget);
-    run.earlier_conclusion = read.ok ? read.body?.conclusion : undefined;
   }
   return runsByWorkflow;
 }
@@ -1507,7 +1520,7 @@ export async function runReleaseGate({ releaseCommit, repo, token, readHistory =
     runsByWorkflow = await readFullBattery({ repo, token, fetchImpl, budget });
     ({ result: verdict } = await withBorrowRecords(
       (borrowRecords) => releaseGateVerdict({ history, runsByWorkflow, requireDistanceZero, borrowRecords }),
-      (wanted) => readBorrowRecord({ repo, token, ...wanted, fetchImpl, budget })
+      (wanted) => readGateRecord({ repo, token, ...wanted, fetchImpl, budget })
     ));
   } catch (error) {
     return {
@@ -1540,7 +1553,7 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
     runsByWorkflow = await readFullBattery({ repo, token, fetchImpl, budget });
     ({ result: selection } = await withBorrowRecords(
       (borrowRecords) => selectSnapshotCommit({ history, runsByWorkflow, borrowRecords }),
-      (wanted) => readBorrowRecord({ repo, token, ...wanted, fetchImpl, budget })
+      (wanted) => readGateRecord({ repo, token, ...wanted, fetchImpl, budget })
     ));
   } catch (error) {
     return {
@@ -1838,10 +1851,11 @@ async function readApi({ url, token, fetchImpl, budget, field }) {
   return read.body;
 }
 
-export async function readRunJobs({ repo, token, runId, fetchImpl = fetch, budget = boardReadBudget(), pages = 3 }) {
+// The jobs of a run's latest attempt, or of the attempt named.
+export async function readRunJobs({ repo, token, runId, attempt = null, fetchImpl = fetch, budget = boardReadBudget(), pages = 3 }) {
   const jobs = [];
   for (let page = 1; page <= pages; page += 1) {
-    const url = `https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`;
+    const url = `https://api.github.com/repos/${repo}/actions/runs/${runId}/${attempt === null ? 'jobs?filter=latest&' : `attempts/${attempt}/jobs?`}per_page=100&page=${page}`;
     const batch = (await readApi({ url, token, fetchImpl, budget, field: 'jobs' })).jobs;
     jobs.push(...batch);
     if (batch.length < 100) return jobs;
@@ -1854,16 +1868,36 @@ export async function readQueueRuns({ repo, token, sha, file = 'ci.yml', fetchIm
   return (await readApi({ url, token, fetchImpl, budget, field: 'workflow_runs' })).workflow_runs;
 }
 
-// One deciding push run's record for the release gate. A failed read is a
-// record too, `{ error }`, which the verdict refuses.
-export async function readBorrowRecord({ repo, token, runId, headSha, file, fetchImpl = fetch, budget = boardReadBudget() }) {
+// One deciding push run's record for the release gate, read on the attempt that
+// decides (null: the latest). A failed read is a record too, `{ error }`, which the verdict refuses.
+export async function readBorrowRecord({ repo, token, runId, attempt = null, headSha, file, fetchImpl = fetch, budget = boardReadBudget() }) {
   try {
-    if (borrowedRecordOf(await readRunJobs({ repo, token, runId, fetchImpl, budget })) === 'full') return { record: 'full' };
+    if (borrowedRecordOf(await readRunJobs({ repo, token, runId, attempt, fetchImpl, budget })) === 'full') return { record: 'full' };
     return { record: 'borrowed', queueRuns: await readQueueRuns({ repo, token, sha: headSha, file, fetchImpl, budget }) };
   } catch (error) {
     return { error: error.message };
   }
 }
+
+// Rule 5's record: the newest attempt before `before` that was not cancelled.
+export async function readEarlierAnswer({ repo, token, runId, before, fetchImpl = fetch, budget = boardReadBudget() }) {
+  try {
+    for (let attempt = before - 1; attempt >= 1; attempt -= 1) {
+      const url = `https://api.github.com/repos/${repo}/actions/runs/${runId}/attempts/${attempt}`;
+      const read = await readBoard(fetchImpl, url, { headers: apiHeaders(token) }, budget);
+      if (!read.ok) throw readFailure(`GET ${url}`, read, budget.policy);
+      const conclusion = read.body?.conclusion;
+      if (!conclusion) throw new Error(`GET ${url} answered no conclusion`);
+      if (!NO_VERDICT_CONCLUSIONS.includes(conclusion)) return { attempt, conclusion };
+    }
+    return { attempt: null };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// The one record a `pending` row of the verdict asks for.
+export const readGateRecord = (wanted) => (wanted.before === undefined ? readBorrowRecord(wanted) : readEarlierAnswer(wanted));
 
 // Asks `decide(records)` until its answer lists no `pending` record, reading
 // each pending one once. Every round reads at least one new record, so it ends;
@@ -1873,12 +1907,12 @@ export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_
   const records = new Map();
   for (;;) {
     const result = decide(records);
-    const pending = (result?.pending ?? []).filter((wanted) => !records.has(wanted.runId));
+    const pending = (result?.pending ?? []).filter((wanted) => !records.has(wanted.key ?? wanted.runId));
     if ((result?.pending ?? []).length === 0) return { result, records };
-    if (pending.length === 0) throw new Error('a borrowed-verdict record was read and is still pending');
+    if (pending.length === 0) throw new Error('a record was read and is still pending');
     for (const wanted of pending) {
-      if (records.size >= cap) throw new Error(`more than ${cap} borrowed-verdict records would be read`);
-      records.set(wanted.runId, await readRecord(wanted));
+      if (records.size >= cap) throw new Error(`more than ${cap} records would be read`);
+      records.set(wanted.key ?? wanted.runId, await readRecord(wanted));
     }
   }
 }
@@ -2067,7 +2101,7 @@ export async function runPushBase({ after, repo, token, fetchImpl = fetch, sleep
     const budget = boardReadBudget({ sleep });
     const history = await readPushHistory({ repo, token, head: after, fetchImpl, budget });
     if (history.length < 2) return none(`the commits listing for ${short(after)} holds no first-parent ancestor`);
-    const runs = await readRuns({ repo, token, file: 'ci.yml', event: 'push', pages: PUSH_BASE_RUN_PAGES, fetchImpl, budget });
+    const runs = await readRuns({ repo, token, file: 'ci.yml', event: 'push', state: 'completed', pages: PUSH_BASE_RUN_PAGES, fetchImpl, budget });
     return await resolvePushBase({ history, runs, readJobs: (runId) => readRunJobs({ repo, token, runId, fetchImpl, budget }) });
   } catch (error) {
     return none(`the push runs on main could not be read (${error.message})`);
@@ -2199,12 +2233,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'scheduled-full-run card identity and de-dup': 46,
   'card refresh: a stale pm:blocked (the measured #23885 sequence)': 22,
   'release gate: the selection rule on the recorded 2026-10-12 listing': 8,
-  'release gate: the selection rule on synthetic runs': 25,
+  'release gate: the selection rule on synthetic runs': 27,
   'release gate: the read path retries a transient answer, inside one budget per run': 17,
   'release gate: release.yml wiring': 6,
   'release gate: distance zero and the snapshot commit, machine-readable': 12,
   'the next snapshot card: identity, case and body': 14,
-  'release gate: a borrowed push verdict': 15,
+  'release gate: a borrowed push verdict': 16,
   'queue verdict: the push probe': 19,
   'push base: the commit a push run diffs from': 15,
 });
@@ -3472,35 +3506,77 @@ async function selfTest() {
       throw new Error('synthetic: an unfinished run was read');
     }
   });
-  // RULE 5, A SECOND TRY UNDER WAY (#47244). It refuses over an older green,
-  // whatever conclusion the record still carries from the first try. Ended, its
-  // second answer is the one read.
-  const again = (conclusion, extra = {}) => run(1, 1, conclusion, { status: 'in_progress', run_attempt: 2, earlier_conclusion: 'failure', ...extra });
+  // RULE 5, A SECOND OR LATER TRY (#47244), on a scheduled and on a push run. Under
+  // way it refuses over an older green, whatever conclusion the record still
+  // carries; cancelled, the newest attempt that answered decides.
+  const again = (conclusion, extra = {}) => run(1, 1, conclusion, { status: 'in_progress', run_attempt: 2, ...extra });
+  const RED_BEFORE = { attempt: 1, conclusion: 'failure' };
+  const withEarlier = (ciRuns, earlier, extra = {}) =>
+    releaseGateVerdict({
+      history: H,
+      runsByWorkflow: { 'ci.yml': ciRuns, 'lint.yml': [run(3, 0, 'success', { path: '.github/workflows/lint.yml' })] },
+      borrowRecords: new Map([['1/earlier', earlier], [1, { record: 'full' }]].filter(([, record]) => record)),
+      ...extra,
+    });
+  const OLDER_GREEN = run(2, 2, 'success');
   for (const status of ['queued', 'in_progress', 'waiting', 'requested', 'pending']) {
     await check(() => {
-      for (const conclusion of [null, 'failure', 'success']) {
-        const v = both([again(conclusion, { status }), run(2, 2, 'success')], [run(3, 0, 'success')]);
-        const want = `CI: the gate waits for run 1 (schedule, attempt 2) on ${H[1].slice(0, 10)}, 1 first-parent commit(s) before the release commit. Attempt 1 was red (\`failure\`), and its failed jobs are running again.`;
-        if (v.ok || v.refusals.length !== 1 || !v.refusals[0].startsWith(want)) throw new Error(`second try: a ${status} run with conclusion ${conclusion} did not refuse over the older green (${v.refusals.join(' | ')})`);
+      for (const event of FULL_BATTERY_EVENTS) for (const conclusion of [null, 'failure', 'success']) {
+        const v = withEarlier([again(conclusion, { status, event }), OLDER_GREEN], RED_BEFORE);
+        const want = `CI: the gate waits for run 1 (${event}, attempt 2) on ${H[1].slice(0, 10)}, 1 first-parent commit(s) before the release commit. Attempt 1 was red (\`failure\`), and its jobs are running again.`;
+        if (v.ok || v.refusals.length !== 1 || !v.refusals[0].startsWith(want)) throw new Error(`second try: a ${status} ${event} run with conclusion ${conclusion} did not refuse over the older green (${v.refusals.join(' | ')})`);
         if (v.chosen.some((row) => row.file === 'ci.yml')) throw new Error('second try: a run with no answer is recorded as the deciding one');
       }
     });
   }
   await check(() => {
-    // An earlier try that was cancelled refuses as well: the word covers a job cut off at its time limit.
-    const said = (earlier) => both([again(null, { earlier_conclusion: earlier }), run(2, 2, 'success')], [run(3, 0, 'success')]).refusals.join(' | ');
-    if (!said('cancelled').includes('Attempt 1 ended `cancelled`, which is no answer')) throw new Error(`second try: after a cancelled try: ${said('cancelled')}`);
-    if (!said('success').includes('Attempt 1 was green') || !said(undefined).includes('could not be read')) throw new Error('second try: the refusal says a red nobody read');
+    // What the refusal says of the earlier tries is what was read, and no more.
+    for (const [earlier, want] of [
+      [{ attempt: null }, 'Every attempt before it was cancelled, which is no answer, and'],
+      [{ attempt: 1, conclusion: 'success' }, 'Attempt 1 was green, and'],
+      [{ error: 'HTTP 404' }, 'could not be read (HTTP 404), and'],
+    ]) {
+      const v = withEarlier([again(null), OLDER_GREEN], earlier);
+      if (v.ok || v.pending.length !== 0 || !v.refusals[0].includes(want)) throw new Error(`second try: ${JSON.stringify(earlier)} is told as: ${v.refusals.join(' | ')}`);
+    }
   });
   await check(() => {
-    // Only a NEARER one refuses, only a scheduled one, and never a first try.
+    // Cancelled on its second or a later try: the newest attempt that answered decides.
+    for (const event of FULL_BATTERY_EVENTS) for (const n of [2, 3]) {
+      const stopped = again('cancelled', { status: 'completed', run_attempt: n, event });
+      const red = withEarlier([stopped, OLDER_GREEN], RED_BEFORE);
+      if (red.ok || !red.refusals[0].includes('concluded failure') || !red.refusals[0].endsWith(`; its attempt ${n} was cancelled`) || red.chosen[0].attempt !== 1) {
+        throw new Error(`second try: the red before a cancelled ${event} attempt ${n} was lost (${red.refusals.join(' | ')})`);
+      }
+      const green = withEarlier([stopped, run(2, 2, 'failure')], { attempt: n - 1, conclusion: 'success' });
+      if (!green.ok || green.chosen[0].runId !== 1 || green.chosen[0].attempt !== n - 1 || green.chosen[0].conclusion !== 'success') {
+        throw new Error(`second try: the green before a cancelled ${event} attempt ${n} does not stand (${green.refusals.join(' | ')})`);
+      }
+      for (const [earlier, want] of [[{ attempt: null }, 'which is no answer'], [{ error: 'HTTP 404' }, 'could not be read (HTTP 404)']]) {
+        const none = withEarlier([stopped, OLDER_GREEN], earlier);
+        if (none.ok || none.pending.length !== 0 || !none.refusals[0].includes(want)) throw new Error(`second try: a cancelled attempt ${n} with ${JSON.stringify(earlier)}: ${none.refusals.join(' | ')}`);
+      }
+    }
+  });
+  await check(() => {
+    // Nothing defaults an unread attempt: it is asked for, by run and by attempt, and refused.
+    for (const extra of [{}, { status: 'completed' }]) {
+      const v = withEarlier([again('cancelled', extra), OLDER_GREEN], undefined);
+      const [asked] = v.pending;
+      if (v.ok || v.pending.length !== 1 || asked.key !== '1/earlier' || asked.runId !== 1 || asked.before !== 2) throw new Error(`second try: an unread earlier attempt must be pending and refused: ${JSON.stringify(v)}`);
+    }
+  });
+  await check(() => {
+    // Only a NEARER one decides, and never a first try, which is passed over as before.
     for (const [label, runs, decides] of [
       ['a second try behind the answer', [run(2, 0, 'success'), again(null)], 2],
-      ['a first try under way', [again(null, { run_attempt: 1 }), run(2, 2, 'success')], 2],
-      ['a push run under way again', [again(null, { event: 'push' }), run(2, 2, 'success')], 2],
       ['a newer green of the same commit', [again(null), run(5, 1, 'success')], 5],
+      ['a first try under way', [again(null, { run_attempt: 1 }), OLDER_GREEN], 2],
+      ['a first try of a push under way', [again(null, { run_attempt: 1, event: 'push' }), OLDER_GREEN], 2],
+      ['a first try that was cancelled', [run(1, 1, 'cancelled'), OLDER_GREEN], 2],
+      ['a run with no attempt number', [again(null, { run_attempt: undefined }), OLDER_GREEN], 2],
     ]) {
-      const v = both(runs, [run(3, 0, 'success')]);
+      const v = withEarlier(runs, RED_BEFORE);
       if (!v.ok || v.chosen[0].runId !== decides) throw new Error(`second try: ${label} changed the verdict (${v.refusals.join(' | ')})`);
     }
   });
@@ -3558,7 +3634,7 @@ async function selfTest() {
   // events) and `sleep` records the backoff it was asked for.
   const RETRY = BOARD_READ_RETRY;
   const listingUrl = (file, event, page = 1) =>
-    `https://api.github.com/repos/o/r/actions/workflows/${file}/runs?branch=main&event=${event}${event === 'schedule' ? '' : '&status=completed'}&per_page=100&page=${page}`;
+    `https://api.github.com/repos/o/r/actions/workflows/${file}/runs?branch=main&event=${event}&per_page=100&page=${page}`;
   // The shape node 22's fetch throws a connection failure in: a TypeError whose
   // cause carries the code.
   const connectionFailure = (code) => new TypeError('fetch failed', { cause: Object.assign(new Error(`read ${code}`), { code }) });
@@ -3586,9 +3662,9 @@ async function selfTest() {
     const perUrl = new Map();
     const fetchImpl = async (url) => {
       const earlier = /\/actions\/runs\/(\d+)\/attempts\/(\d+)$/.exec(url);
-      const listed = /\/actions\/workflows\/([^/]+)\/runs\?branch=main&event=([a-z_]+)(?:&status=completed)?&per_page=100&page=(\d+)$/.exec(url);
+      const listed = /\/actions\/workflows\/([^/]+)\/runs\?branch=main&event=([a-z_]+)&per_page=100&page=(\d+)$/.exec(url);
       const m = earlier ? [url, `run ${earlier[1]}`, 'attempt', earlier[2]] : listed;
-      if (!m || (listed && url !== listingUrl(listed[1], listed[2], listed[3]))) throw new Error(`stub transport: unexpected URL ${url}`);
+      if (!m) throw new Error(`stub transport: unexpected URL ${url}`);
       const n = (perUrl.get(url) ?? 0) + 1;
       perUrl.set(url, n);
       calls.push(url);
@@ -3751,21 +3827,29 @@ async function selfTest() {
     }
   });
 
-  // RULE 5 through the live read: the schedule listing brings the run that is
-  // under way again, and its earlier try is read for the words of the refusal.
+  // RULE 5 through the live read: the listing brings the run on its later try, and
+  // the attempts before it are read, newest first, until one that answered.
   await check(async () => {
-    const under = { ...greenListing('ci.yml', 'schedule')[0], status: 'in_progress', conclusion: null, run_attempt: 2 };
+    const newest = (status, conclusion, n = 2) => ({ ...greenListing('ci.yml', 'schedule')[0], status, conclusion, run_attempt: n });
     const older = { ...greenListing('ci.yml', 'schedule')[0], id: 4000, head_sha: H[2] };
-    const gate = (attempt) => readPathGate((at) => {
-      if (at.event === 'attempt') return at.file === `run ${under.id}` && at.page === 1 ? attempt : { status: 500 };
-      return at.file === 'ci.yml' && at.event === 'schedule' ? { body: { workflow_runs: [under, older] } } : null;
+    const gate = (latest, attempts) => readPathGate((at) => {
+      if (at.event === 'attempt') return at.file === `run ${latest.id}` && attempts[at.page - 1] ? attempts[at.page - 1] : { status: 500 };
+      return at.file === 'ci.yml' && at.event === 'schedule' ? { body: { workflow_runs: [latest, older] } } : null;
     });
-    const read = await gate({ body: { conclusion: 'failure' } });
-    if (read.exit !== EXIT_FINDINGS || read.calls.length !== 5 || !read.said.includes(`release refused -- CI: the gate waits for run ${under.id}`) || !read.said.includes('Attempt 1 was red (`failure`)')) {
-      throw new Error(`read path: a second try under way did not refuse as a verdict, exit ${read.exit} after ${read.calls.length} requests: ${read.said}`);
+    const ended = (conclusion) => ({ body: { conclusion } });
+    for (const [label, latest, attempts, exit, requests, want] of [
+      ['under way after a red', newest('in_progress', null), [ended('failure')], EXIT_FINDINGS, 5, 'release refused -- CI: the gate waits for run 4100'],
+      ['under way, first try unread', newest('in_progress', null), [{ status: 404 }], EXIT_FINDINGS, 5, 'could not be read'],
+      ['cancelled after a red', newest('completed', 'cancelled'), [ended('failure')], EXIT_FINDINGS, 5, 'concluded failure'],
+      ['cancelled twice after a red', newest('completed', 'cancelled', 3), [ended('failure'), ended('cancelled')], EXIT_FINDINGS, 6, 'its attempt 3 was cancelled'],
+      ['cancelled after a green', newest('completed', 'cancelled'), [ended('success')], 0, 5, 'CI: success -- run 4100 (schedule, attempt 1)'],
+      ['cancelled every time', newest('completed', 'cancelled'), [ended('cancelled')], EXIT_FINDINGS, 5, 'which is no answer'],
+      ['cancelled, first try unread', newest('completed', 'cancelled'), [{ status: 404 }], EXIT_FINDINGS, 5, 'could not be read'],
+      ['cancelled, first try with no conclusion', newest('completed', 'cancelled'), [ended(null)], EXIT_FINDINGS, 5, 'answered no conclusion'],
+    ]) {
+      const g = await gate(latest, attempts);
+      if (g.exit !== exit || g.calls.length !== requests || !g.said.includes(want)) throw new Error(`read path: ${label}: exit ${g.exit} after ${g.calls.length} requests: ${g.said}`);
     }
-    const unread = await gate({ status: 404 });
-    if (unread.exit !== EXIT_FINDINGS || !unread.said.includes('could not be read')) throw new Error(`read path: an unread earlier try changed the verdict, exit ${unread.exit}: ${unread.said}`);
   });
 
   // PIN 4 -- ONE budget per gate run, shared across every workflow x event x
@@ -3906,8 +3990,10 @@ async function selfTest() {
     // A second try under way on the head names no commit there and does not stop
     // the walk: the commit behind it is green itself, and the snapshot publishes
     // that commit alone. Once the second try has passed, the head is the commit.
-    const on = (status, conclusion) => selectSnapshotCommit({
+    // After a cancelled second try the attempt before it says whether the head is green.
+    const on = (status, conclusion, earlier = RED_BEFORE) => selectSnapshotCommit({
       history: H,
+      borrowRecords: new Map([['1/earlier', earlier]]),
       runsByWorkflow: {
         'ci.yml': [run(1, 0, conclusion, { status, run_attempt: 2 }), run(2, 1, 'success')],
         'lint.yml': [run(3, 0, 'success'), run(4, 1, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
@@ -3917,6 +4003,8 @@ async function selfTest() {
       if (on('in_progress', conclusion) !== H[1]) throw new Error(`snapshot: a second try under way (conclusion ${conclusion}) was read as a verdict`);
     }
     if (on('completed', 'success') !== H[0]) throw new Error('snapshot: a pass on the second try was not read');
+    if (on('completed', 'cancelled') !== H[1]) throw new Error('snapshot: the red before a cancelled second try was lost');
+    if (on('completed', 'cancelled', { attempt: 1, conclusion: 'success' }) !== H[0]) throw new Error('snapshot: the green before a cancelled second try does not stand');
   });
   await check(() => {
     // FIRING CONTROL: nothing green anywhere names no commit.
@@ -4112,13 +4200,13 @@ async function selfTest() {
   };
   const recordJob = { name: BORROWED_VERDICT_JOB_NAME, conclusion: 'success' };
   const liveRoute = ({ ciRuns, jobs = [recordJob], jobsStatus = 200, queueRuns = [qrun(21, 0, 'success')] }) => (url) => {
-    const listing = /\/actions\/workflows\/([^/]+)\/runs\?branch=main&event=([a-z_]+)(?:&status=completed)?&per_page/.exec(url);
+    const listing = /\/actions\/workflows\/([^/]+)\/runs\?branch=main&event=([a-z_]+)&per_page/.exec(url);
     if (listing) {
       const [, file, event] = listing;
       const runs = file === 'ci.yml' ? ciRuns : [lintGreen()];
       return { body: { workflow_runs: runs.filter((r) => r.event === event) } };
     }
-    if (/\/actions\/runs\/\d+\/jobs\?filter=latest&per_page=100&page=1$/.test(url)) return { status: jobsStatus, body: { total_count: jobs.length, jobs } };
+    if (/\/actions\/runs\/\d+\/(?:attempts\/1\/jobs\?|jobs\?filter=latest&)per_page=100&page=1$/.test(url)) return { status: jobsStatus, body: { total_count: jobs.length, jobs } };
     if (/\/actions\/workflows\/ci\.yml\/runs\?event=merge_group&head_sha=[0-9a-f]{40}&per_page=20$/.test(url)) return { body: { workflow_runs: queueRuns } };
     return undefined;
   };
@@ -4145,6 +4233,14 @@ async function selfTest() {
     // A record job that was SKIPPED (a push that was not covered) is a full run too.
     const skipped = await liveGate(liveRoute({ ciRuns: [pushRun(11, 0)], jobs: [{ ...recordJob, conclusion: 'skipped' }] }));
     if (skipped.exit !== 0 || skipped.calls.some((u) => u.includes('event=merge_group'))) throw new Error('borrowed live: a skipped record job read as borrowed');
+  });
+  await check(async () => {
+    // A push run whose second try was cancelled: the first try decides, and its
+    // borrowed record is read on that attempt too, not on the cancelled one.
+    const stopped = { ...pushRun(11, 0), conclusion: 'cancelled', run_attempt: 2 };
+    const route = liveRoute({ ciRuns: [stopped] });
+    const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success' } } : route(url)));
+    if (g.exit !== 0 || g.verdict.chosen[0].attempt !== 1 || g.verdict.chosen[0].borrowedFrom !== 21 || !g.calls.some((u) => u.includes('/actions/runs/11/attempts/1/jobs'))) throw new Error(`borrowed live: a green first try before a cancelled one: exit ${g.exit}, ${g.lines.join(' | ')}`);
   });
   await check(async () => {
     // The jobs read fails: REFUSED (exit 1, naming the read), not passed and not NOT MEASURED.

@@ -77,16 +77,17 @@ name: Scheduled Full Run Card
 # A red scheduled run of these two has its failed jobs run once more, by the job
 # `scheduled-red`. The p0 card is filed when the second try is red too, or cut off
 # at a job's time limit, or gives no answer, or cannot be started; the card says
-# which. A person's cancel of the first try files nothing. A run that passes on
-# its second try files no p0 card and is not forgotten: it leaves a row on one
+# which. A person's cancel of the first try files nothing. A run that was red and
+# passes when it is tried again is not forgotten: it leaves a row on one
 # open record card, and a test file that is in two rows gets a card of its own,
 # which triage grades. The rule, its cases and the text of those cards live in
 # `scripts/ci/main-push-red.mjs`, beside the push rule they share their readers with.
 #
-# Until the second try has ended, the release gate refuses when this run is the
-# nearest one and says that it waits for it, and the snapshot selection takes an
-# older commit that is green itself (`scheduled-full-run.mjs`, HALF 3). A pass on
-# the second try counts as a pass there.
+# The release gate waits for a second try that is under way: it refuses when that
+# run is the nearest one, and says so. After a second try that was cancelled, the
+# newest attempt that answered decides, and a pass on the second try is a pass. The
+# snapshot selection reads by the same rule, and takes the newest commit that is
+# green itself (`scheduled-full-run.mjs`, HALF 3).
 #
 # ⛔ The nightly workflows (`UI Coverage`, `Node 22 Floor`) are not tried twice: the
 # job `file` files on their first red.
@@ -353,18 +354,19 @@ jobs:
 
   scheduled-red:
     name: Re-run a red scheduled run once, then file the card
-    # A success is read on a later attempt alone: that is a second try that
-    # passed, and it owes a row. A cancelled run is read on every attempt, because
-    # a job that reached its own time limit ends the run `cancelled` too.
+    # Every end of a later attempt is read: a pass owes a row, and an end without an
+    # answer leaves the red before it open. Of a first attempt, every end but a pass:
+    # a job that reached its own time limit ends the run `cancelled`, and a run that
+    # never started ends `startup_failure`.
     if: >-
       (github.event.workflow_run.name == 'CI' ||
        github.event.workflow_run.name == 'Lint & Type Check') &&
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'main' &&
-      (github.event.workflow_run.conclusion == 'failure' ||
-       github.event.workflow_run.conclusion == 'timed_out' ||
-       github.event.workflow_run.conclusion == 'cancelled' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1))
+      (github.event.workflow_run.run_attempt > 1 ||
+       (github.event.workflow_run.conclusion != 'success' &&
+        github.event.workflow_run.conclusion != 'skipped' &&
+        github.event.workflow_run.conclusion != 'neutral'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -412,7 +414,7 @@ jobs:
             const { rerunStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
             await rerunStep({ github, context, core });
 
-      - name: File the card, or record the pass on the second try
+      - name: File the card, or record the pass
         id: card
         if: >-
           steps.judge.outputs.act == 'file' ||
@@ -420,9 +422,12 @@ jobs:
           (steps.judge.outputs.act == 'rerun' && steps.rerun.outputs.started != 'true')
         uses: actions/github-script@v9
         env:
+          # Empty when the first step asked for no second try.
           NOT_RERUN: >-
-            ${{ steps.fleet.outcome != 'success' && 'the fleet App token could not be minted'
-            || steps.rerun.outputs.error || 'the re-run step failed' }}
+            ${{ steps.fleet.outcome == 'failure' && 'the fleet App token could not be minted'
+            || steps.rerun.outputs.error
+            || steps.rerun.outcome == 'failure' && 'the re-run step failed'
+            || '' }}
         with:
           retries: 3
           retry-exempt-status-codes: 400,401,404,422
