@@ -92,7 +92,7 @@ describe('[#47113] the dry run and taken unique keys', () => {
     const { p } = store([], NO_GLOBAL);
     const s = await run(p, [{ no: 'A', title: 'bad' }, { no: 'A' }, { no: 'A' }, { no: 'B' }], { progressEvery: 3 });
     expect(said(s)).toEqual(['rule_violation', 'created', 'UNIQUE_VIOLATION', 'created']);
-    expect(s.results[2]).toMatchObject({ field: 'no', error: 'Number: an earlier row of this import has the same value, and only one record can have it' });
+    expect(s.results[2]).toMatchObject({ field: 'no', error: 'An earlier row of this import already has the same Number' });
     // …and across the runs of a long file.
     expect(said(await run(store([], NO_GLOBAL).p, [{ no: 'A' }, { no: 'B' }, { no: 'A' }], { progressEvery: 1 })))
       .toEqual(['created', 'created', 'UNIQUE_VIOLATION']);
