@@ -10,7 +10,7 @@
  *   node scripts/nightly-tiers.mjs --self-test
  *   node scripts/nightly-tiers.mjs --packages            # turbo-ls-shaped JSON of the packages that OWN tier files
  *   node scripts/nightly-tiers.mjs --check               # every such package's vitest collection honours the switch
- *   node scripts/nightly-tiers.mjs --failing-files <dir> # tier files the vitest JSON reports under <dir> call failed
+ *   node scripts/nightly-tiers.mjs --failing-files <dir> # test files the vitest JSON reports under <dir> call failed
  *
  * ## The switch
  *
@@ -414,6 +414,24 @@ export function failingTierFilesFromReports(reports, known) {
   return { failed: [...failed].sort(), unmapped: [...unmapped].sort() };
 }
 
+/**
+ * The repo-relative path of a reported file: the longest suffix of `name` that
+ * is a file in the tree. Null when none is.
+ */
+function repoFileOf(name, repoRoot) {
+  const parts = name.split('/').filter(Boolean);
+  for (let i = 0; i < parts.length - 1; i++) {
+    const rel = parts.slice(i).join('/');
+    if (existsSync(path.join(repoRoot, rel))) return rel;
+  }
+  return null;
+}
+
+/**
+ * The failed files of every report under `reportDir`. A failed file outside the
+ * tiers is listed too when the tree has it: the workflow also runs one by name
+ * ("Run the print render test"), and its red belongs on the same card.
+ */
 export function failingTierFiles(reportDir, repoRoot = REPO_ROOT) {
   const known = tierPackages(repoRoot).flatMap(({ path: dir, files }) => files.map((f) => `${dir}/${f}`));
   const reports = [];
@@ -424,7 +442,13 @@ export function failingTierFiles(reportDir, repoRoot = REPO_ROOT) {
       throw new Error(`${file}: not a vitest JSON report (${cause.message})`);
     }
   }
-  return { reportsRead: reports.length, ...failingTierFilesFromReports(reports, known) };
+  const { failed, unmapped } = failingTierFilesFromReports(reports, known);
+  const located = unmapped.map((name) => ({ name, file: repoFileOf(name, repoRoot) }));
+  return {
+    reportsRead: reports.length,
+    failed: [...new Set([...failed, ...located.flatMap(({ file }) => file ?? [])])].sort(),
+    unmapped: located.filter(({ file }) => file === null).map(({ name }) => name),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -559,7 +583,18 @@ export function selfTest() {
     mkdirSync(path.join(reportDir, 'shard-1'), { recursive: true });
     writeFileSync(path.join(reportDir, 'shard-1', 'owner.json'), JSON.stringify(report));
     const fromDisk = failingTierFiles(reportDir, root);
-    check(() => assert(fromDisk.reportsRead === 1 && eq(fromDisk.failed, verdict.failed), 'the disk walk reads the same verdict'));
+    check(() =>
+      assert(
+        fromDisk.reportsRead === 1 && eq(fromDisk.failed, [...verdict.failed, 'packages/owner/test/b.test.ts']) && eq(fromDisk.unmapped, []),
+        `the disk walk reads the same verdict, plus the failed non-tier file the tree has -- got ${JSON.stringify(fromDisk)}`
+      )
+    );
+    const absent = '/home/runner/work/r/r/packages/owner/test/gone.test.ts';
+    writeFileSync(path.join(reportDir, 'shard-1', 'owner.json'), JSON.stringify({ testResults: [{ name: absent, status: 'failed' }] }));
+    check(() => {
+      const gone = failingTierFiles(reportDir, root);
+      assert(eq(gone.failed, []) && eq(gone.unmapped, [absent]), 'a failed file the tree does not have stays unmapped');
+    });
     check(() => assert(failingTierFiles(path.join(root, 'no-such-dir'), root).reportsRead === 0, 'a missing report dir is zero reports, not a crash'));
     writeFileSync(path.join(reportDir, 'shard-1', 'broken.json'), '{not json');
     check(() => assertThrows(() => failingTierFiles(reportDir, root), /not a vitest JSON report/, 'a malformed report is refused loudly'));
@@ -575,7 +610,7 @@ export function selfTest() {
   check(() => assert(judgeCollection('p', tier, ['test/c.test.ts'], ['test/a.e2e.test.ts']).some((p) => /does NOT collect 1 nightly-tier/.test(p)), 'a tier file missing from nightly runs nowhere'));
   check(() => assert(judgeCollection('p', tier, [], []).length === 1, 'an empty nightly collection is exactly one problem: the tier files run nowhere'));
 
-  const FLOOR = 48;
+  const FLOOR = 49;
   assert(cases >= FLOOR, `${cases} cases ran, below the pinned floor of ${FLOOR} -- cases stopped running`);
   console.log(`\u2713 nightly-tiers self-test: ${cases} cases pass.`);
   return SELF_TEST_VERDICT;
@@ -629,9 +664,9 @@ if (isEntrypoint(import.meta.url)) {
     console.log(`\u2713 nightly-tiers --check: ${owners.length} tier-owning package(s) honour ${TIER_ENV} (judged by what vitest collects).`);
   } else if (argv[0] === '--failing-files' && argv.length === 2) {
     const { reportsRead, failed, unmapped } = failingTierFiles(path.resolve(argv[1]));
-    console.error(`nightly-tiers: read ${reportsRead} vitest JSON report(s); ${failed.length} nightly-tier file(s) failed`);
+    console.error(`nightly-tiers: read ${reportsRead} vitest JSON report(s); ${failed.length} file(s) failed`);
     for (const f of failed) process.stdout.write(`${f}\n`);
-    for (const u of unmapped) console.error(`nightly-tiers: failed file outside the nightly tiers (not mapped): ${u}`);
+    for (const u of unmapped) console.error(`nightly-tiers: failed file not found in the tree (not mapped): ${u}`);
   } else {
     usage();
   }
