@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveUnitOf } from '@objectstack/core';
 import { ObjectQL, ScopedContext } from './engine.js';
 import { CROSS_DATASOURCE_TRANSACTION_WRITE_CODE, TRANSACTION_UNSUPPORTED_CODE } from './transaction-errors.js';
 
@@ -303,6 +304,29 @@ describe('a declared datasource that cannot hold the unit', () => {
   it('with only short ones: `ctx.api.transaction` opens one there', async () => {
     const { engine, primary, home } = await engineOf(DEFAULT_TO_HOME, { home: 'short' });
     await new ScopedContext({ isSystem: true } as any, engine).transaction((tx: any) => tx.object('thing').insert({ title: 'a' }));
+    expect(home.log).toEqual(['begin short', 'create thing in home', 'commit']);
+    expect(primary.log).toEqual([]);
+  });
+});
+
+describe('a save the caller may send twice, on a primary with only short transactions', () => {
+  const receipt = { id: 'r1', fingerprint: 'f1' };
+  const save = (engine: ObjectQL, named?: typeof receipt) => saveUnitOf(engine, named && { ...named, records: () => [] })!(
+    (tx: any) => engine.insert('thing', { title: 'a' }, { context: tx }), { isSystem: true }, { require: true },
+  );
+
+  // An ordinary unit keeps no receipt, so the repeat would be stored too.
+  it('is refused where the declared datasource opens ordinary ones; without a receipt it is stored there', async () => {
+    const { engine, home } = await engineOf(DEFAULT_TO_HOME, { primary: 'short' });
+    expect(await refusalOf(save(engine, receipt))).toMatchObject({ code: CROSS_DATASOURCE_TRANSACTION_WRITE_CODE });
+    expect(home.log).toEqual([]);
+    await save(engine);
+    expect(home.log).toEqual(['begin', 'create thing in home', 'commit']);
+  });
+
+  it('is stored in a short one where the declared datasource opens those', async () => {
+    const { engine, primary, home } = await engineOf(DEFAULT_TO_HOME, { primary: 'short', home: 'short' });
+    await save(engine, receipt);
     expect(home.log).toEqual(['begin short', 'create thing in home', 'commit']);
     expect(primary.log).toEqual([]);
   });

@@ -88,7 +88,7 @@ export class TransactionsSectionFacet {
     }
     // [#47276] The datasource the deployment keeps its records in, one answer
     // for every opener: `unitDatasourceOf`.
-    const { driver, datasource: opensOn } = unitDatasourceOf(this.facade, opts?.require === true || isForOneSave(opts));
+    const { driver, datasource: opensOn } = unitDatasourceOf(this.facade, opts?.require === true || isForOneSave(opts), receiptOfSave(opts) !== undefined);
     const drv = driver as any;
     // [#18063] The gate is the DECLARATION, not bare method presence. A
     // subclass inherits `beginTransaction` from a base whose transport has

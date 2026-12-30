@@ -29,11 +29,18 @@
  *   report one. A caller that is told the truth passes `told`: it asked for a
  *   throw (`require: true`), it reads `owned: false`, or it can use a short
  *   transaction.
+ *
+ * And a save that carries a receipt (`receiptOfSave`, `@objectstack/core`):
+ * only a short unit stores one, and the caller was told by the primary that a
+ * repeat of the save stores nothing (`engineStoresSaveOnce`). Where the declared
+ * datasource would open an ordinary unit, a repeat would store the save twice,
+ * so the unit stays on the primary and the write is refused.
  */
 
 import { driverSupportsShortTransactions, driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import type { ObjectQL } from './engine.js';
+import { opensShortUnit } from './short-unit.js';
 
 /** Where a unit opens: the registered name, and the driver. Both are absent on an engine without a primary. */
 export interface UnitDatasource {
@@ -51,7 +58,7 @@ export interface UnitDatasourceHost {
 }
 
 /** The answer; the module header is its contract. */
-export function unitDatasourceOf(owner: ObjectQL | UnitDatasourceHost, told = false): UnitDatasource {
+export function unitDatasourceOf(owner: ObjectQL | UnitDatasourceHost, told = false, withReceipt = false): UnitDatasource {
   // The engine's own members are private to its class; the host names the ones read here.
   const engine = owner as unknown as UnitDatasourceHost;
   const name = engine.defaultDriver ?? undefined;
@@ -71,6 +78,7 @@ export function unitDatasourceOf(owner: ObjectQL | UnitDatasourceHost, told = fa
   // On an object, `default` is what an object that names none has.
   if (engine._registry && [...datasourcesNamedIn(engine._registry)].some((datasource) => datasource !== 'default' && worksThere(datasource))) return primary;
   if (!told && !driverSupportsTransactions(driver) && driverSupportsTransactions(primary.driver)) return primary;
+  if (withReceipt && !opensShortUnit(driver)) return primary;
   return { datasource: declared, driver };
 }
 
