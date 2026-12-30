@@ -57,7 +57,7 @@ const notAnId = (object: string, input: string) =>
     + 'Hand on the id of the row.';
 const tooManyPlaces = (flowName: string, input: string) =>
     `the flow '${flowName}' reads the ids of records in its input '${input}' at more places than can be checked. `
-    + 'In it, and in the flows it calls, give each loop an item variable of its own, and set no variable to a member of itself in a loop.';
+    + 'In it, and in the flows it calls, give each loop an item variable of its own, set no variable to a member of itself in a loop, and split a very large flow.';
 const tooManyWays = (flowName: string, input: string) =>
     `the flow '${flowName}' comes to the ids of records in its input '${input}' in more ways than can be checked. `
     + 'In it, and in the flows it calls, set a variable from another one in fewer steps.';

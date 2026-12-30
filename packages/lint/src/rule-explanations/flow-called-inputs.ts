@@ -31,9 +31,10 @@ export const FLOW_CALLED_INPUT_NOT_FOLLOWED_EXPLANATION: RuleExplanation = {
     'A `subflow` or `map` step asks, for each record id it hands on, whether the persons who supplied values to the ' +
       'run may read the row. It finds the ids by following the input through the called flow. A name that many loops ' +
       'share, each over a member of the others\' item, a variable that is set to a member of itself in a loop, a long ' +
-      'chain of assignments, many variables in a row each set in several ways, and loops nested deeper than 32 levels ' +
-      'are more than it follows. The step then fails.',
+      'chain of assignments, many variables in a row each set in several ways, loops nested deeper than 32 levels, ' +
+      'and flows that together have thousands of such loops, variables and calls are more than it follows. The step ' +
+      'then fails.',
     'In the called flow, and in the flows it calls, give each `loop` an `iteratorVariable` of its own, set no ' +
-      'variable to a member of itself in a loop, set one variable from another in fewer steps, and nest loops less deep.',
+      'variable to a member of itself in a loop, set one variable from another in fewer steps, nest loops less deep, and split a very large flow.',
   ],
 };

@@ -274,8 +274,8 @@ export function validateFlowCalledInputs(stack: AnyRec): FlowCalledInputFinding[
               `checked, so the step fails`,
             hint:
               `In flow '${name}', and in the flows it calls, give each loop an iteratorVariable of its own, set no ` +
-              `variable to a member of itself in a loop, set one variable from another in fewer steps, and nest loops ` +
-              `less deep`,
+              `variable to a member of itself in a loop, set one variable from another in fewer steps, nest loops ` +
+              `less deep, and split a very large flow`,
           });
           continue;
         }

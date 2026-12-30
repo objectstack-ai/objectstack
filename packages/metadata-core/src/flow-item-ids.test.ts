@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseCelToAst } from '@objectstack/formula';
-import { madeOfItemIds } from './flow-item-ids.js';
+import { madeOfItemIds, MAX_ITEM_ID_WORK } from './flow-item-ids.js';
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const set = (assignments: Record<string, string>) =>
@@ -11,9 +11,9 @@ const loop = (collection: string, iteratorVariable: string, nodes: unknown[] = [
   ({ id: 'l', type: 'loop', config: { collection: cel(collection), iteratorVariable, body: { nodes, edges: [] } } });
 
 /** What a map over `list`, after `steps`, hands on by `source`: the places, spelled out, or `undefined`. */
-function made(source: string, steps: unknown[] = [], list = 'items') {
+function made(source: string, steps: unknown[] = [], list = 'items', work = { done: 0 }) {
   const config = { collection: cel(list), indexVariable: 'i', flowName: 'f', input: {} };
-  const answer = madeOfItemIds({ nodes: [...steps, { id: 'm', type: 'map', config }], edges: [] }, config, parseCelToAst)(cel(source));
+  const answer = madeOfItemIds({ nodes: [...steps, { id: 'm', type: 'map', config }], edges: [] }, config, parseCelToAst, work)(cel(source));
   return answer && [answer.places.map((path) => path.map((key) => key ?? '*').join('.')).sort().join(' '), answer.via ?? ''];
 }
 
@@ -81,12 +81,27 @@ describe('madeOfItemIds', () => {
     }
   });
 
-  it('is told in time', () => {
-    const begun = performance.now();
+  it('of many variables, in no more work than is allowed', () => {
+    const work = { done: 0 };
     const chain = Array.from({ length: 5000 }, (_, at) => set({ [`v${at + 1}`]: `v${at}.map(q, q + 1)` })).reverse();
-    expect(made('v5000[0]', [...chain, set({ v0: 'items.map(q, int(q.id))' })])).toEqual(['', 'v5000']);
+    expect(made('v5000[0]', [...chain, set({ v0: 'items.map(q, int(q.id))' })], 'items', work)).toEqual(['', 'v5000']);
+    expect(work.done).toBeLessThan(MAX_ITEM_ID_WORK / 10);
     const names = Array.from({ length: 60 }, (_, at) => `w${at}`);
-    expect(made('w7', [set({ w0: 'items' }), ...names.flatMap((from) => names.map((to) => set({ [to]: `{"${to}": ${from}}` })))])).toEqual(['', 'w7']);
-    expect(performance.now() - begun).toBeLessThan(3000);
+    work.done = 0;
+    expect(made('w7', [set({ w0: 'items' }), ...names.flatMap((from) => names.map((to) => set({ [to]: `{"${to}": ${from}}` })))], 'items', work)).toEqual(['', 'w7']);
+    expect(work.done).toBeLessThan(MAX_ITEM_ID_WORK / 10);
+  });
+
+  it('counts every variable but the item where that takes more work', () => {
+    // Each of them holds all the others.
+    const each = (count: number, of: string) => Array.from({ length: count }, (_, at) => set({ [`x.a${at}`]: at === 0 ? of : 'x' }));
+    for (const [count, stops] of [[20, false], [1500, true]] as const) {
+      const work = { done: 0 };
+      expect(made('x.a7', each(count, 'other'), 'items', work)).toEqual(stops ? ['', 'x.a7'] : undefined);
+      expect(work.done === MAX_ITEM_ID_WORK).toBe(stops);
+      expect(made('y.z', each(count, 'other'))).toEqual(stops ? ['', 'y.z'] : undefined);
+      expect(made('item.name', each(count, 'other'))).toBeUndefined();
+      expect(made('item.id', each(count, 'other'))).toEqual(['', '']);
+    }
   });
 });

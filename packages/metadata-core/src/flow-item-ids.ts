@@ -23,7 +23,8 @@
  *    and filtered by one is a choice made by it.
  *  - What cannot be told counts as made of an `id`: a source that does not parse,
  *    an operation that is not known here, more places than are kept, and every
- *    variable of a flow whose steps are not all listed ({@link hidesSteps}).
+ *    variable of a flow whose steps are not all listed ({@link hidesSteps}) or
+ *    that takes more work than {@link MAX_ITEM_ID_WORK}.
  *  - The order of the steps is not looked at: a variable holds what any step sets
  *    it to. What a `script`, a connector or a called flow answers is not followed.
  */
@@ -43,6 +44,13 @@ export interface MadeOfItemIds {
 
 /** How many places of one value are kept; past that the whole value counts. How many parts the name of a variable has. */
 const MAX_KEPT = 32;
+/**
+ * How many variables are looked at to tell what those of one flow hold, each time
+ * one is; past it every variable counts as made of an `id`. A flow that sets 5,000
+ * variables, each from the one before, comes to 10,000, and one that sets 60
+ * variables from each other in every way to 5,600.
+ */
+export const MAX_ITEM_ID_WORK = 200_000;
 
 /** The places in a value that hold something made of an `id`, each by its spelling. */
 type Places = ReadonlyMap<string, FlowValuePath>;
@@ -224,12 +232,14 @@ function allNames(node: Ast, at: (name: string) => void): void {
  * made of an item's own `id`. `flow` is `undefined` where it is not known: every
  * variable but the item then counts as made of one.
  */
-export function madeOfItemIds(flow: unknown, config: Readonly<Record<string, unknown>>, parse: CelSourceParser): (slot: unknown) => MadeOfItemIds | undefined {
+export function madeOfItemIds(
+  flow: unknown, config: Readonly<Record<string, unknown>>, parse: CelSourceParser, work: { done: number } = { done: 0 },
+): (slot: unknown) => MadeOfItemIds | undefined {
   const item = itemNameOf(config);
   const index = config.indexVariable;
   const listed = Array.isArray((flow as { nodes?: unknown } | undefined)?.nodes) && !hidesSteps(flow) ? sourcesOf(flow, parse) : undefined;
-  const told = listed !== undefined && listed.every(({ to }) => to.split('.').length <= MAX_KEPT);
-  const sources = told ? listed : [];
+  let told = listed !== undefined && listed.every(({ to }) => to.split('.').length <= MAX_KEPT);
+  const sources = listed !== undefined && told ? listed : [];
   /** The variables whose name goes on after `name` and a dot, by each such `name`. */
   const longer = new Map<string, Array<{ name: string; rest: string[] }>>();
   for (const name of new Set(sources.map(({ to }) => to))) {
@@ -266,6 +276,8 @@ export function madeOfItemIds(flow: unknown, config: Readonly<Record<string, unk
   const readBy = new Map<string, Set<Source>>();
   const reading = (name: string, by?: Source): Places => {
     if (by) (readBy.get(name) ?? readBy.set(name, new Set()).get(name)!).add(by);
+    if (by) work.done = Math.min(work.done + 1 + (longer.get(name)?.length ?? 0), MAX_ITEM_ID_WORK);
+    if (work.done === MAX_ITEM_ID_WORK) told = false;
     if (!told && ![item, index, 'current_user'].includes(name.split('.', 1)[0]!)) return WHOLE;
     return union([held.get(name) ?? NONE, ...(longer.get(name) ?? []).map(({ name: full, rest }) => {
       if (by) (readBy.get(full) ?? readBy.set(full, new Set()).get(full)!).add(by);
@@ -274,6 +286,7 @@ export function madeOfItemIds(flow: unknown, config: Readonly<Record<string, unk
   };
   const open = new Set(sources);
   for (const each of open) {
+    if (!told) break;
     open.delete(each);
     const value = each.ast === null ? WHOLE : heldBy(each.ast, (name) => reading(name, each));
     const before = held.get(each.to) ?? NONE;
@@ -283,6 +296,8 @@ export function madeOfItemIds(flow: unknown, config: Readonly<Record<string, unk
     for (const reader of readBy.get(each.to) ?? []) open.add(reader);
   }
 
+  /** What each variable a slot reads holds in the end. */
+  const settled = new Map<string, Places>();
   return (slot) => {
     const { dialect: kind, source: text } = (typeof slot === 'object' && slot !== null ? slot : {}) as Record<string, unknown>;
     if (kind !== 'cel' || typeof text !== 'string') return undefined;
@@ -291,7 +306,7 @@ export function madeOfItemIds(flow: unknown, config: Readonly<Record<string, unk
     let via: string | undefined;
     const places = !isAst(ast) ? WHOLE : heldBy(ast, (name) => {
       if (name === index && name !== item) return NONE;
-      const holds = reading(name);
+      const holds = settled.get(name) ?? settled.set(name, reading(name)).get(name)!;
       if (holds.size > 0 && name !== item) via ??= name;
       return holds;
     });

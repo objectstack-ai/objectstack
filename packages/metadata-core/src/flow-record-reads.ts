@@ -55,7 +55,8 @@
  * Each flow and each step is read once, however the flows call each other.
  * What is bound to ONE name can stand for a number of places that doubles with
  * each of them, and so can the ways to one place. {@link MAX_PLACES},
- * {@link MAX_WAYS}, {@link MAX_READS} and {@link MAX_JOINS} bound that, and what is past a bound is told, never dropped:
+ * {@link MAX_WAYS} and {@link MAX_READS} bound that in one flow, {@link MAX_WALK_WORK} in all
+ * the flows of a walk together, and what is past a bound is told, never dropped:
  * {@link FlowRecordRead.unfollowed}. So is a flow that nests its regions deeper
  * than its steps are listed ({@link hidesSteps}).
  */
@@ -72,8 +73,16 @@ const MAX_WAYS = 4_096;
 const MAX_NAME_PARTS = 64;
 /** How many places inside its inputs one flow is said to read. */
 const MAX_READS = 256;
-/** How many reads of called flows are joined to a place inside a value, in one walk. */
-const MAX_JOINS = 50_000;
+/**
+ * How much work one walk does on places inside values, in all the flows it reads
+ * together ({@link FlowWalkWork}); past it, what is left is told as unfollowed.
+ * None of 74 flows of HotCRM and the example apps comes to any. Eight flows that
+ * call each other in a row by 20 steps each, every one with 100 loops and 300
+ * reads, come to 905,000.
+ */
+export const MAX_WALK_WORK = 2_000_000;
+/** What one place that is told or joined counts, beside the keys of its path. */
+const PLACE_WORK = 10;
 /** How deep `collectFlowGraphs` lists the regions of a flow. */
 const LISTED_DEPTH = 32;
 
@@ -120,6 +129,24 @@ export interface FlowRecordRead {
 export interface FlowToRead {
   readonly key: string;
   readonly flow: unknown;
+}
+
+/**
+ * The work one walk has done on places inside values: a binding that is tried
+ * counts one for each binding on the way to it, a place that is told or joined
+ * {@link PLACE_WORK} and one for each key of its path. It never passes
+ * {@link MAX_WALK_WORK}. What an input is read for as it is costs no more than
+ * the definitions are long, and is not counted.
+ */
+export interface FlowWalkWork {
+  done: number;
+}
+
+/** Counts `more` work, and answers whether it may be done. */
+function mayDo(work: FlowWalkWork, more: number): boolean {
+  if (work.done >= MAX_WALK_WORK) return false;
+  work.done = Math.min(work.done + more, MAX_WALK_WORK);
+  return work.done < MAX_WALK_WORK;
 }
 
 /** What the walk asks of its driver: the flow a call by `name` from the flow `caller` reaches. */
@@ -249,12 +276,10 @@ class FlowNames {
   private longest = 0;
   /** The names of several parts, by each start of one. */
   private readonly starts = new Map<string, Array<readonly string[]>>();
-  /** How many of them were looked at for the places the slots name. */
-  private looks = 0;
   /** `true` where the names are more, or longer, than are followed. */
   tooMany: boolean;
 
-  constructor(flow: FlowParsed, nodes: readonly FlowStep[]) {
+  constructor(flow: FlowParsed, nodes: readonly FlowStep[], private readonly work: FlowWalkWork) {
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
       if (variable?.isInput === true && typeof variable.name === 'string') this.inputs.add(variable.name);
     }
@@ -295,7 +320,6 @@ class FlowNames {
       const place = placeOfSlot(step.slot);
       if (place && place.length <= MAX_NAME_PARTS) pushTo(from, leadOf(place), { ...step, place });
     }
-    let added = 0;
     for (const name of names) {
       const parts = name.split('.');
       if (parts.length === 1) continue;
@@ -303,10 +327,10 @@ class FlowNames {
         const start = parts.slice(0, length).join('.');
         pushTo(this.starts, start, parts);
         for (const { to, place, each, step } of from.get(start) ?? []) {
-          added += 1;
+          if (!mayDo(this.work, 1)) return false;
           const more = parts.slice(place.length);
           if (more.length === 0 || !startsWith(parts, place) || (each && !/^\d+$/.test(more[0]!))) continue;
-          if (added > MAX_JOINS || bindings.length > MAX_WAYS) return false;
+          if (bindings.length > MAX_WAYS) return false;
           const held = [...to.split('.'), ...(each ? more.slice(1) : more)];
           if (held.length > MAX_NAME_PARTS) {
             bindings.push({ to, name, rest: [], step, past: true });
@@ -329,34 +353,49 @@ class FlowNames {
     const over = new Map<string, PlacedBinding[]>();
     for (const binding of bindings) pushTo(over, binding.name, binding);
     const numbers = new Map(bindings.map((binding, at) => [binding, at]));
-    const seen = new Set<string>();
-    const found: Array<{ name: string; origin: Origin; by: readonly PlacedBinding[] }> = [];
-    /** The places of each name, each once, by its spelling. */
-    const places = new Map<string, Set<string>>();
-    const bind = (binding: PlacedBinding, from: Origin, by: readonly PlacedBinding[]): void => {
-      const own = places.get(binding.to) ?? places.set(binding.to, new Set()).get(binding.to)!;
-      const path = [...from.path, ...binding.rest];
-      const spelling = JSON.stringify([from.input, path]);
-      const full = binding.past === true || by.length >= MAX_PLACES || (by.length > 0 && own.size >= MAX_PLACES && !own.has(spelling));
+    const found: Array<{ name: string; origin: Origin; at: Place; by: readonly PlacedBinding[]; way: readonly number[] }> = [];
+    /** The places of each name, each once, and the ways to it by the bindings they pass. */
+    const places = new Map<string, Map<Place | undefined, Set<string>>>();
+    const bind = (binding: PlacedBinding, from: Origin, start: Place, by: readonly PlacedBinding[], passed: readonly number[]): void => {
+      const own = places.get(binding.to) ?? places.set(binding.to, new Map<Place | undefined, Set<string>>()).get(binding.to)!;
+      const full = binding.past === true || by.length >= MAX_PLACES || (by.length > 0 && own.size >= MAX_PLACES && !own.has(knownIn(start, binding.rest)));
       const ways = from.ways ?? (!from.unfollowed && !full && by.length > 0 && found.length >= MAX_WAYS ? true : undefined);
-      const origin: Origin = from.unfollowed || full || ways
-        ? { input: from.input, path: [], inside: true, unfollowed: true, ...(ways ? { ways } : {}) }
-        : { input: from.input, path, inside: true };
-      const way = origin.unfollowed ? [] : [...by, binding];
-      const place = origin.unfollowed ? JSON.stringify([from.input, true, ways]) : spelling;
-      const key = JSON.stringify([binding.to, place, way.map((each) => numbers.get(each)).sort()]);
-      if (seen.has(key)) return;
-      seen.add(key);
-      if (!own.has(place)) pushTo(this.bound, binding.to, origin);
-      own.add(place);
-      found.push({ name: binding.to, origin, by: way });
+      if (from.unfollowed || full || ways) {
+        const lost = placeIn(inputs.get(from.input)!, ways ? LOST_WAYS : LOST);
+        if (own.has(lost)) return;
+        own.set(lost, new Set());
+        const origin: Origin = { input: from.input, path: [], inside: true, unfollowed: true, ...(ways ? { ways } : {}) };
+        pushTo(this.bound, binding.to, origin);
+        found.push({ name: binding.to, origin, at: lost, by: [], way: [] });
+        return;
+      }
+      const at = binding.rest.reduce(placeIn, start);
+      const way = [...passed, numbers.get(binding)!].sort((a, b) => a - b);
+      const key = way.join();
+      const known = own.get(at);
+      if (known?.has(key)) return;
+      const origin: Origin = { input: from.input, path: [...from.path, ...binding.rest], inside: true };
+      if (known) known.add(key);
+      else {
+        own.set(at, new Set([key]));
+        pushTo(this.bound, binding.to, origin);
+      }
+      found.push({ name: binding.to, origin, at, by: [...by, binding], way });
     };
-    for (const binding of bindings) if (this.inputs.has(binding.name)) bind(binding, { input: binding.name, path: [], inside: false }, []);
-    for (let at = 0; at < found.length; at += 1) {
-      const { name, origin, by } = found[at]!;
+    const inputs = new Map([...this.inputs].map((input): [string, Place] => [input, new Map()]));
+    for (const binding of bindings) {
+      const at = inputs.get(binding.name);
+      if (at) bind(binding, { input: binding.name, path: [], inside: false }, at, [], []);
+    }
+    for (let next = 0; next < found.length; next += 1) {
+      const { name, origin, at, by, way } = found[next]!;
       for (const binding of over.get(name) ?? []) {
-        if (!by.includes(binding)) bind(binding, origin, by);
-        else if (runAgain(by.slice(by.indexOf(binding)))) bind(binding, { ...origin, unfollowed: true }, by);
+        if (!mayDo(this.work, 1 + by.length)) {
+          this.tooMany = true;
+          return;
+        }
+        if (!by.includes(binding)) bind(binding, origin, at, by, way);
+        else if (runAgain(by.slice(by.indexOf(binding)))) bind(binding, { ...origin, unfollowed: true }, at, by, way);
       }
     }
   }
@@ -379,12 +418,12 @@ class FlowNames {
     return names;
   }
 
-  /** The names of several parts that may go on where `parts` leaves a key open or ends; none past {@link MAX_JOINS}. */
+  /** The names of several parts that may go on where `parts` leaves a key open or ends; none past {@link MAX_WALK_WORK}. */
   private startedBy(parts: FlowValuePath): ReadonlyArray<readonly string[]> {
     const names = this.starts.get(leadOf(parts)) ?? [];
-    this.looks += names.length;
-    if (this.looks > MAX_JOINS) this.tooMany = true;
-    return this.looks > MAX_JOINS ? [] : names;
+    if (names.length === 0 || mayDo(this.work, names.length)) return names;
+    this.tooMany = true;
+    return [];
   }
 
   /** The names `parts` starts with at a key it leaves open. */
@@ -400,16 +439,24 @@ class FlowNames {
       (own.length > parts.length && startsWith(own, parts) ? [{ name: own.join('.'), rest: [], under: own.slice(parts.length) }] : []));
   }
 
+  /** The places the name `name` is bound to. Once the work is done, only the items of an input: a `map` may hand those on as they are. */
+  private boundTo(name: string, rest: FlowValuePath): readonly Origin[] {
+    const all = this.bound.get(name) ?? [];
+    if (all.every(({ path }) => mayDo(this.work, PLACE_WORK + path.length + rest.length))) return all;
+    this.tooMany = true;
+    return rest.length > 0 ? [] : all.filter(({ path }) => path.length === 1 && path[0] === null);
+  }
+
   /** The places in this flow's inputs a slot's value, or something in it, may come from. */
   originsOf(slot: unknown): Origin[] {
     const place = placeOfSlot(slot);
     const held = [...this.namesAt(place), ...this.namesUnder(place)].flatMap(({ name, rest, under }: { name: string; rest: FlowValuePath; under?: FlowValuePath }) => {
       const at = under ? { under } : {};
       const own: Origin[] = this.inputs.has(name) ? [{ input: name, path: rest, inside: true, ...at }] : [];
-      return [...own, ...(this.bound.get(name) ?? []).map((from): Origin => ({ ...from, path: from.unfollowed ? [] : [...from.path, ...rest], inside: true, ...at }))];
+      return [...own, ...this.boundTo(name, rest).map((from): Origin => ({ ...from, path: from.unfollowed ? [] : [...from.path, ...rest], inside: true, ...at }))];
     });
     return [...this.namesIn(place).flatMap(({ name, rest }) => {
-      const origins = (this.bound.get(name) ?? []).map((from): Origin => (from.unfollowed ? from : { ...from, path: [...from.path, ...rest] }));
+      const origins = this.boundTo(name, rest).map((from): Origin => (from.unfollowed ? from : { ...from, path: [...from.path, ...rest] }));
       if (this.inputs.has(name)) {
         const plain = handedOnVariable(slot) !== undefined;
         origins.unshift({ input: name, path: rest, inside: rest.length > 0 || !plain || (this.rebound.has(name) && !this.unwritten.has(name)) });
@@ -419,8 +466,18 @@ class FlowNames {
   }
 }
 
-const samePlace = (a: { input: string; path: FlowValuePath }, b: { input: string; path: FlowValuePath }): boolean =>
-  a.input === b.input && JSON.stringify(a.path) === JSON.stringify(b.path);
+/** A place in the value of an input, by the places its keys lead to: the same place is the same object. */
+interface Place extends Map<string | number | symbol | null, Place> {}
+/** What stands for the places of an input that were not followed, and for those with too many ways to them. */
+const LOST = Symbol('lost');
+const LOST_WAYS = Symbol('lost ways');
+
+const placeIn = (place: Place, key: string | number | symbol | null): Place => place.get(key) ?? place.set(key, new Map()).get(key)!;
+/** The place `rest` leads to, where one of that kind was met before. */
+const knownIn = (place: Place | undefined, rest: FlowValuePath): Place | undefined => {
+  for (let at = 0; place && at < rest.length; at += 1) place = place.get(rest[at]!);
+  return place;
+};
 
 /** What runs the steps in it again: a `loop`, by the name it binds, or a way back in a graph. */
 interface Again {
@@ -606,7 +663,7 @@ class Reads {
  * it needs and is resumed with it, or with `null` where it cannot be read, so a
  * driver that awaits its reads and one that does not walk one copy.
  */
-export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, FlowRecordRead[], FlowToRead | null> {
+export function* flowRecordReadsWalk(root: FlowToRead, work: FlowWalkWork = { done: 0 }): Generator<FlowCallRead, FlowRecordRead[], FlowToRead | null> {
   // Every flow within reach, each read once, the nearest first.
   const flows = new Map<string, FlowOnce>();
   let level: FlowToRead[] = [root];
@@ -614,7 +671,7 @@ export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, 
     const next: FlowToRead[] = [];
     for (const { key, flow } of level) {
       if (flows.has(key)) continue;
-      const once = readOnce(key, flow);
+      const once = readOnce(key, flow, work);
       flows.set(key, once);
       if (depth === MAX_CALL_DEPTH) continue;
       for (const step of once.steps) {
@@ -628,34 +685,53 @@ export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, 
     level = next;
   }
   // What the called flows read, one level of calls further in each round.
-  let joins = 0;
   let reads = new Map<string, FlowRecordRead[]>();
   for (let depth = 0; depth <= MAX_CALL_DEPTH; depth += 1) {
     const before = reads;
     reads = new Map();
+    /** What each called flow reads, by its input; `once` is what is asked once the work is done: one read inside the value, and those of the value itself. */
+    const readsBy = new Map<string, Map<string, { all: FlowRecordRead[]; once: FlowRecordRead[] }>>();
     for (const [key, { steps }] of flows) {
       const own = new Reads();
+      /** The inputs told as unfollowed since the work is done, each once. */
+      const lost = new Set<string>();
+      const lose = ({ input }: { input: string }, { object, bySystem }: FlowRecordRead): void => {
+        if (lost.has(input)) return;
+        lost.add(input);
+        own.add({ input, path: [], object, bySystem, inside: true, unfollowed: true });
+      };
       for (const step of steps) {
         if (!('call' in step)) {
-          own.add(step);
+          if (!step.inside || step.unfollowed || mayDo(work, PLACE_WORK + step.path.length)) own.add(step);
+          else lose(step, step);
           continue;
         }
-        const byInput = new Map<string, FlowRecordRead[]>();
-        for (const read of (step.called === undefined ? undefined : before.get(step.called)) ?? []) {
-          pushTo(byInput, read.input, read);
+        if (step.called === undefined) continue;
+        let byInput = readsBy.get(step.called);
+        if (!byInput) {
+          readsBy.set(step.called, byInput = new Map());
+          for (const read of before.get(step.called) ?? []) {
+            const of = byInput.get(read.input) ?? byInput.set(read.input, { all: [], once: [] }).get(read.input)!;
+            if (!read.inside || of.all.every((each) => !each.inside)) of.once.push(read);
+            of.all.push(read);
+          }
         }
-        for (const { calleeInput, input, path, under, inside, unfollowed, ways } of step.carried) {
-          for (const read of byInput.get(calleeInput) ?? []) {
+        for (const origin of step.carried) {
+          const { calleeInput, input, path, under, inside, unfollowed, ways } = origin;
+          for (const read of byInput.get(calleeInput)?.[work.done < MAX_WALK_WORK ? 'all' : 'once'] ?? []) {
             const { inside: readInside, unfollowed: readUnfollowed, ways: readWays, ...rest } = read;
-            const at = readUnfollowed ? [] : past(under, read.path);
-            if (at === undefined) continue;
             // A list handed on per item is a list of lists.
             const deep = inside || readInside === true || (path.length > 0 && read.path.length > 0);
-            if (deep) joins += 1;
-            const lost = unfollowed || readUnfollowed || (deep && joins > MAX_JOINS);
-            own.add({ ...rest, input, path: lost ? [] : [...path, ...at], ...(deep ? { inside: true } : {}), ...(lost ? { unfollowed: true } : {}), ...(ways || readWays ? { ways: true } : {}) });
-            // What is handed on as it is may still be read as it is.
-            if (inside && joins > MAX_JOINS) break;
+            if (deep && !mayDo(work, PLACE_WORK + path.length + read.path.length)) {
+              lose(origin, read);
+              // What is handed on as it is may still be read as it is.
+              if (inside) break;
+              continue;
+            }
+            const at = readUnfollowed ? [] : past(under, read.path);
+            if (at === undefined) continue;
+            const gone = unfollowed || readUnfollowed;
+            own.add({ ...rest, input, path: gone ? [] : [...path, ...at], ...(deep ? { inside: true } : {}), ...(gone ? { unfollowed: true } : {}), ...(ways || readWays ? { ways: true } : {}) });
           }
         }
       }
@@ -668,20 +744,20 @@ export function* flowRecordReadsWalk(root: FlowToRead): Generator<FlowCallRead, 
 }
 
 /** {@link flowRecordReadsWalk} for a driver that has every flow at hand. */
-export function flowRecordReads(root: FlowToRead, callee: (call: FlowCallRead) => FlowToRead | null): FlowRecordRead[] {
-  const walk = flowRecordReadsWalk(root);
+export function flowRecordReads(root: FlowToRead, callee: (call: FlowCallRead) => FlowToRead | null, work?: FlowWalkWork): FlowRecordRead[] {
+  const walk = flowRecordReadsWalk(root, work);
   let step = walk.next();
   while (!step.done) step = walk.next(callee(step.value));
   return step.value;
 }
 
-function readOnce(key: string, definition: unknown): FlowOnce {
+function readOnce(key: string, definition: unknown, work: FlowWalkWork): FlowOnce {
   const flow = definition as FlowParsed | null | undefined;
   const steps: FlowOnce['steps'] = [];
   const bySystem = recordOf(flow)?.runAs === 'system';
   if (!flow || typeof flow !== 'object') return { steps };
   const nodes = stepsOf(flow);
-  const names = new FlowNames(flow, nodes);
+  const names = new FlowNames(flow, nodes, work);
   if (names.inputs.size === 0) return { steps };
   const addSlot = (slot: unknown, object: string, tail: FlowValuePath = [], insideTail = false): void => {
     for (const { input, path, under, inside, unfollowed, ways } of names.originsOf(slot)) {
@@ -743,9 +819,9 @@ function readOnce(key: string, definition: unknown): FlowOnce {
 function handedOn(names: FlowNames, slot: unknown, item: string | undefined, collection: unknown): Origin[] {
   const origins = names.originsOf(slot);
   if (item === undefined || handedOnVariable(slot) !== item) return origins;
-  const lists = names.originsOf(collection).filter((list) => !list.inside && !list.under);
+  const lists = new Set(names.originsOf(collection).filter((list) => !list.inside && !list.under).map(({ input }) => input));
   return origins.map((origin) =>
-    (!origin.under && lists.some((list) => samePlace(origin, { input: list.input, path: [null] })) ? { ...origin, inside: false } : origin));
+    (!origin.under && origin.path.length === 1 && origin.path[0] === null && lists.has(origin.input) ? { ...origin, inside: false } : origin));
 }
 
 /**

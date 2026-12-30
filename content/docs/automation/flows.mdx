@@ -2587,7 +2587,9 @@ each item. The called flow may set it to a variable first (`assignment`).
   further in each time, or where loops are nested deeper than 32 levels, the ids
   stand at more places than are checked, and the step fails. So it does where a
   long row of variables, each set from the one before by several steps, comes to
-  an id in more ways than are checked.
+  an id in more ways than are checked, and where the called flow and the flows it
+  calls together have thousands of loops, variables and calls that hand such
+  values on. Split a flow of that size.
   `objectstack validate` reports it (`flow-called-input-not-followed`).
 
 Declare `objectName` on every input of a called flow that holds a record's id.
