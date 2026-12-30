@@ -138,6 +138,13 @@ describe('[#46825] GET /auth/me/permissions', () => {
         expect(body.fields).toEqual({ 'item.cost': CLOSED });
     });
 
+    it('a caller who resolves no permission set is told nothing, and nothing is asked', async () => {
+        const getMetadataReadableFields = judge();
+        const body = await answer({ resolvePermissionSetsForContext: async () => [], getMetadataReadableFields });
+        expect(body).toMatchObject({ permissionSets: [], fields: {}, systemPermissions: [] });
+        expect(getMetadataReadableFields).not.toHaveBeenCalled();
+    });
+
     it('without a security service the answer stays the open one, with no field named', async () => {
         const body = await answer();
         expect(body).toMatchObject({ authenticated: true, objects: {}, fields: {} });

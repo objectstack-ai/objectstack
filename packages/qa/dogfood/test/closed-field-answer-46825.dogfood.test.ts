@@ -226,9 +226,10 @@ describe('[#46825] the permission answer closes a field the caller may not use',
     },
   );
 
-  it('the platform administrator without the capability reads the same', async () => {
+  it('the platform administrator without the capability: the same fields, but for the row their View All Fields reads', async () => {
     const answer = await answerOf(tokens.operator);
-    expect(closedIn(answer, ITEM)).toEqual([...CLOSED_ITEM, 'write_only'].sort());
+    expect(answer.systemPermissions).not.toContain(CAPABILITY);
+    expect(closedIn(answer, ITEM)).toEqual(CLOSED_ITEM);
     expect(closedIn(answer, RATE)).toEqual(['daily']);
   });
 
