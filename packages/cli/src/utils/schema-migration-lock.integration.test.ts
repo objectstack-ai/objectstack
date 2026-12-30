@@ -44,7 +44,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -423,6 +423,149 @@ if (PG_URL) {
       expect(createdByControl).toBe(0);
       expect(`${control.stdout}${control.stderr}`.match(BOOT_WAIT_LINE)).toBeNull();
       expect(`${control.stdout}${control.stderr}`).not.toMatch(SYNC_FAILED);
+    });
+  });
+}
+
+/**
+ * [#47189] The project declares its default datasource by host and port, and
+ * nothing in the environment names a database. The boot then opens a local
+ * SQLite file first, and the tables are in the declared server: the lock has to
+ * be on the server. Before, it was on the driver opened first, so on nothing.
+ *
+ * `same47189` is a second datasource on the SAME database: a run takes the lock
+ * of each database once, and never waits for itself.
+ */
+if (PG_URL) {
+  describe('two runs over one DECLARED default datasource serialize on the same lock (#47189, live postgres)', () => {
+    let dir: string;
+    const applied = { queued: 0, runs: [] as Run[], control: null as Run | null, created: [] as string[] };
+    const booted = { queued: 0, runs: [] as Run[], control: null as Run | null, created: [] as string[] };
+
+    const project = (name: string): string => {
+      const cwd = join(dir, name);
+      mkdirSync(cwd, { recursive: true });
+      const at = new URL(PG_URL);
+      const config = {
+        host: at.hostname, port: Number(at.port || 5432), database: LIVE_DATABASE, username: decodeURIComponent(at.username),
+      };
+      writeFileSync(join(cwd, 'objectstack.config.ts'), `export default ${JSON.stringify({
+        name: 'migration_lock_47189',
+        label: 'Migration lock',
+        datasources: [
+          { name: 'home47189', driver: 'postgres', config },
+          { name: 'same47189', driver: 'postgres', config },
+        ],
+        datasourceMapping: [{ default: true, datasource: 'home47189' }],
+        objects: [
+          { name: 'ml_ticket', label: 'Ticket', fields: { title: { type: 'text', label: 'Title' } } },
+          { name: 'ml_side', label: 'Side', datasource: 'same47189', fields: { title: { type: 'text', label: 'Title' } } },
+        ],
+      })};\n`);
+      return cwd;
+    };
+    const run = (cwd: string, args: string[], extra: Record<string, string> = {}): Promise<Run> =>
+      new Promise((resolvePromise) => {
+        const password = decodeURIComponent(new URL(PG_URL).password);
+        execFile(process.execPath, [CLI, ...args], {
+          cwd,
+          maxBuffer: 64 * 1024 * 1024,
+          env: {
+            ...childEnv(),
+            NODE_ENV: 'production',
+            OS_HOME: join(cwd, 'home'),
+            OS_AUTH_SECRET: 'a1b2'.repeat(16),
+            OS_DATASOURCE_ENV_CREDENTIALS: 'on',
+            ...(password ? { OS_DATASOURCE_HOME47189_PASSWORD: password, OS_DATASOURCE_SAME47189_PASSWORD: password } : {}),
+            ...extra,
+          },
+        }, (err, stdout, stderr) => resolvePromise({
+          code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0,
+          stdout: String(stdout),
+          stderr: String(stderr),
+        }));
+      });
+    const apply = (cwd: string): Promise<Run> => run(cwd, ['migrate', 'apply', '--yes', '--json']);
+    const bootOnce = async (cwd: string): Promise<Run> =>
+      run(cwd, ['serve', '--port', String(await freePort()), '--no-ui'], { OS_MIGRATE_AND_EXIT: '1' });
+
+    /** Both runs started behind a held lock, on a fresh database; let go once both are queued, or once one has ended without queueing. */
+    async function behindHeldLock(start: () => Array<Promise<Run>>): Promise<{ queued: number; runs: Run[]; created: string[] }> {
+      await adminExecute(`DROP DATABASE IF EXISTS "${LIVE_DATABASE}" WITH (FORCE)`);
+      await adminExecute(`CREATE DATABASE "${LIVE_DATABASE}"`);
+      const holder = new SqlDriver({ client: 'pg', connection: liveUrl() });
+      const knex = holder.getKnex();
+      let queued = 0;
+      try {
+        for (const statement of DDL_AUDIT) await knex.raw(statement);
+        const session = await knex.client.acquireRawConnection();
+        let runs: Run[];
+        try {
+          await knex.raw('select pg_advisory_lock(?::bigint)', [SCHEMA_MIGRATION_PG_LOCK_KEY]).connection(session);
+          let ended = false;
+          const pending = start().map((p) => p.finally(() => { ended = true; }));
+          const deadline = Date.now() + CELL_TIMEOUT_MS / 3;
+          while (Date.now() < deadline && !ended) {
+            const r = await knex.raw(
+              "select count(*)::int as n from pg_locks l join pg_database d on d.oid = l.database "
+                + "where l.locktype = 'advisory' and not l.granted and d.datname = ?",
+              [LIVE_DATABASE],
+            ).connection(session) as { rows: Array<{ n: number }> };
+            queued = r.rows[0].n;
+            if (queued >= 2) break;
+            await new Promise((r2) => setTimeout(r2, 250));
+          }
+          await knex.raw('select pg_advisory_unlock(?::bigint)', [SCHEMA_MIGRATION_PG_LOCK_KEY]).connection(session);
+          runs = await Promise.all(pending);
+        } finally {
+          await knex.client.destroyRawConnection(session);
+        }
+        const audit = await knex.raw('select identity from os_ddl_audit.created') as { rows: Array<{ identity: string }> };
+        return { queued, runs, created: audit.rows.map((row) => row.identity) };
+      } finally {
+        await holder.disconnect();
+      }
+    }
+
+    beforeAll(async () => {
+      dir = mkdtempSync(join(tmpdir(), 'os-declared-migration-lock-'));
+      const [one, two] = [project('one'), project('two')];
+      Object.assign(applied, await behindHeldLock(() => [apply(one), apply(two)]));
+      applied.control = await apply(one);
+      Object.assign(booted, await behindHeldLock(() => [bootOnce(one), bootOnce(two)]));
+      booted.control = await bootOnce(one);
+    }, CELL_TIMEOUT_MS * 2);
+
+    afterAll(async () => {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      await adminExecute(`DROP DATABASE IF EXISTS "${LIVE_DATABASE}" WITH (FORCE)`);
+    }, CELL_TIMEOUT_MS);
+
+    it('os migrate apply: both queue on the server, and each table is created by one of them', () => {
+      expect(applied.queued).toBe(2);
+      expect(applied.runs.map((r) => r.code)).toEqual([0, 0]);
+      for (const r of applied.runs) expect(r.stderr.match(WAIT_LINE)).toHaveLength(1);
+      const payloads = applied.runs.map((r) => JSON.parse(r.stdout) as ApplyPayload);
+      // Read by the table: each run also creates `sys_packages` in its own project's local file.
+      const creators = payloads.filter((p) => (p.created as Array<{ table: string }> | undefined)?.some((c) => c.table === 'ml_ticket'));
+      expect(creators).toHaveLength(1);
+      expect(applied.created).toContain('public.ml_ticket');
+      expect(new Set(applied.created).size).toBe(applied.created.length);
+    });
+
+    it('a server boot: both queue on the server, both exit 0, and each table is created once', () => {
+      expect(booted.queued).toBe(2);
+      expect(booted.runs.map((r) => r.code)).toEqual([0, 0]);
+      expect(booted.created).toContain('public.ml_ticket');
+      expect(new Set(booted.created).size).toBe(booted.created.length);
+      for (const r of booted.runs) expect(`${r.stdout}${r.stderr}`).not.toMatch(SYNC_FAILED);
+    });
+
+    it('control: a run alone never waits, though two of its datasources are one database', () => {
+      for (const r of [applied.control!, booted.control!]) {
+        expect(r.code).toBe(0);
+        expect(`${r.stdout}${r.stderr}`.match(WAIT_LINE)).toBeNull();
+      }
     });
   });
 }

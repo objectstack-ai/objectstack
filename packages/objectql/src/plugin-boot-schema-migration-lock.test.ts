@@ -184,3 +184,49 @@ describe('the boot schema sync takes the schema-migration lock (#31715)', () => 
     expect(remote.log).toContain(`syncSchema:${OBJECT}`);
   });
 });
+
+describe('[#47189] the boot locks the database its tables are in, not the one it opened first', () => {
+  async function bootRouted(object: Record<string, unknown>, routedDeferred?: boolean): Promise<{ first: string[]; routed: string[] }> {
+    const first = makeStub({ dialect: 'sqlite' });
+    const routed = makeStub({ dialect: 'postgres', deferred: routedDeferred });
+    routed.driver.name = 'home';
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use({
+      name: 'lock-stub-drivers', type: 'driver', version: '1.0.0',
+      init: async (ctx: any) => {
+        ctx.registerService('driver.default', first.driver);
+        ctx.registerService('driver.home', routed.driver);
+      },
+    } as any);
+    const plugin = new ObjectQLPlugin({});
+    const start = plugin.start.bind(plugin);
+    plugin.start = async (ctx: any) => {
+      ctx.getService('objectql').registry.registerObject({
+        name: OBJECT, label: 'Lock Case', datasource: 'home',
+        fields: { title: { name: 'title', label: 'Title', type: 'text' } }, ...object,
+      });
+      return start(ctx);
+    };
+    await kernel.use(plugin);
+    await kernel.bootstrap();
+    await kernel.shutdown();
+    return { first: first.log, routed: routed.log };
+  }
+
+  it('an object routed to a server beside a local file: that server is locked around its DDL', async () => {
+    const { first, routed } = await bootRouted({});
+    const lockAt = routed.indexOf(LOCK);
+    const syncAt = routed.indexOf(`syncSchema:${OBJECT}`);
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(syncAt).toBeGreaterThan(lockAt);
+    expect(routed.indexOf(UNLOCK)).toBeGreaterThan(routed.lastIndexOf(`syncSchema:${OBJECT}`));
+    expect(first).not.toContain('connection:open');
+  });
+
+  it('no lock on a server this boot creates nothing in: a federated object, or a driver holding its DDL back', async () => {
+    const federated = await bootRouted({ external: { remoteName: 'remote_lock_case' } });
+    expect(federated.routed.filter(isLockStatement)).toEqual([]);
+    const deferred = await bootRouted({}, true);
+    expect(deferred.routed.filter(isLockStatement)).toEqual([]);
+  });
+});
