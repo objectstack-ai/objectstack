@@ -24,6 +24,9 @@
  *  - {@link readDeclaredDefaultOfArtifact}: `os dev` / `os start`, which print
  *    before their `serve` child boots. The compiled artifact answers.
  *
+ * [#47247] {@link scopeDeclaredConnects} is the one member that decides what is
+ * connected: which declared datasources a one-shot boot opens at all.
+ *
  * Both answer nothing when an operator named the database (`--database`,
  * `OS_DATABASE_URL`): a `default: true` rule yields to it, and it is the primary.
  */
@@ -32,6 +35,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import chalk from 'chalk';
 import { resolveDriverId } from '@objectstack/spec/data';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 import { describeDriverConnection, describeDriverSqliteFile } from './connection-display.js';
 import { printInfo, printKV } from './format.js';
 import type { DatabaseSource, SchemaStack, SqlDriverLike } from './schema-migrate.js';
@@ -163,6 +167,72 @@ export function printReportedDatabase(
   const { database, localDatabaseNote } = reportedDatabase(stack);
   printInfo(`Database: ${chalk.white(database)}`);
   if (localDatabaseNote !== null && (opts.localStep === true || stack.declaredDefault?.localObjects === true)) printInfo(localDatabaseNote);
+}
+
+/** The way round a declared default that did not connect: true of the rule that yields, and of no other. */
+const NAMED_DATABASE_WAY_ROUND =
+  'Or name the database in OS_DATABASE_URL (or --database-url), with its credentials: it takes the place of the '
+  + 'declared default where the datasourceMapping rule is `default: true`, and not where it is for objectPattern \'*\'.';
+
+/** The members of `DatasourceConnectionService` that {@link scopeDeclaredConnects} works on. */
+interface DeclaredConnects {
+  connectDeclared(input: {
+    datasources: readonly { name: string }[];
+    mappedObjects?: Readonly<Record<string, readonly string[]>>;
+  }): Promise<Array<{ name: string; status: string }>>;
+  getConnectionState(name: string): { availability: string } | undefined;
+}
+
+/**
+ * [#47247] Which declared datasources a one-shot boot connects, and what one
+ * that does not connect does to the command.
+ *
+ *  - `platform`, every boot that asks for nothing: the declared default, where
+ *    a `datasourceMapping` rule puts every object the command can read, and a
+ *    datasource a rule keeps a PLATFORM object in. Another declared datasource
+ *    is left alone, as it was: a command over `sys_metadata` or the trusted
+ *    keys opens no connection to an archive an app's object is bound to, and
+ *    one that is down does not stop it.
+ *  - `every`, a boot whose subject is every object (`composeDeclaredDatasources:
+ *    true`): what `os serve` connects.
+ *
+ * A declared default that does not connect ends the boot in both, by the
+ * refusal `os serve` gives, with the way round that a command has added. Under
+ * `platform` any other one is a warning: the command that reads an object kept
+ * there gets the engine's own refusal of it, and the others never needed it.
+ */
+export function scopeDeclaredConnects(
+  service: DeclaredConnects,
+  opts: { scope: 'every' | 'platform'; home: () => string | undefined; logger?: { warn?: (message: string) => void } },
+): void {
+  const connect = service.connectDeclared.bind(service);
+  const connectHome = async (input: Parameters<typeof connect>[0]): ReturnType<typeof connect> => {
+    try {
+      return await connect(input);
+    } catch (error) {
+      const home = opts.home();
+      if (home === undefined || service.getConnectionState(home)?.availability !== 'failed') throw error;
+      throw new Error(`${error instanceof Error ? error.message : String(error)} ${NAMED_DATABASE_WAY_ROUND}`, { cause: error });
+    }
+  };
+  if (opts.scope === 'every') {
+    service.connectDeclared = connectHome;
+    return;
+  }
+  service.connectDeclared = async (input) => {
+    const home = opts.home();
+    const isHome = (ds: { name: string }): boolean => ds?.name === home;
+    const others = input.datasources.filter((ds) => !isHome(ds) && input.mappedObjects?.[ds?.name]?.some(hasPlatformObjectPrefix));
+    const results = await connectHome({ ...input, datasources: input.datasources.filter(isHome) });
+    try {
+      results.push(...await connect({ ...input, datasources: others }));
+    } catch (error) {
+      opts.logger?.warn?.(
+        `${error instanceof Error ? error.message : String(error)} This command goes on without it: only a read or a write of an object kept there fails.`,
+      );
+    }
+    return results;
+  };
 }
 
 /** What `os dev` / `os start` print of the declared default, read off the compiled artifact. */
