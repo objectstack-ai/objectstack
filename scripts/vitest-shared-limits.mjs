@@ -47,7 +47,7 @@ const isHome = (root, configPath, specifier) =>
  * default export has to be the wrapped one, or every re-exporter loses the limits.
  */
 export function sharedLimitsFinding({ root, configPath, label, source, presetSource, projectBlocks }) {
-  if (!label.startsWith('packages/')) return null;
+  if (!/^packages\//.test(label)) return null;
   const masked = maskCommentsAndLiterals(presetSource ?? source);
   if (EXPORTS_WRAPPED_RE.test(masked)) {
     const from = WRAPPER_IMPORT_RE.exec(maskComments(presetSource ?? source));
