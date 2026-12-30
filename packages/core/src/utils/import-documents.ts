@@ -57,7 +57,7 @@ import { FieldErrorCode, type DeleteDataRequest, type ValidateDataIssue, type Va
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import { defaultIsTransientError, withTransientRetry } from './bulk-write.js';
-import { coerceRow, isBlank } from './import-coerce.js';
+import { coerceRow, isBlank, reportedCellError } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import {
   createImportCoercion, extractRecordId, findRows, importReadRequest, importRowOwesId, importWriteContext, isAnswerMissing,
@@ -236,7 +236,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     at.slice(0, NAMED_ROWS).map((i) => i + 1).join(', ') + (at.length > NAMED_ROWS ? ', …' : '');
   const cellFaults = (row: number, errors: Awaited<ReturnType<typeof coerceRow>>['errors']): ImportRowResult => ({
     ...failed(row, errors[0]!.code, errors[0]!.message, errors[0]!.field),
-    errors: errors.map(({ field, code, message, scope }) => ({ field, code, message, ...(scope ? { scope } : {}) })),
+    errors: errors.map(reportedCellError),
   });
   /** Why the stored document could not be told: the row codes and sentences `runImport` uses. */
   const matchFault = (row: number, found: Awaited<ReturnType<typeof findExisting>>): ImportRowResult | undefined => {

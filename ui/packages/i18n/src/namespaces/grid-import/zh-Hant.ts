@@ -143,6 +143,7 @@ const zhHant = {
       errorRowPrefix: '第 {{row}} 行：',
       // 服務端結構化匯入錯誤的友好文案
       referenceNotFound: '找不到匹配 "{{value}}" 的記錄',
+      referencePerCompany: '每家公司都可以有自己的 "{{value}}"，按本行所屬的公司無法確定指的是哪一條。請在本行寫明正確的公司，或改用記錄 ID',
       referenceAmbiguous: '"{{value}}" 匹配到多條記錄，請使用唯一值或記錄 ID',
       referenceOutOfScope: '找到了 "{{value}}"，但它不在{{scope}} 下',
       scopeEntry: '{{label}} "{{value}}"',

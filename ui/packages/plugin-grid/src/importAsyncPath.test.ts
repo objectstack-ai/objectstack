@@ -116,6 +116,16 @@ describe('jobResultToImportResult', () => {
     }]);
   });
 
+  it('[objectstack#47075] carries perCompany onto the error, so the completion screen can say what repairs the row', () => {
+    const cell = { field: 'order', code: 'reference_not_found', message: 'Order: each company can have its own "X-1"' };
+    const errorsOf = (errors: Array<typeof cell & { perCompany?: true }>) => jobResultToImportResult({
+      ...base, results: [{ row: 2, ok: false, action: 'failed', field: cell.field, code: cell.code, error: cell.message, errors }],
+    }).errors;
+    expect(errorsOf([{ ...cell, perCompany: true }])).toEqual([{ row: 2, ...cell, perCompany: true }]);
+    // The row is named by its first cell error; a later one does not word it.
+    expect(errorsOf([cell, { ...cell, field: 'product', perCompany: true }])).toEqual([{ row: 2, ...cell }]);
+  });
+
   it('carries the resultsTruncated flag through when the server capped the report', () => {
     const r = jobResultToImportResult({ ...base, resultsTruncated: true, results: [] });
     expect(r.resultsTruncated).toBe(true);

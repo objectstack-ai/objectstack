@@ -90,6 +90,7 @@ const ar = {
       documentWithRows: "{{document}} (الصفوف {{from}}–{{to}})",
       errorRowPrefix: "الصف {{row}}: ",
       referenceNotFound: "لا يوجد سجل مطابق لـ «{{value}}»",
+      referencePerCompany: "يمكن أن يكون لكل شركة «{{value}}» خاص بها، ولا تحدد شركة هذا الصف أيها المقصود — اذكر الشركة الصحيحة في الصف أو استخدم معرّف السجل",
       referenceAmbiguous: "«{{value}}» يطابق أكثر من سجل — استخدم قيمة فريدة أو معرّف السجل",
       referenceOutOfScope: "تم العثور على «{{value}}»، لكن ليس ضمن {{scope}}",
       scopeEntry: "{{label}} «{{value}}»",
