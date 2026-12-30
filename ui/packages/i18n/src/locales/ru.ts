@@ -1807,7 +1807,7 @@ const ru = {
     attachments: "Вложения",
     uploadAttachment: "Загрузить",
     loadingAttachments: "Загрузка вложений…",
-    noAttachments: "Вложений пока нет. Загрузите файл, чтобы начать.",
+    noAttachments: "Вложений пока нет",
     downloadAttachment: "Скачать",
     deleteAttachment: "Удалить вложение",
     deleteAttachmentConfirm: "Вы уверены, что хотите удалить вложение \"{{name}}\"?",

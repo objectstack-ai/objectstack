@@ -1858,7 +1858,7 @@ const zh = {
     attachments: '附件',
     uploadAttachment: '上传',
     loadingAttachments: '正在加载附件…',
-    noAttachments: '暂无附件。上传一个文件开始吧。',
+    noAttachments: '暂无附件',
     downloadAttachment: '下载',
     deleteAttachment: '删除附件',
     deleteAttachmentConfirm: '确定要删除附件“{{name}}”吗？',

@@ -1667,7 +1667,7 @@ const pt = {
     attachments: "Anexos",
     uploadAttachment: "Enviar",
     loadingAttachments: "Carregando anexos…",
-    noAttachments: "Ainda não há anexos. Envie um arquivo para começar.",
+    noAttachments: "Ainda não há anexos",
     downloadAttachment: "Baixar",
     deleteAttachment: "Excluir anexo",
     deleteAttachmentConfirm: "Tem certeza de que deseja excluir o anexo \"{{name}}\"?",
