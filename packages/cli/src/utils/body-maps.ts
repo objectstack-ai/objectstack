@@ -8,6 +8,9 @@
  * artifact does not mention them, so what ships is the same with and without.
  * A map holds paths, names and positions, not the source text.
  *
+ * `os push` keeps the maps of a syncable package's functions the same way, in
+ * `.objectstack/sync/body-maps` of the project (`../sync/logic.ts`).
+ *
  * Two readers: the runtime in development, which adds the file and line to its
  * own log line (`packages/runtime/src/sandbox/body-source-map.ts`), and
  * `os locate`, for the log of a production server.
@@ -55,15 +58,15 @@ const AT_RE = /\b(?:hook|action|job) '[^']*' line \d+, column \d+(?: \(called fr
 const CHECKSUM_RE = /\bchecksum\W{1,5}([0-9a-f]{12})\b/;
 
 /** Every failed body that `log` names, once each, in the log's order. */
-export function locateBodies(log: string, folder: string): LocatedBody[] {
-  const maps = fs.existsSync(folder) ? fs.readdirSync(folder).filter((file) => MAP_FILE_RE.test(file)) : [];
+export function locateBodies(log: string, ...folders: string[]): LocatedBody[] {
+  const maps = folders.flatMap((folder) => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((file) => MAP_FILE_RE.test(file)).map((file) => path.join(folder, file)) : []));
   const found = new Map<string, LocatedBody>();
   for (const line of log.split('\n')) {
     const at = AT_RE.exec(line)?.[0];
     const checksum = CHECKSUM_RE.exec(line)?.[1];
     if (at === undefined || checksum === undefined || found.has(`${checksum} ${at}`)) continue;
-    const file = maps.find((name) => name.startsWith(checksum));
-    found.set(`${checksum} ${at}`, { at, checksum, places: file === undefined ? undefined : placesOf(at, path.join(folder, file)) });
+    const file = maps.find((name) => path.basename(name).startsWith(checksum));
+    found.set(`${checksum} ${at}`, { at, checksum, places: file === undefined ? undefined : placesOf(at, file) });
   }
   return [...found.values()];
 }

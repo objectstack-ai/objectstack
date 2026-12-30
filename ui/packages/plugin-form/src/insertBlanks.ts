@@ -18,6 +18,7 @@
  * two over every field type, so a change of the server's rule turns it red.
  */
 
+import { MASKED_FIELD_TYPES } from '@object-ui/fields';
 import {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
@@ -47,7 +48,6 @@ export interface BlankableSchema {
 
 const NON_TEXT_CLASSES = [NUMERIC_VALUE_TYPES, BOOLEAN_VALUE_TYPES, CALENDAR_DATE_TYPES, INSTANT_TYPES, CLOCK_TIME_TYPES];
 const ONE_STRING_CLASSES = [SINGLE_OPTION_TYPES, REFERENCE_VALUE_TYPES, FILE_REFERENCE_TYPES];
-const CREDENTIAL_TYPES: ReadonlySet<string> = new Set(['password', 'secret']);
 const LIFECYCLE_COLUMNS: ReadonlySet<string> = new Set(['id', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
 const isUnique = (unique: unknown): boolean => 
@@ -82,6 +82,6 @@ export function isStoredAsNull(name: string, value: unknown, schema: BlankableSc
     return field.readonly !== true && (emptyList || value === '');
   }
   if (value !== '') return false;
-  if (STRING_VALUE_TYPES.has(type)) return !CREDENTIAL_TYPES.has(type) && hasUniqueConstraint(name, field, schema.indexes);
+  if (STRING_VALUE_TYPES.has(type)) return !MASKED_FIELD_TYPES.has(type) && hasUniqueConstraint(name, field, schema.indexes);
   return ONE_STRING_CLASSES.some((types) => types.has(type));
 }

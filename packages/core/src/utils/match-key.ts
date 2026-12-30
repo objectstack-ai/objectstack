@@ -238,7 +238,7 @@ export async function findExisting(args: {
 }
 
 /** Does the record hold this key value already? What cannot be told apart from a change is a change. */
-function holdsKeyValue(stored: unknown, sent: unknown, type: string | undefined): boolean {
+export function holdsKeyValue(stored: unknown, sent: unknown, type: string | undefined): boolean {
   if (isBlankKeyValue(sent) || isBlankKeyValue(stored)) return isBlankKeyValue(sent) && isBlankKeyValue(stored);
   if (stored === sent) return true;
   const kind = temporalComparandKind(type);

@@ -1114,6 +1114,20 @@ function readDeclaredCapability(discovery: unknown, name: string): boolean | und
  */
 const PREFETCHED_RECORD_PAGES = 4;
 
+/**
+ * How long after it answered a prefetched record page may still be taken
+ * (objectstack#47048). Somebody else's write reaches no adapter, so an older
+ * answer is read again. The window the console's shared feeds and its agent
+ * catalog keep an answer for.
+ */
+const PREFETCHED_RECORD_PAGE_FRESH_MS = 30_000;
+
+/** A record page read ahead of its open; `answeredAt` is unset while it is on the wire. */
+interface PrefetchedRecordPage {
+  read: Promise<RecordPagePayload | null>;
+  answeredAt?: number;
+}
+
 /** A held read's settling, its answer and its failure both dropped (`prefetchRecordPage`). */
 const settledQuietly = (): void => undefined;
 
@@ -3824,7 +3838,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private inflightRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   /** objectstack#42437 — every record page read on the wire, asked or prefetched ({@link recordPagesAnswered}). */
   private recordPageReadsOnTheWire = new Set<Promise<unknown>>();
-  private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
+  private prefetchedRecordPages = new Map<string, PrefetchedRecordPage>();
   private recordPageNames = new Map<string, readonly string[]>();
   /**
    * objectstack#43826 — the last few list answers, shown at once on a return
@@ -4702,6 +4716,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     }
     for (const key of Array.from(this.recordPageNames.keys())) {
       if (!this.inflightRecordPages.has(key) && !this.prefetchedRecordPages.has(key)) this.recordPageNames.delete(key);
+    }
+  }
+
+  /** Drop the prefetched record pages that answered too long ago to be taken (objectstack#47048). */
+  private dropExpiredRecordPages(): void {
+    const now = Date.now();
+    for (const [key, { answeredAt }] of this.prefetchedRecordPages) {
+      if (answeredAt !== undefined && now - answeredAt >= PREFETCHED_RECORD_PAGE_FRESH_MS) this.prefetchedRecordPages.delete(key);
     }
   }
 
@@ -9056,6 +9078,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     this.appBundles.clear();
     // objectstack#43826 — and so are the rows read in it.
     this.heldListReads.clear();
+    // objectstack#47048 — and the record pages, asked in it or answered.
+    this.inflightRecordPages.clear();
+    this.prefetchedRecordPages.clear();
+    this.recordPageNames.clear();
     if (options?.keepServed) return;
     this.servedCleared += 1;
     this.tellObjectsServed((_listener, onCleared) => onCleared?.());
@@ -9253,7 +9279,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * Everything a record page asks when it opens, in one read
    * (objectstack#27627): `POST /data/{object}/{id}/page` through the client's
    * `data.recordPage`. A payload a stepper prefetched for the same arguments
-   * is taken (once); a read already on the wire for them is joined.
+   * is taken (once) while it is fresh ({@link PREFETCHED_RECORD_PAGE_FRESH_MS});
+   * a read already on the wire for them is joined.
    *
    * `null` for a record the caller cannot see (the route answers the record
    * read's own 404), as {@link findOne} answers it. Any other failure is
@@ -9262,12 +9289,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   async getRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
     const key = recordPageKey(resource, id, request);
     this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
+    this.dropExpiredRecordPages();
     const prefetched = this.prefetchedRecordPages.get(key);
     if (prefetched) {
       // Taken once, and shared like a read of its own while it is out, so a
       // second asker of the same open (StrictMode's replayed effect) joins it.
       this.prefetchedRecordPages.delete(key);
-      return this.shareInFlight(this.inflightRecordPages, key, () => prefetched);
+      return this.shareInFlight(this.inflightRecordPages, key, () => prefetched.read);
     }
     return this.shareInFlight(this.inflightRecordPages, key, () => this.readRecordPage(resource, id, request));
   }
@@ -9276,7 +9304,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * Ask {@link getRecordPage} ahead of the open it serves — the previous and
    * next record of a stepper, the row a list reader is pressing or resting on
    * (objectstack#42428). Holds at most {@link PREFETCHED_RECORD_PAGES}
-   * answers, the newest; a write drops the ones it stales
+   * answers, the newest, each for {@link PREFETCHED_RECORD_PAGE_FRESH_MS}
+   * after it answered; a write drops the ones it stales
    * (`./recordPageStaleness`).
    *
    * Answers when the read it started — or the one already out for the same
@@ -9285,17 +9314,22 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<void> {
     const key = recordPageKey(resource, id, request);
-    const held = this.prefetchedRecordPages.get(key) ?? this.inflightRecordPages.get(key);
+    this.dropExpiredRecordPages();
+    const held = this.prefetchedRecordPages.get(key)?.read ?? this.inflightRecordPages.get(key);
     if (held) return held.then(settledQuietly, settledQuietly);
     this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
     const read = this.readRecordPage(resource, id, request);
-    this.prefetchedRecordPages.set(key, read);
+    const page: PrefetchedRecordPage = { read };
+    this.prefetchedRecordPages.set(key, page);
+    const answered = (): void => {
+      page.answeredAt = Date.now();
+    };
     while (this.prefetchedRecordPages.size > PREFETCHED_RECORD_PAGES) {
       const oldest = this.prefetchedRecordPages.keys().next().value as string;
       this.prefetchedRecordPages.delete(oldest);
     }
     // Nobody may be waiting on it; a failure is the open's to see, when it asks.
-    return read.then(settledQuietly, settledQuietly);
+    return read.then(answered, answered);
   }
 
   /**

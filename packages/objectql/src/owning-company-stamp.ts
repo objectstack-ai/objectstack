@@ -12,7 +12,8 @@
  *  1. the company the write names;
  *  2. where the object declares its source documents
  *     (`owningCompany.inheritFrom`), the mark of the first listed lookup
- *     that is filled and whose record has one. Such an object never asks its
+ *     that is filled and whose record has one; a lookup to an object that is not
+ *     registered is passed over, as one with no mark. Such an object never asks its
  *     master: a customer the whole group shares keeps the mark of the company
  *     that created it, and its quotes belong to whoever sells;
  *  3. where the object declares none and is the detail of exactly one master,
@@ -180,9 +181,13 @@ export interface OwningCompanyRow {
   readonly organizationId: string | undefined;
 }
 
-/** Does this object carry a company mark the platform writes? See "On which objects" above. */
+/**
+ * Does this object carry a company mark the platform writes? See "On which objects" above.
+ * An object that is not registered (`undefined`) has no column to read or write. The two
+ * readers below take a body with no declaration for one with every platform column, so it is asked first.
+ */
 export function carriesOwningCompany(schema: unknown): boolean {
-  return resolveInjectedSystemColumns(schema).owningCompany
+  return Boolean(schema) && resolveInjectedSystemColumns(schema).owningCompany
     && resolveInjectedColumnProvenance(schema, COMPANY_FIELD) === 'injected-provisioned';
 }
 
@@ -462,7 +467,7 @@ export class OrganizationReads implements OwningCompanyReader {
 /** The company of the record an automation runs for, where it has one that is still a company of the organization. */
 async function companyOfTriggering(host: OwningCompanyHost, reads: OrganizationReads, record: TriggeringRecord): Promise<string | undefined> {
   const schema = host.getObject(record.object);
-  if (!schema || !carriesOwningCompany(schema)) return undefined;
+  if (!carriesOwningCompany(schema)) return undefined;
   const mark = (await reads.referencesOf(record.object, [record.id], COMPANY_FIELD)).get(record.id) ?? record.deletedCompany;
   return mark !== undefined && (await judgeOwningCompanies(new Set([mark]), reads)).get(mark) === true ? mark : undefined;
 }

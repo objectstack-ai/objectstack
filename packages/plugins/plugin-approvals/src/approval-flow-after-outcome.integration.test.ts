@@ -29,6 +29,7 @@ import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { SysApprovalToken } from './sys-approval-token.object.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 
 const ORG = 'org_default';
 const SYS = { isSystem: true, tenantId: ORG } as const;
@@ -147,6 +148,7 @@ function approvalsOn(engine: AutomationEngine): ApprovalService {
     async execute(n: any, variables: Map<string, unknown>) { passed.push([n.id, JSON.stringify(variables.get('signed') ?? null)].join(' ')); return { success: true }; },
   });
   declares(engine, 'hold', true);
+  readsBatchItems(engine, async (object, id) => [await recordOf(object, id)]);
   declares(engine, 'quiet', true);
   (engine as any).registerNodeExecutor({
     type: 'fail', descriptor: { type: 'fail', supportsPause: false },
@@ -471,21 +473,15 @@ describe('the flow after an approval, where a newer approval opened on the recor
     await expectStopped({ id, run, request });
   });
 
-  it('does not go on where its run names no object of its own, and the record names it', async () => {
+  it('opens on no record where the run names no object of its own, whatever the record says', async () => {
     const id = `r${++records}`;
     await create('crm_invoice', id);
-    declares(automation, 'quiet', false);
-    const { runId: run } = await automation.execute('holds', {
+    const run = await automation.execute('holds', {
       record: { ...(await recordOf('crm_invoice', id)), object_name: 'crm_invoice' }, userId: 'owner',
     } as any) as any;
-    declares(automation, 'quiet', true);
-    await decide(id);
-    const [request] = await requestsOn(id);
-    await newer(id);
 
-    await automation.resume(run);
-
-    await expectStopped({ id, run, request });
+    expect(run).toMatchObject({ success: false, error: expect.stringContaining('no target object') });
+    expect(await requestsOn(id)).toEqual([]);
   });
 
   it('does not go on after a restart', async () => {

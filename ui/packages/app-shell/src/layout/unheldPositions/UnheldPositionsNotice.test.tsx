@@ -280,12 +280,13 @@ describe('the page under the line stays where it was drawn', () => {
 
   it('steps aside at the first press or typing in the page, not at one in the line, and stands above the next page', async () => {
     behind.innerHTML = '<main><input aria-label="Search" /><button>Add line</button></main>';
+    let mounts = 0;
     for (const work of [
       () => fireEvent.pointerDown(screen.getByRole('button', { name: 'Add line' })),
       () => fireEvent.input(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'bolt' } }),
     ]) {
       mount();
-      await screen.findByTestId('unheld-positions-notice');
+      await readsDrawn(++mounts);
       fireEvent.pointerDown(screen.getByTestId('unheld-positions-assign'));
       expect(line()).toHaveClass('fixed');
       work();

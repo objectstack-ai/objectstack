@@ -14,15 +14,14 @@ export const salesUser = definePermissionSet({
   },
 });
 
-// defineStack({ permissions: [salesUser], ... })
+// defineStack({ permissions: [salesUser] })
 ```
 
 - `permissionSets:` is refused at load.
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
   `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) open the
   object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
-  sharing; from v19 they open no field (use
-  `viewAllFields`). Fields: § Field visibility.
+  sharing; from v19 they open no field. Fields: § Field visibility.
 - **Whose rows.** `allowEdit` alone edits only the caller's rows, unless `sharingModel`
   opens update to everyone or to the record's company. A position the description gives work on others' rows
   takes `writeScope: 'org'` beside it, with `readScope: 'org'` unless
@@ -76,9 +75,7 @@ passed; `organization_id` mismatch; then explain (step 3).
 
 ## Built from a description? Check every position's writes
 
-After writing the sets:
-
-1. List each position's writes from the description: object, verb,
+1. List each position's writes: object, verb,
    **whose rows** (above).
 2. Find each in a set it names, or the `isDefault` one:
    `allowCreate` / `allowEdit` / `allowDelete` beside `allowRead`. Missing ⇒ add it,
@@ -282,11 +279,12 @@ across sets the most permissive wins. Write only exceptions:
 
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
   object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ leaving the
-  object out of the set hides every department.
+  object out hides every department.
 - **High-sensitivity** (salary): § Sensitive fields.
+- **A `homeAmount` / `baseQuantity` result:** hide or open its source, not the result
+  (field-types.md → Currency).
 
-"Reads every field" is `viewAllFields: true`
-(`crm_account: { allowRead: true, viewAllFields: true }`):
+"Reads every field" is `crm_account: { allowRead: true, viewAllFields: true }`:
 
 - A read vote on every field, later ones included; never an edit vote.
 - The set's own `readable: false` row beats it.
@@ -307,7 +305,7 @@ A set's `fields` entry (`'OBJECT.FIELD': { readable, editable }`) may carry
   `'clm_contract.governing_law': { readable: true, editable: false, when: "status in ['approved', 'signing', 'active']" }`
 
 - **Edit vote only.** Reads are row-blind; `readable: false` beside `when` is
-  refused at parse time.
+  refused at parse.
 - **Same object.** Fields of the entry's object vs a literal or `current_user.*`;
   no relation reach.
 - **Pre-image.** An update is judged on the stored row, so a write cannot unlock
@@ -334,7 +332,7 @@ without them reads the partial value:
 The deployment posture sets the organization count, never object metadata. `single`
 (default) = the Default Organization only, a second refused (`403`); sub-units are
 business units. Tenants as `sys_organization` rows need a walled posture (`isolated`): ⛔
-never `single` + your own RLS. See https://objectstack.ai/docs/deployment/tenancy-modes.
+never `single` + your own RLS. https://objectstack.ai/docs/deployment/tenancy-modes.
 
 On an object, `tenancy` has two keys: `enabled: true`, and
 `tenantField`, omitted ⇒ `organization_id`.

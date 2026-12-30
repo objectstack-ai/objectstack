@@ -13,6 +13,8 @@
 
 import { expandViewContainer } from '@objectstack/spec/ui';
 import { ITEM_NAME, LOCALE_NAME, documentKey, viewSlots, type Document } from './package-source.js';
+import { fileForm, handlerOf, scriptOf, storedForm } from './logic.js';
+import { ORDERED, inWordsOf, readAs, sameValue } from './stored-form.js';
 import type { SyncedType } from './synced-types.js';
 
 /** An item's body as it is stored, without what a read adds, and its version. */
@@ -48,7 +50,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
  * The documents a set of stored items makes. `written` are the documents the
  * files hold: a list view the file writes in its `list` slot stays there, and
  * the views it lists keep its order, unless `ownOrder` asks for the order the
- * environment has them in.
+ * environment has them in. A hook or an action whose file names a function is
+ * given back in that form, without its script. What an environment writes
+ * another way than the file is said in the file's words (`stored-form.ts`).
  */
 export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Document>, ownOrder = false): ServedDocuments {
   const docs = new Map<string, Document>();
@@ -72,14 +76,19 @@ export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Doc
       else if (same) refuse(`Another translation item holds '${locale}' too. Put both into one.`);
       else add({ type: 'translation', name: locale, value });
     } else if (!ITEM_NAME.test(item.name) || item.body.name !== item.name) refuse('Its name must be lower-case letters, digits and underscores.');
-    else add({ type: item.type, name: item.name, value: item.body });
+    else {
+      const inFile = written.get(itemKey(item));
+      const handler = handlerOf(inFile);
+      const value = inWordsOf(item.type, item.body, inFile && handler ? storedForm(inFile, scriptOf(item.body) ?? '').value : inFile?.value);
+      add({ type: item.type, name: item.name, value: handler ? fileForm(item.type, value, handler) : value });
+    }
   }
   for (const [object, list] of views) {
     const inFile = written.get(`view/${object}`);
     const slot = inFile && viewSlots(inFile.value).find(([path]) => path[0] === 'list')?.[2];
     const chosen = slot === undefined ? undefined : list.find((item) => item.body.isDefault === true && item.name !== `${object}.${slot}`);
     if (chosen) refused.push({ item: chosen, reason: 'It is the default list view now, and the file writes another one in `list`. Move it there by hand.' });
-    docs.set(`view/${object}`, { type: 'view', name: object, value: viewValue(object, list, inFile, ownOrder) });
+    docs.set(`view/${object}`, { type: 'view', name: object, value: inWordsOf('view', viewValue(object, list, inFile, ownOrder), inFile?.value) });
   }
   // A document with a refused part would lack it, so none of it is compared.
   for (const { item } of refused) docs.delete(documentKeyOfItem(item));
@@ -144,15 +153,13 @@ export function itemsOf(doc: Document, namespace: string, stored: StoredItems): 
 
 /** Whether storing `body` would change nothing a file says about `stored`. */
 export function sameItem(type: SyncedType, body: Record<string, unknown>, stored: Record<string, unknown>): boolean {
-  if (type !== 'view') return sameDocument(body, stored);
+  const [a, b] = [readAs(type, body), readAs(type, stored)];
+  if (type !== 'view') return sameDocument(a, b);
   const said = (b: Record<string, unknown>): unknown => ({
     config: { ...(b.config as object), ...(b.label === undefined ? {} : { label: b.label }) }, isDefault: b.isDefault === true, order: b.order,
   });
-  return sameValue(said(body), said(stored));
+  return sameValue(said(a), said(b));
 }
-
-/** The maps whose order people see: an object's fields, and the list views of an object. */
-const ORDERED = new Set(['fields', 'listViews']);
 
 /** Whether two documents say the same: every value, and the order of fields and of list views. */
 export function sameDocument(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
@@ -161,11 +168,12 @@ export function sameDocument(a: Record<string, unknown> | undefined, b: Record<s
   return sameValue(a, b) && order(a) === order(b);
 }
 
-/** Whether two values are the same, whatever order their keys are written in. */
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
+/** Whether two documents of a type mean the same, or are both absent, however each side writes it. */
+export function sameMeaning(a: Pick<Document, 'type' | 'value'> | undefined, b: Pick<Document, 'type' | 'value'> | undefined): boolean {
+  if (!a || !b) return a === b;
+  return sameDocument(a.value, b.value) || sameDocument(readAs(a.type, a.value), readAs(b.type, b.value));
 }
 
-const sortedKeys = (_key: string, v: unknown): unknown => (isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+export { sameValue };
 
 export const isOrderedMap = (path: ReadonlyArray<string | number>): boolean => path.length === 1 && ORDERED.has(String(path[0]));

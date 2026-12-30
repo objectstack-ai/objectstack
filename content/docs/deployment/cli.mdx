@@ -1151,6 +1151,12 @@ os validate path/to/config   # Validate specific file
 3. **Widget-binding integrity** — every dashboard widget's
    `dataset` / `dimensions` / `values` resolves to a declared dataset/field, so
    a dangling binding fails here instead of rendering an empty chart.
+4. **Syncable packages** — the files of every
+   [syncable package](/docs/deployment/syncable-packages) in `packages/`, checked as
+   `os push` checks them, with no server and no key. This gate is not one of `os build`,
+   which leaves such packages out. It runs first, and a finding in it ends the run
+   before the config is loaded. In a project that has such packages and no
+   `objectstack.config.ts`, it is the whole run.
 
 …and every other author-time rule the three commands share — view shape,
 name/action/filter references, page sources, approval approvers, security
@@ -1158,7 +1164,8 @@ posture, the autonumber and view-reference lints. All of them come from one
 registry, so the list is the same on `os build` and `os lint`; see
 [The one gate, four doors](/docs/deployment/validating-metadata#the-one-gate-four-doors)
 for the full matrix. Every failing rule is reported in a single run rather than
-stopping at the first, so one pass shows the whole hole.
+stopping at the first, so one pass shows the whole hole. Syncable packages, gate 4,
+are the exception: repair them first, then run it again for the rest.
 
 **Options:**
 - `--strict` — Treat warnings as errors (exit code 1); `info` findings stay advisory
@@ -1518,7 +1525,7 @@ occupancy on its own.
 
 | Category | Examples | Applied by |
 |----------|----------|------------|
-| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
+| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), convert a MySQL `TEXT` column to `LONGTEXT` where the declared length needs it (`widen_text_to_longtext`; MySQL rewrites the table and holds back writes to it until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
 | `needs_confirm` | relax `NOT NULL` → nullable (`relax_not_null`), non-narrowing type change, rebuild a non-unique index whose columns changed | `os migrate apply` — except `manual_column_type_change` (only `os migrate multi-value-columns --apply` runs it), and `manual_widen_varchar_to_text` and `unbuildable_index`, which nothing applies. Never dev auto-reconcile |
 | `destructive` | drop an orphaned column or index, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
 
@@ -1922,7 +1929,7 @@ where the data lives.
 | `os migrate value-shapes` | Scan stored reference and structured-JSON field values against the platform's value contract, and record the deployment's migration flag when clean |
 | `os migrate summary-nulls` | Backfill roll-up `count` / `sum` columns still stored as `NULL` on parent rows created before the insert-time seed. Repairs values; no flag, nothing depends on it having run |
 | `os migrate owning-companies` | Write the company into the records created before the platform recorded one (`owning_company_id`), from their source document, their master or their present owner. Dry run by default, with the count per object and company; `--apply` writes. No flag; run again, it reads only what is still empty. See [below](#os-migrate-owning-companies) |
-| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula, given a new expression or, on a `currency` field, given another currency through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
+| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula, given a new expression or, on a `currency` field, given another currency through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused. No flag; idempotent |
 | `os migrate blank-single-values` | Rewrite the empty strings (`''`) still stored on optional single-value option, reference and file columns to `null`, the form a cleared value is stored in today, so `$empty` finds those rows. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-single-values) |
 | `os migrate blank-multi-values` | Rewrite the empty lists (`[]`) and empty strings (`''`) still stored on optional multi-value columns to `null`, the form a cleared value is stored in today, so rows cleared before and after read alike. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-multi-values) |
 | `os migrate option-codes` | Rewrite option values still stored as a number, a boolean or SQLite `"N.0"` text (rows written before option fields stored the code string) to that code string, so filters, reads and unique keys see one value. Values it cannot decide are listed, never rewritten. No flag; idempotent. See [below](#os-migrate-option-codes) |
@@ -2015,7 +2022,17 @@ flag — and that flag, not the version number, is what enables behaviour that
 depends on the data actually being migrated. Never running it is safe: files
 are simply retained forever, and media values keep warning instead of failing.
 
-Exit status is `0` only when the self-check passes, so CI can gate on it.
+Exit status is `0` only when the self-check passes and no sealed row was refused, so CI
+can gate on it.
+
+**A sealed object.** A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values)
+is amended first, or refused. A field that became a file field after its rows were sealed
+makes those rows read `modified`, so they are refused on every run, and while the command
+finds one it does not record its flag. Nothing in [the table below](#what-the-flag-turns-on)
+takes effect then, and the media columns are not moved; no data is lost. The way out: give
+the field back the type it was sealed with, add a new file field beside it, and copy the
+values into the new field in the database, without touching `updated_at`. The command then
+converts the new field and records its flag.
 
 #### What the flag turns on
 
@@ -2166,6 +2183,8 @@ A deployment whose database was seeded fresh on this version has nothing to do
 here: its parents were created with the value already in place, and the run
 reports zero.
 
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
+
 #### `os migrate owning-companies`
 
 [The company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to)
@@ -2240,7 +2259,9 @@ Compose the run as the deployment boots, with `--dev` or `--preset` where it use
 Without the auth and sharing services there are no business units to read, and the command
 refuses with `business_units_not_composed`. While
 [an installed app cannot be read](#when-this-release-cannot-load-an-installed-app),
-`--apply` is refused and the dry run names the app.
+`--apply` is refused and the dry run names the app. A plugin that `os plugin install`
+installed is not loaded, so records of its objects are not read: the run names each one, in
+`installedPlugins` under `--json`, and neither its work nor its exit code changes.
 
 A dry run over 100,000 empty records takes a few seconds, and `--apply` one to two
 minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
@@ -2267,16 +2288,7 @@ column and a text-like column are never touched. Idempotent: a second run
 finds nothing and writes nothing, and re-running until it reports zero is the
 verification, so it records no flag.
 
-**A sealed object.** When an object that declares `lifecycle.seal` holds such a
-value, the command loads the host's plugins as `os audit verify` does and treats
-its rows as [sealed audit rows](#sealed-audit-rows-os-migrate-audit-): a row a
-checkpoint seals is rewritten after a signed amendment, and `os audit verify`
-then reads it `redacted`. A row whose amendment cannot be written, such as one whose
-empty string stands in a column sealed in clear, is refused: it stays as it is,
-the run names it and exits `1`. The dry run says how many rows would be amended
-or refused, and who signs. On SQLite and Turso, `--apply` then needs
-`--sealer-stopped`. With `--json`, `report.sealed` holds `amended`, `refused` and
-`signing`; it is absent when no sealed object holds an empty string.
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
 
 #### `os migrate blank-multi-values`
 
@@ -2301,8 +2313,7 @@ column are never touched, nor is a list that holds anything. Idempotent: a
 second run finds nothing and writes nothing, and re-running until it reports
 zero is the verification, so it records no flag.
 
-A sealed object is handled as
-[`os migrate blank-single-values`](#os-migrate-blank-single-values) handles one.
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
 
 #### `os migrate option-codes`
 
@@ -2332,6 +2343,8 @@ declares. A row that would collide with a unique value already stored is
 listed as a failure and the walk goes on. Idempotent: re-running until it
 reports nothing to rewrite is the verification, so it records no flag.
 
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
+
 #### `os migrate text-scalars`
 
 A number or a boolean written to a text field (`text`, `textarea`, `email`,
@@ -2358,6 +2371,10 @@ typed. A row whose rewrite the write door refuses (a unique value already
 stored, or a string the field's format no longer admits) is listed as a
 failure, left whole, and the walk goes on. Idempotent: re-running until it
 reports nothing to rewrite is the verification, so it records no flag.
+
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused. A field that became a
+text field after its rows were sealed makes those rows read `modified`, so they are
+refused on every run.
 
 #### `os migrate record-currency-codes`
 
@@ -2445,6 +2462,8 @@ requires the `setup.write` capability in that organization and answers `403`
 otherwise; the code, field and object refusals are the command's. It is mounted with
 the other maintenance routes, so `metadata.endpoints.maintenance: false` takes it away.
 There is no Setup button for it yet: that is separate UI work.
+
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
 
 #### `os migrate unit-codes`
 
@@ -2541,6 +2560,8 @@ capability in that organization and answers `403` otherwise; the field, mapping 
 unmatched-value refusals are the command's. It is mounted with the other
 maintenance routes, so `metadata.endpoints.maintenance: false` takes it away.
 
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
+
 #### `os migrate recompute-home-amounts`
 
 A record-mode amount that declares a home amount is converted into the organization's home
@@ -2623,6 +2644,8 @@ Where the object refuses the update of a row (a rule, a locked record, an object
 take no updates), that row is reported as a failed write and keeps the run open: the command
 exits 1 while one is left.
 
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
+
 #### `os migrate recompute-base-quantities`
 
 A quantity that declares `baseQuantity` is converted into its base unit when it is written,
@@ -2680,6 +2703,8 @@ with the counts per organization and the skipped rows, beside the per-row entrie
 ordinary write. An object the deployment does not declare (`OBJECT_NOT_FOUND`), and an
 object or a `--field` that declares no base quantity (`INVALID_FIELD`), are refused before
 any row is read. Idempotent: re-run it until it lists nothing and changes nothing.
+
+A row of [a sealed object](#a-sealed-object-in-the-commands-that-rewrite-values) is amended first, or refused.
 
 #### `os migrate comment-reactions`
 
@@ -2957,6 +2982,39 @@ changed nothing: run it again once that pass has finished. On SQLite and Turso,
 which offer no session lock, the run stops before writing and names
 `--sealer-stopped`: stop every server that seals the database, then run it again
 with the flag. A dry run takes no lock and needs no flag.
+
+#### A sealed object, in the commands that rewrite values
+
+`blank-single-values`, `blank-multi-values`, `stored-expressions`, `summary-nulls`,
+`option-codes`, `text-scalars`, `unit-codes`, `record-currency-codes`,
+`recompute-home-amounts`, `recompute-base-quantities` and `files-to-references` treat a
+row of an object that declares `lifecycle.seal` as a
+[sealed audit row](#sealed-audit-rows-os-migrate-audit-): the amendment comes first, for
+every sealed value column the write changes; a row whose amendment cannot be written is
+refused, for the same reasons; the signer and the audit seal lock, with
+`--sealer-stopped` on SQLite and Turso, are the same. A run that would write to no sealed
+object takes no lock and needs no flag. What differs, or comes on top:
+
+- **`--json`.** `report.sealed` (`sealed` for `files-to-references`) holds `amended`,
+  `refused` and `signing`. It is absent when the run would write to no sealed object.
+- **Refused for good.** A row is refused on every run when the value stands in a column
+  sealed in clear, or when the row no longer matches what was sealed, for example because
+  its field changed its type since.
+- **Hooks.** The app's own hooks do not run on a sealed row, and `updated_at` keeps the
+  value that was sealed.
+
+The two `blank-*` commands write the column itself. The others write through the engine,
+which judges each write as usual:
+
+- A dry run also exits `1` when the engine refuses the write of a sealed row by a check
+  on the field's own value.
+- A dry run does not see a sealed row that a validation rule, a missing linked record or
+  a unique index refuses. `--apply` names it and exits `1`, and the row stays as it is. Its
+  amendment is stored by then, and a second run does not store it twice.
+- When a write leaves another row than its amendment names, the run stops with an error.
+  What it wrote is put back where it still stands, and the error says how the row was left.
+
+[`os migrate owning-companies`](#os-migrate-owning-companies) has rules of its own.
 
 #### `os migrate organization-ownership`
 
@@ -3282,8 +3340,8 @@ Under `--json` the list is `retiredFieldReferences` (entries carry `id`, `type`,
 `name`, `organizationId`, `packageId`, `state`, `field`, `path`, `object` and
 `status`, which is `missing` or `unread`). A server also logs one warning at each
 start with the number of such places in active rows. A flow expression on a
-record whose object the flow does not name is listed as not judged, and does not
-fail the run.
+record whose object the flow does not name, and a row rule whose chain of references
+cannot be followed to its object, are listed as not judged, and do not fail the run.
 
 **Flows are covered, and cost one extra plugin.** A flow canonicalizes at the
 automation engine, whose registration checks judge a plugin node against the
@@ -3602,6 +3660,7 @@ os g form contact_us --object customer --notify  # Also write the flow that tell
 os g action escalate --object customer --flow customer_changed_flow  # Name the flow when there are several
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
+os g object task --package com.acme.leave     # Write into a syncable package
 ```
 
 **Available types:**
@@ -3673,6 +3732,7 @@ the rules a JSON Schema can express and names the rest under
 
 **Options:**
 - `-d, --dir <directory>` — Override target directory
+- `--package <id>` — Write into the [syncable package](/docs/deployment/syncable-packages#let-os-generate-write-a-file) in `packages/<id>/`: with its namespace, bound to its objects and wired in its own `index.ts`, never in the config. Default: the only one of a project with no config. A type such a package does not hold is refused, and so is `--dir` beside it
 - `--dry-run` — Preview without writing files
 - `--object <object>` — The object a `flow`, `action`, `app`, `permission`, `dataset` or `form` binds; default: the stack's only object
 - `--flow <flow>` — The flow an `action` runs; default: the stack's only flow
@@ -3810,6 +3870,10 @@ hook 'order_guard' line 12, column 9 (called from line 30, column 3)
 ```
 
 - `-a, --artifact <path>` — The artifact the server ran (default: `dist/objectstack.json`)
+
+For a [package that syncs](/docs/deployment/syncable-packages#functions-in-logic),
+`os push` keeps the maps in `.objectstack/sync/body-maps/` on the machine that
+pushed, and `os locate` run in that project reads them too.
 
 Each build replaces the maps of the one before, so keep the folder with the
 release, or build that release again. The command exits 1 when the log names no
@@ -5492,8 +5556,8 @@ bring the folder back from git, or pass `--replace` to write it again.
 | Flag | Env equivalent | Purpose |
 |---|---|---|
 | `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
-| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else `http://localhost:3000` |
-| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, when the URL is that runtime |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: [the server the project keeps](/docs/deployment/syncable-packages#which-server-and-whose-key), else the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else the server [`os login`](#os-login) signed in to, else `http://localhost:3000` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, else the session of `os login`, each for its own server only |
 | `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
 | `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
 

@@ -78,7 +78,7 @@ describe('ImportWizard preview: picklist values, one findings list, the import c
     const rows = within(screen.getByTestId('import-findings')).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent(
-      'Row 2: Priority: "Bogus" is not one of the allowed options; Estimate: "abc" is not a valid number',
+      'Row 3: Priority: "Bogus" is not one of the allowed options; Estimate: "abc" is not a valid number',
     );
   });
 
@@ -143,11 +143,32 @@ describe('ImportWizard preview: picklist values, one findings list, the import c
 
     const rows = within(screen.getByTestId('import-findings')).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
-      'Row 1: Owner: This field is required',
-      'Row 2: Priority: "Bogus" is not one of the allowed options; Estimate: "abc" is not a valid number',
+      'Row 2: Owner: This field is required',
+      'Row 3: Priority: "Bogus" is not one of the allowed options; Estimate: "abc" is not a valid number',
     ]);
     expect(button).toHaveTextContent('Import 0 Rows');
     expect(screen.getByTestId('import-preview-status')).toHaveTextContent('2 rows with errors');
+  });
+
+  it('names a row whose key is taken, and says once each what only the import checks (objectstack#47113)', async () => {
+    const note = (field: string, message: string) => ({ field, code: 'judged_on_import', message });
+    const importRecords = vi.fn().mockResolvedValue({
+      object: 'task', dryRun: true, total: 3, ok: 2, errors: 1, created: 2, updated: 0, skipped: 0,
+      results: [
+        { row: 1, ok: true, action: 'created', warnings: [note('title', 'Title: looked for among your records')] },
+        { row: 2, ok: false, action: 'failed', field: 'title', code: 'UNIQUE_VIOLATION', error: 'A record with this Title already exists' },
+        { row: 3, ok: true, action: 'created', warnings: [note('title', 'Title: looked for among your records'), note('estimate', 'Estimate: not checked')] },
+      ],
+    });
+    const button = await openPreview('Title\tEstimate\nAlpha\t1\nBeta\t2\nGamma\t3', TASK_FIELDS, { importRecords });
+    expect(button).toHaveTextContent('Import 3 Rows');
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await screen.findByTestId('import-validate-result');
+    expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((r) => r.textContent))
+      .toEqual(['Row 3: Title: A record with this Title already exists']);
+    expect(button).toHaveTextContent('Import 2 Rows');
+    expect(screen.getAllByTestId('import-validate-judged-on-import').map((p) => p.textContent))
+      .toEqual(['Title: looked for among your records', 'Estimate: not checked']);
   });
 
   it('does not mark a formatted number the server reads', async () => {
@@ -155,5 +176,54 @@ describe('ImportWizard preview: picklist values, one findings list, the import c
     expect(cell(0, 2)).toHaveAttribute('aria-invalid', 'false');
     expect(cell(1, 2)).toHaveAttribute('aria-invalid', 'false');
     expect(button).toHaveTextContent('Import 2 Rows');
+  });
+});
+
+describe('ImportWizard names a row by its number in the file (objectstack#47114)', () => {
+  // The header is row 1 and row 3 is blank, so the data rows are 2, 4 and 5.
+  const FILE = 'Title\tPriority\tEstimate\nAlpha\tHigh\t3\n\t\t\nBeta\tHigh\t4\nBeta\tHigh\tabc';
+  const shared = 'Rows 1, 2 of this import have the same match key (Title), so none of them was written: keep one row per key and import again';
+  const sharedInFile = shared.replace('Rows 1, 2', 'Rows 2, 4');
+  const answer = (dryRun: boolean) => ({
+    object: 'task', dryRun, writeMode: 'insert', total: 3, ok: 0, errors: 3, created: 0, updated: 0, skipped: 0,
+    results: [
+      { row: 1, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY', error: shared },
+      { row: 2, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY', error: shared },
+      { row: 3, ok: false, action: 'failed', field: 'estimate', code: 'invalid_number', error: 'estimate: "abc" is not a number' },
+    ],
+  });
+  const importRecords = () => vi.fn(async (_object: string, request: { dryRun?: boolean }) => answer(request.dryRun === true));
+
+  it('in the preview, its findings and the validation', async () => {
+    await openPreview(FILE, TASK_FIELDS, { importRecords: importRecords() });
+    const numbers = [0, 1, 2].map((i) => within(screen.getByTestId(`import-preview-row-${i}`)).getAllByRole('cell')[0].textContent);
+    expect(numbers).toEqual(['2', '4', '5']);
+    expect(cell(1, 0)).toHaveAccessibleName(/\b4\b/);
+    expect(screen.getByTestId('import-findings')).toHaveTextContent('Row 5: Estimate: "abc" is not a valid number');
+
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await waitFor(() => expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem')).toHaveLength(3));
+    expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      `Row 2: ${sharedInFile}`, `Row 4: ${sharedInFile}`, 'Row 5: Estimate: "abc" is not a valid number',
+    ]);
+  });
+
+  it('in the result, while the host is still handed the position among the data rows', async () => {
+    const onComplete = vi.fn();
+    render(
+      <ImportWizard
+        objectName="task" fields={TASK_FIELDS} dataSource={{ importRecords: importRecords() }}
+        open onOpenChange={() => {}} onComplete={onComplete}
+      />,
+    );
+    pasteRows(FILE);
+    const next = await screen.findByTestId('import-next-btn');
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    fireEvent.click(await screen.findByTestId('import-run-btn'));
+    expect(await screen.findByText(`Row 2: ${sharedInFile}`)).toBeInTheDocument();
+    expect(screen.getByText(`Row 4: ${sharedInFile}`)).toBeInTheDocument();
+    expect(screen.getByText('Row 5: Estimate: "abc" is not a valid number')).toBeInTheDocument();
+    expect(onComplete.mock.calls[0][0].errors.map((e: { row: number }) => e.row)).toEqual([1, 2, 3]);
   });
 });

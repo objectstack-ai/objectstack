@@ -102,6 +102,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     ['the id in the data', `{ id, decision: 'approved' }`],
     ['the id in `where`', `{ decision: 'approved' }, { where: { id } }`],
     ['the `filter` alias of `where`', `{ decision: 'approved' }, { filter: { id } }`],
+    ['a bracket in a regular expression', `{ decision: 'approved' }, { where: { id: id.replace(/\\}/g, ''), decision: { $in: ['open'] } }, multi: true }`],
     ['a data object, and a stray key that is null at run time', `{ id, decision: 'approved' }, { note: none }`],
     ['the same data object, held in a name spelled like an id', `withId, { note: ctx.input.note }`],
     ['the same, assigned to the name in parentheses', `rowId, { note: ctx.input.note }`],

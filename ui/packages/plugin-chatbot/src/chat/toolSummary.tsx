@@ -14,11 +14,11 @@ import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Clock3, CheckCircle2, ChevronDown, XCircle, WifiOff } from 'lucide-react';
-import { humanizeToolName, type ToolTitleTranslator } from '../tool-display';
 import { MessageResponse } from '../elements/message';
 import { ToolOutput } from '../elements/tool';
 import { parseResultEnvelope } from '../toolResultParsers';
 import type { ChatbotEnhancedToolInvocation } from './types';
+import { stepTitlesOf, type ToolTitle } from './actionTitles';
 import { formatElapsed, useIsOffline } from './liveness';
 
 /**
@@ -177,10 +177,9 @@ function summarizeTools(
   tools: ChatbotEnhancedToolInvocation[],
   /**
    * objectui#7254 — the activity chips name the same tools the detailed cards
-   * do, so they take the same `chatbot.tool.*` lookup. Optional so a
-   * provider-less caller keeps the English title-caser it always had.
+   * do, so they take the same title, by tool name.
    */
-  translateToolTitle?: ToolTitleTranslator,
+  titles: ReadonlyMap<string, string>,
 ): ToolSummaryGroup[] {
   const groups = new Map<string, ToolSummaryGroup>();
 
@@ -195,7 +194,7 @@ function summarizeTools(
     }
     groups.set(key, {
       key,
-      title: humanizeToolName(tool.toolName, translateToolTitle) || tool.toolName,
+      title: titles.get(tool.toolName) ?? tool.toolName,
       rawName: tool.toolName,
       count: 1,
       state,
@@ -276,7 +275,7 @@ function isPlumbingTool(tool: ChatbotEnhancedToolInvocation): boolean {
 /** Fold a turn's tool calls into one step per tool, in first-call order. */
 function foldToolPhaseSteps(
   tools: ChatbotEnhancedToolInvocation[],
-  translateToolTitle?: ToolTitleTranslator,
+  titles: ReadonlyMap<string, string>,
 ): ToolPhaseStep[] {
   const steps = new Map<string, ToolPhaseStep>();
   for (const tool of tools) {
@@ -285,7 +284,7 @@ function foldToolPhaseSteps(
     if (step) step.count += 1;
     else
       steps.set(tool.toolName, {
-        title: humanizeToolName(tool.toolName, translateToolTitle) || tool.toolName,
+        title: titles.get(tool.toolName) ?? tool.toolName,
         count: 1,
       });
   }
@@ -337,7 +336,7 @@ export function ToolPhaseSummary({
   phaseTools,
   summaryTools,
   narration,
-  translateToolTitle,
+  toolTitle,
   labels,
 }: {
   phaseKey: string;
@@ -348,7 +347,7 @@ export function ToolPhaseSummary({
   summaryTools: ChatbotEnhancedToolInvocation[];
   /** What the agent said before its tool calls, above the expanded rows. */
   narration?: string[];
-  translateToolTitle?: ToolTitleTranslator;
+  toolTitle: ToolTitle;
   labels: ToolActivitySummaryLabels;
 }) {
   const { t } = useObjectTranslation();
@@ -361,11 +360,13 @@ export function ToolPhaseSummary({
   // card is never named twice.
   // A plumbing call (objectui#13038) is no step of the user's: it leaves the
   // expanded rows as well as the line, so it is shown nowhere in the phase.
+  // The rows are among the line's steps, so both read one list of names.
+  const titles = stepTitlesOf(phaseTools.map((tool) => tool.toolName), toolTitle);
   const groups = summarizeTools(
     summaryTools.filter((tool) => !isPlumbingTool(tool)),
-    translateToolTitle,
+    titles,
   );
-  const steps = foldToolPhaseSteps(phaseTools, translateToolTitle);
+  const steps = foldToolPhaseSteps(phaseTools, titles);
   const has = (state: ToolSummaryState) => groups.some((g) => g.state === state);
   const lineState: ToolSummaryState = has('failed')
     ? 'failed'

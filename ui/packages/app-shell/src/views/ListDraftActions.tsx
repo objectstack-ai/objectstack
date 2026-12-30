@@ -23,6 +23,10 @@
  * holds 「Save as my view」 alone; under the mode the host's save stages the
  * list for the bar's 「Save」 (`stagesToView`), and the item says so.
  *
+ * Where the design mode refuses the open view (a draft of it is pending in
+ * Studio, …), the menu says why in the place of the item it leaves out
+ * (`saveToViewRefusal`, objectstack#42846), as the view's settings do.
+ *
  * As the list narrows (the phone list draws this same control in its chip
  * row, objectstack#35883), the two faces fold into ONE Update view whose menu
  * also holds Reset: one control, one save path, at every width. Where no save
@@ -44,7 +48,7 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ConditionDiscardButton, type ListViewProps } from '@object-ui/plugin-list';
 import { ChevronDown, CopyPlus, RotateCcw, Save } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 /**
  * One part of a list that can differ from its view: `ListView`'s vocabulary,
@@ -76,6 +80,7 @@ export function ListDraftActions({
   onDiscard,
   onSaveToView,
   stagesToView = false,
+  saveToViewRefusal,
   onSaveAsMyView,
   className,
 }: {
@@ -89,11 +94,14 @@ export function ListDraftActions({
    * the design mode's 「Save」 instead of writing it: the item names that.
    */
   stagesToView?: boolean;
+  /** Why the open view takes no change under the design mode, said where 「Save to this view」 would be; `null` says nothing. */
+  saveToViewRefusal?: string | null;
   /** Save the list as one of the reader's own views; absent where they may not create one. */
   onSaveAsMyView?: () => void;
   className?: string;
 }) {
   const { t } = useObjectTranslation();
+  const refusalId = useId();
   if (parts.length === 0) return null;
   const ordered = LIST_DRAFT_PART_ORDER.filter((part) => parts.includes(part));
   // Each label a literal key, so the i18n call-site and dead-key gates read it.
@@ -123,6 +131,10 @@ export function ListDraftActions({
   const compactSaveLabel = onSaveToView ? t('console.objectView.draft.save') : t('common.save');
   const offersSave = !!onSaveToView || !!onSaveAsMyView;
 
+  // Text in a menu is passed over by its arrow keys, so the menu is described by it.
+  const refusal = onSaveToView ? null : saveToViewRefusal || null;
+  const describedBy = refusal ? { 'aria-describedby': refusalId } : {};
+
   const saveItems = (
     <>
       <DropdownMenuLabel className="text-xs font-normal text-muted-foreground" data-testid="list-draft-parts">
@@ -136,6 +148,10 @@ export function ListDraftActions({
           <Save className="me-2 h-4 w-4" aria-hidden="true" />
           {stagesToView ? t('console.objectView.draft.stageToView') : t('console.objectView.draft.saveToView')}
         </DropdownMenuItem>
+      ) : refusal ? (
+        <p id={refusalId} className="px-2 py-1.5 text-xs text-muted-foreground" data-testid="list-draft-save-refusal">
+          {refusal}
+        </p>
       ) : null}
       {onSaveAsMyView ? (
         <DropdownMenuItem onSelect={() => onSaveAsMyView()} data-testid="list-draft-save-as">
@@ -170,7 +186,7 @@ export function ListDraftActions({
               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64" data-testid="list-draft-save-menu">
+          <DropdownMenuContent align="end" className="w-64" data-testid="list-draft-save-menu" {...describedBy}>
             {saveItems}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -191,7 +207,7 @@ export function ListDraftActions({
               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64" data-testid="list-draft-compact-menu">
+          <DropdownMenuContent align="end" className="w-64" data-testid="list-draft-compact-menu" {...describedBy}>
             {saveItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onDiscard()} data-testid="list-draft-compact-discard">

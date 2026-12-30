@@ -14,13 +14,37 @@
  * for a renderer.
  */
 
+/** A sheet's rows with something in them, each beside its number in the sheet. */
+export interface NumberedGrid {
+  rows: string[][];
+  /**
+   * Index-aligned with `rows`: the 1-based number a spreadsheet shows beside
+   * the row. The rows left out for being empty are counted.
+   */
+  rowNumbers: number[];
+}
+
+/** The rows of {@link parseDelimitedGrid}, without their numbers. */
+export function parseDelimited(text: string, delimiter = ','): string[][] {
+  return parseDelimitedGrid(text, delimiter).rows;
+}
+
 /**
  * Quote-aware parser for delimited text (CSV/TSV). Handles RFC-4180 style
  * doubled quotes and quoted fields containing the delimiter or newlines.
  * Trailing whitespace on each field is trimmed, and all-empty rows skipped.
+ * A quoted field with line breaks in it is still one row.
  */
-export function parseDelimited(text: string, delimiter = ','): string[][] {
+export function parseDelimitedGrid(text: string, delimiter = ','): NumberedGrid {
   const rows: string[][] = [];
+  const rowNumbers: number[] = [];
+  let rowNumber = 0;
+  const endRow = () => {
+    row.push(field.trim());
+    rowNumber += 1;
+    if (row.some((c) => c !== '')) { rows.push(row); rowNumbers.push(rowNumber); }
+    row = []; field = '';
+  };
   let row: string[] = [];
   let field = '';
   let inQuotes = false;
@@ -34,15 +58,12 @@ export function parseDelimited(text: string, delimiter = ','): string[][] {
     } else if (ch === '"') { inQuotes = true; }
     else if (ch === delimiter) { row.push(field.trim()); field = ''; }
     else if (ch === '\n' || (ch === '\r' && next === '\n')) {
-      row.push(field.trim());
-      if (row.some((c) => c !== '')) rows.push(row);
-      row = []; field = '';
+      endRow();
       if (ch === '\r') i++;
     } else { field += ch; }
   }
-  row.push(field.trim());
-  if (row.some((c) => c !== '')) rows.push(row);
-  return rows;
+  endRow();
+  return { rows, rowNumbers };
 }
 
 /**

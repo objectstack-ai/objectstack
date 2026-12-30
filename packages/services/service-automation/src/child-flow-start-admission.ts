@@ -284,8 +284,8 @@ export function childStartRefusedResult(
 }
 
 /** The flow `execute(flowName, context)` would run, or `null` where it runs none. */
-function runnableChild(
-    host: ChildFlowStartAdmissionHost,
+export function runnableChild(
+    host: Pick<ChildFlowStartAdmissionHost, 'resolveFlowCallOfRun' | 'flows'>,
     flowName: string,
     context: AutomationContext | undefined,
 ): FlowParsed | null {

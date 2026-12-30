@@ -23,11 +23,13 @@
 //    metadata save door), through the console's named record-page route
 //    (#26583).
 //
-// Needs two things this suite's CI job does not build: the Console bundle
+// Needs two things this suite's merge-queue job does not build: the Console bundle
 // (`packages/console/dist`, `pnpm objectui:build`) and a Chromium
 // (`OS_TEST_PRINT_CHROMIUM_PATH`, or Playwright's provisioned
 // `$PLAYWRIGHT_BROWSERS_PATH/chromium`). Without either the file is skipped and
-// says so: a skipped render is not a passed one.
+// says so: a skipped render is not a passed one. A runner that prepared both sets
+// `OS_EXPECT_PRINT_RENDER=1`, which turns the skip into a failure; the nightly
+// tiers workflow does, and is the CI run that measures this file.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -73,9 +75,16 @@ function chromiumUnderTest(): string | undefined {
 const CHROMIUM = chromiumUnderTest();
 const CONSOLE_BUILT = existsSync(CONSOLE_INDEX);
 if (!CHROMIUM || !CONSOLE_BUILT) {
+  const missing = `${!CONSOLE_BUILT ? 'no built Console (packages/console/dist; pnpm objectui:build)' : ''}` +
+    `${!CONSOLE_BUILT && !CHROMIUM ? ' and ' : ''}${!CHROMIUM ? 'no Chromium (OS_TEST_PRINT_CHROMIUM_PATH or PLAYWRIGHT_BROWSERS_PATH)' : ''}`;
+  if (process.env.OS_EXPECT_PRINT_RENDER === '1') {
+    throw new Error(
+      `OS_EXPECT_PRINT_RENDER=1, but this runner has ${missing}. The step that prepares them did not deliver, ` +
+        'so the real render cannot be measured: read that step first.',
+    );
+  }
   console.warn(
-    `[dogfood] print-service-render.dogfood.test.ts SKIPPED: ${!CONSOLE_BUILT ? 'no built Console (packages/console/dist; pnpm objectui:build)' : ''}` +
-      `${!CONSOLE_BUILT && !CHROMIUM ? ' and ' : ''}${!CHROMIUM ? 'no Chromium (OS_TEST_PRINT_CHROMIUM_PATH or PLAYWRIGHT_BROWSERS_PATH)' : ''}. ` +
+    `[dogfood] print-service-render.dogfood.test.ts SKIPPED: ${missing}. ` +
       'The real render was NOT measured on this host.',
   );
 }

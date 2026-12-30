@@ -49,6 +49,7 @@ import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import { readsBatchItems } from './batch-items.testkit.js';
 import { continuationDelegationOf, MAX_PARENT_CHAIN_HOPS } from './approval-service/decision-delegation.js';
 import { bindRecordDeleteCancelHook } from './lifecycle-hooks.js';
 
@@ -1638,7 +1639,7 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
     ],
   });
   const SUB_PARENT = parentFlow('sub_parent', { type: 'subflow', config: { flowName: 'child_flow' } });
-  const MAP_PARENT = parentFlow('map_parent', { type: 'map', config: { flowName: 'child_flow', collection: [1], iteratorVariable: 'item' } });
+  const MAP_PARENT = parentFlow('map_parent', { type: 'map', config: { flowName: 'child_flow', collection: [{ id: 'd1' }], itemObject: 'crm_deal', iteratorVariable: 'item' } });
   /** The child with two approvers who must both approve: one approval is a vote that does not end it. */
   const CHILD_UNANIMOUS = {
     ...CHILD_FLOW, name: 'child_unanimous', label: 'Child Unanimous',
@@ -1660,6 +1661,7 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
 
   function boot() {
     const automation = new AutomationEngine(noopLogger as any, new InMemorySuspendedRunStore());
+    readsBatchItems(automation);
     automation.setUserGrantsResolver(async (userId) => GRANTS[userId]);
     installBuiltinNodes(automation, { logger: noopLogger, getService: (n: string) => (n === 'data' ? data : undefined) } as any);
     registerApprovalNode(automation, service, noopLogger as any);

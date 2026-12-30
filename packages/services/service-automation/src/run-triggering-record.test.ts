@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { TRIGGERING_RECORD, triggeringRecordOf } from '@objectstack/core';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
+import { storesItemRows } from './item-records.testkit.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { TRIGGERING_RECORD_CONTEXT_KEY } from './root-run.js';
@@ -69,6 +70,7 @@ describe('[ADR-0117] the runs a run starts keep the record that set it off', () 
   async function seen(context: Record<string, unknown>, map: Record<string, unknown> = {}) {
     const logger: any = { info() {}, warn() {}, error() {}, debug() {}, child: () => logger };
     const engine = new AutomationEngine(logger);
+    storesItemRows(engine);
     const ctx: any = { logger, getService() { return undefined; } };
     registerMapNode(engine, ctx);
     registerSubflowNode(engine, ctx);
@@ -105,11 +107,11 @@ describe('[ADR-0117] the runs a run starts keep the record that set it off', () 
 
   it('a map step\'s item, and what the item starts, are made for the record that set the parent off', async () => {
     const contract = { object: 'contract', id: 'c1' };
-    for (const map of [{}, { itemObject: 'contract' }, { itemObject: 'order' }]) {
+    for (const [map, own] of [[{}, undefined], [{ itemObject: 'contract' }, 'i1'], [{ itemObject: 'order' }, 'i1']] as const) {
       expect(await seen({ object: 'contract', record: { id: 'c1' }, params: { items } }, map)).toEqual([
         { step: 'own', triggering: contract, own: 'c1' },
-        { step: 'in_item', triggering: contract, own: 'i1' },
-        { step: 'in_subflow_of_item', triggering: contract, own: 'i1' },
+        { step: 'in_item', triggering: contract, own },
+        { step: 'in_subflow_of_item', triggering: contract, own },
       ]);
     }
   });

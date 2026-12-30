@@ -469,8 +469,8 @@ jobs:
         # (159 requests on this repo at the time of writing, cursor-paginated —
         # the alternative is one request per distinct number). It is paid by
         # THIS repository's own `secrets.GITHUB_TOKEN` core quota, the same
-        # 5,000/hour this job already draws the live sweep from: ~159 requests
-        # per run, ~3% of a single hour's allowance, and no standing daily draw
+        # 15,000/hour this job already draws the live sweep from: ~159 requests
+        # per run, ~1% of a single hour's allowance, and no standing daily draw
         # at all now that a seat has to ask for each run. ⛔ No PAT, no
         # cross-repo credential — the file's own rule.
         #

@@ -7,10 +7,13 @@
 
 import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
-import { itemKey } from '../sync/documents.js';
+import { itemKey, type StoredItem } from '../sync/documents.js';
+import { writePushedMaps } from '../sync/logic.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
-import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
-import { syncedManifest, writeSyncState } from '../sync/state.js';
+import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { hasScript } from '../sync/scripts.js';
+import type { SyncServer } from '../sync/server.js';
+import { syncedManifest } from '../sync/state.js';
 
 export default class Push extends Command {
   static override description =
@@ -43,7 +46,10 @@ export default class Push extends Command {
     printHeader('Push');
     try {
       const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
       const done = await this.push(session, { yes: flags.yes, replace: flags.replace, allow: new Set(flags['allow-data-loss'] ?? []) });
+      const line = settleProjectServer(session);
+      if (line) printInfo(line);
       if (!done) this.exit(1);
     } catch (error) {
       if (isExitSignal(error)) throw error;
@@ -59,15 +65,17 @@ export default class Push extends Command {
 
   /** Resolves false when something the files say is not on the server. */
   private async push(session: SyncSession, flags: { yes: boolean; replace: boolean; allow: ReadonlySet<string> }): Promise<boolean> {
-    const { id, server, folder, source, state, reader } = session;
+    const { id, server, folder, stored: source, made, state, reader } = session;
     if (!folder || !source) throw new SyncStop(`There is no folder packages/${id} to push.`);
+    judgeLogicTypes(session);
+    for (const remark of made?.remarks ?? []) printWarning(remark);
     printStep(`Comparing packages/${id} with ${server.url}`);
     const held = await server.package(id);
     const served = held && await readServed(session, held);
 
     const plan = planPush({ id, source, state, served, replace: flags.replace });
     if (plan.lines.length === 0) {
-      writeSyncState(session.stateFile, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
+      recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
       printSuccess(`${server.url} already holds everything in packages/${id}`);
       return true;
     }
@@ -81,6 +89,7 @@ export default class Push extends Command {
     console.log(`  On ${server.url} this will:`);
     for (const line of plan.lines) console.log(`    ${line}`);
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
+    await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -90,7 +99,7 @@ export default class Push extends Command {
 
     const outcome = await sendPush(plan, {
       id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
-      record: (next) => writeSyncState(session.stateFile, next),
+      record: (next) => recordSync(session, next),
     });
     if (outcome.unknown) {
       printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);
@@ -108,6 +117,7 @@ export default class Push extends Command {
       }
       return false;
     }
+    if (made) writePushedMaps(session.projectRoot, id, made);
     if (outcome.alsoPublished.length > 0) {
       printWarning(`${server.url} is older than this command and published these drafts too, though nobody asked for it:`);
       for (const what of outcome.alsoPublished) console.log(`    ${what}`);
@@ -121,6 +131,17 @@ export default class Push extends Command {
     }
     printSuccess(`${server.url} now holds packages/${id}`);
     return true;
+  }
+
+  /** A server may be set to run no script that was not shipped with its own code. The push still goes on: it stores them. */
+  private async sayWhatWillNotRun(server: SyncServer, scripted: ReadonlyArray<Pick<StoredItem, 'type' | 'name'>>): Promise<void> {
+    if (scripted.length === 0) return;
+    const unrun = await server.unrunScripts();
+    const kinds = (['hook', 'action'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => (type === 'hook') === (kind === 'hook')));
+    if (kinds.length === 0) return;
+    printWarning(`${server.url} runs no ${kinds.join(' or ')} script that comes from a push or from Studio. These are saved there, and their scripts will not run:`);
+    for (const { type, name } of scripted) if (unrun.has(type === 'hook' ? 'hook' : 'action')) console.log(`    ${type} '${name}'`);
+    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
   }
 
   private refusals(id: string, refusals: readonly Refusal[]): void {

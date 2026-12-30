@@ -1757,9 +1757,9 @@ export const MapConfigSchema = lazySchema(() => strictObject({
   /** Optional variable the zero-based index is bound to — never a `$` name (#22572). */
   indexVariable: flowBoundVariableNameSchema('indexVariable').optional()
     .describe('Optional variable holding the current index — a name without a leading `$` (the `$` names are the flow engine\'s own)'),
-  /** When items are records, the object they belong to (exposes each item as the child's record). */
+  /** The object whose stored row, found by the item's id, is the child's record. Without it an item is data and the child has no record. */
   itemObject: z.string().optional()
-    .describe("When items are records, the object they belong to (exposes each item as the child's record)"),
+    .describe("When the items are records, the object whose stored row, found by the item's id, is the child's record. Without it an item is data and the child has no record"),
   /**
    * Params passed to each item's subflow — a `value` slot per key (#19939):
    * a CEL value envelope evaluated once per item, in the parent's scope with

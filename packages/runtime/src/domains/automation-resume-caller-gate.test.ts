@@ -57,7 +57,7 @@ import { AUTOMATION_RUN_OBJECT } from './automation.js';
 /** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
 const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 /** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function), [Symbol.for('objectstack.core.valueSuppliedBy')]: expect.any(Array) };
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
 const PAUSED_RUN = {

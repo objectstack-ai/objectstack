@@ -123,7 +123,7 @@ describe('ImportWizard with a fixed parent (objectstack#42538)', () => {
     const onComplete = open({ dataSource });
     const run = await toPreview(MIXED);
     expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Row 2: Account: “Globex” is not “Acme”, the record this import adds to, so this row is not imported.',
+      'Row 3: Account: “Globex” is not “Acme”, the record this import adds to, so this row is not imported.',
     ]);
     expect(run).toHaveTextContent('Import 3 Rows');
     fireEvent.click(run);
@@ -132,7 +132,7 @@ describe('ImportWizard with a fixed parent (objectstack#42538)', () => {
       { name: 'Ada', account: 'acc_1' }, { name: 'Cy', account: 'acc_1' }, { name: 'Dee', account: 'acc_1' },
     ]);
     expect(onComplete.mock.calls[0][0]).toMatchObject({ totalRows: 4, importedRows: 3, skippedRows: 1 });
-    expect(screen.getByText(/Row 2: Account: “Globex” is not “Acme”/)).toBeInTheDocument();
+    expect(screen.getByText(/Row 3: Account: “Globex” is not “Acme”/)).toBeInTheDocument();
   });
 
   it('reports what the door refused under the row numbers of the file', async () => {

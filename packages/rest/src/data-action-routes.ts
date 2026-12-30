@@ -77,6 +77,7 @@ import {
     ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
     interruptedEnding, isUndoRunning, isUndoStarted, settleImportJob, versionOf,
 } from './import-job-lifetime.js';
+import { importJobStarter, isOwnImportJob, isReadRefusal } from './import-job-starter.js';
 import { ImportUndoRun, IMPORT_UNDO_ANSWER_MS, type ImportUndoFailure } from './import-undo-run.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
 import { callerReads, judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
@@ -798,7 +799,24 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
     // Shared loader: fetch one job row by id. Used by the read routes, the
     // cancel route, and the background worker's durable cancellation checks.
+    const jobRowsOf = (r: any): any[] => Array.isArray(r?.records) ? r.records
+        : Array.isArray(r?.data) ? r.data
+            : Array.isArray(r?.rows) ? r.rows
+                : Array.isArray(r) ? r : [];
     const loadImportJob = async (p: any, jobId: string, environmentId?: string, context?: any): Promise<any | undefined> => {
+        // [#47112] The caller's own job first, read as the system: see
+        // `import-job-starter.ts`. Any other job is read as the caller, below.
+        const starter = importJobStarter(context);
+        if (starter !== undefined) {
+            const ownJobRequest: ServerScopedDataRequest<FindDataRequest> = {
+                object: IMPORT_JOB_OBJECT,
+                query: { object: IMPORT_JOB_OBJECT, where: { id: jobId, created_by: starter }, limit: 1 },
+                ...(environmentId ? { environmentId } : {}),
+                context: { ...(context as any), isSystem: true },
+            };
+            const own = jobRowsOf(await p.findData(ownJobRequest))[0];
+            if (isOwnImportJob(own, context)) return own;
+        }
         // [#16337] The FOURTH server-built `findData` literal in this file,
         // and the one the card's three did not name — because nothing could
         // see it: `p` is `any`, so this call was type-checked by nothing at
@@ -812,12 +830,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             ...(environmentId ? { environmentId } : {}),
             ...(context ? { context } : {}),
         };
-        const r = await p.findData(jobLoadRequest);
-        const rows = Array.isArray(r?.records) ? r.records
-            : Array.isArray(r?.data) ? r.data
-                : Array.isArray(r?.rows) ? r.rows
-                    : Array.isArray(r) ? r : [];
-        return rows[0];
+        return jobRowsOf(await p.findData(jobLoadRequest))[0];
     };
 
     // [#44861] What the import-job routes read: the row, ended first when its
@@ -1342,12 +1355,24 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     ...(environmentId ? { environmentId } : {}),
                     ...(context ? { context } : {}),
                 };
+                // [#47112] A caller who may not read the job object lists the jobs
+                // they started, see `import-job-starter.ts`. A caller who may read
+                // it lists what that permission shows, their own jobs among them.
+                // The engine keeps to the active organization where the deployment
+                // has a wall; `isOwnImportJob` keeps to it everywhere.
+                const starter = importJobStarter(context);
                 const listJobs = async (): Promise<any[]> => {
-                    const r: any = await p.findData(jobsListRequest);
-                    return Array.isArray(r?.records) ? r.records
-                        : Array.isArray(r?.data) ? r.data
-                            : Array.isArray(r?.rows) ? r.rows
-                                : Array.isArray(r) ? r : [];
+                    try {
+                        return jobRowsOf(await p.findData(jobsListRequest));
+                    } catch (error: unknown) {
+                        if (starter === undefined || !isReadRefusal(error)) throw error;
+                        const ownJobsRequest: ServerScopedDataRequest<FindDataRequest> = {
+                            ...jobsListRequest,
+                            query: { ...jobsListRequest.query, object: IMPORT_JOB_OBJECT, where: { ...filter, created_by: starter } },
+                            context: { ...(context as any), isSystem: true },
+                        };
+                        return jobRowsOf(await p.findData(ownJobsRequest)).filter((row) => isOwnImportJob(row, context));
+                    }
                 };
                 let rows = await listJobs();
                 // [#44861] End the jobs on this page whose worker is gone, then list

@@ -264,7 +264,8 @@ export function registerApprovalNode(
 
       const runId = variables.get('$runId');
       const record = (variables.get('$record') ?? context?.record ?? {}) as Record<string, unknown>;
-      const object = (context?.object ?? (record as any)?.object_name) as string | undefined;
+      // The run's own object. ⛔ Never a name the record carries.
+      const object = context?.object as string | undefined;
       const recordId = (record as any)?.id as string | undefined;
 
       if (!runId) return { success: false, error: `Approval node '${node.id}': missing $runId` };

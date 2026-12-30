@@ -155,7 +155,8 @@ export async function getReadFilter(
     // row of an object whose sharing model is not private. Not a failure,
     // so nothing is logged.
     if (permissionSets.length === 0) return RLS_DENY_FILTER;
-    const filter = await this.computeRlsFilter(permissionSets, object, 'find', context);
+    // [#46586] With the records a pending approval step waits on the caller for, as the middleware composes them.
+    const filter = await this.computeRlsFilter(permissionSets, object, 'find', context, { pendingApproverReads: true });
     // [#5815] ADR-0055 — the SECOND thing the middleware ANDs into `ast.where`
     // for a read: the leaf over the master, the same answer the middleware
     // writes for a find. It stands down (null) for any object that is not

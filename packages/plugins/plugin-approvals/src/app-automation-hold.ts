@@ -80,17 +80,26 @@ const STAMPED: ReadonlySet<string> = new Set(['id', 'updated_at', 'updated_by'])
 
 /**
  * Whether the write of hook context `ctx` is the engine's recompute of a
- * roll-up: it carries the engine's option, and no field that is not a roll-up.
+ * roll-up: it carries the engine's option, and only fields whose value is the
+ * engine's own. Those are the roll-ups and the stored computed fields: a field
+ * with an `expression` that is not a `formula`, as the engine plans them
+ * (`planStoredExpressions`, objectql). It works them out beside the roll-up
+ * before any hook runs, and again after the last one, over whatever a hook wrote
+ * there. Any other field is an app hook's, and the write is judged as its own.
  */
 function recomputesRollUps(engine: SchemaReader, ctx: any): boolean {
   if (ctx?.input?.options?.[SUMMARY_RECOMPUTE_WRITE] !== true) return false;
-  let fields: Record<string, { type?: unknown } | undefined> | undefined;
+  let fields: Record<string, { type?: unknown; expression?: unknown } | undefined> | undefined;
   try {
     fields = (engine.getSchema?.(String(ctx.object ?? ctx.objectName)) as { fields?: typeof fields } | undefined)?.fields;
   } catch {
     return false;
   }
-  return Object.keys(ctx.input.data ?? {}).every((name) => STAMPED.has(name) || fields?.[name]?.type === 'summary');
+  return Object.keys(ctx.input.data ?? {}).every((name) => {
+    if (STAMPED.has(name)) return true;
+    const field = fields?.[name];
+    return field?.type === 'summary' || (!!field?.expression && field.type !== 'formula');
+  });
 }
 
 /**

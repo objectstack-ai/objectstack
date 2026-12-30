@@ -66,6 +66,8 @@ const DS_URL = 'libsql://pin-flow.example.invalid';
 const DS_BODY = { name: DS_NAME, label: 'Pin flow DS', driver: 'turso', config: { url: DS_URL, authToken: SENTINEL } };
 const STORED_HASH = hashSpec(DS_BODY);
 
+const VIEW_BODY = { name: 'pin_view', label: 'Pin view', object: 'pin_flow_copy', type: 'grid', columns: ['title'] };
+
 /** An ordinary object a flow copies what it read into. */
 const COPY_OBJECT = {
   name: 'pin_flow_copy',
@@ -184,6 +186,12 @@ describe('flow get_record serves the stored-metadata family the way the data doo
       metadata, checksum: STORED_HASH, previous_checksum: null,
     }, { context: SYS });
 
+    // A row a person below datasource administration is served.
+    await ql.insert('sys_metadata', {
+      id: 'meta_pin_view', name: 'pin_view', type: 'view', scope: 'platform', state: 'active',
+      metadata: JSON.stringify(VIEW_BODY), checksum: hashSpec(VIEW_BODY),
+    }, { context: SYS });
+
     door = new ObjectStackProtocolImplementation(ql as any);
   }, 60_000);
 
@@ -277,6 +285,46 @@ describe('flow get_record serves the stored-metadata family the way the data doo
     expect(output.previous_checksum).toBeNull();
     expect(JSON.parse(output.metadata)).toEqual(JSON.parse(control.metadata));
   });
+
+  // A `map` step hands an item's flow the stored row; the flow copies its record.
+  for (const [who, itemRunAs, context, id, object] of [
+    ['a run nobody supplied values to', 'system', { startedBySystem: true }, 'meta_pin_flow_ds', 'sys_metadata'],
+    ['a run nobody supplied values to, from the second table', 'system', { startedBySystem: true }, 'hist_pin_flow_ds', 'sys_metadata_history'],
+    ['the run of a person', 'user', { ...TRIGGER }, 'meta_pin_view', 'sys_metadata'],
+    ['the run of a person, for a flow that runs as the system', 'system', { ...TRIGGER }, 'meta_pin_view', 'sys_metadata'],
+  ] as const) {
+    it(`an item of a map step is served the row as the door serves it, in ${who}`, async () => {
+      // This kernel keeps no accounts and no grants.
+      automation.setUserGrantsResolver(async () => ({ positions: [], permissions: [] }));
+      const title = `item_${itemRunAs}_${id}`;
+      const item: any = familyReadFlow(title, object, 'system', 'one');
+      automation.registerFlow(title, {
+        ...item,
+        runAs: itemRunAs,
+        nodes: item.nodes.filter((n: any) => n.id !== 'read').map((n: any) => (n.id !== 'copy' ? n : {
+          ...n,
+          config: { ...n.config, fields: { title, body: { dialect: 'cel', source: 'record.metadata' }, hash: { dialect: 'cel', source: 'record.checksum' } } },
+        })),
+        edges: [{ id: 'e1', source: 'start', target: 'copy' }, { id: 'e2', source: 'copy', target: 'end' }],
+      } as any);
+      automation.registerFlow('item_batch', {
+        name: 'item_batch', label: 'item_batch', type: 'autolaunched', runAs: 'system',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { id: 'each', type: 'map', label: 'Each', config: { flowName: title, itemObject: object, collection: { dialect: 'cel', source: `[{'id': '${id}'}]` } } },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'each' }, { id: 'e2', source: 'each', target: 'end' }],
+      } as any);
+      const res: any = await automation.execute('item_batch', { ...context } as any);
+      expect(res.success, res.error).toBe(true);
+      const { records } = await door.findData({ object, query: { id } }) as any;
+      const copy: any = await ql.findOne(COPY_OBJECT.name, { where: { title }, context: SYS });
+      expectServedLikeTheDoor(copy, records[0], 'the written record');
+      expect(JSON.parse(copy.body)).toEqual(JSON.parse(records[0].metadata));
+      expect(copy.hash).toBe(records[0].checksum);
+    });
+  }
 
   // [#22344] The single-row branch names `id` in the projection it hands the
   // engine (its `output.id` is read off the row), so the served row carries the
