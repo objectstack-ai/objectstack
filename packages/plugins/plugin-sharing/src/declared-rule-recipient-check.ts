@@ -277,3 +277,38 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
   if (failures.length > 0) throw failures[0];
   return retired;
 }
+
+/**
+ * Does somebody the declared rule reaches hold fewer of its grants than another holder in that
+ * organization, or none? A rule gives everybody it reaches the same records, so it owes that
+ * person grants; or nobody is owed any there, because it matches no record, which only its pass
+ * can tell. Reads who holds the grants and who is reached, and no record of the rule.
+ *
+ * ⛔ It does not see an organization where everybody it reaches holds the same few: those who
+ * became members before this was asked, and were given only the records saved since.
+ */
+export async function declaredRuleOwesRecipients(
+  port: Pick<DeclaredRuleRecipientCheckPort, 'aggregate' | 'expandRecipient' | 'deploymentWide'>,
+  projections: readonly SharingRuleRow[],
+): Promise<boolean> {
+  const served = projections.filter((projection) => projection.active);
+  if (served.length === 0) return false;
+  const rows = await port.aggregate({
+    where: { source: 'rule', source_id: served[0]!.id },
+    groupBy: ['organization_id', 'recipient_id'],
+    aggregations: [{ function: 'count', field: 'recipient_id', alias: 'grants' }],
+  });
+  if (!Array.isArray(rows)) return true;
+  for (const projection of served) {
+    const held = new Map<string, number>();
+    for (const row of rows as Array<DeclaredRuleHolder & { grants?: unknown }>) {
+      if (!port.deploymentWide(projection) && String(row.organization_id ?? '') !== String(projection.organization_id)) continue;
+      const recipient = String(row.recipient_id);
+      held.set(recipient, (held.get(recipient) ?? 0) + Number(row.grants));
+    }
+    let most = 1;
+    for (const grants of held.values()) most = Math.max(most, grants);
+    if ((await port.expandRecipient(projection)).some((recipient) => (held.get(recipient) ?? 0) < most)) return true;
+  }
+  return false;
+}
