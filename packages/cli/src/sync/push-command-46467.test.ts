@@ -112,6 +112,22 @@ describe('the yes it waits for', () => {
     expect(terminal.asked).toHaveLength(2);
   });
 
+  it('says what would be lost before it needs the yes, with a terminal and without one (#47287)', async () => {
+    put(folderWith());
+    await push();
+    put(folderWith({ 'objects/leave_request.object.ts': swap("    leave_type: Field.lookup('leave_type', { label: 'Type' }),\n", '') }));
+    const flags = ['--allow-data-loss', 'object/leave_request'];
+    const lines = "change object 'leave_request'\n      `fields.leave_type`: removed";
+    const refused = await push(...flags);
+    expect(refused).toMatchObject({ exit: 1, said: expect.stringContaining(lines) });
+    expect(refused.said).toContain('needs a yes on a terminal');
+    terminal.present = true;
+    expect(await push(...flags)).toMatchObject({ exit: 0, said: expect.stringContaining(lines) });
+    // A push that loses nothing says no more than that the item changes.
+    put(folderWith({ 'objects/leave_request.object.ts': swap("label: 'Days'", "label: 'Days off'") }));
+    expect((await push()).said).not.toContain('`fields.days.label`');
+  });
+
   it('`--allow-data-loss` for an item that this push does not touch asks nothing', async () => {
     put(folderWith());
     await push();
@@ -125,7 +141,9 @@ describe('the yes it waits for', () => {
     doors.save('app/leave_app', { ...doors.items.get('app/leave_app')!.body, label: 'Absence' });
     doors.writes.length = 0;
     expect((await push()).exit).toBe(1);
-    expect(await push('--replace', '--yes')).toMatchObject({ exit: 1, said: expect.stringContaining('needs a yes on a terminal') });
+    const replaced = await push('--replace', '--yes');
+    expect(replaced).toMatchObject({ exit: 1, said: expect.stringContaining('needs a yes on a terminal') });
+    expect(replaced.said).toContain('`label`: "Absence", now "Leave"');
     expect(doors.writes).toEqual([]);
     Object.assign(terminal, { present: true, answer: true });
     expect((await push('--replace')).exit).toBe(0);

@@ -10,6 +10,7 @@
  * `If-Match` answers to.
  */
 
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
 import { itemKey, type StoredItem, type StoredItems } from './documents.js';
 import { SYNCED_TYPES, type SyncedType } from './synced-types.js';
@@ -30,7 +31,7 @@ export interface ServedPackage {
   manifest: Record<string, unknown>;
   items: StoredItems;
   drafts: ServerDraft[];
-  /** What the package holds beside the synced types, in words. */
+  /** What the package holds beside the synced types, an entry for each item: `form 'ticket.new'`. */
   others: string[];
   /** What the package holds and the server does not show to the caller, in words. */
   hidden: string[];
@@ -183,20 +184,28 @@ export class SyncServer {
     const synced = new Set<string>([...SYNCED_TYPES.map((f) => f.folder), ASSEMBLED_VIEW_ITEMS_KEY]);
     const others = Object.entries(content)
       .filter(([key, value]) => !synced.has(key) && !EXPORT_IDENTITY.has(key) && (Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0))
-      .map(([key, value]) => (Array.isArray(value) ? `${value.length} ${key}` : key));
+      .flatMap(([key, value]) => {
+        if (!Array.isArray(value)) return [key];
+        const type = pluralToSingular(key);
+        const named = value.filter((item): item is { name: string } => isRecord(item) && typeof item.name === 'string');
+        return [...named.map(({ name }) => `${type} '${name}'`), ...(named.length < value.length ? [howMany(value.length - named.length, type)] : [])];
+      });
     // An app that needs a service the server lacks is in the export and in no list.
     const hidden = (Array.isArray(content.apps) ? content.apps : [])
       .filter((app): app is Record<string, unknown> => isRecord(app) && !items.has(itemKey({ type: 'app', name: String(app.name) })))
       .map((app) => `app '${String(app.name)}'${typeof app.requiresService === 'string' ? `, which needs the service '${app.requiresService}'` : ''}`);
     for (const left of (Array.isArray(content.leftOut) ? content.leftOut : []).filter(isRecord)) {
       if (left.type === 'syncable') continue;
-      const what = `${String(left.count ?? '')} ${String(left.type)}`.trim();
+      const what = howMany(typeof left.count === 'number' ? left.count : undefined, String(left.type));
       if (left.reason === 'not_readable') hidden.push(what);
       else others.push(what);
     }
     return { manifest, items, drafts, others, hidden };
   }
 }
+
+/** Items that a server counts and does not name. */
+const howMany = (count: number | undefined, type: string): string => (count === undefined ? type : count === 1 ? `1 ${type}` : `${count} items of the type ${type}`);
 
 /** What a refusal says is wrong, an entry each: its message, and its hint where it has one. */
 export function issueLines(issues: unknown): string[] {

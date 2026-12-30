@@ -31,14 +31,10 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 const COMMANDS = join(SRC, 'commands');
 
 /** Commands whose rows are read and written on the primary's own handle, whatever the declared default is. */
-const PRIMARY_ONLY: Record<string, string> = {
-  'migrate/organization-ownership.ts': 'the ceremony reads and writes on `stack.driver`, the primary',
-};
+const PRIMARY_ONLY: Record<string, string> = {};
 
 /** Modules whose boot connects no declared datasource (`composeDeclaredDatasources: false`), and why. */
-const OPT_OUTS: Record<string, string> = {
-  'commands/migrate/organization-ownership.ts': 'the ceremony reads and writes on `stack.driver`, and drops columns by the drift of the drivers its boot planned',
-};
+const OPT_OUTS: Record<string, string> = {};
 
 /** The names a command can reach the primary's own description by. */
 const PRIMARY_NAMES = new Set(['dbLabel', 'describeDatabase', 'describeDriverConnection']);

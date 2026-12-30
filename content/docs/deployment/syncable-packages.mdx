@@ -332,8 +332,8 @@ publishes: nothing is overwritten, and you are asked to pull.
 
 A change that would lose data, or hide it, such as a dropped field or a deleted
 object, is refused, and no item of the package changes. If it is meant, name it:
-`--allow-data-loss object/leave_request`. The push then asks on a terminal, on a
-local server too, and `--yes` does not answer that question. Deleting an object
+`--allow-data-loss object/leave_request`. The push then lists what changes in that item and
+asks on a terminal, on a local server too, and `--yes` does not answer that question. Deleting an object
 takes it out of the app and leaves its table and records in the database.
 
 A change of the manifest in `index.ts` is sent first and by itself. It stays when
