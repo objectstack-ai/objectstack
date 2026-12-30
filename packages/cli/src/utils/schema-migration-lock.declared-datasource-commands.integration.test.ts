@@ -378,14 +378,32 @@ describe('[#47291] `os migrate meta --stored` in a project without build output'
     expect(readdirSync(dir)).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
-  it('a database that has the table and no row in it is clean', async () => {
-    const file = join(dir, 'data', 'home.db');
+  it.each([
+    ['--database-url', (url: string): string[] => ['--database-url', url]],
+    ['OS_DATABASE_URL', (url: string): string[] => { process.env.OS_DATABASE_URL = url; return []; }],
+  ])('a database the operator names in %s is never refused, with build output or without', async (_by, name) => {
+    const file = join(dir, 'named.db');
+    const named = name(`file:${file}`);
+    const empty = { database: file, scanned: 0, clean: true };
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
     writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
-    await runJson(MigrateApply, ['--yes']);
-    unbuild('without a config');
-    process.env.OS_DATABASE_URL = `file:${file}`;
-    expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database: file, scanned: 0, clean: true });
-    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ database: file, scanned: 0, clean: true });
+    unbuild('with a config');
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
+    expect(existsSync(file)).toBe(false);
+    // The writing boot brings the named database into existence, as it does with build output.
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes', ...named])).toMatchObject({ ...empty, apply: true });
+    expect(await onDatabase(sqlite(file), (k) => k.schema.hasTable('sys_metadata'))).toBe(true);
+    // The control, with build output: the same two answers.
+    rmSync(file);
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject({ scanned: 0, clean: true });
+    expect(existsSync(file)).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('a database nobody named that has the table and no row in it is clean', async () => {
+    await runJson(MigrateMeta, ['--stored', '--apply', '--yes', '--database-url', `file:${local()}`]);
+    expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database: local(), scanned: 0, clean: true });
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ database: local(), scanned: 0, clean: true });
   }, CASE_TIMEOUT_MS);
 
   it('the default that the config declares is the database that is read', async () => {
@@ -404,6 +422,10 @@ describe('[#47291] `os migrate meta --stored` in a project without build output'
     const found = await runJson(MigrateMeta, ['--stored'], 1);
     expect(found).toMatchObject({ scanned: 1, pending: 1 });
     expect(found.database).toContain('home.db');
+    // `--apply` finds the row there too. The rewrite itself is refused, as it is with build output
+    // (`runFamily`): when the engine opens it where the row is, this answers `rewritten: 1`.
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'], 1))
+      .toMatchObject({ database: found.database, scanned: 1, rewritten: 0, failed: 1 });
   }, CASE_TIMEOUT_MS);
 
   it('a local file that holds the package registry alone is refused', async () => {

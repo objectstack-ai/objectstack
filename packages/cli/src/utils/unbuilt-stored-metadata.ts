@@ -14,15 +14,18 @@ import type { SchemaStack } from './schema-migrate.js';
  * The boot reads which database a deployment declares off the compiled artifact.
  * With no artifact it opened the default local file, and where that file did not
  * exist the command reported zero rows and `clean: true` with exit 0: it had read
- * no stored metadata at all. Two things follow here, both only where there
- * is no artifact:
+ * no stored metadata at all. Two things follow here, both only where there is no
+ * artifact and the operator named no database:
  *
  *  - a host config that routes objects to a declared datasource is composed, as
  *    `os migrate plan` composes it, so the declared database is the one read
  *    ({@link readUnbuiltProject});
  *  - a database without a `sys_metadata` table is refused, not reported clean
- *    ({@link refusalOverNoStoredMetadata}). With the artifact, that table's
- *    absence stays an answer: the deployment named its database, and it is empty.
+ *    ({@link refusalOverNoStoredMetadata}).
+ *
+ * With the artifact, or with a database the operator named, which database is
+ * read is not in doubt, so the absence of that table stays an answer: empty work,
+ * exit 0, as every read-only data command gives it.
  */
 export interface UnbuiltProject {
   /** Where the build output was looked for, absolute. */
@@ -45,8 +48,9 @@ const NAME_THE_DATABASE = 'name the database that holds it in --database-url or 
 const missingBuild = (project: UnbuiltProject): string => `There is no build output at ${project.artifactPath}`;
 
 /**
- * The project as this run finds it, or `null` where the build output is there and
- * nothing here applies (one that cannot be read already stops the boot). The path is the boot's own (`resolveArtifactPathInput`,
+ * The project as this run finds it, or `null` where nothing here applies: the
+ * build output is there (one that cannot be read already stops the boot), or the
+ * operator named the database in `--database-url`, the environment or a `.env*` file. The path is the boot's own (`resolveArtifactPathInput`,
  * `@objectstack/runtime`): `OS_ARTIFACT_PATH`, else the conventional one. One at
  * a URL is left to the boot, which is what fetches it.
  *
@@ -61,14 +65,13 @@ export async function readUnbuiltProject(
   const project: UnbuiltProject = { artifactPath: path.resolve(cwd, named), composeHostStack: false };
   if (existsSync(project.artifactPath)) return null;
 
-  const hostConfig = findHostConfig(cwd);
-  if (hostConfig === null) return project;
   const { resolveArtifactCollections, resolveStandaloneDatabase } = await import('@objectstack/runtime');
   const { source } = resolveStandaloneDatabase({
     projectRoot: cwd, ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
   });
-  // The operator named the database: it wins over the declaration.
-  if (source === 'explicit' || source === 'env') return project;
+  if (source === 'explicit' || source === 'env') return null;
+  const hostConfig = findHostConfig(cwd);
+  if (hostConfig === null) return project;
 
   // The config is the project's own code, and may print.
   const releaseStdout = opts.jsonOutput ? reserveStdoutForJson() : () => { /* stdout is the caller's */ };
@@ -108,7 +111,7 @@ export function refusalOverNoStoredMetadata(
   const { database } = reportedDatabase(stack);
   return {
     error: 'no_build_output',
-    message: `No stored metadata was read. ${missingBuild(project)}, and the database this run opened without it `
+    message: `No stored metadata was read. ${missingBuild(project)}, no database was named, and the one this run opened `
       + `(${database}) has no sys_metadata table. Run "os build" in the project root first, or ${NAME_THE_DATABASE}, then re-run.`,
     artifact: project.artifactPath,
     database,

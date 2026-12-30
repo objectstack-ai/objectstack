@@ -2149,7 +2149,7 @@ export default class MigrateMeta extends Command {
 
     let stack;
     try {
-      // Without build output, an empty database is no answer: see the module.
+      // With no build output and no database named, an empty one is no answer: see the module.
       const unbuilt = await readUnbuiltProject({ databaseUrl: flags['database-url'], jsonOutput: flags.json });
       if (unbuilt !== null && 'error' in unbuilt) return await refuse(unbuilt);
       const target = {
